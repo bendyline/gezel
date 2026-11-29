@@ -528,7 +528,7 @@ import {
   type RoutedModelDecision,
   type RoutingCandidate,
   fitnessLookupFromRecords,
-  modelRoutingDisabled,
+  modelRoutingEnabled,
   rankModelForFloor,
 } from './model-routing.js';
 import {
@@ -4337,15 +4337,17 @@ export class ChatManager extends LocalEngineRuntime {
   /**
    * Capability-floor routing for a craftbook worker session: pick the
    * cheapest installed local model that clears the step's floor (see
-   * chat/model-routing.ts for the ordering and evidence rules).
+   * chat/model-routing.ts for the ordering and evidence rules). Off unless
+   * `GEZEL_MODEL_ROUTING=efficiency`: a gezel set to Default runs on the
+   * person's Default model.
    *
-   * Returns null — meaning "use normal resolution" — for ANY of: the
-   * kill switch, a non-llama-cpp provider (v1 scope; mlx/ds4 are a
+   * Returns null — meaning "use normal resolution" — for ANY of: routing
+   * not turned on, a non-llama-cpp provider (v1 scope; mlx/ds4 are a
    * symmetric follow-up, cloud is exempt by design), an explicit
    * frontmatter model pin (the user's intent wins; a below-floor pin
-   * warn-logs but is respected), a pick that equals the config
-   * default anyway, or any internal error. Routing failure must never
-   * block a handoff.
+   * warn-logs but is respected), a pick that equals the config default
+   * anyway, or any internal error. Routing failure must never block a
+   * handoff.
    */
   private async resolveRoutedModelForHandoff(args: {
     gezelId: string;
@@ -4355,7 +4357,7 @@ export class ChatManager extends LocalEngineRuntime {
     providerName?: ProviderName;
   }): Promise<RoutedModelDecision | null> {
     try {
-      if (modelRoutingDisabled()) return null;
+      if (!modelRoutingEnabled()) return null;
       const providerName = args.providerName ?? (await this.resolveProviderName(args.gezelId));
       if (providerName !== 'llama-cpp') return null;
 
@@ -4492,9 +4494,10 @@ export class ChatManager extends LocalEngineRuntime {
     nightShift?: boolean;
     /**
      * Effective capability floor for the step (derived by the
-     * TaskRunner at dispatch). When set, the worker session is routed
-     * to the cheapest installed local model that clears it — see
-     * {@link resolveRoutedModelForHandoff}. Absent → no routing.
+     * TaskRunner at dispatch). When set and routing is turned on, the
+     * worker session is routed to the cheapest installed local model that
+     * clears it — see {@link resolveRoutedModelForHandoff}. Absent → no
+     * routing.
      */
     capabilityFloor?: ModelTier;
     /** Book join key for the routing ranker's gate-evidence lookup. */

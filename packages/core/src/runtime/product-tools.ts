@@ -63,6 +63,7 @@ import {
   WriteDocumentInputSchema,
   WriteFileInputSchema,
   WriteTaskNoteInputSchema,
+  taskNoteBody,
 } from '../tools/inputs.js';
 import { findProjectByReference, projectNotFoundMessage } from '../tools/project-ref.js';
 import {
@@ -624,9 +625,8 @@ export async function executePortableTool(
     }
     if (session.taskRef && session.taskRef !== task.ref)
       throw new Error('Write notes to the current task');
-    const body = args.text ?? args.note ?? args.content;
-    if (typeof body !== 'string' || !body.trim())
-      throw new Error('Provide the note body as text, note, or content');
+    const body = taskNoteBody(args);
+    if (!body) throw new Error('Provide the note body as text, note, or content');
     const stepId = (args.stepId as string | undefined) ?? session.stepId;
     if (session.stepId && stepId !== session.stepId)
       throw new Error('Write notes to the current step');

@@ -842,7 +842,7 @@ async function taskNoteWrites(
     TaskNoteSchema.parse({
       id: repo.createId(),
       at: repo.now(),
-      author: { kind: 'user' },
+      author: { kind: 'workflow' },
       ...input,
     }),
   );

@@ -621,7 +621,7 @@ export class TaskScheduler {
     await this.manager
       .appendNote(task.projectId, task.num, {
         text: noteText,
-        author: { kind: 'user' },
+        author: { kind: 'workflow' },
         stepId: step.id,
       })
       .catch(() => {});

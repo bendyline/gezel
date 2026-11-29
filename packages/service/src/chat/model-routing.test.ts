@@ -5,7 +5,7 @@ import {
   type ModelGateEvidence,
   type RoutingCandidate,
   fitnessLookupFromRecords,
-  modelRoutingDisabled,
+  modelRoutingEnabled,
   rankModelForFloor,
 } from './model-routing.js';
 
@@ -255,10 +255,11 @@ describe('fitnessLookupFromRecords', () => {
   });
 });
 
-describe('modelRoutingDisabled', () => {
-  it('reads GEZEL_DISABLE_MODEL_ROUTING=1', () => {
-    expect(modelRoutingDisabled({})).toBe(false);
-    expect(modelRoutingDisabled({ GEZEL_DISABLE_MODEL_ROUTING: '1' })).toBe(true);
-    expect(modelRoutingDisabled({ GEZEL_DISABLE_MODEL_ROUTING: '0' })).toBe(false);
+describe('modelRoutingEnabled', () => {
+  it('is off unless GEZEL_MODEL_ROUTING=efficiency', () => {
+    expect(modelRoutingEnabled({})).toBe(false);
+    expect(modelRoutingEnabled({ GEZEL_MODEL_ROUTING: 'efficiency' })).toBe(true);
+    expect(modelRoutingEnabled({ GEZEL_MODEL_ROUTING: '1' })).toBe(false);
+    expect(modelRoutingEnabled({ GEZEL_DISABLE_MODEL_ROUTING: '0' })).toBe(false);
   });
 });

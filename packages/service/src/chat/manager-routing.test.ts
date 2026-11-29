@@ -95,11 +95,11 @@ beforeEach(async () => {
     llamaCppModels: fakeLlamaModels(),
     engineRouter: fakeRouter(mock, boundModels),
   });
-  delete process.env.GEZEL_DISABLE_MODEL_ROUTING;
+  delete process.env.GEZEL_MODEL_ROUTING;
 });
 
 afterEach(async () => {
-  delete process.env.GEZEL_DISABLE_MODEL_ROUTING;
+  delete process.env.GEZEL_MODEL_ROUTING;
   await manager.drainBackground();
   await manager.shutdown().catch(() => {});
   await rm(home, { recursive: true, force: true });
@@ -195,18 +195,50 @@ describe('createSession routedModel precedence', () => {
   });
 });
 
-describe('startHandoffSession capability-floor routing', () => {
-  it('floor=small routes the worker session off the 27b default onto the 8b', async () => {
-    mock.script('ok');
-    const { sessionId } = await manager.startHandoffSession({
-      gezelId: 'worker',
-      projectId: 'p1',
-      taskRef: 'p1/1',
-      stepId: 'build',
-      capabilityFloor: 'small',
-      bookCatalogId: 'cb-test',
-    });
-    const session = await store.getSession('worker', sessionId);
+/** An 8B install default: below a medium floor, so an efficiency route would lift it. */
+async function useSmallDefault() {
+  await store.writeConfig({ defaultModel: { 'llama-cpp': 'worker-8b' } });
+}
+
+async function startStep(stepId: string, extra: Record<string, unknown> = {}) {
+  mock.script('ok');
+  const { sessionId } = await manager.startHandoffSession({
+    gezelId: 'worker',
+    projectId: 'p1',
+    taskRef: 'p1/1',
+    stepId,
+    bookCatalogId: 'cb-test',
+    ...extra,
+  });
+  return store.getSession('worker', sessionId);
+}
+
+describe('startHandoffSession on the Default model', () => {
+  // choplifter, 2026-11-28: cheapest-clearing routing ran a solo Builder's
+  // game and its repair pass on a 4B beside the person's idle 26B default.
+  it('a step whose floor the default clears runs on the default', async () => {
+    const session = await startStep('build', { capabilityFloor: 'small' });
+    expect(session?.model).toBe('brain-27b');
+    expect(session?.modelSource).toBeUndefined();
+    expect(await routedEvents()).toHaveLength(0);
+  });
+
+  it('a step whose floor the default misses still runs on the default', async () => {
+    await useSmallDefault();
+    const session = await startStep('review', { capabilityFloor: 'medium' });
+    expect(session?.model).toBe('worker-8b');
+    expect(session?.modelSource).toBeUndefined();
+    expect(await routedEvents()).toHaveLength(0);
+  });
+});
+
+describe('startHandoffSession with GEZEL_MODEL_ROUTING=efficiency', () => {
+  beforeEach(() => {
+    process.env.GEZEL_MODEL_ROUTING = 'efficiency';
+  });
+
+  it('floor=small routes the worker session down to the cheapest clearing model', async () => {
+    const session = await startStep('build', { capabilityFloor: 'small' });
     expect(session?.model).toBe('worker-8b');
     expect(session?.modelSource).toBe('capability-routing');
 
@@ -219,82 +251,43 @@ describe('startHandoffSession capability-floor routing', () => {
     expect(details.defaultModel).toBe('brain-27b');
   });
 
+  it('floor=medium lifts an 8b default onto the 27b', async () => {
+    await useSmallDefault();
+    const session = await startStep('review', { capabilityFloor: 'medium' });
+    expect(session?.model).toBe('brain-27b');
+    expect(session?.modelSource).toBe('capability-routing');
+    expect(await routedEvents()).toHaveLength(1);
+  });
+
   it('floor=medium keeps the default (pick === default → no override, no event)', async () => {
-    mock.script('ok');
-    const { sessionId } = await manager.startHandoffSession({
-      gezelId: 'worker',
-      projectId: 'p1',
-      taskRef: 'p1/1',
-      stepId: 'review',
-      capabilityFloor: 'medium',
-    });
-    const session = await store.getSession('worker', sessionId);
+    const session = await startStep('review', { capabilityFloor: 'medium' });
     expect(session?.model).toBe('brain-27b');
     expect(await routedEvents()).toHaveLength(0);
   });
 
-  it('an explicit Night Shift model default suppresses cheaper capability routing', async () => {
+  it('an explicit Night Shift model default suppresses capability routing', async () => {
     await store.writeConfig({
+      defaultModel: { 'llama-cpp': 'worker-8b' },
       nightShift: {
-        modelOverride: { enabled: true, provider: 'llama-cpp', model: 'brain-27b' },
+        modelOverride: { enabled: true, provider: 'llama-cpp', model: 'worker-8b' },
       },
     });
-    mock.script('ok');
-    const { sessionId } = await manager.startHandoffSession({
-      gezelId: 'worker',
-      projectId: 'p1',
-      taskRef: 'p1/1',
-      stepId: 'build',
-      capabilityFloor: 'small',
-      nightShift: true,
-    });
-
-    const session = await store.getSession('worker', sessionId);
-    expect(session?.model).toBe('brain-27b');
+    const session = await startStep('review', { capabilityFloor: 'medium', nightShift: true });
+    expect(session?.model).toBe('worker-8b');
     expect(await routedEvents()).toHaveLength(0);
   });
 
   it('no floor → no routing at all', async () => {
-    mock.script('ok');
-    const { sessionId } = await manager.startHandoffSession({
-      gezelId: 'worker',
-      projectId: 'p1',
-      taskRef: 'p1/1',
-      stepId: 'build',
-    });
-    const session = await store.getSession('worker', sessionId);
+    const session = await startStep('build');
     expect(session?.model).toBe('brain-27b');
     expect(await routedEvents()).toHaveLength(0);
   });
 
   it('a frontmatter pin suppresses routing even with a floor', async () => {
+    await useSmallDefault();
     await store.updateGezelSettings('worker', { model: 'pinned-2b' });
-    mock.script('ok');
-    const { sessionId } = await manager.startHandoffSession({
-      gezelId: 'worker',
-      projectId: 'p1',
-      taskRef: 'p1/1',
-      stepId: 'build',
-      capabilityFloor: 'small',
-    });
-    const session = await store.getSession('worker', sessionId);
+    const session = await startStep('review', { capabilityFloor: 'medium' });
     expect(session?.model).toBe('pinned-2b');
-    expect(await routedEvents()).toHaveLength(0);
-  });
-
-  it('GEZEL_DISABLE_MODEL_ROUTING=1 kills routing: default sticks, no event', async () => {
-    process.env.GEZEL_DISABLE_MODEL_ROUTING = '1';
-    mock.script('ok');
-    const { sessionId } = await manager.startHandoffSession({
-      gezelId: 'worker',
-      projectId: 'p1',
-      taskRef: 'p1/1',
-      stepId: 'build',
-      capabilityFloor: 'small',
-      bookCatalogId: 'cb-test',
-    });
-    const session = await store.getSession('worker', sessionId);
-    expect(session?.model).toBe('brain-27b');
     expect(await routedEvents()).toHaveLength(0);
   });
 });

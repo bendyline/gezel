@@ -1227,6 +1227,13 @@ export type TaskResponse = z.infer<typeof TaskResponseSchema>;
 export const TaskNoteAuthorSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('gezel'), gezelId: z.string(), name: z.string() }),
   z.object({ kind: z.literal('user') }),
+  /**
+   * Written by Gezel itself: gate verdicts, pauses, setup and script failures.
+   * These were once stored as `user`, so the app showed a gate's rejection as
+   * "You" and the model read it as the person's instruction. An older build
+   * drops a note line it cannot parse, so it hides these instead of failing.
+   */
+  z.object({ kind: z.literal('workflow') }),
 ]);
 export type TaskNoteAuthor = z.infer<typeof TaskNoteAuthorSchema>;
 

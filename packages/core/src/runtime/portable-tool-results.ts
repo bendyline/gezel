@@ -16,6 +16,7 @@ import {
   createTaskText,
   editedText,
   formatWorkspaceRead,
+  gateLoopBackTarget,
   getScriptRunText,
   getTaskText,
   listArtifactsText,
@@ -150,8 +151,16 @@ export async function portableToolResultText(
       const ref = String(args.ref);
       const stepId = String(args.stepId ?? value.completedStepId ?? '');
       const gate = value.gate as (AdvanceGateOutcome & { decision?: string }) | undefined;
-      if (gate?.decision === 'reject')
-        return { text: advanceGateFailureText(ref, stepId, gate), isError: true };
+      if (gate?.decision === 'reject') {
+        const loopedBackTo = gateLoopBackTarget(value.task as Task | undefined, stepId);
+        return {
+          text: advanceGateFailureText(ref, stepId, {
+            ...gate,
+            ...(loopedBackTo ? { loopedBackTo } : {}),
+          }),
+          isError: true,
+        };
+      }
       if (!value.task) return undefined;
       return ok(advanceTaskStepText(ref, stepId, value.task as Task));
     }

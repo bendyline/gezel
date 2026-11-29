@@ -17,6 +17,7 @@ import {
   useState,
 } from 'react';
 import { api } from '../api.js';
+import { taskNoteAuthorLabel } from '../labels.js';
 import { DropdownChevron, DropdownMenu, Tabs } from '../primitives/index.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
 import { useEffectiveTheme } from '../theme.js';
@@ -1379,7 +1380,7 @@ function TaskRailCard({
                           size={22}
                         />
                       )}
-                      <span>{note.author.kind === 'user' ? 'You' : note.author.name}</span>
+                      <span>{taskNoteAuthorLabel(note.author)}</span>
                     </span>
                     <time dateTime={note.at} title={note.at}>
                       {formatTaskNoteTime(note.at)}

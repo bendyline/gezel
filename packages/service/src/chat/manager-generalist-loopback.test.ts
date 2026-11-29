@@ -207,7 +207,7 @@ async function recoveryPrompts(ref: string): Promise<number> {
 
 async function gateRejections(num: number, stepId: string): Promise<number> {
   return (await store.listTaskNotes('p1', num, stepId)).filter((note) =>
-    note.text.startsWith('# Gate — not yet met'),
+    note.text.startsWith('# Gate — sent back to'),
   ).length;
 }
 

@@ -133,7 +133,7 @@ export async function pauseHostForPausedCrew(
     await tasks
       .appendNote(host.projectId, host.num, {
         text: pausedCrewNote(stepName, stepId, paused),
-        author: { kind: 'user' },
+        author: { kind: 'workflow' },
         stepId,
       })
       .catch(() => {});

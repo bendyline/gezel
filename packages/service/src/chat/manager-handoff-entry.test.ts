@@ -23,8 +23,8 @@ import { ChatManager } from './manager.js';
  * its entry step through the real TaskRunner, and prove the worker
  * lands in a TASK-SCOPED session — taskRef/stepId on the record, the
  * step procedure + gate contract in the system prompt, the entry-kind
- * seed message, and Theme C capability-floor routing firing for step 1
- * (developer role → small floor → routed off the 27b default).
+ * seed message, and step 1 staying on the 27b Default model although its
+ * developer role carries a small capability floor (routing is opt-in).
  */
 
 const noopMemory = {
@@ -255,11 +255,12 @@ describe('single-channel kickoff (D1)', () => {
       taskTitle: 'Build the landing page',
     });
 
-    // 4. Theme C floor routing fired for step 1 (developer → small → 8b).
-    expect(full?.model).toBe('worker-8b');
+    // 4. The developer step runs on the person's 27b Default model: routing
+    // is off unless asked for (choplifter, 2026-11-28, where a build step
+    // went to a 4B).
+    expect(full?.model).toBe('brain-27b');
     const routed = await history.listEvents({ kinds: ['task.step.routed'] });
-    expect(routed).toHaveLength(1);
-    expect(routed[0]?.details).toMatchObject({ ref: task.ref, model: 'worker-8b' });
+    expect(routed).toHaveLength(0);
 
     // 5. And the kickoff story is on the history log — no chat notify.
     const dispatched = await history.listEvents({ kinds: ['task.entry.dispatched'] });

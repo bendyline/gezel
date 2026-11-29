@@ -4,6 +4,7 @@ import {
   craftbookPinFloor,
   policyForDeliverable,
   producerToolsFor,
+  readsTemplateDeliverable,
   retargetEntryToolPolicy,
   retargetGateLayers,
 } from './solo-loop-policy.js';
@@ -170,6 +171,48 @@ describe('retargetGateLayers', () => {
     const extra = [{ kind: 'contains', file: 'index.html', pattern: 'game over' }];
     const layers = retargetGateLayers(policy, 'index.html', bookGate, extra);
     expect(layers.checks.some((c) => c.kind === 'contains')).toBe(true);
+  });
+});
+
+describe('readsTemplateDeliverable', () => {
+  // build-loop 1.1.2 as authored: Build watches and gates index.html in the
+  // workspace; Evaluate watches and gates its verdict in the artifacts drawer.
+  const build = {
+    advanceWhen: { file: 'index.html', minBytes: 800 },
+    gate: {
+      checks: [
+        { kind: 'minBytes', file: 'index.html', bytes: 2048 },
+        { kind: 'jsParses', file: 'index.html' },
+      ],
+      scripts: [{ name: 'checkHtmlComplete', scope: 'standard', inputs: { file: 'index.html' } }],
+    },
+  };
+  const evaluate = {
+    advanceWhen: { file: 'tasks/1/verdict.md', minBytes: 40, artifact: true },
+    gate: {
+      checks: [
+        { kind: 'contains', file: 'tasks/1/verdict.md', pattern: 'PASS', artifact: true },
+        { kind: 'notContains', file: 'tasks/1/verdict.md', pattern: 'FAIL', artifact: true },
+      ],
+    },
+  };
+
+  it('repoints the Build step, whose watch and gate read the book deliverable', () => {
+    expect(readsTemplateDeliverable(build)).toEqual({ advanceWhen: true, gate: true });
+  });
+
+  it('leaves the Evaluate step on its verdict (choplifter, 2026-11-28)', () => {
+    expect(readsTemplateDeliverable(evaluate)).toEqual({ advanceWhen: false, gate: false });
+  });
+
+  it('never treats a drawer copy of the deliverable name as the workspace deliverable', () => {
+    expect(
+      readsTemplateDeliverable({ advanceWhen: { file: 'index.html', artifact: true } }).advanceWhen,
+    ).toBe(false);
+  });
+
+  it('a step with no watch and no gate reads nothing', () => {
+    expect(readsTemplateDeliverable({})).toEqual({ advanceWhen: false, gate: false });
   });
 });
 

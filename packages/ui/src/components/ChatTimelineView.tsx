@@ -4114,7 +4114,9 @@ export function ChatTimelineView({
     const out = nestedHere && fold ? fold.nodes : els;
     if (nestedHere && fold && !fold.sessions.includes(sid)) {
       fold.sessions.push(sid);
-      const author = gezels.get(anchorRow.kind === 'message' ? anchorRow.msg.gezelId : '');
+      const author = gezels.get(
+        anchorRow.kind === 'message' ? anchorRow.msg.gezelId : anchorRow.slot.gezelId,
+      );
       const name = author
         ? displayName(
             { name: author.name, roleBasedName: author.roleBasedName },

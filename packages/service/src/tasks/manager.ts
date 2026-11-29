@@ -234,6 +234,12 @@ function describeAssignee(
   return resolveGezelName(a.gezelId) ?? a.gezelId;
 }
 
+/** Who wrote or changed a task note, as History says it. */
+function taskNoteActorName(author: TaskNoteAuthor): string {
+  if (author.kind === 'gezel') return author.name;
+  return author.kind === 'workflow' ? 'Gezel' : 'the user';
+}
+
 /**
  * The surface a step's gate rejection should speak to. Consults the gate
  * itself, not `advanceWhen` alone: a step can carry a gate without ever
@@ -1367,7 +1373,7 @@ export class TaskManager {
     if (connectorPrepNote) {
       await this.appendNote(projectId, num, {
         text: connectorPrepNote,
-        author: { kind: 'user' },
+        author: { kind: 'workflow' },
         stepId: activeStepId,
       }).catch(() => {});
     }
@@ -2475,7 +2481,7 @@ export class TaskManager {
 Step "${step.name}" (\`${step.id}\`) has been resumed ${count - 1}× after the app or service restarted, and has never finished. Each resume re-reads the whole step context before any new work happens, so this now costs a full model turn on every start with nothing to show for it.
 
 Pausing so it stops re-running unattended. Check what ${assignee} has already written for this step — the work may be nearly done — then set the task active again, split the step smaller, or hand it to a model that can finish it inside one sitting.`,
-      author: { kind: 'user' },
+      author: { kind: 'workflow' },
       stepId,
     }).catch(() => {});
     await this.setStatus(projectId, num, 'paused').catch(() => {});
@@ -2800,7 +2806,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     if (handoff && newActive) {
       await this.appendNote(projectId, num, {
         text: gateHandoffNoteText(completedStep.name, handoff),
-        author: { kind: 'user' },
+        author: { kind: 'workflow' },
         stepId: newActive,
       }).catch(() => {});
     }
@@ -2848,7 +2854,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
         if (!verdict.run) {
           await this.appendNote(projectId, num, {
             text: `Skipped "${newStep.name}": ${verdict.reason}.`,
-            author: { kind: 'user' },
+            author: { kind: 'workflow' },
             stepId: newStep.id,
           }).catch(() => {});
           log.info(`[tasks] ${updated.ref} skipped "${newStep.id}" (runWhen): ${verdict.reason}`);
@@ -3062,7 +3068,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       );
       await this.appendNote(projectId, task.num, {
         text: `# Finished on the work from before the review\n\nThe changes made after the review failed checks the work had already passed, and no attempts were left. The deliverables are back as they were before the review. The changed version is kept in \`${PROJECT_OUTCOME_REVIEW_DIR_NAME}/${task.num}/round-${round}/revision/\`.`,
-        author: { kind: 'user' },
+        author: { kind: 'workflow' },
         stepId: step.id,
       }).catch(() => {});
       return outcome;
@@ -3365,7 +3371,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
         });
         await this.appendNote(projectId, task.num, {
           text: diagnosis,
-          author: { kind: 'user' },
+          author: { kind: 'workflow' },
           stepId: step.id,
         }).catch(() => {});
         await this.setStatus(projectId, task.num, 'paused').catch(() => {});
@@ -3436,7 +3442,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       }));
       await this.appendNote(projectId, task.num, {
         text: `# Gate unavailable — task paused\n\n${message}${diagnostics ? `\n\n## Script diagnostics\n\n${diagnostics}` : ''}\n\nThis is a gate/runtime problem, not a failed deliverable check. No completion attempt was consumed. Fix the gate or runtime, then set the task active and retry.`,
-        author: { kind: 'user' },
+        author: { kind: 'workflow' },
         stepId: step.id,
       }).catch(() => {});
       log.error(
@@ -3481,14 +3487,14 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       if (advisoryLines.length > 0) {
         await this.appendNote(projectId, task.num, {
           text: `# Advisory judge notes\n\nThe step was approved; a judge check would have flagged:\n\n${advisoryLines.join('\n')}`,
-          author: { kind: 'user' },
+          author: { kind: 'workflow' },
           stepId: step.id,
         }).catch(() => {});
       }
       if (outcome.skipped.length > 0) {
         await this.appendNote(projectId, task.num, {
           text: `# Gate scripts skipped\n\nScript execution is disabled by the current security/engagement settings, so these gate scripts did not run: ${outcome.skipped.join(', ')}. The step was approved on the remaining checks (fail-open).`,
-          author: { kind: 'user' },
+          author: { kind: 'workflow' },
           stepId: step.id,
         }).catch(() => {});
       }
@@ -3620,20 +3626,24 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     // note "not yet met (attempt 2/6)" reads as a warning and pushed
     // reviewers toward clearing the check rather than doing the next
     // batch. Name it for what it is and count the passes, not the budget.
-    const noteHeading = converging
-      ? `# Gate — batch accepted, corpus incomplete (pass ${progressAttempts}/${GATE_MAX_PROGRESS_ATTEMPTS})`
-      : `# Gate — not yet met (attempt ${attempt}/${gate.maxAttempts})`;
     // The work step reads this note on its next pass; telling it to "advance
     // again" on the review's file sent it after the verdict.
     const reworkStep = reviewLoop
       ? task.craftbook.steps.find((s) => s.id === loopTarget)
       : undefined;
+    // A review that finds gaps is the loop working, so its note says where the
+    // work went rather than "not yet met", which read as a failed review.
+    const noteHeading = converging
+      ? `# Gate — batch accepted, corpus incomplete (pass ${progressAttempts}/${GATE_MAX_PROGRESS_ATTEMPTS})`
+      : reworkStep
+        ? `# Gate — sent back to "${reworkStep.name}" (round ${attempt}/${gate.maxAttempts})`
+        : `# Gate — not yet met (attempt ${attempt}/${gate.maxAttempts})`;
     const noteTail = reworkStep
       ? `The task goes back to "${reworkStep.name}" to fix the gaps the review named.`
       : 'Address these specifically, then advance again — the gate re-checks automatically.';
     await this.appendNote(projectId, task.num, {
       text: `${noteHeading}\n\n${message}\n\n${noteTail}`,
-      author: { kind: 'user' },
+      author: { kind: 'workflow' },
       stepId: step.id,
     }).catch(() => {});
     if (stage > 0) {
@@ -3768,7 +3778,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
             remaining: remaining ?? 0,
             lastMessage: rawMessage,
           }),
-          author: { kind: 'user' },
+          author: { kind: 'workflow' },
           stepId: step.id,
         }).catch(() => {});
       } else if (newTrail.length >= 2) {
@@ -3779,7 +3789,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
             trail: newTrail,
             lastMessage: rawMessage,
           }),
-          author: { kind: 'user' },
+          author: { kind: 'workflow' },
           stepId: step.id,
         }).catch(() => {});
       }
@@ -4065,7 +4075,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     const diagnostics = formatGateScriptDiagnostics([diagnostic]);
     await this.appendNote(projectId, task.num, {
       text: `# Step completion script failed — task paused\n\nThe \`onExit\` script \`${ref.name}\` could not finish step "${step.name}" (\`${step.id}\`). The step remains incomplete and no successor was activated, including any explicit jump requested by the caller.\n\n${detail}${diagnostics ? `\n\n## Script diagnostics\n\n${diagnostics}` : ''}\n\nFix the script/runtime problem, set the task active again, then retry the step completion. If this step declares multiple \`onExit\` scripts, earlier scripts may already have run and must be safe to retry.`,
-      author: { kind: 'user' },
+      author: { kind: 'workflow' },
       stepId: step.id,
     }).catch(() => {});
     if (paused) {
@@ -4210,7 +4220,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     );
     await this.appendNote(projectId, task.num, {
       text: `# Step setup failed — task paused\n\nThe \`onEnter\` script \`${ref.name}\` could not prepare step "${step.name}" (\`${step.id}\`). The assignee was not dispatched because the step's promised inputs may be missing.\n\n${detail}\n\nFix the script/runtime problem, then use Try again so setup runs before the next handoff.`,
-      author: { kind: 'user' },
+      author: { kind: 'workflow' },
       stepId: step.id,
     }).catch(() => {});
     const current = await this.requireTask(projectId, task.num);
@@ -4249,7 +4259,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     };
     await this.store.appendTaskNote(projectId, num, note);
     const ref = buildTaskRef(projectId, num);
-    const authorName = note.author.kind === 'user' ? 'the user' : note.author.name;
+    const authorName = taskNoteActorName(note.author);
     const firstLine = note.text.split('\n')[0]?.slice(0, 80) ?? '';
     await this.history?.log({
       kind: 'tasknote.appended',
@@ -4274,7 +4284,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     const removed = await this.store.deleteTaskNote(projectId, num, noteId);
     if (!removed) return null;
     const ref = buildTaskRef(projectId, num);
-    const actorName = actor.kind === 'user' ? 'the user' : actor.name;
+    const actorName = taskNoteActorName(actor);
     await this.history?.log({
       kind: 'tasknote.deleted',
       projectId,
@@ -4295,7 +4305,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     const updated = await this.store.updateTaskNote(projectId, num, noteId, text);
     if (!updated) return null;
     const ref = buildTaskRef(projectId, num);
-    const actorName = actor.kind === 'user' ? 'the user' : actor.name;
+    const actorName = taskNoteActorName(actor);
     const firstLine = text.split('\n')[0]?.slice(0, 80) ?? '';
     await this.history?.log({
       kind: 'tasknote.updated',

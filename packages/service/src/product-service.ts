@@ -1148,7 +1148,7 @@ export async function startProductService(
       'Tune or disable this via the `taskBudget` config.',
     ].join(' ');
     await tasks
-      .appendNote(projectId, num, { text: noteText, author: { kind: 'user' } })
+      .appendNote(projectId, num, { text: noteText, author: { kind: 'workflow' } })
       .catch(() => {});
     await tasks.setStatus(projectId, num, 'paused').catch(() => {});
     const budgetTask = await tasks.get(projectId, num).catch(() => null);

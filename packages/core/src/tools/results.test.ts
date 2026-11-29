@@ -18,6 +18,7 @@ import {
   createTaskText,
   crewMemberNamedIn,
   formatWorkspaceRead,
+  gateLoopBackTarget,
   listDirMissingText,
   listScriptsText,
   nearbyPathMatches,
@@ -60,6 +61,68 @@ describe('advanceGateFailureText', () => {
     expect(text).toContain('the contract checks passed, and a review found problems to fix first');
     expect(text).toContain('1. `a.md` — fix it');
     expect(text).not.toContain('attempt 1/1');
+  });
+
+  it('tells a reviewer whose rejection sent the work back to end its turn (choplifter)', () => {
+    const text = advanceGateFailureText('p/1', 'evaluate', {
+      message: '- tasks/1/verdict.md fails "no criterion is marked FAIL": found "FAIL"',
+      attempt: 1,
+      maxAttempts: 3,
+      paused: false,
+      loopedBackTo: { id: 'build', name: 'Build' },
+    });
+    expect(text).toContain('[gate_looped_back]');
+    expect(text).toContain('sent the work back to "Build" (round 1/3)');
+    expect(text).toContain('End your turn now');
+    expect(text).toContain('Retryable: false');
+    expect(text).not.toContain('call `advance_task_step` again');
+  });
+
+  it('keeps the retry wording when the step is still the active one', () => {
+    const text = advanceGateFailureText('p/1', 'build', {
+      message: '- index.html is under 2048 bytes',
+      attempt: 1,
+      maxAttempts: 4,
+      paused: false,
+    });
+    expect(text).toContain('[gate_rejected]');
+    expect(text).toContain('call `advance_task_step` again');
+  });
+
+  it('reports a pause, not a loop-back, when the budget ran out', () => {
+    const text = advanceGateFailureText('p/1', 'evaluate', {
+      message: '- verdict says FAIL',
+      attempt: 3,
+      maxAttempts: 3,
+      paused: true,
+      loopedBackTo: { id: 'build', name: 'Build' },
+    });
+    expect(text).toContain('PAUSED');
+    expect(text).not.toContain('gate_looped_back');
+  });
+});
+
+describe('gateLoopBackTarget', () => {
+  const task = (activeStepId: string, status: Task['status'] = 'active') =>
+    ({
+      status,
+      activeStepId,
+      craftbook: {
+        steps: [
+          { id: 'build', name: 'Build' },
+          { id: 'evaluate', name: 'Evaluate' },
+        ],
+      },
+    }) as unknown as Task;
+
+  it('names the step a rejection moved the task to', () => {
+    expect(gateLoopBackTarget(task('build'), 'evaluate')).toEqual({ id: 'build', name: 'Build' });
+  });
+
+  it('is undefined while the task is still on the step, or stopped', () => {
+    expect(gateLoopBackTarget(task('evaluate'), 'evaluate')).toBeUndefined();
+    expect(gateLoopBackTarget(task('build', 'paused'), 'evaluate')).toBeUndefined();
+    expect(gateLoopBackTarget(undefined, 'evaluate')).toBeUndefined();
   });
 });
 

@@ -1824,14 +1824,29 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
   const delegationToolsThisTurn = ['message_gezel', 'ensure_gezel', 'assign_task'].filter((tool) =>
     availableToolNameSet.has(tool),
   );
-  const freshProjectAction = isDelegationRole
+  const freshProjectOptions: string[] = isDelegationRole
     ? delegationToolsThisTurn.length > 0
-      ? `- **A direct chat reply or a delegation** — for opinion or recommendation questions ("what stack?", "what approach?"), answer from your own expertise. For build-shaped work, delegate to a builder gezel using ${delegationToolsThisTurn.map((tool) => `\`${tool}\``).join(' / ')}.`
-      : '- **A direct chat reply** — no delegation or workspace-write tool is wired this turn. Answer from your expertise, or explain that a builder handoff is blocked; do not fabricate a tool call.'
+      ? [
+          `- **A direct chat reply or a delegation** — for opinion or recommendation questions ("what stack?", "what approach?"), answer from your own expertise. For build-shaped work, delegate to a builder gezel using ${delegationToolsThisTurn.map((tool) => `\`${tool}\``).join(' / ')}.`,
+        ]
+      : [
+          '- **A direct chat reply** — no delegation or workspace-write tool is wired this turn. Answer from your expertise, or explain that a builder handoff is blocked; do not fabricate a tool call.',
+        ]
     : canWriteWorkspaceThisTurn
-      ? `- **A write or scaffold** — use your role-appropriate workspace-write tool for source or shippable files${artifactScratchClause}. If the task implies a browser/site/app deliverable and \`write_file\` is on your roster, land \`index.html\` before asking another Developer/Builder/Designer for advice.${imageHandoffLine}
-- **A direct chat reply** — for opinion or recommendation questions ("what stack?", "what approach?"), answer from your own expertise. There's no workspace file or artifact to consult; that's what your domain knowledge is for.`
-      : '- **A direct chat reply** — no workspace-write tool is wired this turn. If the request needs a file, explain that it is blocked instead of claiming a save.';
+      ? [
+          `- **A write or scaffold** — use your role-appropriate workspace-write tool for source or shippable files${artifactScratchClause}. If the task implies a browser/site/app deliverable and \`write_file\` is on your roster, land \`index.html\` before asking another Developer/Builder/Designer for advice.${imageHandoffLine}`,
+          `- **A direct chat reply** — for opinion or recommendation questions ("what stack?", "what approach?"), answer from your own expertise. There's no workspace file or artifact to consult; that's what your domain knowledge is for.`,
+        ]
+      : [
+          '- **A direct chat reply** — no workspace-write tool is wired this turn. If the request needs a file, explain that it is blocked instead of claiming a save.',
+        ];
+  // A task step's procedure already names the next action and where its
+  // result goes. On a read-only Evaluate step whose verdict goes to the
+  // drawer, the generic "a direct chat reply" option told the reviewer the
+  // write was blocked (choplifter, 2026-11-28).
+  const freshProjectNext = task?.step
+    ? 'your next move is the next action the **Step procedure** names — not another survey.'
+    : `your next move must be${freshProjectOptions.length > 1 ? ' one of these' : ''}:\n\n${freshProjectOptions.join('\n')}`;
   // Managed write-posture note. On a non-writable project this session loses
   // its built-in workspace-write tools, but the rest of the prompt (and the asker's
   // delegation) still talks as if files can be written — which is how a
@@ -1859,7 +1874,7 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
     ]).length > 0;
   const freshProjectAddendum =
     isFreshProject && canSurvey && !itemFocus
-      ? `\n\n---\n\n## Fresh project — skip the survey\n\nThis workspace has only ${workspaceFiles?.length ?? 0} file(s). Artifacts, memories, tasks, packages, scripts, and craftbook drawers are nearly empty too on a freshly-started project. **Don't iterate** through \`list_artifacts\` / \`list_memories\` / \`list_packages\` / \`list_scripts\` / \`list_craftbooks\` / \`list_tasks\` looking for hidden state — there is none.\n\nIf you've already called a read tool this turn and got an empty / bootstrap-only result, your NEXT tool call must be either:\n\n${freshProjectAction}\n\nDo NOT loop on reads. The runtime aborts after 5 same-args read calls and the user sees a stuck-loop warning.`
+      ? `\n\n---\n\n## Fresh project — skip the survey\n\nThis workspace has only ${workspaceFiles?.length ?? 0} file(s). Artifacts, memories, tasks, packages, scripts, and craftbook drawers are nearly empty too on a freshly-started project. **Don't iterate** through \`list_artifacts\` / \`list_memories\` / \`list_packages\` / \`list_scripts\` / \`list_craftbooks\` / \`list_tasks\` looking for hidden state — there is none.\n\nIf you've already called a read tool this turn and got an empty / bootstrap-only result, ${freshProjectNext}\n\nDo NOT loop on reads. The runtime aborts after 5 same-args read calls and the user sees a stuck-loop warning.`
       : '';
 
   const operationalGuidance = [actDontNarrate, decisionGuidance, browsingForRole.trim()]

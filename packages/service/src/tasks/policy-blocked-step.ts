@@ -163,7 +163,7 @@ async function pauseBlockedStep(
     .setStatus(projectId, task.num, 'paused')
     .catch(() => ({ ...task, status: 'paused' as const }));
   await tasks
-    .appendNote(projectId, task.num, { text: blocker.note, author: { kind: 'user' }, stepId })
+    .appendNote(projectId, task.num, { text: blocker.note, author: { kind: 'workflow' }, stepId })
     .catch(() => {});
   log.warn(blocker.logLine);
   await opts.recordVerdict?.();

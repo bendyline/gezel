@@ -34,6 +34,40 @@ export const WriteTaskNoteInputSchema = z
   })
   .strict();
 
+const NOTE_TITLE_MAX_CHARS = 120;
+
+/**
+ * The note body from whichever of `text` / `note` / `content` a call sent.
+ * Offered three names for one field, a model sometimes fills two: a title in
+ * `note` and the body in `content`. Keeping only the first dropped the body —
+ * a Gemma 4 E4B builder saved "Acceptance Criteria Locked" without its
+ * checklist, and the reviewer graded the game against criteria it invented
+ * (2026-11-28). Every distinct value is kept; a short single line leads as
+ * the title, and a value another one already contains is not repeated.
+ */
+export function taskNoteBody(args: {
+  text?: unknown;
+  note?: unknown;
+  content?: unknown;
+}): string | undefined {
+  const values: string[] = [];
+  for (const raw of [args.text, args.note, args.content]) {
+    if (typeof raw !== 'string') continue;
+    const value = raw.trim();
+    if (!value || values.some((kept) => kept.includes(value))) continue;
+    for (let i = values.length - 1; i >= 0; i--) {
+      if (value.includes(values[i] as string)) values.splice(i, 1);
+    }
+    values.push(value);
+  }
+  if (values.length === 0) return undefined;
+  const isTitle = (value: string) => !value.includes('\n') && value.length <= NOTE_TITLE_MAX_CHARS;
+  const titles = values.filter(isTitle);
+  const bodies = values.filter((value) => !isTitle(value));
+  if (bodies.length === 0) return values.join('\n\n');
+  return [...titles, ...bodies].join('\n\n');
+}
+
 /**
  * The fields both hosts accept. The desktop adds catalog craftbooks, cron,
  * fan-out and per-step deliverables on top; the portable host needs `steps`

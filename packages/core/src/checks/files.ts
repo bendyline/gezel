@@ -314,10 +314,17 @@ export async function notContainsPattern(
   const whole = match?.[0]?.replace(/\s+/g, ' ');
   const matchedText =
     whole && whole.length > 180 ? `${whole.slice(0, 60)} … ${whole.slice(-110)}` : whole;
-  const matchedSuffix = label && matchedText ? ` (matched "${matchedText}")` : '';
-  return match
-    ? { ok: false, detail: `${file} contains forbidden content${target}${matchedSuffix}` }
-    : { ok: true, detail: `${file} excludes forbidden content${target}` };
+  if (!match) return { ok: true, detail: `${file} excludes forbidden content${target}` };
+  // A label states the requirement ("no criterion is marked FAIL"), so
+  // "contains forbidden content: <label>" read as a ban on the label itself:
+  // a reviewer whose verdict rightly said FAIL took it for a format error.
+  if (label) {
+    return {
+      ok: false,
+      detail: `${file} fails "${label}"${matchedText ? `: found "${matchedText}"` : ''}`,
+    };
+  }
+  return { ok: false, detail: `${file} contains forbidden content${target}` };
 }
 
 /**

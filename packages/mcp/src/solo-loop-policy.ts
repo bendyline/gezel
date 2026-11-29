@@ -187,6 +187,38 @@ export interface RetargetableGateCheck {
   [key: string]: unknown;
 }
 
+/** The file build-loop is authored around: the file its entry step watches. */
+export const BUILD_LOOP_TEMPLATE_DELIVERABLE = 'index.html';
+
+/**
+ * Whether a build-loop step's watch or gate reads the book's own deliverable,
+ * so pinning the loop onto a brief's real deliverable should repoint it. Only
+ * the Build step does: Evaluate watches and gates its verdict file in the
+ * artifacts drawer. Retargeting every step pointed Evaluate's watch at
+ * `index.html` in the drawer, so writing the verdict never advanced the step
+ * and its prompt told the reviewer to save `index.html` there (2026-11-28);
+ * for a data deliverable the gate retarget also replaced the PASS/FAIL checks
+ * with a data-table floor, so a failing verdict would pass.
+ */
+export function readsTemplateDeliverable(
+  step: {
+    advanceWhen?: { file?: string; artifact?: boolean };
+    gate?: {
+      checks?: readonly RetargetableGateCheck[];
+      scripts?: readonly RetargetableGateScript[];
+    };
+  },
+  templateFile: string = BUILD_LOOP_TEMPLATE_DELIVERABLE,
+): { advanceWhen: boolean; gate: boolean } {
+  const watch = step.advanceWhen;
+  return {
+    advanceWhen: !!watch && watch.file === templateFile && watch.artifact !== true,
+    gate:
+      (step.gate?.checks ?? []).some((c) => c.file === templateFile && c.artifact !== true) ||
+      (step.gate?.scripts ?? []).some((r) => r.inputs?.file === templateFile),
+  };
+}
+
 /**
  * Repoint a build-loop step gate's two layers onto the real deliverable.
  * The bundled `build-loop` gate is HTML-authored ([minBytes 2048,

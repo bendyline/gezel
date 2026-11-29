@@ -106,7 +106,7 @@ describe('retryPausedTask', () => {
     expect(h.budgetResets).toEqual(['p1/7']);
     expect(h.statuses).toEqual(['active']);
     expect(h.entrances).toEqual(['p1/7']);
-    expect(h.notes[0]).toMatchObject({ author: { kind: 'user' }, stepId: 'model-system' });
+    expect(h.notes[0]).toMatchObject({ author: { kind: 'workflow' }, stepId: 'model-system' });
     expect(String(h.notes[0]?.text)).toContain('# Retry requested');
     // Continues the stalled thread so the model sees its own failed attempts.
     expect(h.enqueued).toEqual([

@@ -166,6 +166,7 @@ import {
   requiredInputsRead,
   unreadRequiredInputs,
 } from './required-input-reads.js';
+import { appendRoundText } from './round-text.js';
 import { isSseComment, readSseEvents } from './sse.js';
 import { standaloneTurnMessages } from './standalone-turn.js';
 import { type EnginePhaseEvent, StreamingSessionBase } from './streaming-session.js';
@@ -5492,7 +5493,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // at stripping. Earlier ordering meant the un-stripped prose /
         // envelope / reasoning text still landed in the persisted
         // assistant message even though the salvage worked.
-        fullText += turnContent;
+        fullText = appendRoundText(fullText, turnContent);
 
         // External tool capture: when the model invoked any caller-
         // supplied external tool, halt the loop and surface ALL

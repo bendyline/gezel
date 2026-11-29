@@ -2037,13 +2037,14 @@ export function evalDaemonEnvForTrial(opts: {
             : {}),
         }
       : {}),
-    // Capability-floor model routing is default-ON in the product but
-    // MUST be off in trials: a trial home links up to three models
-    // (chat + image + enrich/keurmeester), so routing would swap
-    // craftbook worker steps off the model under evaluation and
-    // silently corrupt every craftbook-scenario result. A future
-    // routing eval opts back in via `enableModelRouting`.
-    ...(opts.enableModelRouting ? {} : { GEZEL_DISABLE_MODEL_ROUTING: '1' }),
+    // Capability-floor model routing is off in the product unless asked
+    // for, and pinned off here even when the operator's shell turned it on:
+    // a trial home links up to three models (chat + image +
+    // enrich/keurmeester), so routing would swap craftbook worker steps
+    // off the model under evaluation and silently corrupt every
+    // craftbook-scenario result. A routing eval opts in via
+    // `enableModelRouting`.
+    GEZEL_MODEL_ROUTING: opts.enableModelRouting ? 'efficiency' : 'off',
     // A local model can author a recovery gezel pinned to Copilot/OpenAI.
     // That changes the model under test (or fails on unavailable cloud auth),
     // invalidating the trial. Cloud/CLI evals intentionally do not set this.

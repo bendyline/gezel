@@ -14,7 +14,7 @@ call, reasons unbounded, or decodes below a floor. It caught real manifest
 regressions before they wasted a whole matrix. This document describes bringing
 that thinking into the product: every installed model earns a **fitness
 profile** — a *proeve van bekwaamheid* (a journeyman's competence trial) — that
-the UI shows as capability-honest badges and that per-step routing consumes.
+the UI shows as capability-honest badges and that opt-in per-step routing consumes.
 
 The guiding rule: **fitness is advisory, never a gate.** Badges warn; routing
 prefers; nothing ever stops you from selecting a model. You own your fleet.
@@ -186,20 +186,34 @@ The predicates behind the browse hint —
 
 ## Capability floors → per-step routing
 
-The payoff: **"27B plans and repairs, 4B executes, gates verify."** Eval data
-shows small models execute well-scoped steps fine but fail planning and repair —
-so routing each craftbook step to the right-sized model is the multiplier that
-makes a heterogeneous local fleet worth assembling.
+**A gezel whose model is Default runs on the person's Default model, on every
+step.** Per-step routing is off unless it is turned on with
+`GEZEL_MODEL_ROUTING=efficiency`, and nothing in the app turns it on yet. On
+consumer hardware the right model for real work is the largest one that fits,
+and the person already chose it; a Developer step should not land on a 4B
+because a 4B clears its floor.
+
+Routing used to be on by default, as "27B plans and repairs, 4B executes": it
+sent every step to the cheapest installed model that cleared its floor. That
+put a solo Builder's whole game, and its repair pass after the review, on Gemma
+4 E4B beside an idle 26B default (2026-11-28). Small models fail planning and
+repair, the escalation that would have sent repair back up was never built, and
+routing was off in every eval, so the route-down was never measured. The ranker
+stays as the seam for a future **Efficiency** preset that sends truly trivial
+steps to a small model; it needs floors that mark which steps are trivial
+before it can be offered.
 
 A craftbook step declares a **`capabilityFloor`** (a `ModelTier`:
 `tiny|small|medium|large|cloud`). When a step doesn't set one, its
 `suggestedRole`'s registry floor applies
 ([roles/registry.ts](../packages/core/src/roles/registry.ts) — developer/designer
 = small, reviewer/planner/voorman/meester = medium, image/video = tiny). No
-floor and no role → no routing.
+floor and no role → no routing. Floors still matter with routing off: a host
+whose selected model misses a project type's floor lists the type as
+unavailable (`projectTypeHostGap`).
 
-At step handoff the TaskRunner derives the effective floor and the engine picks
-the **cheapest installed local model that clears it**
+With routing on, the TaskRunner derives the effective floor at step handoff and
+the engine picks the **cheapest installed local model that clears it**
 ([chat/model-routing.ts](../packages/service/src/chat/model-routing.ts)):
 
 1. Keep models whose tier clears the floor.
@@ -215,15 +229,14 @@ the **cheapest installed local model that clears it**
    parameter size, then resident bytes.
 
 An explicit gezel frontmatter model **pin always wins** — routing only replaces
-the config-default fallback. Routing is **default-on for craftbook worker
-sessions** on the llama-cpp engine family (mlx/ds4 are a symmetric follow-up;
-cloud providers are exempt). Interactive chats are never routed. Any routing
-failure degrades silently to normal resolution — a step is never blocked on it.
+the config-default fallback. Routing covers craftbook worker sessions on the
+llama-cpp engine family (mlx/ds4 are a symmetric follow-up; cloud providers are
+exempt). Interactive chats are never routed. Any routing failure degrades
+silently to normal resolution — a step is never blocked on it.
 
-Kill switch: `GEZEL_DISABLE_MODEL_ROUTING=1`. Every applied route emits a
-`task.step.routed` history event (`{ref, stepId, provider, model, tier,
-capabilityFloor, reason, defaultModel}`) and a `[chat] model-routing:` log line;
-a route that equals the default emits nothing.
+Every applied route emits a `task.step.routed` history event (`{ref, stepId,
+provider, model, tier, capabilityFloor, reason, defaultModel}`) and a
+`[chat] model-routing:` log line; a route that equals the default emits nothing.
 
 Gate outcomes are stamped with the working model+provider
 ([logStepGated](../packages/service/src/tasks/manager.ts)), which
@@ -232,17 +245,17 @@ rolls up per model — that's the gate-history evidence the ranker consumes,
 closing the loop from "which model ran this step" to "how did it fare."
 
 > The ranker takes the floor as a plain input, so a future gate-escalation
-> caller (Theme A stages 2/3) could pass `floor + 1` to re-route *repair* to a
-> stronger model — "27B repairs." That escalation hook is not built yet; the
-> seam is deliberately left open.
+> caller (Theme A stages 2/3) could pass `floor + 1` to lift a *repair* above
+> a small model. That escalation hook is not built yet; an Efficiency preset
+> would want it.
 
 ### Evals
 
-Capability-floor routing is **forced OFF in every eval trial**
-(`GEZEL_DISABLE_MODEL_ROUTING=1` in `evalDaemonEnvForTrial`): a trial home links
-several models (chat + image + enrich), and default-on routing would swap
-craftbook worker steps off the model under evaluation and corrupt the result. A
-dedicated routing eval opts back in via `TrialOptions.enableModelRouting`.
+Every eval trial daemon gets `GEZEL_MODEL_ROUTING=off` from
+`evalDaemonEnvForTrial`, so an operator's shell cannot turn routing on: a trial
+home links several models (chat + image + enrich), and routing would swap
+craftbook worker steps off the model under evaluation. A dedicated routing eval
+opts in via `TrialOptions.enableModelRouting`.
 
 ## Where things live
 

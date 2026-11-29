@@ -563,6 +563,27 @@ export interface AdvanceGateOutcome {
   scriptRuns?: readonly { scriptName: string; runId?: string; error?: string }[];
   /** An outcome review held the step; `message` is the review itself. */
   review?: 'self' | 'fresh';
+  /**
+   * The rejection moved the task to another step: a review whose failures
+   * route back to the work step. See {@link gateLoopBackTarget}.
+   */
+  loopedBackTo?: { id: string; name: string };
+}
+
+/**
+ * The step a refused `advance_task_step` moved the task to, read from the task
+ * the call answered with: a gate whose rejections route to another step (a
+ * review sending work back to Build) has already reactivated it. Undefined
+ * when the task is still on `stepId` or stopped.
+ */
+export function gateLoopBackTarget(
+  task: Pick<Task, 'status' | 'activeStepId' | 'craftbook'> | undefined,
+  stepId: string,
+): { id: string; name: string } | undefined {
+  if (!task || task.status !== 'active' || !task.activeStepId) return undefined;
+  if (task.activeStepId === stepId) return undefined;
+  const step = task.craftbook?.steps.find((s) => s.id === task.activeStepId);
+  return { id: task.activeStepId, name: step?.name ?? task.activeStepId };
 }
 
 /** The error an `advance_task_step` returns when its gate or exit hook refused the step. */
@@ -582,6 +603,22 @@ export function advanceGateFailureText(
           : 'the contract checks passed; review your deliverables first.'
       }\n\n${gate.message}`,
       { code: 'outcome_review', retryable: true },
+    );
+  }
+  // A rejection that routes to another step is the loop working. Told to
+  // "address these and call advance_task_step again", a reviewer whose
+  // verdict correctly said FAIL tried to rewrite the verdict and then to
+  // pause the task, and its turn ran on for two minutes beside the Build
+  // pass the gate had already started (choplifter, 2026-11-28).
+  if (gate.loopedBackTo && !gate.paused && gate.hook !== 'onExit' && !gate.infrastructureError) {
+    const back = gate.loopedBackTo.name;
+    const round =
+      gate.attempt !== undefined && gate.maxAttempts !== undefined
+        ? ` (round ${gate.attempt}/${gate.maxAttempts})`
+        : '';
+    return toolErrorText(
+      `Step "${stepId}" on ${ref} sent the work back to "${back}"${round}:\n\n${gate.message}\n\nThat is the loop working, not a mistake in your file: when the check finds gaps, the work goes back to be fixed. Your pass on "${stepId}" is over. Do not rewrite your deliverable, and do not pause or change the task. End your turn now; "${back}" works from the gaps in the task notes.`,
+      { code: 'gate_looped_back', retryable: false },
     );
   }
   // A declarative gate can reject the work, or an onExit lifecycle

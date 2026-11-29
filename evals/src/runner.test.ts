@@ -504,13 +504,13 @@ describe('behaviorEnvForTrial', () => {
 
 describe('evalDaemonEnvForTrial', () => {
   it('disables post-turn memory extraction AND capability-floor routing for eval daemons', () => {
-    // Routing is force-OFF: a trial home links several models (chat + image +
-    // enrich), so default-on routing would swap craftbook worker steps off the
-    // model under evaluation and corrupt the result.
+    // Routing is pinned off even when the operator's shell turned it on: a
+    // trial home links several models (chat + image + enrich), so routing
+    // would swap craftbook worker steps off the model under evaluation.
     expect(evalDaemonEnvForTrial({})).toEqual({
       GEZEL_DISABLE_MEMORY_EXTRACTION: '1',
       GEZEL_DISABLE_EMBEDDINGS: '1',
-      GEZEL_DISABLE_MODEL_ROUTING: '1',
+      GEZEL_MODEL_ROUTING: 'off',
       GEZEL_EVAL_REUSE_PREPARED_CONNECTOR_CORPORA: '1',
     });
   });
@@ -521,9 +521,10 @@ describe('evalDaemonEnvForTrial', () => {
     expect(env).toHaveProperty('GEZEL_KNOWLEDGE_PREWARM_TIMEOUT_MS', '30000');
   });
 
-  it('enableModelRouting opts back in (a dedicated routing eval)', () => {
-    expect(evalDaemonEnvForTrial({ enableModelRouting: true })).not.toHaveProperty(
-      'GEZEL_DISABLE_MODEL_ROUTING',
+  it('enableModelRouting opts in (a dedicated routing eval)', () => {
+    expect(evalDaemonEnvForTrial({ enableModelRouting: true })).toHaveProperty(
+      'GEZEL_MODEL_ROUTING',
+      'efficiency',
     );
   });
 
@@ -560,7 +561,7 @@ describe('evalDaemonEnvForTrial', () => {
     expect(evalDaemonEnvForTrial({ craftbookDocFormat: 'json' })).toEqual({
       GEZEL_DISABLE_MEMORY_EXTRACTION: '1',
       GEZEL_DISABLE_EMBEDDINGS: '1',
-      GEZEL_DISABLE_MODEL_ROUTING: '1',
+      GEZEL_MODEL_ROUTING: 'off',
       GEZEL_EVAL_REUSE_PREPARED_CONNECTOR_CORPORA: '1',
       GEZEL_CRAFTBOOK_DOC_FORMAT: 'json',
     });

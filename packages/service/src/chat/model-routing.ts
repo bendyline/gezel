@@ -1,9 +1,10 @@
 /**
- * Capability-floor model routing — pick the cheapest installed local
- * model that clears a craftbook step's floor. "27B plans and repairs,
- * 4B executes, gates verify": small models execute well-scoped steps
- * fine; per-step routing is what makes a heterogeneous local fleet pay
- * off. See docs/model-fitness.md and docs/local-model-strategy-2026-07.md §4-C.
+ * Capability-floor model routing — pick the cheapest installed local model
+ * that clears a craftbook step's floor. Off unless `GEZEL_MODEL_ROUTING=efficiency`:
+ * a gezel whose model is Default runs on the person's Default model, because
+ * cheapest-clearing sent a solo Builder's game and its repair pass to a 4B
+ * beside an idle 26B default (choplifter, 2026-11-28). This ranker is what a
+ * future "Efficiency" preset turns on. See docs/model-fitness.md.
  *
  * Pure module: no I/O, no logging. ChatManager assembles the
  * candidates/evidence and applies the decision at session build
@@ -81,9 +82,9 @@ export interface RoutedModelDecision {
 /** Mirrors the fitness probe's throughput floor (checks.ts). */
 export const MIN_ROUTING_GEN_TPS = 3;
 
-/** Kill switch — same shape as GEZEL_DISABLE_GATE_ESCALATION. */
-export function modelRoutingDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.GEZEL_DISABLE_MODEL_ROUTING === '1';
+/** Opt-in switch; the seam a future "Efficiency" preset in Settings replaces. */
+export function modelRoutingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.GEZEL_MODEL_ROUTING === 'efficiency';
 }
 
 /** Adapt C1's resolved fitness records into the ranker's lookup. */

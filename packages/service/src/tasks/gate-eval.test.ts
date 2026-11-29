@@ -1010,7 +1010,7 @@ describe('evaluateGate', () => {
     );
     expect(res.pass).toBe(false);
     expect(res.failures[0]).toBe(
-      'press-release.md contains forbidden content: remove promotional wording (matched "significant")',
+      'press-release.md fails "remove promotional wording": found "significant"',
     );
   });
 

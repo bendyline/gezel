@@ -170,7 +170,7 @@ async function retryOwnStep(deps: TaskRetryDeps, task: Task): Promise<TaskRetryR
   await deps.tasks
     .appendNote(projectId, num, {
       text: '# Retry requested\n\nThe user asked for another attempt at this step. The re-drive and completion-gate budgets were reset, so the counters that paused the task are no longer spent. Read the note above this one for why it stopped, and take a different approach — repeating the attempt that failed will pause it again.',
-      author: { kind: 'user' },
+      author: { kind: 'workflow' },
       ...(stepId ? { stepId } : {}),
     })
     .catch(() => {});

@@ -45,6 +45,7 @@ import {
   useViewLocation,
 } from '../components/view-history/ViewHistoryContext.js';
 import { useSerializedAutosave } from '../hooks/useSerializedAutosave.js';
+import { taskNoteAuthorLabel } from '../labels.js';
 import { Select } from '../primitives/index.js';
 import { formatAbsoluteTime, formatRelativeTime } from '../relative-time.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
@@ -949,7 +950,7 @@ export function TaskDetail({
                 const step = n.stepId
                   ? task.craftbook.steps.find((s) => s.id === n.stepId)
                   : undefined;
-                const authorLabel = n.author.kind === 'user' ? 'You' : n.author.name;
+                const authorLabel = taskNoteAuthorLabel(n.author);
                 const authorGezelId = n.author.kind === 'gezel' ? n.author.gezelId : undefined;
                 const authorGezel = authorGezelId
                   ? gezels.find((gezel) => gezel.id === authorGezelId)

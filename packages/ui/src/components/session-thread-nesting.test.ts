@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { pinActiveThreadLast } from './active-thread-pin.js';
 import { nestChildSessionThreads } from './session-thread-nesting.js';
 import {
   type ThreadInputRow,
@@ -144,6 +145,71 @@ describe('nestChildSessionThreads', () => {
 
     expect(sessionOrder(nested.items)).toEqual(['visible-child']);
     expect(nested.depthBySession.get('visible-child')).toBe(0);
+  });
+});
+
+describe('nestChildSessionThreads with a live-only child', () => {
+  interface Slot {
+    parentSession?: { sessionId: string };
+  }
+  type LiveRow = ThreadInputRow<Msg, Slot, { id: string }, never>;
+
+  function said(sessionId: string, at: string, role: 'user' | 'assistant'): LiveRow {
+    return { kind: 'message', at, msg: { sessionId, role, content: `${sessionId}@${at}`, at } };
+  }
+
+  function live(sessionId: string, startedAt: string, parentSessionId?: string): LiveRow {
+    return {
+      kind: 'streaming',
+      sessionId,
+      at: startedAt,
+      threadAt: startedAt,
+      slot: parentSessionId ? { parentSession: { sessionId: parentSessionId } } : {},
+    };
+  }
+
+  // A worker the Meester just launched has no saved message the timeline
+  // shows, only its live row. It rendered above the turn that launched it.
+  const rows = (): LiveRow[] => [
+    said('meester', '2026-08-01T09:00:00Z', 'user'),
+    said('meester', '2026-08-01T09:00:30Z', 'assistant'),
+    said('meester', '2026-08-01T10:00:00Z', 'user'),
+    said('meester', '2026-08-01T10:00:40Z', 'assistant'),
+    live('worker', '2026-08-01T10:00:20Z', 'meester'),
+  ];
+
+  it('places the worker after the turn that launched it, below the pinned active thread', () => {
+    const pinned = pinActiveThreadLast(
+      buildTimelineThreads<Msg, Slot, { id: string }, never>(rows()),
+      'meester',
+      Date.parse('2026-08-01T10:01:00Z'),
+    );
+    expect(pinned.flatMap((item) => (item.kind === 'thread' ? [item.at] : []))).toEqual([
+      '2026-08-01T09:00:00Z',
+      '2026-08-01T10:00:20Z',
+      '2026-08-01T10:00:00Z',
+    ]);
+
+    const nested = nestChildSessionThreads(pinned);
+    expect(nested.items.flatMap((item) => (item.kind === 'thread' ? [item.at] : []))).toEqual([
+      '2026-08-01T09:00:00Z',
+      '2026-08-01T10:00:00Z',
+      '2026-08-01T10:00:20Z',
+    ]);
+    expect(nested.depthBySession.get('worker')).toBe(1);
+    expect(nested.branchBySession.get('meester')).toMatchObject({ hasChildren: true });
+  });
+
+  it('leaves a live thread with no parent link where it was', () => {
+    const threads = buildTimelineThreads<Msg, Slot, { id: string }, never>([
+      said('meester', '2026-08-01T10:00:00Z', 'user'),
+      live('worker', '2026-08-01T10:00:20Z'),
+    ]);
+    const nested = nestChildSessionThreads(threads);
+    expect(
+      nested.items.flatMap((item) => (item.kind === 'thread' ? [item.sessionId] : [])),
+    ).toEqual(['meester', 'worker']);
+    expect(nested.depthBySession.get('worker')).toBe(0);
   });
 });
 

@@ -251,7 +251,7 @@ async function generateOnDaemon(
       extraEnv: {
         GEZEL_LLAMA_NUM_CTX: String(DOCBENCH_LAUNCH_CONTEXT),
         // Routing would move work off the model under test.
-        GEZEL_DISABLE_MODEL_ROUTING: '1',
+        GEZEL_MODEL_ROUTING: 'off',
         ...(engine.provider === 'apple-foundation-models'
           ? { GEZEL_APPLE_FM_BIN: appleFmHelperPath() ?? '' }
           : {}),

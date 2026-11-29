@@ -679,11 +679,10 @@ export interface TrialOptions {
    */
   disableBackgroundEnrich?: boolean;
   /**
-   * Opt back IN to capability-floor model routing
-   * (`GEZEL_DISABLE_MODEL_ROUTING` is set in every trial daemon by
-   * default — multi-model trial homes would otherwise let routing swap
-   * craftbook worker steps off the model under evaluation). Only a
-   * dedicated routing eval should set this.
+   * Opt IN to capability-floor model routing (`GEZEL_MODEL_ROUTING=efficiency`;
+   * every other trial daemon gets `off` — multi-model trial homes would
+   * otherwise let routing swap craftbook worker steps off the model under
+   * evaluation). Only a dedicated routing eval should set this.
    */
   enableModelRouting?: boolean;
 }

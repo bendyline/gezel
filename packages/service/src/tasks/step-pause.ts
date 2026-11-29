@@ -51,7 +51,7 @@ export async function pauseTaskAfterFailedHandoff(
   await tasks
     .appendNote(projectId, num, {
       text: failedHandoffNote(stepId, detail),
-      author: { kind: 'user' },
+      author: { kind: 'workflow' },
       stepId,
     })
     .catch(() => {});
@@ -88,7 +88,7 @@ export async function pauseTaskStoppedByUser(
   await tasks
     .appendNote(projectId, num, {
       text: `# Stopped\n\nYou stopped step \`${stepId}\` while it was running, so the task is paused. Resume it when you want the step to continue.`,
-      author: { kind: 'user' },
+      author: { kind: 'workflow' },
       stepId,
     })
     .catch(() => {});
