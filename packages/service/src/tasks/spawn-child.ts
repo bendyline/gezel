@@ -1,4 +1,5 @@
 import {
+  type ModelRoute,
   type Task,
   type TaskAssignee,
   type TaskCraftbook,
@@ -111,8 +112,10 @@ export function buildSpawnedChildTask(opts: {
   now: string;
   /** A person's Run now: the child starts now, not at the next shift. */
   runNow?: boolean;
+  /** Efficiency mode's lighter model for this child (see `Task.modelRoute`). */
+  modelRoute?: ModelRoute | undefined;
 }): Task {
-  const { parent, num, craftbook, assignee, variation, now, runNow } = opts;
+  const { parent, num, craftbook, assignee, variation, now, runNow, modelRoute } = opts;
   const title = variation?.title ?? parent.title;
   const description = variation?.description ?? craftbook.description ?? parent.description;
   const plan = variation?.plan ?? craftbook.plan ?? parent.plan;
@@ -142,6 +145,7 @@ export function buildSpawnedChildTask(opts: {
     // Same run, same mode — never re-resolved for a child.
     ...(parent.executionMode ? { executionMode: parent.executionMode } : {}),
     ...(parent.strategy ? { strategy: parent.strategy } : {}),
+    ...(modelRoute ? { modelRoute } : {}),
     craftbook,
     ...(parent.cliTrustedScriptHashes
       ? { cliTrustedScriptHashes: parent.cliTrustedScriptHashes }

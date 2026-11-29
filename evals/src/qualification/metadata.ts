@@ -120,6 +120,8 @@ export async function writeQualificationMetadata(
     provider: opts.engine ?? 'llama-cpp',
     model: opts.modelId,
     generalist: opts.generalistMode ?? 'auto',
+    // Only when on, so the treatment hash of every Full-power trial is unchanged.
+    ...(opts.efficiency === 'on' ? { efficiency: 'on' as const } : {}),
     repairPolicy: scenario.repairPolicy ?? 'harness',
     qualification: opts.qualification,
     forceBehaviors: opts.forceBehaviors ?? [],

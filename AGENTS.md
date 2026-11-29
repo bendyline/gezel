@@ -485,6 +485,15 @@ One switch — `config.generalistMode: 'auto' | 'on' | 'off'` (Settings → Arti
 - **Migration.** `executionDensity` (`flat` ≙ `on`, `scaffold` ≙ `off`) is migrated once by `Store.ensureLayout`; the schema still declares it (a non-strict object would otherwise strip it before the migration saw it). Evals: `--generalist auto|on|off` replaces `--render-mode`.
 - **Log marker.** `[tasks] <ref> generalist-mode resolved=<mode> setting=<s> provider=<p> tier=<t>` at create — the eval harness reads it; keep the shape.
 
+### Efficiency mode
+
+A gezel set to Default runs on the person's Default model: that is **Full power**, the default (`config.modelRouting` unset or `off`). **Efficiency** (`'efficiency'`, Settings → Artificial intelligence → "Model use", behind the work-in-progress switch until its eval gate passes) keeps the Default model as the power model and moves only work **marked light** to a lighter model of the same provider. Rules in [core/src/model-efficiency.ts](packages/core/src/model-efficiency.ts); contract in [docs/model-fitness.md](docs/model-fitness.md). `GEZEL_MODEL_ROUTING=off|efficiency` overrides the setting; eval trials pin `off` unless run with `--efficiency on`.
+
+- **Light means marked.** `modelNeed: 'light'` on a craftbook step or book (`'full'` opts a step out), or `modelNeed: 'light'` on a background `oneShotCompletion` (memory extraction, summaries, compaction, lessons, growth proposals, the Meester status, the ambient dashboard). Floors are minimums that bound the pick, never a reason to move: routing on floors put a Builder's game on a 4B beside an idle 26B (2026-11-28). A gezel's own model, a Night Shift override and `consult_<role>` teammates are never moved.
+- **The unit that moves owns a conversation.** A stepwise task's light step at dispatch; a one-owner task only when every step is light, decided at create and stamped as `Task.modelRoute` so `auto` reads the strategy for the lighter model; a fanout child inherits or gets its own. Never change a live session's model.
+- **The pick.** On this computer, `config.efficientModel[provider]` or the lightest installed model lighter than the Default one and at least `small`, and only one already loaded or fitting beside it with nothing unloaded (chores: loaded only). On Claude and ChatGPT, one step down within a generation among the listed models (Opus to Sonnet, Sonnet to Haiku, Sol to Luna); effort clamped to the lighter model.
+- **One try.** A non-converging gate rejection, a failed turn, or a person's Try again hands the work back to the Default model in a fresh session (`modelRoute.releasedAt`, history `task.route.released`). Never feed a route to tier collapse.
+
 ### History (audit log)
 
 A first-class, append-only log of meaningful events across the install. Stored as JSONL at `~/.gezel/history.jsonl` (global) and `~/.gezel/projects/{id}/history.jsonl` (per-project). `HistoryManager` (in `packages/service/src/history/manager.ts`) owns both writes and reads.

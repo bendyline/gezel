@@ -25,6 +25,8 @@ export function configResponseFields(config: GezelConfig): Record<string, unknow
     generalistMode: config.generalistMode,
     taskStrategy: config.taskStrategy,
     taskReview: config.taskReview,
+    modelRouting: config.modelRouting,
+    efficientModel: config.efficientModel,
     ollamaBaseUrl: config.ollamaBaseUrl,
     autoStartOllama: config.autoStartOllama ?? true,
     ollamaNumCtx: config.ollamaNumCtx,

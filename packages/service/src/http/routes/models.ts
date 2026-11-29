@@ -121,6 +121,21 @@ export function modelsRoutes(ctx: ServiceContext): Hono {
   });
 
   /**
+   * The lighter model Efficiency mode would use on its own for a provider,
+   * for the "Automatic" row of Settings → Model use. `model` is null when
+   * nothing lighter is available.
+   */
+  app.get('/efficient', async (c) => {
+    const provider = parseProvider(c.req.query('provider'));
+    const pick = await ctx.chat.previewEfficientModel(provider);
+    return c.json({
+      provider,
+      model: pick?.model ?? null,
+      ...(pick ? { reason: pick.reason } : {}),
+    });
+  });
+
+  /**
    * Probe whether the configured credentials for a provider actually work.
    * Drives the "green checkmark" on the Home tab's onboarding section. Always
    * returns 200 with `{ok, modelCount?, error?}` so the UI can show the

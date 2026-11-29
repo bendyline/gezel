@@ -851,6 +851,12 @@ export async function startProductService(
   chat.setTierCollapser((projectId, num, opts) =>
     tasks.collapseCraftbookForTier(projectId, num, opts),
   );
+  chat.setStepModelRouteRecorder((projectId, num, stepId, route) =>
+    tasks.recordStepModelRoute(projectId, num, stepId, route),
+  );
+  chat.setLightRouteRetrier((projectId, num, stepId, reason) =>
+    tasks.retryStepOnDefaultModel(projectId, num, stepId, reason),
+  );
 
   // Quota reserve for cloud-subscription night work — one verdict source
   // shared by the runner's per-handoff admission gate and the manager's

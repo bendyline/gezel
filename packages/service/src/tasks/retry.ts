@@ -44,7 +44,8 @@ export interface TaskRetryDeps {
     | 'resetStepRecoveryBudget'
     | 'ensureActiveStepEntered'
     | 'listChildren'
-  >;
+  > &
+    Partial<Pick<TaskManager, 'releaseModelRoute'>>;
   taskRunner: Pick<TaskRunner, 'enqueueHandoff'>;
   /** Optional so tests can drive the helper without a ChatManager. */
   chat?: { resetTaskBudget(taskRef: string): void };
@@ -228,6 +229,16 @@ async function retryOwnStep(deps: TaskRetryDeps, task: Task): Promise<TaskRetryR
     };
   }
 
+  // A person's Retry runs on the Default model. Work Efficiency mode had
+  // moved to a lighter model starts a fresh session there: a session never
+  // changes model, so the lighter model's thread cannot carry on.
+  const releasedTask =
+    (await deps.tasks.releaseModelRoute?.(projectId, num, { reason: 'Try again' })) ?? false;
+  const releasedStep =
+    (await deps.tasks.releaseModelRoute?.(projectId, num, {
+      stepId: preparedStepId,
+      reason: 'Try again',
+    })) ?? false;
   deps.taskRunner.enqueueHandoff({
     gezelId,
     projectId,
@@ -236,7 +247,7 @@ async function retryOwnStep(deps: TaskRetryDeps, task: Task): Promise<TaskRetryR
     kind: 'retry',
     // Continue the thread that stalled: its tool evidence and the model's
     // own failed attempts are the context a second try needs.
-    resumeExisting: true,
+    ...(releasedTask || releasedStep ? {} : { resumeExisting: true }),
     ...(prepared.nightShift?.enabled === true ? { nightShift: true } : {}),
     ...(preparedStep.lastActivatedAt ? { activationAt: preparedStep.lastActivatedAt } : {}),
   });

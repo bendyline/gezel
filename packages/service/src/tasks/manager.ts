@@ -11,6 +11,7 @@ import {
   type GateScriptRef,
   type GezelConfig,
   MAX_RESTART_RESUMES,
+  type ModelRoute,
   type NewCraftbookStep,
   type NormalizedStepGate,
   OUTCOME_REVIEW_MAX_ROUNDS,
@@ -39,6 +40,8 @@ import {
   applyStepPatch,
   assertCraftbookGraph,
   assignOwnerApprovalSteps,
+  bookLightRouteFloor,
+  bookRunsLight,
   taskRef as buildTaskRef,
   createLogger,
   executionModeForStrategy,
@@ -93,7 +96,11 @@ import {
   taskInterpolationContext,
 } from './craftbook-instantiation.js';
 import { nextCronFire, parseCron } from './cron.js';
-import { type ExecutionModeResolver, applyExecutionMode } from './execution-mode.js';
+import {
+  type ExecutionModeResolver,
+  type LightRouteResolver,
+  applyExecutionMode,
+} from './execution-mode.js';
 import { carryFanoutLoopGateAttempts } from './fanout-revision.js';
 import { gateDampingHash } from './gate-damping.js';
 import {
@@ -454,6 +461,7 @@ export class TaskManager {
   private craftbookResolver?: CraftbookResolver;
   private roleResolver?: RoleResolver;
   private executionModeResolver?: ExecutionModeResolver;
+  private lightRouteResolver?: LightRouteResolver;
   private outcomeReviewer?: OutcomeReviewer;
   private outcomeReviewRestore?: OutcomeReviewRestore;
   private requestRefResolver?: RequestRefResolver;
@@ -823,6 +831,43 @@ export class TaskManager {
   /** Wire the execution-mode resolver (generalist vs stepwise). See {@link ExecutionModeResolver}. */
   setExecutionModeResolver(fn: ExecutionModeResolver): void {
     this.executionModeResolver = fn;
+  }
+
+  /** Wire Efficiency mode's whole-task pick for fanout children. See {@link LightRouteResolver}. */
+  setLightRouteResolver(fn: LightRouteResolver): void {
+    this.lightRouteResolver = fn;
+  }
+
+  /**
+   * The lighter model a fanout child runs on: its host's route while that
+   * route was not handed back, else, for a one-owner child whose every step
+   * is light, a fresh pick for its owner. A stepwise child moves step by
+   * step at dispatch instead.
+   */
+  private async childModelRoute(
+    parent: Task,
+    craftbook: TaskCraftbook,
+    assignee: TaskAssignee,
+    now: string,
+  ): Promise<ModelRoute | undefined> {
+    if (parent.modelRoute && !parent.modelRoute.releasedAt) return parent.modelRoute;
+    if (parent.modelRoute || parent.executionMode !== 'generalist') return undefined;
+    if (!this.lightRouteResolver || !bookRunsLight(craftbook)) return undefined;
+    try {
+      const route = await this.lightRouteResolver({
+        projectId: parent.projectId,
+        ...(assignee.kind === 'gezel' ? { gezelId: assignee.gezelId } : {}),
+        ...(parent.nightShift?.enabled ? { nightShift: true } : {}),
+        floor: bookLightRouteFloor(craftbook),
+      });
+      return route ? { ...route, at: now } : undefined;
+    } catch (err) {
+      log.warn(
+        `[tasks] efficiency route for a child of ${parent.ref} failed; it runs on the Default model:`,
+        err instanceof Error ? err.message : err,
+      );
+      return undefined;
+    }
   }
 
   /** Wire the outcome review. See {@link OutcomeReviewer}. */
@@ -1208,6 +1253,7 @@ export class TaskManager {
       : undefined;
     let strategyOptions =
       strategy === 'outcome' || input.strategyOptions?.contract ? input.strategyOptions : undefined;
+    let modelRoute: ModelRoute | undefined;
     if (!isDraft) {
       const applied = await applyExecutionMode(this.executionModeResolver, {
         projectId,
@@ -1226,6 +1272,7 @@ export class TaskManager {
       strategyOptions = applied.strategyOptions;
       craftbook = applied.craftbook;
       spawnsCraftbook = applied.spawnsCraftbook;
+      modelRoute = applied.modelRoute;
     }
     const activeStepId = craftbook.entryStepId;
     if (!isDraft) {
@@ -1275,6 +1322,7 @@ export class TaskManager {
       ...(strategy ? { strategy } : {}),
       ...(requestedStrategy !== 'auto' ? { requestedStrategy } : {}),
       ...(strategyOptions ? { strategyOptions } : {}),
+      ...(modelRoute ? { modelRoute } : {}),
       craftbook,
       ...(input.trustScripts || extras?.trustedScriptHashes?.length
         ? {
@@ -1354,6 +1402,9 @@ export class TaskManager {
         assignee: task.assignee,
         ...(executionMode ? { executionMode } : {}),
         ...(strategy ? { strategy } : {}),
+        ...(modelRoute
+          ? { modelRoute: { provider: modelRoute.provider, model: modelRoute.model } }
+          : {}),
         ...(spawnsCraftbook ? { spawnSteps: spawnsCraftbook.steps.length } : {}),
         ...(fanout ? { fanout: { count: fanout.count } } : {}),
         ...(sources.length > 0 ? { sourceCraftbookIds: sources } : {}),
@@ -1769,6 +1820,7 @@ export class TaskManager {
       strategy: applied.strategy,
       ...(requested !== 'auto' ? { requestedStrategy: requested } : {}),
       ...(applied.strategyOptions ? { strategyOptions: applied.strategyOptions } : {}),
+      ...(applied.modelRoute ? { modelRoute: applied.modelRoute } : {}),
       craftbook,
       activeStepId: entry,
       updatedAt: now,
@@ -2139,6 +2191,90 @@ export class TaskManager {
       details: { ref: next.ref, stepCount: steps.length },
     });
     return next;
+  }
+
+  /**
+   * Record the lighter model Efficiency mode ran a light step on. Never
+   * replaces a route that was handed back to the Default model.
+   */
+  async recordStepModelRoute(
+    projectId: string,
+    num: number,
+    stepId: string,
+    route: ModelRoute,
+  ): Promise<void> {
+    await this.mutateTask(projectId, num, (task) => {
+      const idx = task.craftbook.steps.findIndex((s) => s.id === stepId);
+      const step = idx >= 0 ? task.craftbook.steps[idx] : undefined;
+      if (!step || step.modelRoute?.releasedAt) return null;
+      if (step.modelRoute?.provider === route.provider && step.modelRoute.model === route.model) {
+        return null;
+      }
+      const steps = [...task.craftbook.steps];
+      steps[idx] = { ...step, modelRoute: route };
+      return { ...task, craftbook: { ...task.craftbook, steps }, updatedAt: nowIso() };
+    });
+  }
+
+  /**
+   * Hand light work back to the Default model after its one try. With a
+   * step, releases that step's route; without one, the whole task's route.
+   * Returns false when nothing was routed or it was already released, so
+   * the caller knows whether a fresh dispatch on the Default model is due.
+   */
+  async releaseModelRoute(
+    projectId: string,
+    num: number,
+    opts: { stepId?: string; reason: string },
+  ): Promise<boolean> {
+    const at = nowIso();
+    let released: ModelRoute | undefined;
+    await this.mutateTask(projectId, num, (task) => {
+      released = undefined;
+      if (opts.stepId === undefined) {
+        if (!task.modelRoute || task.modelRoute.releasedAt) return null;
+        released = task.modelRoute;
+        return {
+          ...task,
+          modelRoute: { ...task.modelRoute, releasedAt: at, releaseReason: opts.reason },
+          updatedAt: at,
+        };
+      }
+      const idx = task.craftbook.steps.findIndex((s) => s.id === opts.stepId);
+      const step = idx >= 0 ? task.craftbook.steps[idx] : undefined;
+      if (!step?.modelRoute || step.modelRoute.releasedAt) return null;
+      released = step.modelRoute;
+      const steps = [...task.craftbook.steps];
+      steps[idx] = {
+        ...step,
+        modelRoute: { ...step.modelRoute, releasedAt: at, releaseReason: opts.reason },
+      };
+      return { ...task, craftbook: { ...task.craftbook, steps }, updatedAt: at };
+    });
+    const route = released as ModelRoute | undefined;
+    if (!route) return false;
+    const ref = buildTaskRef(projectId, num);
+    const where = opts.stepId ? `${ref}/${opts.stepId}` : ref;
+    log.info(
+      `[tasks] ${where} efficiency route released from ${route.provider}/${route.model}: ${opts.reason}`,
+    );
+    await this.history
+      ?.log({
+        kind: 'task.route.released',
+        projectId,
+        summary: opts.stepId
+          ? `Step ${opts.stepId} of ${ref} goes back to the Default model: ${opts.reason}`
+          : `Task ${ref} goes back to the Default model: ${opts.reason}`,
+        details: {
+          ref,
+          ...(opts.stepId ? { stepId: opts.stepId } : {}),
+          provider: route.provider,
+          model: route.model,
+          reason: opts.reason,
+        },
+      })
+      .catch((err) => log.warn(`[tasks] route-release history event failed: ${err}`));
+    return true;
   }
 
   /**
@@ -3825,8 +3961,23 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       };
     }
 
-    if (loopTarget) {
-      updated = await this.reactivateStepForGate(projectId, updated, loopTarget, step, cause);
+    // Efficiency mode gives light work one try on its lighter model. A real
+    // failure (a converging pass is the loop working) hands it back to the
+    // Default model, and a repair on the gated step itself runs in a fresh
+    // session there instead of the live turn on the lighter model.
+    const freshRepair = converging
+      ? false
+      : await this.releaseLightWorkOnReject(projectId, updated, step.id, loopTarget);
+    if (freshRepair) updated = (await this.store.readTask(projectId, task.num)) ?? updated;
+    if (loopTarget || freshRepair) {
+      updated = await this.reactivateStepForGate(
+        projectId,
+        updated,
+        loopTarget ?? step.id,
+        step,
+        cause,
+        { freshDispatch: freshRepair },
+      );
     }
     await logGated(
       'reject',
@@ -3857,6 +4008,66 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
   }
 
   /**
+   * Light work whose turn failed on its lighter model: hand it back to the
+   * Default model and start the step again there, in a fresh session (a new
+   * activation, so the runner retires the failed one). Returns false when
+   * the step had no live route; the caller then retries as usual.
+   */
+  async retryStepOnDefaultModel(
+    projectId: string,
+    num: number,
+    stepId: string,
+    reason: string,
+  ): Promise<boolean> {
+    const task = await this.get(projectId, num);
+    if (!task || taskEffectiveStatus(task) !== 'active' || task.activeStepId !== stepId) {
+      return false;
+    }
+    const releasedTask = await this.releaseModelRoute(projectId, num, { reason });
+    const releasedStep = await this.releaseModelRoute(projectId, num, { stepId, reason });
+    if (!releasedTask && !releasedStep) return false;
+    const current = (await this.store.readTask(projectId, num)) ?? task;
+    const step = current.craftbook.steps.find((s) => s.id === stepId);
+    if (!step) return false;
+    await this.reactivateStepForGate(projectId, current, stepId, step, undefined, {
+      freshDispatch: true,
+      summary: `${current.ref} starts "${step.name}" again on the Default model: ${reason}`,
+    });
+    return true;
+  }
+
+  /**
+   * Hand light work back to the Default model after a failed check. The
+   * whole task's route goes; on a repair of the gated step itself, so does
+   * that step's route. A review that sends the work to an earlier step
+   * judged that step's output, so the earlier step goes back instead.
+   * Returns true when the gated step's repair must leave the live session.
+   */
+  private async releaseLightWorkOnReject(
+    projectId: string,
+    task: Task,
+    gatedStepId: string,
+    loopTarget: string | undefined,
+  ): Promise<boolean> {
+    const reason = 'its check failed';
+    let fresh = false;
+    if (task.modelRoute && !task.modelRoute.releasedAt) {
+      fresh = (await this.releaseModelRoute(projectId, task.num, { reason })) || fresh;
+    }
+    if (!loopTarget || loopTarget === gatedStepId) {
+      fresh =
+        (await this.releaseModelRoute(projectId, task.num, { stepId: gatedStepId, reason })) ||
+        fresh;
+    } else {
+      await this.releaseModelRoute(projectId, task.num, {
+        stepId: loopTarget,
+        reason: 'a later check sent its work back',
+      });
+    }
+    return fresh;
+  }
+
+  /**
    * Gate-driven loop-back: re-activate `targetId` WITHOUT completing the
    * gated step. Unlike `activateStep`, this bumps + fires the handoff
    * hook even when the target IS the gated step itself — `onReject:
@@ -3874,6 +4085,16 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     targetId: string,
     gatedStep: TaskCraftbookStep,
     cause?: CompleteStepOpts['cause'],
+    opts: {
+      /**
+       * Dispatch the target afresh even when the live turn could carry the
+       * repair: light work handed back to the Default model must leave the
+       * lighter model's session, which the runner then retires as stale.
+       */
+      freshDispatch?: boolean;
+      /** History summary, when the re-activation is not a gate's loop-back. */
+      summary?: string;
+    } = {},
   ): Promise<Task> {
     const target = task.craftbook.steps.find((s) => s.id === targetId);
     if (!target) {
@@ -3922,7 +4143,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     // durable task write. Without this handoff, TaskRunner sees the changed
     // `lastActivatedAt` on its next prune and cancels the healthy turn as a
     // stale activation.
-    const currentTurnOwnsRecovery = cause === 'model' || cause === 'auto';
+    const currentTurnOwnsRecovery = (cause === 'model' || cause === 'auto') && !opts.freshDispatch;
     if (newStep && currentTurnOwnsRecovery && this.onCurrentTurnStepReactivated) {
       try {
         this.onCurrentTurnStepReactivated({
@@ -3940,7 +4161,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     await this.history?.log({
       kind: 'task.step.activated',
       projectId,
-      summary: `Gate looped ${next.ref} back to "${target.name}"`,
+      summary: opts.summary ?? `Gate looped ${next.ref} back to "${target.name}"`,
       details: { ref: next.ref, stepId: targetId },
     });
     // A self-route stays with the live turn: it already holds the verdict and
@@ -4537,6 +4758,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       variation,
       now,
       runNow: opts.runNow === true,
+      modelRoute: await this.childModelRoute(parent, childCraftbook, inheritedAssignee, now),
     });
     await this.store.createTask(child);
 

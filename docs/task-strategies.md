@@ -109,8 +109,15 @@ working alone otherwise (`resolveNewProjectMode`; see
 [generalist-mode.md](generalist-mode.md) §4). A system job is
 always stepwise. Fanout children inherit the parent's strategy.
 
+Under Efficiency mode, a book whose every step is light moves to a lighter
+model as a whole when one owner runs it. That route is decided before the
+pick, so `auto` reads the strategy measured for the lighter model (Sonnet's
+recipe as advice, not Opus's unmeasured default), and the route is stamped as
+`Task.modelRoute`. A stepwise task moves light steps one at a time at
+dispatch instead. See [model-fitness.md](model-fitness.md).
+
 The log marker the eval harness reads keeps its shape and gains a suffix:
-`[tasks] <ref> generalist-mode resolved=<mode> setting=<s> provider=<p> tier=<t> requested=<r>[ owner=<id>] strategy=<s>[ source=model|tier][ procedure=none][ contract=shown|hidden]`.
+`[tasks] <ref> generalist-mode resolved=<mode> setting=<s> provider=<p> tier=<t> requested=<r>[ owner=<id>] strategy=<s>[ source=model|tier][ procedure=none][ contract=shown|hidden][ route=<provider>/<model>]`.
 
 `strategyOptions.contract` is an eval-only lever for measuring the contract
 itself: `shown` shows the contract and checks nothing, `hidden` keeps it on the

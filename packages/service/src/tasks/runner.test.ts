@@ -43,6 +43,7 @@ class FakeDispatcher {
     kind?: 'handoff' | 'entry' | 'retry';
     roleBasedNameOnlyMode?: boolean;
     capabilityFloor?: string;
+    lightWork?: boolean;
     bookCatalogId?: string;
     resumeExisting?: boolean;
   }> = [];
@@ -68,6 +69,7 @@ class FakeDispatcher {
     kind?: 'handoff' | 'entry' | 'retry';
     roleBasedNameOnlyMode?: boolean;
     capabilityFloor?: string;
+    lightWork?: boolean;
     bookCatalogId?: string;
     resumeExisting?: boolean;
   }): Promise<{ sessionId: string }> {
@@ -84,6 +86,7 @@ class FakeDispatcher {
         ? { roleBasedNameOnlyMode: args.roleBasedNameOnlyMode }
         : {}),
       ...(args.capabilityFloor ? { capabilityFloor: args.capabilityFloor } : {}),
+      ...(args.lightWork ? { lightWork: true } : {}),
       ...(args.bookCatalogId ? { bookCatalogId: args.bookCatalogId } : {}),
       ...(args.resumeExisting ? { resumeExisting: true } : {}),
     });
@@ -2452,7 +2455,7 @@ describe('TaskRunner — night quota reserve gating', () => {
   });
 });
 
-describe('TaskRunner — capability-floor derivation at dispatch', () => {
+describe('TaskRunner — light work at dispatch', () => {
   async function writeFloorTask(
     step: Partial<TaskCraftbookStep> & { id: string },
     extras: Partial<import('@bendyline/gezel').Task> = {},
@@ -2496,40 +2499,56 @@ describe('TaskRunner — capability-floor derivation at dispatch', () => {
     await store.createGezel({ name: 'Bea' });
   });
 
-  it('an explicit step capabilityFloor passes through with the book join key', async () => {
-    await writeFloorTask({ id: 'work', capabilityFloor: 'medium' });
+  it('a light step dispatches as light work with its floor and the book join key', async () => {
+    await writeFloorTask({ id: 'work', modelNeed: 'light', capabilityFloor: 'medium' });
     const dispatch = await dispatchOnce();
+    expect(dispatch.lightWork).toBe(true);
     expect(dispatch.capabilityFloor).toBe('medium');
     expect(dispatch.bookCatalogId).toBe('cb-test');
   });
 
-  it('a suggestedRole derives the registry floor (developer → small)', async () => {
-    await writeFloorTask({ id: 'work', suggestedRole: 'developer' });
+  it('a light step derives its floor from its role (developer → small)', async () => {
+    await writeFloorTask({ id: 'work', modelNeed: 'light', suggestedRole: 'developer' });
     const dispatch = await dispatchOnce();
     expect(dispatch.capabilityFloor).toBe('small');
   });
 
-  it('an explicit floor overrides the role floor', async () => {
-    await writeFloorTask({ id: 'work', suggestedRole: 'developer', capabilityFloor: 'large' });
+  it('a book marked light makes its steps light work', async () => {
+    await writeFloorTask({ id: 'work', suggestedRole: 'developer' });
+    const task = await store.readTask('p1', 1);
+    await store.writeTask({ ...task!, craftbook: { ...task!.craftbook, modelNeed: 'light' } });
     const dispatch = await dispatchOnce();
-    expect(dispatch.capabilityFloor).toBe('large');
+    expect(dispatch.lightWork).toBe(true);
   });
 
-  it('neither floor nor role → no floor fields on the dispatch', async () => {
-    await writeFloorTask({ id: 'work' });
+  it('a floor alone is never a reason to move: an unmarked step dispatches plainly', async () => {
+    // choplifter, 2026-11-28: routing on floors put a Builder on a 4B.
+    await writeFloorTask({ id: 'work', suggestedRole: 'developer', capabilityFloor: 'large' });
     const dispatch = await dispatchOnce();
+    expect(dispatch.lightWork).toBeUndefined();
     expect(dispatch.capabilityFloor).toBeUndefined();
     expect(dispatch.bookCatalogId).toBeUndefined();
   });
 
-  it('a generalist task dispatches with no floor even when its step declares one', async () => {
-    // Per-step routing would move the one owner between models as floors
-    // change, and a model change is what breaks the shared transcript.
+  it('a released light step goes back to the Default model', async () => {
+    await writeFloorTask({
+      id: 'work',
+      modelNeed: 'light',
+      modelRoute: { provider: 'llama-cpp', model: 'worker-8b', at: 'T', releasedAt: 'T2' },
+    });
+    const dispatch = await dispatchOnce();
+    expect(dispatch.lightWork).toBeUndefined();
+  });
+
+  it('a generalist task never routes per step, even when its step is light', async () => {
+    // One owner keeps one model per run; a whole light task is moved at
+    // create instead (Task.modelRoute).
     await writeFloorTask(
-      { id: 'work', suggestedRole: 'developer', capabilityFloor: 'large' },
+      { id: 'work', modelNeed: 'light', suggestedRole: 'developer' },
       { executionMode: 'generalist' },
     );
     const dispatch = await dispatchOnce();
+    expect(dispatch.lightWork).toBeUndefined();
     expect(dispatch.capabilityFloor).toBeUndefined();
     expect(dispatch.bookCatalogId).toBeUndefined();
   });

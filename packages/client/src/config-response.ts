@@ -25,6 +25,13 @@ export interface ConfigResponse {
    * (`auto` when unset): Settings → "Check work before handing it in".
    */
   taskReview?: 'auto' | 'off';
+  /**
+   * Settings → "Model use": Full power (`off`, the default) or Efficiency,
+   * which runs work marked light on a lighter model. See core model-efficiency.ts.
+   */
+  modelRouting?: 'off' | 'efficiency';
+  /** The lighter model Efficiency mode uses, per provider; unset means automatic. */
+  efficientModel?: GezelConfig['efficientModel'];
   githubToken?: string;
   hasGithubToken: boolean;
   openaiApiKey?: string;

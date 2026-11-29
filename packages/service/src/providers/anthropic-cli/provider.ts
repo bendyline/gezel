@@ -13,6 +13,7 @@ import type {
   ProviderName,
   SessionOpts,
 } from '@bendyline/gezel-inference/internal/providers/types';
+import { HOSTED_PROVIDER_DEFAULT_MODELS } from '../hosted-default-models.js';
 import { type ClaudeBinary, resolveClaudeBinary } from './binary.js';
 import { type ClaudeReasoningEffort, isClaudeReasoningEffort } from './reasoning.js';
 import { AnthropicCliSession, type SessionDeps } from './session.js';
@@ -33,7 +34,7 @@ const ONE_SHOT_DISALLOWED_BUILTINS = [
   'Task',
 ] as const;
 
-const DEFAULT_MODEL = 'sonnet';
+const DEFAULT_MODEL = HOSTED_PROVIDER_DEFAULT_MODELS['anthropic-cli'];
 
 const log = createLogger('anthropic-cli');
 

@@ -53,6 +53,39 @@ describe('craftbookCheckup', () => {
     expect(findings).toEqual(['step-role:polish', 'step-prompt:polish', 'step-check:polish']);
   });
 
+  it('a light step without a completion check says why the mark needs one', () => {
+    const step = {
+      id: 'collect',
+      name: 'Collect',
+      prompt: 'Collect.',
+      suggestedRole: 'researcher',
+    };
+    expect(kinds({ ...wellMade, steps: [{ ...step, modelNeed: 'light' }] })).toEqual([
+      'model-need:collect',
+    ]);
+    expect(kinds({ ...wellMade, modelNeed: 'light', steps: [step] })).toEqual([
+      'model-need:collect',
+    ]);
+    expect(
+      kinds({
+        ...wellMade,
+        steps: [{ ...step, modelNeed: 'light', advanceWhen: { file: 'a.md' } }],
+      }),
+    ).toEqual([]);
+  });
+
+  it('a light mark on a fanout host step does nothing, and says so', () => {
+    const host = {
+      id: 'fan',
+      name: 'Fan out',
+      prompt: 'Spawn.',
+      suggestedRole: 'researcher',
+      spawnFanout: true,
+      modelNeed: 'light' as const,
+    };
+    expect(kinds({ ...wellMade, steps: [host] })).toEqual(['model-need:fan']);
+  });
+
   it('does not ask for a role on a one-step book, a defaulted book or a person step', () => {
     const bare = { id: 'only', name: 'Only', prompt: 'Do it.', advanceWhen: { file: 'a.md' } };
     expect(kinds({ ...wellMade, steps: [bare] })).toEqual([]);

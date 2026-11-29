@@ -205,3 +205,74 @@ describe('applyExecutionMode', () => {
     });
   });
 });
+
+describe('applyExecutionMode under Efficiency mode', () => {
+  const ROUTE = { provider: 'anthropic', model: 'claude-sonnet-5-5', reason: 'one step down' };
+  const lightBook = () => book({ modelNeed: 'light' });
+
+  it('tells the resolver when every step is light, with the floor its model must clear', async () => {
+    let seen: unknown;
+    await applyExecutionMode(
+      async (args) => {
+        seen = args.lightWork;
+        return { mode: 'stepwise' };
+      },
+      { projectId: 'p', ref: 'p/1', craftbook: lightBook(), requested: 'auto', now: NOW },
+    );
+    // The draft step is a writer (copywriter's floor: small).
+    expect(seen).toEqual({ floor: 'small' });
+
+    seen = 'unset';
+    await applyExecutionMode(
+      async (args) => {
+        seen = args.lightWork;
+        return { mode: 'stepwise' };
+      },
+      { projectId: 'p', ref: 'p/1', craftbook: book(), requested: 'auto', now: NOW },
+    );
+    expect(seen).toBeUndefined();
+  });
+
+  it('reads the marks from the book as authored, before the outcome render folds it', async () => {
+    const applied = await applyExecutionMode(
+      resolveTo({
+        mode: 'generalist',
+        strategy: 'outcome',
+        ownerGezelId: 'g-generalist',
+        modelRoute: ROUTE,
+      }),
+      { projectId: 'p', ref: 'p/1', craftbook: lightBook(), requested: 'auto', now: NOW },
+    );
+    expect(applied.craftbook.renderedAs).toBe('outcome');
+    expect(applied.modelRoute).toEqual({ ...ROUTE, at: NOW });
+  });
+
+  it('stamps no task route when the task runs stepwise, even after an outcome fallback', async () => {
+    const stepwise = await applyExecutionMode(resolveTo({ mode: 'stepwise', modelRoute: ROUTE }), {
+      projectId: 'p',
+      ref: 'p/1',
+      craftbook: lightBook(),
+      requested: 'auto',
+      now: NOW,
+    });
+    expect(stepwise.modelRoute).toBeUndefined();
+
+    const fallback = await applyExecutionMode(
+      resolveTo({
+        mode: 'generalist',
+        strategy: 'outcome',
+        fallback: 'stepwise',
+        modelRoute: ROUTE,
+      }),
+      {
+        projectId: 'p',
+        ref: 'p/1',
+        craftbook: book({ modelNeed: 'light', contract: undefined }),
+        requested: 'auto',
+        now: NOW,
+      },
+    );
+    expect(fallback.strategy).toBe('stepwise');
+    expect(fallback.modelRoute).toBeUndefined();
+  });
+});

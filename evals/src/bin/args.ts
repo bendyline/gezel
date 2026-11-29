@@ -58,6 +58,7 @@ export const SHARED_FLAGS = [
   'provider',
   'engine',
   'generalist',
+  'efficiency',
   'render-mode',
   'repair-policy',
   'keurmeester',
@@ -168,6 +169,30 @@ export function resolveGeneralistFlag(
   if (value.length === 0) return undefined;
   if (value !== 'auto' && value !== 'on' && value !== 'off') {
     console.error(`Unknown --generalist "${value}". Expected one of: auto, on, off.`);
+    process.exit(2);
+  }
+  return value;
+}
+
+/**
+ * Resolve the `--efficiency on|off` flag into a `TrialOptions.efficiency`.
+ * Returns `undefined` when unset, which runs the same as `off`. Exits on an
+ * unknown value for the same reason `--generalist` does: a typo that fell
+ * through to `off` would quietly run the control arm as the treatment.
+ */
+export function resolveEfficiencyFlag(
+  flags: Record<string, string | boolean>,
+): 'on' | 'off' | undefined {
+  const raw = flags.efficiency;
+  if (raw === undefined || raw === false) return undefined;
+  if (raw === true) {
+    console.error('The --efficiency flag needs a value: --efficiency on|off.');
+    process.exit(2);
+  }
+  const value = String(raw).trim();
+  if (value.length === 0) return undefined;
+  if (value !== 'on' && value !== 'off') {
+    console.error(`Unknown --efficiency "${value}". Expected one of: on, off.`);
     process.exit(2);
   }
   return value;

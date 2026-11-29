@@ -101,7 +101,7 @@ export async function summarizeSessionForMemory(args: SummarizeArgs): Promise<vo
             providerName: settings.provider,
             ...(settings.model ? { model: settings.model } : {}),
           }
-        : { useKlerk: true }),
+        : { useKlerk: true, modelNeed: 'light' as const }),
     });
   } catch (err) {
     log.warn(

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   assertKnownFlags,
   parseArgs,
+  resolveEfficiencyFlag,
   resolveGeneralistFlag,
   resolveRepairPolicyFlag,
   resolveRetrievalFlags,
@@ -119,6 +120,47 @@ describe('resolveGeneralistFlag', () => {
     });
     expect(exited).toBe(2);
     expect(errors.join('\n')).toContain('--render-mode was renamed to --generalist');
+  });
+});
+
+describe('resolveEfficiencyFlag', () => {
+  it('returns undefined when the flag is absent (the trial runs at Full power)', () => {
+    const { exited } = capture(() => {
+      expect(resolveEfficiencyFlag(parseArgs(['--model', 'x']).flags)).toBeUndefined();
+    });
+    expect(exited).toBeNull();
+  });
+
+  it.each(['on', 'off'] as const)('accepts --efficiency %s', (value) => {
+    let resolved: string | undefined;
+    const { exited } = capture(() => {
+      resolved = resolveEfficiencyFlag(parseArgs(['--efficiency', value]).flags);
+    });
+    expect(exited).toBeNull();
+    expect(resolved).toBe(value);
+  });
+
+  it('rejects a typo instead of silently running the control arm', () => {
+    const { errors, exited } = capture(() => {
+      resolveEfficiencyFlag(parseArgs(['--efficiency', 'efficiency']).flags);
+    });
+    expect(exited).toBe(2);
+    expect(errors.join('\n')).toContain('Unknown --efficiency "efficiency"');
+  });
+
+  it('rejects a bare --efficiency with no value', () => {
+    const { errors, exited } = capture(() => {
+      resolveEfficiencyFlag(parseArgs(['--efficiency']).flags);
+    });
+    expect(exited).toBe(2);
+    expect(errors.join('\n')).toContain('needs a value');
+  });
+
+  it('is accepted by every bin as a shared flag', () => {
+    const { exited } = capture(() => {
+      assertKnownFlags(parseArgs(['--efficiency', 'on']).flags, ['model']);
+    });
+    expect(exited).toBeNull();
   });
 });
 

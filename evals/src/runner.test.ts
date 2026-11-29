@@ -528,6 +528,20 @@ describe('evalDaemonEnvForTrial', () => {
     );
   });
 
+  it('an Efficiency-mode arm lifts the routing pin; every other trial stays off', () => {
+    // The env outranks config.modelRouting both ways, so a pin left at `off`
+    // would silently run the `--efficiency on` arm at Full power.
+    expect(evalDaemonEnvForTrial({ efficiency: 'on' })).toHaveProperty(
+      'GEZEL_MODEL_ROUTING',
+      'efficiency',
+    );
+    expect(evalDaemonEnvForTrial({ efficiency: 'off' })).toHaveProperty(
+      'GEZEL_MODEL_ROUTING',
+      'off',
+    );
+    expect(evalDaemonEnvForTrial({})).toHaveProperty('GEZEL_MODEL_ROUTING', 'off');
+  });
+
   it('locks only local-engine trials to the provider under test', () => {
     expect(evalDaemonEnvForTrial({ providerLock: 'ds4' })).toHaveProperty(
       'GEZEL_EVAL_PROVIDER_LOCK',

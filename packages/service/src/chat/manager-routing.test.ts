@@ -39,16 +39,33 @@ function fakeLlamaModels(): LlamaCppModelManager {
   } as unknown as LlamaCppModelManager;
 }
 
+/** Models the fake pool reports loaded; reset before each test. */
+let residentModels: string[] = [];
+
 /**
  * Structural EngineRouter fake: replica picks and binds resolve to the
- * seeded MockProvider so no real llama-server is ever spawned; the
- * pool snapshot is empty (nothing resident).
+ * seeded MockProvider so no real llama-server is ever spawned. The pool
+ * snapshot lists `residentModels`, and the broker has no room for another
+ * model, so only a loaded model can take light work.
  */
 function fakeRouter(provider: LLMProvider, boundModels: string[]) {
-  const snapshot = () => ({ entries: [], committedBytes: 0, budgetBytes: 0, enforced: false });
+  const snapshot = () => ({
+    entries: residentModels.map((modelId) => ({
+      key: `llama-cpp:${modelId}:0`,
+      provider: 'llama-cpp',
+      modelId,
+      replicaIdx: 0,
+      draining: false,
+    })),
+    committedBytes: 0,
+    budgetBytes: 0,
+    enforced: false,
+  });
   return {
     pool: { pickReplicaForBind: () => 0, snapshot },
     snapshot,
+    broker: { canReserve: () => false },
+    resolveBytes: () => 1,
     bindForSession: async (name: string, modelId: string) => {
       boundModels.push(modelId);
       return {
@@ -81,6 +98,7 @@ beforeEach(async () => {
   mock = new MockProvider({ name: 'llama-cpp' });
   events = new ChatEventBus();
   boundModels = [];
+  residentModels = [];
   manager = new ChatManager({
     store,
     events,
@@ -195,9 +213,13 @@ describe('createSession routedModel precedence', () => {
   });
 });
 
-/** An 8B install default: below a medium floor, so an efficiency route would lift it. */
+/** An 8B install default: nothing installed is lighter, so nothing moves. */
 async function useSmallDefault() {
   await store.writeConfig({ defaultModel: { 'llama-cpp': 'worker-8b' } });
+}
+
+async function useEfficiency(extra: Record<string, unknown> = {}) {
+  await store.writeConfig({ modelRouting: 'efficiency', ...extra });
 }
 
 async function startStep(stepId: string, extra: Record<string, unknown> = {}) {
@@ -213,34 +235,42 @@ async function startStep(stepId: string, extra: Record<string, unknown> = {}) {
   return store.getSession('worker', sessionId);
 }
 
-describe('startHandoffSession on the Default model', () => {
+describe('startHandoffSession under Full power (the default)', () => {
   // choplifter, 2026-11-28: cheapest-clearing routing ran a solo Builder's
   // game and its repair pass on a 4B beside the person's idle 26B default.
-  it('a step whose floor the default clears runs on the default', async () => {
-    const session = await startStep('build', { capabilityFloor: 'small' });
+  it('a light step runs on the Default model', async () => {
+    residentModels = ['brain-27b', 'worker-8b'];
+    const session = await startStep('build', { lightWork: true, capabilityFloor: 'small' });
     expect(session?.model).toBe('brain-27b');
     expect(session?.modelSource).toBeUndefined();
     expect(await routedEvents()).toHaveLength(0);
   });
 
-  it('a step whose floor the default misses still runs on the default', async () => {
-    await useSmallDefault();
-    const session = await startStep('review', { capabilityFloor: 'medium' });
-    expect(session?.model).toBe('worker-8b');
-    expect(session?.modelSource).toBeUndefined();
+  it('GEZEL_MODEL_ROUTING=off overrides an Efficiency setting', async () => {
+    residentModels = ['brain-27b', 'worker-8b'];
+    await useEfficiency();
+    process.env.GEZEL_MODEL_ROUTING = 'off';
+    const session = await startStep('build', { lightWork: true });
+    expect(session?.model).toBe('brain-27b');
     expect(await routedEvents()).toHaveLength(0);
   });
 });
 
-describe('startHandoffSession with GEZEL_MODEL_ROUTING=efficiency', () => {
-  beforeEach(() => {
-    process.env.GEZEL_MODEL_ROUTING = 'efficiency';
+describe('startHandoffSession under Efficiency mode', () => {
+  beforeEach(async () => {
+    residentModels = ['brain-27b', 'worker-8b'];
+    await useEfficiency();
   });
 
-  it('floor=small routes the worker session down to the cheapest clearing model', async () => {
-    const session = await startStep('build', { capabilityFloor: 'small' });
+  it('a light step runs on a lighter model that is already loaded', async () => {
+    const stamped: Array<{ stepId: string; model: string }> = [];
+    manager.setStepModelRouteRecorder(async (_projectId, _num, stepId, route) => {
+      stamped.push({ stepId, model: route.model });
+    });
+    const session = await startStep('build', { lightWork: true, capabilityFloor: 'small' });
     expect(session?.model).toBe('worker-8b');
     expect(session?.modelSource).toBe('capability-routing');
+    expect(stamped).toEqual([{ stepId: 'build', model: 'worker-8b' }]);
 
     const events = await routedEvents();
     expect(events).toHaveLength(1);
@@ -251,44 +281,147 @@ describe('startHandoffSession with GEZEL_MODEL_ROUTING=efficiency', () => {
     expect(details.defaultModel).toBe('brain-27b');
   });
 
-  it('floor=medium lifts an 8b default onto the 27b', async () => {
-    await useSmallDefault();
-    const session = await startStep('review', { capabilityFloor: 'medium' });
-    expect(session?.model).toBe('brain-27b');
-    expect(session?.modelSource).toBe('capability-routing');
-    expect(await routedEvents()).toHaveLength(1);
-  });
-
-  it('floor=medium keeps the default (pick === default → no override, no event)', async () => {
-    const session = await startStep('review', { capabilityFloor: 'medium' });
+  it('a step that is not marked light stays on the Default model', async () => {
+    const session = await startStep('build', { capabilityFloor: 'small' });
     expect(session?.model).toBe('brain-27b');
     expect(await routedEvents()).toHaveLength(0);
   });
 
-  it('an explicit Night Shift model default suppresses capability routing', async () => {
-    await store.writeConfig({
-      defaultModel: { 'llama-cpp': 'worker-8b' },
+  it('never unloads the Default model: a lighter model that does not fit stays unused', async () => {
+    residentModels = ['brain-27b'];
+    const session = await startStep('build', { lightWork: true });
+    expect(session?.model).toBe('brain-27b');
+    expect(await routedEvents()).toHaveLength(0);
+  });
+
+  it('a floor the lighter model misses keeps the Default model', async () => {
+    const session = await startStep('review', { lightWork: true, capabilityFloor: 'medium' });
+    expect(session?.model).toBe('brain-27b');
+    expect(await routedEvents()).toHaveLength(0);
+  });
+
+  it('never moves up: with an 8B Default nothing installed is lighter', async () => {
+    await useSmallDefault();
+    await useEfficiency({ defaultModel: { 'llama-cpp': 'worker-8b' } });
+    const session = await startStep('build', { lightWork: true });
+    expect(session?.model).toBe('worker-8b');
+    expect(session?.modelSource).toBeUndefined();
+    expect(await routedEvents()).toHaveLength(0);
+  });
+
+  it('a Night Shift model override wins over the route', async () => {
+    await useEfficiency({
       nightShift: {
-        modelOverride: { enabled: true, provider: 'llama-cpp', model: 'worker-8b' },
+        modelOverride: { enabled: true, provider: 'llama-cpp', model: 'brain-27b' },
       },
     });
-    const session = await startStep('review', { capabilityFloor: 'medium', nightShift: true });
-    expect(session?.model).toBe('worker-8b');
-    expect(await routedEvents()).toHaveLength(0);
-  });
-
-  it('no floor → no routing at all', async () => {
-    const session = await startStep('build');
+    const session = await startStep('build', { lightWork: true, nightShift: true });
     expect(session?.model).toBe('brain-27b');
     expect(await routedEvents()).toHaveLength(0);
   });
 
-  it('a frontmatter pin suppresses routing even with a floor', async () => {
-    await useSmallDefault();
-    await store.updateGezelSettings('worker', { model: 'pinned-2b' });
-    const session = await startStep('review', { capabilityFloor: 'medium' });
-    expect(session?.model).toBe('pinned-2b');
+  it('a gezel with its own model is never moved', async () => {
+    await store.updateGezelSettings('worker', { model: 'pinned-13b' });
+    const session = await startStep('build', { lightWork: true });
+    expect(session?.model).toBe('pinned-13b');
     expect(await routedEvents()).toHaveLength(0);
+  });
+
+  it('uses the lighter model chosen in Settings', async () => {
+    await useEfficiency({ efficientModel: { 'llama-cpp': 'worker-8b' } });
+    const session = await startStep('build', { lightWork: true });
+    expect(session?.model).toBe('worker-8b');
+    const details = (await routedEvents())[0]?.details as Record<string, unknown>;
+    expect(details.reason).toBe('the lighter model chosen in Settings');
+  });
+
+  it('a task moved at create runs every step on its lighter model, until it is released', async () => {
+    const { TaskManager } = await import('../tasks/manager.js');
+    const tasks = new TaskManager(store, history);
+    const task = await tasks.create('p1', {
+      title: 'Light task',
+      description: 'A light task the whole of which runs on a lighter model under Efficiency.',
+      assignee: { kind: 'gezel', gezelId: 'worker' },
+      steps: [{ name: 'Collect', prompt: 'Collect.' }],
+      createdBy: { kind: 'user' },
+    });
+    const stored = await store.readTask('p1', task.num);
+    if (!stored) throw new Error('task missing');
+    await store.writeTask({
+      ...stored,
+      modelRoute: { provider: 'llama-cpp', model: 'worker-8b', at: 'T', reason: 'light task' },
+    });
+    mock.script('ok');
+    const { sessionId } = await manager.startHandoffSession({
+      gezelId: 'worker',
+      projectId: 'p1',
+      taskRef: task.ref,
+      stepId: task.activeStepId ?? 'collect',
+      kind: 'entry',
+    });
+    const session = await store.getSession('worker', sessionId);
+    expect(session?.model).toBe('worker-8b');
+    expect(session?.modelSource).toBe('capability-routing');
+    // A task route is recorded at create, not per step.
+    expect(await routedEvents()).toHaveLength(0);
+
+    expect(await tasks.releaseModelRoute('p1', task.num, { reason: 'check failed' })).toBe(true);
+    expect(await tasks.releaseModelRoute('p1', task.num, { reason: 'again' })).toBe(false);
+    mock.script('ok');
+    const { sessionId: next } = await manager.startHandoffSession({
+      gezelId: 'worker',
+      projectId: 'p1',
+      taskRef: task.ref,
+      stepId: task.activeStepId ?? 'collect',
+      kind: 'retry',
+    });
+    expect((await store.getSession('worker', next))?.model).toBe('brain-27b');
+    const released = await history.listEvents({ kinds: ['task.route.released'] });
+    expect(released).toHaveLength(1);
+    expect(released[0]?.details).toMatchObject({ model: 'worker-8b', reason: 'check failed' });
+  });
+});
+
+describe('light chores under Efficiency mode', () => {
+  const lastCreatedModel = () =>
+    mock.calls.filter((call) => call.kind === 'create').at(-1)?.opts?.model;
+
+  it('a light chore runs on a lighter model already loaded; an unmarked one does not', async () => {
+    residentModels = ['brain-27b', 'worker-8b'];
+    await useEfficiency();
+    mock.script('done');
+    await manager.oneShotCompletion('Summarize this.', 30_000, {
+      modelNeed: 'light',
+      jobLabel: 'test chore',
+    });
+    expect(lastCreatedModel()).toBe('worker-8b');
+
+    mock.script('done');
+    await manager.oneShotCompletion('Summarize this.', 30_000, { jobLabel: 'test chore' });
+    expect(lastCreatedModel()).toBe('brain-27b');
+  });
+
+  it('under Full power a light chore stays on the Default model', async () => {
+    residentModels = ['brain-27b', 'worker-8b'];
+    mock.script('done');
+    await manager.oneShotCompletion('Summarize this.', 30_000, {
+      modelNeed: 'light',
+      jobLabel: 'test chore',
+    });
+    expect(lastCreatedModel()).toBe('brain-27b');
+  });
+
+  it('never moves a chore for a gezel with its own model', async () => {
+    residentModels = ['brain-27b', 'worker-8b'];
+    await useEfficiency();
+    await store.updateGezelSettings('worker', { model: 'brain-27b' });
+    mock.script('done');
+    await manager.oneShotCompletion('Summarize this.', 30_000, {
+      gezelId: 'worker',
+      modelNeed: 'light',
+      jobLabel: 'test chore',
+    });
+    expect(lastCreatedModel()).toBe('brain-27b');
   });
 });
 

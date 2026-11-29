@@ -22,7 +22,7 @@ export interface CraftbookCheckupFinding {
 
 export type CraftbookCheckupInput = Pick<
   Craftbook,
-  'description' | 'triggers' | 'paramSchema' | 'contract' | 'defaultAssignee'
+  'description' | 'triggers' | 'paramSchema' | 'contract' | 'defaultAssignee' | 'modelNeed'
 > & { steps: readonly CraftbookStep[] };
 
 const PATH_PARAM = /(?:path|dir|directory|folder)$/i;
@@ -103,12 +103,27 @@ export function craftbookCheckup(book: CraftbookCheckupInput): CraftbookCheckupF
         message: `${named} has no prompt, so its assignee knows only the step's name. Say what to read, what to do and what to write.`,
       });
     }
-    if (!step.gate && !step.advanceWhen) {
+    const light = (step.modelNeed ?? book.modelNeed) === 'light';
+    if (step.spawnFanout && step.modelNeed) {
       findings.push({
-        kind: 'step-check',
+        kind: 'model-need',
         stepId: step.id,
-        message: `${named} has no completion check, so it ends whenever its assignee says it is done. Give it a deliverable or a gate that proves the work.`,
+        message: `${named} only starts its batch, so marking it light does nothing. Mark the batch's own steps light instead.`,
       });
+    } else if (!step.gate && !step.advanceWhen) {
+      findings.push(
+        light
+          ? {
+              kind: 'model-need',
+              stepId: step.id,
+              message: `${named} is marked light but has no completion check. Light work moves to a lighter model only because a check catches a bad result: give it a deliverable or a gate, or remove the mark.`,
+            }
+          : {
+              kind: 'step-check',
+              stepId: step.id,
+              message: `${named} has no completion check, so it ends whenever its assignee says it is done. Give it a deliverable or a gate that proves the work.`,
+            },
+      );
     }
   }
 

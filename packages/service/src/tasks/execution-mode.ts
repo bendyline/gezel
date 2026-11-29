@@ -1,4 +1,6 @@
 import {
+  type ModelRoute,
+  type ModelTier,
   type OutcomeReviewMode,
   type TaskCraftbook,
   type TaskExecutionMode,
@@ -6,6 +8,8 @@ import {
   type TaskStrategy,
   type TaskStrategyOptions,
   type TaskStrategySetting,
+  bookLightRouteFloor,
+  bookRunsLight,
   createLogger,
   executionModeForStrategy,
   outcomeRenderGap,
@@ -45,7 +49,29 @@ export interface ExecutionModeResolution {
   setting?: string;
   providerName?: string;
   tier?: string;
+  /**
+   * Efficiency mode moves this whole task to a lighter model: set only for a
+   * single-owner task whose every step is light (see `lightWork`).
+   */
+  modelRoute?: { provider: string; model: string; reason: string };
 }
+
+/** A task whose every step is light, and the floor its lighter model must clear. */
+export interface LightWork {
+  floor: ModelTier | null;
+}
+
+/**
+ * Efficiency mode's pick for one owner running light work (a fanout child of
+ * a one-owner host), or null to stay on the Default model. Wired by
+ * task-creation.ts over `ChatManager.resolveEfficiencyRoute`.
+ */
+export type LightRouteResolver = (args: {
+  projectId: string;
+  gezelId?: string;
+  nightShift?: boolean;
+  floor: ModelTier | null;
+}) => Promise<{ provider: string; model: string; reason: string } | null>;
 
 /**
  * Turns the install settings (`config.taskStrategy`, `config.generalistMode`),
@@ -61,6 +87,12 @@ export type ExecutionModeResolver = (args: {
   assigneeGezelId?: string;
   nightShift?: boolean;
   requested: TaskStrategySetting;
+  /**
+   * Present when every step a model works on is light. The resolver reads
+   * the strategy for the lighter model that will run the task, and returns
+   * `modelRoute` when one owner runs it.
+   */
+  lightWork?: LightWork;
 }) => Promise<ExecutionModeResolution>;
 
 export interface ApplyExecutionModeArgs {
@@ -87,6 +119,8 @@ export interface AppliedExecutionMode {
   strategyOptions?: TaskStrategyOptions;
   craftbook: TaskCraftbook;
   spawnsCraftbook?: TaskCraftbook | undefined;
+  /** Efficiency mode's lighter model for this whole task, stamped as `Task.modelRoute`. */
+  modelRoute?: ModelRoute;
 }
 
 /**
@@ -109,6 +143,11 @@ export async function applyExecutionMode(
     const gap = outcomeRenderGap(args.craftbook, args.spawnsCraftbook);
     if (gap) throw new Error(`task ${args.ref} cannot run as an outcome: ${gap}`);
   }
+  // Read from the book as authored: the outcome render folds the steps into
+  // one and keeps their marks only in `sourceSteps`.
+  const lightWork: LightWork | undefined = bookRunsLight(args.craftbook, args.spawnsCraftbook)
+    ? { floor: bookLightRouteFloor(args.craftbook, args.spawnsCraftbook) }
+    : undefined;
   let resolution: ExecutionModeResolution;
   try {
     resolution = resolver
@@ -117,6 +156,7 @@ export async function applyExecutionMode(
           requested: args.requested,
           ...(args.assigneeGezelId ? { assigneeGezelId: args.assigneeGezelId } : {}),
           ...(args.nightShift ? { nightShift: true } : {}),
+          ...(lightWork ? { lightWork } : {}),
         })
       : {
           mode: args.requested === 'auto' ? 'stepwise' : executionModeForStrategy(args.requested),
@@ -181,10 +221,16 @@ export async function applyExecutionMode(
     pinCraftbookOwner(craftbook.steps, owner);
     if (spawnsCraftbook) pinCraftbookOwner(spawnsCraftbook.steps, owner);
   }
+  // A stepwise task (including a fallback from an outcome pick) moves step
+  // by step at dispatch instead; one owner keeps one model for the run.
+  const modelRoute: ModelRoute | undefined =
+    mode === 'generalist' && resolution.modelRoute
+      ? { ...resolution.modelRoute, at: args.now }
+      : undefined;
   // Stable marker: the eval harness reads `resolved=`/`setting=`/`strategy=`
   // into its continuity facts. Keep the shape if you reword the rest.
   log.info(
-    `[tasks] ${args.ref} generalist-mode resolved=${mode} setting=${resolution.setting ?? 'auto'} provider=${resolution.providerName ?? 'unknown'} tier=${resolution.tier ?? 'unknown'} requested=${args.requested}${owner ? ` owner=${owner}` : ''} strategy=${strategy}${resolution.source ? ` source=${resolution.source}` : ''}${strategyOptions?.procedure ? ` procedure=${strategyOptions.procedure}` : ''}${strategyOptions?.contract ? ` contract=${strategyOptions.contract}` : ''}${strategyOptions?.review ? ` review=${strategyOptions.review}` : ''}`,
+    `[tasks] ${args.ref} generalist-mode resolved=${mode} setting=${resolution.setting ?? 'auto'} provider=${resolution.providerName ?? 'unknown'} tier=${resolution.tier ?? 'unknown'} requested=${args.requested}${owner ? ` owner=${owner}` : ''} strategy=${strategy}${resolution.source ? ` source=${resolution.source}` : ''}${strategyOptions?.procedure ? ` procedure=${strategyOptions.procedure}` : ''}${strategyOptions?.contract ? ` contract=${strategyOptions.contract}` : ''}${strategyOptions?.review ? ` review=${strategyOptions.review}` : ''}${modelRoute ? ` route=${modelRoute.provider}/${modelRoute.model}` : ''}`,
   );
   return {
     mode,
@@ -192,5 +238,6 @@ export async function applyExecutionMode(
     ...(strategyOptions ? { strategyOptions } : {}),
     craftbook,
     ...(spawnsCraftbook ? { spawnsCraftbook } : {}),
+    ...(modelRoute ? { modelRoute } : {}),
   };
 }

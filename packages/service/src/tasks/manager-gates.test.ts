@@ -840,6 +840,92 @@ describe('completion gates — self-loop recovery ownership', () => {
   });
 });
 
+describe('completion gates — Efficiency mode hands light work back', () => {
+  const ROUTE = { provider: 'llama-cpp', model: 'worker-8b', at: 'T', reason: 'light' };
+
+  async function createLightTask(gate: Record<string, unknown>) {
+    const task = await tasks.create('default', {
+      title: 'Light gated step',
+      description: 'A light step that ran on a lighter model and failed its check.',
+      assignee: { kind: 'gezel', gezelId: 'ada' },
+      steps: [
+        {
+          id: 'collect',
+          name: 'Collect',
+          modelNeed: 'light',
+          assignee: { kind: 'gezel', gezelId: 'ada' },
+          gate: {
+            at: 'completion',
+            checks: [{ kind: 'minBytes', file: 'list.md', bytes: 100 }],
+            ...gate,
+          },
+        },
+      ] as never,
+    });
+    const stepId = task.craftbook.steps[0]!.id;
+    await tasks.recordStepModelRoute('default', task.num, stepId, ROUTE);
+    return { num: task.num, stepId };
+  }
+
+  it('a held light step goes back to the Default model in a fresh dispatch, not the live turn', async () => {
+    const { num, stepId } = await createLightTask({});
+    const activations: string[] = [];
+    tasks.setStepActivatedHook(async ({ newStep }) => {
+      activations.push(newStep.id);
+    });
+
+    const held = await tasks.completeStepChecked('default', num, stepId, undefined, {
+      cause: 'model',
+    });
+
+    expect(held.status).toBe('held');
+    const after = await tasks.get('default', num);
+    const step = after!.craftbook.steps[0]!;
+    expect(step.modelRoute?.releasedAt).toBeDefined();
+    expect(step.modelRoute?.releaseReason).toBe('its check failed');
+    // Re-activated, so the runner retires the lighter model's session.
+    expect(step.attemptCount).toBe(2);
+    expect(step.gateAttempts).toBe(1);
+    expect(activations).toEqual([stepId]);
+  });
+
+  it('a self-looping light step gets the same fresh dispatch', async () => {
+    const { num, stepId } = await createLightTask({ onReject: 'collect' });
+    const activations: string[] = [];
+    tasks.setStepActivatedHook(async ({ newStep }) => {
+      activations.push(newStep.id);
+    });
+    await tasks.completeStepChecked('default', num, stepId, undefined, { cause: 'model' });
+    expect(activations).toEqual([stepId]);
+  });
+
+  it('a released step is not released again, and the next rejection stays with the live turn', async () => {
+    const { num, stepId } = await createLightTask({ onReject: 'collect' });
+    await tasks.completeStepChecked('default', num, stepId, undefined, { cause: 'model' });
+    const activations: string[] = [];
+    tasks.setStepActivatedHook(async ({ newStep }) => {
+      activations.push(newStep.id);
+    });
+    await tasks.completeStepChecked('default', num, stepId, undefined, { cause: 'model' });
+    expect(activations).toEqual([]);
+  });
+
+  it('a failed turn on the lighter model starts the step again on the Default model', async () => {
+    const { num, stepId } = await createLightTask({});
+    const activations: string[] = [];
+    tasks.setStepActivatedHook(async ({ newStep }) => {
+      activations.push(newStep.id);
+    });
+    expect(await tasks.retryStepOnDefaultModel('default', num, stepId, 'turn failed')).toBe(true);
+    expect(activations).toEqual([stepId]);
+    expect(
+      (await tasks.get('default', num))!.craftbook.steps[0]!.modelRoute?.releasedAt,
+    ).toBeDefined();
+    // Nothing left to hand back: the caller retries as usual.
+    expect(await tasks.retryStepOnDefaultModel('default', num, stepId, 'again')).toBe(false);
+  });
+});
+
 describe('completion gates — inline craftbook scripts', () => {
   const inlineGateSource = `
     import { gezel, defineScript } from '@bendyline/gezel-sdk';

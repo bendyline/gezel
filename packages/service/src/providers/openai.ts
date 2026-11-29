@@ -25,6 +25,7 @@ import { buildTurnUsage } from '@bendyline/gezel-inference/internal/providers/us
 import type OpenAI from 'openai';
 import { type ApiObservationContext, apiToolSurface, observeApiStream } from './api-observation.js';
 import { CLOUD_TOOL_ROUND_LIMIT } from './cloud-tool-limits.js';
+import { HOSTED_PROVIDER_DEFAULT_MODELS } from './hosted-default-models.js';
 import { McpBridgePool } from './mcp-bridge-pool.js';
 import {
   applyOpenAIModelContract,
@@ -91,7 +92,7 @@ export class OpenAIProvider implements LLMProvider {
   }) {
     this.apiKey = opts.apiKey;
     this.organization = opts.organization;
-    this.defaultModel = opts.defaultModel ?? 'gpt-6.1-sol';
+    this.defaultModel = opts.defaultModel ?? HOSTED_PROVIDER_DEFAULT_MODELS.openai;
     this.queue = new ProviderQueue({
       concurrency: opts.concurrency ?? 10,
       ...(opts.affinity !== undefined ? { affinity: opts.affinity } : {}),

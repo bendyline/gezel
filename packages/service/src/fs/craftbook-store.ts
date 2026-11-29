@@ -124,6 +124,7 @@ function craftbookVersionManifest(book: Craftbook): Record<string, unknown> {
     ...(book.spawn ? { spawn: book.spawn } : {}),
     ...(book.diffpackCapable !== undefined ? { diffpackCapable: book.diffpackCapable } : {}),
     ...(book.capabilityFloor ? { capabilityFloor: book.capabilityFloor } : {}),
+    ...(book.modelNeed ? { modelNeed: book.modelNeed } : {}),
     ...(book.scripts ? { bundledScripts: Object.keys(book.scripts).map((n) => `${n}.ts`) } : {}),
   };
 }
@@ -157,6 +158,7 @@ function craftbookFieldsFromVersionManifest(v: Record<string, unknown>): Partial
     ...(typeof v.capabilityFloor === 'string'
       ? { capabilityFloor: v.capabilityFloor as Craftbook['capabilityFloor'] }
       : {}),
+    ...(v.modelNeed === 'light' || v.modelNeed === 'full' ? { modelNeed: v.modelNeed } : {}),
   };
 }
 

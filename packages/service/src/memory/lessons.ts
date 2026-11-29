@@ -94,7 +94,7 @@ export async function runLessonsDistillation(args: LessonsArgs): Promise<{ updat
       await oneShot(
         `${LESSONS_PROMPT(maxChars, lookbackDays)}${current.trim() || '(empty)'}\n\n${pinned ? `Pinned by the person (kept as written; do not repeat it):\n${pinned}\n\n` : ''}Memory notes from the last ${lookbackDays} days:\n${notes}`,
         120_000,
-        { useKlerk: true, jobLabel: `lessons · ${gezelId}` },
+        { useKlerk: true, modelNeed: 'light', jobLabel: `lessons · ${gezelId}` },
       )
     ).trim();
   } catch (err) {

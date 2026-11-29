@@ -1947,6 +1947,13 @@ export class GezelClient {
     return this.request('GET', `/api/models/test?provider=${encodeURIComponent(provider)}`);
   }
 
+  /** The lighter model Efficiency mode would use on its own for a provider, or null. */
+  getEfficientModelPreview(
+    provider: ProviderName,
+  ): Promise<{ provider: ProviderName; model: string | null; reason?: string }> {
+    return this.request('GET', `/api/models/efficient?provider=${encodeURIComponent(provider)}`);
+  }
+
   listProviderModels(
     provider: ProviderName,
     opts?: { refresh?: boolean },

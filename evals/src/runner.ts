@@ -550,6 +550,7 @@ export async function runTrial(
   if (!authProbe.ok) {
     return finalize({
       generalistMode: opts.generalistMode,
+      efficiency: opts.efficiency,
       taskStrategy: opts.taskStrategy,
       retrievalArm: opts.retrieval,
       repairPolicy: scenario.repairPolicy,
@@ -604,6 +605,7 @@ export async function runTrial(
   } catch (err) {
     return finalize({
       generalistMode: opts.generalistMode,
+      efficiency: opts.efficiency,
       taskStrategy: opts.taskStrategy,
       retrievalArm: opts.retrieval,
       repairPolicy: scenario.repairPolicy,
@@ -755,6 +757,7 @@ export async function runTrial(
     const warmFailure = modelWarmFailure(err, opts.signal);
     return finalize({
       generalistMode: opts.generalistMode,
+      efficiency: opts.efficiency,
       taskStrategy: opts.taskStrategy,
       retrievalArm: opts.retrieval,
       repairPolicy: scenario.repairPolicy,
@@ -907,6 +910,7 @@ export async function runTrial(
     ...(opts.disableBackgroundEnrich ? { disableBackgroundEnrich: true } : {}),
     ...(opts.enrichModelId ? { enrichModelId: opts.enrichModelId } : {}),
     ...(opts.enableModelRouting ? { enableModelRouting: true } : {}),
+    ...(opts.efficiency ? { efficiency: opts.efficiency } : {}),
     ...(scenario.requiresEmbeddings || opts.retrieval?.embeddings
       ? { enableEmbeddings: true }
       : {}),
@@ -941,6 +945,7 @@ export async function runTrial(
     } catch (err) {
       return finalize({
         generalistMode: opts.generalistMode,
+        efficiency: opts.efficiency,
         taskStrategy: opts.taskStrategy,
         retrievalArm: opts.retrieval,
         repairPolicy: scenario.repairPolicy,
@@ -1013,6 +1018,7 @@ export async function runTrial(
       await mockRuntime?.close().catch(() => {});
       return finalize({
         generalistMode: opts.generalistMode,
+        efficiency: opts.efficiency,
         taskStrategy: opts.taskStrategy,
         retrievalArm: opts.retrieval,
         repairPolicy: scenario.repairPolicy,
@@ -1053,6 +1059,7 @@ export async function runTrial(
       await mockRuntime?.close().catch(() => {});
       return finalize({
         generalistMode: opts.generalistMode,
+        efficiency: opts.efficiency,
         taskStrategy: opts.taskStrategy,
         retrievalArm: opts.retrieval,
         repairPolicy: scenario.repairPolicy,
@@ -1099,6 +1106,7 @@ export async function runTrial(
     await mockRuntime?.close().catch(() => {});
     return finalize({
       generalistMode: opts.generalistMode,
+      efficiency: opts.efficiency,
       taskStrategy: opts.taskStrategy,
       retrievalArm: opts.retrieval,
       repairPolicy: scenario.repairPolicy,
@@ -1247,6 +1255,7 @@ export async function runTrial(
         : {}),
       ...(imageModelId ? { imageProvider: 'sd-cpp' as const } : {}),
       ...(opts.generalistMode ? { generalistMode: opts.generalistMode } : {}),
+      ...(opts.efficiency === 'on' ? { modelRouting: 'efficiency' as const } : {}),
       ...(opts.taskStrategy ? { taskStrategy: opts.taskStrategy.strategy } : {}),
       // Every scorecard and strategy round was measured without the product's
       // review after the checks pass. An arm that names one
@@ -1362,7 +1371,7 @@ export async function runTrial(
       );
     }
     log(
-      `[trial] provider=${engine}${evalLlamaSpecType ? ` llamaSpec=${evalLlamaSpecType}` : ''}${imageModelId ? ' imageProvider=sd-cpp' : ''}${opts.generalistMode ? ` generalistMode=${opts.generalistMode}` : ''}${opts.taskStrategy ? ` taskStrategy=${opts.taskStrategy.arm}` : ''}${scenario.repairPolicy ? ` repairPolicy=${scenario.repairPolicy}` : ''}${scenario.modelNetworkAccess ? ` modelNetwork=${scenario.modelNetworkAccess}` : ''}${scenario.packageScripts ? ' packageScripts=on' : ''}${opts.keurmeester ? ` keurmeester=${opts.keurmeester.providerName}${opts.keurmeester.model ? `/${opts.keurmeester.model}` : ''}` : ''} configured, firstRunCompleted=true`,
+      `[trial] provider=${engine}${evalLlamaSpecType ? ` llamaSpec=${evalLlamaSpecType}` : ''}${imageModelId ? ' imageProvider=sd-cpp' : ''}${opts.generalistMode ? ` generalistMode=${opts.generalistMode}` : ''}${opts.efficiency === 'on' ? ' efficiency=on' : ''}${opts.taskStrategy ? ` taskStrategy=${opts.taskStrategy.arm}` : ''}${scenario.repairPolicy ? ` repairPolicy=${scenario.repairPolicy}` : ''}${scenario.modelNetworkAccess ? ` modelNetwork=${scenario.modelNetworkAccess}` : ''}${scenario.packageScripts ? ' packageScripts=on' : ''}${opts.keurmeester ? ` keurmeester=${opts.keurmeester.providerName}${opts.keurmeester.model ? `/${opts.keurmeester.model}` : ''}` : ''} configured, firstRunCompleted=true`,
     );
 
     // Phase 5: ensure Meester exists.
@@ -1722,6 +1731,7 @@ export async function runTrial(
 
   return finalize({
     generalistMode: opts.generalistMode,
+    efficiency: opts.efficiency,
     taskStrategy: opts.taskStrategy,
     retrievalArm: opts.retrieval,
     repairPolicy: scenario.repairPolicy,
@@ -1985,6 +1995,8 @@ export function evalDaemonEnvForTrial(opts: {
   enrichModelId?: string;
   /** See {@link TrialOptions.enableModelRouting} — opt back IN to routing. */
   enableModelRouting?: boolean;
+  /** See {@link TrialOptions.efficiency} — `on` lifts the routing pin for this arm. */
+  efficiency?: TrialOptions['efficiency'];
   /** Keep spawned/recovery gezels on this local provider during the trial. */
   providerLock?: ChatProvider;
   /** Opt into embeddings only for dedicated semantic-retrieval scenarios. */
@@ -2042,9 +2054,11 @@ export function evalDaemonEnvForTrial(opts: {
     // a trial home links up to three models (chat + image +
     // enrich/keurmeester), so routing would swap craftbook worker steps
     // off the model under evaluation and silently corrupt every
-    // craftbook-scenario result. A routing eval opts in via
-    // `enableModelRouting`.
-    GEZEL_MODEL_ROUTING: opts.enableModelRouting ? 'efficiency' : 'off',
+    // craftbook-scenario result. Only the trial's own arm turns it on: an
+    // Efficiency-mode trial (`--efficiency on`) or a routing eval
+    // (`enableModelRouting`). The env outranks config.modelRouting in both
+    // directions, so the pin has to follow the arm or `on` would be undone.
+    GEZEL_MODEL_ROUTING: opts.enableModelRouting || opts.efficiency === 'on' ? 'efficiency' : 'off',
     // A local model can author a recovery gezel pinned to Copilot/OpenAI.
     // That changes the model under test (or fails on unavailable cloud auth),
     // invalidating the trial. Cloud/CLI evals intentionally do not set this.
@@ -5341,6 +5355,7 @@ async function finalize(args: {
   modelId: string;
   modelTier: import('@bendyline/gezel').ModelTier;
   generalistMode?: TrialOptions['generalistMode'];
+  efficiency?: TrialOptions['efficiency'];
   taskStrategy?: TrialOptions['taskStrategy'];
   retrievalArm?: TrialOptions['retrieval'];
   repairPolicy?: TrialOptions['repairPolicy'];
@@ -5435,6 +5450,7 @@ async function finalize(args: {
     modelId: args.modelId,
     modelTier: args.modelTier,
     ...(args.generalistMode ? { generalistMode: args.generalistMode } : {}),
+    ...(args.efficiency ? { efficiency: args.efficiency } : {}),
     ...(args.taskStrategy ? { taskStrategy: args.taskStrategy } : {}),
     ...(args.retrievalArm ? { retrievalArm: args.retrievalArm } : {}),
     ...(args.repairPolicy ? { repairPolicy: args.repairPolicy } : {}),

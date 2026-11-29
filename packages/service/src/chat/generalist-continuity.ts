@@ -93,13 +93,21 @@ export async function resolveExecutionModelFor(args: {
   catalog: CatalogService;
   providerName: ProviderName;
   gezelId?: string;
+  /**
+   * The lighter model Efficiency mode would run a light task on. Replaces
+   * the install default, never the gezel's own model.
+   */
+  model?: string;
 }): Promise<ExecutionModelProfile> {
   const [config, gezel] = await Promise.all([
     args.store.readConfig(),
     args.gezelId ? args.store.getGezel(args.gezelId).catch(() => null) : Promise.resolve(null),
   ]);
   const effectiveModel =
-    gezel?.parsed.frontmatter.model ?? config.defaultModel?.[args.providerName] ?? undefined;
+    gezel?.parsed.frontmatter.model ??
+    args.model ??
+    config.defaultModel?.[args.providerName] ??
+    undefined;
   const local = isLocalProvider(args.providerName);
   const catalogId = local
     ? ((await resolveCatalogIdFromModelId(args.catalog, effectiveModel)) ?? effectiveModel)

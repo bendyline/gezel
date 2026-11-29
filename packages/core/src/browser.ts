@@ -133,6 +133,7 @@ export * from './craftbook-focus.js';
 export * from './skills/index.js';
 export * from './generalist-mode.js';
 export * from './task-strategy.js';
+export * from './model-efficiency.js';
 export * from './craftbook-outcome.js';
 export * from './work-routing/index.js';
 export * from './plan/plan-document.js';

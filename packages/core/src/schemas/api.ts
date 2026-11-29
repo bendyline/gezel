@@ -3071,6 +3071,38 @@ const GezelConfigObject = z.object({
    */
   taskReview: z.enum(['auto', 'off']).optional(),
   /**
+   * Settings → Artificial intelligence → "Model use". `off` (Full power, the
+   * default, including when unset) runs every gezel set to Default on the
+   * Default model. `efficiency` keeps the Default model for everything but
+   * work marked light (`modelNeed: 'light'` on a craftbook step or book, and
+   * the background chores that ask for it), which runs on a lighter model of
+   * the same provider. A gezel with its own model is never moved, and the
+   * Default model is never unloaded for light work. `GEZEL_MODEL_ROUTING`
+   * overrides it. See core model-efficiency.ts.
+   */
+  modelRouting: z.enum(['off', 'efficiency']).optional(),
+  /**
+   * The lighter model Efficiency mode uses, per provider. Unset: one step
+   * down on Claude and ChatGPT (Opus to Sonnet, Sol to Luna), and on this
+   * computer the best installed model that fits beside the Default one.
+   */
+  efficientModel: z
+    .object({
+      copilot: z.string().optional(),
+      openai: z.string().optional(),
+      anthropic: z.string().optional(),
+      'anthropic-cli': z.string().optional(),
+      'codex-cli': z.string().optional(),
+      ollama: z.string().optional(),
+      'llama-cpp': z.string().optional(),
+      'apple-foundation-models': z.string().optional(),
+      'android-mlkit': z.string().optional(),
+      mlx: z.string().optional(),
+      ds4: z.string().optional(),
+      remote: z.string().optional(),
+    })
+    .optional(),
+  /**
    * @deprecated Pre-v2 name for `generalistMode` (`flat` ≙ `on`, `scaffold`
    * ≙ `off`). Still declared so `Store.ensureLayout` can read and migrate a
    * config written by an older daemon — this schema is non-strict and would

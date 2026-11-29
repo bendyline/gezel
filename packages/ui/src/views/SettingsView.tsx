@@ -61,6 +61,7 @@ import {
 import { GeneralistModeSection } from './GeneralistModeSection.js';
 import { HostModelSettings } from './HostModelSettings.js';
 import { MemorySection } from './MemorySection.js';
+import { ModelUseSection } from './ModelUseSection.js';
 import { ProviderUsagePanel } from './ProviderUsagePanel.js';
 import { SidebarSidePicker, ThemePicker } from './SettingsAppearance.js';
 import { SettingsInterests } from './SettingsInterests.js';
@@ -2800,6 +2801,19 @@ function DaemonSettingsView() {
                   onConfigUpdated={setConfig}
                 />
               </SettingsSection>
+
+              {/* Work in progress until the Efficiency eval gate passes (docs/model-fitness.md). */}
+              {config?.showWorkInProgressFeatures && (
+                <ModelUseSection
+                  config={config}
+                  provider={provider}
+                  setStatus={setStatus}
+                  onSaved={(res) => {
+                    setConfig(res);
+                    window.dispatchEvent(new CustomEvent('gezel:config-updated', { detail: res }));
+                  }}
+                />
+              )}
 
               <SettingsSection
                 id="settings-night-shift-model"

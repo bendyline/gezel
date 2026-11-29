@@ -78,6 +78,7 @@ export type DashboardOneShot = (
     tuningProfileId: 'instruct';
     lane: 'interactive' | 'background';
     ambient: boolean;
+    modelNeed?: 'light';
   },
 ) => Promise<string>;
 
@@ -258,6 +259,7 @@ export class AmbientDashboardGenerator {
           tuningProfileId: 'instruct',
           lane: manual ? 'interactive' : 'background',
           ambient: !manual,
+          modelNeed: 'light',
         },
       );
 
