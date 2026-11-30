@@ -420,9 +420,11 @@ export type LocalEngineLifecycle = z.infer<typeof LocalEngineLifecycleSchema>;
 /**
  * Lightweight, authenticated machine-memory telemetry for status surfaces.
  *
- * On macOS, `gezelBytesObserved` is the combined physical footprint of gezeld
- * and same-home engine processes — the metric Activity Monitor uses, including
- * Metal-backed allocations. On Windows, the bundled device-health helper uses
+ * On macOS, `gezelBytesObserved` is the combined physical footprint of gezeld,
+ * every process it started (tool servers, agent CLIs, engines), same-home
+ * engines, and the desktop app hosting it — the metric Activity Monitor uses,
+ * including Metal-backed allocations. Read through the machine engine, the
+ * person's own daemon and app are added to that engine's reading. On Windows, the bundled device-health helper uses
  * the OS GPU Process Memory counters; on NVIDIA Linux it uses NVML process
  * accounting to attribute dedicated VRAM to supervised engine PIDs.
  *

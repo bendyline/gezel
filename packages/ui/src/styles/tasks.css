@@ -1340,58 +1340,12 @@ button.bench-step-foot:disabled {
   gap: 0.4rem;
 }
 
-/* Fit the latest file into the space above the two tabs, leaving the step
-   tracker beside it and the panel directly beneath. */
 .task-deliverable {
   min-width: 0;
 }
-
 .task-deliverable .deliverable-card {
   max-width: 100%;
   margin: 0;
-  padding: 0.5rem;
-  gap: 0.25rem;
-}
-
-.task-deliverable .deliverable-card-face {
-  gap: 0.4rem;
-}
-
-.task-deliverable .deliverable-card-tile {
-  width: 1.5rem;
-  height: 2rem;
-  border: none;
-  background: none;
-}
-
-.task-deliverable .deliverable-card-tile-ext,
-.task-deliverable .deliverable-card-meta {
-  display: none;
-}
-
-.task-deliverable .deliverable-card-eyebrow {
-  letter-spacing: 0;
-  overflow-wrap: anywhere;
-}
-
-.task-deliverable .deliverable-card-name {
-  font-size: var(--text-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.task-deliverable .deliverable-card-actions {
-  padding-left: 0;
-  gap: 0.25rem;
-}
-
-.task-deliverable .deliverable-card-actions button {
-  padding: 0.3rem 0.5rem;
-}
-
-.task-deliverable .deliverable-card-action-label {
-  display: none;
 }
 
 /* The Task overview "page": docks up to merge under the active Task tab —

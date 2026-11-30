@@ -725,3 +725,24 @@
   padding: 0.35rem 0.85rem;
   cursor: pointer;
 }
+
+.home-recent-work {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+.home-recent-work .deliverable-card {
+  min-width: 0;
+  margin: 0;
+}
+
+.home-welcome-results {
+  grid-area: 1 / 1;
+  overflow: auto;
+  max-height: 50dvh;
+  padding: .4rem var(--app-main-pad-inline, 1rem);
+}
+.home-welcome-results summary {
+  cursor: pointer;
+  padding-block: .5rem;
+}

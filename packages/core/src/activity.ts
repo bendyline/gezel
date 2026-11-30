@@ -2,7 +2,7 @@ import type { ActivityItem, ActivityStatusResponse } from './schemas/activity.js
 import type { ProviderName } from './schemas/gezel.js';
 import type { Question } from './schemas/question.js';
 import type { QueueStatusResponse } from './schemas/queue-status.js';
-import type { RequestTrack } from './schemas/request-track.js';
+import { type RequestTrack, requestUnderWay } from './schemas/request-track.js';
 import { type Task, type TaskWaitState, taskEffectiveStatus } from './schemas/task.js';
 import { taskActiveAssignee } from './task-execution.js';
 
@@ -310,7 +310,7 @@ export function resolveActivity(input: {
     });
   }
   const rowed = input.requests?.length ? mergeRequests(items, input.requests) : new Set<string>();
-  const live = input.requests?.filter((r) => r.state !== 'ready' || r.trailing);
+  const live = input.requests?.filter(requestUnderWay);
   const earlier = (input.requests ?? [])
     .filter((r) => r.kind === 'work' && r.state === 'ready' && !r.trailing && !rowed.has(r.key))
     .sort((a, b) => finishedAt(b).localeCompare(finishedAt(a)))
@@ -371,8 +371,14 @@ function mergeRequests(
       absorbed.push(item);
       items.delete(id);
     }
-    const live = track.state !== 'ready' || track.trailing === true;
-    if (!live && absorbed.length === 0) continue;
+    // A finished request keeps a row only for what it absorbed (its receipt);
+    // a stopped one only for a question still open, since nothing else of it
+    // is coming. Either way its tasks' own rows are gone with it.
+    const asks =
+      track.questionIds.length > 0 || absorbed.some((item) => item.questionIds.length > 0);
+    if (!requestUnderWay(track) && (track.state === 'stopped' ? !asks : absorbed.length === 0)) {
+      continue;
+    }
     const since = absorbed
       .map((item) => item.since)
       .filter((at): at is string => Boolean(at))
@@ -394,6 +400,25 @@ function mergeRequests(
       scheduled: track.state === 'waiting' && absorbed.every((item) => item.scheduled),
       requestKey: track.key,
     });
+    // The parts still to start are what comes next, so they are listed under
+    // Next, as one row for the request; the request stays under Working.
+    const next = track.parts?.next;
+    if (track.state === 'working' && !track.trailing && next?.length) {
+      const queued = track.parts?.queued ?? next.length;
+      items.set(`request-next:${track.key}`, {
+        id: `request-next:${track.key}`,
+        section: 'next',
+        title: track.summary,
+        detail: `${queued} ${queued === 1 ? 'part' : 'parts'} still to start.`,
+        projectId: track.projectId,
+        // No session: the request's own row stands for its thread.
+        ...(track.leadGezelId ? { gezelId: track.leadGezelId } : {}),
+        ...(track.taskRefs[0] ? { taskRef: track.taskRefs[0] } : {}),
+        questionIds: [],
+        since: since ?? track.at,
+        upNextFor: track.key,
+      });
+    }
   }
   return rowed;
 }

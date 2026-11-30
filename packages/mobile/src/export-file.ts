@@ -12,18 +12,16 @@ export interface ExportFilePlugin {
   cancelExport(options: { token: string }): Promise<void>;
 }
 export function validateExport(file: ExportedFile) {
-  if (
-    !/^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,150}$/.test(file.name) ||
-    !file.name.endsWith('.zip') ||
-    file.mimeType !== 'application/zip'
-  )
-    throw new Error('Choose a valid ZIP export filename');
+  const zip = file.name.endsWith('.zip') && file.mimeType === 'application/zip';
+  const pdf = file.name.endsWith('.pdf') && file.mimeType === 'application/pdf';
+  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N}._ -]{0,150}$/u.test(file.name) || (!pdf && !zip))
+    throw new Error('Choose a valid export filename');
   if (
     !(file.bytes instanceof Uint8Array) ||
     file.bytes.length < 1 ||
     file.bytes.length > 72 * 1024 * 1024
   )
-    throw new Error('ZIP exports are limited to 72 MiB');
+    throw new Error('Exports are limited to 72 MiB');
 }
 export async function saveNativeExport(plugin: ExportFilePlugin, file: ExportedFile) {
   validateExport(file);

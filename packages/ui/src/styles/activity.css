@@ -552,6 +552,32 @@
 .activity-request .request-tracker-line .gezel-icon {
   display: none;
 }
+/* A working request's parts still to start: names only, so the whole row
+   stays the one target that opens the task. */
+.activity-up-next .activity-row-body {
+  margin-top: 0.2rem;
+  pointer-events: none;
+}
+.activity-up-next-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-xs);
+  color: var(--text);
+}
+.activity-up-next-parts > li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.activity-up-next-more {
+  margin: 0.1rem 0 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
 
 /* ── Folds ─────────────────────────────────────────────────────────────
    A section's long tail on one line: the standing schedule under Next, what

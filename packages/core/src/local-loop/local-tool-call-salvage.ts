@@ -3357,6 +3357,22 @@ export function appendTruncationHintToToolResult(
 }
 
 /**
+ * Output cap for the loop iteration after a payload write was cut at
+ * `cutAt`: twice the cut, held to 90% of what the window leaves after the
+ * prompt, and never below the cut. The retry used to get the same cap that
+ * had just run out, and it re-planned with a full thinking budget before
+ * writing again. A 25-file review batch on
+ * qwen3.8-27b (4,096 thinking + ~8,000 of file against 12,288) was cut, and
+ * its retry was still writing twelve minutes later (2026-11-29). A larger
+ * cap costs nothing on a turn that stops early; runaways are bounded by
+ * ramble detection and the tool-loop cap.
+ */
+export function capRetryMaxTokens(cutAt: number, numCtx: number, promptTokens: number): number {
+  const room = Math.floor(Math.max(0, numCtx - promptTokens) * 0.9);
+  return Math.max(cutAt, Math.min(cutAt * 2, room));
+}
+
+/**
  * Append a recovery hint to a REJECTED write result whose generation hit
  * the per-turn output token cap. Mirror-image of
  * {@link appendTruncationHintToToolResult}: that helper covers the case

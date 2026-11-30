@@ -2703,6 +2703,25 @@ describe('TaskRunner.hasHandoffFor', () => {
   });
 });
 
+describe('TaskRunner.hasLiveHandoffInProject', () => {
+  it('counts a queued step handoff in the project, never one held for the night', () => {
+    const dispatcher = new FakeDispatcher(new Map([['bea', 'copilot']]));
+    const runner = new TaskRunner({ store, dispatcher, isNightShiftActive: () => false });
+    expect(runner.hasLiveHandoffInProject('p1')).toBe(false);
+    runner.enqueueHandoff({
+      taskRef: 'p1/1',
+      stepId: 'plan',
+      gezelId: 'bea',
+      projectId: 'p1',
+      nightShift: true,
+    });
+    expect(runner.hasLiveHandoffInProject('p1')).toBe(false);
+    runner.enqueueHandoff({ taskRef: 'p1/2', stepId: 'work', gezelId: 'bea', projectId: 'p1' });
+    expect(runner.hasLiveHandoffInProject('p1')).toBe(true);
+    expect(runner.hasLiveHandoffInProject('p2')).toBe(false);
+  });
+});
+
 describe('TaskRunner — provider-busy starvation bound', () => {
   async function writePlanTask(num: number): Promise<void> {
     const now = new Date().toISOString();

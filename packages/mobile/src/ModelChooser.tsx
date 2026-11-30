@@ -132,6 +132,7 @@ export function modelChoices({
  */
 export function ModelChooser({
   host,
+  setup = false,
   service,
   providers,
   selectedProviderId,
@@ -145,6 +146,7 @@ export function ModelChooser({
   onBusyChange,
 }: {
   host: MobileHost;
+  setup?: boolean;
   service: PortableProductService;
   providers: MobileProvider[];
   selectedProviderId: MobileProviderId;
@@ -282,9 +284,11 @@ export function ModelChooser({
     setPending({ downloadId: started.id, key: catalogKey(model) });
   }
 
-  async function resume(id: string) {
+  async function resume(item: MobileModelDownload) {
     await requireNetwork();
-    await host.resumeModelDownload(id);
+    await host.resumeModelDownload(item.id);
+    const model = catalog.find((m) => m.source.sha256 === item.source.sha256);
+    if (model) setPending({ downloadId: item.id, key: catalogKey(model) });
   }
 
   function choose(next: string) {
@@ -293,6 +297,7 @@ export function ModelChooser({
     if (kind === 'model')
       return void change(async () => {
         await host.selectModel(id);
+        setPending(null);
         await onProvider('llama-cpp');
       });
     if (kind === 'provider') {
@@ -308,6 +313,7 @@ export function ModelChooser({
           }
         }
         await onProvider(provider.id);
+        setPending(null);
       });
     }
     const model = downloadable.find((item) => catalogKey(item) === id);
@@ -315,8 +321,38 @@ export function ModelChooser({
   }
 
   const inProgress = downloads.filter((item) => item.state !== 'complete');
+  const readyChoice = groups
+    .find((group) => group.label === 'On this device')
+    ?.choices.find((choice) => !choice.disabled);
+  const systemDownload = systemProviders.find(
+    (provider) => provider.availability === 'download-required',
+  );
+  const smallest = downloadable.reduce<PortableCatalogModel | undefined>(
+    (best, model) => (!best || model.approxSizeBytes < best.approxSizeBytes ? model : best),
+    undefined,
+  );
+  const firstChoice = readyChoice
+    ? { value: readyChoice.value, label: `Use ${readyChoice.label}` }
+    : systemDownload
+      ? { value: `provider:${systemDownload.id}`, label: `Set up ${systemDownload.name}` }
+      : smallest
+        ? {
+            value: `catalog:${catalogKey(smallest)}`,
+            label: `Download the smallest model · ${gigabytes(smallest.approxSizeBytes)}`,
+          }
+        : null;
   return (
     <div className="mobile-model-chooser">
+      {setup && firstChoice && !inProgress.length && !pending && !resolving && (
+        <button
+          type="button"
+          className="gz-key gz-key--primary mobile-setup-action"
+          disabled={disabled}
+          onClick={() => choose(firstChoice.value)}
+        >
+          {firstChoice.label}
+        </button>
+      )}
       <div className="mobile-model-label">
         <span id={labelId}>Model</span>
         <Select.Root
@@ -369,10 +405,10 @@ export function ModelChooser({
         </div>
       )}
       <p className="muted small">
-        {pending
-          ? 'Downloading. Keep Gezel open; the model is chosen when it finishes.'
+        {inProgress.length
+          ? 'Keep Gezel open to finish downloading. If a download stops, resume it here.'
           : value === ''
-            ? 'Pick one already on this device, or one to download. Downloads need internet and finish while Gezel is open.'
+            ? 'Choose an installed model to work offline. A new download needs internet and runs while Gezel is open.'
             : 'Runs on this device. New conversations use your selected model; existing conversations keep their model and history.'}
       </p>
       {inProgress.map((item) => (
@@ -405,9 +441,9 @@ export function ModelChooser({
                   type="button"
                   className="gz-key"
                   disabled={disabled || downloads.some(running)}
-                  onClick={() => void change(() => resume(item.id))}
+                  onClick={() => void change(() => resume(item))}
                 >
-                  Resume
+                  Resume download
                 </button>
                 <button
                   type="button"
@@ -460,6 +496,7 @@ export function ModelChooser({
                 const added = await host.importModel();
                 if (added.model) {
                   await host.selectModel(added.model.id);
+                  setPending(null);
                   await onProvider('llama-cpp');
                 }
               })

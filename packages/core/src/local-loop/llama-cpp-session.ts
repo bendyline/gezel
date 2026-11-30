@@ -94,6 +94,7 @@ import {
   appendCapTruncationHintToRejectedWrite,
   appendTruncationHintToToolResult,
   buildUnknownToolNudge,
+  capRetryMaxTokens,
   findClaudeInvokeToolCallSpans,
   findGemmaNativeToolCallSpans,
   findHermesFunctionToolCallSpans,
@@ -2441,6 +2442,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     // Set when the previous request was cut off for overrunning a thinking
     // budget the engine cannot enforce itself; its re-issue runs thinking-off.
     let thinkingOffRetryPending = false;
+    // Output cap for the iterations after a payload write was cut at the cap
+    // (`capRetryMaxTokens`); null until that happens this send.
+    let capRetryCap: number | null = null;
     const directFileWorkReadFilePaths: string[] = [];
     // llama.cpp builds vary in which JSON-Schema constructs their aggregate
     // tool-grammar converter accepts. Recover in stages while MCP/Zod remains
@@ -2608,6 +2612,16 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           const current =
             typeof body.max_tokens === 'number' ? body.max_tokens : Number.POSITIVE_INFINITY;
           body.max_tokens = Math.min(current, opts.continuationMaxTokens);
+        }
+        if (
+          capRetryCap !== null &&
+          typeof body.max_tokens === 'number' &&
+          body.max_tokens < capRetryCap
+        ) {
+          log.info(
+            `[llama-cpp] cap-truncation retry: max_tokens ${body.max_tokens} -> ${capRetryCap}`,
+          );
+          body.max_tokens = capRetryCap;
         }
         const fileTurnPlan = writeRecovery.active
           ? { kind: 'ordinary' as const }
@@ -6054,6 +6068,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               },
             );
             if (output.length !== before) {
+              if (requestMaxTokens !== null) {
+                capRetryCap = capRetryMaxTokens(
+                  requestMaxTokens,
+                  this.deps.numCtx,
+                  iterationUsage?.prompt_tokens ?? Math.ceil(this.estimatePromptChars() / 4),
+                );
+              }
               const path =
                 recoveredPath ?? (typeof args.path === 'string' ? args.path : '(unknown)');
               // Two very different outcomes share this branch, and a

@@ -14,7 +14,9 @@ function comparable(text: string | undefined): string {
  * told "**Formatted Report** is finished": the book's name, not their request.
  */
 export function taskPersonName(
-  task: Pick<Task, 'title'> & { craftbook?: Pick<Task['craftbook'], 'id' | 'name'> },
+  task: Pick<Task, 'title' | 'sourceCraftbookIds'> & {
+    craftbook?: Pick<Task['craftbook'], 'id' | 'name'>;
+  },
 ): string | undefined {
   const title = task.title?.trim();
   if (!title) return undefined;
@@ -22,6 +24,10 @@ export function taskPersonName(
   if (!key) return undefined;
   // Records built in code and older snapshots can lack either field.
   const book = task.craftbook as Partial<Pick<Task['craftbook'], 'id' | 'name'>> | undefined;
+  // Both runtimes copy the person's title into an inline plan. Desktop
+  // stamps it task-<short uuid>; the portable runtime uses the task number.
+  if (!task.sourceCraftbookIds?.length && /^task-(?:[0-9a-f]{8}|\d+)$/.test(book?.id ?? ''))
+    return title;
   if (key === comparable(book?.name) || key === comparable(book?.id)) return undefined;
   return title;
 }

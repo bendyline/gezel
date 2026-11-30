@@ -97,10 +97,21 @@ describe('create-time fanout under stepwise mode', () => {
 
     const children = await tasks.listChildren(task.ref);
     expect(children).toHaveLength(2);
+    const redispatch = vi.spyOn(tasks, 'redispatchActiveStep');
     for (const child of children) {
       const settled = await tasks.setStatus(project.id, child.num, 'complete');
       expect(settled.status, `child ${child.ref}`).toBe('complete');
     }
+    // A spawn host's setup runs again once its parts are back: the release
+    // once passed `spawnsCraftbook === true`, never true for the template
+    // object it holds, and a review's merge never re-ran (2026-11-29).
+    expect(redispatch).toHaveBeenCalledWith(
+      project.id,
+      task.num,
+      expect.stringContaining('last fanout child'),
+      { rerunOnEnter: true },
+    );
+    redispatch.mockRestore();
     // The last settle released the barrier: the host's own step is queued
     // for its assignee instead of waiting for the stall sweep.
     expect(taskRunner.hasHandoffFor(task.ref, 'merge')).toBe(true);
@@ -192,6 +203,7 @@ it('wakes the step that made subtasks once the last of them settles', async () =
       project.id,
       parent.num,
       expect.stringContaining(`last subtask ${second.ref} settled`),
+      { rerunOnEnter: false },
     );
   } finally {
     redispatch.mockRestore();

@@ -1441,6 +1441,8 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
 
     expect(bodies).toHaveLength(2);
     expect(bodies[0]?.max_tokens).toBe(8192);
+    // The retry gets room the cut write did not have.
+    expect(bodies[1]?.max_tokens).toBe(16_384);
     expect(toolCalls).toEqual(['write_file']);
     const toolResultMessage = JSON.stringify(bodies[1]?.messages ?? []);
     expect(toolResultMessage).toContain('hit the per-turn output token cap');

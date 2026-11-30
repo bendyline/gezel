@@ -322,6 +322,20 @@ export async function handlePortableSessionRoute(
               },
       });
     }
+    if (action === 'retry' && method === 'POST') {
+      if (
+        session.archived ||
+        session.taskRef ||
+        session.lastTurnErrorDetail?.code !== 'app-interrupted'
+      )
+        throw new ProductError('This conversation has no paused reply to continue.', 409);
+      host.assertSessionsFree((scope) => scope.id === id);
+      return json(
+        await host.submit(id, {
+          message: 'Continue the previous reply. Check the saved work before repeating any action.',
+        }),
+      );
+    }
     if (action === 'send' && method === 'POST') return json(await host.submit(id, body));
     if (action === 'launch-task' && method === 'POST')
       return launchTaskFromSession(host, session, body);

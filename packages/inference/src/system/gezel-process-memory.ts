@@ -11,7 +11,11 @@ export interface ProcessListEntry {
 }
 
 export interface GezelProcessMemorySnapshot {
-  /** Combined macOS physical footprint for gezeld plus same-home engines. */
+  /**
+   * Combined macOS physical footprint of gezeld and every process it started
+   * (tool servers, agent CLIs, script runs, engines), same-home engines it
+   * adopted, and the desktop app hosting it when there is one.
+   */
   bytes: number;
   engineProcessCount: number;
   orphanedEngineProcessCount: number;
@@ -60,6 +64,32 @@ export function findGezelEngineProcesses(
   });
 }
 
+/**
+ * `roots` and every process descended from them. The roots themselves are
+ * kept even when the list lacks them, since `ps` can race a fresh process.
+ */
+export function processTreePids(
+  entries: readonly ProcessListEntry[],
+  roots: readonly number[],
+): number[] {
+  const children = new Map<number, number[]>();
+  for (const { pid, ppid } of entries) {
+    if (pid === ppid) continue;
+    const list = children.get(ppid);
+    if (list) list.push(pid);
+    else children.set(ppid, [pid]);
+  }
+  const seen = new Set<number>();
+  const pending = roots.filter((pid) => pid > 1);
+  while (pending.length > 0) {
+    const pid = pending.pop()!;
+    if (seen.has(pid)) continue;
+    seen.add(pid);
+    pending.push(...(children.get(pid) ?? []));
+  }
+  return [...seen];
+}
+
 function normalizeProcessCommand(value: string, platform: NodeJS.Platform): string {
   return platform === 'win32' ? value.replaceAll('/', '\\').toLowerCase() : value;
 }
@@ -90,11 +120,18 @@ export function parseFootprintBytes(stdout: string): number | null {
  * Observe the same physical-footprint metric Activity Monitor uses on macOS.
  * Unlike RSS, this includes Metal-backed unified-memory allocations (the
  * difference is tens of GiB for MLX and DS4).
+ *
+ * Counts the service's whole process tree and, with `appRootPid`, the desktop
+ * app's: the app's window and helpers, and the tool servers the service
+ * starts, were filed under "Other" (about 1.7 GB on 2026-11-29). `footprint`
+ * skips a process it may not inspect, so a wider set never loses the sample.
  */
 export async function sampleDarwinGezelProcessMemory(opts: {
   home: string;
   platform?: NodeJS.Platform;
   servicePid?: number;
+  /** The desktop app process hosting this service (see `hostingAppPid`). */
+  appRootPid?: number | null;
   run?: ProcessMemoryCommandRunner;
 }): Promise<GezelProcessMemorySnapshot | null> {
   if ((opts.platform ?? process.platform) !== 'darwin') return null;
@@ -104,7 +141,10 @@ export async function sampleDarwinGezelProcessMemory(opts: {
   try {
     const processList = parseProcessList(await run('/bin/ps', ['-axo', 'pid=,ppid=,command=']));
     const engines = findGezelEngineProcesses(processList, opts.home);
-    const pids = [...new Set([servicePid, ...engines.map(({ pid }) => pid)])];
+    const roots = opts.appRootPid ? [servicePid, opts.appRootPid] : [servicePid];
+    const pids = [
+      ...new Set([...processTreePids(processList, roots), ...engines.map(({ pid }) => pid)]),
+    ].sort((a, b) => a - b);
     const args = [
       '--noCategories',
       '--format',
@@ -161,10 +201,11 @@ export async function sampleDarwinProcessFootprintBytes(opts: {
  */
 export async function sampleDarwinGezelProcessMemoryCached(opts: {
   home: string;
+  appRootPid?: number | null;
   maxAgeMs?: number;
 }): Promise<GezelProcessMemorySnapshot | null> {
   if (process.platform !== 'darwin') return null;
-  const key = `${opts.home}\0${process.pid}`;
+  const key = `${opts.home}\0${process.pid}\0${opts.appRootPid ?? ''}`;
   const now = Date.now();
   const maxAgeMs = opts.maxAgeMs ?? 3_000;
   const cached = cachedByHome.get(key);
@@ -172,7 +213,10 @@ export async function sampleDarwinGezelProcessMemoryCached(opts: {
   const pending = pendingByHome.get(key);
   if (pending) return pending;
 
-  const sample = sampleDarwinGezelProcessMemory({ home: opts.home })
+  const sample = sampleDarwinGezelProcessMemory({
+    home: opts.home,
+    ...(opts.appRootPid ? { appRootPid: opts.appRootPid } : {}),
+  })
     .then((value) => {
       cachedByHome.set(key, { at: Date.now(), value });
       return value;

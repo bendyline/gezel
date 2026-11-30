@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
 import { streamSharedProjectChatEvents } from '../shared-chat-events.js';
+import { setVisibleInterval } from '../visible-interval.js';
 
 /** A step advance writes several history events in a burst; read once after it. */
 const TASK_EVENT_DEBOUNCE_MS = 750;
@@ -88,12 +89,17 @@ function useTaskEventStream(
  * that already re-reads its task on events gets the result for free.
  */
 export function useTaskResult(
-  task: Pick<Task, 'projectId' | 'num'> | null,
+  task: (Pick<Task, 'projectId' | 'num'> & Partial<Pick<Task, 'status'>>) | null,
   version?: unknown,
 ): TaskOutputsResponse | null {
-  const [result, setResult] = useState<TaskOutputsResponse | null>(null);
+  const [result, setResult] = useState<{
+    projectId: string;
+    num: number;
+    data: TaskOutputsResponse;
+  } | null>(null);
   const projectId = task?.projectId;
   const num = task?.num;
+  const active = task?.status === 'active';
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` is the re-read trigger
   useEffect(() => {
     if (!projectId || num === undefined || runtimeCapabilities().taskOutputs === false) {
@@ -101,21 +107,32 @@ export function useTaskResult(
       return;
     }
     let cancelled = false;
-    Promise.resolve()
-      .then(() => api.getTaskOutputs(projectId, num))
-      .then((res) => {
-        if (!cancelled) setResult(res);
-      })
-      .catch(() => {
-        // An older daemon has no outputs route; the surface simply shows
-        // no deliverable rather than an error about a missing feature.
-        if (!cancelled) setResult(null);
-      });
+    let loading = false;
+    const read = () => {
+      if (loading) return;
+      loading = true;
+      void Promise.resolve()
+        .then(() => api.getTaskOutputs(projectId, num))
+        .then((res) => {
+          if (!cancelled) setResult({ projectId, num, data: res });
+        })
+        .catch(() => {
+          // An older daemon has no outputs route; the surface simply shows
+          // no deliverable rather than an error about a missing feature.
+          if (!cancelled) setResult(null);
+        })
+        .finally(() => {
+          loading = false;
+        });
+    };
+    read();
+    const stop = active ? setVisibleInterval(read, 5000) : undefined;
     return () => {
       cancelled = true;
+      stop?.();
     };
-  }, [projectId, num, version]);
-  return result;
+  }, [projectId, num, version, active]);
+  return result && result.projectId === projectId && result.num === num ? result.data : null;
 }
 
 /** The deliverable's plain file reference, for the open handlers. */

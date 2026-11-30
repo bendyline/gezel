@@ -79,11 +79,15 @@ export function renderFailedTurnActions(args: {
     setSessionAction,
   } = args;
   const busy = action?.busy;
-  const retryable = isRetryableFailedTurn(errorMessage, errorDetail);
+  const interrupted = errorDetail?.code === 'app-interrupted';
+  const retryable = interrupted || isRetryableFailedTurn(errorMessage, errorDetail);
   const setup = modelSetupAction(errorMessage);
   return (
     <>
-      <div className="timeline-session-error-actions" aria-label="Failed turn actions">
+      <div
+        className="timeline-session-error-actions"
+        aria-label={interrupted ? 'Paused reply actions' : 'Failed turn actions'}
+      >
         {errorDetail?.code === 'capacity-denied' ? (
           <CapacityDeniedActions
             sessionId={sessionId}
@@ -99,7 +103,13 @@ export function renderFailedTurnActions(args: {
               disabled={busy !== undefined}
               onClick={() => void retryFailedTurn(sessionId, setSessionAction)}
             >
-              {busy === 'retry' ? 'Retrying…' : 'Retry'}
+              {interrupted
+                ? busy === 'retry'
+                  ? 'Continuing…'
+                  : 'Continue reply'
+                : busy === 'retry'
+                  ? 'Retrying…'
+                  : 'Retry'}
             </button>
           )
         )}
@@ -155,6 +165,7 @@ export function renderFailedTurnActions(args: {
           </button>
         )}
         {!setup &&
+          !interrupted &&
           !isUserCancelledTurnError(errorMessage) &&
           !isExpectedAvailabilityError(errorDetail) && (
             <ReportErrorLink

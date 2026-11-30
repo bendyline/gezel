@@ -57,7 +57,7 @@ public final class MobileUiSmokeTest {
         store = new MobileStore(files);
         // Speech uses no chat model. Keep the model registry completely untouched
         // for this test, including if the emulator is interrupted.
-        if (!testName.getMethodName().equals("offlineSpeechUsesSharedProductArtifactsAndVoiceIdentity")) {
+        if (!testName.getMethodName().equals("offlineSpeechUsesSharedProductArtifactsAndVoiceIdentity") && !testName.getMethodName().equals("pdfOpensDocumentPicker")) {
             for (String name : new String[] { "models.json", "models.json.bak", "models.json.new" }) {
                 File file = new File(new File(files, "gezel"), name);
                 priorState.put(file, file.exists() ? Files.readAllBytes(file.toPath()) : null);
@@ -144,21 +144,21 @@ public final class MobileUiSmokeTest {
             await until(()=>visible(document.querySelector('[data-testid="meester-welcome"][data-welcome-state="choose-model"]'))&&!visible(document.querySelector('[data-testid="app-sidebar"]')),'first run after restart');
             await openNavigation();
             await clickButton('Model setup workshop',document.querySelector('[data-testid="app-sidebar"]'));
-            const editor=await until(()=>document.querySelector('[data-testid="chat-composer"] [contenteditable="true"]'),'shared composer');
+            const editor=await until(()=>Array.from(document.querySelectorAll('.project-chat .chat-composer [contenteditable="true"]')).find(visible),'shared composer');
             editor.focus();document.execCommand('insertText',false,'Hello from an empty model library.');editor.blur();
             const project=(await api('/api/projects')).projects.find(item=>item.name==='Model setup workshop');
             await until(async()=>(await api('/api/projects/'+project.id+'/prompt-drafts')).drafts.some(item=>item.title.includes('Hello from an empty model library.')),'editor change saved before Send');
-            await clickButton('Send');
-            await until(()=>document.querySelector('.chat-composer-error')?.textContent.includes('No chat model is installed'),'actionable missing model explanation');
-            check(!document.querySelector('.chat-composer-error').textContent.includes('409'),'Raw HTTP status must not replace the explanation');
-            check(editor.textContent.includes('Hello from an empty model library.'),'Rejected send must keep the draft');
+            const composer=editor.closest('.chat-composer');
+            const reason=await until(()=>composer.querySelector('.chat-composer-held-text'),'held send explanation');
+            check(reason.textContent.includes("Can't send yet:")&&reason.textContent.includes('model')&&reason.scrollWidth<=reason.clientWidth+1,'The complete reason is readable');
+            check(visible(button('Set up AI',composer)),'Offer setup next to the saved draft');
             check((await api('/api/sessions')).sessions.length===0,'Missing model must not leave an empty conversation');
             check(document.documentElement.scrollWidth<=innerWidth+1,'Error and action must fit a phone');
             return true;
             """);
         JSONObject modelAction=run("""
             const action=await until(()=>{
-                const button=document.querySelector('.chat-composer-error button');
+                const button=Array.from(document.querySelectorAll('.chat-composer-footer button')).find(el=>visible(el)&&el.textContent==='Set up AI');
                 if (!button) return false;
                 const box=button.getBoundingClientRect(),x=box.left+box.width/2,y=box.top+box.height/2;
                 return box.top>=0 && box.bottom<=innerHeight && button.contains(document.elementFromPoint(x,y)) && {x,y,viewportWidth:innerWidth};
@@ -183,7 +183,7 @@ public final class MobileUiSmokeTest {
             check(visible(button('Add a model from Files')),'Model setup must offer adding a model file');
             await openNavigation();
             await clickButton('Model setup workshop',document.querySelector('[data-testid="app-sidebar"]'));
-            await until(()=>document.querySelector('[data-testid="chat-composer"] [contenteditable="true"]')?.textContent.includes('Hello from an empty model library.'),'draft after returning from model settings');
+            await until(()=>Array.from(document.querySelectorAll('.project-chat .chat-composer [contenteditable="true"]')).find(visible)?.textContent.includes('Hello from an empty model library.'),'draft after returning from model settings');
             window.dispatchEvent(new CustomEvent('gezel:navigate',{detail:{view:'home'}}));
             await until(()=>visible(document.querySelector('[data-testid="meester-welcome"][data-welcome-state="choose-model"]')),'return to first run');
             return true;
@@ -203,7 +203,7 @@ public final class MobileUiSmokeTest {
             check(visible(document.querySelector('[data-testid="app-sidebar"]')),'Configured launches return to ordinary mobile navigation');
             await until(()=>document.querySelector('[data-testid="home-workshop"]'),'configured app skips first run after restart');
             await clickButton('Model setup workshop',document.querySelector('[data-testid="app-sidebar"]'));
-            await until(()=>document.querySelector('[data-testid="chat-composer"] [contenteditable="true"]')?.textContent.includes('Hello from an empty model library.'),'draft survives setup and restart');
+            await until(()=>Array.from(document.querySelectorAll('.project-chat .chat-composer [contenteditable="true"]')).find(visible)?.textContent.includes('Hello from an empty model library.'),'draft survives setup and restart');
             return true;
             """);
     }
@@ -249,11 +249,24 @@ public final class MobileUiSmokeTest {
         assertTrue("The real Android keyboard must be shown",keyboard[0]);
         assertSafeChatLayout(true);
         snapshot("11-safe-project-keyboard");
+        run("""
+            document.documentElement.style.fontSize='200%';
+            const composer=document.querySelector('.project-chat .chat-composer');
+            const action=composer.querySelector('[data-testid="chat-send"]');
+            await until(()=>{const box=action.getBoundingClientRect();return action.textContent.trim()==='Send'&&box.top>=0&&box.bottom<=visualViewport.height+1&&action.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));},'labeled Send within the keyboard viewport at large text');
+            return true;
+            """);
+        snapshot("13-large-text-keyboard");
+        run("document.documentElement.style.removeProperty('font-size');return true;");
         instrumentation.runOnMainSync(()->((android.view.inputmethod.InputMethodManager)activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(webView.getWindowToken(),0));
         run("""
             await until(()=>visualViewport.height>500,'keyboard dismissed');
             check(document.querySelector('.chat-composer [contenteditable="true"]').textContent.includes('Keep this draft above the keyboard.'),'Layout changes must preserve the draft');
-            document.querySelector('.chat-composer [role="combobox"][aria-label="Conversation"]').click();
+            const composer=Array.from(document.querySelectorAll('.chat-composer')).find(visible);
+            const tools=composer.querySelector('.chat-composer-tools-toggle');
+            if(tools?.getAttribute('aria-expanded')==='false')tools.click();
+            const picker=await until(()=>{const el=composer.querySelector('[role="combobox"][aria-label="Conversation"]');return visible(el)&&el;},'visible conversation picker');
+            picker.click();
             const menu=await until(()=>document.querySelector('.gz-select-content'),'thread menu');
             await until(()=>{const box=menu.getBoundingClientRect(),app=document.querySelector('.app').getBoundingClientRect();return box.top>=app.top-1&&box.bottom<=app.bottom+1&&box.left>=app.left-1&&box.right<=app.right+1;},'thread menu inside the safe rectangle');
             menu.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
@@ -267,7 +280,7 @@ public final class MobileUiSmokeTest {
             run("""
                 await openNavigation();
                 await clickButton('New project',document.querySelector('[data-testid="app-sidebar"]'));
-                const dialog=await until(()=>document.querySelector('[role="dialog"]'),'new project dialog');
+                const dialog=await until(()=>Array.from(document.querySelectorAll('[role="dialog"]')).find(el=>visible(el)&&button('Cancel',el)),'new project dialog');
                 await until(()=>{const box=dialog.getBoundingClientRect(),app=document.querySelector('.app').getBoundingClientRect();return box.top>=app.top-1&&box.bottom<=app.bottom+1&&box.left>=app.left-1&&box.right<=app.right+1;},'landscape dialog inside the safe rectangle');
                 await clickButton('Cancel',dialog);
                 return true;
@@ -458,6 +471,34 @@ public final class MobileUiSmokeTest {
         assertTrue("System Back must be delivered", instrumentation.getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK));
     }
 
+    private void closeDocumentPicker() {
+        boolean pickerVisible = false;
+        for (int attempt = 0; attempt < 100; attempt++) {
+            android.view.accessibility.AccessibilityNodeInfo root = instrumentation.getUiAutomation().getRootInActiveWindow();
+            if (root != null && String.valueOf(root.getPackageName()).contains("documentsui")) {
+                pickerVisible = true; break;
+            }
+            SystemClock.sleep(100);
+        }
+        assertTrue("Export must open Android's Save document picker", pickerVisible);
+        assertTrue("The system picker must allow cancellation", instrumentation.getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK));
+    }
+
+    @Test public void pdfOpensDocumentPicker() throws Exception {
+        run("""
+            window.__pdfOutcome = null;
+            window.__GEZEL__.saveExportedFile({name:'Café lighting.pdf',mimeType:'application/pdf',bytes:new TextEncoder().encode('%PDF-1.4')})
+                .then(()=>window.__pdfOutcome='saved', e=>window.__pdfOutcome=e.code || e.message);
+            return true;
+            """);
+        closeDocumentPicker();
+        run("""
+            const outcome = await until(()=>window.__pdfOutcome,'PDF picker closed');
+            check(outcome === 'CANCELLED','The PDF picker reports cancellation');
+            return true;
+            """);
+    }
+
     @Test public void sharedProductNavigationNativeChatAndFilePersistence() throws Exception {
         JSONObject seeded = run("""
             check(window.Capacitor?.getPlatform() === 'android', 'Must use the native Android host');
@@ -500,16 +541,7 @@ public final class MobileUiSmokeTest {
             plugin.saveExport({token}).then(() => {window.__nativeExportOutcome = {saved:true};}, error => {window.__nativeExportOutcome = {code:error.code};});
             return true;
             """);
-        boolean pickerVisible = false;
-        for (int attempt = 0; attempt < 100; attempt++) {
-            android.view.accessibility.AccessibilityNodeInfo root = instrumentation.getUiAutomation().getRootInActiveWindow();
-            if (root != null && String.valueOf(root.getPackageName()).contains("documentsui")) {
-                pickerVisible = true; break;
-            }
-            SystemClock.sleep(100);
-        }
-        assertTrue("Export must open Android's Save document picker", pickerVisible);
-        assertTrue("The system picker must allow cancellation", instrumentation.getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK));
+        closeDocumentPicker();
         run("""
             const outcome = await until(() => window.__nativeExportOutcome, 'native document picker cancellation');
             check(outcome.code === 'CANCELLED', 'Cancelling Save must report cancellation');

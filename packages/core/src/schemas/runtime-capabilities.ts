@@ -150,7 +150,7 @@ export const OFFLINE_RUNTIME_CAPABILITIES: Readonly<RuntimeCapabilities> = Objec
   taskStructureEditing: true,
   taskNoteEditing: true,
   taskGateOverride: false,
-  taskOutputs: false,
+  taskOutputs: true,
   chatTaskLaunch: true,
   structuredQuestions: true,
   terminal: false,

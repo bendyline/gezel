@@ -95,8 +95,10 @@ public final class GezelMobilePlugin extends Plugin {
     @PluginMethod public void beginExport(PluginCall call) {
         String name = call.getString("name"), mime = call.getString("mimeType");
         Integer size = call.getInt("sizeBytes");
-        if (name == null || !name.matches("[a-zA-Z0-9][a-zA-Z0-9._ -]{0,150}") || !name.endsWith(".zip") || !"application/zip".equals(mime) || size == null || size < 1 || size > 72 * 1024 * 1024) {
-            call.reject("Invalid ZIP export or archive exceeds 72 MiB"); return;
+        boolean formatMatches = name != null && ((name.endsWith(".pdf") && "application/pdf".equals(mime))
+                || (name.endsWith(".zip") && "application/zip".equals(mime)));
+        if (!formatMatches || !name.matches("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}._ -]{0,150}") || size == null || size < 1 || size > 72 * 1024 * 1024) {
+            call.reject("Invalid export or file exceeds 72 MiB"); return;
         }
         if (store == null) { call.reject("Storage is unavailable"); return; }
         if (!reserveModelMutation()) { call.reject("Finish the current operation before exporting", "BUSY"); return; }

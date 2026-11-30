@@ -4,6 +4,7 @@ import type {
   ChatTurnErrorDetail,
   ContextCompaction,
   MessageGrounding,
+  Project,
   Question,
   ReferencedFile,
   SessionGpuTask,
@@ -535,7 +536,7 @@ export interface MessageBubbleProps {
     iconOverride?: boolean;
   };
   /** The name of the project the deliverable lives in. */
-  deliverableProjectName?: string;
+  deliverableProject?: Project | undefined;
   /**
    * Warnings persisted on the message — on a `turn-aborted` record the
    * first entry is the abort reason itself (`[llama-cpp] timed out
@@ -747,7 +748,7 @@ function MessageBubbleView({
   crewIntroduction,
   crewGezels,
   makerGezel,
-  deliverableProjectName,
+  deliverableProject,
   warnings,
   grounding,
 }: MessageBubbleProps) {
@@ -1424,7 +1425,7 @@ function MessageBubbleView({
                   runNavActions([openTabAction({ kind: 'gezel', id: makerGezel.id })]),
               }
             : {})}
-          {...(deliverableProjectName ? { projectName: deliverableProjectName } : {})}
+          project={deliverableProject}
         />
       )}
       {chips}

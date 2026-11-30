@@ -211,3 +211,18 @@ html #root:has(.app-main:not([hidden]) .chat-composer) {
   min-height: 44px;
   margin: 0;
 }
+
+.mobile-setup-action {
+  width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mobile-model-menu .gz-select-item,
+.mobile-model-trigger {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mobile-model-menu {
+  max-width: min(var(--radix-select-content-available-width), calc(100vw - 16px));
+}

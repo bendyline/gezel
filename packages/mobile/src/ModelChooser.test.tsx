@@ -104,6 +104,29 @@ describe('the model list', () => {
     expect([html, ...labels].join('\n')).not.toMatch(/import|gguf/i);
   });
 
+  it('offers a usable on-device choice first, then the smallest fitting download on a fresh phone', () => {
+    const setup = (models: ModelInventory['models']) =>
+      renderToStaticMarkup(
+        <ModelChooser
+          host={{ native: true } as MobileHost}
+          setup
+          service={{} as PortableProductService}
+          providers={providers.slice(0, 1)}
+          selectedProviderId="llama-cpp"
+          inventory={{ models, memoryBudgetBytes: 3 * GB }}
+          catalog={[e4b, qwen, minicpm]}
+          busy={false}
+          onProvider={async () => {}}
+          refresh={async () => {}}
+          reload={async () => {}}
+          onError={() => {}}
+          onBusyChange={() => {}}
+        />,
+      );
+    expect(setup(inventory.models)).toContain('Use Qwen 3.5');
+    expect(setup([])).toContain('Download the smallest model · 0.7 GB');
+  });
+
   it('shows the earlier system choice as unavailable instead of dropping it', () => {
     const gone = modelChoices({
       providers,

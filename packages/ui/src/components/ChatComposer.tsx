@@ -24,15 +24,19 @@ import {
   Suspense,
   lazy,
   useCallback,
+  useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { isBackDismiss } from '../back-dismiss.js';
 import { useConfig } from '../data/use-api-read.js';
+import { CompactAppLayout } from '../hooks/useResponsiveLayout.js';
 import { SubmitArrow } from '../primitives/index.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
 import { requestSettingsSection } from '../settings-nav.js';
@@ -471,10 +475,14 @@ export function ChatComposer({
   const composerRef = useRef<HTMLDivElement>(null);
   // Hysteresis because a split grip can drag the width across the line, and
   // each crossing remounts the thread bar in its other home.
+  const compact = useContext(CompactAppLayout);
   const narrow = useCompactLayout(composerRef, COMPACT_LAYOUT_THRESHOLD_PX, 24);
+  const [setupDraftOpen, setSetupDraftOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const threadBarInToolbar = narrow && Boolean(belowAddressLine);
   useEffect(() => {
     if (!focusRequestKey) return;
+    setSetupDraftOpen(true);
     const frame = window.requestAnimationFrame(() => {
       composerRef.current
         ?.querySelector<HTMLElement>('.squisq-wysiwyg-editor')
@@ -643,6 +651,14 @@ export function ChatComposer({
   // when it mounts. Bump this revision whenever the host needs to seed or
   // clear the editor; draftRef supplies the content for the fresh mount.
   const [editorRevision, setEditorRevision] = useState(0);
+  // React Activity disconnects the editor when a destination is hidden but
+  // preserves the draft ref. Recreate the editor with the live markdown on
+  // return, including edits made since the original initialMarkdown prop.
+  const editorWasMounted = useRef(false);
+  useLayoutEffect(() => {
+    if (editorWasMounted.current && draftRef.current) setEditorRevision((revision) => revision + 1);
+    editorWasMounted.current = true;
+  }, []);
   // A prefill the person is meant to finish ("Plan a trip to") leaves the
   // caret after its words, so typing carries on the sentence.
   const [caretAtEndRequest, setCaretAtEndRequest] = useState(0);
@@ -1978,524 +1994,608 @@ export function ChatComposer({
         ? () => void queueNudge()
         : () => void send();
 
+  const setupDraftCollapsed =
+    compact &&
+    waitingStatus !== undefined &&
+    !sessionId &&
+    !setupDraftOpen &&
+    !draftNonEmpty &&
+    !draft.meta?.hasFiles &&
+    !taskLaunch.attached &&
+    !turnActive &&
+    !queuedForReady &&
+    !error &&
+    !expanded;
+  const setupActionKey = waitingForModel &&
+    !engagementOff &&
+    !queuedForReady &&
+    waitingStatus === undefined && (
+      <button
+        type="button"
+        className={
+          compact
+            ? 'gz-key gz-key--primary'
+            : 'squisq-toolbar-button chat-composer-tool-btn chat-composer-tool-btn-word'
+        }
+        onClick={() =>
+          window.dispatchEvent(new CustomEvent('gezel:navigate', { detail: { view: 'home' } }))
+        }
+      >
+        {compact ? 'Set up AI' : 'Get started'}
+      </button>
+    );
+  const submitActions =
+    openCommandQuery !== null ? (
+      <button
+        type="button"
+        className="chat-send-btn"
+        data-testid="chat-open"
+        onClick={() => void executeOpenTarget()}
+        disabled={draftSubmissionPending}
+        title="Open this folder or recent file (Enter)"
+      >
+        {draftSubmissionPending ? 'Opening…' : 'Open'}
+      </button>
+    ) : turnActive ? (
+      <>
+        {runtimeCapabilities().queuedChat && draftNonEmpty && !engagementOff && (
+          <>
+            <button
+              type="button"
+              className="chat-send-btn chat-nudge-btn"
+              data-testid="chat-nudge"
+              onClick={() => void queueNudge()}
+              disabled={draftSubmissionPending}
+              title="Queue for after this turn (Enter)"
+            >
+              Nudge
+            </button>
+            <button
+              type="button"
+              className="chat-interrupt-btn"
+              data-testid="chat-interrupt"
+              onClick={() => void interruptWithDraft()}
+              disabled={draftSubmissionPending}
+              title="Stop this turn and send now"
+            >
+              Interrupt
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className="chat-stop-btn"
+          onClick={() => void stopActiveTurn()}
+          disabled={draftSubmissionPending}
+          title="Stop generating (Escape)"
+        >
+          ■ Stop
+        </button>
+      </>
+    ) : (
+      <button
+        type="button"
+        className={
+          compact ? 'chat-send-btn chat-send-btn-word' : 'chat-send-btn chat-send-btn-icon'
+        }
+        data-testid="chat-send"
+        onClick={send}
+        disabled={
+          !gezelId ||
+          engagementOff ||
+          (waitingForModel && !sendWhenReady) ||
+          draftSubmissionPending ||
+          (taskLaunch.attached !== null && !taskLaunch.readiness.ready)
+        }
+        // The glyph replaced the label, so the button's whole
+        // accessible name lives here — including the pending state,
+        // which used to be readable on its face as "Sending…".
+        aria-label={
+          draftSubmissionPending
+            ? taskLaunch.attached
+              ? 'Starting…'
+              : 'Sending…'
+            : taskLaunch.attached
+              ? 'Start the task'
+              : 'Send'
+        }
+        aria-busy={draftSubmissionPending}
+        title={
+          engagementOff
+            ? 'AI is disabled in Settings → General'
+            : waitingForModel
+              ? queuedForReady
+                ? 'Queued: sends when the AI model is ready'
+                : sendWhenReady
+                  ? 'Enter to send as soon as the AI model is ready'
+                  : `Can't send yet: ${waitingDetail}`
+              : taskLaunch.attached && !taskLaunch.readiness.ready
+                ? taskLaunch.readiness.reason
+                : taskLaunch.attached
+                  ? 'Enter to start the task with this message as its brief'
+                  : 'Enter to send, Shift+Enter for newline'
+        }
+      >
+        {compact ? (
+          <span>
+            {draftSubmissionPending
+              ? taskLaunch.attached
+                ? 'Starting…'
+                : 'Sending…'
+              : taskLaunch.attached
+                ? 'Start task'
+                : 'Send'}
+          </span>
+        ) : (
+          <SubmitArrow />
+        )}
+      </button>
+    );
+  const modelStatus = waitingForModel && !engagementOff && (
+    <div className="chat-composer-model-status">
+      <output
+        className={
+          queuedForReady || sendWhenReady
+            ? 'chat-composer-held chat-composer-held--queued'
+            : 'chat-composer-held'
+        }
+        aria-live="polite"
+        data-testid="chat-waiting-for-model"
+        title={
+          queuedForReady
+            ? `Queued: ${queuedDetail}`
+            : sendWhenReady
+              ? `Sends when ready: ${waitingDetail}`
+              : `Can't send yet: ${waitingDetail}`
+        }
+      >
+        <span className="chat-composer-held-dot" aria-hidden="true" />
+        <span className="chat-composer-held-text">
+          {queuedForReady ? (
+            <>
+              <strong>Queued:</strong> {queuedDetail}
+            </>
+          ) : sendWhenReady ? (
+            // Send is live here and holds the request, so "can't
+            // send" would argue with the key beside it.
+            <>
+              <strong>Sends when ready:</strong> {waitingDetail}
+            </>
+          ) : (
+            <>
+              <strong>Can't send yet:</strong> {waitingDetail}
+            </>
+          )}
+        </span>
+      </output>
+      {queuedForReady && (
+        <button
+          type="button"
+          className="gz-link-button chat-composer-held-link"
+          data-testid="chat-send-when-ready-cancel"
+          onClick={cancelQueuedForReady}
+        >
+          Don't send
+        </button>
+      )}
+      {!compact && setupActionKey}
+    </div>
+  );
+
   return (
     <div
       ref={composerRef}
       className="chat-composer"
       data-testid="chat-composer"
+      data-compact-controls={compact ? (toolsOpen ? 'open' : 'closed') : undefined}
+      data-setup-collapsed={setupDraftCollapsed || undefined}
       data-composer-expanded={expanded ? 'true' : undefined}
     >
-      {engagementOff && (
-        <div className="chat-composer-disabled-banner" role="alert">
-          <span>AI disabled in Settings → General. Chat is paused.</span>
-          <button
-            type="button"
-            onClick={() =>
-              window.dispatchEvent(
-                new CustomEvent('gezel:navigate', { detail: { view: 'settings' } }),
-              )
-            }
-          >
-            Open Settings
-          </button>
-        </div>
+      {setupDraftCollapsed && (
+        <button
+          type="button"
+          className="gz-key chat-composer-write-draft"
+          onClick={() => {
+            flushSync(() => setSetupDraftOpen(true));
+            composerRef.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
+          }}
+        >
+          Write a draft
+        </button>
       )}
-      {wedged && (
-        <div className="chat-composer-wedged">
-          <div className="chat-composer-wedged-head">
-            <strong>Previous turn still running</strong>
-            <span className="muted"> · {formatElapsed(wedged.elapsedMs)}</span>
-          </div>
-          <div className="chat-composer-wedged-preview">
-            {wedged.userText.length > 180 ? `${wedged.userText.slice(0, 177)}…` : wedged.userText}
-          </div>
-          <div className="chat-composer-wedged-actions">
-            <button type="button" onClick={() => void cancelWedged()}>
-              Cancel stuck turn
-            </button>
-            <button type="button" className="subtle" onClick={() => setWedged(null)}>
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
-      {error && (
-        <div className="chat-composer-error" role="alert">
-          <span className="chat-composer-error-mark" aria-hidden="true">
-            ✗
-          </span>
-          <div className="chat-composer-error-text">
-            {error}
-            {setupAction && (
-              <div>
-                <button
-                  type="button"
-                  className="gz-key"
-                  onClick={() => {
-                    const { target } = setupAction;
-                    if (target.kind === 'home') {
-                      window.dispatchEvent(
-                        new CustomEvent('gezel:navigate', { detail: { view: 'home' } }),
-                      );
-                      return;
-                    }
-                    requestSettingsSection(target.section);
-                    window.dispatchEvent(
-                      new CustomEvent('gezel:navigate', {
-                        detail: { view: 'settings', section: target.section },
-                      }),
-                    );
-                  }}
-                >
-                  {setupAction.label}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-      {taskLaunch.attached && (
-        <ComposerTaskBar
-          launch={taskLaunch.attached}
-          art={taskLaunch.art}
-          readiness={taskLaunch.readiness}
-          stale={taskLaunch.stale}
-          pickable={taskLaunch.pickable}
-          picking={taskLaunch.picking}
-          onPickInput={(key, pick) => void taskLaunch.pickInput(key, pick)}
-          onOpen={() => setTaskDialogOpen(true)}
-          onDismiss={() => void taskLaunch.dismiss()}
-          {...(runtimeCapabilities().background &&
-          (nightShiftOn || taskLaunch.attached.tonight === true)
-            ? {
-                onToggleTonight: () => {
-                  const current = taskLaunch.attached;
-                  if (!current) return;
-                  void taskLaunch.attach({
-                    ...current,
-                    origin: 'user',
-                    tonight: !current.tonight,
-                  });
-                },
-              }
-            : {})}
-        />
-      )}
-      {runtimeCapabilities().connections && (
-        <ComposerConnectorStrip
-          ref={connectorStripRef}
-          projectId={projectId}
-          text={intentPreviewText}
-        />
-      )}
-      {imageSettings.enabled && <ComposerImageSettingsBar settings={imageSettings} />}
-      {promptAssistEnabled && <ComposerReviewStrip assist={promptAssist} />}
-      {showAddress && (
-        <div className="chat-composer-to">
-          <span className="chat-composer-to-label muted">To</span>
-          <PersonLabel
-            className="chat-composer-to-person"
-            name={primaryRecipientName}
-            roleTitle={!roleBasedNameOnlyMode && gezelRole ? plainRoleTitle(gezelRole) : null}
-            face={
-              <GezelIcon
-                svg={gezelIcon ?? null}
-                poppetje={gezelPoppetje}
-                iconOverride={gezelIconOverride}
-                name={primaryRecipientName}
-                size={18}
-              />
-            }
-          />
-          {additionalRecipients.map((recipient) => {
-            const rendered = displayName(
-              { name: recipient.name, roleBasedName: recipient.roleBasedName },
-              roleBasedNameOnlyMode,
-            );
-            return (
-              <span key={recipient.id} className="chat-composer-to-recipient">
-                <GezelIcon
-                  svg={recipient.icon ?? null}
-                  poppetje={recipient.poppetje}
-                  iconOverride={recipient.iconOverride}
-                  name={rendered}
-                  size={18}
-                />
-                <span className="chat-composer-to-text">
-                  <span className="chat-composer-to-name">{rendered}</span>
-                  {!roleBasedNameOnlyMode && recipient.role && (
-                    <span className="chat-composer-to-role">{recipient.role}</span>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  className="chat-composer-recipient-remove"
-                  aria-label={`Remove ${rendered} from recipients`}
-                  title={`Remove ${rendered}`}
-                  onClick={() =>
-                    setAdditionalRecipientIds((current) =>
-                      current.filter((recipientId) => recipientId !== recipient.id),
-                    )
-                  }
-                >
-                  ×
-                </button>
-              </span>
-            );
-          })}
-          {(mentionsEnabled ? mentioned : [])
-            .filter(
-              (m) =>
-                (m.id !== gezelId || m.projectId !== undefined) &&
-                !additionalRecipientIds.includes(m.id),
-            )
-            .map((m) => (
-              <span
-                key={m.rawId}
-                className="chat-composer-to-mention"
-                title={m.projectId ? `@${m.label} re: ${m.projectId}` : `@${m.label}`}
-              >
-                @{m.label}
-              </span>
-            ))}
-          {/* Who and which conversation are one line of context: as a second
-              row, the thread picker made four layers of chrome before the
-              text box. It wraps to its own line only when the row is full. */}
-          {!threadBarInToolbar && !threadBarOwnRow && belowAddressLine && (
-            <div className="chat-composer-to-thread">{belowAddressLine}</div>
-          )}
-          {recipientGezels && onPrimaryRecipientChange && recipientGezels.length > 0 && (
-            <ChatRecipientPicker
-              gezels={recipientGezels}
-              primaryGezelId={gezelId}
-              allowAdditionalRecipients={
-                mentionsEnabled && runtimeCapabilities().multiRecipientChat
-              }
-              additionalRecipientIds={additionalRecipientIds}
-              roleBasedNameOnlyMode={roleBasedNameOnlyMode}
-              onSelectPrimary={(nextGezelId) => {
-                setAdditionalRecipientIds([]);
-                onPrimaryRecipientChange(nextGezelId);
-              }}
-              onAddRecipient={(nextGezelId) =>
-                setAdditionalRecipientIds((current) =>
-                  nextGezelId === gezelId || current.includes(nextGezelId)
-                    ? current
-                    : [...current, nextGezelId],
+      <div className="chat-composer-body">
+        {compact && !setupDraftCollapsed && modelStatus}
+        {!runtimeCapabilities().background && turnActive && (
+          <output className="chat-foreground-note">
+            Keep Gezel open while it replies. Switching apps can stop the reply.
+          </output>
+        )}
+        {engagementOff && (
+          <div className="chat-composer-disabled-banner" role="alert">
+            <span>AI disabled in Settings → General. Chat is paused.</span>
+            <button
+              type="button"
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent('gezel:navigate', { detail: { view: 'settings' } }),
                 )
               }
-            />
-          )}
-          {features?.expand !== false && (
-            <ComposerExpandButton
-              expanded={expanded}
-              onToggle={() => setExpanded(!expanded)}
-              what="draft"
-              testId="chat-composer-expand"
-            />
-          )}
-          {addressLineTrailing}
-        </div>
-      )}
-      {!threadBarInToolbar && (threadBarOwnRow || !showAddress) && belowAddressLine}
-      <div className="chat-editor-wrap">
-        {openCommandQuery !== null && (
-          <div className="chat-open-command-menu" role="menu" aria-label="Open targets">
-            <div className="chat-open-command-heading">
-              <code>/open</code>
-              <span>Project folders and recent chat files</span>
-            </div>
-            {openSuggestions.length > 0 ? (
-              <div className="chat-open-command-items">
-                {openSuggestions.map((suggestion) => (
-                  <button
-                    key={suggestion.key}
-                    type="button"
-                    role="menuitem"
-                    className="chat-open-command-item"
-                    aria-label={
-                      suggestion.target.type === 'folder'
-                        ? `Open ${suggestion.target.folder} folder`
-                        : `Open ${suggestion.label}`
-                    }
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => void executeOpenTarget(suggestion.target)}
-                  >
-                    <code>{suggestion.label}</code>
-                    <span>{suggestion.description}</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <p className="chat-open-command-empty">No matching recent files.</p>
-            )}
+            >
+              Open Settings
+            </button>
           </div>
         )}
-        <EditorShell
-          {...GEZEL_WRITE_CANVAS}
-          {...gezelEditorHost()}
-          ariaLabel="Message"
-          // Squisq installs its placeholder on mount. Refresh it when the
-          // recipient changes or the draft is reset, but never remount just
-          // for new hint text: late crew metadata can change that hint during
-          // input, before Squisq has reported the edit to draftRef. Picking or
-          // removing a task happens in the dialog or the strip, not mid-typing.
-          key={`${editorRevision}:${gezelId}:${pickedTask?.craftbookId ?? ''}`}
-          initialMarkdown={draftRef.current}
-          // Chat is a single-surface compose flow. Squisq's host mode keeps
-          // it in Write and removes the document-oriented view button while
-          // leaving one semantic hook for future chat-toolbar trimming.
-          hostMode="chat"
-          mediaProvider={attachmentsEnabled ? mediaProvider : null}
-          mentionProvider={mentionProvider}
-          {...(editorPlaceholder ? { placeholder: editorPlaceholder } : {})}
-          imageDisplayMode="thumbnail"
-          onChange={handleDraftChange}
-          // Chat follows the conventional split: Enter submits, while
-          // Shift+Enter falls through to Squisq's paragraph-break behavior.
-          submitOnEnter={() => submitRef.current()}
-          // Expanded, the shell fills the frame the CSS handed it rather
-          // than growing with the text: a tall empty box that only fills
-          // as you type would put the caret somewhere different on every
-          // keystroke. Collapsed, it rests at about two lines and grows with
-          // the draft: at three (120px) a 1280x720 window kept ten lines of
-          // conversation above a mostly empty box.
-          minHeight={expanded ? '100%' : '104px'}
-          maxHeight={expanded ? '100%' : '50vh'}
-          colorScheme={editorTheme}
-          uxFont="var(--font-ui)"
-          showPlayTab={false}
-          showStatusBar={false}
-          // The direct shortcuts upload into Squisq's accessory bin. Keep its
-          // toggle available once populated and open the bin when the first
-          // attachment arrives so non-image files have a visible home.
-          showFilesToggle={attachmentsEnabled}
-          {...CHAT_EDITOR_SHELL_PROPS}
-          fullWidth
-          thinMargins
-          toolbarSlotAfterActions={
-            attachmentsEnabled || threadBarInToolbar ? (
+        {wedged && (
+          <div className="chat-composer-wedged">
+            <div className="chat-composer-wedged-head">
+              <strong>Previous turn still running</strong>
+              <span className="muted"> · {formatElapsed(wedged.elapsedMs)}</span>
+            </div>
+            <div className="chat-composer-wedged-preview">
+              {wedged.userText.length > 180 ? `${wedged.userText.slice(0, 177)}…` : wedged.userText}
+            </div>
+            <div className="chat-composer-wedged-actions">
+              <button type="button" onClick={() => void cancelWedged()}>
+                Cancel stuck turn
+              </button>
+              <button type="button" className="subtle" onClick={() => setWedged(null)}>
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+        {error && (
+          <div className="chat-composer-error" role="alert">
+            <span className="chat-composer-error-mark" aria-hidden="true">
+              ✗
+            </span>
+            <div className="chat-composer-error-text">
+              {error}
+              {setupAction && (
+                <div>
+                  <button
+                    type="button"
+                    className="gz-key"
+                    onClick={() => {
+                      const { target } = setupAction;
+                      if (target.kind === 'home') {
+                        window.dispatchEvent(
+                          new CustomEvent('gezel:navigate', { detail: { view: 'home' } }),
+                        );
+                        return;
+                      }
+                      requestSettingsSection(target.section);
+                      window.dispatchEvent(
+                        new CustomEvent('gezel:navigate', {
+                          detail: { view: 'settings', section: target.section },
+                        }),
+                      );
+                    }}
+                  >
+                    {setupAction.label}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {taskLaunch.attached && (
+          <ComposerTaskBar
+            launch={taskLaunch.attached}
+            art={taskLaunch.art}
+            readiness={taskLaunch.readiness}
+            stale={taskLaunch.stale}
+            pickable={taskLaunch.pickable}
+            picking={taskLaunch.picking}
+            onPickInput={(key, pick) => void taskLaunch.pickInput(key, pick)}
+            onOpen={() => setTaskDialogOpen(true)}
+            onDismiss={() => void taskLaunch.dismiss()}
+            {...(runtimeCapabilities().background &&
+            (nightShiftOn || taskLaunch.attached.tonight === true)
+              ? {
+                  onToggleTonight: () => {
+                    const current = taskLaunch.attached;
+                    if (!current) return;
+                    void taskLaunch.attach({
+                      ...current,
+                      origin: 'user',
+                      tonight: !current.tonight,
+                    });
+                  },
+                }
+              : {})}
+          />
+        )}
+        {runtimeCapabilities().connections && (
+          <ComposerConnectorStrip
+            ref={connectorStripRef}
+            projectId={projectId}
+            text={intentPreviewText}
+          />
+        )}
+        {imageSettings.enabled && <ComposerImageSettingsBar settings={imageSettings} />}
+        {promptAssistEnabled && <ComposerReviewStrip assist={promptAssist} />}
+        {showAddress && (
+          <div className="chat-composer-to">
+            <span className="chat-composer-to-label muted">To</span>
+            <PersonLabel
+              className="chat-composer-to-person"
+              name={primaryRecipientName}
+              roleTitle={!roleBasedNameOnlyMode && gezelRole ? plainRoleTitle(gezelRole) : null}
+              face={
+                <GezelIcon
+                  svg={gezelIcon ?? null}
+                  poppetje={gezelPoppetje}
+                  iconOverride={gezelIconOverride}
+                  name={primaryRecipientName}
+                  size={18}
+                />
+              }
+            />
+            {additionalRecipients.map((recipient) => {
+              const rendered = displayName(
+                { name: recipient.name, roleBasedName: recipient.roleBasedName },
+                roleBasedNameOnlyMode,
+              );
+              return (
+                <span key={recipient.id} className="chat-composer-to-recipient">
+                  <GezelIcon
+                    svg={recipient.icon ?? null}
+                    poppetje={recipient.poppetje}
+                    iconOverride={recipient.iconOverride}
+                    name={rendered}
+                    size={18}
+                  />
+                  <span className="chat-composer-to-text">
+                    <span className="chat-composer-to-name">{rendered}</span>
+                    {!roleBasedNameOnlyMode && recipient.role && (
+                      <span className="chat-composer-to-role">{recipient.role}</span>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="chat-composer-recipient-remove"
+                    aria-label={`Remove ${rendered} from recipients`}
+                    title={`Remove ${rendered}`}
+                    onClick={() =>
+                      setAdditionalRecipientIds((current) =>
+                        current.filter((recipientId) => recipientId !== recipient.id),
+                      )
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              );
+            })}
+            {(mentionsEnabled ? mentioned : [])
+              .filter(
+                (m) =>
+                  (m.id !== gezelId || m.projectId !== undefined) &&
+                  !additionalRecipientIds.includes(m.id),
+              )
+              .map((m) => (
+                <span
+                  key={m.rawId}
+                  className="chat-composer-to-mention"
+                  title={m.projectId ? `@${m.label} re: ${m.projectId}` : `@${m.label}`}
+                >
+                  @{m.label}
+                </span>
+              ))}
+            {/* Who and which conversation are one line of context: as a second
+              row, the thread picker made four layers of chrome before the
+              text box. It wraps to its own line only when the row is full. */}
+            {!threadBarInToolbar && !threadBarOwnRow && belowAddressLine && (
+              <div className="chat-composer-to-thread">{belowAddressLine}</div>
+            )}
+            {recipientGezels && onPrimaryRecipientChange && recipientGezels.length > 0 && (
+              <ChatRecipientPicker
+                gezels={recipientGezels}
+                primaryGezelId={gezelId}
+                allowAdditionalRecipients={
+                  mentionsEnabled && runtimeCapabilities().multiRecipientChat
+                }
+                additionalRecipientIds={additionalRecipientIds}
+                roleBasedNameOnlyMode={roleBasedNameOnlyMode}
+                onSelectPrimary={(nextGezelId) => {
+                  setAdditionalRecipientIds([]);
+                  onPrimaryRecipientChange(nextGezelId);
+                }}
+                onAddRecipient={(nextGezelId) =>
+                  setAdditionalRecipientIds((current) =>
+                    nextGezelId === gezelId || current.includes(nextGezelId)
+                      ? current
+                      : [...current, nextGezelId],
+                  )
+                }
+              />
+            )}
+            {features?.expand !== false && (
+              <ComposerExpandButton
+                expanded={expanded}
+                onToggle={() => setExpanded(!expanded)}
+                what="draft"
+                testId="chat-composer-expand"
+              />
+            )}
+            {addressLineTrailing}
+          </div>
+        )}
+        {!threadBarInToolbar && (threadBarOwnRow || !showAddress) && belowAddressLine}
+        <div className="chat-editor-wrap">
+          {openCommandQuery !== null && (
+            <div className="chat-open-command-menu" role="menu" aria-label="Open targets">
+              <div className="chat-open-command-heading">
+                <code>/open</code>
+                <span>Project folders and recent chat files</span>
+              </div>
+              {openSuggestions.length > 0 ? (
+                <div className="chat-open-command-items">
+                  {openSuggestions.map((suggestion) => (
+                    <button
+                      key={suggestion.key}
+                      type="button"
+                      role="menuitem"
+                      className="chat-open-command-item"
+                      aria-label={
+                        suggestion.target.type === 'folder'
+                          ? `Open ${suggestion.target.folder} folder`
+                          : `Open ${suggestion.label}`
+                      }
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => void executeOpenTarget(suggestion.target)}
+                    >
+                      <code>{suggestion.label}</code>
+                      <span>{suggestion.description}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="chat-open-command-empty">No matching recent files.</p>
+              )}
+            </div>
+          )}
+          <EditorShell
+            {...GEZEL_WRITE_CANVAS}
+            {...gezelEditorHost()}
+            ariaLabel="Message"
+            // Squisq installs its placeholder on mount. Refresh it when the
+            // recipient changes or the draft is reset, but never remount just
+            // for new hint text: late crew metadata can change that hint during
+            // input, before Squisq has reported the edit to draftRef. Picking or
+            // removing a task happens in the dialog or the strip, not mid-typing.
+            key={`${editorRevision}:${gezelId}:${pickedTask?.craftbookId ?? ''}`}
+            initialMarkdown={draftRef.current}
+            // Chat is a single-surface compose flow. Squisq's host mode keeps
+            // it in Write and removes the document-oriented view button while
+            // leaving one semantic hook for future chat-toolbar trimming.
+            hostMode="chat"
+            mediaProvider={attachmentsEnabled ? mediaProvider : null}
+            mentionProvider={mentionProvider}
+            {...(editorPlaceholder ? { placeholder: editorPlaceholder } : {})}
+            imageDisplayMode="thumbnail"
+            onChange={handleDraftChange}
+            // Chat follows the conventional split: Enter submits, while
+            // Shift+Enter falls through to Squisq's paragraph-break behavior.
+            submitOnEnter={() => submitRef.current()}
+            // Expanded, the shell fills the frame the CSS handed it rather
+            // than growing with the text: a tall empty box that only fills
+            // as you type would put the caret somewhere different on every
+            // keystroke. Collapsed, it rests at about two lines and grows with
+            // the draft: at three (120px) a 1280x720 window kept ten lines of
+            // conversation above a mostly empty box.
+            minHeight={expanded ? '100%' : '104px'}
+            maxHeight={expanded ? '100%' : '50vh'}
+            colorScheme={editorTheme}
+            uxFont="var(--font-ui)"
+            showPlayTab={false}
+            showStatusBar={false}
+            // The direct shortcuts upload into Squisq's accessory bin. Keep its
+            // toggle available once populated and open the bin when the first
+            // attachment arrives so non-image files have a visible home.
+            showFilesToggle={attachmentsEnabled}
+            {...CHAT_EDITOR_SHELL_PROPS}
+            fullWidth
+            thinMargins
+            toolbarSlotAfterActions={
+              attachmentsEnabled || threadBarInToolbar ? (
+                <>
+                  {attachmentsEnabled && (
+                    <ChatAttachmentButtons mediaProvider={mediaProvider} onError={setError} />
+                  )}
+                  {threadBarInToolbar && (
+                    <ComposerToolbarContext.Provider value>
+                      <div className="chat-composer-toolbar-thread">{belowAddressLine}</div>
+                    </ComposerToolbarContext.Provider>
+                  )}
+                  <span className="chat-composer-toolbar-spacer" aria-hidden="true" />
+                </>
+              ) : null
+            }
+            toolbarSlotRight={
               <>
-                {attachmentsEnabled && (
-                  <ChatAttachmentButtons mediaProvider={mediaProvider} onError={setError} />
-                )}
-                {threadBarInToolbar && (
-                  <ComposerToolbarContext.Provider value>
-                    <div className="chat-composer-toolbar-thread">{belowAddressLine}</div>
-                  </ComposerToolbarContext.Provider>
-                )}
-                <span className="chat-composer-toolbar-spacer" aria-hidden="true" />
-              </>
-            ) : null
-          }
-          toolbarSlotRight={
-            <>
-              {/* Beside Send, so a held key always says why. A dimmed arrow
+                {/* Beside Send, so a held key always says why. A dimmed arrow
                   alone read as broken. AI switched off has its own banner.
                   A queued request is not a warning: it reads in the muted
                   tone, with the way to take it back beside it. */}
-              {waitingForModel && !engagementOff && (
-                <>
-                  <output
-                    className={
-                      queuedForReady || sendWhenReady
-                        ? 'chat-composer-held chat-composer-held--queued'
-                        : 'chat-composer-held'
+                {!compact && modelStatus}
+                {attachmentsEnabled && <ComposerImageClipboard onError={setError} />}
+                {!compact && <AutosaveStatus autosave={draft.autosave} failuresOnly />}
+                {runtimeCapabilities().audio && features?.dictation !== false && (
+                  <ComposerNarrateButton
+                    projectId={projectId}
+                    disabled={!gezelId || engagementOff || draftSubmissionPending}
+                    onAppendTranscript={appendNarratedText}
+                    onError={setError}
+                  />
+                )}
+                {promptAssistEnabled && openCommandQuery === null && (
+                  <ComposerSparkleMenu
+                    assist={promptAssist}
+                    disabled={!draftNonEmpty || engagementOff || draftSubmissionPending}
+                    // Only for models that read sentences. Rewriting into booru
+                    // tags lost the count of a "red apple" (many apples) and
+                    // lowered alignment on Animagine (image bench, 2026-10-19).
+                    imageModelName={
+                      imageSettings.enabled && imageSettings.model?.promptStyle !== 'tags'
+                        ? imageSettings.model?.name
+                        : undefined
                     }
-                    aria-live="polite"
-                    data-testid="chat-waiting-for-model"
-                    title={
-                      queuedForReady
-                        ? `Queued: ${queuedDetail}`
-                        : sendWhenReady
-                          ? `Sends when ready: ${waitingDetail}`
-                          : `Can't send yet: ${waitingDetail}`
-                    }
-                  >
-                    <span className="chat-composer-held-dot" aria-hidden="true" />
-                    <span className="chat-composer-held-text">
-                      {queuedForReady ? (
-                        <>
-                          <strong>Queued:</strong> {queuedDetail}
-                        </>
-                      ) : sendWhenReady ? (
-                        // Send is live here and holds the request, so "can't
-                        // send" would argue with the key beside it.
-                        <>
-                          <strong>Sends when ready:</strong> {waitingDetail}
-                        </>
-                      ) : (
-                        <>
-                          <strong>Can't send yet:</strong> {waitingDetail}
-                        </>
-                      )}
-                    </span>
-                  </output>
-                  {queuedForReady && (
+                  />
+                )}
+                {taskLaunchEnabled &&
+                  liveSessionId === null &&
+                  !turnActive &&
+                  openCommandQuery === null && (
                     <button
                       type="button"
-                      className="gz-link-button chat-composer-held-link"
-                      data-testid="chat-send-when-ready-cancel"
-                      onClick={cancelQueuedForReady}
-                    >
-                      Don't send
-                    </button>
-                  )}
-                  {!queuedForReady && waitingStatus === undefined && (
-                    <button
-                      type="button"
-                      className="squisq-toolbar-button chat-composer-tool-btn chat-composer-tool-btn-word"
-                      onClick={() =>
-                        window.dispatchEvent(
-                          new CustomEvent('gezel:navigate', { detail: { view: 'home' } }),
-                        )
+                      className="squisq-toolbar-button chat-composer-tool-btn chat-task-btn"
+                      data-testid="chat-task"
+                      onClick={() => setTaskDialogOpen(true)}
+                      disabled={engagementOff || waitingForModel || draftSubmissionPending}
+                      aria-label={
+                        taskLaunch.attached ? 'Change the attached task' : 'Attach a task'
+                      }
+                      title={
+                        taskLaunch.attached
+                          ? 'Change the attached task'
+                          : 'Attach a task to this message'
                       }
                     >
-                      Get started
+                      <AreaIcon area="tasks" size={16} />
                     </button>
                   )}
-                </>
-              )}
-              {attachmentsEnabled && <ComposerImageClipboard onError={setError} />}
-              <AutosaveStatus autosave={draft.autosave} failuresOnly />
-              {runtimeCapabilities().audio && features?.dictation !== false && (
-                <ComposerNarrateButton
-                  projectId={projectId}
-                  disabled={!gezelId || engagementOff || draftSubmissionPending}
-                  onAppendTranscript={appendNarratedText}
-                  onError={setError}
-                />
-              )}
-              {promptAssistEnabled && openCommandQuery === null && (
-                <ComposerSparkleMenu
-                  assist={promptAssist}
-                  disabled={!draftNonEmpty || engagementOff || draftSubmissionPending}
-                  // Only for models that read sentences. Rewriting into booru
-                  // tags lost the count of a "red apple" (many apples) and
-                  // lowered alignment on Animagine (image bench, 2026-10-19).
-                  imageModelName={
-                    imageSettings.enabled && imageSettings.model?.promptStyle !== 'tags'
-                      ? imageSettings.model?.name
-                      : undefined
-                  }
-                />
-              )}
-              {taskLaunchEnabled &&
-                liveSessionId === null &&
-                !turnActive &&
-                openCommandQuery === null && (
-                  <button
-                    type="button"
-                    className="squisq-toolbar-button chat-composer-tool-btn chat-task-btn"
-                    data-testid="chat-task"
-                    onClick={() => setTaskDialogOpen(true)}
-                    disabled={engagementOff || waitingForModel || draftSubmissionPending}
-                    aria-label={taskLaunch.attached ? 'Change the attached task' : 'Attach a task'}
-                    title={
-                      taskLaunch.attached
-                        ? 'Change the attached task'
-                        : 'Attach a task to this message'
-                    }
-                  >
-                    <AreaIcon area="tasks" size={16} />
-                  </button>
-                )}
-              {openCommandQuery !== null ? (
-                <button
-                  type="button"
-                  className="chat-send-btn"
-                  data-testid="chat-open"
-                  onClick={() => void executeOpenTarget()}
-                  disabled={draftSubmissionPending}
-                  title="Open this folder or recent file (Enter)"
-                >
-                  {draftSubmissionPending ? 'Opening…' : 'Open'}
-                </button>
-              ) : turnActive ? (
-                <>
-                  {runtimeCapabilities().queuedChat && draftNonEmpty && !engagementOff && (
-                    <>
-                      <button
-                        type="button"
-                        className="chat-send-btn chat-nudge-btn"
-                        data-testid="chat-nudge"
-                        onClick={() => void queueNudge()}
-                        disabled={draftSubmissionPending}
-                        title="Queue for after this turn (Enter)"
-                      >
-                        Nudge
-                      </button>
-                      <button
-                        type="button"
-                        className="chat-interrupt-btn"
-                        data-testid="chat-interrupt"
-                        onClick={() => void interruptWithDraft()}
-                        disabled={draftSubmissionPending}
-                        title="Stop this turn and send now"
-                      >
-                        Interrupt
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    className="chat-stop-btn"
-                    onClick={() => void stopActiveTurn()}
-                    disabled={draftSubmissionPending}
-                    title="Stop generating (Escape)"
-                  >
-                    ■ Stop
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="chat-send-btn chat-send-btn-icon"
-                  data-testid="chat-send"
-                  onClick={send}
-                  disabled={
-                    !gezelId ||
-                    engagementOff ||
-                    (waitingForModel && !sendWhenReady) ||
-                    draftSubmissionPending ||
-                    (taskLaunch.attached !== null && !taskLaunch.readiness.ready)
-                  }
-                  // The glyph replaced the label, so the button's whole
-                  // accessible name lives here — including the pending state,
-                  // which used to be readable on its face as "Sending…".
-                  aria-label={
-                    draftSubmissionPending
-                      ? taskLaunch.attached
-                        ? 'Starting…'
-                        : 'Sending…'
-                      : taskLaunch.attached
-                        ? 'Start the task'
-                        : 'Send'
-                  }
-                  aria-busy={draftSubmissionPending}
-                  title={
-                    engagementOff
-                      ? 'AI is disabled in Settings → General'
-                      : waitingForModel
-                        ? queuedForReady
-                          ? 'Queued: sends when the AI model is ready'
-                          : sendWhenReady
-                            ? 'Enter to send as soon as the AI model is ready'
-                            : `Can't send yet: ${waitingDetail}`
-                        : taskLaunch.attached && !taskLaunch.readiness.ready
-                          ? taskLaunch.readiness.reason
-                          : taskLaunch.attached
-                            ? 'Enter to start the task with this message as its brief'
-                            : 'Enter to send, Shift+Enter for newline'
-                  }
-                >
-                  <SubmitArrow />
-                </button>
-              )}
-            </>
-          }
-        />
+                {!compact && submitActions}
+              </>
+            }
+          />
+        </div>
       </div>
+      {compact && !setupDraftCollapsed && (
+        <div className="chat-composer-footer">
+          <AutosaveStatus autosave={draft.autosave} failuresOnly />
+          <button
+            type="button"
+            className="gz-key chat-composer-tools-toggle"
+            aria-expanded={toolsOpen}
+            onClick={() => {
+              setToolsOpen(!toolsOpen);
+              if (!toolsOpen)
+                window.requestAnimationFrame(() =>
+                  composerRef.current
+                    ?.querySelector('.squisq-editor-header')
+                    ?.scrollIntoView({ block: 'nearest' }),
+                );
+            }}
+          >
+            Tools
+          </button>
+          {setupActionKey && !sendWhenReady && !turnActive && openCommandQuery === null
+            ? setupActionKey
+            : submitActions}
+        </div>
+      )}
       {/* Portals, so its position in the tree is cosmetic. `projects` is only
           read when the project picker shows, which `projectLocked` suppresses. */}
       {taskDialogOpen && taskLaunchEnabled && taskLaunchProps && (

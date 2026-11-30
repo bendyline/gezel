@@ -4582,12 +4582,45 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
    * would re-run `onEnter` and re-stamp `lastActivatedAt` (which the task
    * runner reads as superseding work).
    */
-  async redispatchActiveStep(projectId: string, num: number, reason: string): Promise<void> {
+  async redispatchActiveStep(
+    projectId: string,
+    num: number,
+    reason: string,
+    opts: { rerunOnEnter?: boolean } = {},
+  ): Promise<void> {
     if (!this.onStepActivated) return;
-    const task = await this.get(projectId, num);
+    let task = await this.get(projectId, num);
     if (!task || taskEffectiveStatus(task) !== 'active' || !task.activeStepId) return;
-    const step = task.craftbook.steps.find((s) => s.id === task.activeStepId);
+    let step = task.craftbook.steps.find((s) => s.id === task!.activeStepId);
     if (!step) return;
+    // A step held behind a fanout barrier ran its setup when it was
+    // activated, before any part had finished, so a merge hook merged
+    // nothing. Clearing its marker makes the runner run that setup again
+    // before the handoff, now that the parts are back. Without it a pull
+    // request review's coverage ledger stayed empty after all five batches
+    // finished, its gate rejected "reviewed 0 paths" twice, and the run
+    // paused (2026-11-29).
+    if (opts.rerunOnEnter && step.onEnter !== undefined && step.onEnterCompletedAt) {
+      const stepId = step.id;
+      const { task: rearmed } = await this.mutateExistingTask(
+        projectId,
+        num,
+        (current) => ({
+          ...current,
+          craftbook: {
+            ...current.craftbook,
+            steps: current.craftbook.steps.map((candidate) => {
+              if (candidate.id !== stepId) return candidate;
+              const { onEnterCompletedAt: _entered, ...rest } = candidate;
+              return rest;
+            }),
+          },
+        }),
+        { initial: task },
+      );
+      task = rearmed;
+      step = task.craftbook.steps.find((s) => s.id === stepId) ?? step;
+    }
     log.info(`[tasks] ${task.ref}: re-dispatching active step "${step.id}" — ${reason}`);
     try {
       await this.onStepActivated({

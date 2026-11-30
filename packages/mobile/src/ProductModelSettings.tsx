@@ -87,10 +87,12 @@ export function ProductModelSettings({
   };
   return (
     <section aria-label="On-device models">
-      <p>
-        Your projects, crew, documents, and conversations are saved on this device. A model runs
-        while the app is open.
-      </p>
+      {!setup && (
+        <p>
+          Your projects, crew, documents, and conversations are saved on this device. A model runs
+          while the app is open.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       {remoteInUse && (
         <div className="mobile-actions">
@@ -109,6 +111,7 @@ export function ProductModelSettings({
         </div>
       )}
       <ModelChooser
+        setup={setup}
         host={guardedHost}
         service={service}
         providers={providers}

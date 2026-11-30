@@ -1,0 +1,250 @@
+import {
+  type Project,
+  type TaskDeliverable,
+  isScheduleHost,
+  taskEffectiveStatus,
+  taskPersonName,
+} from '@bendyline/gezel';
+import { useEffect, useRef, useState } from 'react';
+import { api } from '../../api.js';
+import { DeliverableCard } from '../../components/DeliverableCard.js';
+import { openSavedResult } from '../../components/nav-actions.js';
+import { useAllChatEvents } from '../../components/use-chat-events.js';
+import { runtimeCapabilities } from '../../runtime-capabilities.js';
+
+interface SavedWork {
+  project: Project;
+  file: TaskDeliverable;
+  title?: string | undefined;
+  state: 'final' | 'draft';
+  at: string;
+  openLabel?: string;
+  verifyFile?: boolean;
+}
+
+const pageSize = 6;
+const key = (item: SavedWork) => JSON.stringify([item.project.id, item.file.kind, item.file.path]);
+
+// A teacher can make a deck and an estimator can export a quote directly
+// from their project page, without creating a task.
+async function pageResults(project: Project): Promise<SavedWork[]> {
+  const type = project.projectType?.id;
+  if (type !== 'flashcards' && type !== 'quotes-and-bids') return [];
+  const path = type === 'flashcards' ? 'deck.json' : 'quotes.json';
+  const { content } = await api.readProjectWorkspaceFile(project.id, path);
+  const data = JSON.parse(content);
+  const board: TaskDeliverable = { kind: 'workspace', path, view: 'output-page' };
+  if (type === 'flashcards') {
+    if (!Array.isArray(data?.cards) || !data.cards.length || !runtimeCapabilities().htmlPreview)
+      return [];
+    return [
+      {
+        project,
+        file: board,
+        title:
+          typeof data.subject === 'string' && data.subject.trim()
+            ? `${data.subject} flashcards`
+            : project.name,
+        openLabel: 'Open deck',
+        state: 'final',
+        at: typeof data.updatedAt === 'string' ? data.updatedAt : project.updatedAt,
+      },
+    ];
+  }
+  if (!Array.isArray(data?.records) || !data.records.length) return [];
+  const results: SavedWork[] = [];
+  let latest = '';
+  for (const record of data.records) {
+    if (!record?.fields) continue;
+    if (typeof record.updatedAt === 'string' && record.updatedAt > latest)
+      latest = record.updatedAt;
+    if (!Array.isArray(record.fields.exports)) continue;
+    for (const [index, copy] of record.fields.exports.entries()) {
+      if (
+        typeof copy?.title !== 'string' ||
+        typeof copy.at !== 'string' ||
+        typeof copy.path !== 'string' ||
+        !/^Quote exports\/q-\d+-[\w-]+\.md$/.test(copy.path)
+      )
+        continue;
+      results.push({
+        project,
+        file: { kind: 'workspace', path: copy.path, modifiedAt: copy.at },
+        title: `${copy.title} · exported copy ${index + 1}`,
+        state: 'final',
+        at: copy.at,
+        verifyFile: true,
+      });
+    }
+  }
+  if (runtimeCapabilities().htmlPreview)
+    results.push({
+      project,
+      file: board,
+      title: 'Quote register',
+      state: 'final',
+      at: latest || project.updatedAt,
+    });
+  return results;
+}
+
+async function recentWork(limit: number, signal: AbortSignal) {
+  let partial = false;
+  const [{ tasks }, { projects }] = await Promise.all([api.listTasks(), api.listProjects()]);
+  const owners = new Map(projects.map((p) => [p.id, p]));
+  const rows = new Map<string, SavedWork>();
+  function add(item: SavedWork) {
+    const id = key(item);
+    if (!rows.has(id) || (rows.get(id)?.at ?? '') < item.at) rows.set(id, item);
+  }
+  const boards = projects.filter(
+    (p) => p.projectType?.id === 'flashcards' || p.projectType?.id === 'quotes-and-bids',
+  );
+  for (let i = 0; i < boards.length && !signal.aborted; i += 4) {
+    for (const result of await Promise.allSettled(boards.slice(i, i + 4).map(pageResults))) {
+      if (result.status === 'fulfilled') result.value.forEach(add);
+      else partial = true;
+    }
+  }
+  const eligible = tasks
+    .filter(
+      (t) =>
+        owners.has(t.projectId) &&
+        !t.parentTaskRef &&
+        t.origin?.kind !== 'system-job' &&
+        !isScheduleHost(t) &&
+        taskEffectiveStatus(t) !== 'canceled',
+    )
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const taskKeys = new Set<string>();
+  for (let i = 0; i < eligible.length && taskKeys.size < limit && !signal.aborted; i += 4) {
+    const batch = eligible.slice(i, i + 4);
+    const found = await Promise.allSettled(
+      batch.map((t) => api.getTaskOutputs(t.projectId, t.num)),
+    );
+    for (const [index, result] of found.entries()) {
+      if (result.status === 'rejected') {
+        partial = true;
+        continue;
+      }
+      if (!result.value.deliverable) continue;
+      const file = result.value.deliverable;
+      const task = batch[index]!;
+      const project = owners.get(file.projectId ?? task.projectId);
+      if (!project) continue;
+      const item: SavedWork = {
+        project,
+        file,
+        title: taskPersonName(task),
+        state: taskEffectiveStatus(task) === 'complete' ? 'final' : 'draft',
+        at: task.updatedAt,
+      };
+      taskKeys.add(key(item));
+      add(item);
+    }
+  }
+  const saved: SavedWork[] = [];
+  for (const row of [...rows.values()].sort((a, b) => b.at.localeCompare(a.at))) {
+    if (saved.length >= limit || signal.aborted) break;
+    if (row.verifyFile) {
+      try {
+        if ((await api.statProjectWorkspacePath(row.project.id, row.file.path)).kind !== 'file')
+          continue;
+      } catch {
+        partial = true;
+        continue;
+      }
+    }
+    saved.push(row);
+  }
+  return { saved, partial, active: eligible.some((t) => taskEffectiveStatus(t) === 'active') };
+}
+
+export function RecentWork() {
+  const [items, setItems] = useState<SavedWork[] | null>(null);
+  const [limit, setLimit] = useState(pageSize);
+  const [error, setError] = useState(false);
+  const refresh = useRef<() => void>(() => {});
+  useAllChatEvents(({ event }) => {
+    if (
+      event.type === 'task_event' ||
+      event.type === 'complete' ||
+      (event.type === 'tool' && event.success)
+    )
+      refresh.current();
+  });
+  useEffect(() => {
+    const ctrl = new AbortController();
+    let timer: number | undefined;
+    let reading = false;
+    let changed = false;
+    function schedule(delay = 200) {
+      window.clearTimeout(timer);
+      if (ctrl.signal.aborted || document.hidden) return;
+      if (reading) {
+        changed = true;
+        return;
+      }
+      timer = window.setTimeout(read, delay);
+    }
+    async function read() {
+      reading = true;
+      changed = false;
+      let active = false;
+      try {
+        const result = await recentWork(limit + 1, ctrl.signal);
+        if (ctrl.signal.aborted) return;
+        setItems(result.saved);
+        setError(result.partial);
+        active = result.active;
+      } catch {
+        if (!ctrl.signal.aborted) setError(true);
+      } finally {
+        reading = false;
+      }
+      // Files produced by scripts can land between two task or chat events.
+      if (changed || active) schedule(changed ? 200 : 5000);
+    }
+    refresh.current = schedule;
+    const onVisible = () => schedule(0);
+    document.addEventListener('visibilitychange', onVisible);
+    schedule(0);
+    return () => {
+      ctrl.abort();
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [limit]);
+  return (
+    <div className="home-recent-work" aria-label="Recent work">
+      {error && (
+        <p role="alert">
+          Some saved work could not be loaded.{' '}
+          <button type="button" onClick={() => refresh.current()}>
+            Try again
+          </button>
+        </p>
+      )}
+      {!error && !items && <output>Looking for saved work…</output>}
+      {items?.length === 0 && !error && <p>Your saved results will appear here.</p>}
+      {items?.slice(0, limit).map((item) => (
+        <DeliverableCard
+          key={key(item)}
+          deliverable={item.file}
+          state={item.state}
+          title={item.title}
+          {...(item.openLabel ? { openLabel: item.openLabel } : {})}
+          projectId={item.project.id}
+          projectName={item.project.name}
+          project={item.project}
+          onOpen={() => openSavedResult(item.project.id, item.file)}
+        />
+      ))}
+      {items && items.length > limit && (
+        <button type="button" onClick={() => setLimit((n) => n + pageSize)}>
+          Show older work
+        </button>
+      )}
+    </div>
+  );
+}

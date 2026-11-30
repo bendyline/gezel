@@ -1699,6 +1699,9 @@ export async function startProductService(
               parsedParent.projectId,
               parsedParent.num,
               `last ${parent?.spawnsCraftbook ? 'fanout child' : 'subtask'} ${task.ref} settled (${outcome})`,
+              // A spawn host's post-fanout setup merges what the parts wrote.
+              // `spawnsCraftbook` is the spawn template, never a boolean.
+              { rerunOnEnter: Boolean(parent?.spawnsCraftbook) },
             )
             .catch((err) =>
               log.warn(

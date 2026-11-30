@@ -184,6 +184,79 @@ export function estimateRemaining(
   };
 }
 
+/**
+ * The whole of `task`'s main path from its active step, ignoring time already
+ * spent on it: what a task that has not started, or a step about to start
+ * again, still has ahead of it.
+ */
+export function pathEstimateMs(
+  task: Pick<Task, 'craftbook' | 'activeStepId' | 'sourceCraftbookIds'>,
+  estimates: DurationEstimates,
+  engine?: EtaEngine,
+): number {
+  const entry = task.activeStepId ?? task.craftbook.entryStepId ?? task.craftbook.steps[0]?.id;
+  if (!entry) return 0;
+  const bookId = bookIdOf(task);
+  const stageOf = craftbookStepStages(task.craftbook.steps);
+  return pathFrom(task.craftbook.steps, entry).reduce(
+    (sum, step) =>
+      sum + stepEstimate(bookId, step, stageOf.get(step.id) ?? 'make', estimates, engine),
+    0,
+  );
+}
+
+/** A part is late when none has finished for this many of its usual durations, and ten minutes. */
+const PART_STALL_FACTOR = 3;
+const PART_STALL_MARGIN_MS = 10 * 60_000;
+
+/**
+ * How long a fanout's open parts should take, from the pace of its own
+ * finished parts: the median gap between one part finishing and the next
+ * (the first gap starts when the parts were sent out), so the parts running
+ * side by side and the queue are both in it, and a night the laptop slept
+ * through is one gap among many. Before any part finishes, one part's
+ * estimate per round of `width` parts.
+ *
+ * A step waiting on 167 parts read "Taking longer than usual" ten minutes
+ * into a twenty-hour review, because its estimate was that step's own few
+ * minutes (2026-11-29). One slow part is ordinary (one took 21 minutes
+ * against a 6.5-minute median), so the work is late only when no part has
+ * finished for several parts' worth of awake time.
+ */
+export function estimatePartsRemaining(opts: {
+  sentOutAt: number;
+  /** When each finished part finished. */
+  doneAt: readonly number[];
+  open: number;
+  /** One part's estimate, used until a part finishes. */
+  perPartMs: number;
+  /** How many parts run at once. */
+  width: number;
+  now: number;
+  /** Awake time between two instants; wall clock in tests. */
+  awake?: (from: number, now: number) => number;
+}): RemainingEstimate {
+  const awake = opts.awake ?? awakeMsBetween;
+  const finished = opts.doneAt.filter((at) => Number.isFinite(at)).sort((a, b) => a - b);
+  const late = (quiet: number, perPart: number) =>
+    quiet > Math.max(perPart * PART_STALL_FACTOR, perPart + PART_STALL_MARGIN_MS);
+  if (finished.length > 0) {
+    const gaps = finished.map((at, i) => at - (i === 0 ? opts.sentOutAt : finished[i - 1]!));
+    const perPart = Math.max(0, median(gaps));
+    return {
+      remainingMs: perPart * opts.open,
+      firstTime: false,
+      overdue: late(Math.max(0, awake(finished.at(-1)!, opts.now)), perPart),
+    };
+  }
+  const perPart = Math.max(0, opts.perPartMs);
+  return {
+    remainingMs: Math.ceil(opts.open / Math.max(1, opts.width)) * perPart,
+    firstTime: true,
+    overdue: late(Math.max(0, awake(opts.sentOutAt, opts.now)), perPart),
+  };
+}
+
 /** A duration as a person says it: "a minute", "40 minutes", "2 hours". */
 export function spanWords(ms: number): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));

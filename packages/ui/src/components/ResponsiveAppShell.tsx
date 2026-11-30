@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from 'react';
+import { CompactAppLayout } from '../hooks/useResponsiveLayout.js';
 import './ResponsiveAppShell.css';
 
 export interface ResponsiveAppShellProps {
@@ -60,7 +61,7 @@ export function ResponsiveAppShell({
         hidden={compact && navigationOpen}
         tabIndex={-1}
       >
-        {children}
+        <CompactAppLayout.Provider value={compact}>{children}</CompactAppLayout.Provider>
       </main>
     </div>
   );

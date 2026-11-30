@@ -187,6 +187,7 @@ type Turn = {
   job?: string;
   providerId: TurnProviderId;
   taskOwned: boolean;
+  pausedByApp?: boolean;
   /** Carries a question answer, whose seed must survive a turn that never ran. */
   answered: boolean;
   /** Whether the person started this turn (typed it or answered a question); gates notes about them. */
@@ -354,6 +355,8 @@ export class PortableProductService {
       (turn) => turn.state === 'running' || turn.taskOwned,
     );
     for (const turn of interrupted) {
+      if (!turn.cancelled && !turn.taskOwned && !turn.session.taskRef && turn.userDirected)
+        turn.pausedByApp = true;
       turn.cancelled = true;
       turn.abort.abort();
     }
@@ -460,6 +463,15 @@ export class PortableProductService {
     this.projectTypes = new PortableProjectTypes(host.projectTypes ?? (async () => []));
     this.tasks = new PortableTaskRunner({
       store,
+      outputPageReads: async (id, path) => {
+        if (!this.capabilities.htmlPreview) return false;
+        const type = await this.projectTypes.forProject(await store.getProject(id));
+        return (
+          type?.item.manifest.pages?.reads?.some(
+            (r) => r.source === 'workspace' && r.path === path,
+          ) ?? false
+        );
+      },
       samples: {
         read: async (craftbookId, sample) => this.readBundledSample(craftbookId, sample),
       },
@@ -580,6 +592,9 @@ export class PortableProductService {
         session.messages.at(-1)?.role === 'user'
           ? 'The app closed before this response started. You can send another message.'
           : 'The app closed before this response finished. You can send another message.';
+      const request = [...session.messages].reverse().find((message) => message.role === 'user');
+      if (!session.taskRef && request && !request.hidden && !request.from && !request.origin)
+        session.lastTurnErrorDetail = { code: 'app-interrupted' };
       await this.store.writeSession(session);
     }
   }
@@ -1321,7 +1336,11 @@ export class PortableProductService {
             : {}),
         };
         if (stepSteering.action && structuredChat.tuning)
-          structuredChat.tuning = tuningForStepAction(structuredChat.tuning, stepSteering.action);
+          structuredChat.tuning = tuningForStepAction(
+            structuredChat.tuning,
+            stepSteering.action,
+            stepSteering.actionTokens,
+          );
       }
       const projectTools = await portableProjectScriptTools(this.projectTypes, context.project);
       // What the type's tools declare: a turn call ends the turn, and a
@@ -2251,6 +2270,10 @@ export class PortableProductService {
     session.lastActivityAt = new Date().toISOString();
     session.title = deriveThreadTitleFromMessages(session.messages) ?? session.title;
     if (failure && !turn.cancelled) session.lastTurnError = failure;
+    if (turn.pausedByApp) {
+      session.lastTurnError = 'Gezel stopped replying when you left the app.';
+      session.lastTurnErrorDetail = { code: 'app-interrupted' };
+    }
     try {
       await this.store.writeSession(session);
       if (response) this.emit(session, { type: 'complete', message: response });

@@ -476,6 +476,25 @@ export class TaskRunner {
   }
 
   /**
+   * True while any task step in this project has a handoff in flight, or
+   * queued to go out on the runner's own schedule. A handoff held for the
+   * Night Shift or its quota is scheduled work, not live work, so it does
+   * not count. The Meester's check-in consults this: between two steps
+   * nobody is mid-turn, and a check-in fired into that gap took the engine
+   * ahead of the next step and set the lead re-briefing the worker in a
+   * second session (pull-request-review, 2026-11-29, twice in five runs).
+   */
+  hasLiveHandoffInProject(projectId: string): boolean {
+    const live = (h: PendingHandoff) =>
+      h.projectId === projectId && h.heldFor !== 'night-shift' && h.heldFor !== 'night-quota';
+    if (this.pending.some(live)) return true;
+    for (const dispatch of this.activeDispatches.values()) {
+      if (parseTaskRef(dispatch.taskRef)?.projectId === projectId) return true;
+    }
+    return false;
+  }
+
+  /**
    * True while the Night Shift gate holds this task: the shift is off, or a
    * `onceADay` task already ran tonight. The stuck-step sweep consults this
    * too. A self-looping daily task (the Meester's oversight review) sits

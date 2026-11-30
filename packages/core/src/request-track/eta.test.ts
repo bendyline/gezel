@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Task, TaskCraftbookStep } from '../schemas/task.js';
 import { STAGE_DURATION_SEEDS } from './duration-seeds.js';
-import { estimateRemaining, remainingText, stepDurationEstimates } from './eta.js';
+import {
+  estimatePartsRemaining,
+  estimateRemaining,
+  remainingText,
+  stepDurationEstimates,
+} from './eta.js';
 
 const T0 = Date.parse('2026-10-23T09:00:00Z');
 const at = (minutes: number) => new Date(T0 + minutes * 60_000).toISOString();
@@ -117,5 +122,36 @@ describe('estimateRemaining', () => {
 
   it('has nothing to say without an active step', () => {
     expect(estimateRemaining(run([1, 1, 1, 1]), history, { now: T0 })).toBeNull();
+  });
+});
+
+describe('estimatePartsRemaining', () => {
+  const MIN = 60_000;
+  const wall = (from: number, now: number) => Math.max(0, now - from);
+  const base = { sentOutAt: T0, perPartMs: 8 * MIN, width: 1, awake: wall };
+
+  it('takes the median gap between finishes, so one slow part or a night asleep barely moves it', () => {
+    const doneAt = [T0 + 6 * MIN, T0 + 12 * MIN, T0 + 33 * MIN, T0 + 39 * MIN];
+    const estimate = estimatePartsRemaining({ ...base, doneAt, open: 10, now: T0 + 40 * MIN });
+    expect(estimate).toEqual({ remainingMs: 60 * MIN, firstTime: false, overdue: false });
+  });
+
+  it('is late only when no part has finished for several parts of time', () => {
+    const doneAt = [T0 + 6 * MIN, T0 + 12 * MIN];
+    const quietFor = (minutes: number) =>
+      estimatePartsRemaining({ ...base, doneAt, open: 5, now: T0 + (12 + minutes) * MIN }).overdue;
+    expect(quietFor(17)).toBe(false);
+    expect(quietFor(19)).toBe(true);
+  });
+
+  it('uses one part per round of parts side by side until a part finishes', () => {
+    const estimate = estimatePartsRemaining({
+      ...base,
+      width: 3,
+      doneAt: [],
+      open: 7,
+      now: T0 + 5 * MIN,
+    });
+    expect(estimate).toEqual({ remainingMs: 3 * 8 * MIN, firstTime: true, overdue: false });
   });
 });

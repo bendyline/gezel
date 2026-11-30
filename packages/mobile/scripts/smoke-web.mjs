@@ -208,6 +208,16 @@ try {
   }
 
   await page.goto(url);
+  const writeDraft = page.getByRole('button', { name: 'Write a draft', exact: true });
+  await writeDraft.waitFor();
+  assert(!(await page.getByRole('textbox', { name: 'Message' }).isVisible()));
+  await checkpoint('phone-first-run');
+  await writeDraft.click();
+  const homeComposer = page.getByTestId('chat-composer').filter({ visible: true });
+  await homeComposer.getByRole('textbox', { name: 'Message' }).waitFor();
+  await homeComposer.getByRole('button', { name: 'Tools', exact: true }).click();
+  await homeComposer.getByRole('button', { name: 'Attach file', exact: true }).waitFor();
+  await homeComposer.getByRole('button', { name: 'Tools', exact: true }).click();
   const nav = await navigation();
   // Tasks sits in the More group, which starts closed.
   await nav.getByRole('button', { name: 'More', exact: true }).click();
@@ -318,6 +328,17 @@ try {
     ),
   );
   await checkpoint('phone-project-chat');
+  await page
+    .locator('.project-chat')
+    .getByRole('button', { name: 'Set up AI', exact: true })
+    .click();
+  await page.getByRole('region', { name: 'On-device models' }).waitFor();
+  await openProject();
+  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page
+    .locator('.project-chat [contenteditable="true"]')
+    .getByText('Review', { exact: false })
+    .waitFor();
 
   booted = false;
   await page.reload();
@@ -427,7 +448,11 @@ try {
   await checkpoint('phone-model-settings');
   await settingsSection('General');
   await page.getByRole('checkbox', { name: 'Show advanced features', exact: true }).click();
-  await page.locator('input[type="checkbox"]:checked:not(:disabled)').waitFor();
+  assert(
+    await page
+      .getByRole('checkbox', { name: 'Show advanced features', exact: true, checked: true })
+      .isEnabled(),
+  );
   await (await navigation()).getByRole('button', { name: 'Scripts', exact: true }).click();
   await page.getByRole('heading', { name: 'Scripts', exact: true }).waitFor();
   await checkpoint('phone-scripts');
@@ -527,6 +552,11 @@ try {
   // The saved draft loads after the tab opens and remounts the editor; a node
   // caught before that detaches mid-scroll.
   await largeTextDraft.getByText('Review', { exact: false }).waitFor();
+  const compactComposer = page.locator('.project-chat .chat-composer:visible');
+  const reason = compactComposer.locator('.chat-composer-held-text');
+  await reason.scrollIntoViewIfNeeded();
+  assert(await reason.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  await checkpoint('phone-large-text-explanation');
   await largeTextDraft.focus();
   // Reachable means a scroll brings the draft into view once layout settles.
   // Settled, it ends 17 px above the edge; a single sample taken mid-relayout
@@ -546,7 +576,41 @@ try {
     draftBounds.top >= 0 && draftBounds.bottom <= draftBounds.innerHeight + 1,
     `The draft must remain reachable at 200% text size: ${JSON.stringify(draftBounds)}`,
   );
+  const nextAction = compactComposer.getByRole('button', { name: 'Set up AI', exact: true });
+  const fits = (el) => {
+    const r = el.getBoundingClientRect();
+    return r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1;
+  };
+  assert(await nextAction.evaluate(fits), 'The setup action must stay visible at large text');
   await checkpoint('phone-large-text-project');
+  await page.setViewportSize({ width: 320, height: 350 });
+  await page.waitForFunction(() => document.documentElement.dataset.keyboard === 'open');
+  await page.waitForFunction(fits, await nextAction.elementHandle());
+  await page.waitForFunction(() => {
+    const body = document.activeElement?.closest('.chat-composer-body');
+    if (!body) return false;
+    const visible = body.getBoundingClientRect();
+    const selection = window.getSelection();
+    if (!selection?.rangeCount || !document.activeElement.contains(selection.focusNode))
+      return false;
+    const range = selection.getRangeAt(0).cloneRange();
+    range.collapse(false);
+    const caret = range.getBoundingClientRect();
+    const hit = document.elementFromPoint(Math.max(1, caret.left), caret.top + caret.height / 2);
+    return (
+      caret.height > 0 &&
+      document.activeElement.contains(hit) &&
+      caret.top >= visible.top - 1 &&
+      caret.bottom <= visible.bottom + 1
+    );
+  });
+  await checkpoint('phone-keyboard-large-text');
+  await nextAction.click();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.getByRole('region', { name: 'On-device models' }).waitFor();
+  await openProject();
+  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await largeTextDraft.getByText('Review', { exact: false }).waitFor();
   await (await navigation()).getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
   await checkpoint('phone-large-text-settings');

@@ -10,6 +10,13 @@ export type RequestStop = z.infer<typeof RequestStopSchema>;
 export const RequestStateSchema = z.enum(['working', 'waiting', 'needs-you', 'ready', 'stopped']);
 export type RequestState = z.infer<typeof RequestStateSchema>;
 
+/** One fanout shard, named as its task is. */
+export const RequestPartSchema = z.object({ taskRef: z.string(), title: z.string() });
+export type RequestPart = z.infer<typeof RequestPartSchema>;
+
+/** How many of the parts that start next a request names. */
+export const REQUEST_NEXT_PARTS = 3;
+
 /**
  * One person message and everything working on it: the tasks it caused, their
  * fanout shards, the sessions running them, and the questions they asked. One
@@ -62,8 +69,22 @@ export const RequestTrackSchema = z.object({
     .optional(),
   /** Every task working on it: the ones it started, then their shards. */
   taskRefs: z.array(z.string()),
-  /** Fanout progress across its shards. */
-  parts: z.object({ done: z.number().int(), total: z.number().int() }).optional(),
+  /**
+   * Fanout progress across its shards. While it is under way, `now` names
+   * the parts being worked on and `next` the first of those still to start,
+   * in the order the runner takes them; `queued` counts every one still to
+   * start. "0 of 167 done" alone left the person guessing which part was
+   * running and whether a stopped run beneath it was the rest (2026-11-29).
+   */
+  parts: z
+    .object({
+      done: z.number().int(),
+      total: z.number().int(),
+      now: z.array(RequestPartSchema).optional(),
+      next: z.array(RequestPartSchema).optional(),
+      queued: z.number().int().optional(),
+    })
+    .optional(),
   /** Sessions with a turn running for it right now. */
   liveSessionIds: z.array(z.string()),
   /** Everyone besides the lead who worked on it. */
@@ -86,6 +107,18 @@ export const RequestTrackSchema = z.object({
   questionIds: z.array(z.string()),
 });
 export type RequestTrack = z.infer<typeof RequestTrackSchema>;
+
+/**
+ * Whether a request is still under way, for Activity and the title bar: not
+ * finished (unless its thread is still writing the wrap-up) and not stopped.
+ * A request whose work was all canceled has nothing coming, yet one sat under
+ * Next as "stopped working on this" for eleven days (2026-11-29). Its thread's
+ * tracker still says that it stopped.
+ */
+export function requestUnderWay(track: Pick<RequestTrack, 'state' | 'trailing'>): boolean {
+  if (track.trailing === true) return true;
+  return track.state !== 'ready' && track.state !== 'stopped';
+}
 
 export const ListRequestsResponseSchema = z.object({
   requests: z.array(RequestTrackSchema),

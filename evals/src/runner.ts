@@ -283,7 +283,8 @@ export function slugifyForDirName(modelId: string): string {
 
 /**
  * Conservative native-device preset for unattended evals. It is intentionally
- * separate from model tuning: one slot and a smaller llama.cpp ubatch reduce
+ * separate from model tuning: one slot (unless `GEZEL_EVAL_LLAMA_SLOTS` names
+ * a llama.cpp width) and a smaller llama.cpp ubatch reduce
  * allocation/kernel pressure, while the shared device-health gate owns thermal
  * admission. `GEZEL_EVAL_DEVICE_SAFETY=off|observe|guard` is the operator
  * escape hatch; new local eval invocations default to guard.
@@ -301,11 +302,16 @@ export function localEvalDeviceSafetyConfig(
     rawMode === 'off' || rawMode === 'observe' || rawMode === 'guard' ? rawMode : 'guard';
   const telemetryFailure = env.GEZEL_EVAL_DEVICE_SAFETY_TELEMETRY_FAILURE?.trim().toLowerCase();
   const onTelemetryFailure = telemetryFailure === 'block' ? 'block' : 'allow';
+  // An explicit slot count is the operator's choice. The guard used to
+  // replace it with one slot without a word, so a 4-slot llama.cpp arm ran
+  // serially until someone read `n_slots = 1` in daemon.log (2026-11-29).
+  // The ubatch cap and thermal admission still apply.
+  const explicitSlots = engine === 'llama-cpp' && Boolean(env.GEZEL_EVAL_LLAMA_SLOTS?.trim());
   return {
     deviceSafety: { mode, onTelemetryFailure },
     ...(mode === 'guard'
       ? {
-          providerConcurrency: { [engine]: 1 },
+          ...(explicitSlots ? {} : { providerConcurrency: { [engine]: 1 } }),
           // A cap, not a value: the install-wide setting outranks the model's
           // own, so a flat 512 raised Inkling 2 Mini's catalog 128 and
           // quadrupled its attention compute buffer in every scorecard trial

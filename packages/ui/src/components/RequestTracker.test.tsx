@@ -99,7 +99,7 @@ describe('RequestTracker', () => {
     expect(card.querySelector('.deliverable-card-name')).toHaveTextContent('invoices.pdf');
   });
 
-  it('names the finished work by what was asked for, and a board by its project', () => {
+  it('names finished work in the person’s words and identifies its owning project', () => {
     const ready: RequestTrack = {
       ...working,
       stop: 'ready',
@@ -118,6 +118,7 @@ describe('RequestTracker', () => {
       <RequestTracker
         track={{
           ...ready,
+          title: 'Our weekend itinerary',
           deliverable: {
             kind: 'workspace',
             path: 'trip.json',
@@ -130,8 +131,10 @@ describe('RequestTracker', () => {
       />,
     );
     const board = container.querySelector('.deliverable-card') as HTMLElement;
-    expect(board.querySelector('.deliverable-card-name')).toHaveTextContent('Trip: Portugal');
-    expect(within(board).getByText('Opens in the project')).toBeInTheDocument();
+    expect(board.querySelector('.deliverable-card-name')).toHaveTextContent(
+      'Our weekend itinerary',
+    );
+    expect(within(board).getByText('Saved in Trip: Portugal')).toBeInTheDocument();
     expect(board).not.toHaveTextContent('trip.json');
   });
 

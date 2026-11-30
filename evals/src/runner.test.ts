@@ -2210,6 +2210,17 @@ describe('localEvalDeviceSafetyConfig', () => {
     });
   });
 
+  it('keeps an explicit llama.cpp slot count under the guard', () => {
+    expect(localEvalDeviceSafetyConfig('llama-cpp', { GEZEL_EVAL_LLAMA_SLOTS: '4' })).toEqual({
+      deviceSafety: { mode: 'guard', onTelemetryFailure: 'allow' },
+      llamaCppUbatchSize: 512,
+    });
+    // The slot override is llama.cpp's; it says nothing about MLX's width.
+    expect(
+      localEvalDeviceSafetyConfig('mlx', { GEZEL_EVAL_LLAMA_SLOTS: '4' }).providerConcurrency,
+    ).toEqual({ mlx: 1 });
+  });
+
   it('caps the ubatch instead of raising a model that asks for less', () => {
     expect(localEvalDeviceSafetyConfig('llama-cpp', {}, 128).llamaCppUbatchSize).toBe(128);
     expect(localEvalDeviceSafetyConfig('llama-cpp', {}, 2048).llamaCppUbatchSize).toBe(512);

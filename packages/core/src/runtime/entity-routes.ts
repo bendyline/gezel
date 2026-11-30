@@ -79,6 +79,7 @@ export async function portableTimeline(
         sessionProviderName: session.providerName,
         sessionModel: session.model,
         sessionLastTurnError: session.lastTurnError,
+        sessionLastTurnErrorDetail: session.lastTurnErrorDetail,
       });
   }
   rows.sort((a, b) => a._cursor.localeCompare(b._cursor));

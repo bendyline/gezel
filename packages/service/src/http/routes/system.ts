@@ -1,4 +1,4 @@
-import { systemMemoryRoutes } from './system-memory.js';
+import { systemMemoryRoutes, systemMemoryUsageProxy } from './system-memory.js';
 export { systemMemoryRoutes } from './system-memory.js';
 import { delimiter, dirname } from 'node:path';
 import {
@@ -57,7 +57,6 @@ import { resolveInstalledSystemLibrary } from '../../system-toolsets/resolve.js'
 
 import { collectSystemDiagnosticsCached } from '../../system/diagnostics.js';
 
-import { machineEngineProxy } from '@bendyline/gezel-inference/internal/http/routes/machine-engine-proxy';
 import { detectMemoryProfile } from '@bendyline/gezel-inference/internal/system/memory';
 import { checkDiskSpace } from '@bendyline/gezel-inference/internal/utils/disk-space';
 import type { ServiceContext } from '../context.js';
@@ -67,10 +66,7 @@ const log = createLogger('http');
 export function systemRoutes(ctx: ServiceContext): Hono {
   const app = new Hono();
 
-  app.use(
-    '/memory/usage',
-    machineEngineProxy(ctx, '/api/system/memory', '/v1/remote/manage/system/memory'),
-  );
+  app.use('/memory/usage', systemMemoryUsageProxy(ctx));
   app.route('/memory', systemMemoryRoutes(ctx));
 
   /**

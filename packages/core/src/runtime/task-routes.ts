@@ -23,6 +23,7 @@ import { type AwakeBudget, acquireSuspendMonitor, createAwakeTimeout } from '../
 import { json } from './http/json.js';
 import type { PortableStore } from './store.js';
 import type { PortableSampleSource } from './task-inputs.js';
+import { portableTaskResult } from './task-result.js';
 import { taskActiveAssignee } from './tasks.js';
 import type { PortableTaskGateResult } from './tasks.js';
 
@@ -36,6 +37,7 @@ const DEFAULT_TASK_DRIVE_MS = 60 * 60_000;
 
 export interface PortableTaskRunnerOptions {
   store: PortableStore;
+  outputPageReads?(projectId: string, path: string): Promise<boolean>;
   /**
    * `holdBudget` stops the run's awake-time budget while the step waits for
    * the engine behind other conversations; call its release once the step
@@ -632,6 +634,8 @@ export class PortableTaskRunner {
       const note = AppendTaskNoteRequestSchema.parse(body);
       return json({ note: await store.appendTaskNote(ref, note.text, note.stepId) });
     }
+    if (action === 'outputs' && method === 'GET')
+      return json(await portableTaskResult(store, task, this.options.outputPageReads));
     if (action === 'sessions' && method === 'GET')
       return json({
         sessions: (await store.listSessions({ projectId })).filter(

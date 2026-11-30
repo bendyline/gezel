@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { createContext, useCallback, useEffect, useState } from 'react';
+
+export const CompactAppLayout = createContext(false);
 
 export const MOBILE_LAYOUT_QUERY = '(max-width: 760px), (max-height: 500px) and (pointer: coarse)';
 

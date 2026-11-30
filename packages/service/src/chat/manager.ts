@@ -17240,7 +17240,7 @@ export class ChatManager extends LocalEngineRuntime {
       };
       if (steering.action && steering.terminalToolPolicy) {
         opts.terminalToolPolicy = steering.terminalToolPolicy;
-        opts.tuning = tuningForStepAction(resolvedTuning, steering.action);
+        opts.tuning = tuningForStepAction(resolvedTuning, steering.action, steering.actionTokens);
       }
     }
     // Craftbook hooks: when this session's active task carries a

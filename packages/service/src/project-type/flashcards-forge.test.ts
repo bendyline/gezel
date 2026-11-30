@@ -105,8 +105,15 @@ describe('flashcards quiz forge', () => {
       expect(added.output).toMatchObject({
         status: 'idle',
         total: 8,
-        summary: 'Added 8 card(s). 8 in the deck, 8 due now.',
+        summary: expect.stringMatching(
+          /^Added 8 (?:cards|card\(s\))\. 8 in the deck, 8 due now\.$/,
+        ),
       });
+      const deck = JSON.parse((await store.readProjectWorkspaceFile(project.id, 'deck.json'))!);
+      if (detail.manifest.version === '1.3.1' || deck.lastAddition) {
+        expect(added.output).toMatchObject({ summary: deck.lastAddition.summary });
+        expect(deck.lastAddition.total).toBe(8);
+      }
     } finally {
       await chat.drainBackground();
       await chat.shutdown();

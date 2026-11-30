@@ -14,7 +14,7 @@ interface TaskTabContentProps {
 export function TaskTabContent({ taskRef, onTaskChanged }: TaskTabContentProps) {
   const [task, setTask] = useState<Task | null>(null);
   const [gezels, setGezels] = useState<GezelSummary[]>([]);
-  const [projectName, setProjectName] = useState<string>('');
+  const [project, setProject] = useState<Project>();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -32,7 +32,7 @@ export function TaskTabContent({ taskRef, onTaskChanged }: TaskTabContentProps) 
         setTask(t);
         setGezels(gz.gezels);
         const project = pj.projects.find((p: Project) => p.id === t.projectId);
-        setProjectName(project?.name ?? '');
+        setProject(project);
       } catch (err) {
         if (!cancelled) setError((err as Error).message);
       }
@@ -74,5 +74,13 @@ export function TaskTabContent({ taskRef, onTaskChanged }: TaskTabContentProps) 
   }
   if (!task) return null;
 
-  return <TaskDetail task={task} gezels={gezels} projectName={projectName} onChanged={onChanged} />;
+  return (
+    <TaskDetail
+      task={task}
+      gezels={gezels}
+      projectName={project?.name ?? ''}
+      project={project}
+      onChanged={onChanged}
+    />
+  );
 }

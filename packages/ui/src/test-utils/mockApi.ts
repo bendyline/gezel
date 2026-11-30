@@ -163,6 +163,7 @@ const DEFAULT_RESPONSES: Record<string, unknown> = {
   // chat blows up on `undefined.then` rather than showing an empty row.
   listChatSessions: { sessions: [] },
   listTaskSessions: { sessions: [] },
+  getTaskOutputs: { outputs: [], deliverable: null },
   listInflightTurns: { inflight: [] },
   previewTurnIntent: {
     schemaVersion: 1,

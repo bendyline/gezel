@@ -5,6 +5,7 @@ import type {
   GezelSummary,
   NightShiftStatusResponse,
   Outcome,
+  Project,
   Task,
   TaskAssignee,
   TaskNote,
@@ -17,6 +18,7 @@ import {
   planGuardrails,
   summarizePlanDocument,
   taskEffectiveStatus,
+  taskPersonName,
 } from '@bendyline/gezel';
 import { EditorShell } from '@bendyline/squisq-editor-react';
 import '@bendyline/squisq-editor-react/styles';
@@ -37,7 +39,7 @@ import { TaskStepPanel } from '../components/TaskStepPanel.js';
 import { TaskStepTracker } from '../components/TaskStepTracker.js';
 import { RenderedMarkdown } from '../components/chat-bubbles.js';
 import { markdownEquivalent } from '../components/markdown-baseline.js';
-import { navigateToTab, openProjectFileActions, runNavActions } from '../components/nav-actions.js';
+import { navigateToTab, openSavedResult } from '../components/nav-actions.js';
 import { TransformToolbarButton } from '../components/transform/TransformToolbarButton.js';
 import { useProjectTaskEvents, useTaskEvents, useTaskResult } from '../components/useTaskResult.js';
 import {
@@ -155,11 +157,13 @@ export function TaskDetail({
   task,
   gezels,
   projectName,
+  project,
   onChanged,
 }: {
   task: Task;
   gezels: GezelSummary[];
   projectName: string;
+  project?: Project | undefined;
   onChanged: (t: Task) => void | Promise<void>;
 }) {
   const editorTheme = useEffectiveTheme();
@@ -753,6 +757,30 @@ export function TaskDetail({
           )}
         </div>
       </header>
+      {!runtimeCapabilities().background &&
+        !task.parentTaskRef &&
+        task.assignee.kind !== 'user' &&
+        (task.status === 'active' || task.status === 'paused' || task.status === 'draft') && (
+          <output className="task-foreground-note">
+            {task.status === 'paused'
+              ? 'This task is paused. Review the saved work, then choose Try again to run the current step.'
+              : 'Keep Gezel open while a step runs. If you switch apps, reopen this task to review the saved work and retry the step.'}
+          </output>
+        )}
+
+      {result?.deliverable && (
+        <div className="task-deliverable">
+          <DeliverableCard
+            deliverable={result.deliverable}
+            projectId={task.projectId}
+            projectName={projectName}
+            project={project}
+            title={taskPersonName(task)}
+            state={effectiveStatus === 'complete' ? 'final' : 'draft'}
+            onOpen={() => openSavedResult(task.projectId, result.deliverable!)}
+          />
+        </div>
+      )}
 
       <div
         className={`task-bench-row${
@@ -760,24 +788,6 @@ export function TaskDetail({
         }${selectedStepId !== null ? ' has-selected-step' : ''}`}
       >
         <div className="task-bench-sidebar">
-          {result?.deliverable && (
-            <div className="task-deliverable">
-              <DeliverableCard
-                deliverable={result.deliverable}
-                projectId={task.projectId}
-                state={effectiveStatus === 'complete' ? 'final' : 'draft'}
-                onOpen={(file) =>
-                  runNavActions(
-                    openProjectFileActions({
-                      projectId: task.projectId,
-                      path: file.path,
-                      source: file.kind === 'workspace' ? 'workspace' : 'artifacts',
-                    }),
-                  )
-                }
-              />
-            </div>
-          )}
           <fieldset className="task-tab-rail" aria-label="Task view">
             <button
               type="button"

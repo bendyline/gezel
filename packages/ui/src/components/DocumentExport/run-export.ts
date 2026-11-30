@@ -73,7 +73,21 @@ export async function runExport(
   if (options.format === 'pdf') {
     const { markdownDocToPdf } = await import('@bendyline/squisq-formats/pdf');
     const buf = await markdownDocToPdf(doc, { themeId, pageSize: options.pageSize });
-    downloadBlob(new Blob([buf], { type: MIME_TYPES.pdf }), filename);
+    if (window.__GEZEL__?.saveExportedFile) {
+      const stem = filename
+        .slice(0, -4)
+        .normalize('NFC')
+        .replace(/[^\p{L}\p{M}\p{N}._ -]+/gu, ' ')
+        .replace(/^[^\p{L}\p{N}]+/u, '')
+        .trim()
+        .slice(0, 60)
+        .trimEnd();
+      await window.__GEZEL__.saveExportedFile({
+        name: `${stem || 'Document'}.pdf`,
+        mimeType: MIME_TYPES.pdf,
+        bytes: new Uint8Array(buf),
+      });
+    } else downloadBlob(new Blob([buf], { type: MIME_TYPES.pdf }), filename);
     return;
   }
 

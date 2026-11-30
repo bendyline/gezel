@@ -731,6 +731,29 @@ export function summarizeResidentModels(
  * overhead. Every output is clamped so the three pieces always sum to the
  * attributed total, even when an observed sample is below the reservation.
  */
+/**
+ * Move the person's own Gezel processes out of "Other" in a reading the
+ * machine engine took. That engine runs under its own account, measures
+ * itself and its engines, and cannot inspect the person's daemon or desktop
+ * app, so those landed in Other. Only main memory: a discrete card's pool
+ * holds no daemon or window memory worth moving.
+ */
+export function withClientProcessMemory(
+  usage: MachineMemoryUsage,
+  clientBytes: number,
+): MachineMemoryUsage {
+  if (usage.kind === 'vram' || usage.otherBytes === null) return usage;
+  const moved = clamp(finiteNonNegative(clientBytes), 0, usage.otherBytes);
+  if (moved === 0) return usage;
+  return {
+    ...usage,
+    gezelBytesEstimated: usage.gezelBytesEstimated + moved,
+    gezelBytesObserved: usage.gezelBytesObserved === null ? null : usage.gezelBytesObserved + moved,
+    gezelInfraBytes: usage.gezelInfraBytes + moved,
+    otherBytes: usage.otherBytes - moved,
+  };
+}
+
 function splitGezelMemory(opts: {
   attributedBytes: number;
   engineReservedBytes: number;

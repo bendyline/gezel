@@ -7,6 +7,39 @@ import WebKit
 /// Actual shared React UI, portable service, and native inference on a dedicated simulator.
 final class MobileBridgeTests: XCTestCase {
     @MainActor
+    func testPDFOpensFilesPicker() async throws {
+        var host: MainViewController?
+        for _ in 0..<300 {
+            host = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows).compactMap { $0.rootViewController as? MainViewController }.first
+            if let web = host?.webView,
+               (try? await web.evaluateJavaScript("typeof window.__GEZEL__?.saveExportedFile === 'function'")) as? Bool == true { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let view = try XCTUnwrap(host?.webView)
+        _ = try await view.evaluateJavaScript("""
+            window.__pdfOutcome = '';
+            window.__GEZEL__.saveExportedFile({name:'Café lighting.pdf',mimeType:'application/pdf',bytes:new TextEncoder().encode('%PDF-1.4')})
+              .then(()=>window.__pdfOutcome='saved', e=>window.__pdfOutcome=e.code || e.message);
+            true
+            """)
+        for _ in 0..<100 {
+            if host?.presentedViewController is UIDocumentPickerViewController { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let picker = try XCTUnwrap(host?.presentedViewController as? UIDocumentPickerViewController)
+        let staged = FileManager.default.temporaryDirectory.appendingPathComponent("gezel-export/Café lighting.pdf")
+        XCTAssertEqual(try Data(contentsOf: staged), Data("%PDF-1.4".utf8))
+        picker.delegate?.documentPickerWasCancelled?(picker)
+        picker.dismiss(animated: false)
+        for _ in 0..<100 {
+            if !FileManager.default.fileExists(atPath: staged.path) { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path))
+    }
+
+    @MainActor
     func testOfflineSpeechPackRoundTrip() async throws {
         let plugin = GezelSpeechPlugin()
         func invoke(_ method: String, _ options: JSObject) async throws -> PluginCallResultData {
@@ -283,9 +316,11 @@ final class MobileBridgeTests: XCTestCase {
                 const bottom=document.documentElement.dataset.keyboard==='open'?0:safeBottom;
                 check(app.bottom<=viewport.offsetTop+viewport.height-bottom+1,'App clears the home indicator and keyboard');
                 const composer=await until(()=>Array.from(document.querySelectorAll('.chat-composer')).find(visible),'visible composer');
-                const frame=(composer.closest('.project-chat-compose-main')||composer).getBoundingClientRect();
-                check(Math.abs(frame.left-app.left)<2&&Math.abs(frame.right-app.right)<2,'Composer reaches both safe edges');
+                await until(()=>{const frame=(composer.closest('.project-chat-compose-main')||composer).getBoundingClientRect();const app=document.querySelector('.app').getBoundingClientRect();return Math.abs(frame.left-app.left)<2&&Math.abs(frame.right-app.right)<2;},'Composer reaches both safe edges');
                 await until(()=>composer.querySelector('[contenteditable="true"]').getBoundingClientRect().bottom<=document.querySelector('.app').getBoundingClientRect().bottom+1,'entire draft clears the home indicator and keyboard');
+                const send=composer.querySelector('[data-testid="chat-send"]');
+                check(visible(send)&&send.textContent.trim()==='Send','The keyboard action has a visible label');
+                await until(()=>{const rect=send.getBoundingClientRect();return rect.top>=viewport.offsetTop&&rect.bottom<=viewport.offsetTop+viewport.height-bottom+1;},'Send clears the keyboard and home indicator');
                 check(document.documentElement.scrollWidth<=innerWidth+1,'No horizontal page overflow');
                 return true;
                 """#, ["safeTop": view.safeAreaInsets.top, "safeBottom": view.safeAreaInsets.bottom])
@@ -397,6 +432,24 @@ final class MobileBridgeTests: XCTestCase {
             """#, ["fullHeight": fullViewportHeight])
         try await assertSafeChatLayout()
         try await attachSnapshot("Safe project composer above keyboard")
+        _ = try await run(#"""
+            document.documentElement.style.fontSize='200%';
+            const composer=Array.from(document.querySelectorAll('.project-chat .chat-composer')).find(visible);
+            const editor=composer.querySelector('[contenteditable="true"]');
+            editor.focus();document.execCommand('insertText',false,'Say hello.');
+            const action=composer.querySelector('[data-testid="chat-send"]');
+            // WKWebView reports these client and hit-test coordinates from the
+            // visible viewport, even when the keyboard has panned the layout.
+            await until(()=>{
+                const box=action.getBoundingClientRect();
+                const hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+                return !action.disabled&&action.textContent.trim()==='Send'&&box.top>=0&&
+                    box.bottom<=visualViewport.height+1&&action.contains(hit);
+            },'labeled Send within the keyboard viewport at large text');
+            return true;
+            """#)
+        try await attachSnapshot("Large text project composer above keyboard")
+        _ = try await view.evaluateJavaScript("document.documentElement.style.removeProperty('font-size')")
         view.endEditing(true)
         _ = try await run("await until(()=>visualViewport.height>=fullHeight-1,'keyboard dismissed');return true;", ["fullHeight": fullViewportHeight])
         let chat = try await run(#"""
@@ -406,8 +459,8 @@ final class MobileBridgeTests: XCTestCase {
             // Home stays mounted but hidden (KeepAliveHost) with its own composer, whose editor is torn down while hidden.
             const composer = await until(() => document.querySelector('.keep-alive-view[data-shown] [data-testid="chat-composer"]'), 'shared chat composer');
             const editor = await until(() => composer.querySelector('[contenteditable="true"]'), 'shared rich text input');
-            editor.focus(); document.execCommand('insertText', false, 'Say hello.');
-            // Send reads the composer's draft, which Squisq reports a task after the edit.
+            await until(()=>editor.textContent.includes('Say hello.'),'typed draft restored on return');
+            // The keyboard draft must also have reached the native store.
             await until(async () => (await api('/api/projects/' + projectId + '/prompt-drafts')).drafts.some(item => item.title.includes('Say hello.')), 'editor change saved before Send');
             let streamed = '';
             // Product turns stream llama.cpp's own chat chunks, not generate's plain deltas.
