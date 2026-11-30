@@ -28,6 +28,7 @@ import {
   parseTypedProjectRequest,
   planPortableTypedProject,
   projectTypePageFile,
+  projectTypePickerItem,
 } from './project-types.js';
 import type { PortableScripts } from './script-host.js';
 import type { PortableStore } from './store.js';
@@ -108,13 +109,13 @@ export async function handlePortableProjectTypeRoute(
   const query = url.searchParams;
 
   if (resource === 'catalog' && method === 'GET') {
-    if (id === 'project-type' && !action)
-      return json({ items: await host.types.summaries(await host.host()) });
-    if (id === 'project-type' && action && !child) {
+    if (id === 'project-type' && !child) {
+      const capabilities = await host.host();
+      const bundled = new Set(host.craftbooks().map(({ book }) => book.id));
+      if (!action) return json({ items: await host.types.summaries(capabilities, bundled) });
       const entry = await host.types.find(action, query.get('version') ?? undefined, true);
       if (!entry) throw new HttpStatusError('Project type not found', 404);
-      const gap = projectTypeHostGap(entry.item.manifest, await host.host());
-      return json({ ...entry.item, ...(gap ? { unavailableReason: gap } : {}) });
+      return json(projectTypePickerItem(entry, capabilities, bundled));
     }
     if (id === 'gezel-template' && !action)
       return json({
@@ -146,11 +147,13 @@ export async function handlePortableProjectTypeRoute(
               : `Project type ${body.projectType.typeId} is not available on this device`,
             404,
           );
-        const gap = projectTypeHostGap(entry.item.manifest, await host.host());
+        const capabilities = await host.host();
+        const gap = projectTypeHostGap(entry.item.manifest, capabilities);
         if (gap) throw new HttpStatusError(gap, 409);
         const { plan, applied } = await planPortableTypedProject({
           request: body,
           entry,
+          bundledToolsets: capabilities.bundledToolsets,
           templates: host.templates(),
           installGezels: await host.store.listGezels(),
           craftbookAvailable: (craftbookId) =>

@@ -71,6 +71,7 @@ import { ChatEventBus } from './chat-events.js';
 import type { PortableContent } from './content.js';
 import { type HistoryMessage, portableConversationHistory } from './conversation-history.js';
 import { handlePortableDataRequest } from './data-routes.js';
+import type { PortableDocumentTools } from './document-tools.js';
 import { draftMatchesSession } from './draft-address.js';
 import {
   type PortableEntityRouteHost,
@@ -246,6 +247,7 @@ function withNotice(notice: string | undefined, warnings: readonly string[]) {
 }
 
 export class PortableProductService {
+  private readonly documents: PortableDocumentTools | undefined;
   private readonly audio?: PortableSpeechRoutes;
   private readonly vision?: PortableVision;
   /** Other devices' gezel servers this one paired with, for their models. */
@@ -318,7 +320,14 @@ export class PortableProductService {
   }
 
   setContent(content: PortableContent): void {
-    this.content = content;
+    this.content = this.documents
+      ? content
+      : {
+          ...content,
+          craftbooks: content.craftbooks.filter(
+            ({ book }) => !book.toolsets?.some((t) => t.toolsetId === 'docblocks' && !t.optional),
+          ),
+        };
   }
 
   /** Handoffs whose target session exists, waiting for their sender to settle. */
@@ -407,6 +416,7 @@ export class PortableProductService {
     readonly inference: PortableInference,
     private readonly token: string,
     host: {
+      documents?: PortableDocumentTools;
       htmlPreview?: boolean;
       speech?: PortableSpeech;
       /** The host's bundled catalog project types; omitted hosts offer none. */
@@ -422,6 +432,7 @@ export class PortableProductService {
     const pageLibraryLines = host.htmlPreview ? (host.pageLibraries ?? []) : [];
     this.pageLibrariesNote = pageLibrariesNote(pageLibraryLines);
     this.pageLibraryIds = [...new Set(pageLibraryLines.map((line) => line.library))];
+    this.documents = host.documents;
     this.vision = host.vision;
     this.remotes = new PortableRemoteServers(store, host.remote ?? null);
     if (host.speech)
@@ -1001,7 +1012,7 @@ export class PortableProductService {
       inference: this.inference,
       scripts: () => this.scripts,
       craftbooks: () => this.content.craftbooks,
-      unavailableCraftbooks: () => this.content.unavailableCraftbooks ?? [],
+      documentTools: !!this.documents,
       catalogModelFor: (inventory, modelId) => this.catalogModelFor(inventory, modelId),
     };
   }
@@ -1368,6 +1379,7 @@ export class PortableProductService {
         session,
         !!this.scripts,
         projectTools,
+        !!this.documents,
       );
       // Only phones and tablets host this runtime, and every prompt token is
       // prefill time there — unless another device runs the model.
@@ -2027,6 +2039,7 @@ export class PortableProductService {
               this.emit(session, { type: 'delta', content: text });
             },
             actions: {
+              documents: this.documents,
               userDirectedTurn: turn.userDirected,
               askQuestion: async (input) => {
                 const result = await this.store.askQuestion({

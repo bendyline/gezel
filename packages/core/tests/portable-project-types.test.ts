@@ -280,6 +280,10 @@ describe('catalog project types on the portable host', () => {
         } as CatalogItemDetail,
       })),
     });
+    const summary = (await client.listCatalogItems('project-type')).items[0]!;
+    const detail = await client.getCatalogItem('project-type', 'checkers');
+    for (const item of [summary, detail])
+      expect(item.manifest).toMatchObject({ craftbooks: ['season-recap', 'weekly-review'] });
     const { project } = await client.createTypedProject({
       name: 'League night',
       projectType: { typeId: 'checkers' },

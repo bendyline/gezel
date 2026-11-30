@@ -12,6 +12,7 @@ import { isSharedLibraryProject } from '../shared-project.js';
 import { PORTABLE_MAX_RECORD_BYTES, boundedText, readText, validatePortablePath } from './files.js';
 import { projectRoot, requireProject, sharedProjectId } from './projects.js';
 import type { PortableRepository } from './repository.js';
+import { sha256Hex } from './vision.js';
 
 export type PortableFileArea = 'workspace' | 'artifacts' | 'documents';
 export interface PortableListOptions {
@@ -207,7 +208,7 @@ export async function writeFileBytes(
   projectId: string | undefined,
   path: string,
   bytes: Uint8Array,
-  options: { createOnly?: boolean } = {},
+  options: { createOnly?: boolean; expectedSha256?: string } = {},
 ): Promise<void> {
   const destination = await filePath(repo, area, projectId, path, true);
   if (bytes.byteLength > PORTABLE_MAX_RECORD_BYTES)
@@ -215,6 +216,11 @@ export async function writeFileBytes(
   const existing = await repo.stat(destination);
   if (existing?.isDirectory || (existing && options.createOnly))
     throw new Error('A file or folder already exists at this path');
+  if (options.expectedSha256) {
+    const current = await repo.files.read(destination);
+    if (!current || (await sha256Hex(current)) !== options.expectedSha256)
+      throw new Error('The saved document changed. Inspect the current file before replacing it.');
+  }
   await repo.transactions.commit(new Map([[destination, bytes]]));
 }
 

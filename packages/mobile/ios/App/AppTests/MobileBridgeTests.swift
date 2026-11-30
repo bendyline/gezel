@@ -8,6 +8,16 @@ import WebKit
 final class MobileBridgeTests: XCTestCase {
     @MainActor
     func testPDFOpensFilesPicker() async throws {
+        try await checkExportPicker(filename: "Café lighting.pdf", mime: "application/pdf", contents: "%PDF-1.4")
+    }
+
+    @MainActor
+    func testWordOpensFilesPicker() async throws {
+        try await checkExportPicker(filename: "Café lighting.docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", contents: "PK")
+    }
+
+    @MainActor
+    private func checkExportPicker(filename: String, mime: String, contents: String) async throws {
         var host: MainViewController?
         for _ in 0..<300 {
             host = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -19,7 +29,7 @@ final class MobileBridgeTests: XCTestCase {
         let view = try XCTUnwrap(host?.webView)
         _ = try await view.evaluateJavaScript("""
             window.__pdfOutcome = '';
-            window.__GEZEL__.saveExportedFile({name:'Café lighting.pdf',mimeType:'application/pdf',bytes:new TextEncoder().encode('%PDF-1.4')})
+            window.__GEZEL__.saveExportedFile({name:'\(filename)',mimeType:'\(mime)',bytes:new TextEncoder().encode('\(contents)')})
               .then(()=>window.__pdfOutcome='saved', e=>window.__pdfOutcome=e.code || e.message);
             true
             """)
@@ -28,8 +38,8 @@ final class MobileBridgeTests: XCTestCase {
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         let picker = try XCTUnwrap(host?.presentedViewController as? UIDocumentPickerViewController)
-        let staged = FileManager.default.temporaryDirectory.appendingPathComponent("gezel-export/Café lighting.pdf")
-        XCTAssertEqual(try Data(contentsOf: staged), Data("%PDF-1.4".utf8))
+        let staged = FileManager.default.temporaryDirectory.appendingPathComponent("gezel-export/\(filename)")
+        XCTAssertEqual(try Data(contentsOf: staged), Data(contents.utf8))
         picker.delegate?.documentPickerWasCancelled?(picker)
         picker.dismiss(animated: false)
         for _ in 0..<100 {
@@ -37,6 +47,28 @@ final class MobileBridgeTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path))
+    }
+
+    @MainActor
+    func testQuoteIsPricedAndSavedOffline() async throws {
+        var host: MainViewController?
+        for _ in 0..<300 {
+            host = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows).compactMap { $0.rootViewController as? MainViewController }.first
+            if let web = host?.webView, (try? await web.evaluateJavaScript("typeof window.__GEZEL__?.fetch === 'function'")) as? Bool == true { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let web = try XCTUnwrap(host?.webView)
+        let assets = try XCTUnwrap(Bundle.main.resourceURL).appendingPathComponent("public/assets")
+        let module = try XCTUnwrap(try FileManager.default.contentsOfDirectory(atPath: assets.path)
+            .first { $0.hasPrefix("document-tools-") && $0.hasSuffix(".js") })
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "mobile-quote-documents", withExtension: "js"))
+        let source = try String(contentsOf: fixture, encoding: .utf8)
+        let receipt = try await web.callAsyncJavaScript(source + ";return await checkOfflineQuote(module);",
+            arguments: ["module": module], in: nil, contentWorld: .page)
+        let saved = try XCTUnwrap(receipt as? [String: Any])
+        XCTAssertEqual(saved["status"] as? String, "draft")
+        XCTAssertEqual(saved["total"] as? Int, 17500)
     }
 
     @MainActor

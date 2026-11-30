@@ -1,5 +1,5 @@
 import type { AppModelDocbench } from '../schemas/app-models.js';
-import type { CatalogItemDetail, CatalogItemSummary, Craftbook } from '../schemas/index.js';
+import type { CatalogItemDetail, Craftbook } from '../schemas/index.js';
 import type { MobileModelSourceIdentity } from '../schemas/mobile-provider.js';
 import type { BehaviorEntry, ModelStyle } from '../schemas/model-profile.js';
 import type { ChatModelTuning } from '../schemas/model-tuning.js';
@@ -38,11 +38,4 @@ export interface PortableContent {
    * with no network. Keyed by craftbook id.
    */
   sampleFiles?: Record<string, Record<string, string>>;
-  /**
-   * Catalog books this device cannot run, as summaries with the reason
-   * (`unavailableReason`), so New Task can show them disabled and say why
-   * instead of the catalog silently looking smaller. Step prompts are
-   * stripped; nothing here is ever executed.
-   */
-  unavailableCraftbooks?: CatalogItemSummary[];
 }

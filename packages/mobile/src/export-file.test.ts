@@ -31,6 +31,23 @@ describe('native file export transport', () => {
     expect(plugin.saveExport).toHaveBeenCalledExactlyOnceWith({ token: 'opaque' });
     expect(plugin.cancelExport).toHaveBeenCalledExactlyOnceWith({ token: 'opaque' });
   });
+  it.each([
+    ['docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ['pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+    ['xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  ])('presents a .%s file with its Office type', async (ext, mimeType) => {
+    const plugin = fixture();
+    await saveNativeExport(plugin, {
+      name: `Estimate.${ext}`,
+      mimeType,
+      bytes: new Uint8Array([80, 75]),
+    });
+    expect(plugin.beginExport).toHaveBeenCalledWith({
+      name: `Estimate.${ext}`,
+      mimeType,
+      sizeBytes: 2,
+    });
+  });
   it('stages a named PDF and enforces its matching file type', async () => {
     const plugin = fixture();
     const file = {

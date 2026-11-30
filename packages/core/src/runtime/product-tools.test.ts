@@ -30,6 +30,40 @@ async function fixture() {
 }
 
 describe('portable tool authority and durable effects', () => {
+  it('keeps document generation local to the session and obeys the step’s toolset ceiling', async () => {
+    const { store, session, gezel } = await fixture();
+    const documents = { run: vi.fn(async () => ({ results: [] })) };
+    const hasDocuments = (await portableToolSurface(store, session, false, [], true)).map(
+      (t) => t.name,
+    );
+    expect(hasDocuments).toEqual(
+      expect.arrayContaining(['convert_document', 'inspect_document', 'save_artifact']),
+    );
+    const input = {
+      source: { kind: 'markdown', markdown: 'Estimate' },
+      targets: [{ format: 'pdf' }],
+    };
+    await executePortableTool(store, session, 'convert_document', input, { ...actions, documents });
+    expect(documents.run).toHaveBeenCalledWith('convert_document', input, session, expect.any(Set));
+    await expect(
+      executePortableTool(store, session, 'convert_document', input, actions),
+    ).rejects.toThrow(/unavailable/);
+    const task = await store.createTask('default', {
+      title: 'Review',
+      description: 'Review the price and availability of each item in the saved estimate.',
+      assignee: { kind: 'gezel', gezelId: gezel.id },
+      steps: [{ name: 'Review', terminal: true, toolPolicy: { disallowToolsets: ['docblocks'] } }],
+    });
+    const review = await store.createSession({
+      gezelId: gezel.id,
+      taskRef: task.ref,
+      stepId: task.activeStepId,
+      providerName: 'llama-cpp',
+    });
+    await expect(
+      executePortableTool(store, review, 'convert_document', input, { ...actions, documents }),
+    ).rejects.toThrow(/unavailable/);
+  });
   it('refuses permission changes on a host without the grant handler', async () => {
     const { store, session } = await fixture();
     const askQuestion = vi.fn();

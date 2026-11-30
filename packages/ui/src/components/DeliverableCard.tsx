@@ -4,6 +4,7 @@ import {
   type TaskDeliverable,
   deliverableFormatLabel,
   deliverableFormatNoun,
+  documentExportTypes,
   isSharedLibraryProject,
   projectManagedWorkspaceWritable,
   saveCopyFileName,
@@ -164,7 +165,23 @@ export function DeliverableCard({
   const textFile = markdown || (!board && /\.txt$/i.test(name));
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const actOnText = async (action: 'copy' | 'pdf') => {
+  const saveDocument = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const blob =
+        deliverable.kind === 'artifact'
+          ? await api.fetchProjectArtifactBlob(owner, deliverable.path)
+          : await api.fetchProjectWorkspaceBlob(owner, deliverable.path);
+      const { saveDocumentExport } = await import('./DocumentExport/save-document-export.js');
+      await saveDocumentExport(blob, saveCopyFileName(workTitle, deliverable.path) ?? name);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const actOnText = async (action: 'copy' | 'pdf' | 'docx') => {
     setBusy(true);
     setNotice('');
     setError(null);
@@ -195,7 +212,7 @@ export function DeliverableCard({
           saveCopyFileName(workTitle, deliverable.path) ?? name,
           {
             ...DEFAULT_OPTIONS,
-            format: 'pdf',
+            format: action,
           },
         );
       }
@@ -323,6 +340,19 @@ export function DeliverableCard({
               {openLabel}
             </button>
           )}
+          {!board &&
+            !textFile &&
+            bridge?.saveExportedFile &&
+            Object.hasOwn(documentExportTypes, ext.toLowerCase()) && (
+              <button
+                type="button"
+                className="secondary deliverable-card-action"
+                disabled={busy}
+                onClick={() => void saveDocument()}
+              >
+                Save to device
+              </button>
+            )}
           {textFile && (deliverable.kind === 'artifact' || workspaceEditable) && (
             <button
               type="button"
@@ -340,6 +370,16 @@ export function DeliverableCard({
               onClick={() => void actOnText('pdf')}
             >
               Export PDF
+            </button>
+          )}
+          {markdown && project?.projectType?.id === 'quotes-and-bids' && (
+            <button
+              type="button"
+              className="secondary deliverable-card-action"
+              disabled={busy}
+              onClick={() => void actOnText('docx')}
+            >
+              Export Word
             </button>
           )}
           {textFile && typeof navigator.clipboard?.writeText === 'function' && (

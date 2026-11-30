@@ -41,6 +41,7 @@ export { assertPortableCraftbookSupported, taskActiveAssignee } from './tasks.js
 export type { PortableContent, PortableCatalogModel } from './content.js';
 export { portableCatalogModels } from './portable-catalog.js';
 
+export type { PortableDocumentTools, DocumentToolName } from './document-tools.js';
 export { portableToolInputSchema, portableToolNames } from './product-tools.js';
 
 export * from './transform.js';

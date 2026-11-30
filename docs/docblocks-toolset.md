@@ -1,12 +1,26 @@
 # DocBlocks toolset — real documents and media from Markdown
 
-Gezel ships the [DocBlocks](https://github.com/bendyline/docblocks) MCP server as a
+Gezel desktop ships the [DocBlocks](https://github.com/bendyline/docblocks) MCP server as a
 **bundled catalog toolset** (`docblocks`), so gezels can turn markdown into real
 Office documents and rendered media — editable `.pptx` and `.docx`, `.pdf`, XLSX,
 CSV, HTML, EPUB, DBK, MP4, animated GIF, and (from 2.4.0) single-image dashboard
 PNGs — instead of hand-assembling HTML, raw OOXML, or base64.
 
-Three pieces make it native rather than "just another MCP server":
+## Phones and tablets
+
+Gezel bundles the DocBlocks document-source contract and its Squisq format
+converters in the mobile app. A conversation can read a project document,
+convert it, review its contents and save the resulting bytes to the project.
+Word, PDF, PowerPoint, Excel, CSV, EPUB, HTML, HTML ZIP, Markdown and DBK
+exports run on the device. Document previews show reconstructed content.
+The native Files picker can save a copy for use outside Gezel.
+
+The portable plan picker lists workflows whose tools, scripts and checks the
+host supplies. A plan that also requires web research, browser automation or
+video rendering remains available on desktop. Quotes & Bids can price and
+save an estimate independently of its suggested export toolset.
+
+## Desktop
 
 ## 1. The bundled toolset
 

@@ -2862,11 +2862,11 @@ footnote drop out. Each card becomes one row: a 2rem mark, then the name,
 then a single line of description, with the "Soon" stamp in line. Wider
 dialogs keep the full cards and the always-visible field.
 
-A starting point this host cannot run (a project type above the device's
-model, or one that needs desktop-only tools) stays in the gallery, disabled,
-with its reason in place of the description and an "Unavailable" stamp. Never
-hide it: a person who saw it on the desktop should learn why it is missing
-here, not wonder whether it exists.
+New Task on phones and tablets lists the plans the device can run, including
+in search and project suggestions. New Project keeps an unavailable project
+type visible with its reason when a required tool or model is missing.
+A suggested tool can add an action to an otherwise usable project. For
+example, an estimator can price and save a quote before anyone exports it.
 
 **A gallery dialog is a two-step wizard.** Every tenant is: New Task, New
 Project and Add connection (`gz-npd-step-pick` / `gz-npd-step-configure` in

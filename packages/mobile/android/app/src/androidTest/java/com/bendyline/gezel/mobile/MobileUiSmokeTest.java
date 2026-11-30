@@ -57,7 +57,7 @@ public final class MobileUiSmokeTest {
         store = new MobileStore(files);
         // Speech uses no chat model. Keep the model registry completely untouched
         // for this test, including if the emulator is interrupted.
-        if (!testName.getMethodName().equals("offlineSpeechUsesSharedProductArtifactsAndVoiceIdentity") && !testName.getMethodName().equals("pdfOpensDocumentPicker")) {
+        if (!testName.getMethodName().equals("offlineSpeechUsesSharedProductArtifactsAndVoiceIdentity") && !testName.getMethodName().equals("pdfOpensDocumentPicker") && !testName.getMethodName().equals("quoteIsPricedAndSavedOffline")) {
             for (String name : new String[] { "models.json", "models.json.bak", "models.json.new" }) {
                 File file = new File(new File(files, "gezel"), name);
                 priorState.put(file, file.exists() ? Files.readAllBytes(file.toPath()) : null);
@@ -484,17 +484,35 @@ public final class MobileUiSmokeTest {
         assertTrue("The system picker must allow cancellation", instrumentation.getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK));
     }
 
+    @Test public void quoteIsPricedAndSavedOffline() throws Exception {
+        String module = java.util.Arrays.stream(instrumentation.getTargetContext().getAssets().list("public/assets"))
+            .filter(name -> name.startsWith("document-tools-") && name.endsWith(".js"))
+            .findFirst().orElseThrow();
+        String source;
+        try (InputStream input = instrumentation.getContext().getAssets().open("mobile-quote-documents.js")) {
+            source = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        JSONObject receipt = run(source + ";return await checkOfflineQuote(" + JSONObject.quote(module) + ");");
+        assertEquals("draft", receipt.getString("status"));
+        assertEquals(17500, receipt.getInt("total"));
+    }
+
     @Test public void pdfOpensDocumentPicker() throws Exception {
+        verifyDocumentPicker("pdf", "application/pdf");
+        verifyDocumentPicker("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    }
+
+    private void verifyDocumentPicker(String extension, String mimeType) throws Exception {
         run("""
-            window.__pdfOutcome = null;
-            window.__GEZEL__.saveExportedFile({name:'Café lighting.pdf',mimeType:'application/pdf',bytes:new TextEncoder().encode('%PDF-1.4')})
-                .then(()=>window.__pdfOutcome='saved', e=>window.__pdfOutcome=e.code || e.message);
+            window.__documentOutcome = null;
+            window.__GEZEL__.saveExportedFile({name:'Café lighting.%s',mimeType:'%s',bytes:new Uint8Array([80,75])})
+                .then(()=>window.__documentOutcome='saved', e=>window.__documentOutcome=e.code || e.message);
             return true;
-            """);
+            """.formatted(extension,mimeType));
         closeDocumentPicker();
         run("""
-            const outcome = await until(()=>window.__pdfOutcome,'PDF picker closed');
-            check(outcome === 'CANCELLED','The PDF picker reports cancellation');
+            const outcome = await until(()=>window.__documentOutcome,'Document picker closed');
+            check(outcome === 'CANCELLED','The document picker reports cancellation');
             return true;
             """);
     }

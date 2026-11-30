@@ -28,12 +28,20 @@ async function boot() {
   const host = isNativeHost() ? createNativeHost() : createBrowserHost();
   const token = crypto.randomUUID();
   const store = new PortableStore({ files: host.files, version });
+  let documentHost: Promise<import('@bendyline/gezel/runtime').PortableDocumentTools> | undefined;
+  const documents = () => {
+    documentHost ??= import('./document-tools.js').then(({ createDocumentTools }) =>
+      createDocumentTools(store),
+    );
+    return documentHost;
+  };
   const htmlPreview = Boolean(
     host.native &&
       host.publishHtmlPreview &&
       (await host.previewAvailability?.().catch(() => false)),
   );
   const service = new PortableProductService(store, host.inference, token, {
+    documents: { run: (...args) => documents().then((host) => host.run(...args)) },
     htmlPreview,
     pageLibraries: await pageLibraryLinesLoad.catch(() => []),
     speech: host.speech,

@@ -7,8 +7,7 @@ import { BUILTIN_TOOLSETS } from '../tools/builtin-groups.js';
 /**
  * Why a portable host (the phone) cannot run a craftbook, in words a person
  * can read in New Task — or null when it can. Mirrors `projectTypeHostGap`:
- * a book the host cannot run is shown with its reason, never offered as a
- * launch that fails.
+ * a book the host cannot run stays out of its plan picker.
  *
  * The rules are the ones the phone build has always filtered with; they
  * now say which one applies.
@@ -16,6 +15,8 @@ import { BUILTIN_TOOLSETS } from '../tools/builtin-groups.js';
 export interface CraftbookHost {
   /** Tools a step on this host can call. */
   tools: ReadonlySet<string>;
+  /** Known third-party tool names, including ones absent from this build. */
+  knownExternalTools?: ReadonlySet<string>;
   /** Standard scripts the host's script runtime carries. */
   standardScripts: ReadonlySet<string>;
   /** Gate check kinds the host's gate evaluator handles. */
@@ -56,8 +57,15 @@ export function portableCraftbookGap(book: Craftbook): string | null {
   if (book.hooks?.length || book.commands?.length) {
     return 'Runs commands on your computer, which needs the desktop.';
   }
-  if (book.connectors?.length) return 'Reads connected accounts, which needs the desktop.';
-  if (book.toolsets?.length) return 'Needs tools installed on the desktop.';
+  if (book.connectors?.some((connector) => !connector.optional))
+    return 'Reads connected accounts, which needs the desktop.';
+  if (
+    book.toolsets?.some(
+      (t) =>
+        !t.optional && (t.toolsetId !== 'docblocks' || (t.sourceId && t.sourceId !== 'bundled')),
+    )
+  )
+    return 'Needs tools installed on the desktop.';
   if (book.requirements?.length) return 'Works on a code repository, which needs the desktop.';
   if (book.capabilityFloor) return 'Needs a larger model than this device runs.';
   for (const step of book.steps) {
@@ -88,6 +96,11 @@ export function portableCraftbookGap(book: Craftbook): string | null {
 export function craftbookHostGap(book: Craftbook, host: CraftbookHost): string | null {
   const structural = portableCraftbookGap(book);
   if (structural) return structural;
+  if (
+    book.toolsets?.some((t) => t.toolsetId === 'docblocks' && !t.optional) &&
+    !host.tools.has('convert_document')
+  )
+    return 'Needs document conversion on this device.';
   const installed = new Set(Object.keys(book.scripts ?? {}));
   const embedded = new Set(
     Object.entries(book.scripts ?? {})
@@ -117,7 +130,10 @@ export function craftbookHostGap(book: Craftbook, host: CraftbookHost): string |
     }
     const mentioned =
       [step.prompt, step.description].join('\n').match(/\b[a-z]+(?:_[a-z]+)+\b/g) ?? [];
-    const missingTool = mentioned.find((name) => KNOWN_TOOLS.has(name) && !host.tools.has(name));
+    const missingTool = mentioned.find(
+      (name) =>
+        (KNOWN_TOOLS.has(name) || host.knownExternalTools?.has(name)) && !host.tools.has(name),
+    );
     if (missingTool) return `Uses ${missingTool}, which this device does not have.`;
     if (step.gate) {
       const gate = normalizeStepGate(step.gate);

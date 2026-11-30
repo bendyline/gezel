@@ -1,3 +1,4 @@
+import { documentExportMime } from '@bendyline/gezel';
 export interface ExportedFile {
   name: string;
   mimeType: string;
@@ -12,9 +13,13 @@ export interface ExportFilePlugin {
   cancelExport(options: { token: string }): Promise<void>;
 }
 export function validateExport(file: ExportedFile) {
-  const zip = file.name.endsWith('.zip') && file.mimeType === 'application/zip';
-  const pdf = file.name.endsWith('.pdf') && file.mimeType === 'application/pdf';
-  if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N}._ -]{0,150}$/u.test(file.name) || (!pdf && !zip))
+  const extension = file.name.slice(file.name.lastIndexOf('.') + 1);
+  if (
+    !file.name.includes('.') ||
+    typeof file.mimeType !== 'string' ||
+    !/^[\p{L}\p{N}][\p{L}\p{M}\p{N}._ -]{0,150}$/u.test(file.name) ||
+    documentExportMime(extension) !== file.mimeType
+  )
     throw new Error('Choose a valid export filename');
   if (
     !(file.bytes instanceof Uint8Array) ||

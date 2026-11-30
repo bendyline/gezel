@@ -5,6 +5,7 @@ import {
   AskUserQuestionInputSchema,
   type BriefRoutableType,
   type BriefTypeMatch,
+  CopyArtifactToWorkspaceInputSchema,
   CreateTaskInputSchema,
   type DiffpackDraftOperation,
   EmptyInputSchema,
@@ -1761,14 +1762,8 @@ async function loadFileForValidation(
 
 server.tool(
   'copy_artifact_to_workspace',
-  "Copy a file from the project's artifacts drawer into the workspace, preserving bytes exactly. **Use this for binaries (images, PDFs, audio) instead of `read_artifact` + `write_file`** — the read/write round-trip goes through a JSON string and corrupts non-UTF-8 content (the petshop 4-byte logo.png case). `source` is the artifact path (e.g. `pet-shop-website/generated/image-X.png`); `dest` is where it lands in the workspace (e.g. `assets/logo.png`).",
-  {
-    source: z
-      .string()
-      .min(1)
-      .describe('Path in the artifacts drawer, e.g. `pet-shop-website/generated/image-X.png`.'),
-    dest: z.string().min(1).describe('Destination path in the workspace, e.g. `assets/logo.png`.'),
-  },
+  GEZEL_TOOL_DESCRIPTIONS.copy_artifact_to_workspace,
+  CopyArtifactToWorkspaceInputSchema.shape,
   async ({ source, dest }) => {
     const stale = await staleStepMutationResult();
     if (stale) return stale;

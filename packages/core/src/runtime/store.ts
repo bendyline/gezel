@@ -403,7 +403,7 @@ export class PortableStore {
     projectId: string | undefined,
     path: string,
     bytes: Uint8Array,
-    options: { createOnly?: boolean } = {},
+    options: { createOnly?: boolean; expectedSha256?: string } = {},
   ) {
     return this.run((repo) => files.writeFileBytes(repo, area, projectId, path, bytes, options));
   }
