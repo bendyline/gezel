@@ -236,6 +236,34 @@ describe('parseCraftbookDoc — repair-grade errors', () => {
 });
 
 describe('craftbookFromDoc', () => {
+  it('refuses a gate pattern JavaScript cannot run, and accepts an inline flag', () => {
+    const book = (pattern: string): CraftbookDoc => ({
+      name: 'Review',
+      steps: [
+        {
+          id: 'review',
+          name: 'Review',
+          prompt: 'Write out/report.md with a PASS or FAIL verdict.',
+          gate: {
+            at: 'completion',
+            checks: [{ kind: 'contains', file: 'out/report.md', pattern }],
+          },
+          terminal: true,
+        },
+      ],
+    });
+    const now = { now: '2026-11-29T00:00:00.000Z' };
+    expect(craftbookFromDoc(book('(?i)PASS'), now).ok).toBe(true);
+    const refused = craftbookFromDoc(book('(?x)PASS'), now);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      const message = formatCraftbookDocErrors(refused.errors);
+      expect(message).toContain('step "review" gate');
+      expect(message).toContain('/(?x)PASS/');
+      expect(message).toContain('flags go in `flags`');
+    }
+  });
+
   it('rejects a runtime-owned advance file as the model output', () => {
     const result = craftbookFromDoc(
       {

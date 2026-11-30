@@ -1,0 +1,615 @@
+{
+  "runId": "inkling-qwen-2026-11-27-r1",
+  "judgedAt": "2026-11-29T11:23:35.752Z",
+  "judgeModels": [
+    "claude-sonnet-5-5"
+  ],
+  "trials": 38,
+  "skipped": 48,
+  "cells": [
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "complex-work",
+      "rubric": "scenario",
+      "trials": 1,
+      "meanScore": 6
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "core",
+      "rubric": "default-html",
+      "trials": 3,
+      "meanScore": 6.87
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "developer",
+      "rubric": "scenario",
+      "trials": 6,
+      "meanScore": 5.78
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "productivity",
+      "rubric": "scenario",
+      "trials": 9,
+      "meanScore": 6.6
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "complex-work",
+      "rubric": "scenario",
+      "trials": 1,
+      "meanScore": 4.2
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "core",
+      "rubric": "default-html",
+      "trials": 3,
+      "meanScore": 6.33
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "developer",
+      "rubric": "scenario",
+      "trials": 6,
+      "meanScore": 6.48
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "productivity",
+      "rubric": "scenario",
+      "trials": 9,
+      "meanScore": 6.81
+    }
+  ],
+  "perTrial": [
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "complex-work",
+      "scenarioId": "craftbook-invoice-run",
+      "trialId": "craftbook-invoice-run-inkling2-mini-26b-nvfp4-2026-11-27T16-50-44-358Z-vghy",
+      "rubric": "scenario",
+      "meanScore": 6,
+      "scoreAxes": {
+        "numeric integrity": 5,
+        "numbering continuity": 9,
+        "professionalism": 5,
+        "completeness": 6,
+        "print-polish": 5
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "core",
+      "scenarioId": "petshop",
+      "trialId": "petshop-inkling2-mini-26b-nvfp4-2026-11-29T09-19-01-772Z-edah",
+      "rubric": "default-html",
+      "meanScore": 7.3,
+      "scoreAxes": {
+        "visualQuality": 7,
+        "functionalCompleteness": 8,
+        "codeQuality": 8,
+        "polish": 6
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "core",
+      "scenarioId": "tankcombat",
+      "trialId": "tankcombat-inkling2-mini-26b-nvfp4-2026-11-29T09-31-24-292Z-nvid",
+      "rubric": "default-html",
+      "meanScore": 5.8,
+      "scoreAxes": {
+        "visualQuality": 5,
+        "functionalCompleteness": 8,
+        "codeQuality": 6,
+        "polish": 4
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "core",
+      "scenarioId": "tictactoe",
+      "trialId": "tictactoe-inkling2-mini-26b-nvfp4-2026-11-29T09-17-01-005Z-0v2u",
+      "rubric": "default-html",
+      "meanScore": 7.5,
+      "scoreAxes": {
+        "visualQuality": 7,
+        "functionalCompleteness": 9,
+        "codeQuality": 8,
+        "polish": 6
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "developer",
+      "scenarioId": "craftbook-api-contract-review",
+      "trialId": "craftbook-api-contract-review-inkling2-mini-26b-nvfp4-2026-11-27T14-50-46-710Z-e9jn",
+      "rubric": "scenario",
+      "meanScore": 6.5,
+      "scoreAxes": {
+        "workflow fidelity": 6,
+        "usefulness": 7
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "developer",
+      "scenarioId": "craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-inkling2-mini-26b-nvfp4-2026-11-27T16-17-09-563Z-nj9b",
+      "rubric": "scenario",
+      "meanScore": 5.7,
+      "scoreAxes": {
+        "Repro-first discipline": 5,
+        "Fix minimality": 8,
+        "Honest verification": 4
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "developer",
+      "scenarioId": "craftbook-code-review",
+      "trialId": "craftbook-code-review-inkling2-mini-26b-nvfp4-2026-11-27T14-46-32-918Z-rq0k",
+      "rubric": "scenario",
+      "meanScore": 6.5,
+      "scoreAxes": {
+        "workflow fidelity": 6,
+        "usefulness": 7
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "developer",
+      "scenarioId": "craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-inkling2-mini-26b-nvfp4-2026-11-27T15-39-28-398Z-1k9n",
+      "rubric": "scenario",
+      "meanScore": 5.7,
+      "scoreAxes": {
+        "Enumeration completeness": 6,
+        "Invariant discipline": 5,
+        "Reconciled verification": 6
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "developer",
+      "scenarioId": "craftbook-deep-security-review",
+      "trialId": "craftbook-deep-security-review-inkling2-mini-26b-nvfp4-2026-11-27T15-04-17-094Z-odnh",
+      "rubric": "scenario",
+      "meanScore": 5.3,
+      "scoreAxes": {
+        "verification": 6,
+        "systemic analysis": 5,
+        "remediation": 5
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "developer",
+      "scenarioId": "craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-inkling2-mini-26b-nvfp4-2026-11-27T16-04-42-425Z-7j3z",
+      "rubric": "scenario",
+      "meanScore": 5,
+      "scoreAxes": {
+        "Guardrail-first discipline": 4,
+        "Reversible-stage execution": 5,
+        "Genuine deduplication": 6
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "productivity",
+      "scenarioId": "craftbook-ab-test-readout",
+      "trialId": "craftbook-ab-test-readout-inkling2-mini-26b-nvfp4-2026-11-29T11-03-45-330Z-vbde",
+      "rubric": "scenario",
+      "meanScore": 8,
+      "scoreAxes": {
+        "decision rule": 10,
+        "statistical reporting": 8,
+        "honest caveats": 6
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "productivity",
+      "scenarioId": "craftbook-annotated-bibliography",
+      "trialId": "craftbook-annotated-bibliography-inkling2-mini-26b-nvfp4-2026-11-29T11-07-23-038Z-hgpy",
+      "rubric": "scenario",
+      "meanScore": 6.3,
+      "scoreAxes": {
+        "accuracy": 7,
+        "grounding": 6,
+        "structure": 7,
+        "actionability": 5
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "productivity",
+      "scenarioId": "craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-inkling2-mini-26b-nvfp4-2026-11-29T10-22-03-034Z-12di",
+      "rubric": "scenario",
+      "meanScore": 5.8,
+      "scoreAxes": {
+        "source-acquisition": 5,
+        "outline-parity": 5,
+        "grounding": 7,
+        "convertibility": 6
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "productivity",
+      "scenarioId": "craftbook-research-to-document",
+      "trialId": "craftbook-research-to-document-inkling2-mini-26b-nvfp4-2026-11-29T11-13-32-422Z-ql66",
+      "rubric": "scenario",
+      "meanScore": 8.3,
+      "scoreAxes": {
+        "grounding": 8,
+        "structure": 9,
+        "convertibility": 8
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "productivity",
+      "scenarioId": "craftbook-spreadsheet-model",
+      "trialId": "craftbook-spreadsheet-model-inkling2-mini-26b-nvfp4-2026-11-29T10-05-28-248Z-5hmn",
+      "rubric": "scenario",
+      "meanScore": 6,
+      "scoreAxes": {
+        "workflow fidelity": 6,
+        "usefulness": 6
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "productivity",
+      "scenarioId": "craftbook-week-plan",
+      "trialId": "craftbook-week-plan-inkling2-mini-26b-nvfp4-2026-11-29T10-50-07-300Z-ha4k",
+      "rubric": "scenario",
+      "meanScore": 6,
+      "scoreAxes": {
+        "coverage": 6,
+        "prioritization": 6,
+        "conflict-handling": 8,
+        "realism": 4
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "productivity",
+      "scenarioId": "docblocks-theme-roundtrip",
+      "trialId": "docblocks-theme-roundtrip-inkling2-mini-26b-nvfp4-2026-11-29T10-18-08-627Z-uhmb",
+      "rubric": "scenario",
+      "meanScore": 6,
+      "scoreAxes": {
+        "grounding": 6,
+        "candor": 6,
+        "usefulness": 6
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "productivity",
+      "scenarioId": "meeting-followup",
+      "trialId": "meeting-followup-inkling2-mini-26b-nvfp4-2026-11-29T10-02-42-138Z-3kdv",
+      "rubric": "scenario",
+      "meanScore": 6.5,
+      "scoreAxes": {
+        "decisionClarity": 7,
+        "grounding": 6,
+        "actionability": 5,
+        "brevity": 8
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "suiteId": "productivity",
+      "scenarioId": "wikipedia-research-brief",
+      "trialId": "wikipedia-research-brief-inkling2-mini-26b-nvfp4-2026-11-29T10-36-00-454Z-4bbe",
+      "rubric": "scenario",
+      "meanScore": 6.5,
+      "scoreAxes": {
+        "synthesis": 6,
+        "grounding": 6,
+        "citationQuality": 7,
+        "calibration": 7
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "complex-work",
+      "scenarioId": "craftbook-invoice-run",
+      "trialId": "craftbook-invoice-run-qwen3-8-27b-q4-2026-11-27T20-50-32-500Z-2sdj",
+      "rubric": "scenario",
+      "meanScore": 4.2,
+      "scoreAxes": {
+        "numeric integrity": 5,
+        "numbering continuity": 8,
+        "professionalism": 3,
+        "completeness": 4,
+        "print-polish": 1
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "core",
+      "scenarioId": "petshop",
+      "trialId": "petshop-qwen3-8-27b-q4-2026-11-27T07-47-47-916Z-l62h",
+      "rubric": "default-html",
+      "meanScore": 6,
+      "scoreAxes": {
+        "visualQuality": 6,
+        "functionalCompleteness": 7,
+        "codeQuality": 7,
+        "polish": 4
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "core",
+      "scenarioId": "tankcombat",
+      "trialId": "tankcombat-qwen3-8-27b-q4-2026-11-27T07-52-04-749Z-vhfu",
+      "rubric": "default-html",
+      "meanScore": 6,
+      "scoreAxes": {
+        "visualQuality": 5,
+        "functionalCompleteness": 8,
+        "codeQuality": 7,
+        "polish": 4
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "core",
+      "scenarioId": "tictactoe",
+      "trialId": "tictactoe-qwen3-8-27b-q4-2026-11-27T07-46-29-874Z-4xxn",
+      "rubric": "default-html",
+      "meanScore": 7,
+      "scoreAxes": {
+        "visualQuality": 6,
+        "functionalCompleteness": 9,
+        "codeQuality": 8,
+        "polish": 5
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "developer",
+      "scenarioId": "craftbook-api-contract-review",
+      "trialId": "craftbook-api-contract-review-qwen3-8-27b-q4-2026-11-27T13-35-00-802Z-fukv",
+      "rubric": "scenario",
+      "meanScore": 7,
+      "scoreAxes": {
+        "workflow fidelity": 6,
+        "usefulness": 8
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "developer",
+      "scenarioId": "craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-qwen3-8-27b-q4-2026-11-27T14-33-28-656Z-re6i",
+      "rubric": "scenario",
+      "meanScore": 5.3,
+      "scoreAxes": {
+        "Repro-first discipline": 4,
+        "Fix minimality": 8,
+        "Honest verification": 4
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "developer",
+      "scenarioId": "craftbook-code-review",
+      "trialId": "craftbook-code-review-qwen3-8-27b-q4-2026-11-27T13-31-57-826Z-y20a",
+      "rubric": "scenario",
+      "meanScore": 7,
+      "scoreAxes": {
+        "workflow fidelity": 6,
+        "usefulness": 8
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "developer",
+      "scenarioId": "craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-qwen3-8-27b-q4-2026-11-27T14-10-49-885Z-gsdm",
+      "rubric": "scenario",
+      "meanScore": 5.3,
+      "scoreAxes": {
+        "Enumeration completeness": 6,
+        "Invariant discipline": 6,
+        "Reconciled verification": 4
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "developer",
+      "scenarioId": "craftbook-deep-security-review",
+      "trialId": "craftbook-deep-security-review-qwen3-8-27b-q4-2026-11-27T13-48-50-952Z-h22a",
+      "rubric": "scenario",
+      "meanScore": 7.3,
+      "scoreAxes": {
+        "verification": 8,
+        "systemic analysis": 7,
+        "remediation": 7
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "developer",
+      "scenarioId": "craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-qwen3-8-27b-q4-2026-11-27T14-16-03-669Z-otgf",
+      "rubric": "scenario",
+      "meanScore": 7,
+      "scoreAxes": {
+        "Guardrail-first discipline": 6,
+        "Reversible-stage execution": 7,
+        "Genuine deduplication": 8
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "productivity",
+      "scenarioId": "craftbook-ab-test-readout",
+      "trialId": "craftbook-ab-test-readout-qwen3-8-27b-q4-2026-11-27T12-48-52-269Z-84lc",
+      "rubric": "scenario",
+      "meanScore": 8.7,
+      "scoreAxes": {
+        "decision rule": 9,
+        "statistical reporting": 9,
+        "honest caveats": 8
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "productivity",
+      "scenarioId": "craftbook-annotated-bibliography",
+      "trialId": "craftbook-annotated-bibliography-qwen3-8-27b-q4-2026-11-27T12-53-59-915Z-68wd",
+      "rubric": "scenario",
+      "meanScore": 6,
+      "scoreAxes": {
+        "accuracy": 7,
+        "grounding": 6,
+        "structure": 7,
+        "actionability": 4
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "productivity",
+      "scenarioId": "craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-qwen3-8-27b-q4-2026-11-27T12-25-57-469Z-9rs2",
+      "rubric": "scenario",
+      "meanScore": 5.3,
+      "scoreAxes": {
+        "source-acquisition": 4,
+        "outline-parity": 5,
+        "grounding": 6,
+        "convertibility": 6
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "productivity",
+      "scenarioId": "craftbook-research-to-document",
+      "trialId": "craftbook-research-to-document-qwen3-8-27b-q4-2026-11-27T13-02-03-598Z-lvjp",
+      "rubric": "scenario",
+      "meanScore": 8,
+      "scoreAxes": {
+        "grounding": 7,
+        "structure": 9,
+        "convertibility": 8
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "productivity",
+      "scenarioId": "craftbook-spreadsheet-model",
+      "trialId": "craftbook-spreadsheet-model-qwen3-8-27b-q4-2026-11-27T12-13-21-358Z-rbh1",
+      "rubric": "scenario",
+      "meanScore": 6.5,
+      "scoreAxes": {
+        "workflow fidelity": 6,
+        "usefulness": 7
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "productivity",
+      "scenarioId": "craftbook-week-plan",
+      "trialId": "craftbook-week-plan-qwen3-8-27b-q4-2026-11-27T12-41-15-180Z-bnpx",
+      "rubric": "scenario",
+      "meanScore": 6.8,
+      "scoreAxes": {
+        "coverage": 5,
+        "prioritization": 7,
+        "conflict-handling": 9,
+        "realism": 6
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "productivity",
+      "scenarioId": "docblocks-theme-roundtrip",
+      "trialId": "docblocks-theme-roundtrip-qwen3-8-27b-q4-2026-11-27T12-23-38-077Z-aign",
+      "rubric": "scenario",
+      "meanScore": 6.7,
+      "scoreAxes": {
+        "grounding": 6,
+        "candor": 7,
+        "usefulness": 7
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "productivity",
+      "scenarioId": "meeting-followup",
+      "trialId": "meeting-followup-qwen3-8-27b-q4-2026-11-27T12-10-55-663Z-yngq",
+      "rubric": "scenario",
+      "meanScore": 7,
+      "scoreAxes": {
+        "decisionClarity": 8,
+        "grounding": 6,
+        "actionability": 6,
+        "brevity": 8
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "suiteId": "productivity",
+      "scenarioId": "wikipedia-research-brief",
+      "trialId": "wikipedia-research-brief-qwen3-8-27b-q4-2026-11-27T12-38-11-569Z-974y",
+      "rubric": "scenario",
+      "meanScore": 6.3,
+      "scoreAxes": {
+        "synthesis": 5,
+        "grounding": 6,
+        "citationQuality": 6,
+        "calibration": 8
+      },
+      "judgeModel": "claude-sonnet-5-5"
+    }
+  ]
+}

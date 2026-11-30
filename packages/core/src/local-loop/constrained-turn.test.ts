@@ -110,6 +110,46 @@ describe('isImmediateFileWriteTurn', () => {
     ).toBe(false);
   });
 
+  it('stands down when the prompt names a tool to call before writing', () => {
+    // wikipedia-research-brief's kickoff (2026-11-27): the closing "Write the
+    // complete file now." made it write_file-only, so neither model could search.
+    const wiki =
+      'Prepare a concise research brief at `research-brief.md`. ' +
+      'First call `search_wikipedia`, then call `read_wikipedia_sources`; use only those ' +
+      'responses as external research. Write the complete file now.';
+    const roster = [...ROSTER, tool('search_wikipedia'), tool('read_wikipedia_sources')];
+    expect(isImmediateFileWriteTurn(wiki, roster)).toBe(false);
+    const context = { toolSurfaceIsWriteFileOnly: false };
+    expect(
+      isImmediateFileWritePrompt(
+        'Start by calling `search` for the topic, then write it now.',
+        context,
+      ),
+    ).toBe(false);
+    expect(
+      isImmediateFileWritePrompt('Call `list_dir` first, then write the file now.', context),
+    ).toBe(false);
+    expect(
+      isImmediateFileWritePrompt(
+        'Your first tool call must be `read_file`. Write it now.',
+        context,
+      ),
+    ).toBe(false);
+  });
+
+  it('keeps a writing tool named first as a write-now instruction', () => {
+    const context = { toolSurfaceIsWriteFileOnly: false };
+    expect(
+      isImmediateFileWritePrompt(
+        'First call `write_file` with the whole page. Write it now.',
+        context,
+      ),
+    ).toBe(true);
+    expect(isImmediateFileWritePrompt('Your next tool call must be `write_file`.', context)).toBe(
+      true,
+    );
+  });
+
   it('does not treat a conditional write as a write-now instruction', () => {
     const context = { toolSurfaceIsWriteFileOnly: false };
     const refactorKickoff =

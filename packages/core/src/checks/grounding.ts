@@ -1,3 +1,4 @@
+import { compileGatePattern } from './gate-pattern.js';
 import type { CheckResult, WorkspaceLike } from './types.js';
 import { cleanCitedPath, createCitedPathChecker } from './workspace-exists.js';
 
@@ -81,11 +82,8 @@ export interface GroundingResult extends CheckResult {
 }
 
 function safeRegExp(src: string, flags: string): RegExp | null {
-  try {
-    return new RegExp(src, flags);
-  } catch {
-    return null;
-  }
+  const compiled = compileGatePattern(src, flags);
+  return compiled.ok ? compiled.re : null;
 }
 
 /**

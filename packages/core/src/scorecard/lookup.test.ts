@@ -22,7 +22,8 @@ describe('measuredResultFor', () => {
       arch: 'arm64',
       label: 'linux',
     });
-    expect(measuredClaim(linux)).toBe('100% general (NVIDIA GB10)');
+    expect(linux?.run.id).toBe('2026-11-27-spark-inkling-qwen');
+    expect(measuredClaim(linux)).toBe('97% general (NVIDIA GB10)');
   });
 
   it('falls back to another platform rather than saying nothing, and names it', () => {

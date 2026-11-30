@@ -1,3 +1,4 @@
+import { compileGatePattern } from './gate-pattern.js';
 import type { CheckResult, WorkspaceLike } from './types.js';
 
 /**
@@ -275,17 +276,16 @@ export async function unsupportedClaims(
   const violations: UnsupportedClaimViolation[] = [];
   const maxViolations = opts.maxViolations ?? 5;
   for (const candidate of patterns) {
-    let re: RegExp;
-    try {
-      re = new RegExp(candidate.pattern, regexFlags(opts.flags));
-    } catch {
+    const compiled = compileGatePattern(candidate.pattern, regexFlags(opts.flags));
+    if (!compiled.ok) {
       return {
         ok: false,
-        detail: `invalid unsupported-claims pattern /${candidate.pattern}/`,
+        detail: `this check's own pattern /${candidate.pattern}/ is not a regular expression JavaScript can run (${compiled.error}), so no file can pass it. Rewriting the file will not help: the check needs fixing.`,
         violations: [],
         missingSources: [],
       };
     }
+    const re = compiled.re;
 
     for (const match of content.matchAll(re)) {
       const rawMatch = match[0]?.replace(/\s+/g, ' ').trim();

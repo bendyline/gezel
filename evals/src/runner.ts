@@ -14,6 +14,7 @@ import {
 } from '@bendyline/gezel';
 import type { GezelClient } from '@bendyline/gezel-client/node';
 import { startAutoAnswerer } from './auto-answer.ts';
+import { modelLlamaCppUbatchSize } from './chat-model-manifest.ts';
 import { keepCodexRollouts } from './codex-rollouts.ts';
 import { seedDocblocksBrowser, seedDocblocksRuntime } from './docblocks-runtime.ts';
 import { type EngineContextRecord, extractEngineContext } from './engine-context.ts';
@@ -287,9 +288,12 @@ export function slugifyForDirName(modelId: string): string {
  * admission. `GEZEL_EVAL_DEVICE_SAFETY=off|observe|guard` is the operator
  * escape hatch; new local eval invocations default to guard.
  */
+const EVAL_LLAMA_UBATCH_CAP = 512;
+
 export function localEvalDeviceSafetyConfig(
   engine: ChatProvider,
   env: NodeJS.ProcessEnv = process.env,
+  modelUbatchSize?: number,
 ): Partial<GezelConfig> {
   if (!isLocalEngine(engine)) return {};
   const rawMode = env.GEZEL_EVAL_DEVICE_SAFETY?.trim().toLowerCase();
@@ -302,7 +306,18 @@ export function localEvalDeviceSafetyConfig(
     ...(mode === 'guard'
       ? {
           providerConcurrency: { [engine]: 1 },
-          ...(engine === 'llama-cpp' ? { llamaCppUbatchSize: 512 } : {}),
+          // A cap, not a value: the install-wide setting outranks the model's
+          // own, so a flat 512 raised Inkling 2 Mini's catalog 128 and
+          // quadrupled its attention compute buffer in every scorecard trial
+          // (2026-11-27).
+          ...(engine === 'llama-cpp'
+            ? {
+                llamaCppUbatchSize: Math.min(
+                  EVAL_LLAMA_UBATCH_CAP,
+                  modelUbatchSize ?? EVAL_LLAMA_UBATCH_CAP,
+                ),
+              }
+            : {}),
         }
       : {}),
   };
@@ -1217,7 +1232,7 @@ export async function runTrial(
       ...(reasoningEffortConfig ? reasoningEffortConfig : {}),
       ...(evalLlamaSpecType ? { llamaCppSpecType: evalLlamaSpecType } : {}),
       ...(evalLlamaKvCache ? { llamaCppKvCacheType: evalLlamaKvCache } : {}),
-      ...localEvalDeviceSafetyConfig(engine),
+      ...localEvalDeviceSafetyConfig(engine, process.env, modelLlamaCppUbatchSize(opts.modelId)),
       // Theme-F lever probe: point `GEZEL_EVAL_SPEC_DRAFT_PATH` at a draft
       // GGUF to A/B speculative decoding on a real scenario via the
       // gezel-session path (where per-model tuning applies, unlike raw /v1).

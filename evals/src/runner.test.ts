@@ -2210,6 +2210,11 @@ describe('localEvalDeviceSafetyConfig', () => {
     });
   });
 
+  it('caps the ubatch instead of raising a model that asks for less', () => {
+    expect(localEvalDeviceSafetyConfig('llama-cpp', {}, 128).llamaCppUbatchSize).toBe(128);
+    expect(localEvalDeviceSafetyConfig('llama-cpp', {}, 2048).llamaCppUbatchSize).toBe(512);
+  });
+
   it('supports an explicit observe/off escape hatch without workload overrides', () => {
     expect(
       localEvalDeviceSafetyConfig('llama-cpp', { GEZEL_EVAL_DEVICE_SAFETY: 'observe' }),

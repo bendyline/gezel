@@ -831,7 +831,9 @@ describe('prose checks', () => {
       [{ pattern: '[' }],
     );
     expect(invalid.ok).toBe(false);
-    expect(invalid.detail).toBe('invalid unsupported-claims pattern /[/');
+    expect(invalid.detail).toBe(
+      "this check's own pattern /[/ is not a regular expression JavaScript can run (Unterminated character class), so no file can pass it. Rewriting the file will not help: the check needs fixing.",
+    );
   });
 
   describe('dataTableSniff (data-class deliverable floor)', () => {

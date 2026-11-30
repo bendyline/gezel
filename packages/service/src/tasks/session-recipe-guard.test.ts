@@ -86,4 +86,44 @@ describe('session recipe guard', () => {
     ).toBeNull();
     expect(sessionRecipeRefusal(t, { entryStepId: 'review', steps })).toMatch(/first step/);
   });
+
+  it('names what a refused step started with and says the rest of the change is allowed', () => {
+    // craftbook-edit-midtask: the task's last step ends it, and the write both
+    // fixed that step's prompt and pointed it at a new verify step.
+    const started = [
+      { id: 'draft', name: 'Draft the brief', next: 'polish' },
+      { id: 'polish', name: 'Polish and close', terminal: true, prompt: 'Polish it.' },
+    ] as unknown as TaskCraftbookStep[];
+    const t = task('active', started);
+    const refusal = sessionRecipeRefusal(t, {
+      entryStepId: 'draft',
+      steps: [
+        started[0]!,
+        { ...started[1]!, terminal: undefined, next: 'verify', prompt: 'Add ## Source Register.' },
+        { id: 'verify', name: 'Verify', terminal: true } as TaskCraftbookStep,
+      ],
+    });
+    expect(refusal).toMatch(/where "Polish and close" leads \(terminal: true, it ends the task\)/);
+    expect(refusal).toMatch(/Everything else in this change is allowed/);
+    expect(refusal).toMatch(/step prompts, names and descriptions can change/);
+    // The same write with the routing left alone passes.
+    expect(
+      sessionRecipeRefusal(t, {
+        entryStepId: 'draft',
+        steps: [
+          started[0]!,
+          { ...started[1]!, prompt: 'Add ## Source Register.' },
+          { id: 'verify', name: 'Verify' } as TaskCraftbookStep,
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it('reports a removed step as the removal, not as the edge that led to it', () => {
+    const t = task('active', [
+      { id: 'draft', name: 'Draft the brief', next: 'polish' },
+      { id: 'polish', name: 'Polish and close', terminal: true },
+    ] as unknown as TaskCraftbookStep[]);
+    expect(stepRemovalRefusal(t, 'polish')).toMatch(/cannot remove "Polish and close"/);
+  });
 });

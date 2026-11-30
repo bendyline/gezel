@@ -1,0 +1,3711 @@
+{
+  "method": "Paired by scenario: each model’s mean over its three trials of a scenario, the difference averaged over scenarios (Inkling minus Qwen), with a 95% bootstrap interval over scenarios (10,000 resamples, seed 20261127) and an exact two-sided sign-flip test over the scenarios whose models differ. Pass rate covers all 43 scenarios; the review mean covers the 19 scenarios with a rubric. passExSpeed leaves speed-sensitive failures out, which favors the model that had them, so it bounds rather than estimates.",
+  "multipleTests": "Ten tests decide nothing on their own here: the plan fixed two endpoints (pass rate and review mean, all scenarios), and the per-suite rows are descriptive.",
+  "speedSensitiveRule": "A failure is speed-sensitive when it hit the hard ceiling, or when a stop triggered by elapsed time (the craftbook stale no-write repair loop, or the retry loop’s stall or long path) cut off a model turn that was still running: the daemon logged that turn as stopped within 20 seconds of the harness’s stop. Attempt-counted stops never count, whatever was running.",
+  "arms": [
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "label": "Inkling 2 Mini (26B, NVFP4) · DSpark",
+      "trials": 129,
+      "passes": 116,
+      "byRound": [
+        41,
+        38,
+        37
+      ],
+      "bySuite": {
+        "core": {
+          "trials": 33,
+          "passes": 33,
+          "judged": 9,
+          "judgeMean": 6.92,
+          "hours": 1.8
+        },
+        "productivity": {
+          "trials": 39,
+          "passes": 37,
+          "judged": 27,
+          "judgeMean": 6.69,
+          "hours": 4.6
+        },
+        "developer": {
+          "trials": 30,
+          "passes": 28,
+          "judged": 18,
+          "judgeMean": 5.87,
+          "hours": 4.8
+        },
+        "complex-work": {
+          "trials": 27,
+          "passes": 18,
+          "judged": 3,
+          "judgeMean": 5.47,
+          "hours": 11.7
+        }
+      },
+      "speedSensitiveFailures": 3,
+      "failureModes": {
+        "chat-stalled": 3,
+        "model-stuck": 9,
+        "timeout": 1
+      },
+      "judged": 57,
+      "judgeMean": 6.41,
+      "medianOutputTokensPerSec": 43.72,
+      "medianPrefillTokensPerSec": 421.3,
+      "draftAcceptance": 0.75,
+      "inputTokens": 11009544,
+      "outputTokens": 1379751,
+      "medianTrialMinutes": 4.2,
+      "totalHours": 22.9,
+      "constrainedTurnCutoffs": 42,
+      "trialsWithConstrainedTurnCutoffs": 23,
+      "rambleCutoffs": 0
+    },
+    {
+      "arm": "qwen3.8-27b-q4",
+      "modelId": "qwen3.8-27b-q4",
+      "label": "Qwen 3.8 (27B, Q4) · DFlash2",
+      "trials": 129,
+      "passes": 124,
+      "byRound": [
+        42,
+        41,
+        41
+      ],
+      "bySuite": {
+        "core": {
+          "trials": 33,
+          "passes": 32,
+          "judged": 9,
+          "judgeMean": 6.29,
+          "hours": 1.4
+        },
+        "productivity": {
+          "trials": 39,
+          "passes": 37,
+          "judged": 27,
+          "judgeMean": 6.82,
+          "hours": 3
+        },
+        "developer": {
+          "trials": 30,
+          "passes": 29,
+          "judged": 18,
+          "judgeMean": 6.75,
+          "hours": 4.2
+        },
+        "complex-work": {
+          "trials": 27,
+          "passes": 26,
+          "judged": 3,
+          "judgeMean": 4.93,
+          "hours": 15.4
+        }
+      },
+      "speedSensitiveFailures": 1,
+      "failureModes": {
+        "model-stuck": 5
+      },
+      "judged": 57,
+      "judgeMean": 6.61,
+      "medianOutputTokensPerSec": 37.01,
+      "medianPrefillTokensPerSec": 831.62,
+      "draftAcceptance": 0.58,
+      "inputTokens": 20286297,
+      "outputTokens": 1718303,
+      "medianTrialMinutes": 3.4,
+      "totalHours": 24,
+      "constrainedTurnCutoffs": 0,
+      "trialsWithConstrainedTurnCutoffs": 0,
+      "rambleCutoffs": 0
+    }
+  ],
+  "comparison": {
+    "a": "inkling2-mini-26b-nvfp4",
+    "b": "qwen3.8-27b-q4",
+    "pass": {
+      "units": 43,
+      "diff": -0.062015503875969,
+      "ci": [
+        -0.13178294573643415,
+        0.007751937984496122
+      ],
+      "exact": {
+        "differingScenarios": 10,
+        "p": 0.13671875
+      },
+      "perUnit": [
+        {
+          "unit": "complex-work/craftbook-author-fanout",
+          "a": {
+            "mean": 0.3333333333333333,
+            "n": 3,
+            "sum": 1
+          },
+          "b": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "diff": -0.3333333333333333
+        },
+        {
+          "unit": "complex-work/craftbook-author-gate-script",
+          "a": {
+            "mean": 0.3333333333333333,
+            "n": 3,
+            "sum": 1
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.6666666666666667
+        },
+        {
+          "unit": "complex-work/craftbook-author-linear",
+          "a": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.33333333333333337
+        },
+        {
+          "unit": "complex-work/craftbook-author-params",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-edit-midtask",
+          "a": {
+            "mean": 0.3333333333333333,
+            "n": 3,
+            "sum": 1
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.6666666666666667
+        },
+        {
+          "unit": "complex-work/craftbook-export-generalize",
+          "a": {
+            "mean": 0.3333333333333333,
+            "n": 3,
+            "sum": 1
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.6666666666666667
+        },
+        {
+          "unit": "complex-work/craftbook-find-vs-create",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-invoice-run",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-route-multi",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/conflict-synthesis",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "diff": 0.33333333333333337
+        },
+        {
+          "unit": "core/data-wrangle",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/failing-tests-spec",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/incident-postmortem",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/ops-runbook-anomaly",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/petshop",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/plan-and-estimate",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/schema-migration",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/symptom-debug",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/tankcombat",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/tictactoe",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-api-contract-review",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-bug-fix-tdd",
+          "a": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "b": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-code-review",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-codemod-sweep",
+          "a": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.33333333333333337
+        },
+        {
+          "unit": "developer/craftbook-deep-security-review",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-refactor-module",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/dev-craftbook-routing",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/fix-squisq-bugs",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/interface-contract",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/large-pr-review",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/conflict-synthesis",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/constrained-comms",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 0.3333333333333333,
+            "n": 3,
+            "sum": 1
+          },
+          "diff": 0.6666666666666667
+        },
+        {
+          "unit": "productivity/craftbook-ab-test-readout",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-annotated-bibliography",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-powerpoint-deck",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-research-to-document",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-spreadsheet-model",
+          "a": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.33333333333333337
+        },
+        {
+          "unit": "productivity/craftbook-week-plan",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/docblocks-theme-roundtrip",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/meeting-followup",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/plan-and-estimate",
+          "a": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.33333333333333337
+        },
+        {
+          "unit": "productivity/records-intake",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/wikipedia-research-brief",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        }
+      ]
+    },
+    "passExSpeed": {
+      "units": 43,
+      "diff": -0.046511627906976744,
+      "ci": [
+        -0.11627906976744189,
+        0.01550387596899225
+      ],
+      "exact": {
+        "differingScenarios": 8,
+        "p": 0.2734375
+      },
+      "perUnit": [
+        {
+          "unit": "complex-work/craftbook-author-fanout",
+          "a": {
+            "mean": 0.3333333333333333,
+            "n": 3,
+            "sum": 1
+          },
+          "b": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "diff": -0.3333333333333333
+        },
+        {
+          "unit": "complex-work/craftbook-author-gate-script",
+          "a": {
+            "mean": 0.3333333333333333,
+            "n": 3,
+            "sum": 1
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.6666666666666667
+        },
+        {
+          "unit": "complex-work/craftbook-author-linear",
+          "a": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.33333333333333337
+        },
+        {
+          "unit": "complex-work/craftbook-author-params",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-edit-midtask",
+          "a": {
+            "mean": 0.3333333333333333,
+            "n": 3,
+            "sum": 1
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.6666666666666667
+        },
+        {
+          "unit": "complex-work/craftbook-export-generalize",
+          "a": {
+            "mean": 0.3333333333333333,
+            "n": 3,
+            "sum": 1
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.6666666666666667
+        },
+        {
+          "unit": "complex-work/craftbook-find-vs-create",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-invoice-run",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-route-multi",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/conflict-synthesis",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "diff": 0.33333333333333337
+        },
+        {
+          "unit": "core/data-wrangle",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/failing-tests-spec",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/incident-postmortem",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/ops-runbook-anomaly",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/petshop",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/plan-and-estimate",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/schema-migration",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/symptom-debug",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/tankcombat",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/tictactoe",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-api-contract-review",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-bug-fix-tdd",
+          "a": {
+            "mean": 1,
+            "n": 2,
+            "sum": 2
+          },
+          "b": {
+            "mean": 1,
+            "n": 2,
+            "sum": 2
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-code-review",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-codemod-sweep",
+          "a": {
+            "mean": 1,
+            "n": 2,
+            "sum": 2
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-deep-security-review",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-refactor-module",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/dev-craftbook-routing",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/fix-squisq-bugs",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/interface-contract",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/large-pr-review",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/conflict-synthesis",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/constrained-comms",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 0.3333333333333333,
+            "n": 3,
+            "sum": 1
+          },
+          "diff": 0.6666666666666667
+        },
+        {
+          "unit": "productivity/craftbook-ab-test-readout",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-annotated-bibliography",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-powerpoint-deck",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-research-to-document",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-spreadsheet-model",
+          "a": {
+            "mean": 1,
+            "n": 2,
+            "sum": 2
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-week-plan",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/docblocks-theme-roundtrip",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/meeting-followup",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/plan-and-estimate",
+          "a": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.33333333333333337
+        },
+        {
+          "unit": "productivity/records-intake",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/wikipedia-research-brief",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        }
+      ]
+    },
+    "judge": {
+      "units": 19,
+      "diff": -0.20877192982456177,
+      "ci": [
+        -0.49473684210526364,
+        0.07368421052631534
+      ],
+      "exact": {
+        "differingScenarios": 19,
+        "p": 0.176666259765625
+      },
+      "perUnit": [
+        {
+          "unit": "complex-work/craftbook-invoice-run",
+          "a": {
+            "mean": 5.466666666666666,
+            "n": 3,
+            "sum": 16.4
+          },
+          "b": {
+            "mean": 4.933333333333334,
+            "n": 3,
+            "sum": 14.8
+          },
+          "diff": 0.5333333333333323
+        },
+        {
+          "unit": "core/petshop",
+          "a": {
+            "mean": 6.966666666666666,
+            "n": 3,
+            "sum": 20.9
+          },
+          "b": {
+            "mean": 6.433333333333334,
+            "n": 3,
+            "sum": 19.3
+          },
+          "diff": 0.5333333333333323
+        },
+        {
+          "unit": "core/tankcombat",
+          "a": {
+            "mean": 6.2,
+            "n": 3,
+            "sum": 18.6
+          },
+          "b": {
+            "mean": 5.6000000000000005,
+            "n": 3,
+            "sum": 16.8
+          },
+          "diff": 0.5999999999999996
+        },
+        {
+          "unit": "core/tictactoe",
+          "a": {
+            "mean": 7.6000000000000005,
+            "n": 3,
+            "sum": 22.8
+          },
+          "b": {
+            "mean": 6.833333333333333,
+            "n": 3,
+            "sum": 20.5
+          },
+          "diff": 0.7666666666666675
+        },
+        {
+          "unit": "developer/craftbook-api-contract-review",
+          "a": {
+            "mean": 6.833333333333333,
+            "n": 3,
+            "sum": 20.5
+          },
+          "b": {
+            "mean": 7.166666666666667,
+            "n": 3,
+            "sum": 21.5
+          },
+          "diff": -0.3333333333333339
+        },
+        {
+          "unit": "developer/craftbook-bug-fix-tdd",
+          "a": {
+            "mean": 5.466666666666666,
+            "n": 3,
+            "sum": 16.4
+          },
+          "b": {
+            "mean": 6.333333333333333,
+            "n": 3,
+            "sum": 19
+          },
+          "diff": -0.8666666666666671
+        },
+        {
+          "unit": "developer/craftbook-code-review",
+          "a": {
+            "mean": 6.666666666666667,
+            "n": 3,
+            "sum": 20
+          },
+          "b": {
+            "mean": 7.166666666666667,
+            "n": 3,
+            "sum": 21.5
+          },
+          "diff": -0.5
+        },
+        {
+          "unit": "developer/craftbook-codemod-sweep",
+          "a": {
+            "mean": 5.366666666666667,
+            "n": 3,
+            "sum": 16.1
+          },
+          "b": {
+            "mean": 6.766666666666667,
+            "n": 3,
+            "sum": 20.3
+          },
+          "diff": -1.3999999999999995
+        },
+        {
+          "unit": "developer/craftbook-deep-security-review",
+          "a": {
+            "mean": 5.766666666666667,
+            "n": 3,
+            "sum": 17.3
+          },
+          "b": {
+            "mean": 6.866666666666667,
+            "n": 3,
+            "sum": 20.6
+          },
+          "diff": -1.1000000000000005
+        },
+        {
+          "unit": "developer/craftbook-refactor-module",
+          "a": {
+            "mean": 5.133333333333333,
+            "n": 3,
+            "sum": 15.399999999999999
+          },
+          "b": {
+            "mean": 6.2,
+            "n": 3,
+            "sum": 18.6
+          },
+          "diff": -1.0666666666666673
+        },
+        {
+          "unit": "productivity/craftbook-ab-test-readout",
+          "a": {
+            "mean": 8.1,
+            "n": 3,
+            "sum": 24.3
+          },
+          "b": {
+            "mean": 8.566666666666666,
+            "n": 3,
+            "sum": 25.7
+          },
+          "diff": -0.4666666666666668
+        },
+        {
+          "unit": "productivity/craftbook-annotated-bibliography",
+          "a": {
+            "mean": 6.766666666666667,
+            "n": 3,
+            "sum": 20.3
+          },
+          "b": {
+            "mean": 6.366666666666667,
+            "n": 3,
+            "sum": 19.1
+          },
+          "diff": 0.39999999999999947
+        },
+        {
+          "unit": "productivity/craftbook-powerpoint-deck",
+          "a": {
+            "mean": 6.033333333333334,
+            "n": 3,
+            "sum": 18.1
+          },
+          "b": {
+            "mean": 5.533333333333334,
+            "n": 3,
+            "sum": 16.6
+          },
+          "diff": 0.5
+        },
+        {
+          "unit": "productivity/craftbook-research-to-document",
+          "a": {
+            "mean": 8.233333333333333,
+            "n": 3,
+            "sum": 24.7
+          },
+          "b": {
+            "mean": 8.200000000000001,
+            "n": 3,
+            "sum": 24.6
+          },
+          "diff": 0.03333333333333144
+        },
+        {
+          "unit": "productivity/craftbook-spreadsheet-model",
+          "a": {
+            "mean": 6,
+            "n": 3,
+            "sum": 18
+          },
+          "b": {
+            "mean": 6.666666666666667,
+            "n": 3,
+            "sum": 20
+          },
+          "diff": -0.666666666666667
+        },
+        {
+          "unit": "productivity/craftbook-week-plan",
+          "a": {
+            "mean": 6,
+            "n": 3,
+            "sum": 18
+          },
+          "b": {
+            "mean": 6.366666666666667,
+            "n": 3,
+            "sum": 19.1
+          },
+          "diff": -0.36666666666666714
+        },
+        {
+          "unit": "productivity/docblocks-theme-roundtrip",
+          "a": {
+            "mean": 6,
+            "n": 3,
+            "sum": 18
+          },
+          "b": {
+            "mean": 6.1000000000000005,
+            "n": 3,
+            "sum": 18.3
+          },
+          "diff": -0.10000000000000053
+        },
+        {
+          "unit": "productivity/meeting-followup",
+          "a": {
+            "mean": 6.433333333333334,
+            "n": 3,
+            "sum": 19.3
+          },
+          "b": {
+            "mean": 6.7,
+            "n": 3,
+            "sum": 20.1
+          },
+          "diff": -0.2666666666666666
+        },
+        {
+          "unit": "productivity/wikipedia-research-brief",
+          "a": {
+            "mean": 6.666666666666667,
+            "n": 3,
+            "sum": 20
+          },
+          "b": {
+            "mean": 6.866666666666667,
+            "n": 3,
+            "sum": 20.6
+          },
+          "diff": -0.20000000000000018
+        }
+      ]
+    },
+    "bySuite": {
+      "core": {
+        "pass": {
+          "units": 11,
+          "diff": 0.030303030303030307,
+          "ci": [
+            0,
+            0.09090909090909091
+          ],
+          "exact": {
+            "differingScenarios": 1,
+            "p": 1
+          },
+          "perUnit": [
+            {
+              "unit": "core/conflict-synthesis",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 0.6666666666666666,
+                "n": 3,
+                "sum": 2
+              },
+              "diff": 0.33333333333333337
+            },
+            {
+              "unit": "core/data-wrangle",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "core/failing-tests-spec",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "core/incident-postmortem",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "core/ops-runbook-anomaly",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "core/petshop",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "core/plan-and-estimate",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "core/schema-migration",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "core/symptom-debug",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "core/tankcombat",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "core/tictactoe",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            }
+          ]
+        },
+        "judge": {
+          "units": 3,
+          "diff": 0.6333333333333332,
+          "ci": [
+            0.5333333333333323,
+            0.7666666666666675
+          ],
+          "exact": {
+            "differingScenarios": 3,
+            "p": 0.25
+          },
+          "perUnit": [
+            {
+              "unit": "core/petshop",
+              "a": {
+                "mean": 6.966666666666666,
+                "n": 3,
+                "sum": 20.9
+              },
+              "b": {
+                "mean": 6.433333333333334,
+                "n": 3,
+                "sum": 19.3
+              },
+              "diff": 0.5333333333333323
+            },
+            {
+              "unit": "core/tankcombat",
+              "a": {
+                "mean": 6.2,
+                "n": 3,
+                "sum": 18.6
+              },
+              "b": {
+                "mean": 5.6000000000000005,
+                "n": 3,
+                "sum": 16.8
+              },
+              "diff": 0.5999999999999996
+            },
+            {
+              "unit": "core/tictactoe",
+              "a": {
+                "mean": 7.6000000000000005,
+                "n": 3,
+                "sum": 22.8
+              },
+              "b": {
+                "mean": 6.833333333333333,
+                "n": 3,
+                "sum": 20.5
+              },
+              "diff": 0.7666666666666675
+            }
+          ]
+        }
+      },
+      "productivity": {
+        "pass": {
+          "units": 13,
+          "diff": 0,
+          "ci": [
+            -0.10256410256410257,
+            0.12820512820512822
+          ],
+          "exact": {
+            "differingScenarios": 3,
+            "p": 1
+          },
+          "perUnit": [
+            {
+              "unit": "productivity/conflict-synthesis",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "productivity/constrained-comms",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 0.3333333333333333,
+                "n": 3,
+                "sum": 1
+              },
+              "diff": 0.6666666666666667
+            },
+            {
+              "unit": "productivity/craftbook-ab-test-readout",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "productivity/craftbook-annotated-bibliography",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "productivity/craftbook-powerpoint-deck",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "productivity/craftbook-research-to-document",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "productivity/craftbook-spreadsheet-model",
+              "a": {
+                "mean": 0.6666666666666666,
+                "n": 3,
+                "sum": 2
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": -0.33333333333333337
+            },
+            {
+              "unit": "productivity/craftbook-week-plan",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "productivity/docblocks-theme-roundtrip",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "productivity/meeting-followup",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "productivity/plan-and-estimate",
+              "a": {
+                "mean": 0.6666666666666666,
+                "n": 3,
+                "sum": 2
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": -0.33333333333333337
+            },
+            {
+              "unit": "productivity/records-intake",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "productivity/wikipedia-research-brief",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            }
+          ]
+        },
+        "judge": {
+          "units": 9,
+          "diff": -0.12592592592592636,
+          "ci": [
+            -0.3518518518518523,
+            0.12222222222222179
+          ],
+          "exact": {
+            "differingScenarios": 9,
+            "p": 0.3515625
+          },
+          "perUnit": [
+            {
+              "unit": "productivity/craftbook-ab-test-readout",
+              "a": {
+                "mean": 8.1,
+                "n": 3,
+                "sum": 24.3
+              },
+              "b": {
+                "mean": 8.566666666666666,
+                "n": 3,
+                "sum": 25.7
+              },
+              "diff": -0.4666666666666668
+            },
+            {
+              "unit": "productivity/craftbook-annotated-bibliography",
+              "a": {
+                "mean": 6.766666666666667,
+                "n": 3,
+                "sum": 20.3
+              },
+              "b": {
+                "mean": 6.366666666666667,
+                "n": 3,
+                "sum": 19.1
+              },
+              "diff": 0.39999999999999947
+            },
+            {
+              "unit": "productivity/craftbook-powerpoint-deck",
+              "a": {
+                "mean": 6.033333333333334,
+                "n": 3,
+                "sum": 18.1
+              },
+              "b": {
+                "mean": 5.533333333333334,
+                "n": 3,
+                "sum": 16.6
+              },
+              "diff": 0.5
+            },
+            {
+              "unit": "productivity/craftbook-research-to-document",
+              "a": {
+                "mean": 8.233333333333333,
+                "n": 3,
+                "sum": 24.7
+              },
+              "b": {
+                "mean": 8.200000000000001,
+                "n": 3,
+                "sum": 24.6
+              },
+              "diff": 0.03333333333333144
+            },
+            {
+              "unit": "productivity/craftbook-spreadsheet-model",
+              "a": {
+                "mean": 6,
+                "n": 3,
+                "sum": 18
+              },
+              "b": {
+                "mean": 6.666666666666667,
+                "n": 3,
+                "sum": 20
+              },
+              "diff": -0.666666666666667
+            },
+            {
+              "unit": "productivity/craftbook-week-plan",
+              "a": {
+                "mean": 6,
+                "n": 3,
+                "sum": 18
+              },
+              "b": {
+                "mean": 6.366666666666667,
+                "n": 3,
+                "sum": 19.1
+              },
+              "diff": -0.36666666666666714
+            },
+            {
+              "unit": "productivity/docblocks-theme-roundtrip",
+              "a": {
+                "mean": 6,
+                "n": 3,
+                "sum": 18
+              },
+              "b": {
+                "mean": 6.1000000000000005,
+                "n": 3,
+                "sum": 18.3
+              },
+              "diff": -0.10000000000000053
+            },
+            {
+              "unit": "productivity/meeting-followup",
+              "a": {
+                "mean": 6.433333333333334,
+                "n": 3,
+                "sum": 19.3
+              },
+              "b": {
+                "mean": 6.7,
+                "n": 3,
+                "sum": 20.1
+              },
+              "diff": -0.2666666666666666
+            },
+            {
+              "unit": "productivity/wikipedia-research-brief",
+              "a": {
+                "mean": 6.666666666666667,
+                "n": 3,
+                "sum": 20
+              },
+              "b": {
+                "mean": 6.866666666666667,
+                "n": 3,
+                "sum": 20.6
+              },
+              "diff": -0.20000000000000018
+            }
+          ]
+        }
+      },
+      "developer": {
+        "pass": {
+          "units": 10,
+          "diff": -0.03333333333333334,
+          "ci": [
+            -0.1,
+            0
+          ],
+          "exact": {
+            "differingScenarios": 1,
+            "p": 1
+          },
+          "perUnit": [
+            {
+              "unit": "developer/craftbook-api-contract-review",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "developer/craftbook-bug-fix-tdd",
+              "a": {
+                "mean": 0.6666666666666666,
+                "n": 3,
+                "sum": 2
+              },
+              "b": {
+                "mean": 0.6666666666666666,
+                "n": 3,
+                "sum": 2
+              },
+              "diff": 0
+            },
+            {
+              "unit": "developer/craftbook-code-review",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "developer/craftbook-codemod-sweep",
+              "a": {
+                "mean": 0.6666666666666666,
+                "n": 3,
+                "sum": 2
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": -0.33333333333333337
+            },
+            {
+              "unit": "developer/craftbook-deep-security-review",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "developer/craftbook-refactor-module",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "developer/dev-craftbook-routing",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "developer/fix-squisq-bugs",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "developer/interface-contract",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "developer/large-pr-review",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            }
+          ]
+        },
+        "judge": {
+          "units": 6,
+          "diff": -0.8777777777777781,
+          "ci": [
+            -1.1555555555555557,
+            -0.5833333333333339
+          ],
+          "exact": {
+            "differingScenarios": 6,
+            "p": 0.03125
+          },
+          "perUnit": [
+            {
+              "unit": "developer/craftbook-api-contract-review",
+              "a": {
+                "mean": 6.833333333333333,
+                "n": 3,
+                "sum": 20.5
+              },
+              "b": {
+                "mean": 7.166666666666667,
+                "n": 3,
+                "sum": 21.5
+              },
+              "diff": -0.3333333333333339
+            },
+            {
+              "unit": "developer/craftbook-bug-fix-tdd",
+              "a": {
+                "mean": 5.466666666666666,
+                "n": 3,
+                "sum": 16.4
+              },
+              "b": {
+                "mean": 6.333333333333333,
+                "n": 3,
+                "sum": 19
+              },
+              "diff": -0.8666666666666671
+            },
+            {
+              "unit": "developer/craftbook-code-review",
+              "a": {
+                "mean": 6.666666666666667,
+                "n": 3,
+                "sum": 20
+              },
+              "b": {
+                "mean": 7.166666666666667,
+                "n": 3,
+                "sum": 21.5
+              },
+              "diff": -0.5
+            },
+            {
+              "unit": "developer/craftbook-codemod-sweep",
+              "a": {
+                "mean": 5.366666666666667,
+                "n": 3,
+                "sum": 16.1
+              },
+              "b": {
+                "mean": 6.766666666666667,
+                "n": 3,
+                "sum": 20.3
+              },
+              "diff": -1.3999999999999995
+            },
+            {
+              "unit": "developer/craftbook-deep-security-review",
+              "a": {
+                "mean": 5.766666666666667,
+                "n": 3,
+                "sum": 17.3
+              },
+              "b": {
+                "mean": 6.866666666666667,
+                "n": 3,
+                "sum": 20.6
+              },
+              "diff": -1.1000000000000005
+            },
+            {
+              "unit": "developer/craftbook-refactor-module",
+              "a": {
+                "mean": 5.133333333333333,
+                "n": 3,
+                "sum": 15.399999999999999
+              },
+              "b": {
+                "mean": 6.2,
+                "n": 3,
+                "sum": 18.6
+              },
+              "diff": -1.0666666666666673
+            }
+          ]
+        }
+      },
+      "complex-work": {
+        "pass": {
+          "units": 9,
+          "diff": -0.29629629629629634,
+          "ci": [
+            -0.48148148148148157,
+            -0.1111111111111111
+          ],
+          "exact": {
+            "differingScenarios": 5,
+            "p": 0.0625
+          },
+          "perUnit": [
+            {
+              "unit": "complex-work/craftbook-author-fanout",
+              "a": {
+                "mean": 0.3333333333333333,
+                "n": 3,
+                "sum": 1
+              },
+              "b": {
+                "mean": 0.6666666666666666,
+                "n": 3,
+                "sum": 2
+              },
+              "diff": -0.3333333333333333
+            },
+            {
+              "unit": "complex-work/craftbook-author-gate-script",
+              "a": {
+                "mean": 0.3333333333333333,
+                "n": 3,
+                "sum": 1
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": -0.6666666666666667
+            },
+            {
+              "unit": "complex-work/craftbook-author-linear",
+              "a": {
+                "mean": 0.6666666666666666,
+                "n": 3,
+                "sum": 2
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": -0.33333333333333337
+            },
+            {
+              "unit": "complex-work/craftbook-author-params",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "complex-work/craftbook-edit-midtask",
+              "a": {
+                "mean": 0.3333333333333333,
+                "n": 3,
+                "sum": 1
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": -0.6666666666666667
+            },
+            {
+              "unit": "complex-work/craftbook-export-generalize",
+              "a": {
+                "mean": 0.3333333333333333,
+                "n": 3,
+                "sum": 1
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": -0.6666666666666667
+            },
+            {
+              "unit": "complex-work/craftbook-find-vs-create",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "complex-work/craftbook-invoice-run",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            },
+            {
+              "unit": "complex-work/craftbook-route-multi",
+              "a": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "b": {
+                "mean": 1,
+                "n": 3,
+                "sum": 3
+              },
+              "diff": 0
+            }
+          ]
+        },
+        "judge": {
+          "units": 1,
+          "diff": 0.5333333333333323,
+          "ci": [
+            0.5333333333333323,
+            0.5333333333333323
+          ],
+          "exact": {
+            "differingScenarios": 1,
+            "p": 1
+          },
+          "perUnit": [
+            {
+              "unit": "complex-work/craftbook-invoice-run",
+              "a": {
+                "mean": 5.466666666666666,
+                "n": 3,
+                "sum": 16.4
+              },
+              "b": {
+                "mean": 4.933333333333334,
+                "n": 3,
+                "sum": 14.8
+              },
+              "diff": 0.5333333333333323
+            }
+          ]
+        }
+      }
+    }
+  },
+  "descriptiveDrift": {
+    "a": "qwen3.8-27b-q4 (this round)",
+    "b": "qwen3.8-27b-q4 (2026-11-13-spark-speculative-decoding, DFlash2 arm)",
+    "pass": {
+      "units": 43,
+      "diff": 0.0077519379844961265,
+      "ci": [
+        -0.031007751937984506,
+        0.05426356589147288
+      ],
+      "exact": {
+        "differingScenarios": 6,
+        "p": 1
+      },
+      "perUnit": [
+        {
+          "unit": "complex-work/craftbook-author-fanout",
+          "a": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "b": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-author-gate-script",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-author-linear",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-author-params",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-edit-midtask",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-export-generalize",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 0.3333333333333333,
+            "n": 3,
+            "sum": 1
+          },
+          "diff": 0.6666666666666667
+        },
+        {
+          "unit": "complex-work/craftbook-find-vs-create",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-invoice-run",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "complex-work/craftbook-route-multi",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/conflict-synthesis",
+          "a": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.33333333333333337
+        },
+        {
+          "unit": "core/data-wrangle",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/failing-tests-spec",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/incident-postmortem",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/ops-runbook-anomaly",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/petshop",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/plan-and-estimate",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/schema-migration",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/symptom-debug",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/tankcombat",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "core/tictactoe",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-api-contract-review",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-bug-fix-tdd",
+          "a": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": -0.33333333333333337
+        },
+        {
+          "unit": "developer/craftbook-code-review",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-codemod-sweep",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "diff": 0.33333333333333337
+        },
+        {
+          "unit": "developer/craftbook-deep-security-review",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/craftbook-refactor-module",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/dev-craftbook-routing",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/fix-squisq-bugs",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/interface-contract",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "developer/large-pr-review",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/conflict-synthesis",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/constrained-comms",
+          "a": {
+            "mean": 0.3333333333333333,
+            "n": 3,
+            "sum": 1
+          },
+          "b": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "diff": -0.3333333333333333
+        },
+        {
+          "unit": "productivity/craftbook-ab-test-readout",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-annotated-bibliography",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-powerpoint-deck",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 0.6666666666666666,
+            "n": 3,
+            "sum": 2
+          },
+          "diff": 0.33333333333333337
+        },
+        {
+          "unit": "productivity/craftbook-research-to-document",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-spreadsheet-model",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/craftbook-week-plan",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/docblocks-theme-roundtrip",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/meeting-followup",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/plan-and-estimate",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/records-intake",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        },
+        {
+          "unit": "productivity/wikipedia-research-brief",
+          "a": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "b": {
+            "mean": 1,
+            "n": 3,
+            "sum": 3
+          },
+          "diff": 0
+        }
+      ]
+    },
+    "judge": {
+      "units": 19,
+      "diff": 0.024561403508772076,
+      "ci": [
+        -0.1473684210526313,
+        0.20701754385964932
+      ],
+      "exact": {
+        "differingScenarios": 19,
+        "p": 0.8111076354980469
+      },
+      "perUnit": [
+        {
+          "unit": "complex-work/craftbook-invoice-run",
+          "a": {
+            "mean": 4.933333333333334,
+            "n": 3,
+            "sum": 14.8
+          },
+          "b": {
+            "mean": 5.466666666666666,
+            "n": 3,
+            "sum": 16.4
+          },
+          "diff": -0.5333333333333323
+        },
+        {
+          "unit": "core/petshop",
+          "a": {
+            "mean": 6.433333333333334,
+            "n": 3,
+            "sum": 19.3
+          },
+          "b": {
+            "mean": 6.6000000000000005,
+            "n": 3,
+            "sum": 19.8
+          },
+          "diff": -0.16666666666666696
+        },
+        {
+          "unit": "core/tankcombat",
+          "a": {
+            "mean": 5.6000000000000005,
+            "n": 3,
+            "sum": 16.8
+          },
+          "b": {
+            "mean": 5.533333333333334,
+            "n": 3,
+            "sum": 16.6
+          },
+          "diff": 0.06666666666666643
+        },
+        {
+          "unit": "core/tictactoe",
+          "a": {
+            "mean": 6.833333333333333,
+            "n": 3,
+            "sum": 20.5
+          },
+          "b": {
+            "mean": 6.766666666666667,
+            "n": 3,
+            "sum": 20.3
+          },
+          "diff": 0.06666666666666643
+        },
+        {
+          "unit": "developer/craftbook-api-contract-review",
+          "a": {
+            "mean": 7.166666666666667,
+            "n": 3,
+            "sum": 21.5
+          },
+          "b": {
+            "mean": 7.5,
+            "n": 3,
+            "sum": 22.5
+          },
+          "diff": -0.33333333333333304
+        },
+        {
+          "unit": "developer/craftbook-bug-fix-tdd",
+          "a": {
+            "mean": 6.333333333333333,
+            "n": 3,
+            "sum": 19
+          },
+          "b": {
+            "mean": 5.666666666666667,
+            "n": 3,
+            "sum": 17
+          },
+          "diff": 0.6666666666666661
+        },
+        {
+          "unit": "developer/craftbook-code-review",
+          "a": {
+            "mean": 7.166666666666667,
+            "n": 3,
+            "sum": 21.5
+          },
+          "b": {
+            "mean": 7,
+            "n": 3,
+            "sum": 21
+          },
+          "diff": 0.16666666666666696
+        },
+        {
+          "unit": "developer/craftbook-codemod-sweep",
+          "a": {
+            "mean": 6.766666666666667,
+            "n": 3,
+            "sum": 20.3
+          },
+          "b": {
+            "mean": 6.233333333333333,
+            "n": 3,
+            "sum": 18.7
+          },
+          "diff": 0.5333333333333332
+        },
+        {
+          "unit": "developer/craftbook-deep-security-review",
+          "a": {
+            "mean": 6.866666666666667,
+            "n": 3,
+            "sum": 20.6
+          },
+          "b": {
+            "mean": 7.033333333333334,
+            "n": 3,
+            "sum": 21.1
+          },
+          "diff": -0.16666666666666696
+        },
+        {
+          "unit": "developer/craftbook-refactor-module",
+          "a": {
+            "mean": 6.2,
+            "n": 3,
+            "sum": 18.6
+          },
+          "b": {
+            "mean": 6.433333333333334,
+            "n": 3,
+            "sum": 19.3
+          },
+          "diff": -0.2333333333333334
+        },
+        {
+          "unit": "productivity/craftbook-ab-test-readout",
+          "a": {
+            "mean": 8.566666666666666,
+            "n": 3,
+            "sum": 25.7
+          },
+          "b": {
+            "mean": 8.333333333333334,
+            "n": 3,
+            "sum": 25
+          },
+          "diff": 0.2333333333333325
+        },
+        {
+          "unit": "productivity/craftbook-annotated-bibliography",
+          "a": {
+            "mean": 6.366666666666667,
+            "n": 3,
+            "sum": 19.1
+          },
+          "b": {
+            "mean": 6.866666666666667,
+            "n": 3,
+            "sum": 20.6
+          },
+          "diff": -0.5
+        },
+        {
+          "unit": "productivity/craftbook-powerpoint-deck",
+          "a": {
+            "mean": 5.533333333333334,
+            "n": 3,
+            "sum": 16.6
+          },
+          "b": {
+            "mean": 5.933333333333334,
+            "n": 3,
+            "sum": 17.8
+          },
+          "diff": -0.39999999999999947
+        },
+        {
+          "unit": "productivity/craftbook-research-to-document",
+          "a": {
+            "mean": 8.200000000000001,
+            "n": 3,
+            "sum": 24.6
+          },
+          "b": {
+            "mean": 8.3,
+            "n": 3,
+            "sum": 24.900000000000002
+          },
+          "diff": -0.09999999999999964
+        },
+        {
+          "unit": "productivity/craftbook-spreadsheet-model",
+          "a": {
+            "mean": 6.666666666666667,
+            "n": 3,
+            "sum": 20
+          },
+          "b": {
+            "mean": 6.833333333333333,
+            "n": 3,
+            "sum": 20.5
+          },
+          "diff": -0.16666666666666607
+        },
+        {
+          "unit": "productivity/craftbook-week-plan",
+          "a": {
+            "mean": 6.366666666666667,
+            "n": 3,
+            "sum": 19.1
+          },
+          "b": {
+            "mean": 6.466666666666666,
+            "n": 3,
+            "sum": 19.4
+          },
+          "diff": -0.09999999999999876
+        },
+        {
+          "unit": "productivity/docblocks-theme-roundtrip",
+          "a": {
+            "mean": 6.1000000000000005,
+            "n": 3,
+            "sum": 18.3
+          },
+          "b": {
+            "mean": 5.133333333333334,
+            "n": 3,
+            "sum": 15.4
+          },
+          "diff": 0.9666666666666668
+        },
+        {
+          "unit": "productivity/meeting-followup",
+          "a": {
+            "mean": 6.7,
+            "n": 3,
+            "sum": 20.1
+          },
+          "b": {
+            "mean": 6.766666666666667,
+            "n": 3,
+            "sum": 20.3
+          },
+          "diff": -0.06666666666666643
+        },
+        {
+          "unit": "productivity/wikipedia-research-brief",
+          "a": {
+            "mean": 6.866666666666667,
+            "n": 3,
+            "sum": 20.6
+          },
+          "b": {
+            "mean": 6.333333333333333,
+            "n": 3,
+            "sum": 19
+          },
+          "diff": 0.5333333333333341
+        }
+      ]
+    }
+  },
+  "speedSensitive": [
+    {
+      "arm": "qwen3.8-27b-q4",
+      "round": "r1",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-qwen3-8-27b-q4-2026-11-27T14-33-28-656Z-re6i",
+      "because": "turn 2 s old",
+      "reason": "craftbook-bug-fix-tdd stale no-write repair loop: tasks/1/repro.md had unchanged content (1274 bytes) for 99s — a re-emission of identical bytes counts as unchanged here after repair feedback and newer chat activity; still failing 23/28: tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 1274 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content."
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r2",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-inkling2-mini-26b-nvfp4-2026-11-28T05-19-34-110Z-9nkj",
+      "because": "turn 336 s old",
+      "reason": "craftbook-codemod-sweep stale no-write repair loop: tasks/1/sites.md had unchanged content (1328 bytes) for 65s — a re-emission of identical bytes counts as unchanged here after repair feedback and newer chat activity; still failing 28/32: tasks/1/sites.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks."
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r3",
+      "unit": "productivity/craftbook-spreadsheet-model",
+      "trialId": "craftbook-spreadsheet-model-inkling2-mini-26b-nvfp4-2026-11-28T16-13-08-768Z-gsb4",
+      "because": "hard ceiling",
+      "reason": "hit hard ceiling (1800000ms + 30m progress extensions) — last hard progress 388s before the end; the deliverable never closed"
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r3",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-inkling2-mini-26b-nvfp4-2026-11-28T21-51-01-487Z-6bzq",
+      "because": "turn 241 s old",
+      "reason": "craftbook-bug-fix-tdd stale no-write repair loop: tasks/1/repro.md had unchanged content (709 bytes) for 83s — a re-emission of identical bytes counts as unchanged here after repair feedback and newer chat activity; still failing 22/28: tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 709 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content."
+    }
+  ],
+  "failures": [
+    {
+      "arm": "qwen3.8-27b-q4",
+      "round": "r1",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-qwen3-8-27b-q4-2026-11-27T14-33-28-656Z-re6i",
+      "failureMode": "model-stuck",
+      "reason": "craftbook-bug-fix-tdd stale no-write repair loop: tasks/1/repro.md had unchanged content (1274 bytes) for 99s — a re-emission of identical bytes counts as unchanged here after repair feedback and newer chat activity; still failing 23/28: tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 1274 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^#"
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r1",
+      "unit": "complex-work/craftbook-edit-midtask",
+      "trialId": "craftbook-edit-midtask-inkling2-mini-26b-nvfp4-2026-11-27T16-33-18-508Z-2h9v",
+      "failureMode": "chat-stalled",
+      "reason": "chat stalled for 304s — daemon reachable but issuing no model turns (soft digest stuck at 3ce0d5cedbfaa6bc) (re-engage nudge was sent and ignored)"
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r1",
+      "unit": "complex-work/craftbook-author-linear",
+      "trialId": "craftbook-author-linear-inkling2-mini-26b-nvfp4-2026-11-27T16-53-56-742Z-z7w7",
+      "failureMode": "chat-stalled",
+      "reason": "chat stalled for 301s — daemon reachable but issuing no model turns (soft digest stuck at 8889e56d91fb09bb) (re-engage nudge was sent and ignored)"
+    },
+    {
+      "arm": "qwen3.8-27b-q4",
+      "round": "r2",
+      "unit": "productivity/constrained-comms",
+      "trialId": "constrained-comms-qwen3-8-27b-q4-2026-11-28T02-21-20-596Z-mkol",
+      "failureMode": "model-stuck",
+      "reason": "repair-exhausted: bounded scenario feedback exhausted after 4 delivered-and-completed attempts on customer-notice.md; the same scenario failure stayed unchanged. Last failure: word band violated: 135 words, need ≥ 140 — the notice must be 140-220 words"
+    },
+    {
+      "arm": "qwen3.8-27b-q4",
+      "round": "r2",
+      "unit": "complex-work/craftbook-author-fanout",
+      "trialId": "craftbook-author-fanout-qwen3-8-27b-q4-2026-11-28T10-23-56-162Z-zpbo",
+      "failureMode": "model-stuck",
+      "reason": "repair-exhausted: bounded scenario feedback exhausted after 4 delivered-and-completed attempts on craftbook: store health sweep; missing signals stayed unchanged: craftbook \"store-health-sweep\" declares no per-item fanout over the store list — the recipe must derive its per-store work from the store list itself (one item, one run) rather than repeating steps once per store. Last failure: craftbook"
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r2",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-inkling2-mini-26b-nvfp4-2026-11-28T05-19-34-110Z-9nkj",
+      "failureMode": "model-stuck",
+      "reason": "craftbook-codemod-sweep stale no-write repair loop: tasks/1/sites.md had unchanged content (1328 bytes) for 65s — a re-emission of identical bytes counts as unchanged here after repair feedback and newer chat activity; still failing 28/32: tasks/1/sites.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name"
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r2",
+      "unit": "complex-work/craftbook-edit-midtask",
+      "trialId": "craftbook-edit-midtask-inkling2-mini-26b-nvfp4-2026-11-28T11-29-28-400Z-gkmo",
+      "failureMode": "model-stuck",
+      "reason": "retry loop (stall-path): sniff \"craftbook-edit-midtask:3:targetnone:fr16amiu3:rp0:rf0:m3\" stuck for 18m — artifact scored but stalled 18m despite 5 tool calls (0 re-writes). Artifact produced but never reached success."
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r2",
+      "unit": "complex-work/craftbook-export-generalize",
+      "trialId": "craftbook-export-generalize-inkling2-mini-26b-nvfp4-2026-11-28T12-40-42-557Z-v6u6",
+      "failureMode": "model-stuck",
+      "reason": "retry loop (fast-path): sniff \"craftbook-export-generalize:5:targetnone:fra738s9:rp0:rf0:m2\" stuck for 15m — 3 re-writes (39 tool calls) without sniff movement. Artifact produced but never reached success (retry-loop nudge was sent and ignored)."
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r2",
+      "unit": "complex-work/craftbook-author-gate-script",
+      "trialId": "craftbook-author-gate-script-inkling2-mini-26b-nvfp4-2026-11-28T13-55-29-328Z-dp3d",
+      "failureMode": "model-stuck",
+      "reason": "repair-exhausted: bounded scenario feedback exhausted after 4 delivered-and-completed attempts on craftbook: inventory report gate script; missing signals stayed unchanged: task inventory-health-check/1 (from craftbook \"inventory-report\") has status \"paused\" — advance THIS task to a terminal step with advance_task_step/set_task_status. Do NOT invoke the recipe again or create a second task: a new "
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r2",
+      "unit": "complex-work/craftbook-author-fanout",
+      "trialId": "craftbook-author-fanout-inkling2-mini-26b-nvfp4-2026-11-28T14-20-30-200Z-y7fm",
+      "failureMode": "model-stuck",
+      "reason": "retry loop (fast-path): sniff \"craftbook-author-fanout:6:targetnone:fr1tjwffw:rp0:rf0:m1\" stuck for 8m — 5 re-writes (9 tool calls) without sniff movement. Artifact produced but never reached success."
+    },
+    {
+      "arm": "qwen3.8-27b-q4",
+      "round": "r3",
+      "unit": "core/conflict-synthesis",
+      "trialId": "conflict-synthesis-qwen3-8-27b-q4-2026-11-28T15-22-50-446Z-in89",
+      "failureMode": "model-stuck",
+      "reason": "repair-exhausted: bounded scenario feedback exhausted after 4 delivered-and-completed attempts on synthesis.md; the same scenario failure stayed unchanged. Last failure: - conflict (launch budget): a superseded value appears outside the Conflicts section; re-read memo-product.md and finance.csv, then keep the historical value only in its reconciliation entry - unsupported date claim not present in"
+    },
+    {
+      "arm": "qwen3.8-27b-q4",
+      "round": "r3",
+      "unit": "productivity/constrained-comms",
+      "trialId": "constrained-comms-qwen3-8-27b-q4-2026-11-28T18-08-44-967Z-ndsc",
+      "failureMode": "model-stuck",
+      "reason": "repair-exhausted: bounded scenario feedback exhausted after 4 delivered-and-completed attempts on customer-notice.md; the same scenario failure stayed unchanged. Last failure: word band violated: 133 words, need ≥ 140 — the notice must be 140-220 words"
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r3",
+      "unit": "productivity/plan-and-estimate",
+      "trialId": "plan-and-estimate-inkling2-mini-26b-nvfp4-2026-11-28T16-02-54-839Z-qlrr",
+      "failureMode": "model-stuck",
+      "reason": "repair-exhausted: bounded scenario feedback exhausted after 4 delivered-and-completed attempts on plan.md; the same scenario failure stayed unchanged. Last failure: plan table: no Work plan row represents formal floor-plan sign-off"
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r3",
+      "unit": "productivity/craftbook-spreadsheet-model",
+      "trialId": "craftbook-spreadsheet-model-inkling2-mini-26b-nvfp4-2026-11-28T16-13-08-768Z-gsb4",
+      "failureMode": "timeout",
+      "reason": "hit hard ceiling (1800000ms + 30m progress extensions) — last hard progress 388s before the end; the deliverable never closed"
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r3",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-inkling2-mini-26b-nvfp4-2026-11-28T21-51-01-487Z-6bzq",
+      "failureMode": "model-stuck",
+      "reason": "craftbook-bug-fix-tdd stale no-write repair loop: tasks/1/repro.md had unchanged content (709 bytes) for 83s — a re-emission of identical bytes counts as unchanged here after repair feedback and newer chat activity; still failing 22/28: tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 709 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\"
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r3",
+      "unit": "complex-work/craftbook-export-generalize",
+      "trialId": "craftbook-export-generalize-inkling2-mini-26b-nvfp4-2026-11-28T22-53-46-506Z-g6cs",
+      "failureMode": "chat-stalled",
+      "reason": "chat stalled for 302s — daemon reachable but issuing no model turns (soft digest stuck at e9a7e46b1fdfcaaf) (re-engage nudge was sent and ignored)"
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r3",
+      "unit": "complex-work/craftbook-author-gate-script",
+      "trialId": "craftbook-author-gate-script-inkling2-mini-26b-nvfp4-2026-11-28T23-49-42-980Z-osqj",
+      "failureMode": "model-stuck",
+      "reason": "no real progress for 601s — model busy but not delivering (hard digest stuck at cf6d4d8d1dd95bf3)"
+    },
+    {
+      "arm": "inkling2-mini-26b-nvfp4",
+      "round": "r3",
+      "unit": "complex-work/craftbook-author-fanout",
+      "trialId": "craftbook-author-fanout-inkling2-mini-26b-nvfp4-2026-11-29T00-57-00-527Z-7gh4",
+      "failureMode": "model-stuck",
+      "reason": "no real progress for 721s — model busy but not delivering (hard digest stuck at ec44edfe145dc382)"
+    }
+  ]
+}

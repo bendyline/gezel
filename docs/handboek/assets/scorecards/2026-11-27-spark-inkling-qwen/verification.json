@@ -1,0 +1,34 @@
+{
+  "counts": {
+    "trials": 258,
+    "passes": 240,
+    "taskFailures": 18,
+    "rawNonModelFailures": 0,
+    "speedSensitiveFailures": 4,
+    "judged": 114,
+    "tableJudged": 114,
+    "tableNoArtifact": 0,
+    "tableExcludedReviews": 0,
+    "tableNotApplicable": 144,
+    "wrongSpeculationMode": 0,
+    "supersededPreFixTrials": 24
+  },
+  "models": 2,
+  "modelScenarioCells": 86,
+  "repetitions": 3,
+  "exactRepetitions": true,
+  "everyTrialRanItsModelsSpeculation": true,
+  "everyTrialInsideItsRecordedCell": true,
+  "everyTrialOnNative0165Build": true,
+  "cellBuilds": "three, as recorded under condition.builds",
+  "pairedAnalysisMatchesStudy": true,
+  "originalEvidenceModified": false,
+  "newInferenceCalls": 0,
+  "newJudgeCalls": 0,
+  "rawClassificationCorrections": 0,
+  "judgeLedgerMatchesTrialReports": true,
+  "evidenceFilesVerified": 1463,
+  "schemas": [
+    "ScorecardDatasetSchema v1"
+  ]
+}

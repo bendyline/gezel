@@ -32,6 +32,12 @@ export {
   totalMinBytes,
 } from './files.js';
 export {
+  compileGatePattern,
+  gateCheckPatternProblems,
+  stepGatePatternProblems,
+  type GatePatternResult,
+} from './gate-pattern.js';
+export {
   IMG_EXT,
   findImageRefs,
   imageRefsResolve,

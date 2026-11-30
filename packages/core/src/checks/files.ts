@@ -1,3 +1,4 @@
+import { compileGatePattern } from './gate-pattern.js';
 import type { CheckResult, WorkspaceLike } from './types.js';
 
 /**
@@ -264,6 +265,18 @@ export async function cssMinBytes(
     : { ok: false, detail: `CSS is ${css} bytes (inline + linked in ${file}), need ≥ ${bytes}` };
 }
 
+/**
+ * A check whose own pattern cannot run says so, and says it is not the file's
+ * fault: the old "invalid gate pattern" text sat in a repair directive that
+ * told the model to rewrite its deliverable to fix it (2026-11-27).
+ */
+function brokenGatePattern(pattern: string, error: string): CheckResult {
+  return {
+    ok: false,
+    detail: `this check's own pattern /${pattern}/ is not a regular expression JavaScript can run (${error}), so no file can pass it. Rewriting the file will not help: the check needs fixing.`,
+  };
+}
+
 export async function containsPattern(
   ws: WorkspaceLike,
   file: string,
@@ -273,12 +286,9 @@ export async function containsPattern(
 ): Promise<CheckResult> {
   const content = await ws.read(file);
   if (content === null) return { ok: false, detail: `${file} not found` };
-  let re: RegExp;
-  try {
-    re = new RegExp(pattern, flags);
-  } catch {
-    return { ok: false, detail: `invalid gate pattern /${pattern}/` };
-  }
+  const compiled = compileGatePattern(pattern, flags);
+  if (!compiled.ok) return brokenGatePattern(pattern, compiled.error);
+  const re = compiled.re;
   const target = label ? `: ${label}` : ` /${pattern}/`;
   // A non-match has nothing to quote, so quote the requirement plus what
   // WAS observed (size) — "nothing in its N bytes matches /X/" reads as a
@@ -300,12 +310,9 @@ export async function notContainsPattern(
 ): Promise<CheckResult> {
   const content = await ws.read(file);
   if (content === null) return { ok: false, detail: `${file} not found` };
-  let re: RegExp;
-  try {
-    re = new RegExp(pattern, flags);
-  } catch {
-    return { ok: false, detail: `invalid gate pattern /${pattern}/` };
-  }
+  const compiled = compileGatePattern(pattern, flags);
+  if (!compiled.ok) return brokenGatePattern(pattern, compiled.error);
+  const re = compiled.re;
   const match = re.exec(content);
   const target = label ? `: ${label}` : ` /${pattern}/`;
   // A pattern of the shape "this row ... forbidden word" matches from the row's
@@ -338,12 +345,9 @@ export async function grepMatches(
   opts: { dir?: string; ext?: string[]; flags?: string; minMatches?: number } = {},
 ): Promise<CheckResult & { matched: string[] }> {
   const min = opts.minMatches ?? 1;
-  let re: RegExp;
-  try {
-    re = new RegExp(pattern, opts.flags);
-  } catch {
-    return { ok: false, detail: `invalid grep pattern /${pattern}/`, matched: [] };
-  }
+  const compiled = compileGatePattern(pattern, opts.flags);
+  if (!compiled.ok) return { ...brokenGatePattern(pattern, compiled.error), matched: [] };
+  const re = compiled.re;
   const dirPrefix = opts.dir ? `${opts.dir.toLowerCase().replace(/\/+$/, '')}/` : null;
   const exts = opts.ext?.length
     ? new Set(opts.ext.map((e) => e.toLowerCase().replace(/^\./, '')))
