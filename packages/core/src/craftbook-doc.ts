@@ -1,5 +1,5 @@
-import { stepGatePatternProblems } from './checks/gate-pattern.js';
 import { expandStepDeliverables } from './deliverable.js';
+import { stepGatePatternProblems } from './gate-pattern-problems.js';
 import { parseCraftbookMarkdown, serializeCraftbookMarkdown } from './markdown/craftbook-md.js';
 import type {
   Craftbook,

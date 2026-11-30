@@ -109,6 +109,8 @@ export function DeliverableCard({
       : `${deliverableFormatLabel(deliverable.path)} · in progress`;
   const workTitle = title?.trim() || undefined;
   const shownName = workTitle ?? (board ? (savedIn ?? 'The project board') : name);
+  // An untitled board is already headed by its project's name.
+  const showSavedIn = !!savedIn && !(board && !workTitle);
   const covered = !board && state === 'final' && Boolean(maker) && hasTextCover(deliverable.path);
   const bridge = typeof window === 'undefined' ? undefined : window.__GEZEL__;
   const file: ReferencedFile = { kind: deliverable.kind, path: deliverable.path };
@@ -296,7 +298,7 @@ export function DeliverableCard({
           >
             {shownName}
           </span>
-          {savedIn && (
+          {showSavedIn && (
             <span className="deliverable-card-meta">
               {sharedLibrary && deliverable.kind === 'workspace'
                 ? 'Saved in Documents · available to all projects'
@@ -304,7 +306,7 @@ export function DeliverableCard({
             </span>
           )}
           {board
-            ? !savedIn && <span className="deliverable-card-meta">Opens in the project</span>
+            ? !showSavedIn && <span className="deliverable-card-meta">Opens in the project</span>
             : (workTitle || deliverable.bytes !== undefined || deliverable.modifiedAt) && (
                 <span className="deliverable-card-meta">
                   {workTitle && (

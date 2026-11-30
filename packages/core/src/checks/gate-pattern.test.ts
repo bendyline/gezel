@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { containsPattern, grepMatches, notContainsPattern } from './files.js';
-import {
-  compileGatePattern,
-  gateCheckPatternProblems,
-  stepGatePatternProblems,
-} from './gate-pattern.js';
+import { compileGatePattern } from './gate-pattern.js';
 import type { WorkspaceLike } from './types.js';
 
 const ws = (files: Record<string, string>): WorkspaceLike => ({
@@ -58,48 +54,5 @@ describe('gate checks with an inline flag', () => {
     expect(r.ok).toBe(false);
     expect(r.detail).toMatch(/this check's own pattern/);
     expect(r.detail).toMatch(/Rewriting the file will not help/);
-  });
-});
-
-describe('save-time pattern problems', () => {
-  it('names each pattern that cannot run, across check kinds', () => {
-    expect(
-      gateCheckPatternProblems({ kind: 'contains', file: 'a.md', pattern: '(?i)PASS' }),
-    ).toEqual([]);
-    expect(gateCheckPatternProblems({ kind: 'contains', file: 'a.md', pattern: 'a(b' })[0]).toMatch(
-      /^contains pattern \/a\(b\/ is not a regular expression JavaScript can run/,
-    );
-    expect(
-      gateCheckPatternProblems({
-        kind: 'valueGrounding',
-        file: 'a.md',
-        facts: [{ id: 'year', required: ['18(43'], forbidden: ['1844'] }],
-      }),
-    ).toHaveLength(1);
-    expect(
-      gateCheckPatternProblems({
-        kind: 'unsupportedClaims',
-        file: 'a.md',
-        sourceFiles: ['s.md'],
-        patterns: [{ pattern: 'first[' }, { pattern: 'only' }],
-      }),
-    ).toHaveLength(1);
-  });
-
-  it('checks stdlib pattern scripts and skips patterns filled from parameters', () => {
-    expect(
-      stepGatePatternProblems({
-        at: 'completion',
-        scripts: [
-          { name: 'checkContains', scope: 'standard', inputs: { file: 'a.md', pattern: 'x)' } },
-          {
-            name: 'checkContains',
-            scope: 'standard',
-            inputs: { file: 'a.md', pattern: '{{topic}}(' },
-          },
-          { name: 'checkContains', scope: 'project', inputs: { pattern: 'x)' } },
-        ],
-      }),
-    ).toHaveLength(1);
   });
 });

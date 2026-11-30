@@ -168,7 +168,7 @@ describe('resuming a paused download', () => {
     const refused = onError.mock.calls[0]![0] as Error;
     expect(refused.message).toContain('Network access is off');
 
-    const resume = await screen.findByRole('button', { name: 'Resume' });
+    const resume = await screen.findByRole('button', { name: 'Resume download' });
     await waitFor(() => expect(resume).not.toBeDisabled());
     fireEvent.click(resume);
     await waitFor(() => expect(onError).toHaveBeenCalledTimes(2));
@@ -180,7 +180,7 @@ describe('resuming a paused download', () => {
     const { host, onError, mount } = fixture();
     host.listModelDownloads.mockResolvedValue([paused]);
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume download' }));
     await waitFor(() => expect(host.resumeModelDownload).toHaveBeenCalledWith('download-1'));
     expect(onError).not.toHaveBeenCalled();
   });

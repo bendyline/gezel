@@ -62,9 +62,9 @@ describe('GET /api/requests', () => {
         taskRefs: [task.ref],
       }),
     ]);
-    // A task made from steps names its plan after itself, and a plan's name
-    // is never offered as what the person asked for.
-    expect(requests[0]).not.toHaveProperty('title');
+    // A task made from steps copies its title into an inline plan; that title
+    // is still the person's, so it names the request (taskPersonName).
+    expect(requests[0]?.title).toBe('October invoices');
     expect(requests[0]?.key).toBe(`${thread.id}@${task.requestRef?.at}`);
 
     const elsewhere = await get<ListRequestsResponse>('/api/requests?sessions=nobody');

@@ -10,6 +10,7 @@ import { api } from '../../api.js';
 import { DeliverableCard } from '../../components/DeliverableCard.js';
 import { openSavedResult } from '../../components/nav-actions.js';
 import { useAllChatEvents } from '../../components/use-chat-events.js';
+import { useApiRead } from '../../data/index.js';
 import { runtimeCapabilities } from '../../runtime-capabilities.js';
 
 interface SavedWork {
@@ -88,9 +89,9 @@ async function pageResults(project: Project): Promise<SavedWork[]> {
   return results;
 }
 
-async function recentWork(limit: number, signal: AbortSignal) {
+async function recentWork(limit: number, projects: readonly Project[], signal: AbortSignal) {
   let partial = false;
-  const [{ tasks }, { projects }] = await Promise.all([api.listTasks(), api.listProjects()]);
+  const { tasks } = await api.listTasks();
   const owners = new Map(projects.map((p) => [p.id, p]));
   const rows = new Map<string, SavedWork>();
   function add(item: SavedWork) {
@@ -161,6 +162,8 @@ async function recentWork(limit: number, signal: AbortSignal) {
 }
 
 export function RecentWork() {
+  const projectsRead = useApiRead('listProjects', []);
+  const projects = projectsRead.data?.projects;
   const [items, setItems] = useState<SavedWork[] | null>(null);
   const [limit, setLimit] = useState(pageSize);
   const [error, setError] = useState(false);
@@ -174,6 +177,8 @@ export function RecentWork() {
       refresh.current();
   });
   useEffect(() => {
+    if (!projects) return;
+    const owners = projects;
     const ctrl = new AbortController();
     let timer: number | undefined;
     let reading = false;
@@ -192,7 +197,7 @@ export function RecentWork() {
       changed = false;
       let active = false;
       try {
-        const result = await recentWork(limit + 1, ctrl.signal);
+        const result = await recentWork(limit + 1, owners, ctrl.signal);
         if (ctrl.signal.aborted) return;
         setItems(result.saved);
         setError(result.partial);
@@ -214,19 +219,26 @@ export function RecentWork() {
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [limit]);
+  }, [limit, projects]);
+  const failed = error || (!projects && !!projectsRead.error);
   return (
     <div className="home-recent-work" aria-label="Recent work">
-      {error && (
+      {failed && (
         <p role="alert">
           Some saved work could not be loaded.{' '}
-          <button type="button" onClick={() => refresh.current()}>
+          <button
+            type="button"
+            onClick={() => {
+              projectsRead.refresh();
+              refresh.current();
+            }}
+          >
             Try again
           </button>
         </p>
       )}
-      {!error && !items && <output>Looking for saved work…</output>}
-      {items?.length === 0 && !error && <p>Your saved results will appear here.</p>}
+      {!failed && !items && <output>Looking for saved work…</output>}
+      {items?.length === 0 && !failed && <p>Your saved results will appear here.</p>}
       {items?.slice(0, limit).map((item) => (
         <DeliverableCard
           key={key(item)}
