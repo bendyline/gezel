@@ -28,17 +28,13 @@ import {
 import { rewritePromptDraftFileRefs } from '../prompt-drafts.js';
 import { PROMPT_FOOTPRINT_POLICY, resolvePromptFootprint } from '../prompt-footprint.js';
 import type { BuiltInstructions } from '../prompt/instructions.js';
-import { formatAnswerSeed, outstandingSessionQuestion } from '../question-format.js';
+import { outstandingSessionQuestion } from '../question-format.js';
 import { parseRemoteModelId, remoteChatFetch } from '../remote/index.js';
 import { resolveRoleId, roleForMatching } from '../roles/index.js';
 import {
   type AnswerQuestionRequest,
-  AskQuestionRequestSchema,
-  type GezelConfig,
-} from '../schemas/api.js';
-import {
   type CreateGezelRequest,
-  MessageGezelRequestSchema,
+  type GezelConfig,
   UpdateConfigRequestSchema,
 } from '../schemas/api.js';
 import type { ProjectTypeTool } from '../schemas/catalog.js';
@@ -98,8 +94,8 @@ import { PORTABLE_HANDOFF_LIMITS } from './inference-limits.js';
 import { resolvePortableKlerkModel } from './klerk-model.js';
 import { PortableEngineHost } from './local-loop-host.js';
 import {
+  deliverPortableCrewMessage,
   portableFileTurnContext,
-  preparePortableMessage,
   validatePortableMessageHints,
 } from './message-delivery.js';
 import { handlePortableModelsRoute, modelBudget } from './model-budget.js';
@@ -123,7 +119,7 @@ import {
 } from './project-type-support.js';
 import { type PortableProjectType, PortableProjectTypes } from './project-types.js';
 import { AbortedWhileQueuedError, type Lane, ProviderQueue, runInQueue } from './provider-queue.js';
-import { answeredQuestion } from './questions.js';
+import { handlePortableQuestionRoute } from './question-routes.js';
 import { type PortableQueueHost, handlePortableQueueRoute } from './queue-routes.js';
 import {
   type PortablePairedServer,
@@ -2868,53 +2864,22 @@ export class PortableProductService {
       );
     if (resource === 'reminders' && !id && method === 'GET')
       return json({ reminders: await this.store.listReminders() });
-    if (resource === 'questions') {
-      if (!id && method === 'GET')
-        return json({
-          questions: await this.store.listQuestions({
-            projectId: query.get('project') ?? undefined,
-            pending: !query.get('project') || query.get('pending') === 'true',
-          }),
-        });
-      if (!id && method === 'POST') {
-        const result = await this.store.askQuestion(AskQuestionRequestSchema.parse(body));
-        this.emit(await this.session(result.question.sessionId), {
-          type: 'question_asked',
-          question: result.question,
-        });
-        return json(
-          { questionId: result.question.id, ...(result.deduped ? { deduped: true } : {}) },
-          result.deduped ? 200 : 201,
-        );
-      }
-      if (id && action === 'answer' && method === 'POST') {
-        const current = await this.store.getQuestion(id);
-        if (!current) throw new ProductError('Question not found', 404);
-        if (current.answer) return json(current);
-        const answered = answeredQuestion(current, body, new Date().toISOString());
-        if (answered.answer!.silentSkip) {
-          const saved = await this.store.answerQuestion(id, body);
-          this.emit(
-            { id: saved.sessionId, gezelId: saved.gezelId, projectId: saved.projectId },
-            { type: 'question_answered', question: saved },
-          );
-          return json(saved);
-        }
-        const activation = current.taskRef
-          ? (await this.store.getTaskLifecycle(current.taskRef))?.activationId
-          : undefined;
-        await this.startTurn(
-          current.sessionId,
-          { message: formatAnswerSeed(answered) },
-          undefined,
-          false,
-          { id, input: body },
-        );
-        if (current.taskRef)
-          void this.continueTaskAfterAnswer(current.sessionId, current.taskRef, activation);
-        return json(await this.store.getQuestion(id));
-      }
-    }
+    const questionResponse = await handlePortableQuestionRoute(
+      {
+        store: this.store,
+        session: (sessionId) => this.session(sessionId),
+        emit: (session, event) => this.emit(session, event),
+        answerTurn: (sessionId, message, answer) =>
+          this.startTurn(sessionId, { message }, undefined, false, answer),
+        continueTaskAfterAnswer: (sessionId, ref, activation) =>
+          this.continueTaskAfterAnswer(sessionId, ref, activation),
+      },
+      method,
+      parts,
+      body,
+      query,
+    );
+    if (questionResponse) return questionResponse;
     const taskResponse = await this.tasks.route(method, url.pathname, body, query);
     if (taskResponse) return taskResponse;
     if (resource === 'projects' && id && action === 'craftbooks' && method === 'GET')
@@ -2976,45 +2941,21 @@ export class PortableProductService {
           resource === 'gezels' ? id : undefined,
         ),
       );
-    if (resource === 'gezels' && id && action === 'message' && !child && method === 'POST') {
-      this.assertNoConflict();
-      if (!isEngagementAllowed(await this.store.readConfig()))
-        throw new ProductError(
-          'AI engagement is off. Turn it on in Settings to send a message.',
-          403,
-        );
-      const message = MessageGezelRequestSchema.parse(body);
-      if (message.suppressReply !== true)
-        throw new ProductError(
-          'This host supports one-way crew messages. Set suppressReply to true; automatic reply routing requires desktop execution.',
-          501,
-        );
-      const epoch = this.handoffEpoch;
-      const check = () => {
-        if (epoch !== this.handoffEpoch || this.suspended)
-          throw new ProductError('This message was stopped before delivery began.', 409);
-      };
-      const prepared = await preparePortableMessage(this.store, id, message, !!this.scripts, check);
-      check();
-      const delivered = await this.submit(
-        prepared.session.id,
+    if (resource === 'gezels' && id && action === 'message' && !child && method === 'POST')
+      return deliverPortableCrewMessage(
         {
-          message: `[Message from ${prepared.from.gezelName}]: ${message.text}`,
-          fileTurnIntent: message.fileTurnIntent,
+          store: this.store,
+          hasScripts: !!this.scripts,
+          assertNoConflict: () => this.assertNoConflict(),
+          stopWatch: () => {
+            const epoch = this.handoffEpoch;
+            return () => epoch !== this.handoffEpoch || this.suspended;
+          },
+          submit: (sessionId, message, delivery) => this.submit(sessionId, message, delivery),
         },
-        {
-          from: prepared.from,
-          expectedDeliverable: message.expectedDeliverable,
-        },
+        id,
+        body,
       );
-      return json({
-        accepted: true,
-        sessionId: prepared.session.id,
-        toGezelId: prepared.session.gezelId,
-        toGezelName: prepared.toName,
-        deliveryState: delivered.queued ? 'queued' : 'dispatched',
-      });
-    }
     // Entity and file dispatch lives below the same public API boundary.
     return handlePortableEntityRoute(this.entityRouteHost(), request, url, body, parts);
   }
