@@ -18,12 +18,43 @@ import { z } from 'zod';
  * The first pack is DocBlocks' docbench (`@bendyline/docblocks-bench`), whose
  * `src/contract.ts` is the TypeScript side of this contract. Change both
  * together; bump {@link BENCH_PACK_SCHEMA_VERSION} on a breaking change.
+ *
+ * Version 2 (Molen's meshbench, `scripts/meshbench` in the Molen repository)
+ * adds what a benchmark of drawn output needs: arms (one model asked in
+ * several ways), files beside an outcome (a GLB, rendered views, a judge
+ * sheet), a per-round trace for answers built over several turns, a `visual`
+ * judge mode, and a feature checklist and identification choices for the
+ * judge. Its fields are refused on a version-1 document, and a harness that
+ * knows only version 1 refuses a version-2 pack outright instead of silently
+ * dropping what it does not understand.
  */
 
+/** The version DocBlocks' docbench pack speaks. */
 export const BENCH_PACK_SCHEMA_VERSION = 1;
+/** The newest version this harness reads. */
+export const BENCH_PACK_LATEST_SCHEMA_VERSION = 2;
 
 const Id = z.string().min(1).max(120);
 const Fraction = z.number().min(0).max(1);
+const SchemaVersion = z.union([z.literal(1), z.literal(2)]);
+
+/** Version-2 fields present on a version-1 document: a pack mixing contracts. */
+function versionTwoFieldsOn(
+  value: { schemaVersion: number } & Record<string, unknown>,
+  fields: readonly string[],
+  ctx: z.RefinementCtx,
+): void {
+  if (value.schemaVersion !== 1) return;
+  for (const field of fields) {
+    if (value[field] !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: [field],
+        message: `${field} needs schemaVersion 2`,
+      });
+    }
+  }
+}
 
 export const BenchFamilySchema = z.object({
   id: Id,
@@ -42,11 +73,13 @@ export type BenchJudgeAxis = z.infer<typeof BenchJudgeAxisSchema>;
 /**
  * How a case is judged. `rubric`: each axis scored 0–10. `matcher`: the judge
  * matches output items against an answer key and labels each item; the
- * harness computes recall, precision and F1 from the labels.
+ * harness computes recall, precision and F1 from the labels. `visual`
+ * (version 2): a rendered picture judged from pixels alone, with the case's
+ * feature checklist and identification choices; the harness owns its prompts.
  */
 export const BenchJudgeSpecSchema = z.object({
   rubricId: Id,
-  mode: z.enum(['rubric', 'matcher']),
+  mode: z.enum(['rubric', 'matcher', 'visual']),
   axes: z.array(BenchJudgeAxisSchema),
   vision: z.boolean().optional(),
   matchWeight: Fraction.optional(),
@@ -66,19 +99,50 @@ export const BenchTaskInfoSchema = z.object({
   /** Weight within its family; 1 when absent. */
   weight: z.number().positive().optional(),
   judge: BenchJudgeSpecSchema.nullable(),
-  cases: z.array(z.object({ id: Id, label: z.string() })).min(1),
+  cases: z
+    .array(
+      z.object({
+        id: Id,
+        label: z.string(),
+        /** Version 2: subsets and attributes a harness selects on (`grid`, `tier-2`). */
+        tags: z.array(Id).optional(),
+      }),
+    )
+    .min(1),
 });
 export type BenchTaskInfo = z.infer<typeof BenchTaskInfoSchema>;
 
-export const BenchPackManifestSchema = z.object({
-  schemaVersion: z.literal(BENCH_PACK_SCHEMA_VERSION),
+/** Version 2: one way of asking, such as a format with or without feedback rounds. */
+export const BenchArmSchema = z.object({
   id: Id,
-  version: z.string().min(1),
-  /** The fixture set (`public`, or a swapped-in holdout) and a hash of its content. */
-  fixtures: z.object({ id: Id, sha256: z.string().regex(/^[0-9a-f]{64}$/u) }).optional(),
-  families: z.array(BenchFamilySchema).min(1),
-  tasks: z.array(BenchTaskInfoSchema).min(1),
+  label: z.string().min(1),
+  format: Id.optional(),
+  feedback: Id.optional(),
+  rounds: z.number().int().min(1).max(20).optional(),
 });
+export type BenchArm = z.infer<typeof BenchArmSchema>;
+
+export const BenchPackManifestSchema = z
+  .object({
+    schemaVersion: SchemaVersion,
+    id: Id,
+    version: z.string().min(1),
+    /** The fixture set (`public`, or a swapped-in holdout) and a hash of its content. */
+    fixtures: z.object({ id: Id, sha256: z.string().regex(/^[0-9a-f]{64}$/u) }).optional(),
+    families: z.array(BenchFamilySchema).min(1),
+    tasks: z.array(BenchTaskInfoSchema).min(1),
+    arms: z.array(BenchArmSchema).optional(),
+  })
+  .superRefine((value, ctx) => {
+    versionTwoFieldsOn(value, ['arms'], ctx);
+    if (value.schemaVersion === 1 && value.tasks.some((task) => task.judge?.mode === 'visual')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['tasks'],
+        message: 'a visual judge needs schemaVersion 2',
+      });
+    }
+  });
 export type BenchPackManifest = z.infer<typeof BenchPackManifestSchema>;
 
 export const BenchCheckSchema = z.object({
@@ -113,14 +177,66 @@ export const BenchAnswerKeyItemSchema = z.object({
 });
 export type BenchAnswerKeyItem = z.infer<typeof BenchAnswerKeyItemSchema>;
 
+/** Version 2: a feature the request names, and how much its absence matters (3 most). */
+export const BenchChecklistItemSchema = z.object({
+  id: Id,
+  feature: z.string().min(1),
+  importance: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+});
+export type BenchChecklistItem = z.infer<typeof BenchChecklistItemSchema>;
+
 export const BenchJudgeInputSchema = z.object({
   rubricId: Id,
   context: z.string(),
   answerKey: z.array(BenchAnswerKeyItemSchema).optional(),
   items: z.array(z.object({ id: Id, text: z.string() })).optional(),
   reference: z.string().optional(),
+  /** Version 2, visual: the features to check in the picture. */
+  checklist: z.array(BenchChecklistItemSchema).optional(),
+  /** Version 2, visual: what the picture should be identified as, among choices. */
+  identify: z
+    .object({ answer: z.string().min(1), choices: z.array(z.string().min(1)).min(2).max(20) })
+    .refine((value) => value.choices.includes(value.answer), {
+      message: 'the answer must be one of the choices',
+    })
+    .optional(),
+  /** Version 2, visual: a code drawn on the judge's sheet; a verdict must read it back. */
+  sheetCode: z.string().min(1).max(32).optional(),
 });
 export type BenchJudgeInput = z.infer<typeof BenchJudgeInputSchema>;
+
+/** Version 2: a file written beside an outcome, by path relative to the outcome's directory. */
+export const BenchFileSchema = z.object({
+  role: Id,
+  path: z
+    .string()
+    .min(1)
+    .max(400)
+    .refine(
+      (path) =>
+        !path.startsWith('/') && !/^[a-z]:/iu.test(path) && !path.split(/[\\/]/u).includes('..'),
+      {
+        message: 'a relative path inside the outcome directory',
+      },
+    ),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/u),
+  bytes: z.number().int().min(0),
+});
+export type BenchFile = z.infer<typeof BenchFileSchema>;
+
+/** Version 2: one round of an answer built over several turns. */
+export const BenchRoundSchema = z.object({
+  round: z.number().int().min(0),
+  usable: z.boolean(),
+  /** How far the round got, such as `built`, `parse`, `compile` or `done`. */
+  stage: z.string().min(1).max(40),
+  finishReason: z.enum(['stop', 'length', 'cancelled', 'error']).optional(),
+  message: z.string().optional(),
+  findings: z.array(z.string()).optional(),
+  notes: z.array(z.string()).optional(),
+  metrics: z.record(z.string(), z.number()).optional(),
+});
+export type BenchRound = z.infer<typeof BenchRoundSchema>;
 
 const TokenCount = z.number().int().min(0).nullable();
 
@@ -133,25 +249,34 @@ export const BenchCallSchema = z.object({
 });
 export type BenchCall = z.infer<typeof BenchCallSchema>;
 
-export const BenchCaseOutcomeSchema = z.object({
-  schemaVersion: z.literal(BENCH_PACK_SCHEMA_VERSION),
-  packVersion: z.string().min(1),
-  taskId: Id,
-  caseId: Id,
-  trial: z.number().int().min(0),
-  seed: z.number().int().nullable(),
-  model: z.string().min(1),
-  contextWindow: z.number().int().positive().nullable(),
-  usable: z.boolean(),
-  checks: z.array(BenchCheckSchema),
-  artifact: BenchArtifactSchema.nullable(),
-  judgeInput: BenchJudgeInputSchema.nullable(),
-  calls: z.array(BenchCallSchema),
-  /** `infra`: the endpoint failed; the case says nothing about the model. */
-  error: z.object({ class: z.enum(['model', 'infra']), message: z.string() }).nullable(),
-  notes: z.array(z.string()),
-  ms: z.number().min(0),
-});
+export const BenchCaseOutcomeSchema = z
+  .object({
+    schemaVersion: SchemaVersion,
+    packVersion: z.string().min(1),
+    taskId: Id,
+    caseId: Id,
+    trial: z.number().int().min(0),
+    seed: z.number().int().nullable(),
+    model: z.string().min(1),
+    contextWindow: z.number().int().positive().nullable(),
+    usable: z.boolean(),
+    checks: z.array(BenchCheckSchema),
+    artifact: BenchArtifactSchema.nullable(),
+    judgeInput: BenchJudgeInputSchema.nullable(),
+    calls: z.array(BenchCallSchema),
+    /** `infra`: the endpoint failed; the case says nothing about the model. */
+    error: z.object({ class: z.enum(['model', 'infra']), message: z.string() }).nullable(),
+    notes: z.array(z.string()),
+    ms: z.number().min(0),
+    /** Version 2: the arm the outcome was asked under. */
+    arm: Id.optional(),
+    files: z.array(BenchFileSchema).optional(),
+    trace: z.array(BenchRoundSchema).optional(),
+    metrics: z.record(z.string(), z.number()).optional(),
+  })
+  .superRefine((value, ctx) =>
+    versionTwoFieldsOn(value, ['arm', 'files', 'trace', 'metrics'], ctx),
+  );
 export type BenchCaseOutcome = z.infer<typeof BenchCaseOutcomeSchema>;
 
 export const BenchEventSchema = z.discriminatedUnion('type', [

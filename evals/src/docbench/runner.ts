@@ -21,12 +21,11 @@
  * model the product never runs.
  */
 
-import { writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createTrustingFetch } from '@bendyline/gezel-client/node';
 import type { BenchEvent, BenchPackManifest } from '@bendyline/gezel/eval';
+import { startTrialEndpoint } from '../bench/trial-daemon.ts';
 import {
   cloneModelDirIntoTrial,
   defaultCacheRoot,
@@ -37,7 +36,6 @@ import {
 } from '../model-cache.ts';
 import { chatModelInstallIdentity } from '../model-sources.ts';
 import { appleFmHelperPath } from '../providers.ts';
-import { shutdownTrialDaemon, spawnTrialDaemon } from '../spawn.ts';
 import { type ReferenceModel, referenceModel, startCliEndpoint } from './cli-endpoint.ts';
 import { type PackCommand, readOutcomes, runPackTrial } from './pack.ts';
 
@@ -242,66 +240,28 @@ async function generateOnDaemon(
   log: (line: string) => void,
   engine: { readonly provider: 'llama-cpp' | 'apple-foundation-models'; readonly modelId: string },
 ): Promise<{ infraRetried: number; contextWindow: number | null }> {
-  let spawned: Awaited<ReturnType<typeof spawnTrialDaemon>> | null = null;
+  const target = await startTrialEndpoint({
+    home,
+    provider: engine.provider,
+    modelId: engine.modelId,
+    launchContext: DOCBENCH_LAUNCH_CONTEXT,
+    ...(options.llamaBin ? { llamaBin: options.llamaBin } : {}),
+    daemonLogPath: join(options.modelDir, 'daemon.log'),
+    log,
+  });
   try {
-    const daemon = await spawnTrialDaemon({
-      home,
-      ...(options.llamaBin ? { llamaBin: options.llamaBin } : {}),
-      stderrLogPath: join(options.modelDir, 'daemon.log'),
-      extraEnv: {
-        GEZEL_LLAMA_NUM_CTX: String(DOCBENCH_LAUNCH_CONTEXT),
-        // Routing would move work off the model under test.
-        GEZEL_MODEL_ROUTING: 'off',
-        ...(engine.provider === 'apple-foundation-models'
-          ? { GEZEL_APPLE_FM_BIN: appleFmHelperPath() ?? '' }
-          : {}),
-      },
-    });
-    spawned = daemon;
-    await daemon.client.updateConfig({
-      provider: engine.provider,
-      defaultModel: { [engine.provider]: engine.modelId },
-      firstRunCompleted: true,
-      // One request at a time: what a laptop does, and what makes a seed reproducible.
-      providerConcurrency: { [engine.provider]: 1 },
-      // The daemon installs a Meester oversight task at boot, and inside the
-      // night window the night shift runs it on the model under test, taking
-      // engine turns between the pack's requests (as `runner.ts` notes for
-      // every trial). A benchmark round must not depend on the wall clock.
-      nightShift: { enabled: false },
-    });
-
-    const endpoint = `${daemon.baseUrl}/v1`;
-    const model = `${engine.provider}:${engine.modelId}`;
-    const caFile = daemon.cert ? join(home, 'daemon-ca.pem') : undefined;
-    if (caFile && daemon.cert) writeFileSync(caFile, daemon.cert);
-
-    // Load the model before the clock starts on any case, and fail fast if it cannot load.
-    const doFetch = daemon.cert ? createTrustingFetch({ cert: daemon.cert }) : fetch;
-    const warmup = await doFetch(`${endpoint}/chat/completions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${daemon.token}` },
-      body: JSON.stringify({
-        model,
-        messages: [{ role: 'user', content: 'Reply with exactly: OK' }],
-        reasoning_effort: 'none',
-        max_tokens: 8,
-        stream: false,
-      }),
-    });
-    if (!warmup.ok) {
-      throw new Error(
-        `the model did not load: HTTP ${String(warmup.status)} ${(await warmup.text()).slice(0, 300)}`,
-      );
-    }
-    log('loaded');
     return await runTrials(
       options,
-      { endpoint, model, token: daemon.token, ...(caFile ? { caFile } : {}) },
+      {
+        endpoint: target.endpoint,
+        model: target.model,
+        token: target.token,
+        ...(target.caFile ? { caFile: target.caFile } : {}),
+      },
       log,
     );
   } finally {
-    if (spawned) await shutdownTrialDaemon(spawned);
+    await target.close();
   }
 }
 
