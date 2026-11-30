@@ -2127,15 +2127,14 @@ describe('ChatManager — listSessions', () => {
 
 async function waitForCondition(
   cond: () => boolean | Promise<boolean>,
-  timeoutMs = 5000,
+  timeoutMs = 20_000,
 ): Promise<void> {
-  // Default bumped from 2s → 5s. Most call sites poll for fan-out
-  // background writes (memory extraction, cross-gezel handoffs) that
-  // each chain through createSession + sendAndWait + writeSession.
-  // Under the concurrent test-runner load `pnpm test` produces, 2s
-  // was occasionally insufficient and produced false flakes; 5s is
-  // generous enough that a real bug still surfaces within a single
-  // CI run while transient slowness no longer trips us.
+  // Most call sites wait on cross-gezel handoffs, and every hop opens a
+  // session that boots a real gezel-mcp child: about 0.9 s each on an idle
+  // machine. The reply-and-respond test waits through two, and missed 5 s
+  // in a loaded full `pnpm test` (2026-11-30). The poll returns as soon as
+  // the condition holds, so the ceiling only bounds a real failure, and
+  // stays under the suite's 30 s testTimeout so that failure names this.
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (await cond()) return;

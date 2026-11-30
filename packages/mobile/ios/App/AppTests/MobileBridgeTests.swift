@@ -308,14 +308,15 @@ final class MobileBridgeTests: XCTestCase {
 
     @MainActor
     func testSharedProductAndNativeStreamingChat() async throws {
-        var candidate: WKWebView?
+        var candidate: MainViewController?
         for _ in 0..<100 {
             candidate = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                .flatMap(\.windows).compactMap { $0.rootViewController as? MainViewController }.first?.webView
-            if candidate != nil { break }
+                .flatMap(\.windows).compactMap { $0.rootViewController as? MainViewController }.first
+            if candidate?.webView != nil { break }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        let view = try XCTUnwrap(candidate)
+        let host = try XCTUnwrap(candidate)
+        let view = try XCTUnwrap(host.webView)
         func waitForApp() async throws {
             for _ in 0..<600 {
                 if (try? await view.evaluateJavaScript("Boolean(!window.__gezelReloadMarker && document.querySelector('[data-testid=\"app-sidebar\"]') && window.Capacitor?.Plugins?.GezelMobile)")) as? Bool == true { return }
@@ -379,12 +380,26 @@ final class MobileBridgeTests: XCTestCase {
             // Stop bridge access before restoring the dedicated simulator's prior product tree.
             _ = try? await view.callAsyncJavaScript("const p = window.Capacitor.Plugins.GezelMobile; await p.releaseModel(); await p.listProductFiles({path:''}); return true;", arguments: [:], in: nil, contentWorld: .page)
             view.stopLoading()
-            view.configuration.userContentController.removeAllScriptMessageHandlers()
+            host.bridgeMessagesHeld = true
             try fm.removeItem(at: product)
             try fm.moveItem(at: backup, to: product)
             if let priorInventory { try priorInventory.write(to: inventory, options: .atomic) }
             else { try? fm.removeItem(at: inventory) }
             try? fm.removeItem(at: root.appendingPathComponent("models/\(model.id).gguf"))
+            // Later tests share this page. The page still holds this test's
+            // state, so it is replaced while held, and only a fresh page,
+            // which has read nothing, gets the bridge back.
+            _ = try? await view.evaluateJavaScript("window.__gezelReloadMarker = true")
+            view.reload()
+            var replaced = false
+            for _ in 0..<300 {
+                if (try? await view.evaluateJavaScript("window.__gezelReloadMarker === true")) as? Bool == false { replaced = true; break }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            XCTAssertTrue(replaced, "The page holding this test's state was not replaced; its bridge stays held")
+            guard replaced else { return }
+            host.bridgeMessagesHeld = false
+            view.reload()
         }
         let seeded = try await run(#"""
             check(window.Capacitor.getPlatform() === 'ios', 'Native iOS host is required');
