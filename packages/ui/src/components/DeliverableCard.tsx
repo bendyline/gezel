@@ -1,16 +1,22 @@
 import {
+  type Project,
   type ReferencedFile,
   type TaskDeliverable,
   deliverableFormatLabel,
   deliverableFormatNoun,
+  documentExportTypes,
+  isSharedLibraryProject,
+  projectManagedWorkspaceWritable,
   saveCopyFileName,
 } from '@bendyline/gezel';
 import { useContext, useEffect, useState } from 'react';
+import { api } from '../api.js';
 import { formatAbsoluteTime, formatRelativeTime } from '../relative-time.js';
 import { DeliverableCover, hasTextCover } from './DeliverableCover.js';
 import { FileTypeIcon } from './FileTypeIcon.js';
 import { GezelIcon } from './GezelIcon.js';
 import { formatFileSize } from './file-view-modes.js';
+import { openSavedResult } from './nav-actions.js';
 import { noteResultOpened } from './result-opened.js';
 import { ResultStageContext } from './result-stage.js';
 
@@ -58,7 +64,10 @@ export interface DeliverableCardProps {
    * document's card, and the name "Save a copy…" offers. Absent, the file
    * name leads.
    */
-  title?: string;
+  title?: string | undefined;
+  /** A page action such as practicing the current deck. */
+  openLabel?: string;
+  project?: Project | undefined;
 }
 
 /** The desktop shell's reveal / save-a-copy bridges share this shape. */
@@ -79,7 +88,13 @@ export function DeliverableCard({
   onMakeChanges,
   projectName,
   title,
+  openLabel = 'Open',
+  project,
 }: DeliverableCardProps) {
+  const owner = deliverable.projectId ?? projectId;
+  const savedIn = project?.name ?? projectName;
+  const sharedLibrary = !!project && isSharedLibraryProject(project);
+  const workspaceEditable = !!project && projectManagedWorkspaceWritable(project);
   const board = deliverable.view === 'output-page';
   const [error, setError] = useState<string | null>(null);
   const stage = useContext(ResultStageContext);
@@ -92,8 +107,10 @@ export function DeliverableCard({
     : state === 'final'
       ? `Your ${deliverableFormatNoun(deliverable.path)}`
       : `${deliverableFormatLabel(deliverable.path)} · in progress`;
-  const workTitle = board ? undefined : title?.trim() || undefined;
-  const shownName = board ? (projectName ?? 'The project board') : (workTitle ?? name);
+  const workTitle = title?.trim() || undefined;
+  const shownName = workTitle ?? (board ? (savedIn ?? 'The project board') : name);
+  // An untitled board is already headed by its project's name.
+  const showSavedIn = !!savedIn && !(board && !workTitle);
   const covered = !board && state === 'final' && Boolean(maker) && hasTextCover(deliverable.path);
   const bridge = typeof window === 'undefined' ? undefined : window.__GEZEL__;
   const file: ReferencedFile = { kind: deliverable.kind, path: deliverable.path };
@@ -135,7 +152,7 @@ export function DeliverableCard({
     setError(null);
     try {
       const result = await action({
-        projectId,
+        projectId: owner,
         kind: deliverable.kind,
         path: deliverable.path,
         ...(suggestedName ? { suggestedName } : {}),
@@ -143,6 +160,68 @@ export function DeliverableCard({
       if (!result.ok) setError(result.error);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const markdown = !board && /\.(?:md|markdown)$/i.test(name);
+  const textFile = markdown || (!board && /\.txt$/i.test(name));
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const saveDocument = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const blob =
+        deliverable.kind === 'artifact'
+          ? await api.fetchProjectArtifactBlob(owner, deliverable.path)
+          : await api.fetchProjectWorkspaceBlob(owner, deliverable.path);
+      const { saveDocumentExport } = await import('./DocumentExport/save-document-export.js');
+      await saveDocumentExport(blob, saveCopyFileName(workTitle, deliverable.path) ?? name);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const actOnText = async (action: 'copy' | 'pdf' | 'docx') => {
+    setBusy(true);
+    setNotice('');
+    setError(null);
+    try {
+      const read =
+        deliverable.kind === 'artifact'
+          ? api.readProjectArtifact(owner, deliverable.path)
+          : api.readProjectWorkspaceFile(owner, deliverable.path);
+      if (action === 'copy') {
+        // WebKit requires the clipboard call in the original click gesture.
+        if (
+          typeof ClipboardItem !== 'undefined' &&
+          typeof navigator.clipboard.write === 'function'
+        ) {
+          const blob = read.then(({ content }) => new Blob([content], { type: 'text/plain' }));
+          await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+        } else {
+          await navigator.clipboard.writeText((await read).content);
+        }
+        setNotice('Copied.');
+      } else {
+        const [{ runExport }, { DEFAULT_OPTIONS }] = await Promise.all([
+          import('./DocumentExport/run-export.js'),
+          import('./DocumentExport/export-options.js'),
+        ]);
+        await runExport(
+          (await read).content,
+          saveCopyFileName(workTitle, deliverable.path) ?? name,
+          {
+            ...DEFAULT_OPTIONS,
+            format: action,
+          },
+        );
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -157,7 +236,7 @@ export function DeliverableCard({
       >
         <FileTypeIcon name={name} className="deliverable-card-compact-icon" />
         <span className="deliverable-card-compact-eyebrow">{eyebrow}</span>
-        <span className="deliverable-card-compact-name">{name}</span>
+        <span className="deliverable-card-compact-name">{shownName}</span>
       </button>
     );
   }
@@ -219,32 +298,37 @@ export function DeliverableCard({
           >
             {shownName}
           </span>
-          {board ? (
-            <span className="deliverable-card-meta">Opens in the project</span>
-          ) : (
-            (workTitle || deliverable.bytes !== undefined || deliverable.modifiedAt) && (
-              <span className="deliverable-card-meta">
-                {workTitle && (
-                  <span className="deliverable-card-file" title={deliverable.path}>
-                    {name}
-                  </span>
-                )}
-                {deliverable.bytes !== undefined &&
-                  `${workTitle ? ' · ' : ''}${formatFileSize(deliverable.bytes)}`}
-                {deliverable.modifiedAt && (
-                  <>
-                    {(workTitle || deliverable.bytes !== undefined) && ' · '}
-                    <time
-                      dateTime={deliverable.modifiedAt}
-                      title={formatAbsoluteTime(deliverable.modifiedAt)}
-                    >
-                      {formatRelativeTime(deliverable.modifiedAt)}
-                    </time>
-                  </>
-                )}
-              </span>
-            )
+          {showSavedIn && (
+            <span className="deliverable-card-meta">
+              {sharedLibrary && deliverable.kind === 'workspace'
+                ? 'Saved in Documents · available to all projects'
+                : `Saved in ${savedIn}`}
+            </span>
           )}
+          {board
+            ? !showSavedIn && <span className="deliverable-card-meta">Opens in the project</span>
+            : (workTitle || deliverable.bytes !== undefined || deliverable.modifiedAt) && (
+                <span className="deliverable-card-meta">
+                  {workTitle && (
+                    <span className="deliverable-card-file" title={deliverable.path}>
+                      {name}
+                    </span>
+                  )}
+                  {deliverable.bytes !== undefined &&
+                    `${workTitle ? ' · ' : ''}${formatFileSize(deliverable.bytes)}`}
+                  {deliverable.modifiedAt && (
+                    <>
+                      {(workTitle || deliverable.bytes !== undefined) && ' · '}
+                      <time
+                        dateTime={deliverable.modifiedAt}
+                        title={formatAbsoluteTime(deliverable.modifiedAt)}
+                      >
+                        {formatRelativeTime(deliverable.modifiedAt)}
+                      </time>
+                    </>
+                  )}
+                </span>
+              )}
         </span>
       </button>
       {(open || onMakeChanges || bridge?.showReferenceInFolder || bridge?.saveReferenceCopy) && (
@@ -255,7 +339,59 @@ export function DeliverableCard({
         >
           {open && (
             <button type="button" className="deliverable-card-open" onClick={open}>
-              Open
+              {openLabel}
+            </button>
+          )}
+          {!board &&
+            !textFile &&
+            bridge?.saveExportedFile &&
+            Object.hasOwn(documentExportTypes, ext.toLowerCase()) && (
+              <button
+                type="button"
+                className="secondary deliverable-card-action"
+                disabled={busy}
+                onClick={() => void saveDocument()}
+              >
+                Save to device
+              </button>
+            )}
+          {textFile && (deliverable.kind === 'artifact' || workspaceEditable) && (
+            <button
+              type="button"
+              className="secondary deliverable-card-action"
+              onClick={() => openSavedResult(projectId, deliverable)}
+            >
+              Edit
+            </button>
+          )}
+          {markdown && (
+            <button
+              type="button"
+              className="secondary deliverable-card-action"
+              disabled={busy}
+              onClick={() => void actOnText('pdf')}
+            >
+              Export PDF
+            </button>
+          )}
+          {markdown && project?.projectType?.id === 'quotes-and-bids' && (
+            <button
+              type="button"
+              className="secondary deliverable-card-action"
+              disabled={busy}
+              onClick={() => void actOnText('docx')}
+            >
+              Export Word
+            </button>
+          )}
+          {textFile && typeof navigator.clipboard?.writeText === 'function' && (
+            <button
+              type="button"
+              className="secondary deliverable-card-action"
+              disabled={busy}
+              onClick={() => void actOnText('copy')}
+            >
+              {/\b(list|checklist)\b/i.test(shownName) ? 'Copy list' : 'Copy text'}
             </button>
           )}
           {onMakeChanges && (
@@ -304,6 +440,7 @@ export function DeliverableCard({
           )}
         </div>
       )}
+      {notice && <output>{notice}</output>}
       {error && (
         <p className="error small deliverable-card-error" role="alert">
           {error}

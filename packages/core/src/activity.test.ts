@@ -327,6 +327,86 @@ describe('Activity shows one row per request', () => {
     expect(live?.map((r) => r.state)).toEqual(['ready', 'working']);
   });
 
+  // A canceled pull-request review sat under Next as "stopped working on
+  // this" for eleven days (2026-11-29).
+  it('gives a canceled request no row, and folds away its tasks', async () => {
+    const { resolveRequestTracks } = await import('./request-track/resolve.js');
+    const { stepDurationEstimates } = await import('./request-track/eta.js');
+    const bakery = await import('./request-track/fixtures/bakery.js');
+    const canceled = { ...bakery.invoices, status: 'canceled' } as Task;
+    const tasks = [canceled, bakery.invoiceShard];
+    const requests = resolveRequestTracks({
+      tasks,
+      threads: new Map([[bakery.meesterThread.id, bakery.meesterThread]]),
+      inflight: [],
+      waiting: [],
+      questions: [],
+      leadOf: () => 'dejan',
+      estimates: stepDurationEstimates([]),
+      now: bakery.NOW,
+    });
+    expect(requests.map((r) => r.state)).toEqual(['stopped']);
+    const result = resolveActivity({
+      tasks,
+      inflight: [],
+      waiting: [],
+      questions: [],
+      queues: queues(),
+      requests,
+    });
+    expect(result.items).toEqual([]);
+    expect(result.requests).toBeUndefined();
+  });
+
+  it('lists a working request’s parts still to start under Next, as one row', async () => {
+    const { resolveRequestTracks } = await import('./request-track/resolve.js');
+    const { stepDurationEstimates } = await import('./request-track/eta.js');
+    const bakery = await import('./request-track/fixtures/bakery.js');
+    const shard = (num: number) =>
+      ({
+        ...bakery.invoiceShard,
+        num,
+        ref: `bakery/${num}`,
+        title: `Invoice ${num}`,
+        workMs: 0,
+        craftbook: {
+          ...bakery.invoiceShard.craftbook,
+          steps: bakery.invoiceShard.craftbook.steps.map(({ completedAt: _, ...s }) => s),
+        },
+      }) as Task;
+    const tasks = [bakery.invoices, shard(5), shard(6)];
+    const requests = resolveRequestTracks({
+      tasks,
+      threads: new Map([[bakery.meesterThread.id, bakery.meesterThread]]),
+      inflight: [bakery.draftTurn],
+      waiting: [],
+      questions: [],
+      leadOf: () => 'dejan',
+      estimates: stepDurationEstimates([]),
+      now: bakery.NOW,
+    });
+    const { items } = resolveActivity({
+      tasks,
+      inflight: [bakery.draftTurn],
+      waiting: [],
+      questions: [],
+      queues: queues(),
+      requests,
+    });
+    const key = `mees-thread@${bakery.T(0)}`;
+    expect(items.map((i) => [i.id, i.section])).toEqual([
+      [`request:${key}`, 'working'],
+      [`request-next:${key}`, 'next'],
+    ]);
+    expect(items[1]).toMatchObject({
+      title: 'Make my October invoices for the three cafe clients',
+      detail: '2 parts still to start.',
+      upNextFor: key,
+      questionIds: [],
+    });
+    expect(items[1]?.requestKey).toBeUndefined();
+  });
+
   // A result used to leave Activity for good the moment its card was
   // dismissed, so the panel showed nothing of what had been made.
   it('keeps a finished request on record once its result is put away', async () => {

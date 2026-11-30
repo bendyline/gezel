@@ -4,6 +4,10 @@ interface MessageWithParent extends ThreadMessageLike {
   parentSession?: { sessionId: string };
 }
 
+interface SlotWithParent {
+  parentSession?: { sessionId: string };
+}
+
 export interface SessionTreeBranch {
   /** This session owns at least one visible child session. */
   hasChildren: boolean;
@@ -19,14 +23,18 @@ export interface NestedSessionThreads<M extends MessageWithParent, S, T, TS, I =
   branchBySession: Map<string, SessionTreeBranch>;
 }
 
-function parentIdFor<M extends MessageWithParent, S>(
+// A freshly launched worker's thread can hold nothing but its live row (its
+// kickoff prompt is a system turn the timeline hides), so the slot's link is
+// the only one there. Reading saved messages alone left that worker above
+// the turn that launched it until its first reply was saved.
+function parentIdFor<M extends MessageWithParent, S extends SlotWithParent>(
   item: Extract<TimelineThreadItem<M, S, unknown, unknown, unknown>, { kind: 'thread' }>,
 ): string | undefined {
   const rows = item.root ? [item.root, ...item.replies] : item.replies;
   for (const row of rows) {
-    if (row.kind === 'message' && row.msg.parentSession?.sessionId) {
-      return row.msg.parentSession.sessionId;
-    }
+    const parentId =
+      row.kind === 'message' ? row.msg.parentSession?.sessionId : row.slot.parentSession?.sessionId;
+    if (parentId) return parentId;
   }
   return undefined;
 }
@@ -68,7 +76,13 @@ export interface NestChildSessionOptions {
   splitAfterChildren?: boolean;
 }
 
-export function nestChildSessionThreads<M extends MessageWithParent, S, T, TS, I = never>(
+export function nestChildSessionThreads<
+  M extends MessageWithParent,
+  S extends SlotWithParent,
+  T,
+  TS,
+  I = never,
+>(
   items: Array<TimelineThreadItem<M, S, T, TS, I>>,
   options: NestChildSessionOptions = {},
 ): NestedSessionThreads<M, S, T, TS, I> {

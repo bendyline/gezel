@@ -45,7 +45,9 @@ export interface SchedulerOptions {
    * stuck-step sweep asks it whether a step's handoff is already queued or in
    * flight before treating the step as stalled.
    */
-  runner?: () => Pick<TaskRunner, 'hasHandoffFor' | 'isHeldForNightShift'> | undefined;
+  runner?: () =>
+    | Pick<TaskRunner, 'hasHandoffFor' | 'hasLiveHandoffInProject' | 'isHeldForNightShift'>
+    | undefined;
   intervalMs?: number;
   /** Clock override for tests. */
   now?: () => Date;
@@ -147,7 +149,7 @@ export class TaskScheduler {
   private readonly chat?: ChatManager;
   private readonly store?: Store;
   private readonly runner?: () =>
-    | Pick<TaskRunner, 'hasHandoffFor' | 'isHeldForNightShift'>
+    | Pick<TaskRunner, 'hasHandoffFor' | 'hasLiveHandoffInProject' | 'isHeldForNightShift'>
     | undefined;
   private readonly intervalMs: number;
   private readonly now: () => Date;
@@ -621,7 +623,7 @@ export class TaskScheduler {
     await this.manager
       .appendNote(task.projectId, task.num, {
         text: noteText,
-        author: { kind: 'user' },
+        author: { kind: 'workflow' },
         stepId: step.id,
       })
       .catch(() => {});
@@ -877,6 +879,21 @@ export class TaskScheduler {
     // message on a different project just throws "already in flight".
     if (this.chat.isProjectActive(project.id)) {
       trace('skip meester nudge — a session in this project is mid-turn');
+      return;
+    }
+    // Between two turns nobody is mid-turn, but the work has not stopped:
+    // a gate verdict or a queued message waits on a session, or the runner
+    // holds the next step's handoff. A check-in fired into that gap took
+    // the engine ahead of the next step, and the lead answered it by
+    // re-briefing the worker in a second session that duplicated the step
+    // (pull-request-review on MLX and llama.cpp, 2026-11-29: report steps
+    // of 23 and 44 minutes against 16).
+    if (this.chat.isProjectTurnPending(project.id)) {
+      trace('skip meester nudge — a session in this project has a send queued');
+      return;
+    }
+    if (this.runner?.()?.hasLiveHandoffInProject(project.id)) {
+      trace('skip meester nudge — a task step handoff in this project is queued or in flight');
       return;
     }
     if (this.chat.isGezelActive(project.voormanGezelId)) {

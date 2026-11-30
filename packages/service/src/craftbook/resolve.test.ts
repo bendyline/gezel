@@ -45,6 +45,7 @@ const FULL: CraftbookTemplateManifest = CraftbookTemplateManifestSchema.parse({
   services: [{ kind: 'web-search' }],
   diffpackCapable: true,
   capabilityFloor: 'small',
+  modelNeed: 'light',
   contract: {
     goal: 'Everything, done.',
     deliverables: [{ id: 'out', path: 'out.md', kind: 'markdown-doc', description: 'The result' }],

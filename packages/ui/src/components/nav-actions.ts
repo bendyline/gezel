@@ -1,4 +1,5 @@
-import type { ActivitySection } from '@bendyline/gezel';
+import type { ActivitySection, TaskDeliverable } from '@bendyline/gezel';
+import { requestOutputPaneFullWindow } from './output-pane-maximize.js';
 import { type OpenFileIntent, queueOpenFile } from './pending-open-file.js';
 import { type OpenHandboekIntent, queueOpenHandboek } from './pending-open-handboek.js';
 import { type OpenKnowledgeIntent, queueOpenKnowledge } from './pending-open-knowledge.js';
@@ -127,4 +128,21 @@ export function runNavActions(actions: NavAction[]): void {
       window.dispatchEvent(new CustomEvent(action.type, { detail: action.detail }));
     }
   }
+}
+
+/** Result cards open the saved file in its owning project, or its declared app page. */
+export function openSavedResult(projectId: string, file: TaskDeliverable): void {
+  const owner = file.projectId ?? projectId;
+  if (file.view === 'output-page') {
+    requestOutputPaneFullWindow(owner);
+    navigateToTab({ kind: 'project', id: owner });
+    return;
+  }
+  runNavActions(
+    openProjectFileActions({
+      projectId: owner,
+      path: file.path,
+      source: file.kind === 'artifact' ? 'artifacts' : 'workspace',
+    }),
+  );
 }

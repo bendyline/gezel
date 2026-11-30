@@ -1,4 +1,15 @@
+import type { TaskNoteAuthor } from '@bendyline/gezel';
 import { isProjectMainGezel, plainRoleTitle, roleForMatching } from '@bendyline/gezel';
+
+/**
+ * Who wrote a task note, as the person reads it: a gezel by name, the person
+ * as "You", and the notes Gezel writes itself (gate verdicts, pauses) as
+ * "Gezel", so a check's rejection never reads as something the person said.
+ */
+export function taskNoteAuthorLabel(author: TaskNoteAuthor): string {
+  if (author.kind === 'gezel') return author.name;
+  return author.kind === 'workflow' ? 'Gezel' : 'You';
+}
 
 /**
  * Words for a project's main crew member. Every project is assigned one

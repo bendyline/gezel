@@ -815,6 +815,50 @@ describe('TaskManager', () => {
     expect(after?.activeStepId).toBe(collectId);
   });
 
+  // 2026-11-29: a pull request review's merge step ran its setup when it
+  // was activated, before any batch had finished, and was re-dispatched
+  // without running it again, so its coverage ledger stayed empty.
+  it('redispatchActiveStep can make the runner run the step setup again', async () => {
+    const t = await tasks.create('website', {
+      title: 'Fan out then collect',
+      assignee: { kind: 'user' },
+      steps: [{ name: 'Draft' }, { name: 'Collect' }],
+    });
+    await tasks.completeStep('website', t.num, t.craftbook.steps[0]!.id);
+    const active = (await tasks.get('website', t.num))!;
+    const collectId = active.craftbook.steps[1]!.id;
+    const merged = active.craftbook.steps[1]!.lastActivatedAt!;
+    await store.writeTask({
+      ...active,
+      craftbook: {
+        ...active.craftbook,
+        steps: active.craftbook.steps.map((step) =>
+          step.id === collectId
+            ? {
+                ...step,
+                onEnter: [{ name: 'mergeCorpusCoverage', scope: 'standard', inputs: {} }],
+                onEnterCompletedAt: merged,
+              }
+            : step,
+        ),
+      },
+    });
+    const seen: Array<string | undefined> = [];
+    tasks.setStepActivatedHook(async (ctx) => {
+      seen.push(ctx.newStep.onEnterCompletedAt);
+    });
+
+    await tasks.redispatchActiveStep('website', t.num, 'a child settled');
+    await tasks.redispatchActiveStep('website', t.num, 'last fanout child settled', {
+      rerunOnEnter: true,
+    });
+
+    expect(seen).toEqual([merged, undefined]);
+    const after = (await tasks.get('website', t.num))!.craftbook.steps[1]!;
+    expect(after.onEnterCompletedAt).toBeUndefined();
+    expect(after.lastActivatedAt).toBe(merged);
+  });
+
   it('redispatchActiveStep is a no-op for a task that is not active', async () => {
     const t = await tasks.create('website', {
       title: 'Parked',

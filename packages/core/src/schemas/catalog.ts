@@ -26,6 +26,7 @@ import {
   CraftbookSpawnSchema,
   CraftbookStepSchema,
   CraftbookToolsetNeedSchema,
+  ModelNeedSchema,
   ModelTierSchema,
 } from './craftbook.js';
 import { ProviderNameSchema } from './gezel.js';
@@ -803,6 +804,8 @@ export const CraftbookTemplateVersionManifestSchema = z.object({
   diffpackCapable: z.boolean().optional(),
   /** Minimum model tier for the whole book (see CraftbookSchema.capabilityFloor). */
   capabilityFloor: ModelTierSchema.optional(),
+  /** Whole-book model need (see CraftbookSchema.modelNeed). */
+  modelNeed: ModelNeedSchema.optional(),
 });
 export type CraftbookTemplateVersionManifest = z.infer<
   typeof CraftbookTemplateVersionManifestSchema
@@ -887,6 +890,8 @@ export const CraftbookTemplateManifestSchema = z.object({
   diffpackCapable: z.boolean().optional(),
   /** Whole-book model-tier floor (mirrored from the version manifest). */
   capabilityFloor: ModelTierSchema.optional(),
+  /** Whole-book model need (mirrored from the version manifest). */
+  modelNeed: ModelNeedSchema.optional(),
   /** The book's contract (mirrored from the version manifest). */
   contract: CraftbookContractSchema.optional(),
 });

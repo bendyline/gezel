@@ -1,0 +1,1281 @@
+{
+  "schemaVersion": 1,
+  "runs": [
+    {
+      "id": "2026-11-27-spark-inkling-qwen",
+      "provenance": {
+        "startedAt": "2026-11-27T07:46:29.874Z",
+        "device": {
+          "label": "DGX Spark Class",
+          "platform": "linux",
+          "arch": "arm64",
+          "memoryGb": 122,
+          "osRelease": "linux 6.17.0-1029-nvidia",
+          "cpuModel": "Arm Cortex-X925 + Cortex-A725 (20 cores)",
+          "gpuModel": "NVIDIA GB10"
+        },
+        "harnessCommit": "f6fe5ac2",
+        "gildeVersion": "0.3.14 + Inkling 2 Mini draft entry",
+        "count": 3,
+        "judgeModelId": "anthropic-cli/claude-sonnet-5-5",
+        "engineBuilds": {
+          "llama-cpp": "Gezel native 0.1.65 · llama.cpp v1.1.0 (build 12774) · CUDA 13.0 · 171527522610996f5f0acf12334e185156ca8f44"
+        }
+      },
+      "scope": "suite",
+      "memoryCoverage": "incomplete",
+      "suites": [
+        "core",
+        "productivity",
+        "developer",
+        "complex-work"
+      ],
+      "scenariosBySuite": {
+        "core": [
+          "tictactoe",
+          "petshop",
+          "tankcombat",
+          "schema-migration",
+          "failing-tests-spec",
+          "symptom-debug",
+          "data-wrangle",
+          "incident-postmortem",
+          "ops-runbook-anomaly",
+          "plan-and-estimate",
+          "conflict-synthesis"
+        ],
+        "productivity": [
+          "constrained-comms",
+          "records-intake",
+          "plan-and-estimate",
+          "meeting-followup",
+          "craftbook-spreadsheet-model",
+          "conflict-synthesis",
+          "docblocks-theme-roundtrip",
+          "craftbook-powerpoint-deck",
+          "wikipedia-research-brief",
+          "craftbook-week-plan",
+          "craftbook-ab-test-readout",
+          "craftbook-annotated-bibliography",
+          "craftbook-research-to-document"
+        ],
+        "developer": [
+          "fix-squisq-bugs",
+          "dev-craftbook-routing",
+          "interface-contract",
+          "craftbook-code-review",
+          "craftbook-api-contract-review",
+          "craftbook-deep-security-review",
+          "large-pr-review",
+          "craftbook-codemod-sweep",
+          "craftbook-refactor-module",
+          "craftbook-bug-fix-tdd"
+        ],
+        "complex-work": [
+          "craftbook-find-vs-create",
+          "craftbook-edit-midtask",
+          "craftbook-invoice-run",
+          "craftbook-author-linear",
+          "craftbook-route-multi",
+          "craftbook-export-generalize",
+          "craftbook-author-params",
+          "craftbook-author-gate-script",
+          "craftbook-author-fanout"
+        ]
+      },
+      "note": "Inkling 2 Mini (26B NVFP4, DSpark drafter) against Qwen 3.8 27B Q4 (DFlash2 drafter) on a DGX Spark (NVIDIA GB10, Linux) with native 0.1.65: llama.cpp v1.1.0 (build 12774) on CUDA 13.0. Each model ran every scenario three times, at its catalog settings except one: the test harness capped every llama.cpp micro-batch at 512, which raised Inkling's catalog value of 128. 258 trials ran November 27–29, 2026. None was repeated, replaced or set aside, except that Inkling's first round-1 core and productivity runs (21 of 24 passed) were re-run after a Gezel fix to its reasoning on single-action turns, so that every Inkling trial ran the same code. Qwen passed 124 of 129 and Inkling 116. Inkling matched Qwen on core and productivity and was reviewed higher on the three games, but passed 18 of 27 complex workflows to Qwen's 26 and was reviewed lower on engineering work (−0.88 points). It decoded faster (43.72 against 37.01 tokens a second, engine-log medians) but read prompts at half Qwen's speed. Memory is not shown: the GB10 shares its memory with the GPU in a way the measurement cannot see. Artifact reviews are by Claude Sonnet 5.5, one column per rubric."
+    }
+  ],
+  "results": [
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "label": "Qwen 3.8 (27B, Q4) · DFlash2",
+      "engine": "llama-cpp",
+      "tier": "medium",
+      "parameterSize": "27B",
+      "quantization": "UD-Q4_K_M",
+      "runId": "2026-11-27-spark-inkling-qwen",
+      "suiteId": "core",
+      "runtime": {
+        "contextTokens": 262144,
+        "peakMemoryMb": 5284,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "all-attempts",
+          "label": "Native 0.1.65 · CUDA · DFlash2 · all attempts",
+          "trials": 33,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 33,
+            "median": 39.89,
+            "min": 26.62,
+            "max": 49.79
+          },
+          "prefillTokensPerSec": {
+            "samples": 33,
+            "median": 841.44,
+            "min": 682.74,
+            "max": 895.17
+          },
+          "durationMs": {
+            "samples": 33,
+            "median": 96664,
+            "min": 30194,
+            "max": 539517
+          },
+          "judgments": [
+            {
+              "meanScore": 6.288888888888888,
+              "artifacts": 9,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "default-html-v1"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 24
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "tictactoe",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 78541
+        },
+        {
+          "scenarioId": "petshop",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 379141
+        },
+        {
+          "scenarioId": "tankcombat",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 129772
+        },
+        {
+          "scenarioId": "schema-migration",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 164264
+        },
+        {
+          "scenarioId": "failing-tests-spec",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 35754
+        },
+        {
+          "scenarioId": "symptom-debug",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 40252
+        },
+        {
+          "scenarioId": "data-wrangle",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 144125
+        },
+        {
+          "scenarioId": "incident-postmortem",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 402892
+        },
+        {
+          "scenarioId": "ops-runbook-anomaly",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 76046
+        },
+        {
+          "scenarioId": "plan-and-estimate",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 70675
+        },
+        {
+          "scenarioId": "conflict-synthesis",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 248886
+        }
+      ]
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "label": "Qwen 3.8 (27B, Q4) · DFlash2",
+      "engine": "llama-cpp",
+      "tier": "medium",
+      "parameterSize": "27B",
+      "quantization": "UD-Q4_K_M",
+      "runId": "2026-11-27-spark-inkling-qwen",
+      "suiteId": "productivity",
+      "runtime": {
+        "contextTokens": 262144,
+        "peakMemoryMb": 8770,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "all-attempts",
+          "label": "Native 0.1.65 · CUDA · DFlash2 · all attempts",
+          "trials": 39,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 39,
+            "median": 38.68,
+            "min": 28.21,
+            "max": 47.99
+          },
+          "prefillTokensPerSec": {
+            "samples": 39,
+            "median": 839.43,
+            "min": 724.73,
+            "max": 879.32
+          },
+          "durationMs": {
+            "samples": 39,
+            "median": 229380,
+            "min": 65883,
+            "max": 809906
+          },
+          "judgments": [
+            {
+              "meanScore": 8.566666666666666,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-ab-test-readout"
+            },
+            {
+              "meanScore": 6.366666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-annotated-bibliography"
+            },
+            {
+              "meanScore": 5.533333333333334,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-powerpoint-deck"
+            },
+            {
+              "meanScore": 8.200000000000001,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-research-to-document"
+            },
+            {
+              "meanScore": 6.666666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-spreadsheet-model"
+            },
+            {
+              "meanScore": 6.366666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-week-plan"
+            },
+            {
+              "meanScore": 6.1000000000000005,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "docblocks-theme-roundtrip"
+            },
+            {
+              "meanScore": 6.7,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "meeting-followup"
+            },
+            {
+              "meanScore": 6.866666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "wikipedia-research-brief"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 12
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "constrained-comms",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 76102
+        },
+        {
+          "scenarioId": "records-intake",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 81625
+        },
+        {
+          "scenarioId": "plan-and-estimate",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 80780
+        },
+        {
+          "scenarioId": "meeting-followup",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 136807
+        },
+        {
+          "scenarioId": "craftbook-spreadsheet-model",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 408977
+        },
+        {
+          "scenarioId": "conflict-synthesis",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 163395
+        },
+        {
+          "scenarioId": "docblocks-theme-roundtrip",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 114480
+        },
+        {
+          "scenarioId": "craftbook-powerpoint-deck",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 565348
+        },
+        {
+          "scenarioId": "wikipedia-research-brief",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 229380
+        },
+        {
+          "scenarioId": "craftbook-week-plan",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 453155
+        },
+        {
+          "scenarioId": "craftbook-ab-test-readout",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 303348
+        },
+        {
+          "scenarioId": "craftbook-annotated-bibliography",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 310114
+        },
+        {
+          "scenarioId": "craftbook-research-to-document",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 403765
+        }
+      ]
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "label": "Qwen 3.8 (27B, Q4) · DFlash2",
+      "engine": "llama-cpp",
+      "tier": "medium",
+      "parameterSize": "27B",
+      "quantization": "UD-Q4_K_M",
+      "runId": "2026-11-27-spark-inkling-qwen",
+      "suiteId": "developer",
+      "runtime": {
+        "contextTokens": 262144,
+        "peakMemoryMb": 8998,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "all-attempts",
+          "label": "Native 0.1.65 · CUDA · DFlash2 · all attempts",
+          "trials": 30,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 30,
+            "median": 36.9,
+            "min": 32.54,
+            "max": 47.31
+          },
+          "prefillTokensPerSec": {
+            "samples": 30,
+            "median": 843.985,
+            "min": 629.28,
+            "max": 902.06
+          },
+          "durationMs": {
+            "samples": 30,
+            "median": 321597.5,
+            "min": 35636,
+            "max": 1550795
+          },
+          "judgments": [
+            {
+              "meanScore": 7.166666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-api-contract-review"
+            },
+            {
+              "meanScore": 6.333333333333333,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-bug-fix-tdd"
+            },
+            {
+              "meanScore": 7.166666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-code-review"
+            },
+            {
+              "meanScore": 6.766666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-codemod-sweep"
+            },
+            {
+              "meanScore": 6.866666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-deep-security-review"
+            },
+            {
+              "meanScore": 6.2,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-refactor-module"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 12
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "fix-squisq-bugs",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 102441
+        },
+        {
+          "scenarioId": "dev-craftbook-routing",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 40774
+        },
+        {
+          "scenarioId": "interface-contract",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 92159
+        },
+        {
+          "scenarioId": "craftbook-code-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 178900
+        },
+        {
+          "scenarioId": "craftbook-api-contract-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 914756
+        },
+        {
+          "scenarioId": "craftbook-deep-security-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 191998
+        },
+        {
+          "scenarioId": "large-pr-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1289721
+        },
+        {
+          "scenarioId": "craftbook-codemod-sweep",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 555117
+        },
+        {
+          "scenarioId": "craftbook-refactor-module",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1041160
+        },
+        {
+          "scenarioId": "craftbook-bug-fix-tdd",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 672916
+        }
+      ]
+    },
+    {
+      "modelId": "qwen3.8-27b-q4",
+      "label": "Qwen 3.8 (27B, Q4) · DFlash2",
+      "engine": "llama-cpp",
+      "tier": "medium",
+      "parameterSize": "27B",
+      "quantization": "UD-Q4_K_M",
+      "runId": "2026-11-27-spark-inkling-qwen",
+      "suiteId": "complex-work",
+      "runtime": {
+        "contextTokens": 262144,
+        "peakMemoryMb": 12292,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "all-attempts",
+          "label": "Native 0.1.65 · CUDA · DFlash2 · all attempts",
+          "trials": 27,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 27,
+            "median": 32.71,
+            "min": 27.24,
+            "max": 42.51
+          },
+          "prefillTokensPerSec": {
+            "samples": 27,
+            "median": 801,
+            "min": 647.58,
+            "max": 878.02
+          },
+          "durationMs": {
+            "samples": 27,
+            "median": 1086658,
+            "min": 48982,
+            "max": 9950421
+          },
+          "judgments": [
+            {
+              "meanScore": 4.933333333333334,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-invoice-run"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 24
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "craftbook-find-vs-create",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 59316
+        },
+        {
+          "scenarioId": "craftbook-edit-midtask",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1074145
+        },
+        {
+          "scenarioId": "craftbook-invoice-run",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 163299
+        },
+        {
+          "scenarioId": "craftbook-author-linear",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1393084
+        },
+        {
+          "scenarioId": "craftbook-route-multi",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 175122
+        },
+        {
+          "scenarioId": "craftbook-export-generalize",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 2101032
+        },
+        {
+          "scenarioId": "craftbook-author-params",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 914311
+        },
+        {
+          "scenarioId": "craftbook-author-gate-script",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 8001358
+        },
+        {
+          "scenarioId": "craftbook-author-fanout",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 3830635
+        }
+      ]
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "label": "Inkling 2 Mini (26B, NVFP4) · DSpark",
+      "engine": "llama-cpp",
+      "tier": "medium",
+      "parameterSize": "26B",
+      "quantization": "NVFP4",
+      "runId": "2026-11-27-spark-inkling-qwen",
+      "suiteId": "core",
+      "runtime": {
+        "contextTokens": 262144,
+        "peakMemoryMb": 6305,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "all-attempts",
+          "label": "Native 0.1.65 · CUDA · DSpark · all attempts",
+          "trials": 33,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 33,
+            "median": 46.21,
+            "min": 39.16,
+            "max": 52.15
+          },
+          "prefillTokensPerSec": {
+            "samples": 33,
+            "median": 454.89,
+            "min": 379.74,
+            "max": 507.49
+          },
+          "durationMs": {
+            "samples": 33,
+            "median": 128961,
+            "min": 45167,
+            "max": 738437
+          },
+          "judgments": [
+            {
+              "meanScore": 6.922222222222221,
+              "artifacts": 9,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "default-html-v1"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 24
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "tictactoe",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 116739
+        },
+        {
+          "scenarioId": "petshop",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 557089
+        },
+        {
+          "scenarioId": "tankcombat",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 139314
+        },
+        {
+          "scenarioId": "schema-migration",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 315297
+        },
+        {
+          "scenarioId": "failing-tests-spec",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 51175
+        },
+        {
+          "scenarioId": "symptom-debug",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 45994
+        },
+        {
+          "scenarioId": "data-wrangle",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 77350
+        },
+        {
+          "scenarioId": "incident-postmortem",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 314493
+        },
+        {
+          "scenarioId": "ops-runbook-anomaly",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 126718
+        },
+        {
+          "scenarioId": "plan-and-estimate",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 85852
+        },
+        {
+          "scenarioId": "conflict-synthesis",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 167315
+        }
+      ]
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "label": "Inkling 2 Mini (26B, NVFP4) · DSpark",
+      "engine": "llama-cpp",
+      "tier": "medium",
+      "parameterSize": "26B",
+      "quantization": "NVFP4",
+      "runId": "2026-11-27-spark-inkling-qwen",
+      "suiteId": "productivity",
+      "runtime": {
+        "contextTokens": 262144,
+        "peakMemoryMb": 8229,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "all-attempts",
+          "label": "Native 0.1.65 · CUDA · DSpark · all attempts",
+          "trials": 39,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 39,
+            "median": 43.74,
+            "min": 36.5,
+            "max": 49.21
+          },
+          "prefillTokensPerSec": {
+            "samples": 39,
+            "median": 441.14,
+            "min": 271.23,
+            "max": 496.02
+          },
+          "durationMs": {
+            "samples": 39,
+            "median": 230809,
+            "min": 76165,
+            "max": 3611584
+          },
+          "judgments": [
+            {
+              "meanScore": 8.1,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-ab-test-readout"
+            },
+            {
+              "meanScore": 6.766666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-annotated-bibliography"
+            },
+            {
+              "meanScore": 6.033333333333334,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-powerpoint-deck"
+            },
+            {
+              "meanScore": 8.233333333333333,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-research-to-document"
+            },
+            {
+              "meanScore": 6,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-spreadsheet-model"
+            },
+            {
+              "meanScore": 6,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-week-plan"
+            },
+            {
+              "meanScore": 6,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "docblocks-theme-roundtrip"
+            },
+            {
+              "meanScore": 6.433333333333334,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "meeting-followup"
+            },
+            {
+              "meanScore": 6.666666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "wikipedia-research-brief"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 12
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "constrained-comms",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 87065
+        },
+        {
+          "scenarioId": "records-intake",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 81585
+        },
+        {
+          "scenarioId": "plan-and-estimate",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 113755
+        },
+        {
+          "scenarioId": "meeting-followup",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 152912
+        },
+        {
+          "scenarioId": "craftbook-spreadsheet-model",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 550606
+        },
+        {
+          "scenarioId": "conflict-synthesis",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 202670
+        },
+        {
+          "scenarioId": "docblocks-theme-roundtrip",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 226995
+        },
+        {
+          "scenarioId": "craftbook-powerpoint-deck",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 833188
+        },
+        {
+          "scenarioId": "wikipedia-research-brief",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 342190
+        },
+        {
+          "scenarioId": "craftbook-week-plan",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 466228
+        },
+        {
+          "scenarioId": "craftbook-ab-test-readout",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 205155
+        },
+        {
+          "scenarioId": "craftbook-annotated-bibliography",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 366169
+        },
+        {
+          "scenarioId": "craftbook-research-to-document",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 542785
+        }
+      ]
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "label": "Inkling 2 Mini (26B, NVFP4) · DSpark",
+      "engine": "llama-cpp",
+      "tier": "medium",
+      "parameterSize": "26B",
+      "quantization": "NVFP4",
+      "runId": "2026-11-27-spark-inkling-qwen",
+      "suiteId": "developer",
+      "runtime": {
+        "contextTokens": 262144,
+        "peakMemoryMb": 8408,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "all-attempts",
+          "label": "Native 0.1.65 · CUDA · DSpark · all attempts",
+          "trials": 30,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 30,
+            "median": 43.325,
+            "min": 27.19,
+            "max": 48.22
+          },
+          "prefillTokensPerSec": {
+            "samples": 30,
+            "median": 408.825,
+            "min": 142.34,
+            "max": 474.53
+          },
+          "durationMs": {
+            "samples": 30,
+            "median": 347788.5,
+            "min": 61773,
+            "max": 1902347
+          },
+          "judgments": [
+            {
+              "meanScore": 6.833333333333333,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-api-contract-review"
+            },
+            {
+              "meanScore": 5.466666666666666,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-bug-fix-tdd"
+            },
+            {
+              "meanScore": 6.666666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-code-review"
+            },
+            {
+              "meanScore": 5.366666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-codemod-sweep"
+            },
+            {
+              "meanScore": 5.766666666666667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-deep-security-review"
+            },
+            {
+              "meanScore": 5.133333333333333,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-refactor-module"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 12
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "fix-squisq-bugs",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 138695
+        },
+        {
+          "scenarioId": "dev-craftbook-routing",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 61798
+        },
+        {
+          "scenarioId": "interface-contract",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 91623
+        },
+        {
+          "scenarioId": "craftbook-code-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 229577
+        },
+        {
+          "scenarioId": "craftbook-api-contract-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 935927
+        },
+        {
+          "scenarioId": "craftbook-deep-security-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 196986
+        },
+        {
+          "scenarioId": "large-pr-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1801751
+        },
+        {
+          "scenarioId": "craftbook-codemod-sweep",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 717358
+        },
+        {
+          "scenarioId": "craftbook-refactor-module",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 743297
+        },
+        {
+          "scenarioId": "craftbook-bug-fix-tdd",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 868493
+        }
+      ]
+    },
+    {
+      "modelId": "inkling2-mini-26b-nvfp4",
+      "label": "Inkling 2 Mini (26B, NVFP4) · DSpark",
+      "engine": "llama-cpp",
+      "tier": "medium",
+      "parameterSize": "26B",
+      "quantization": "NVFP4",
+      "runId": "2026-11-27-spark-inkling-qwen",
+      "suiteId": "complex-work",
+      "runtime": {
+        "contextTokens": 262144,
+        "peakMemoryMb": 12786,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "all-attempts",
+          "label": "Native 0.1.65 · CUDA · DSpark · all attempts",
+          "trials": 27,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 27,
+            "median": 40.21,
+            "min": 32.35,
+            "max": 47.62
+          },
+          "prefillTokensPerSec": {
+            "samples": 27,
+            "median": 346.88,
+            "min": 202.46,
+            "max": 436.07
+          },
+          "durationMs": {
+            "samples": 27,
+            "median": 1305461,
+            "min": 64259,
+            "max": 5282290
+          },
+          "judgments": [
+            {
+              "meanScore": 5.466666666666666,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-invoice-run"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 24
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "craftbook-find-vs-create",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 64366
+        },
+        {
+          "scenarioId": "craftbook-edit-midtask",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1042358
+        },
+        {
+          "scenarioId": "craftbook-invoice-run",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 188378
+        },
+        {
+          "scenarioId": "craftbook-author-linear",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1700526
+        },
+        {
+          "scenarioId": "craftbook-route-multi",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 379339
+        },
+        {
+          "scenarioId": "craftbook-export-generalize",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 2565478
+        },
+        {
+          "scenarioId": "craftbook-author-params",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1305461
+        },
+        {
+          "scenarioId": "craftbook-author-gate-script",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1496556
+        },
+        {
+          "scenarioId": "craftbook-author-fanout",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 4967436
+        }
+      ]
+    }
+  ]
+}

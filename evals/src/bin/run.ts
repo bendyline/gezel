@@ -39,6 +39,7 @@ import {
   parseArgs,
   parseDuration,
   printScenarios,
+  resolveEfficiencyFlag,
   resolveGeneralistFlag,
   resolveKeurmeesterFlag,
   resolveProviderFlag,
@@ -131,6 +132,7 @@ async function main() {
   const forceBehaviors = parseCsv(args.flags['force-behaviors']);
   const removeBehaviors = parseCsv(args.flags['remove-behaviors']);
   const generalistMode = resolveGeneralistFlag(args.flags);
+  const efficiency = resolveEfficiencyFlag(args.flags);
   const retrieval = resolveRetrievalFlags(args.flags);
   const repairPolicy = resolveRepairPolicyFlag(args.flags);
   const keurmeester = resolveKeurmeesterFlag(args.flags);
@@ -149,6 +151,7 @@ async function main() {
       engine: provider,
       ...(qualification ? { qualification } : {}),
       ...(generalistMode ? { generalistMode } : {}),
+      ...(efficiency ? { efficiency } : {}),
       ...(retrieval ? { retrieval } : {}),
       ...(repairPolicy ? { repairPolicy } : {}),
       ...(keurmeester ? { keurmeester } : {}),

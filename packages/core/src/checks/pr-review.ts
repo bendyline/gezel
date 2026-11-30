@@ -278,10 +278,21 @@ export function parsePrVerificationCandidates(
   assignedPaths: readonly string[],
 ): { candidates: PrVerificationCandidate[]; problems: string[] } {
   const none = (problem: string) => ({ candidates: [], problems: [problem] });
-  const heading = /^#{1,6}\s+Verification candidates\s*$/im.exec(text);
+  const headings = [...text.matchAll(/^#{1,6}\s+Verification candidates\s*$/gim)];
+  const heading = headings[0];
   if (!heading) {
     return none(
       'add a "Verification candidates" heading with one JSON block containing {"verificationCandidates":[]}',
+    );
+  }
+  // A reviewer that also wrote questions under one file's heading was told
+  // only that "the section" needed a JSON block, while its real section, at
+  // the end, had one: 2 of 18 batches lost a pass to it (2026-11-29). Those
+  // per-file bullets are questions nobody would verify, so this still refuses.
+  if (headings.length > 1) {
+    const lines = headings.map((h) => text.slice(0, h.index).split('\n').length);
+    return none(
+      `there are ${headings.length} "Verification candidates" headings (lines ${lines.join(', ')}); keep only the one after the last file, holding the single JSON block, and move each question from the others into its verificationCandidates array`,
     );
   }
   const afterHeading = text.slice(heading.index + heading[0].length);

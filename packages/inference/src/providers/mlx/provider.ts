@@ -60,6 +60,7 @@ import {
   appendCapTruncationHintToRejectedWrite,
   appendTruncationHintToToolResult,
   buildUnknownToolNudge,
+  capRetryMaxTokens,
   describeMalformation,
   findTruncatedProseToolCall,
   findUnrecognizedFunctionMarkup,
@@ -1466,6 +1467,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     // budget the honest outcome is the warning banner and an ended turn,
     // not another 6k-token attempt at the same over-cap payload.
     let capTruncationSteers = 0;
+    // Output cap for the iterations after a steer (`capRetryMaxTokens`).
+    let capRetryCap: number | null = null;
 
     try {
       for (let turn = 0; turn < MAX_TOOL_LOOP_TURNS; turn++) {
@@ -1523,6 +1526,16 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           const current =
             typeof body.max_tokens === 'number' ? body.max_tokens : Number.POSITIVE_INFINITY;
           body.max_tokens = Math.min(current, opts.continuationMaxTokens);
+        }
+        if (
+          capRetryCap !== null &&
+          typeof body.max_tokens === 'number' &&
+          body.max_tokens < capRetryCap
+        ) {
+          log.info(
+            `turn#${seq}.${turn} cap-truncation retry: max_tokens ${body.max_tokens} -> ${capRetryCap}`,
+          );
+          body.max_tokens = capRetryCap;
         }
         if (this.forceSequentialToolGrammar && hermesRequiredArgGrammarRequested(body)) {
           body.disable_speculation = true;
@@ -2835,6 +2848,13 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             },
           );
           const noRemedy = steer.includes('No incremental edit tool is wired this turn');
+          if (requestMaxTokens !== null) {
+            capRetryCap = capRetryMaxTokens(
+              requestMaxTokens,
+              this.deps.numCtx,
+              estimatePromptTokens(body.messages, body.tools),
+            );
+          }
           log.info(
             `turn#${seq}.${turn} cap-truncated ${dropped.name} dropped with no other call — ` +
               `${noRemedy ? 'no incremental tool wired; escalation steer' : 'incremental-edit steer'} ` +

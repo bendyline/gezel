@@ -47,6 +47,9 @@
     "docbench-validity": "tsx src/bin/docbench-validity.ts",
     "docbench-publish": "tsx src/bin/docbench-publish.ts",
     "docbench-cases": "tsx src/bin/docbench-cases.ts",
+    "meshbench": "tsx src/bin/meshbench.ts",
+    "meshbench-validity": "tsx src/bin/meshbench-validity.ts",
+    "meshbench-label": "tsx src/bin/meshbench-label.ts",
     "judge-sweep": "tsx src/bin/judge-sweep.ts",
     "video-bench": "tsx src/bin/video-bench.ts",
     "fit-media-memory": "tsx src/bin/fit-media-memory.ts"

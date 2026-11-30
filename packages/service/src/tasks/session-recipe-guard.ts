@@ -36,6 +36,28 @@ function stable(value: unknown): string {
   return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${stable(v)}`).join(',')}}`;
 }
 
+/**
+ * Said after every refusal of a started task's recipe. A refusal turns down the
+ * whole write, and a model that is not told the rest would pass resends the
+ * same write: Inkling 2 Mini sent one four times in craftbook-edit-midtask,
+ * where only its new routing was refused and its prompt fix never landed;
+ * Qwen 3.8 kept the routing on its second try and passed (2026-11-27).
+ */
+const REST_OF_CHANGE =
+  'Everything else in this change is allowed, so send it again with that part left as it was: step prompts, names and descriptions can change, and new steps can go between existing ones if they neither end the task nor jump elsewhere.';
+
+/** Where a step leads, in the fields a write uses, so a resend can copy it. */
+function routingWords(step: TaskCraftbookStep): string {
+  const parts: string[] = [];
+  if (step.terminal) parts.push('terminal: true, it ends the task');
+  if (step.next !== undefined) parts.push(`next: "${step.next}"`);
+  if (step.branches?.length) {
+    parts.push(`branches to ${step.branches.map((b) => `"${b.goto}"`).join(', ')}`);
+  }
+  if (step.runWhen !== undefined) parts.push(`runWhen: ${stable(step.runWhen)}`);
+  return parts.length > 0 ? parts.join('; ') : 'no next, it continues to the step after it';
+}
+
 /** Why a session may not turn `current` into `next`, or null when it may. */
 export function sessionRecipeRefusal(task: Task, next: Recipe): string | null {
   const current = task.craftbook;
@@ -43,33 +65,41 @@ export function sessionRecipeRefusal(task: Task, next: Recipe): string | null {
   const ownerSteps = current.steps.filter((s) => isOwnerStep(s));
   for (const step of ownerSteps) {
     const after = nextById.get(step.id);
-    if (!after) return `"${step.name}" is the person's own step; a gezel cannot remove it.`;
+    if (!after) {
+      return `"${step.name}" is the person's own step; a gezel cannot remove it. ${REST_OF_CHANGE}`;
+    }
     if (stable(after) !== stable(step)) {
-      return `"${step.name}" is the person's own step; a gezel cannot change it.`;
+      return `"${step.name}" is the person's own step; a gezel cannot change it. ${REST_OF_CHANGE}`;
     }
   }
   // A draft nobody started, with no step of the person's, is still being written.
   if (task.status === 'draft' && ownerSteps.length === 0) return null;
 
   if (next.entryStepId !== current.entryStepId) {
-    return 'a started task keeps its first step; a gezel cannot change it.';
+    return `a started task keeps its first step ("${current.entryStepId}"); a gezel cannot change it. ${REST_OF_CHANGE}`;
   }
-  const kept = current.steps.filter((s) => nextById.has(s.id)).map((s) => s.id);
+  // Before routing: removing a step rewires the edge into it, and that edge
+  // used to be reported as the problem instead of the removal.
+  for (const step of current.steps) {
+    if (!nextById.has(step.id)) {
+      return `a started task keeps its steps; a gezel cannot remove "${step.name}". ${REST_OF_CHANGE}`;
+    }
+  }
+  const kept = current.steps.map((s) => s.id);
   const keptInNext = next.steps.filter((s) => kept.includes(s.id)).map((s) => s.id);
   if (kept.join('\n') !== keptInNext.join('\n')) {
-    return 'a started task keeps the order of its steps; a gezel can add steps but not move them.';
+    return `a started task keeps the order of its steps; a gezel can add steps but not move them. ${REST_OF_CHANGE}`;
   }
   for (const step of current.steps) {
-    const after = nextById.get(step.id);
-    if (!after) return `a started task keeps its steps; a gezel cannot remove "${step.name}".`;
+    const after = nextById.get(step.id)!;
     for (const field of ROUTING_FIELDS) {
       if (stable(after[field]) !== stable(step[field])) {
-        return `a started task keeps where "${step.name}" leads; a gezel cannot change it.`;
+        return `a started task keeps where "${step.name}" leads (${routingWords(step)}); a gezel cannot change it. ${REST_OF_CHANGE}`;
       }
     }
     for (const field of CHECK_FIELDS) {
       if (step[field] !== undefined && stable(after[field]) !== stable(step[field])) {
-        return `"${step.name}" keeps the checks it started with; a gezel can add a check but not change or remove one.`;
+        return `"${step.name}" keeps the checks it started with (its ${field}); a gezel can give checks to a step that has none, but cannot change or remove one. ${REST_OF_CHANGE}`;
       }
     }
   }
@@ -77,7 +107,7 @@ export function sessionRecipeRefusal(task: Task, next: Recipe): string | null {
   for (const step of next.steps) {
     if (currentIds.has(step.id)) continue;
     if (step.terminal || step.next !== undefined || (step.branches?.length ?? 0) > 0) {
-      return `a step added to a started task follows the steps around it; "${step.name}" cannot end the task or jump elsewhere.`;
+      return `a step added to a started task follows the steps around it; "${step.name}" cannot end the task or jump elsewhere. Send it again without terminal, next or branches on "${step.name}"; the rest of the change is allowed.`;
     }
   }
   return null;

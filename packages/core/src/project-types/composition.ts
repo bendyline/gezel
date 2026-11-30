@@ -267,6 +267,8 @@ export interface ProjectTypeHost {
   scripts: boolean;
   /** The host installs catalog toolsets. */
   toolsets: boolean;
+  /** Tools bundled by a host that cannot install arbitrary catalog packages. */
+  bundledToolsets?: ReadonlySet<string>;
 }
 
 /**
@@ -286,7 +288,14 @@ export function projectTypeHostGap(
     return 'Needs a larger model than the one this device runs.';
   if ((manifest.tools?.length ?? 0) > 0 && !host.scripts)
     return 'Needs scripts, which this device cannot run.';
-  if ((manifest.toolsets?.length ?? 0) > 0 && !host.toolsets)
+  if (
+    !host.toolsets &&
+    manifest.toolsets?.some(
+      (t) =>
+        t.need === 'required' &&
+        ((t.sourceId && t.sourceId !== 'bundled') || !host.bundledToolsets?.has(t.id)),
+    )
+  )
     return 'Needs tools that only the desktop app installs.';
   return undefined;
 }

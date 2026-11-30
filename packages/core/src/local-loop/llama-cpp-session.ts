@@ -94,6 +94,7 @@ import {
   appendCapTruncationHintToRejectedWrite,
   appendTruncationHintToToolResult,
   buildUnknownToolNudge,
+  capRetryMaxTokens,
   findClaudeInvokeToolCallSpans,
   findGemmaNativeToolCallSpans,
   findHermesFunctionToolCallSpans,
@@ -166,6 +167,7 @@ import {
   requiredInputsRead,
   unreadRequiredInputs,
 } from './required-input-reads.js';
+import { appendRoundText } from './round-text.js';
 import { isSseComment, readSseEvents } from './sse.js';
 import { standaloneTurnMessages } from './standalone-turn.js';
 import { type EnginePhaseEvent, StreamingSessionBase } from './streaming-session.js';
@@ -2440,6 +2442,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     // Set when the previous request was cut off for overrunning a thinking
     // budget the engine cannot enforce itself; its re-issue runs thinking-off.
     let thinkingOffRetryPending = false;
+    // Output cap for the iterations after a payload write was cut at the cap
+    // (`capRetryMaxTokens`); null until that happens this send.
+    let capRetryCap: number | null = null;
     const directFileWorkReadFilePaths: string[] = [];
     // llama.cpp builds vary in which JSON-Schema constructs their aggregate
     // tool-grammar converter accepts. Recover in stages while MCP/Zod remains
@@ -2607,6 +2612,16 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           const current =
             typeof body.max_tokens === 'number' ? body.max_tokens : Number.POSITIVE_INFINITY;
           body.max_tokens = Math.min(current, opts.continuationMaxTokens);
+        }
+        if (
+          capRetryCap !== null &&
+          typeof body.max_tokens === 'number' &&
+          body.max_tokens < capRetryCap
+        ) {
+          log.info(
+            `[llama-cpp] cap-truncation retry: max_tokens ${body.max_tokens} -> ${capRetryCap}`,
+          );
+          body.max_tokens = capRetryCap;
         }
         const fileTurnPlan = writeRecovery.active
           ? { kind: 'ordinary' as const }
@@ -5492,7 +5507,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // at stripping. Earlier ordering meant the un-stripped prose /
         // envelope / reasoning text still landed in the persisted
         // assistant message even though the salvage worked.
-        fullText += turnContent;
+        fullText = appendRoundText(fullText, turnContent);
 
         // External tool capture: when the model invoked any caller-
         // supplied external tool, halt the loop and surface ALL
@@ -6053,6 +6068,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               },
             );
             if (output.length !== before) {
+              if (requestMaxTokens !== null) {
+                capRetryCap = capRetryMaxTokens(
+                  requestMaxTokens,
+                  this.deps.numCtx,
+                  iterationUsage?.prompt_tokens ?? Math.ceil(this.estimatePromptChars() / 4),
+                );
+              }
               const path =
                 recoveredPath ?? (typeof args.path === 'string' ? args.path : '(unknown)');
               // Two very different outcomes share this branch, and a

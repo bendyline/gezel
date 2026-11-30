@@ -420,9 +420,11 @@ export type LocalEngineLifecycle = z.infer<typeof LocalEngineLifecycleSchema>;
 /**
  * Lightweight, authenticated machine-memory telemetry for status surfaces.
  *
- * On macOS, `gezelBytesObserved` is the combined physical footprint of gezeld
- * and same-home engine processes — the metric Activity Monitor uses, including
- * Metal-backed allocations. On Windows, the bundled device-health helper uses
+ * On macOS, `gezelBytesObserved` is the combined physical footprint of gezeld,
+ * every process it started (tool servers, agent CLIs, engines), same-home
+ * engines, and the desktop app hosting it — the metric Activity Monitor uses,
+ * including Metal-backed allocations. Read through the machine engine, the
+ * person's own daemon and app are added to that engine's reading. On Windows, the bundled device-health helper uses
  * the OS GPU Process Memory counters; on NVIDIA Linux it uses NVML process
  * accounting to attribute dedicated VRAM to supervised engine PIDs.
  *
@@ -3070,6 +3072,38 @@ const GezelConfigObject = z.object({
    * does. See `resolveOutcomeReview` (core tasks/outcome-review.ts).
    */
   taskReview: z.enum(['auto', 'off']).optional(),
+  /**
+   * Settings → Artificial intelligence → "Model use". `off` (Full power, the
+   * default, including when unset) runs every gezel set to Default on the
+   * Default model. `efficiency` keeps the Default model for everything but
+   * work marked light (`modelNeed: 'light'` on a craftbook step or book, and
+   * the background chores that ask for it), which runs on a lighter model of
+   * the same provider. A gezel with its own model is never moved, and the
+   * Default model is never unloaded for light work. `GEZEL_MODEL_ROUTING`
+   * overrides it. See core model-efficiency.ts.
+   */
+  modelRouting: z.enum(['off', 'efficiency']).optional(),
+  /**
+   * The lighter model Efficiency mode uses, per provider. Unset: one step
+   * down on Claude and ChatGPT (Opus to Sonnet, Sol to Luna), and on this
+   * computer the best installed model that fits beside the Default one.
+   */
+  efficientModel: z
+    .object({
+      copilot: z.string().optional(),
+      openai: z.string().optional(),
+      anthropic: z.string().optional(),
+      'anthropic-cli': z.string().optional(),
+      'codex-cli': z.string().optional(),
+      ollama: z.string().optional(),
+      'llama-cpp': z.string().optional(),
+      'apple-foundation-models': z.string().optional(),
+      'android-mlkit': z.string().optional(),
+      mlx: z.string().optional(),
+      ds4: z.string().optional(),
+      remote: z.string().optional(),
+    })
+    .optional(),
   /**
    * @deprecated Pre-v2 name for `generalistMode` (`flat` ≙ `on`, `scaffold`
    * ≙ `off`). Still declared so `Store.ensureLayout` can read and migrate a

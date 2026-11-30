@@ -7,6 +7,71 @@ import WebKit
 /// Actual shared React UI, portable service, and native inference on a dedicated simulator.
 final class MobileBridgeTests: XCTestCase {
     @MainActor
+    func testPDFOpensFilesPicker() async throws {
+        try await checkExportPicker(filename: "Café lighting.pdf", mime: "application/pdf", contents: "%PDF-1.4")
+    }
+
+    @MainActor
+    func testWordOpensFilesPicker() async throws {
+        try await checkExportPicker(filename: "Café lighting.docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", contents: "PK")
+    }
+
+    @MainActor
+    private func checkExportPicker(filename: String, mime: String, contents: String) async throws {
+        var host: MainViewController?
+        for _ in 0..<300 {
+            host = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows).compactMap { $0.rootViewController as? MainViewController }.first
+            if let web = host?.webView,
+               (try? await web.evaluateJavaScript("typeof window.__GEZEL__?.saveExportedFile === 'function'")) as? Bool == true { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let view = try XCTUnwrap(host?.webView)
+        _ = try await view.evaluateJavaScript("""
+            window.__pdfOutcome = '';
+            window.__GEZEL__.saveExportedFile({name:'\(filename)',mimeType:'\(mime)',bytes:new TextEncoder().encode('\(contents)')})
+              .then(()=>window.__pdfOutcome='saved', e=>window.__pdfOutcome=e.code || e.message);
+            true
+            """)
+        for _ in 0..<100 {
+            if host?.presentedViewController is UIDocumentPickerViewController { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let picker = try XCTUnwrap(host?.presentedViewController as? UIDocumentPickerViewController)
+        let staged = FileManager.default.temporaryDirectory.appendingPathComponent("gezel-export/\(filename)")
+        XCTAssertEqual(try Data(contentsOf: staged), Data(contents.utf8))
+        picker.delegate?.documentPickerWasCancelled?(picker)
+        picker.dismiss(animated: false)
+        for _ in 0..<100 {
+            if !FileManager.default.fileExists(atPath: staged.path) { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staged.path))
+    }
+
+    @MainActor
+    func testQuoteIsPricedAndSavedOffline() async throws {
+        var host: MainViewController?
+        for _ in 0..<300 {
+            host = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .flatMap(\.windows).compactMap { $0.rootViewController as? MainViewController }.first
+            if let web = host?.webView, (try? await web.evaluateJavaScript("typeof window.__GEZEL__?.fetch === 'function'")) as? Bool == true { break }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        let web = try XCTUnwrap(host?.webView)
+        let assets = try XCTUnwrap(Bundle.main.resourceURL).appendingPathComponent("public/assets")
+        let module = try XCTUnwrap(try FileManager.default.contentsOfDirectory(atPath: assets.path)
+            .first { $0.hasPrefix("document-tools-") && $0.hasSuffix(".js") })
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "mobile-quote-documents", withExtension: "js"))
+        let source = try String(contentsOf: fixture, encoding: .utf8)
+        let receipt = try await web.callAsyncJavaScript(source + ";return await checkOfflineQuote(module);",
+            arguments: ["module": module], in: nil, contentWorld: .page)
+        let saved = try XCTUnwrap(receipt as? [String: Any])
+        XCTAssertEqual(saved["status"] as? String, "draft")
+        XCTAssertEqual(saved["total"] as? Int, 17500)
+    }
+
+    @MainActor
     func testOfflineSpeechPackRoundTrip() async throws {
         let plugin = GezelSpeechPlugin()
         func invoke(_ method: String, _ options: JSObject) async throws -> PluginCallResultData {
@@ -243,14 +308,15 @@ final class MobileBridgeTests: XCTestCase {
 
     @MainActor
     func testSharedProductAndNativeStreamingChat() async throws {
-        var candidate: WKWebView?
+        var candidate: MainViewController?
         for _ in 0..<100 {
             candidate = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                .flatMap(\.windows).compactMap { $0.rootViewController as? MainViewController }.first?.webView
-            if candidate != nil { break }
+                .flatMap(\.windows).compactMap { $0.rootViewController as? MainViewController }.first
+            if candidate?.webView != nil { break }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        let view = try XCTUnwrap(candidate)
+        let host = try XCTUnwrap(candidate)
+        let view = try XCTUnwrap(host.webView)
         func waitForApp() async throws {
             for _ in 0..<600 {
                 if (try? await view.evaluateJavaScript("Boolean(!window.__gezelReloadMarker && document.querySelector('[data-testid=\"app-sidebar\"]') && window.Capacitor?.Plugins?.GezelMobile)")) as? Bool == true { return }
@@ -283,9 +349,11 @@ final class MobileBridgeTests: XCTestCase {
                 const bottom=document.documentElement.dataset.keyboard==='open'?0:safeBottom;
                 check(app.bottom<=viewport.offsetTop+viewport.height-bottom+1,'App clears the home indicator and keyboard');
                 const composer=await until(()=>Array.from(document.querySelectorAll('.chat-composer')).find(visible),'visible composer');
-                const frame=(composer.closest('.project-chat-compose-main')||composer).getBoundingClientRect();
-                check(Math.abs(frame.left-app.left)<2&&Math.abs(frame.right-app.right)<2,'Composer reaches both safe edges');
+                await until(()=>{const frame=(composer.closest('.project-chat-compose-main')||composer).getBoundingClientRect();const app=document.querySelector('.app').getBoundingClientRect();return Math.abs(frame.left-app.left)<2&&Math.abs(frame.right-app.right)<2;},'Composer reaches both safe edges');
                 await until(()=>composer.querySelector('[contenteditable="true"]').getBoundingClientRect().bottom<=document.querySelector('.app').getBoundingClientRect().bottom+1,'entire draft clears the home indicator and keyboard');
+                const send=composer.querySelector('[data-testid="chat-send"]');
+                check(visible(send)&&send.textContent.trim()==='Send','The keyboard action has a visible label');
+                await until(()=>{const rect=send.getBoundingClientRect();return rect.top>=viewport.offsetTop&&rect.bottom<=viewport.offsetTop+viewport.height-bottom+1;},'Send clears the keyboard and home indicator');
                 check(document.documentElement.scrollWidth<=innerWidth+1,'No horizontal page overflow');
                 return true;
                 """#, ["safeTop": view.safeAreaInsets.top, "safeBottom": view.safeAreaInsets.bottom])
@@ -312,12 +380,26 @@ final class MobileBridgeTests: XCTestCase {
             // Stop bridge access before restoring the dedicated simulator's prior product tree.
             _ = try? await view.callAsyncJavaScript("const p = window.Capacitor.Plugins.GezelMobile; await p.releaseModel(); await p.listProductFiles({path:''}); return true;", arguments: [:], in: nil, contentWorld: .page)
             view.stopLoading()
-            view.configuration.userContentController.removeAllScriptMessageHandlers()
+            host.bridgeMessagesHeld = true
             try fm.removeItem(at: product)
             try fm.moveItem(at: backup, to: product)
             if let priorInventory { try priorInventory.write(to: inventory, options: .atomic) }
             else { try? fm.removeItem(at: inventory) }
             try? fm.removeItem(at: root.appendingPathComponent("models/\(model.id).gguf"))
+            // Later tests share this page. The page still holds this test's
+            // state, so it is replaced while held, and only a fresh page,
+            // which has read nothing, gets the bridge back.
+            _ = try? await view.evaluateJavaScript("window.__gezelReloadMarker = true")
+            view.reload()
+            var replaced = false
+            for _ in 0..<300 {
+                if (try? await view.evaluateJavaScript("window.__gezelReloadMarker === true")) as? Bool == false { replaced = true; break }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            XCTAssertTrue(replaced, "The page holding this test's state was not replaced; its bridge stays held")
+            guard replaced else { return }
+            host.bridgeMessagesHeld = false
+            view.reload()
         }
         let seeded = try await run(#"""
             check(window.Capacitor.getPlatform() === 'ios', 'Native iOS host is required');
@@ -397,6 +479,24 @@ final class MobileBridgeTests: XCTestCase {
             """#, ["fullHeight": fullViewportHeight])
         try await assertSafeChatLayout()
         try await attachSnapshot("Safe project composer above keyboard")
+        _ = try await run(#"""
+            document.documentElement.style.fontSize='200%';
+            const composer=Array.from(document.querySelectorAll('.project-chat .chat-composer')).find(visible);
+            const editor=composer.querySelector('[contenteditable="true"]');
+            editor.focus();document.execCommand('insertText',false,'Say hello.');
+            const action=composer.querySelector('[data-testid="chat-send"]');
+            // WKWebView reports these client and hit-test coordinates from the
+            // visible viewport, even when the keyboard has panned the layout.
+            await until(()=>{
+                const box=action.getBoundingClientRect();
+                const hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+                return !action.disabled&&action.textContent.trim()==='Send'&&box.top>=0&&
+                    box.bottom<=visualViewport.height+1&&action.contains(hit);
+            },'labeled Send within the keyboard viewport at large text');
+            return true;
+            """#)
+        try await attachSnapshot("Large text project composer above keyboard")
+        _ = try await view.evaluateJavaScript("document.documentElement.style.removeProperty('font-size')")
         view.endEditing(true)
         _ = try await run("await until(()=>visualViewport.height>=fullHeight-1,'keyboard dismissed');return true;", ["fullHeight": fullViewportHeight])
         let chat = try await run(#"""
@@ -406,8 +506,8 @@ final class MobileBridgeTests: XCTestCase {
             // Home stays mounted but hidden (KeepAliveHost) with its own composer, whose editor is torn down while hidden.
             const composer = await until(() => document.querySelector('.keep-alive-view[data-shown] [data-testid="chat-composer"]'), 'shared chat composer');
             const editor = await until(() => composer.querySelector('[contenteditable="true"]'), 'shared rich text input');
-            editor.focus(); document.execCommand('insertText', false, 'Say hello.');
-            // Send reads the composer's draft, which Squisq reports a task after the edit.
+            await until(()=>editor.textContent.includes('Say hello.'),'typed draft restored on return');
+            // The keyboard draft must also have reached the native store.
             await until(async () => (await api('/api/projects/' + projectId + '/prompt-drafts')).drafts.some(item => item.title.includes('Say hello.')), 'editor change saved before Send');
             let streamed = '';
             // Product turns stream llama.cpp's own chat chunks, not generate's plain deltas.

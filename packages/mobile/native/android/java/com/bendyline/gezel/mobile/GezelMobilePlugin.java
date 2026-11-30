@@ -92,11 +92,28 @@ public final class GezelMobilePlugin extends Plugin {
     private long exportExpected;
     private boolean exportSaving;
 
+    private static boolean exportTypeMatches(String name, String mime) {
+        if (name == null || mime == null || name.lastIndexOf('.') < 0) return false;
+        switch (name.substring(name.lastIndexOf('.') + 1)) {
+            case "zip": return "application/zip".equals(mime);
+            case "pdf": return "application/pdf".equals(mime);
+            case "docx": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document".equals(mime);
+            case "pptx": return "application/vnd.openxmlformats-officedocument.presentationml.presentation".equals(mime);
+            case "xlsx": return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".equals(mime);
+            case "md": return "text/markdown".equals(mime);
+            case "csv": return "text/csv".equals(mime);
+            case "html": return "text/html".equals(mime);
+            case "epub": return "application/epub+zip".equals(mime);
+            case "dbk": return "application/zip".equals(mime);
+            default: return false;
+        }
+    }
+
     @PluginMethod public void beginExport(PluginCall call) {
         String name = call.getString("name"), mime = call.getString("mimeType");
         Integer size = call.getInt("sizeBytes");
-        if (name == null || !name.matches("[a-zA-Z0-9][a-zA-Z0-9._ -]{0,150}") || !name.endsWith(".zip") || !"application/zip".equals(mime) || size == null || size < 1 || size > 72 * 1024 * 1024) {
-            call.reject("Invalid ZIP export or archive exceeds 72 MiB"); return;
+        if (!exportTypeMatches(name, mime) || !name.matches("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}._ -]{0,150}") || size == null || size < 1 || size > 72 * 1024 * 1024) {
+            call.reject("Invalid export or file exceeds 72 MiB"); return;
         }
         if (store == null) { call.reject("Storage is unavailable"); return; }
         if (!reserveModelMutation()) { call.reject("Finish the current operation before exporting", "BUSY"); return; }

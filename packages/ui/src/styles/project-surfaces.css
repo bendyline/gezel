@@ -3643,3 +3643,124 @@ button.gz-npd-repo-cancel {
   gap: 0.75rem;
   margin: 0.5rem 0 0.25rem;
 }
+
+/* On a wide editor the reason and its action are ordinary toolbar items. */
+.chat-composer-model-status {
+  display: contents;
+}
+
+/* Keep the mounted editor and its draft while the first-run welcome has the floor. */
+.chat-composer[data-setup-collapsed] > .chat-composer-body {
+  display: none;
+}
+
+.chat-composer-write-draft {
+  width: 100%;
+  min-height: 44px;
+}
+
+.chat-composer[data-compact-controls] .chat-composer-model-status {
+  display: grid;
+  gap: 4px;
+  margin-block-end: 4px;
+  padding: 4px 8px;
+}
+
+.chat-composer[data-compact-controls] .chat-composer-held-text {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+.chat-composer[data-compact-controls] .chat-composer-model-status button {
+  justify-content: center;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  white-space: normal;
+}
+
+.chat-composer[data-compact-controls] .chat-editor-wrap .squisq-toolbar {
+  height: auto;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.chat-composer-body {
+  display: contents;
+}
+.chat-composer[data-compact-controls="closed"] .chat-editor-wrap .squisq-editor-header {
+  display: none;
+}
+.chat-composer-footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px;
+  background: var(--chat-compose-header-bg);
+}
+.chat-composer-footer > button {
+  padding-inline: 8px;
+  min-height: 44px;
+  margin: 0;
+}
+.chat-composer-footer > .gz-key--primary {
+  flex: 1;
+}
+.app-compact .project-chat-compose-shell:has(.chat-composer[data-compact-controls]) {
+  max-height: 100%;
+  min-height: 0;
+  flex-shrink: 1;
+}
+.app-compact .chat-composer[data-compact-controls] {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+  flex-shrink: 1;
+}
+.app-compact .chat-composer[data-compact-controls] > .chat-composer-body {
+  display: block;
+  min-height: 0;
+  overflow-y: auto;
+}
+.app-compact .chat-composer[data-setup-collapsed] > .chat-composer-body {
+  display: none;
+}
+
+.chat-composer[data-compact-controls] :is(.chat-composer-tools-toggle, .chat-send-btn-word) {
+  width: auto;
+  height: auto;
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.chat-composer[data-compact-controls] .chat-composer-to-person {
+  display: inline;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.chat-composer[data-compact-controls] .chat-composer-to-person > span {
+  display: inline;
+  white-space: normal;
+  overflow: visible;
+}
+.chat-composer[data-compact-controls] .chat-composer-to-person .person-label-face {
+  display: inline-flex;
+  margin-inline-end: 4px;
+  vertical-align: middle;
+}
+
+.chat-foreground-note,
+.task-foreground-note {
+  display: block;
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}

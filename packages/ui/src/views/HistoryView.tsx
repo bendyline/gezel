@@ -62,6 +62,8 @@ const KINDS: Array<{ value: string; label: string }> = [
   { value: 'task.step.added', label: 'Task step added' },
   { value: 'task.step.activated', label: 'Task step activated' },
   { value: 'task.step.completed', label: 'Task step completed' },
+  { value: 'task.step.routed', label: 'Step ran on a lighter model' },
+  { value: 'task.route.released', label: 'Work went back to the Default model' },
   { value: 'task.tick', label: 'Task cron tick' },
   { value: 'task.canceled', label: 'Task canceled' },
   { value: 'v1.chat.completion', label: 'App chat (connected apps)' },

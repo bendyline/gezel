@@ -43,7 +43,7 @@ describe('pauseTaskStoppedByUser', () => {
     expect(after?.status).toBe('paused');
     const notes = await tasks.listNotes('p1', ref.num);
     expect(notes.at(-1)?.text).toContain('You stopped step `review`');
-    expect(notes.at(-1)?.author).toEqual({ kind: 'user' });
+    expect(notes.at(-1)?.author).toEqual({ kind: 'workflow' });
   });
 
   it('leaves the task alone when the stopped session was on another step', async () => {

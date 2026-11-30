@@ -355,6 +355,48 @@ export function ActivityEarlierRow({
  * those sessions are left out (see `selectQueueRows`): one request used to
  * read twice in Working, once as "Toan · Developer" and once as the lead.
  */
+/**
+ * A working request's parts still to start, under Next: the first few by
+ * name, in the order they will start, then how many more. The request itself
+ * stays one row under Working, which names the part being worked on.
+ */
+export function ActivityUpNextRow({
+  track,
+  title,
+  project,
+  gezels,
+  namesOnly,
+  onOpen,
+}: {
+  track: RequestTrack;
+  title: string;
+  project?: string | undefined;
+  gezels: Map<string, GezelSummary>;
+  namesOnly: boolean;
+  onOpen?: (() => void) | undefined;
+}) {
+  const parts = track.parts?.next ?? [];
+  const more = Math.max(0, (track.parts?.queued ?? parts.length) - parts.length);
+  const lead = track.leadGezelId ? gezels.get(track.leadGezelId) : undefined;
+  return (
+    <ActivityRow
+      className="activity-up-next"
+      mark={<ActivityMark gezel={lead} plain={namesOnly} />}
+      title={title}
+      sub={[project, 'Up next']}
+      onOpen={onOpen}
+      openLabel={`View task details for ${title}`}
+    >
+      <ol className="activity-up-next-parts" data-testid="activity-up-next-parts">
+        {parts.map((part) => (
+          <li key={part.taskRef}>{part.title}</li>
+        ))}
+      </ol>
+      {more > 0 && <p className="activity-up-next-more">and {more} more after these</p>}
+    </ActivityRow>
+  );
+}
+
 export function ActivityRequestRow({
   track,
   title,

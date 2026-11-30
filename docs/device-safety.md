@@ -80,7 +80,9 @@ Environment variables override persisted values:
 ## Eval behavior
 
 New local eval invocations default to guarded execution, one provider slot, and
-a llama.cpp ubatch of 512. Override with:
+a llama.cpp ubatch of 512 (a cap: a model that asks for less keeps its own).
+`GEZEL_EVAL_LLAMA_SLOTS=<n>` sets the llama.cpp slot count under the guard too;
+the ubatch cap and thermal admission still apply. Override the guard with:
 
 ```powershell
 $env:GEZEL_EVAL_DEVICE_SAFETY='observe' # or 'off'

@@ -2,15 +2,18 @@ import {
   isExpectedBinaryDocumentDeliverablePath,
   isExpectedImageDeliverablePath,
 } from '../deliverable-paths.js';
+import { isEngagementAllowed } from '../engagement.js';
 import { displayName } from '../gezel-display.js';
 import { inferTargetProject } from '../project-routing.js';
-import type { MessageGezelRequest } from '../schemas/api.js';
+import { type MessageGezelRequest, MessageGezelRequestSchema } from '../schemas/api.js';
 import type { FileTurnIntent } from '../schemas/file-turn-intent.js';
 import type { ChatMessage } from '../schemas/gezel.js';
 import type { ChatSession, ExpectedDeliverable } from '../schemas/session.js';
 import { isTaskOrCraftbookSession } from '../session-scope.js';
 import { renamedRoleBasedName } from '../tools/assignee-arg.js';
 import { validatePortablePath } from './files.js';
+import { HttpStatusError as ProductError } from './http/errors.js';
+import { json } from './http/json.js';
 import { portableToolSurface } from './product-tools.js';
 import type { PortableStore } from './store.js';
 
@@ -113,4 +116,62 @@ export async function preparePortableMessage(
       origin?.roleBasedNameOnlyMode ?? config.roleBasedNameOnlyMode ?? false,
     ),
   };
+}
+
+/** What a one-way crew message needs from the product service. */
+export interface PortableCrewMessageHost {
+  store: PortableStore;
+  hasScripts: boolean;
+  assertNoConflict(): void;
+  /** A predicate that turns true once work admitted now has been stopped. */
+  stopWatch(): () => boolean;
+  submit(
+    sessionId: string,
+    body: Record<string, unknown>,
+    delivery: { from: NonNullable<ChatMessage['from']>; expectedDeliverable?: ExpectedDeliverable },
+  ): Promise<{ queued?: true }>;
+}
+
+/** `POST /api/gezels/:id/message`: this host delivers crew messages one way only. */
+export async function deliverPortableCrewMessage(
+  host: PortableCrewMessageHost,
+  toIdOrName: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  host.assertNoConflict();
+  if (!isEngagementAllowed(await host.store.readConfig()))
+    throw new ProductError('AI engagement is off. Turn it on in Settings to send a message.', 403);
+  const message = MessageGezelRequestSchema.parse(body);
+  if (message.suppressReply !== true)
+    throw new ProductError(
+      'This host supports one-way crew messages. Set suppressReply to true; automatic reply routing requires desktop execution.',
+      501,
+    );
+  const stopped = host.stopWatch();
+  const check = () => {
+    if (stopped()) throw new ProductError('This message was stopped before delivery began.', 409);
+  };
+  const prepared = await preparePortableMessage(
+    host.store,
+    toIdOrName,
+    message,
+    host.hasScripts,
+    check,
+  );
+  check();
+  const delivered = await host.submit(
+    prepared.session.id,
+    {
+      message: `[Message from ${prepared.from.gezelName}]: ${message.text}`,
+      fileTurnIntent: message.fileTurnIntent,
+    },
+    { from: prepared.from, expectedDeliverable: message.expectedDeliverable },
+  );
+  return json({
+    accepted: true,
+    sessionId: prepared.session.id,
+    toGezelId: prepared.session.gezelId,
+    toGezelName: prepared.toName,
+    deliveryState: delivered.queued ? 'queued' : 'dispatched',
+  });
 }

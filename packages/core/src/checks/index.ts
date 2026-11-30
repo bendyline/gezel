@@ -31,6 +31,7 @@ export {
   notContainsPattern,
   totalMinBytes,
 } from './files.js';
+export { compileGatePattern, type GatePatternResult } from './gate-pattern.js';
 export {
   IMG_EXT,
   findImageRefs,

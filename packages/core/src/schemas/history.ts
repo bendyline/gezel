@@ -239,12 +239,15 @@ const HistoryEventKinds = [
   // check kinds for calibration. Emitted once per real evaluation; damped
   // byte-identical replays do not emit.
   'task.step.gated',
-  // Per-step model routing picked a different model than default
-  // resolution would have (capability-floor routing at handoff
-  // dispatch). Details carry `{ ref, stepId, gezelId, provider, model,
-  // tier, capabilityFloor, reason, defaultModel? }`. Not emitted when
-  // the pick equals the default (no override applied).
+  // Efficiency mode ran a light step on a lighter model than the Default
+  // one (core model-efficiency.ts). Details carry `{ ref, stepId, gezelId,
+  // provider, model, tier?, capabilityFloor?, reason, defaultModel? }`.
+  // A whole task moved at create says so on `task.created` instead.
   'task.step.routed',
+  // Light work went back to the Default model after its one try: a failed
+  // check or a person's Retry. Details carry `{ ref, stepId?, provider,
+  // model, reason }`; no `stepId` means the whole task's route.
+  'task.route.released',
   // The single-channel kickoff: a task's entry step was enqueued for
   // handoff dispatch right after create (dispatchEntry flag or the
   // command launcher). Details carry `{ ref, stepId, gezelId }`. This

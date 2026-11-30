@@ -296,6 +296,7 @@ describe('TaskScheduler — ambient project nudges', () => {
       checkIn?: boolean | undefined;
     }> = [];
     let projectActive = false;
+    let turnPending = false;
     let gezelActive = false;
     let activeGezelIds: Set<string> | null = null;
     let queueSnap: {
@@ -311,6 +312,10 @@ describe('TaskScheduler — ambient project nudges', () => {
       setGezelActive(next: boolean) {
         gezelActive = next;
       },
+      // A send queued on a session in the project, with no turn running.
+      setTurnPending(next: boolean) {
+        turnPending = next;
+      },
       // Per-gezel active state — lets a test mark a specific delegate
       // (not the voorman) as mid-turn. Overrides the boolean when set.
       setActiveGezels(ids: string[]) {
@@ -322,6 +327,7 @@ describe('TaskScheduler — ambient project nudges', () => {
         queueSnap = next;
       },
       isProjectActive: (_projectId: string) => projectActive,
+      isProjectTurnPending: (_projectId: string) => turnPending,
       isGezelActive: (gezelId: string) =>
         activeGezelIds ? activeGezelIds.has(gezelId) : gezelActive,
       providerForGezel: async (_gezelId: string) => 'ollama' as const,
@@ -502,6 +508,56 @@ describe('TaskScheduler — ambient project nudges', () => {
     });
     await scheduler.tick();
     expect(chat.delivered).toHaveLength(0);
+  });
+
+  it('skips while a session in the project has a send queued', async () => {
+    const now = new Date('2026-05-01T12:00:00Z');
+    await setupProject({
+      voormanGezelId: 'leo',
+      meesterGezelId: 'meester-1',
+      updatedAt: new Date(now.getTime() - 5 * 60_000).toISOString(),
+    });
+    const chat = fakeChat();
+    chat.setTurnPending(true); // a gate verdict waits on the step session
+    const scheduler = new TaskScheduler({
+      manager: tasks,
+      chat: chat as unknown as ConstructorParameters<typeof TaskScheduler>[0]['chat'],
+      store,
+      now: () => now,
+    });
+    await scheduler.tick();
+    expect(chat.delivered).toHaveLength(0);
+  });
+
+  // 2026-11-29: a step advanced, its successor's handoff waited 2.5 s to
+  // enter its session, and the check-in fired into that gap in two of five
+  // pull-request-review runs. The lead then re-briefed the worker in a
+  // second session that duplicated the step.
+  it('skips while the runner holds or runs a step handoff in the project', async () => {
+    const now = new Date('2026-05-01T12:00:00Z');
+    await setupProject({
+      voormanGezelId: 'leo',
+      meesterGezelId: 'meester-1',
+      updatedAt: new Date(now.getTime() - 5 * 60_000).toISOString(),
+    });
+    const chat = fakeChat();
+    let live = true;
+    const scheduler = new TaskScheduler({
+      manager: tasks,
+      chat: chat as unknown as ConstructorParameters<typeof TaskScheduler>[0]['chat'],
+      store,
+      now: () => now,
+      runner: () => ({
+        hasHandoffFor: () => false,
+        hasLiveHandoffInProject: (projectId: string) => live && projectId === 'cron',
+        isHeldForNightShift: () => false,
+      }),
+    });
+    await scheduler.tick();
+    expect(chat.delivered).toHaveLength(0);
+    live = false;
+    await scheduler.tick();
+    expect(chat.delivered).toHaveLength(1);
   });
 
   it('skips when the voorman is mid-turn anywhere (not just this project)', async () => {
@@ -1462,6 +1518,7 @@ describe('TaskScheduler — idle step supervisor (sweepStuckSteps)', () => {
         projectActive = v;
       },
       isProjectActive: (_projectId: string) => projectActive,
+      isProjectTurnPending: (_projectId: string) => false,
       isGezelActive: (gezelId: string) => activeGezels.has(gezelId),
       providerForGezel: async (_gezelId: string) => 'ollama' as const,
       getProviderIfReady: (_name: string) => null,
@@ -1656,7 +1713,11 @@ describe('TaskScheduler — idle step supervisor (sweepStuckSteps)', () => {
       now: () => now,
       // A queued handoff (fanout admission, provider backpressure) is work the
       // runner will start on its own schedule, not a stall.
-      runner: () => ({ hasHandoffFor: () => true, isHeldForNightShift: () => false }),
+      runner: () => ({
+        hasHandoffFor: () => true,
+        hasLiveHandoffInProject: () => true,
+        isHeldForNightShift: () => false,
+      }),
     });
     await scheduler.sweepStuckSteps();
     expect(chat.delivered).toHaveLength(0);

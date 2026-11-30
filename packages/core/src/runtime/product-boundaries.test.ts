@@ -194,6 +194,7 @@ describe('portable host admission and cancellation', () => {
     const gezel = await store.createGezel({ name: 'Noor', role: 'Generalist' });
     const session = await store.createSession({ gezelId: gezel.id, providerName: 'llama-cpp' });
     session.turnStartedAt = new Date().toISOString();
+    session.messages.push({ role: 'user', content: 'Save my notes', at: session.turnStartedAt });
     session.messages.push({
       id: 'interrupted',
       role: 'assistant',
@@ -216,11 +217,42 @@ describe('portable host admission and cancellation', () => {
     const restarted = new PortableProductService(store, inference, 'secret');
     await restarted.initialize();
     const recovered = await store.getSession(gezel.id, session.id);
-    expect(recovered?.messages[0]?.status).toBe('interrupted');
-    expect(recovered?.messages[0]?.toolCalls?.[0]?.success).toBe(false);
+    expect(recovered?.messages.at(-1)?.status).toBe('interrupted');
+    expect(recovered?.messages.at(-1)?.toolCalls?.[0]?.success).toBe(false);
+    expect(recovered?.lastTurnErrorDetail?.code).toBe('app-interrupted');
     expect(recovered?.turnStartedAt).toBeUndefined();
     expect(inference.generate).not.toHaveBeenCalled();
     expect(await store.readFile('artifacts', 'default', 'proof.md')).toBe('saved');
+  });
+
+  it('continues an interrupted reply once, only after the person chooses to', async () => {
+    const { service, store, inference, request } = await fixture();
+    const gezel = await store.createGezel({ name: 'Noor', role: 'Generalist' });
+    const session = await store.createSession({ gezelId: gezel.id, providerName: 'llama-cpp' });
+    const path = `/api/sessions/${session.id}`;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.mocked(inference.generate).mockImplementationOnce(async () => {
+      await held;
+      return { text: 'A partial reply', stopReason: 'cancelled' };
+    });
+    expect((await request(`${path}/send`, { message: 'Summarize my notes' })).status).toBe(200);
+    await vi.waitFor(() => expect(inference.generate).toHaveBeenCalledTimes(1));
+    const suspended = service.suspend();
+    release();
+    await suspended;
+    service.resume();
+    const saved = await store.getSession(gezel.id, session.id);
+    expect(saved?.lastTurnErrorDetail?.code).toBe('app-interrupted');
+    expect(inference.generate).toHaveBeenCalledTimes(1);
+    expect((await request(`${path}/retry`, {})).status).toBe(200);
+    expect((await request(`${path}/retry`, {})).status).toBe(409);
+    await vi.waitFor(() => expect(inference.generate).toHaveBeenCalledTimes(2));
+    const finished = await store.getSession(gezel.id, session.id);
+    expect(finished?.messages.filter((m) => m.content === 'Summarize my notes')).toHaveLength(1);
+    expect(finished?.lastTurnErrorDetail).toBeUndefined();
   });
 
   it('refuses new work while suspended and never starts it on resume', async () => {

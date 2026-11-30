@@ -850,22 +850,15 @@ export async function buildLlamaCppProvider(opts: {
     ceiling: ceilingFor(kvCacheType, effectiveNumCtx),
     tierDefault: defaultLocalEngineSlots(budgetBytes),
   });
-  // The bundled llama.cpp line had known multi-slot MTP allocation failures,
-  // so an explicitly selected MTP mode is clamped to one slot.
-  //
-  // Deliberately NOT extended to the default-on path (engine-flags.ts): this
-  // runs BEFORE the GGUF is read, so `ggufHasMtp` is not yet known here.
-  // Measured on build 10621, `--parallel 2 --spec-type draft-mtp` served two
-  // concurrent requests correctly with zero engine errors, so the failure this
-  // clamp guards against looks stale — but one probe is not grounds for
-  // deleting a safety measure, so it stays for anyone who opted in explicitly.
+  // An explicitly chosen draft-mtp once clamped this to one slot, after
+  // multi-slot MTP allocation failures in an older llama.cpp line. The
+  // default-on MTP path (engine-flags.ts) passes the same `--spec-type
+  // draft-mtp` and was never clamped, so only people who asked for MTP lost
+  // their parallel slots. Native 0.1.65 served pull-request-review at
+  // `--parallel 4` and `--parallel 2` with MTP for 82 and 94 minutes: 51
+  // drafted requests across all four slots, ~97% acceptance, no engine fault
+  // (2026-11-29; build 10621 had passed a two-slot probe before that).
   const selectedSpecType = specTypeNow();
-  if (selectedSpecType === 'draft-mtp' && slots > 1) {
-    log.info(
-      `[llama-cpp] limiting ${modelCatalogInfo?.id ?? 'MTP model'} to one slot because draft-mtp is not reliable with --parallel > 1 in the bundled engine`,
-    );
-    slots = 1;
-  }
   // `slots` is the only width. llama-server serves its `--parallel N` slots
   // with continuous batching on by default, so a slot we reserved KV for is a
   // slot that can generate — there is no second switch that makes some of them

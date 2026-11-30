@@ -1,5 +1,6 @@
 import {
   type GezelSummary,
+  type Project,
   type ReferencedFile,
   type RequestStop,
   type RequestTrack,
@@ -21,6 +22,7 @@ import {
   runNavActions,
 } from './nav-actions.js';
 import { requestOutputPaneFullWindow } from './output-pane-maximize.js';
+import { useTaskResult } from './useTaskResult.js';
 import '../styles/request-tracker.css';
 
 const STOPS: ReadonlyArray<{ stop: RequestStop; label: string }> = [
@@ -62,7 +64,8 @@ function joinedSentence(names: readonly string[], leadName: string | undefined) 
  * step. Replaced, for one invoice, three craftbook cards, five
  * introductions, a silence banner and a task id.
  *
- * `compact` is the Activity row: the stops and the line, nothing to open.
+ * `compact` is the Activity row: the stops, the line, and the part being
+ * worked on when the work is in parts. Nothing to open.
  */
 export function RequestTracker({
   track,
@@ -72,6 +75,7 @@ export function RequestTracker({
   variant = 'full',
   onOpenFile,
   projectName,
+  project,
 }: {
   track: RequestTrack;
   gezels: ReadonlyMap<string, GezelSummary>;
@@ -82,6 +86,7 @@ export function RequestTracker({
   onOpenFile?: (file: ReferencedFile) => void;
   /** The name of the project the finished work lives in; a board's card leads with it. */
   projectName?: string;
+  project?: Project | undefined;
 }) {
   const [kept, setKept] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
@@ -98,10 +103,22 @@ export function RequestTracker({
   const ready = track.state === 'ready';
   const overdue = track.eta?.overdue === true && !kept;
   const compact = variant === 'compact';
+  // Activity names the part being worked on; the thread keeps its parts folded away.
+  const nowParts = track.parts?.now ?? [];
   // The lead hands over the work; debug mode credits who really made it.
   const makerId = debugMode && track.makerGezelId ? track.makerGezelId : track.leadGezelId;
   const maker = makerId ? gezels.get(makerId) : undefined;
-  const deliverable = track.deliverable;
+  const lookup =
+    !compact && !track.deliverable && track.actual?.taskRef
+      ? parseTaskRef(track.actual.taskRef)
+      : null;
+  const result = useTaskResult(
+    lookup
+      ? { ...lookup, ...(track.state === 'working' ? { status: 'active' as const } : {}) }
+      : null,
+    track.state,
+  );
+  const deliverable = track.deliverable ?? result?.deliverable;
   const home = deliverable?.projectId ?? track.projectId;
   const joined = joinedSentence(
     (track.joined ?? []).flatMap((id) => {
@@ -203,6 +220,15 @@ export function RequestTracker({
           </span>
         </p>
       )}
+      {compact && !ready && nowParts.length > 0 && (
+        <p className="request-tracker-now" data-testid="request-tracker-now">
+          <span className="request-tracker-now-label">Now</span>
+          <span className="request-tracker-now-title">{nowParts[0]!.title}</span>
+          {nowParts.length > 1 && (
+            <span className="request-tracker-now-more">+{nowParts.length - 1} more</span>
+          )}
+        </p>
+      )}
       {!compact && track.paused && (
         <div className="request-tracker-paused" data-testid="request-tracker-paused">
           <span>
@@ -246,14 +272,16 @@ export function RequestTracker({
       {track.eta && !ready && !overdue && (
         <p className="request-tracker-eta">{kept ? 'Still working on it' : track.eta.text}</p>
       )}
-      {!compact && ready && deliverable && (
+      {!compact && deliverable && (
         <DeliverableCard
           deliverable={deliverable}
           projectId={home}
+          state={ready ? 'final' : 'draft'}
           onOpen={openDeliverable}
           {...(track.title ? { title: track.title } : {})}
+          project={project}
           {...(projectName ? { projectName } : {})}
-          {...(maker && makerId
+          {...(ready && maker && makerId
             ? {
                 maker: {
                   name: nameOf(makerId) ?? maker.name,

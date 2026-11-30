@@ -26,6 +26,7 @@
 		B10000000000000000000001 /* AppTests/MobileBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* AppTests/MobileBridgeTests.swift */; };
 		B10000000000000000000012 /* ../../../../native/mobile/.build/ios-fixture.gguf in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* ../../../../native/mobile/.build/ios-fixture.gguf */; };
 		C40000000000000000000001 /* ../../evals/mobile-preview-security.js in Resources */ = {isa = PBXBuildFile; fileRef = C40000000000000000000002 /* ../../evals/mobile-preview-security.js */; };
+		C40100000000000000000001 /* ../../evals/mobile-quote-documents.js in Resources */ = {isa = PBXBuildFile; fileRef = C40100000000000000000002 /* ../../evals/mobile-quote-documents.js */; };
 		D40000000000000000000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D40000000000000000000002 /* PrivacyInfo.xcprivacy */; };
 		E20000000000000000000001 /* AppTests/MobileProductEvalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E20000000000000000000002 /* AppTests/MobileProductEvalTests.swift */; };
 		E20000000000000000000003 /* ../../evals/mobile-product-eval.js in Resources */ = {isa = PBXBuildFile; fileRef = E20000000000000000000004 /* ../../evals/mobile-product-eval.js */; };
@@ -70,6 +71,7 @@
 		B10000000000000000000003 /* AppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = AppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000011 /* ../../../../native/mobile/.build/ios-fixture.gguf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "../../../../native/mobile/.build/ios-fixture.gguf"; sourceTree = SOURCE_ROOT; };
 		C40000000000000000000002 /* ../../evals/mobile-preview-security.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "../../evals/mobile-preview-security.js"; sourceTree = SOURCE_ROOT; };
+		C40100000000000000000002 /* ../../evals/mobile-quote-documents.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "../../evals/mobile-quote-documents.js"; sourceTree = SOURCE_ROOT; };
 		D40000000000000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		E20000000000000000000002 /* AppTests/MobileProductEvalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTests/MobileProductEvalTests.swift; sourceTree = SOURCE_ROOT; };
 		E20000000000000000000004 /* ../../evals/mobile-product-eval.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "../../evals/mobile-product-eval.js"; sourceTree = SOURCE_ROOT; };
@@ -111,6 +113,7 @@
 				E20000000000000000000004 /* ../../evals/mobile-product-eval.js */,
 				E20000000000000000000008 /* ../../evals/mobile-eval-clock.js */,
 				C40000000000000000000002 /* ../../evals/mobile-preview-security.js */,
+				C40100000000000000000002 /* ../../evals/mobile-quote-documents.js */,
 				E20000000000000000000006 /* ../../evals/canonical-fixtures.json */,
 				B10000000000000000000011 /* ../../../../native/mobile/.build/ios-fixture.gguf */,
 				A10000000000000000000036 /* speech */,
@@ -254,6 +257,7 @@
 				E20000000000000000000003 /* ../../evals/mobile-product-eval.js in Resources */,
 				E20000000000000000000007 /* ../../evals/mobile-eval-clock.js in Resources */,
 				C40000000000000000000001 /* ../../evals/mobile-preview-security.js in Resources */,
+				C40100000000000000000001 /* ../../evals/mobile-quote-documents.js in Resources */,
 				E20000000000000000000005 /* ../../evals/canonical-fixtures.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

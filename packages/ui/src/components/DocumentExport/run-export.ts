@@ -9,6 +9,7 @@
  * `as.pdf`; `"notes/diary.md"` exports as `diary.pdf`.
  */
 
+import { documentExportTypes } from '@bendyline/gezel';
 import type {
   MarkdownBlockNode,
   MarkdownDocument,
@@ -17,17 +18,9 @@ import type {
 import { parseMarkdown } from '@bendyline/squisq/markdown';
 import type { Doc } from '@bendyline/squisq/schemas';
 import type { ContentContainer } from '@bendyline/squisq/storage';
-import { downloadBlob } from './download-blob.js';
 import type { ExportFormat, ExportOptions } from './export-options.js';
 import { FORMAT_EXTENSIONS } from './export-options.js';
-
-const MIME_TYPES: Record<ExportFormat, string> = {
-  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  pdf: 'application/pdf',
-  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  md: 'text/markdown',
-  html: 'text/html',
-};
+import { saveDocumentExport } from './save-document-export.js';
 
 /**
  * Derive `<basename>.<ext>` from a path. Strips directories and the
@@ -51,7 +44,7 @@ export async function runExport(
   const themeId = options.themeId !== 'standard' ? options.themeId : undefined;
 
   if (options.format === 'md') {
-    downloadBlob(new Blob([markdown], { type: MIME_TYPES.md }), filename);
+    await saveDocumentExport(new Blob([markdown], { type: documentExportTypes.md }), filename);
     return;
   }
 
@@ -66,14 +59,14 @@ export async function runExport(
     const { markdownDocToDocx } = await import('@bendyline/squisq-formats/docx');
     const images = mediaContainer ? await resolveImages(doc, mediaContainer) : undefined;
     const buf = await markdownDocToDocx(doc, { themeId, images });
-    downloadBlob(new Blob([buf], { type: MIME_TYPES.docx }), filename);
+    await saveDocumentExport(new Blob([buf], { type: documentExportTypes.docx }), filename);
     return;
   }
 
   if (options.format === 'pdf') {
     const { markdownDocToPdf } = await import('@bendyline/squisq-formats/pdf');
     const buf = await markdownDocToPdf(doc, { themeId, pageSize: options.pageSize });
-    downloadBlob(new Blob([buf], { type: MIME_TYPES.pdf }), filename);
+    await saveDocumentExport(new Blob([buf], { type: documentExportTypes.pdf }), filename);
     return;
   }
 
@@ -88,7 +81,7 @@ export async function runExport(
     const enrichedDoc = transformed.doc;
     if (themeId) enrichedDoc.themeId = themeId;
     const buf = await docToPptx(enrichedDoc, { themeId });
-    downloadBlob(new Blob([buf], { type: MIME_TYPES.pptx }), filename);
+    await saveDocumentExport(new Blob([buf], { type: documentExportTypes.pptx }), filename);
     return;
   }
 }
@@ -123,7 +116,7 @@ async function runHtmlExport(
         mode: 'static',
         title: baseName,
       });
-      downloadBlob(blob, zipName);
+      await saveDocumentExport(blob, zipName);
       return;
     }
     const html = docToHtml(baseDoc, {
@@ -132,7 +125,7 @@ async function runHtmlExport(
       mode: 'static',
       title: baseName,
     });
-    downloadBlob(new Blob([html], { type: MIME_TYPES.html }), htmlFilename);
+    await saveDocumentExport(new Blob([html], { type: documentExportTypes.html }), htmlFilename);
     return;
   }
 
@@ -156,7 +149,7 @@ async function runHtmlExport(
       await container.writeFile(cleanPath, new Uint8Array(data));
     }
     const blob = await containerToZip(container);
-    downloadBlob(blob, zipName);
+    await saveDocumentExport(blob, zipName);
     return;
   }
 
@@ -170,7 +163,7 @@ async function runHtmlExport(
     }
   }
   const html = renderPlainHtml(mdDoc, baseName, inlineMap);
-  downloadBlob(new Blob([html], { type: MIME_TYPES.html }), htmlFilename);
+  await saveDocumentExport(new Blob([html], { type: documentExportTypes.html }), htmlFilename);
 }
 
 function renderPlainHtml(

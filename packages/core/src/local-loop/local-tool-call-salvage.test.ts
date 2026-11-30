@@ -3,6 +3,7 @@ import {
   appendCapTruncationHintToRejectedWrite,
   appendTruncationHintToToolResult,
   buildUnknownToolNudge,
+  capRetryMaxTokens,
   describeMalformation,
   extractReasoning,
   extractWantedToolName,
@@ -1426,6 +1427,22 @@ describe('appendTruncationHintToToolResult', () => {
       content: 'data',
     });
     expect(twice).toBe(once);
+  });
+});
+
+describe('capRetryMaxTokens', () => {
+  it('doubles the cut cap when the window has room', () => {
+    // A 25-file review batch: cut at 12,288 with a ~24k prompt in a 262k window.
+    expect(capRetryMaxTokens(12_288, 262_144, 23_707)).toBe(24_576);
+  });
+
+  it('holds the raise to what the window leaves after the prompt', () => {
+    expect(capRetryMaxTokens(8_192, 32_768, 20_000)).toBe(Math.floor(12_768 * 0.9));
+  });
+
+  it('never lowers the cap that was cut', () => {
+    expect(capRetryMaxTokens(8_192, 16_384, 15_000)).toBe(8_192);
+    expect(capRetryMaxTokens(4_096, 8_192, 9_000)).toBe(4_096);
   });
 });
 

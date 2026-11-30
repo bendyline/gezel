@@ -39,8 +39,9 @@ describe('published DGX Spark speculative decoding round', () => {
   });
 
   it('lets model pages quote the default setting, never a speculation arm', () => {
+    // A newer Spark round now heads Qwen's model page; this one's default
+    // arm stays among its measured rows.
     const qwen = measuredResultFor(SCORECARD, 'qwen3.8-27b-q4', spark);
-    expect(qwen?.run.id).toBe(runId);
     expect(qwen?.result.label).toContain('DFlash2');
     for (const modelId of ['qwen3.8-27b-q4', 'gemma4-12b-q4', 'muse-glimmer-30b-q4']) {
       const rows = measuredRowsFor(SCORECARD, modelId).filter((row) => row.run.id === runId);

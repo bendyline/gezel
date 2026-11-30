@@ -47,6 +47,8 @@ interface PhaseMeasurement {
   actualMs: number | null;
   budgetMs: number;
   pass: boolean;
+  /** Shards in the step at once, when more than one: the budget is scaled by it. */
+  sharedBy?: number;
 }
 
 function elapsedMs(start?: string, end?: string): number | null {
@@ -55,13 +57,37 @@ function elapsedMs(start?: string, end?: string): number | null {
   return Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-function maxStepDuration(children: Task[], stepId: string): number | null {
-  const durations = children.flatMap((child) => {
+function stepIntervals(children: Task[], stepId: string): Array<[number, number]> {
+  return children.flatMap((child) => {
     const step = child.craftbook.steps.find((candidate) => candidate.id === stepId);
-    const value = elapsedMs(step?.lastActivatedAt ?? step?.createdAt, step?.completedAt);
-    return value === null ? [] : [value];
+    const start = Date.parse(step?.lastActivatedAt ?? step?.createdAt ?? '');
+    const end = Date.parse(step?.completedAt ?? '');
+    return Number.isFinite(start) && Number.isFinite(end) && end >= start
+      ? [[start, end] as [number, number]]
+      : [];
   });
+}
+
+function maxStepDuration(children: Task[], stepId: string): number | null {
+  const durations = stepIntervals(children, stepId).map(([start, end]) => end - start);
   return durations.length > 0 ? Math.max(...durations) : null;
+}
+
+/**
+ * The most shards that were in this step at once. A shard's step clock runs
+ * while it shares the engine and while it waits in the runner's queue, so
+ * three shards on one engine each take about three times as long, and a
+ * shard restarted mid-review waits behind the others. The per-shard budget
+ * is scaled by this; `fanoutMakespan` still bounds the whole crew.
+ */
+function peakStepOverlap(children: Task[], stepId: string): number {
+  const intervals = stepIntervals(children, stepId);
+  let peak = intervals.length > 0 ? 1 : 0;
+  for (const [start] of intervals) {
+    const open = intervals.filter(([s, e]) => s <= start && start < e).length;
+    peak = Math.max(peak, open);
+  }
+  return peak;
 }
 
 /** Persisted, gateable phase timings for the real local-model workflow. */
@@ -89,10 +115,24 @@ export function pullRequestReviewPhaseDiagnostics(
     synthesis: elapsedMs(report?.lastActivatedAt ?? report?.createdAt, report?.completedAt),
     total: elapsedMs(host.createdAt, host.updatedAt),
   };
+  const sharedBy: Partial<Record<keyof typeof PR_REVIEW_PHASE_BUDGETS_MS, number>> = {
+    childOpenBatch: peakStepOverlap(children, 'open-batch'),
+    childReviewBatch: peakStepOverlap(children, 'review-batch'),
+  };
   const phaseLatencies = Object.fromEntries(
-    Object.entries(PR_REVIEW_PHASE_BUDGETS_MS).map(([phase, budgetMs]) => {
+    Object.entries(PR_REVIEW_PHASE_BUDGETS_MS).map(([phase, baseMs]) => {
       const actualMs = actuals[phase as keyof typeof actuals];
-      return [phase, { actualMs, budgetMs, pass: actualMs !== null && actualMs <= budgetMs }];
+      const shared = sharedBy[phase as keyof typeof sharedBy] ?? 1;
+      const budgetMs = baseMs * Math.max(1, shared);
+      return [
+        phase,
+        {
+          actualMs,
+          budgetMs,
+          pass: actualMs !== null && actualMs <= budgetMs,
+          ...(shared > 1 ? { sharedBy: shared } : {}),
+        },
+      ];
     }),
   ) as Record<keyof typeof PR_REVIEW_PHASE_BUDGETS_MS, PhaseMeasurement>;
   const violations = Object.entries(phaseLatencies)
@@ -100,7 +140,7 @@ export function pullRequestReviewPhaseDiagnostics(
     .map(([phase, measurement]) =>
       measurement.actualMs === null
         ? `${phase} timing was not persisted`
-        : `${phase} took ${Math.round(measurement.actualMs / 1000)}s (budget ${Math.round(measurement.budgetMs / 1000)}s)`,
+        : `${phase} took ${Math.round(measurement.actualMs / 1000)}s (budget ${Math.round(measurement.budgetMs / 1000)}s${measurement.sharedBy ? `, ${measurement.sharedBy} shards at once` : ''})`,
     );
   const resumed = [host, ...children].filter((task) =>
     task.craftbook.steps.some((step) => (step.restartResumeCount ?? 0) > 0),
@@ -139,10 +179,12 @@ async function restartDuringActiveShard(ctx: EvalContext): Promise<boolean> {
   if (!host) return false;
   const children = (await ctx.client.listTaskChildren(project.id, host.num, { limit: 1_000 }))
     .tasks;
+  // A shard under review has a live turn to interrupt. Every shard sits at
+  // open-batch the moment the fanout spawns, before any work, so restarting
+  // then left nothing to resume and failed the evidence check on a run whose
+  // review passed (2026-11-29).
   return children.some(
-    (child) =>
-      child.status === 'active' &&
-      (child.activeStepId === 'open-batch' || child.activeStepId === 'review-batch'),
+    (child) => child.status === 'active' && child.activeStepId === 'review-batch',
   );
 }
 

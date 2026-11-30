@@ -60,6 +60,21 @@ for (const app of catalogPages()) {
       await expect(page.getByRole('button', { name: 'Show conversation' })).toBeVisible();
       await page.getByRole('button', { name: 'Show conversation' }).click();
     }
+    if (app.id === 'flashcards' && (await page.locator('#forge-practice').count())) {
+      await page.getByRole('tab', { name: 'Cards', exact: true }).click();
+      await page
+        .locator('#forge-notes')
+        .fill('Clouds contain droplets of water. Wind moves the clouds.');
+      await page.locator('#forge-go').click();
+      const status = page.locator('#forge-status');
+      await expect(status).toHaveText(/^Added \d+ cards?\./);
+      await expect(page.locator('gezel-chat .msg.gezel').last()).toContainText(
+        (await status.innerText()).trim(),
+      );
+      await page.screenshot({ path: info.outputPath('flashcards-finished.png') });
+      await page.locator('#forge-practice').click();
+      await expect(page.locator('#stage')).toContainText(/cloud|wind/i);
+    }
     await exerciseAppActions(page, ({ type, name }) =>
       type === 'number'
         ? '7'

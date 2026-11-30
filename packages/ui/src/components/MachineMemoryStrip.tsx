@@ -269,7 +269,7 @@ export function MachineMemoryStrip({ pollMs = 1_000, modelNames, modelConcurrent
           label: 'Gezel',
           detail: processAttributionEstimated
             ? 'estimated from current local-engine video memory residency'
-            : 'measured daemon and running local-engine footprint',
+            : 'measured footprint of the app, its daemon and its local engines',
           bytes: gezelBytes,
         },
       ]

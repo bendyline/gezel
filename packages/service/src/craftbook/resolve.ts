@@ -73,6 +73,7 @@ export function runtimeCraftbookFromTemplate(
     // the run's delivery mode (edit in place vs draft a diffpack proposal).
     ...(m.diffpackCapable ? { diffpackCapable: true } : {}),
     ...(m.capabilityFloor ? { capabilityFloor: m.capabilityFloor } : {}),
+    ...(m.modelNeed ? { modelNeed: m.modelNeed } : {}),
     // The bar every strategy is held to. Dropped here, a task ran with no
     // contract while its catalog version carried one.
     ...(m.contract ? { contract: m.contract } : {}),

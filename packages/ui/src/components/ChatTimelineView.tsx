@@ -1,3 +1,4 @@
+import { parseTaskRef } from '@bendyline/gezel';
 import type {
   ChatEventEnvelope,
   ChatSessionSource,
@@ -3604,9 +3605,12 @@ export function ChatTimelineView({
         role="alert"
       >
         <div className="timeline-session-error-body">
-          <span aria-hidden="true">✗</span>
+          <span aria-hidden="true">{errorDetail?.code === 'app-interrupted' ? 'Ⅱ' : '✗'}</span>
           <span>
-            <strong>Last turn failed.</strong> {humanizeChatError(error)}
+            <strong>
+              {errorDetail?.code === 'app-interrupted' ? 'Reply paused.' : 'Last turn failed.'}
+            </strong>{' '}
+            {humanizeChatError(error)}
           </span>
         </div>
         {failedTurnActions(sid, error, errorDetail, projectId, 'session-error')}
@@ -3759,9 +3763,9 @@ export function ChatTimelineView({
               }
             : {};
         })()}
-        {...(m.deliverable?.projectId && projects.get(m.deliverable.projectId)
-          ? { deliverableProjectName: projects.get(m.deliverable.projectId)!.name }
-          : {})}
+        deliverableProject={
+          m.deliverable ? projects.get(m.deliverable.projectId ?? m.projectId) : undefined
+        }
         {...(attachedQuestion
           ? {
               question: attachedQuestion,
@@ -4114,7 +4118,9 @@ export function ChatTimelineView({
     const out = nestedHere && fold ? fold.nodes : els;
     if (nestedHere && fold && !fold.sessions.includes(sid)) {
       fold.sessions.push(sid);
-      const author = gezels.get(anchorRow.kind === 'message' ? anchorRow.msg.gezelId : '');
+      const author = gezels.get(
+        anchorRow.kind === 'message' ? anchorRow.msg.gezelId : anchorRow.slot.gezelId,
+      );
       const name = author
         ? displayName(
             { name: author.name, roleBasedName: author.roleBasedName },
@@ -4260,11 +4266,11 @@ export function ChatTimelineView({
           debugMode={debugMode}
           roleBasedNameOnlyMode={roleBasedNameOnlyMode}
           {...(openTrackedFile ? { onOpenFile: openTrackedFile } : {})}
-          {...(projects.get(track.deliverable?.projectId ?? track.projectId)
-            ? {
-                projectName: projects.get(track.deliverable?.projectId ?? track.projectId)!.name,
-              }
-            : {})}
+          project={projects.get(
+            track.deliverable?.projectId ??
+              (track.actual?.taskRef ? parseTaskRef(track.actual.taskRef)?.projectId : undefined) ??
+              track.projectId,
+          )}
         />,
       );
     }

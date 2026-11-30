@@ -11,6 +11,7 @@ import {
   type GateScriptRef,
   type GezelConfig,
   MAX_RESTART_RESUMES,
+  type ModelRoute,
   type NewCraftbookStep,
   type NormalizedStepGate,
   OUTCOME_REVIEW_MAX_ROUNDS,
@@ -39,6 +40,8 @@ import {
   applyStepPatch,
   assertCraftbookGraph,
   assignOwnerApprovalSteps,
+  bookLightRouteFloor,
+  bookRunsLight,
   taskRef as buildTaskRef,
   createLogger,
   executionModeForStrategy,
@@ -93,7 +96,11 @@ import {
   taskInterpolationContext,
 } from './craftbook-instantiation.js';
 import { nextCronFire, parseCron } from './cron.js';
-import { type ExecutionModeResolver, applyExecutionMode } from './execution-mode.js';
+import {
+  type ExecutionModeResolver,
+  type LightRouteResolver,
+  applyExecutionMode,
+} from './execution-mode.js';
 import { carryFanoutLoopGateAttempts } from './fanout-revision.js';
 import { gateDampingHash } from './gate-damping.js';
 import {
@@ -232,6 +239,12 @@ function describeAssignee(
 ): string {
   if (a.kind === 'user') return 'the user';
   return resolveGezelName(a.gezelId) ?? a.gezelId;
+}
+
+/** Who wrote or changed a task note, as History says it. */
+function taskNoteActorName(author: TaskNoteAuthor): string {
+  if (author.kind === 'gezel') return author.name;
+  return author.kind === 'workflow' ? 'Gezel' : 'the user';
 }
 
 /**
@@ -448,6 +461,7 @@ export class TaskManager {
   private craftbookResolver?: CraftbookResolver;
   private roleResolver?: RoleResolver;
   private executionModeResolver?: ExecutionModeResolver;
+  private lightRouteResolver?: LightRouteResolver;
   private outcomeReviewer?: OutcomeReviewer;
   private outcomeReviewRestore?: OutcomeReviewRestore;
   private requestRefResolver?: RequestRefResolver;
@@ -817,6 +831,43 @@ export class TaskManager {
   /** Wire the execution-mode resolver (generalist vs stepwise). See {@link ExecutionModeResolver}. */
   setExecutionModeResolver(fn: ExecutionModeResolver): void {
     this.executionModeResolver = fn;
+  }
+
+  /** Wire Efficiency mode's whole-task pick for fanout children. See {@link LightRouteResolver}. */
+  setLightRouteResolver(fn: LightRouteResolver): void {
+    this.lightRouteResolver = fn;
+  }
+
+  /**
+   * The lighter model a fanout child runs on: its host's route while that
+   * route was not handed back, else, for a one-owner child whose every step
+   * is light, a fresh pick for its owner. A stepwise child moves step by
+   * step at dispatch instead.
+   */
+  private async childModelRoute(
+    parent: Task,
+    craftbook: TaskCraftbook,
+    assignee: TaskAssignee,
+    now: string,
+  ): Promise<ModelRoute | undefined> {
+    if (parent.modelRoute && !parent.modelRoute.releasedAt) return parent.modelRoute;
+    if (parent.modelRoute || parent.executionMode !== 'generalist') return undefined;
+    if (!this.lightRouteResolver || !bookRunsLight(craftbook)) return undefined;
+    try {
+      const route = await this.lightRouteResolver({
+        projectId: parent.projectId,
+        ...(assignee.kind === 'gezel' ? { gezelId: assignee.gezelId } : {}),
+        ...(parent.nightShift?.enabled ? { nightShift: true } : {}),
+        floor: bookLightRouteFloor(craftbook),
+      });
+      return route ? { ...route, at: now } : undefined;
+    } catch (err) {
+      log.warn(
+        `[tasks] efficiency route for a child of ${parent.ref} failed; it runs on the Default model:`,
+        err instanceof Error ? err.message : err,
+      );
+      return undefined;
+    }
   }
 
   /** Wire the outcome review. See {@link OutcomeReviewer}. */
@@ -1202,6 +1253,7 @@ export class TaskManager {
       : undefined;
     let strategyOptions =
       strategy === 'outcome' || input.strategyOptions?.contract ? input.strategyOptions : undefined;
+    let modelRoute: ModelRoute | undefined;
     if (!isDraft) {
       const applied = await applyExecutionMode(this.executionModeResolver, {
         projectId,
@@ -1220,6 +1272,7 @@ export class TaskManager {
       strategyOptions = applied.strategyOptions;
       craftbook = applied.craftbook;
       spawnsCraftbook = applied.spawnsCraftbook;
+      modelRoute = applied.modelRoute;
     }
     const activeStepId = craftbook.entryStepId;
     if (!isDraft) {
@@ -1269,6 +1322,7 @@ export class TaskManager {
       ...(strategy ? { strategy } : {}),
       ...(requestedStrategy !== 'auto' ? { requestedStrategy } : {}),
       ...(strategyOptions ? { strategyOptions } : {}),
+      ...(modelRoute ? { modelRoute } : {}),
       craftbook,
       ...(input.trustScripts || extras?.trustedScriptHashes?.length
         ? {
@@ -1348,6 +1402,9 @@ export class TaskManager {
         assignee: task.assignee,
         ...(executionMode ? { executionMode } : {}),
         ...(strategy ? { strategy } : {}),
+        ...(modelRoute
+          ? { modelRoute: { provider: modelRoute.provider, model: modelRoute.model } }
+          : {}),
         ...(spawnsCraftbook ? { spawnSteps: spawnsCraftbook.steps.length } : {}),
         ...(fanout ? { fanout: { count: fanout.count } } : {}),
         ...(sources.length > 0 ? { sourceCraftbookIds: sources } : {}),
@@ -1367,7 +1424,7 @@ export class TaskManager {
     if (connectorPrepNote) {
       await this.appendNote(projectId, num, {
         text: connectorPrepNote,
-        author: { kind: 'user' },
+        author: { kind: 'workflow' },
         stepId: activeStepId,
       }).catch(() => {});
     }
@@ -1763,6 +1820,7 @@ export class TaskManager {
       strategy: applied.strategy,
       ...(requested !== 'auto' ? { requestedStrategy: requested } : {}),
       ...(applied.strategyOptions ? { strategyOptions: applied.strategyOptions } : {}),
+      ...(applied.modelRoute ? { modelRoute: applied.modelRoute } : {}),
       craftbook,
       activeStepId: entry,
       updatedAt: now,
@@ -2136,6 +2194,90 @@ export class TaskManager {
   }
 
   /**
+   * Record the lighter model Efficiency mode ran a light step on. Never
+   * replaces a route that was handed back to the Default model.
+   */
+  async recordStepModelRoute(
+    projectId: string,
+    num: number,
+    stepId: string,
+    route: ModelRoute,
+  ): Promise<void> {
+    await this.mutateTask(projectId, num, (task) => {
+      const idx = task.craftbook.steps.findIndex((s) => s.id === stepId);
+      const step = idx >= 0 ? task.craftbook.steps[idx] : undefined;
+      if (!step || step.modelRoute?.releasedAt) return null;
+      if (step.modelRoute?.provider === route.provider && step.modelRoute.model === route.model) {
+        return null;
+      }
+      const steps = [...task.craftbook.steps];
+      steps[idx] = { ...step, modelRoute: route };
+      return { ...task, craftbook: { ...task.craftbook, steps }, updatedAt: nowIso() };
+    });
+  }
+
+  /**
+   * Hand light work back to the Default model after its one try. With a
+   * step, releases that step's route; without one, the whole task's route.
+   * Returns false when nothing was routed or it was already released, so
+   * the caller knows whether a fresh dispatch on the Default model is due.
+   */
+  async releaseModelRoute(
+    projectId: string,
+    num: number,
+    opts: { stepId?: string; reason: string },
+  ): Promise<boolean> {
+    const at = nowIso();
+    let released: ModelRoute | undefined;
+    await this.mutateTask(projectId, num, (task) => {
+      released = undefined;
+      if (opts.stepId === undefined) {
+        if (!task.modelRoute || task.modelRoute.releasedAt) return null;
+        released = task.modelRoute;
+        return {
+          ...task,
+          modelRoute: { ...task.modelRoute, releasedAt: at, releaseReason: opts.reason },
+          updatedAt: at,
+        };
+      }
+      const idx = task.craftbook.steps.findIndex((s) => s.id === opts.stepId);
+      const step = idx >= 0 ? task.craftbook.steps[idx] : undefined;
+      if (!step?.modelRoute || step.modelRoute.releasedAt) return null;
+      released = step.modelRoute;
+      const steps = [...task.craftbook.steps];
+      steps[idx] = {
+        ...step,
+        modelRoute: { ...step.modelRoute, releasedAt: at, releaseReason: opts.reason },
+      };
+      return { ...task, craftbook: { ...task.craftbook, steps }, updatedAt: at };
+    });
+    const route = released as ModelRoute | undefined;
+    if (!route) return false;
+    const ref = buildTaskRef(projectId, num);
+    const where = opts.stepId ? `${ref}/${opts.stepId}` : ref;
+    log.info(
+      `[tasks] ${where} efficiency route released from ${route.provider}/${route.model}: ${opts.reason}`,
+    );
+    await this.history
+      ?.log({
+        kind: 'task.route.released',
+        projectId,
+        summary: opts.stepId
+          ? `Step ${opts.stepId} of ${ref} goes back to the Default model: ${opts.reason}`
+          : `Task ${ref} goes back to the Default model: ${opts.reason}`,
+        details: {
+          ref,
+          ...(opts.stepId ? { stepId: opts.stepId } : {}),
+          provider: route.provider,
+          model: route.model,
+          reason: opts.reason,
+        },
+      })
+      .catch((err) => log.warn(`[tasks] route-release history event failed: ${err}`));
+    return true;
+  }
+
+  /**
    * D3 tier-collapse at handoff dispatch: render this task's embedded
    * craftbook for a TINY executor (merge to a ≤3-step gated chain) and
    * persist it. Returns the dispatched step's id mapped through the
@@ -2475,7 +2617,7 @@ export class TaskManager {
 Step "${step.name}" (\`${step.id}\`) has been resumed ${count - 1}× after the app or service restarted, and has never finished. Each resume re-reads the whole step context before any new work happens, so this now costs a full model turn on every start with nothing to show for it.
 
 Pausing so it stops re-running unattended. Check what ${assignee} has already written for this step — the work may be nearly done — then set the task active again, split the step smaller, or hand it to a model that can finish it inside one sitting.`,
-      author: { kind: 'user' },
+      author: { kind: 'workflow' },
       stepId,
     }).catch(() => {});
     await this.setStatus(projectId, num, 'paused').catch(() => {});
@@ -2800,7 +2942,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     if (handoff && newActive) {
       await this.appendNote(projectId, num, {
         text: gateHandoffNoteText(completedStep.name, handoff),
-        author: { kind: 'user' },
+        author: { kind: 'workflow' },
         stepId: newActive,
       }).catch(() => {});
     }
@@ -2848,7 +2990,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
         if (!verdict.run) {
           await this.appendNote(projectId, num, {
             text: `Skipped "${newStep.name}": ${verdict.reason}.`,
-            author: { kind: 'user' },
+            author: { kind: 'workflow' },
             stepId: newStep.id,
           }).catch(() => {});
           log.info(`[tasks] ${updated.ref} skipped "${newStep.id}" (runWhen): ${verdict.reason}`);
@@ -3062,7 +3204,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       );
       await this.appendNote(projectId, task.num, {
         text: `# Finished on the work from before the review\n\nThe changes made after the review failed checks the work had already passed, and no attempts were left. The deliverables are back as they were before the review. The changed version is kept in \`${PROJECT_OUTCOME_REVIEW_DIR_NAME}/${task.num}/round-${round}/revision/\`.`,
-        author: { kind: 'user' },
+        author: { kind: 'workflow' },
         stepId: step.id,
       }).catch(() => {});
       return outcome;
@@ -3365,7 +3507,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
         });
         await this.appendNote(projectId, task.num, {
           text: diagnosis,
-          author: { kind: 'user' },
+          author: { kind: 'workflow' },
           stepId: step.id,
         }).catch(() => {});
         await this.setStatus(projectId, task.num, 'paused').catch(() => {});
@@ -3436,7 +3578,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       }));
       await this.appendNote(projectId, task.num, {
         text: `# Gate unavailable — task paused\n\n${message}${diagnostics ? `\n\n## Script diagnostics\n\n${diagnostics}` : ''}\n\nThis is a gate/runtime problem, not a failed deliverable check. No completion attempt was consumed. Fix the gate or runtime, then set the task active and retry.`,
-        author: { kind: 'user' },
+        author: { kind: 'workflow' },
         stepId: step.id,
       }).catch(() => {});
       log.error(
@@ -3481,14 +3623,14 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       if (advisoryLines.length > 0) {
         await this.appendNote(projectId, task.num, {
           text: `# Advisory judge notes\n\nThe step was approved; a judge check would have flagged:\n\n${advisoryLines.join('\n')}`,
-          author: { kind: 'user' },
+          author: { kind: 'workflow' },
           stepId: step.id,
         }).catch(() => {});
       }
       if (outcome.skipped.length > 0) {
         await this.appendNote(projectId, task.num, {
           text: `# Gate scripts skipped\n\nScript execution is disabled by the current security/engagement settings, so these gate scripts did not run: ${outcome.skipped.join(', ')}. The step was approved on the remaining checks (fail-open).`,
-          author: { kind: 'user' },
+          author: { kind: 'workflow' },
           stepId: step.id,
         }).catch(() => {});
       }
@@ -3620,20 +3762,24 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     // note "not yet met (attempt 2/6)" reads as a warning and pushed
     // reviewers toward clearing the check rather than doing the next
     // batch. Name it for what it is and count the passes, not the budget.
-    const noteHeading = converging
-      ? `# Gate — batch accepted, corpus incomplete (pass ${progressAttempts}/${GATE_MAX_PROGRESS_ATTEMPTS})`
-      : `# Gate — not yet met (attempt ${attempt}/${gate.maxAttempts})`;
     // The work step reads this note on its next pass; telling it to "advance
     // again" on the review's file sent it after the verdict.
     const reworkStep = reviewLoop
       ? task.craftbook.steps.find((s) => s.id === loopTarget)
       : undefined;
+    // A review that finds gaps is the loop working, so its note says where the
+    // work went rather than "not yet met", which read as a failed review.
+    const noteHeading = converging
+      ? `# Gate — batch accepted, corpus incomplete (pass ${progressAttempts}/${GATE_MAX_PROGRESS_ATTEMPTS})`
+      : reworkStep
+        ? `# Gate — sent back to "${reworkStep.name}" (round ${attempt}/${gate.maxAttempts})`
+        : `# Gate — not yet met (attempt ${attempt}/${gate.maxAttempts})`;
     const noteTail = reworkStep
       ? `The task goes back to "${reworkStep.name}" to fix the gaps the review named.`
       : 'Address these specifically, then advance again — the gate re-checks automatically.';
     await this.appendNote(projectId, task.num, {
       text: `${noteHeading}\n\n${message}\n\n${noteTail}`,
-      author: { kind: 'user' },
+      author: { kind: 'workflow' },
       stepId: step.id,
     }).catch(() => {});
     if (stage > 0) {
@@ -3768,7 +3914,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
             remaining: remaining ?? 0,
             lastMessage: rawMessage,
           }),
-          author: { kind: 'user' },
+          author: { kind: 'workflow' },
           stepId: step.id,
         }).catch(() => {});
       } else if (newTrail.length >= 2) {
@@ -3779,7 +3925,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
             trail: newTrail,
             lastMessage: rawMessage,
           }),
-          author: { kind: 'user' },
+          author: { kind: 'workflow' },
           stepId: step.id,
         }).catch(() => {});
       }
@@ -3815,8 +3961,23 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       };
     }
 
-    if (loopTarget) {
-      updated = await this.reactivateStepForGate(projectId, updated, loopTarget, step, cause);
+    // Efficiency mode gives light work one try on its lighter model. A real
+    // failure (a converging pass is the loop working) hands it back to the
+    // Default model, and a repair on the gated step itself runs in a fresh
+    // session there instead of the live turn on the lighter model.
+    const freshRepair = converging
+      ? false
+      : await this.releaseLightWorkOnReject(projectId, updated, step.id, loopTarget);
+    if (freshRepair) updated = (await this.store.readTask(projectId, task.num)) ?? updated;
+    if (loopTarget || freshRepair) {
+      updated = await this.reactivateStepForGate(
+        projectId,
+        updated,
+        loopTarget ?? step.id,
+        step,
+        cause,
+        { freshDispatch: freshRepair },
+      );
     }
     await logGated(
       'reject',
@@ -3847,6 +4008,66 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
   }
 
   /**
+   * Light work whose turn failed on its lighter model: hand it back to the
+   * Default model and start the step again there, in a fresh session (a new
+   * activation, so the runner retires the failed one). Returns false when
+   * the step had no live route; the caller then retries as usual.
+   */
+  async retryStepOnDefaultModel(
+    projectId: string,
+    num: number,
+    stepId: string,
+    reason: string,
+  ): Promise<boolean> {
+    const task = await this.get(projectId, num);
+    if (!task || taskEffectiveStatus(task) !== 'active' || task.activeStepId !== stepId) {
+      return false;
+    }
+    const releasedTask = await this.releaseModelRoute(projectId, num, { reason });
+    const releasedStep = await this.releaseModelRoute(projectId, num, { stepId, reason });
+    if (!releasedTask && !releasedStep) return false;
+    const current = (await this.store.readTask(projectId, num)) ?? task;
+    const step = current.craftbook.steps.find((s) => s.id === stepId);
+    if (!step) return false;
+    await this.reactivateStepForGate(projectId, current, stepId, step, undefined, {
+      freshDispatch: true,
+      summary: `${current.ref} starts "${step.name}" again on the Default model: ${reason}`,
+    });
+    return true;
+  }
+
+  /**
+   * Hand light work back to the Default model after a failed check. The
+   * whole task's route goes; on a repair of the gated step itself, so does
+   * that step's route. A review that sends the work to an earlier step
+   * judged that step's output, so the earlier step goes back instead.
+   * Returns true when the gated step's repair must leave the live session.
+   */
+  private async releaseLightWorkOnReject(
+    projectId: string,
+    task: Task,
+    gatedStepId: string,
+    loopTarget: string | undefined,
+  ): Promise<boolean> {
+    const reason = 'its check failed';
+    let fresh = false;
+    if (task.modelRoute && !task.modelRoute.releasedAt) {
+      fresh = (await this.releaseModelRoute(projectId, task.num, { reason })) || fresh;
+    }
+    if (!loopTarget || loopTarget === gatedStepId) {
+      fresh =
+        (await this.releaseModelRoute(projectId, task.num, { stepId: gatedStepId, reason })) ||
+        fresh;
+    } else {
+      await this.releaseModelRoute(projectId, task.num, {
+        stepId: loopTarget,
+        reason: 'a later check sent its work back',
+      });
+    }
+    return fresh;
+  }
+
+  /**
    * Gate-driven loop-back: re-activate `targetId` WITHOUT completing the
    * gated step. Unlike `activateStep`, this bumps + fires the handoff
    * hook even when the target IS the gated step itself — `onReject:
@@ -3864,6 +4085,16 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     targetId: string,
     gatedStep: TaskCraftbookStep,
     cause?: CompleteStepOpts['cause'],
+    opts: {
+      /**
+       * Dispatch the target afresh even when the live turn could carry the
+       * repair: light work handed back to the Default model must leave the
+       * lighter model's session, which the runner then retires as stale.
+       */
+      freshDispatch?: boolean;
+      /** History summary, when the re-activation is not a gate's loop-back. */
+      summary?: string;
+    } = {},
   ): Promise<Task> {
     const target = task.craftbook.steps.find((s) => s.id === targetId);
     if (!target) {
@@ -3912,7 +4143,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     // durable task write. Without this handoff, TaskRunner sees the changed
     // `lastActivatedAt` on its next prune and cancels the healthy turn as a
     // stale activation.
-    const currentTurnOwnsRecovery = cause === 'model' || cause === 'auto';
+    const currentTurnOwnsRecovery = (cause === 'model' || cause === 'auto') && !opts.freshDispatch;
     if (newStep && currentTurnOwnsRecovery && this.onCurrentTurnStepReactivated) {
       try {
         this.onCurrentTurnStepReactivated({
@@ -3930,7 +4161,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     await this.history?.log({
       kind: 'task.step.activated',
       projectId,
-      summary: `Gate looped ${next.ref} back to "${target.name}"`,
+      summary: opts.summary ?? `Gate looped ${next.ref} back to "${target.name}"`,
       details: { ref: next.ref, stepId: targetId },
     });
     // A self-route stays with the live turn: it already holds the verdict and
@@ -4065,7 +4296,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     const diagnostics = formatGateScriptDiagnostics([diagnostic]);
     await this.appendNote(projectId, task.num, {
       text: `# Step completion script failed — task paused\n\nThe \`onExit\` script \`${ref.name}\` could not finish step "${step.name}" (\`${step.id}\`). The step remains incomplete and no successor was activated, including any explicit jump requested by the caller.\n\n${detail}${diagnostics ? `\n\n## Script diagnostics\n\n${diagnostics}` : ''}\n\nFix the script/runtime problem, set the task active again, then retry the step completion. If this step declares multiple \`onExit\` scripts, earlier scripts may already have run and must be safe to retry.`,
-      author: { kind: 'user' },
+      author: { kind: 'workflow' },
       stepId: step.id,
     }).catch(() => {});
     if (paused) {
@@ -4210,7 +4441,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     );
     await this.appendNote(projectId, task.num, {
       text: `# Step setup failed — task paused\n\nThe \`onEnter\` script \`${ref.name}\` could not prepare step "${step.name}" (\`${step.id}\`). The assignee was not dispatched because the step's promised inputs may be missing.\n\n${detail}\n\nFix the script/runtime problem, then use Try again so setup runs before the next handoff.`,
-      author: { kind: 'user' },
+      author: { kind: 'workflow' },
       stepId: step.id,
     }).catch(() => {});
     const current = await this.requireTask(projectId, task.num);
@@ -4249,7 +4480,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     };
     await this.store.appendTaskNote(projectId, num, note);
     const ref = buildTaskRef(projectId, num);
-    const authorName = note.author.kind === 'user' ? 'the user' : note.author.name;
+    const authorName = taskNoteActorName(note.author);
     const firstLine = note.text.split('\n')[0]?.slice(0, 80) ?? '';
     await this.history?.log({
       kind: 'tasknote.appended',
@@ -4274,7 +4505,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     const removed = await this.store.deleteTaskNote(projectId, num, noteId);
     if (!removed) return null;
     const ref = buildTaskRef(projectId, num);
-    const actorName = actor.kind === 'user' ? 'the user' : actor.name;
+    const actorName = taskNoteActorName(actor);
     await this.history?.log({
       kind: 'tasknote.deleted',
       projectId,
@@ -4295,7 +4526,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     const updated = await this.store.updateTaskNote(projectId, num, noteId, text);
     if (!updated) return null;
     const ref = buildTaskRef(projectId, num);
-    const actorName = actor.kind === 'user' ? 'the user' : actor.name;
+    const actorName = taskNoteActorName(actor);
     const firstLine = text.split('\n')[0]?.slice(0, 80) ?? '';
     await this.history?.log({
       kind: 'tasknote.updated',
@@ -4351,12 +4582,45 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
    * would re-run `onEnter` and re-stamp `lastActivatedAt` (which the task
    * runner reads as superseding work).
    */
-  async redispatchActiveStep(projectId: string, num: number, reason: string): Promise<void> {
+  async redispatchActiveStep(
+    projectId: string,
+    num: number,
+    reason: string,
+    opts: { rerunOnEnter?: boolean } = {},
+  ): Promise<void> {
     if (!this.onStepActivated) return;
-    const task = await this.get(projectId, num);
+    let task = await this.get(projectId, num);
     if (!task || taskEffectiveStatus(task) !== 'active' || !task.activeStepId) return;
-    const step = task.craftbook.steps.find((s) => s.id === task.activeStepId);
+    let step = task.craftbook.steps.find((s) => s.id === task!.activeStepId);
     if (!step) return;
+    // A step held behind a fanout barrier ran its setup when it was
+    // activated, before any part had finished, so a merge hook merged
+    // nothing. Clearing its marker makes the runner run that setup again
+    // before the handoff, now that the parts are back. Without it a pull
+    // request review's coverage ledger stayed empty after all five batches
+    // finished, its gate rejected "reviewed 0 paths" twice, and the run
+    // paused (2026-11-29).
+    if (opts.rerunOnEnter && step.onEnter !== undefined && step.onEnterCompletedAt) {
+      const stepId = step.id;
+      const { task: rearmed } = await this.mutateExistingTask(
+        projectId,
+        num,
+        (current) => ({
+          ...current,
+          craftbook: {
+            ...current.craftbook,
+            steps: current.craftbook.steps.map((candidate) => {
+              if (candidate.id !== stepId) return candidate;
+              const { onEnterCompletedAt: _entered, ...rest } = candidate;
+              return rest;
+            }),
+          },
+        }),
+        { initial: task },
+      );
+      task = rearmed;
+      step = task.craftbook.steps.find((s) => s.id === stepId) ?? step;
+    }
     log.info(`[tasks] ${task.ref}: re-dispatching active step "${step.id}" — ${reason}`);
     try {
       await this.onStepActivated({
@@ -4527,6 +4791,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       variation,
       now,
       runNow: opts.runNow === true,
+      modelRoute: await this.childModelRoute(parent, childCraftbook, inheritedAssignee, now),
     });
     await this.store.createTask(child);
 

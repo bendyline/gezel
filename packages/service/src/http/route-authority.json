@@ -245,6 +245,7 @@
   "GET /api/model-migrations/candidates": "owner container",
   "GET /api/models": "owner container",
   "GET /api/models/apple/status": "owner container",
+  "GET /api/models/efficient": "owner container",
   "GET /api/models/test": "owner container",
   "GET /api/night-shift/power-intent": "owner container",
   "GET /api/night-shift/review": "owner container",

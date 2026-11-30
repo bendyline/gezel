@@ -16,11 +16,16 @@ import type { CatalogService } from '@bendyline/gezel-catalog';
 import type { PageLibraryManager } from '@bendyline/gezel-inference/internal/page-libraries/manager';
 import type { ChatEventBus } from '../chat/events.js';
 import type { ChatManager } from '../chat/manager.js';
+import type { RoutedModelDecision } from '../chat/model-routing.js';
 import type { Store } from '../fs/store.js';
 import { resolveDefaultProviderName } from '../providers/default-provider.js';
 import { ensureCommandApprovalQuestions } from '../workspace/scripts.js';
 import { loadTaskOutputs } from './completion-wrapup.js';
-import type { ExecutionModeResolver } from './execution-mode.js';
+import type {
+  ExecutionModeResolution,
+  ExecutionModeResolver,
+  LightWork,
+} from './execution-mode.js';
 import { reviewTaskFigures } from './figure-review.js';
 import { type TaskManager, stepOwnerGezelId } from './manager.js';
 import { ownerStepQuestion } from './owner-step.js';
@@ -137,12 +142,40 @@ export async function wireTaskCreation({
   // pick is re-read for the Generalist's own model; a task whose caller
   // pinned an owner keeps that owner. Errors fall back to stepwise inside
   // TaskManager, the behavior every task had before.
+  //
+  // Efficiency mode: a task whose every step is light runs on a lighter model
+  // when one owner carries it, so `auto` reads the strategy for that model.
+  // One decision per (owner, provider) per task, memoized so the strategy
+  // pick and the stamped route cannot disagree.
+  const routesFor = (lightWork: LightWork | undefined, nightShift: boolean) => {
+    const memo = new Map<string, Promise<RoutedModelDecision | null>>();
+    return (gezelId: string | undefined, providerName: ProviderName) => {
+      if (!lightWork) return Promise.resolve(null);
+      const key = `${gezelId ?? ''}\0${providerName}`;
+      let decision = memo.get(key);
+      if (!decision) {
+        decision = chat.resolveEfficiencyRoute({
+          ...(gezelId ? { gezelId } : {}),
+          providerName,
+          floor: lightWork.floor,
+          ...(nightShift ? { nightShift: true } : {}),
+        });
+        memo.set(key, decision);
+      }
+      return decision;
+    };
+  };
   const autoFor = async (
     providerName: ProviderName,
     gezelId: string | undefined,
     generalistMode: ReturnType<typeof effectiveGeneralistModeSetting>,
+    routedModel?: string,
   ) => {
-    const model = await chat.executionModelProfile(providerName, gezelId);
+    const model = await chat.executionModelProfile(
+      providerName,
+      gezelId,
+      routedModel ? { model: routedModel } : {},
+    );
     return {
       ...model,
       ...resolveAutoTaskStrategy({
@@ -153,12 +186,10 @@ export async function wireTaskCreation({
       }),
     };
   };
-  const resolveStrategy: ExecutionModeResolver = async ({
-    projectId,
-    assigneeGezelId,
-    nightShift,
-    requested,
-  }) => {
+  const pickStrategy = async (
+    { projectId, assigneeGezelId, nightShift, requested }: Parameters<ExecutionModeResolver>[0],
+    routeFor: ReturnType<typeof routesFor>,
+  ): Promise<ExecutionModeResolution> => {
     const config = await store.readConfig();
     const setting = effectiveGeneralistModeSetting(config);
     const strategySetting =
@@ -174,7 +205,12 @@ export async function wireTaskCreation({
       providerName = assigneeGezelId
         ? await chat.providerForGezel(assigneeGezelId, { nightShift: Boolean(nightShift) })
         : resolveDefaultProviderName(config);
-      auto = await autoFor(providerName, assigneeGezelId, setting);
+      auto = await autoFor(
+        providerName,
+        assigneeGezelId,
+        setting,
+        (await routeFor(assigneeGezelId, providerName))?.model,
+      );
       strategy = auto.strategy;
     }
     const pick = (a: Awaited<ReturnType<typeof autoFor>>, provider: ProviderName) => ({
@@ -214,7 +250,12 @@ export async function wireTaskCreation({
       const ownerProvider = await chat.providerForGezel(generalist.gezelId, {
         nightShift: Boolean(nightShift),
       });
-      const owner = await autoFor(ownerProvider, generalist.gezelId, setting);
+      const owner = await autoFor(
+        ownerProvider,
+        generalist.gezelId,
+        setting,
+        (await routeFor(generalist.gezelId, ownerProvider))?.model,
+      );
       if (ownerProvider !== providerName || owner.modelId !== auto.modelId) {
         if (executionModeForStrategy(owner.strategy) !== 'generalist') {
           log.info(
@@ -232,6 +273,30 @@ export async function wireTaskCreation({
     }
     return { mode: 'generalist', ownerGezelId: generalist.gezelId, ...base };
   };
+  const resolveStrategy: ExecutionModeResolver = async (args) => {
+    const routeFor = routesFor(args.lightWork, Boolean(args.nightShift));
+    const resolution = await pickStrategy(args, routeFor);
+    if (!args.lightWork || resolution.mode !== 'generalist') return resolution;
+    const owner = args.assigneeGezelId ?? resolution.ownerGezelId;
+    const provider = owner
+      ? await chat.providerForGezel(owner, { nightShift: Boolean(args.nightShift) })
+      : resolveDefaultProviderName(await store.readConfig());
+    const route = await routeFor(owner, provider);
+    return route
+      ? {
+          ...resolution,
+          modelRoute: { provider: route.provider, model: route.model, reason: route.reason },
+        }
+      : resolution;
+  };
+  tasks.setLightRouteResolver(async ({ gezelId, nightShift, floor }) => {
+    const route = await chat.resolveEfficiencyRoute({
+      ...(gezelId ? { gezelId } : {}),
+      floor,
+      ...(nightShift ? { nightShift: true } : {}),
+    });
+    return route ? { provider: route.provider, model: route.model, reason: route.reason } : null;
+  });
   // An outcome task's review is read for the model its owner will run on,
   // whichever way the strategy was chosen. TaskManager applies it only when
   // the task really runs as an outcome and its book suits a review.
@@ -246,7 +311,11 @@ export async function wireTaskCreation({
       const provider = owner
         ? await chat.providerForGezel(owner, { nightShift: Boolean(args.nightShift) })
         : resolveDefaultProviderName(config);
-      const measured = (await chat.executionModelProfile(provider, owner)).affinity?.review;
+      const routedModel =
+        resolution.modelRoute?.provider === provider ? resolution.modelRoute.model : undefined;
+      const measured = (
+        await chat.executionModelProfile(provider, owner, routedModel ? { model: routedModel } : {})
+      ).affinity?.review;
       return { ...resolution, reviewSetting, ...(measured ? { measuredReview: measured } : {}) };
     } catch (err) {
       log.warn(

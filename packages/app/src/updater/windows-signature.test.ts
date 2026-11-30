@@ -167,6 +167,10 @@ describe('Windows update signature check', () => {
   });
 
   describe.skipIf(process.platform !== 'win32')('with Windows PowerShell', () => {
+    // A cold PowerShell start alone took 23 s on the Windows on ARM runner,
+    // and two catalog-signed checks overran 60 s (2026-11-29, 11-30). The
+    // product allows each check SIGNATURE_CHECK_TIMEOUT_MS; this stays under it.
+    const timeout = 180_000;
     let directory = '';
 
     afterEach(async () => {
@@ -174,7 +178,7 @@ describe('Windows update signature check', () => {
       directory = '';
     });
 
-    it('verifies a real signed file through an awkward path', { timeout: 60_000 }, async () => {
+    it('verifies a real signed file through an awkward path', { timeout }, async () => {
       // Quotes, `$`, and brackets would each break a path spliced into the script.
       directory = await mkdtemp(join(tmpdir(), 'gezel-signature-'));
       const awkward = join(directory, "it's $(not run) [x]");
@@ -188,7 +192,7 @@ describe('Windows update signature check', () => {
       );
     });
 
-    it('reports a failed check in plain text', { timeout: 60_000 }, async () => {
+    it('reports a failed check in plain text', { timeout }, async () => {
       directory = await mkdtemp(join(tmpdir(), 'gezel-signature-'));
       const missing = join(directory, 'missing.exe');
 
@@ -234,7 +238,7 @@ describe('Windows update signature check', () => {
       return stdout;
     };
 
-    it('works under Constrained Language Mode', { timeout: 60_000 }, async () => {
+    it('works under Constrained Language Mode', { timeout }, async () => {
       // The control proves the harness is constrained: the line that broke
       // updates in 1.26307.102 must fail under it.
       const broken = Buffer.from(

@@ -75,6 +75,26 @@ function isProjectTypeEntry(entry: PortableProjectType): entry is ProjectTypeEnt
   return entry.item.manifest.kind === 'project-type';
 }
 
+/** Describe the plans this device offers while retaining the full manifest for project creation. */
+export function projectTypePickerItem(
+  entry: ProjectTypeEntry,
+  host: ProjectTypeHost,
+  bundledCraftbooks: ReadonlySet<string>,
+) {
+  const { manifest } = entry.item;
+  const gap = projectTypeHostGap(manifest, host);
+  return {
+    ...entry.item,
+    manifest: {
+      ...manifest,
+      craftbooks: manifest.craftbooks.filter(
+        (id) => bundledCraftbooks.has(id) || Object.hasOwn(entry.craftbooks ?? {}, id),
+      ),
+    },
+    ...(gap ? { unavailableReason: gap } : {}),
+  };
+}
+
 /**
  * The project types bundled with a host, loaded on first use so they cost
  * nothing at startup. A failed load is retried on the next request.
@@ -95,11 +115,17 @@ export class PortableProjectTypes {
   }
 
   /** Every bundled type, marked with why this host cannot run it when it cannot. */
-  async summaries(host: ProjectTypeHost): Promise<CatalogItemSummary[]> {
-    return (await this.all()).map(({ item }) => {
-      const { readme: _readme, about: _about, ...summary } = item;
-      const gap = projectTypeHostGap(item.manifest, host);
-      return { ...summary, ...(gap ? { unavailableReason: gap } : {}) };
+  async summaries(
+    host: ProjectTypeHost,
+    bundledCraftbooks: ReadonlySet<string>,
+  ): Promise<CatalogItemSummary[]> {
+    return (await this.all()).map((entry) => {
+      const {
+        readme: _readme,
+        about: _about,
+        ...summary
+      } = projectTypePickerItem(entry, host, bundledCraftbooks);
+      return summary;
     });
   }
 
@@ -185,6 +211,7 @@ export async function planPortableTypedProject(args: {
   installGezels: readonly GezelSummary[];
   /** Whether this host can run a declared craftbook (bundled or embedded). */
   craftbookAvailable: (id: string) => boolean;
+  bundledToolsets?: ReadonlySet<string> | undefined;
   now: string;
 }): Promise<{ plan: PortableTypedProjectPlan; applied: AppliedProjectType }> {
   const { request, entry } = args;
@@ -310,7 +337,9 @@ export async function planPortableTypedProject(args: {
     aboutRendered: about !== undefined,
     missionRendered: mission !== undefined,
     deferred: {
-      toolsets: manifest.toolsets.map((toolset) => toolset.id),
+      toolsets: manifest.toolsets
+        .filter((t) => (t.sourceId && t.sourceId !== 'bundled') || !args.bundledToolsets?.has(t.id))
+        .map((t) => t.id),
       craftbooks: missingCraftbooks,
       pages: manifest.pages !== undefined,
       schedules: manifest.schedules.length,

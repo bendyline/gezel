@@ -37,6 +37,7 @@ import {
   AdvanceTaskStepInputSchema,
   AppendToFileInputSchema,
   AskUserQuestionInputSchema,
+  CopyArtifactToWorkspaceInputSchema,
   CreateTaskInputSchema,
   EmptyInputSchema,
   EnsureGezelInputSchema,
@@ -63,6 +64,7 @@ import {
   WriteDocumentInputSchema,
   WriteFileInputSchema,
   WriteTaskNoteInputSchema,
+  taskNoteBody,
 } from '../tools/inputs.js';
 import { findProjectByReference, projectNotFoundMessage } from '../tools/project-ref.js';
 import {
@@ -77,6 +79,7 @@ import { stepToolKit, unionStepKit } from '../tools/step-kit.js';
 import { applyStepToolPolicy } from '../tools/step-policy.js';
 import { WorkspaceEditError } from '../workspace-edit-error.js';
 import { computeReplaceInFile, computeReplaceLines } from '../workspace-edits.js';
+import { type PortableDocumentTools, documentTools, isDocumentTool } from './document-tools.js';
 import {
   type MemoryKind,
   type MemoryScope,
@@ -140,6 +143,10 @@ const definitions = {
     input: ReplaceInFileInputSchema,
   },
   replace_lines: { description: TOOL_DESCRIPTIONS.replace_lines, input: ReplaceLinesInputSchema },
+  copy_artifact_to_workspace: {
+    description: TOOL_DESCRIPTIONS.copy_artifact_to_workspace,
+    input: CopyArtifactToWorkspaceInputSchema,
+  },
   list_artifacts: {
     description: TOOL_DESCRIPTIONS.list_artifacts,
     input: ListArtifactsInputSchema,
@@ -179,15 +186,17 @@ const definitions = {
   get_script_run: { description: TOOL_DESCRIPTIONS.get_script_run, input: GetScriptRunInputSchema },
 } as const;
 export type PortableToolName = keyof typeof definitions;
-export function portableToolNames(): ReadonlySet<string> {
-  return new Set(Object.keys(definitions));
+export function portableToolNames(documents = false): ReadonlySet<string> {
+  return new Set([...Object.keys(definitions), ...(documents ? Object.keys(documentTools) : [])]);
 }
 /** The input schema a tool is registered with here, for cross-host contract tests. */
 export function portableToolInputSchema(name: string): z.ZodTypeAny | undefined {
+  if (isDocumentTool(name)) return documentTools[name].input;
   return Object.hasOwn(definitions, name) ? definitions[name as PortableToolName].input : undefined;
 }
 
 export interface PortableToolActions {
+  documents?: PortableDocumentTools | undefined;
   askQuestion?(
     input: Omit<AskQuestionRequest, 'projectId' | 'gezelId' | 'sessionId'>,
   ): Promise<{ questionId: string; deduped?: boolean }>;
@@ -241,6 +250,7 @@ export async function portableToolSurface(
   scripts = false,
   /** The project type's model tools; they run as scripts, so they need the executor. */
   projectTools: readonly ProjectTypeTool[] = [],
+  documents = false,
 ) {
   const { gezel, project } = await store.getProjectContext(session.projectId, session.gezelId);
   const task = session.taskRef ? await store.getTask(session.taskRef) : null;
@@ -299,11 +309,31 @@ export async function portableToolSurface(
       description: spec.description,
       parameters: z.toJSONSchema(spec.input, { target: 'openapi-3.0' }) as unknown,
     }));
-  if (!scripts) return builtins;
-  const named = new Set(Object.keys(definitions));
+  const policy = step?.toolPolicy;
+  const documentSpecs =
+    documents && !lean
+      ? Object.entries(documentTools)
+          .filter(
+            ([name]) =>
+              (name === 'read_doc_as_markdown' ||
+                !policy?.disallowToolsets?.includes('docblocks')) &&
+              (!policy?.allowTools || policy.allowTools.includes(name)) &&
+              !policy?.disallowTools?.includes(name) &&
+              (name !== 'read_doc_as_markdown' || grants.has(name)) &&
+              (name !== 'save_artifact' ||
+                (project.status !== 'readonly' && grants.has('write_artifact'))),
+          )
+          .map(([name, spec]) => ({
+            name,
+            description: spec.description,
+            parameters: z.toJSONSchema(spec.input, { target: 'openapi-3.0' }) as unknown,
+          }))
+      : [];
+  const named = portableToolNames(documents);
   return [
     ...builtins,
-    ...projectTools
+    ...documentSpecs,
+    ...(scripts ? projectTools : [])
       .filter((tool) => !named.has(tool.name))
       .map((tool) => ({
         name: tool.name,
@@ -382,11 +412,21 @@ export async function executePortableTool(
   if (context.project.status === 'inactive') throw new Error('This project is inactive');
   await assertPortableTaskSessionActive(store, session);
   const grants = new Set(
-    (await portableToolSurface(store, session, !!actions.scripts, actions.projectTools)).map(
-      (tool) => tool.name,
-    ),
+    (
+      await portableToolSurface(
+        store,
+        session,
+        !!actions.scripts,
+        actions.projectTools,
+        !!actions.documents,
+      )
+    ).map((tool) => tool.name),
   );
   if (!grants.has(name)) throw new Error(`Tool ${name} is unavailable to this gezel`);
+  if (isDocumentTool(name) && actions.documents) {
+    const args = documentTools[name].input.parse(raw);
+    return actions.documents.run(name, args, session, grants);
+  }
   const projectTool = Object.hasOwn(definitions, name)
     ? undefined
     : actions.projectTools?.find((tool) => tool.name === name);
@@ -611,6 +651,15 @@ export async function executePortableTool(
       ? { ...(sent as object), toGezelName: member.name }
       : sent;
   }
+  if (name === 'copy_artifact_to_workspace') {
+    if (!grants.has('read_artifact')) throw new Error('This step cannot read project artifacts.');
+    const source = normalizeRelativeToolPath(normalizeArtifactPath(String(args.source)));
+    const dest = normalizeRelativeToolPath(String(args.dest));
+    const bytes = await store.readFileBytes('artifacts', session.projectId, source);
+    if (!bytes) throw new Error('The source artifact could not be found.');
+    await store.writeFileBytes('workspace', session.projectId, dest, bytes, { createOnly: true });
+    return { source, dest, bytes: bytes.length };
+  }
   if (name === 'read_task_notes' || name === 'write_task_note') {
     const task = await store.getTask(String(args.ref));
     if (!task || task.projectId !== session.projectId)
@@ -624,9 +673,8 @@ export async function executePortableTool(
     }
     if (session.taskRef && session.taskRef !== task.ref)
       throw new Error('Write notes to the current task');
-    const body = args.text ?? args.note ?? args.content;
-    if (typeof body !== 'string' || !body.trim())
-      throw new Error('Provide the note body as text, note, or content');
+    const body = taskNoteBody(args);
+    if (!body) throw new Error('Provide the note body as text, note, or content');
     const stepId = (args.stepId as string | undefined) ?? session.stepId;
     if (session.stepId && stepId !== session.stepId)
       throw new Error('Write notes to the current step');

@@ -325,6 +325,15 @@ export type CraftbookStepToolPolicy = z.infer<typeof CraftbookStepToolPolicySche
 export const ModelTierSchema = z.enum(MODEL_TIER_ORDER);
 
 /**
+ * How much model a step needs. `light`: a lighter model does it as well as
+ * the strongest one, and the step's check catches a bad result. Efficiency
+ * mode moves light work to a lighter model; everything else, and all work
+ * under Full power, runs on the Default model (core model-efficiency.ts).
+ */
+export const ModelNeedSchema = z.enum(['light', 'full']);
+export type ModelNeed = z.infer<typeof ModelNeedSchema>;
+
+/**
  * Prompt context carried into one craftbook step. `focused` is for bounded
  * workers whose complete authority and inputs are already named by the step
  * procedure (for example one artifact-only fanout shard); it omits standing
@@ -402,11 +411,17 @@ const CraftbookStepShape = {
   /**
    * Minimum model tier to run this step unsupervised. Overrides the
    * `suggestedRole`'s registry floor (roles/registry.ts) when set;
-   * absent → role floor → no routing. Consumed by per-step model
-   * routing at handoff dispatch: the cheapest installed local model
-   * that clears the floor runs the step.
+   * absent → role floor → book floor. A minimum, never a reason to move
+   * a step: under Efficiency mode it bounds how low a light step's
+   * lighter model may go (see `modelNeed`).
    */
   capabilityFloor: ModelTierSchema.optional(),
+  /**
+   * `light` lets Efficiency mode run this step on a lighter model; `full`
+   * keeps it on the Default model inside a book marked light. Absent: the
+   * book's mark, else full. See {@link ModelNeedSchema}.
+   */
+  modelNeed: ModelNeedSchema.optional(),
   /** Per-phase indexed-context policy; overrides gezel and install defaults. */
   retrieval: RetrievalPolicySchema.optional(),
   /** Optional reduced prompt context for tightly bounded procedure-only work. */
@@ -1189,9 +1204,15 @@ export const CraftbookSchema = z
      * here (per-step `capabilityFloor` still overrides absolutely, and a
      * stricter role floor still wins — see `effectiveCapabilityFloor` in
      * roles/registry.ts). The honest "this recipe needs a medium model"
-     * declaration, consumed by per-step routing at dispatch.
+     * declaration, and the bound on how low a light step may go.
      */
     capabilityFloor: ModelTierSchema.optional(),
+    /**
+     * `light` marks every step light unless the step says `full`. A book
+     * whose every step is light can run on a lighter model as a whole
+     * task. See {@link ModelNeedSchema}.
+     */
+    modelNeed: ModelNeedSchema.optional(),
     /**
      * The book's final goal, deliverables and quality bar, independent of
      * its steps. Every task-completion strategy is held to it. See
@@ -1261,6 +1282,8 @@ const NewCraftbookStepShape = {
   suggestedRole: z.string().optional(),
   /** See {@link CraftbookStepSchema.shape.capabilityFloor}. */
   capabilityFloor: ModelTierSchema.optional(),
+  /** See {@link CraftbookStepSchema.shape.modelNeed}. */
+  modelNeed: ModelNeedSchema.optional(),
   /** See {@link CraftbookStepSchema.shape.retrieval}. */
   retrieval: RetrievalPolicySchema.optional(),
   /** See {@link CraftbookStepSchema.shape.promptProfile}. */
@@ -1522,6 +1545,7 @@ export function resolveSteps(blueprints: NewCraftbookStep[]): CraftbookStep[] {
       ...(s.suggestedGezelId ? { suggestedGezelId: s.suggestedGezelId } : {}),
       ...(s.suggestedRole ? { suggestedRole: s.suggestedRole } : {}),
       ...(s.capabilityFloor ? { capabilityFloor: s.capabilityFloor } : {}),
+      ...(s.modelNeed ? { modelNeed: s.modelNeed } : {}),
       ...(s.retrieval ? { retrieval: s.retrieval } : {}),
       ...(s.promptProfile ? { promptProfile: s.promptProfile } : {}),
       ...(s.authoring ? { authoring: s.authoring } : {}),

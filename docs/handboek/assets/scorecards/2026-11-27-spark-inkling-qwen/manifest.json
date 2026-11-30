@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "publicationId": "2026-11-27-spark-inkling-qwen",
+  "regenerate": "node scripts/run-with-dependency-lease.mjs --direct-node scripts/import-spark-inkling-qwen-scorecard.mjs",
+  "check": "node scripts/run-with-dependency-lease.mjs --direct-node scripts/import-spark-inkling-qwen-scorecard.mjs --check",
+  "files": [
+    {
+      "path": "packages/core/src/scorecard/data/runs/2026-11-27-spark-inkling-qwen.json",
+      "bytes": 37521,
+      "sha256": "66a1463f1e6b1708bc7ac1f5f3074d5bb5166ad9974387cc1d9b2fce2763b3c5"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/runs/2026-11-27-spark-inkling-qwen.json",
+      "bytes": 37521,
+      "sha256": "66a1463f1e6b1708bc7ac1f5f3074d5bb5166ad9974387cc1d9b2fce2763b3c5"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/scorecard.json",
+      "bytes": 37521,
+      "sha256": "66a1463f1e6b1708bc7ac1f5f3074d5bb5166ad9974387cc1d9b2fce2763b3c5"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/scorecard-details.json",
+      "bytes": 4731281,
+      "sha256": "e384b03641e44d67f8b2e712e669ace4907cf7e04dde4ef2b857e525ed70af88"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/paired-analysis.json",
+      "bytes": 92725,
+      "sha256": "e25081d5e856336b63d7cdd0c3f3df1e9d6507018b214099732305bdefea5f57"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/judging/judge-report-r1.json",
+      "bytes": 18144,
+      "sha256": "106fd10dd45f7784ca3ae13fa4f89de4606bf9642983019ddb1191896cd12f82"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/judging/judge-report-r2.json",
+      "bytes": 18154,
+      "sha256": "126ffe02b218623ba38e7086a65c86c26f73b49b0e7b3b0f18a0655260f0a6cd"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/judging/judge-report-r3.json",
+      "bytes": 18161,
+      "sha256": "c709b1270085d2ed82db83099b875e63275273d7cd217501cf874510a8fd1259"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/trials.csv",
+      "bytes": 70346,
+      "sha256": "7467f9bd171634bbcbdf9fcff531c0a44cc7988b9cd716644af9ec7a6e2eec92"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/report.md",
+      "bytes": 8540,
+      "sha256": "4995d56cd897af045e4dc33c799e7a4ee97c9348eb5319165d8b931ab18df0ba"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/PLAN.md",
+      "bytes": 7587,
+      "sha256": "c59ba8ba498f6d0dd0a04ab3e9a2e87b1c5ab2f8737b606e74816a104345b35d"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/results.md",
+      "bytes": 2886,
+      "sha256": "0809f1d24b84a2beaf05c34bf6c93f9df15579212390494f932c37272cdd9af8"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/inkling-tuning.md",
+      "bytes": 9272,
+      "sha256": "c5a69aa322f5d65d0d389ff85e533ec4044800113c10c158f63cbc89d279e89e"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-spark-inkling-qwen/verification.json",
+      "bytes": 908,
+      "sha256": "3ef3d74ddde19254302d5b143e658fb666cf5c03f6980f57ce6ca2d037508fe4"
+    }
+  ]
+}

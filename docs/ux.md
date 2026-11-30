@@ -1854,7 +1854,16 @@ key as `Task.requestRef`.
   minutes" from shipped seeds. A step past half again its time and three
   minutes more reads **Taking longer than usual** with **Keep waiting** and
   **Stop** (behind a confirm). The tracker's states replace the silence
-  banner for the work it tracks.
+  banner for the work it tracks. Work in parts is timed by its own parts:
+  the median gap between parts finishing, times the parts still open, then
+  the steps after them. It is late only when no part has finished for three
+  parts' worth of time and ten minutes more, since one slow part is ordinary.
+  Timing the waiting step alone read "Taking longer than usual" ten minutes
+  into a twenty-hour review (2026-11-29).
+- **Canceled work leaves Activity and the title bar.** A request whose work
+  was all canceled has nothing coming, so it is not listed under Next; its
+  thread's tracker still reads "stopped working on this". A part that
+  finished before the cancel still counts in "N of M done".
 - **Stopped work says so in one sentence, with the way back beside it.** A
   task the runtime paused reads "Dejan stopped before this was finished",
   then why in plain words ("Gezel tried this step several times and couldn't
@@ -1891,6 +1900,16 @@ key as `Task.requestRef`.
   Activity folds a request's tasks, shards, sessions and receipt into one
   `request:<key>` row, drawn as the compact tracker, whose key opens the
   person's thread.
+- **Work in parts names the part.** While a request's parts run, its Working
+  row adds **Now** and the part being worked on, by its task's title ("Now
+  Review batch 1 — files 1–2: …", `RequestTrack.parts.now`). The parts still
+  to start are one `request-next:<key>` row under **Next**, credited to the
+  lead: the first three by name in the order they will start, then "and 163
+  more after these" (`parts.next`, `parts.queued`). The whole row opens the
+  task. The request is still one row under Working; the Next row lists only
+  what comes after it. "0 of 167 done" alone said nothing of which part ran,
+  and a stopped run from another day under Next read as the rest of it
+  (2026-11-29). The thread's tracker keeps its parts folded away.
 - **The lead speaks for the crew everywhere the person looks.** A gezel
   joining later is announced in the lead's words ("**Dejan** asked **Noor**
   (Omroeper — social posts) to help with **October invoices**"); the
@@ -2843,11 +2862,11 @@ footnote drop out. Each card becomes one row: a 2rem mark, then the name,
 then a single line of description, with the "Soon" stamp in line. Wider
 dialogs keep the full cards and the always-visible field.
 
-A starting point this host cannot run (a project type above the device's
-model, or one that needs desktop-only tools) stays in the gallery, disabled,
-with its reason in place of the description and an "Unavailable" stamp. Never
-hide it: a person who saw it on the desktop should learn why it is missing
-here, not wonder whether it exists.
+New Task on phones and tablets lists the plans the device can run, including
+in search and project suggestions. New Project keeps an unavailable project
+type visible with its reason when a required tool or model is missing.
+A suggested tool can add an action to an otherwise usable project. For
+example, an estimator can price and save a quote before anyone exports it.
 
 **A gallery dialog is a two-step wizard.** Every tenant is: New Task, New
 Project and Add connection (`gz-npd-step-pick` / `gz-npd-step-configure` in

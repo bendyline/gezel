@@ -25,7 +25,7 @@ import { RAIL_DRAG_SLOP_PX, railDragHeight, railRollsUp } from './sheet-rail.js'
 import { type HomeChip, type HomeNavView, greetingForHour } from './utils.js';
 
 /** Which panel the greeting band's tab strip is showing. */
-export type HomeGreetingTab = 'greeting' | 'night' | 'make' | 'tour';
+export type HomeGreetingTab = 'greeting' | 'night' | 'make' | 'tour' | 'recent';
 
 /** Symmetric SVG chevron for the greeting's collapse / expand toggle.
  *  The Unicode arrowhead glyphs (⌃ ⌄) render asymmetrically and off-center
@@ -100,6 +100,7 @@ export function GreetingBand({
   nightReview,
   morning,
   makeSomething,
+  recentWork,
   invite,
   onNavigate,
 }: {
@@ -126,6 +127,7 @@ export function GreetingBand({
     onAnswered?: (q: Question) => void;
   } | null;
   makeSomething?: ReactNode;
+  recentWork?: ReactNode;
   /**
    * A question for the greeting itself (which folders to look after), asked
    * under the headline. Home, not the conversation, is where it waits: in
@@ -174,6 +176,7 @@ export function GreetingBand({
   ];
   if (morning || nightReview || startupReading?.tab === 'night')
     panels.push({ value: 'night', label: 'Night shift' });
+  if (recentWork) panels.push({ value: 'recent', label: 'Recent work' });
   if (makeSomething) panels.push({ value: 'make', label: 'Create' });
   panels.push({ value: 'tour', label: 'Help' });
   const activeTab = panels.some((panel) => panel.value === tab) ? tab : 'greeting';
@@ -324,6 +327,8 @@ export function GreetingBand({
                   />
                 ) : activeTab === 'night' && nightReview ? (
                   <NightReviewPanel review={nightReview} />
+                ) : activeTab === 'recent' ? (
+                  recentWork
                 ) : activeTab === 'make' ? (
                   makeSomething
                 ) : activeTab === 'tour' ? (
@@ -363,16 +368,19 @@ export function GreetingBand({
             when poppetjes are off (e.g. boring mode) hide it entirely rather
             than fall back to a letter tile on a shelf. Create and the
             Handboek reader take the sheet's full width instead. */}
-              {showPoppetjes && activeTab !== 'make' && activeTab !== 'tour' && (
-                <div className="home-workshop-greeting-right">
-                  <MeesterFigure
-                    meesterName={meesterName}
-                    meesterPoppetje={meesterPoppetje}
-                    meesterIcon={meesterIcon}
-                    meesterIconOverride={meesterIconOverride}
-                  />
-                </div>
-              )}
+              {showPoppetjes &&
+                activeTab !== 'recent' &&
+                activeTab !== 'make' &&
+                activeTab !== 'tour' && (
+                  <div className="home-workshop-greeting-right">
+                    <MeesterFigure
+                      meesterName={meesterName}
+                      meesterPoppetje={meesterPoppetje}
+                      meesterIcon={meesterIcon}
+                      meesterIconOverride={meesterIconOverride}
+                    />
+                  </div>
+                )}
             </Tabs.Content>
             {startupCopy && onLeaveStartupReading && (
               <StartupReadingOverlay

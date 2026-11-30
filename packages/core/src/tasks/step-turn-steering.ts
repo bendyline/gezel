@@ -28,6 +28,8 @@ export interface StepTurnSteering {
   workspaceDeliverable: boolean;
   action?: StepTurnAction;
   terminalToolPolicy?: TerminalToolPolicy;
+  /** Output tokens the step's exact action needs, when its procedure spells out the call. */
+  actionTokens?: number;
 }
 
 export function stepTurnSteering(
@@ -78,10 +80,14 @@ export function stepTurnSteering(
   // was sufficient. Ending the loop on its first successful exact action
   // avoids five identical reads (and five full prefills) before the gate
   // gets to judge the durable evidence.
+  const actionTokens = evidence
+    ? exactCallTokens(step.prompt, step.toolPolicy!.allowTools!)
+    : undefined;
   return {
     activeStep,
     workspaceDeliverable,
     action: evidence ? 'evidence' : 'checkpoint',
+    ...(actionTokens ? { actionTokens } : {}),
     terminalToolPolicy: {
       toolNames: evidence ? [...step.toolPolicy!.allowTools!] : ['write_artifact'],
       fallbackText: evidence ? 'Assigned records opened.' : 'Checkpoint written for validation.',
@@ -91,6 +97,29 @@ export function stepTurnSteering(
         : {}),
     },
   };
+}
+
+/** The output an evidence read gets when its procedure names no longer call. */
+const EVIDENCE_ACTION_MIN_TOKENS = 512;
+/** Record paths ran 2.4 characters a token on Qwen 3.8; 2 leaves room for other tokenizers. */
+const CALL_CHARS_PER_TOKEN = 2;
+/** The call's wrapper (tags, parameter names) and a short sentence before it. */
+const CALL_WRAPPER_TOKENS = 256;
+
+/**
+ * Output tokens the step's exact call needs: the longest call to one of its
+ * tools that the procedure spells out, as `tool({ ... })`. A read of twenty
+ * record paths is about 1,500 characters; under a fixed 512-token cap it was
+ * cut off mid-list on every try, and the batch paused before reading
+ * anything (2026-11-29).
+ */
+function exactCallTokens(prompt: string | undefined, tools: readonly string[]): number | undefined {
+  if (!prompt) return undefined;
+  let longest = 0;
+  for (const match of prompt.matchAll(/`([A-Za-z_]\w*)\(([\s\S]*?)\)`/g)) {
+    if (tools.includes(match[1]!)) longest = Math.max(longest, match[0].length);
+  }
+  return longest > 0 ? Math.ceil(longest / CALL_CHARS_PER_TOKEN) + CALL_WRAPPER_TOKENS : undefined;
 }
 
 /**
@@ -103,13 +132,15 @@ export function stepTurnSteering(
 export function tuningForStepAction(
   tuning: ResolvedTuning,
   action: StepTurnAction,
+  actionTokens?: number,
 ): ResolvedTuning {
   if (action === 'checkpoint') return { ...tuning, toolChoice: 'required' };
+  const cap = Math.max(EVIDENCE_ACTION_MIN_TOKENS, actionTokens ?? 0);
   return {
     ...tuning,
     sampling: {
       ...tuning.sampling,
-      maxTokens: Math.min(tuning.sampling.maxTokens ?? 512, 512),
+      maxTokens: Math.min(tuning.sampling.maxTokens ?? cap, cap),
     },
     reasoning: {
       ...tuning.reasoning,

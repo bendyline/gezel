@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Question } from '../schemas/question.js';
 import type { Task } from '../schemas/task.js';
-import { stepDurationEstimates } from './eta.js';
+import { pathEstimateMs, stepDurationEstimates } from './eta.js';
 import {
   NOW,
   T,
@@ -354,6 +354,80 @@ describe('resolveRequestTracks on a solo project that handed a task to a special
     const back = solo({ tasks: [review, batch(2, 'complete'), batch(3, 'complete')] });
     expect(back?.line?.doing).toBe('is merging the batch ledgers');
   });
+
+  // 2026-11-29: "0 of 167 done" said nothing of which part was running.
+  it('names the part under way and the parts that start next, in the order they were made', () => {
+    const between = { ...batch(4), workMs: 9_000 } as Task;
+    const track = solo({
+      tasks: [
+        review,
+        batch(9),
+        batch(2),
+        batch(3, 'complete'),
+        between,
+        ...[5, 6, 7, 8].map((n) => batch(n)),
+      ],
+    });
+    expect(track?.parts).toEqual({
+      done: 1,
+      total: 8,
+      // Batch 4 is between two of its steps: still under way, not next.
+      now: [
+        { taskRef: 'docblocks/2', title: 'Review batch 2' },
+        { taskRef: 'docblocks/4', title: 'Review batch 4' },
+      ],
+      next: [5, 6, 7].map((n) => ({ taskRef: `docblocks/${n}`, title: `Review batch ${n}` })),
+      queued: 5,
+    });
+  });
+
+  it('names no parts once the work has stopped', () => {
+    const canceled = { ...review, status: 'canceled' } as Task;
+    const track = solo({ tasks: [canceled, batch(2), batch(3)], inflight: [] });
+    expect(track?.state).toBe('stopped');
+    expect(track?.parts).toEqual({ done: 0, total: 2 });
+  });
+
+  // 2026-11-29: a run canceled after three of its fifteen parts finished read
+  // "0 of 15 done", because a shard's effective status follows its parent.
+  it('counts a finished part as done after the request was canceled', () => {
+    const canceled = { ...review, status: 'canceled' } as Task;
+    const under = (shard: Task) => ({ ...shard, effectiveStatus: 'canceled' }) as Task;
+    const track = solo({
+      tasks: [canceled, under(batch(2, 'complete')), under(batch(3))],
+      inflight: [],
+    });
+    expect(track?.parts).toEqual({ done: 1, total: 2 });
+  });
+
+  // 2026-11-29: ten minutes into a 167-part review the tracker read "Taking
+  // longer than usual", timing only the step that waits for the parts.
+  it('estimates work in parts from the pace of its finished parts', () => {
+    const finished = (num: number, at: number) =>
+      ({
+        ...batch(num, 'complete'),
+        craftbook: {
+          ...batch(num).craftbook,
+          steps: [step('review', { name: 'Review the batch', terminal: true, completedAt: T(at) })],
+        },
+      }) as Task;
+    const open = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map((n) => batch(n));
+    const estimates = stepDurationEstimates([]);
+    const track = solo({
+      tasks: [review, finished(2, 8), finished(3, 14), finished(4, 20), ...open],
+      estimates,
+    });
+    // Three parts six minutes apart, ten still open, then the merge and report.
+    expect(track?.eta).toMatchObject({ firstTime: false, overdue: false });
+    expect(track?.eta?.remainingMs).toBe(10 * 6 * 60_000 + pathEstimateMs(review, estimates));
+    expect(track?.eta?.text).toMatch(/^About \d+ (hours|minutes) left$/);
+
+    const none = solo({ tasks: [review, ...open], estimates });
+    expect(none?.eta).toMatchObject({ firstTime: true, overdue: false });
+    expect(none?.eta?.remainingMs).toBe(
+      10 * pathEstimateMs(open[0]!, estimates) + pathEstimateMs(review, estimates),
+    );
+  });
 });
 
 describe('assembleRequestTracks', () => {
@@ -377,5 +451,22 @@ describe('assembleRequestTracks', () => {
     expect(tracks.map((t) => [t.key, t.messageId, t.leadGezelId])).toEqual([
       [`mees-thread@${T(0)}`, 'm1', 'dejan'],
     ]);
+  });
+
+  it('leaves a canceled request out of the live list, and keeps it for its thread', async () => {
+    const canceled = { ...invoices, status: 'canceled' } as Task;
+    const src = {
+      tasks: [canceled],
+      session: async (id: string) => (id === meesterThread.id ? meesterThread : null),
+      project: async (id: string) => ({ id }),
+      inflight: [],
+      waiting: [],
+      questions: [],
+      estimates: stepDurationEstimates([]),
+      now: NOW,
+    };
+    expect(await assembleRequestTracks(src, { live: true })).toEqual([]);
+    const [thread] = await assembleRequestTracks(src, { sessions: ['mees-thread'] });
+    expect(thread).toMatchObject({ state: 'stopped', line: { doing: 'stopped working on this' } });
   });
 });

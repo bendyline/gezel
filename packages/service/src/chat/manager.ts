@@ -1,5 +1,9 @@
 import type { SessionCacheController as InferenceSessionCacheController } from '@bendyline/gezel-inference/internal/cache/controller';
 import type { EngineBinaryRegistry as InferenceEngineBinaryRegistry } from '@bendyline/gezel-inference/internal/engines/registry';
+import {
+  CACHE_TTL_MS as MODEL_INVENTORY_CACHE_TTL_MS,
+  cache as modelInventoryCache,
+} from '@bendyline/gezel-inference/internal/http/model-inventory-cache';
 import type { GpuArbiter as InferenceGpuArbiter } from '@bendyline/gezel-inference/internal/providers/gpu-arbiter';
 import type { LlamaCppModelManager as InferenceLlamaCppModelManager } from '@bendyline/gezel-inference/internal/providers/llama-cpp/index';
 import type { MlxModelManager as InferenceMlxModelManager } from '@bendyline/gezel-inference/internal/providers/mlx/index';
@@ -91,6 +95,7 @@ import {
   type InstalledToolset,
   type KeptLocalSource,
   KeyedLock,
+  type ModelRoute,
   type ModelTier,
   NEW_THREAD_TITLE,
   type NewProjectMode,
@@ -109,6 +114,7 @@ import {
   type TurnCancelReason,
   appToolsToolsetId,
   buildStepDispatchSeed,
+  clampReasoningEffort,
   contractAsksForGrounding,
   createAwakeTimeout,
   createLogger,
@@ -126,6 +132,7 @@ import {
   isScheduledTaskRun,
   isTaskOrCraftbookSession,
   isTaskWorkAllowed,
+  launchFitsNow,
   leaksUntaggedReasoning,
   modelRunsOnThisComputer,
   normalizeCodexPermissionMode,
@@ -134,6 +141,7 @@ import {
   outcomeTaskHasSubagents,
   parseGezelMentionId,
   parseTaskRef,
+  pickHostedLightModel,
   profileKind,
   projectAllowsAmbientWork,
   projectGezelId,
@@ -262,7 +270,13 @@ import {
 } from '@bendyline/gezel-inference/internal/providers/mlx/build-provider';
 import { mlxToolGrammarActive } from '@bendyline/gezel-inference/internal/providers/mlx/request-shape';
 import { type PageLibraryLine, pageLibrariesNote } from '@bendyline/gezel/pages';
+import { hostedProviderDefaultModel } from '../providers/hosted-default-models.js';
 import { providerCanReachHostedMcp } from '../providers/hosted-mcp-transports.js';
+import {
+  type LiveLaunchView,
+  liveLaunchView,
+  toRecoCandidate,
+} from '../providers/llama-cpp/hardware-tier.js';
 import { McpBridgePool } from '../providers/mcp-bridge-pool.js';
 import {
   type OpenAIFunctionTool,
@@ -528,8 +542,8 @@ import {
   type RoutedModelDecision,
   type RoutingCandidate,
   fitnessLookupFromRecords,
-  modelRoutingDisabled,
-  rankModelForFloor,
+  modelRoutingEnabled,
+  rankLightModel,
 } from './model-routing.js';
 import {
   type DeliverableGateDeps,
@@ -648,6 +662,18 @@ import { renderWorkspaceGestalt } from './workspace-gestalt.js';
 import { roleGetsWorkspaceOrientation } from './workspace-prompt-listing.js';
 
 const DEFAULT_PROJECT_ID = 'default';
+
+/**
+ * Hosted providers Efficiency mode can move one step down. Copilot's ids are
+ * opaque, so it moves only to a model the person picked.
+ */
+const HOSTED_EFFICIENCY_PROVIDERS: ReadonlySet<string> = new Set([
+  'anthropic',
+  'anthropic-cli',
+  'openai',
+  'codex-cli',
+  'copilot',
+]);
 
 /**
  * Upper bound on the streamed reply text buffered for abort salvage
@@ -1477,6 +1503,20 @@ export class ChatManager extends LocalEngineRuntime {
    * evidence alone.
    */
   private modelFitness?: import('../fitness/manager.js').ModelFitnessManager;
+  /** Efficiency mode's hand-back after a failed turn — see {@link setLightRouteRetrier}. */
+  private lightRouteRetrier?: (
+    projectId: string,
+    num: number,
+    stepId: string,
+    reason: string,
+  ) => Promise<boolean>;
+  /** Efficiency mode's step-route stamp — see {@link setStepModelRouteRecorder}. */
+  private stepModelRouteRecorder?: (
+    projectId: string,
+    num: number,
+    stepId: string,
+    route: ModelRoute,
+  ) => Promise<void>;
   /** D3 tier-collapse hook — see {@link setTierCollapser}. */
   private tierCollapser?: (
     projectId: string,
@@ -3995,7 +4035,7 @@ export class ChatManager extends LocalEngineRuntime {
      */
     expectedDeliverable?: ExpectedDeliverable;
     /**
-     * Capability-floor routing decision (chat/model-routing.ts),
+     * Efficiency mode's lighter model for light work (chat/model-routing.ts),
      * internal-only — never exposed on the HTTP create surface. Sits
      * BETWEEN the gezel's frontmatter model pin (which always wins)
      * and the config default (which it replaces). The provider
@@ -4004,7 +4044,7 @@ export class ChatManager extends LocalEngineRuntime {
     routedModel?: {
       provider: ProviderName;
       model: string;
-      capabilityFloor: ModelTier;
+      capabilityFloor?: ModelTier;
       reason: string;
     };
     /** One question, one answer (`gezel run`); see `CreateChatSessionRequest.oneShot`. */
@@ -4335,92 +4375,328 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   /**
-   * Capability-floor routing for a craftbook worker session: pick the
-   * cheapest installed local model that clears the step's floor (see
-   * chat/model-routing.ts for the ordering and evidence rules).
-   *
-   * Returns null — meaning "use normal resolution" — for ANY of: the
-   * kill switch, a non-llama-cpp provider (v1 scope; mlx/ds4 are a
-   * symmetric follow-up, cloud is exempt by design), an explicit
-   * frontmatter model pin (the user's intent wins; a below-floor pin
-   * warn-logs but is respected), a pick that equals the config
-   * default anyway, or any internal error. Routing failure must never
-   * block a handoff.
+   * Late-bind TaskManager's step-route stamp (the setTierCollapser pattern):
+   * a light step's dispatch records the lighter model on the step, so a
+   * failed check can hand it back to the Default model.
    */
-  private async resolveRoutedModelForHandoff(args: {
-    gezelId: string;
-    capabilityFloor: ModelTier;
-    bookCatalogId?: string;
+  setStepModelRouteRecorder(
+    fn: (projectId: string, num: number, stepId: string, route: ModelRoute) => Promise<void>,
+  ): void {
+    this.stepModelRouteRecorder = fn;
+  }
+
+  /**
+   * Late-bind TaskManager's hand-back for light work whose turn failed on
+   * its lighter model: the step starts again on the Default model in a
+   * fresh session. Resolves false when the step had no live route.
+   */
+  setLightRouteRetrier(
+    fn: (projectId: string, num: number, stepId: string, reason: string) => Promise<boolean>,
+  ): void {
+    this.lightRouteRetrier = fn;
+  }
+
+  /**
+   * Efficiency mode's lighter model for light work on this gezel's
+   * provider, or null to keep it on the Default model. Null for any of: the
+   * mode off, a gezel with its own model, a Night Shift model override on
+   * this provider, a provider with no lighter pick, or any error (a route
+   * must never block work). Same provider only, so credentials, the tool
+   * surface and kept-local rules do not change.
+   */
+  async resolveEfficiencyRoute(args: {
+    /** The gezel doing the work; absent while a task has no owner yet. */
+    gezelId?: string;
     /** Provider already resolved for this dispatch (including Night Shift defaults). */
     providerName?: ProviderName;
+    /** The highest capability floor among the work, or null when none has one. */
+    floor: ModelTier | null;
+    nightShift?: boolean;
+    /** Book join key for per-model gate evidence. */
+    bookCatalogId?: string;
   }): Promise<RoutedModelDecision | null> {
     try {
-      if (modelRoutingDisabled()) return null;
-      const providerName = args.providerName ?? (await this.resolveProviderName(args.gezelId));
-      if (providerName !== 'llama-cpp') return null;
-
-      const gezel = await this.store.getGezel(args.gezelId);
-      const pinned = gezel?.parsed.frontmatter.model;
-      if (pinned) {
-        const pinCatalogId = (await resolveCatalogIdFromModelId(this.catalog, pinned)) ?? pinned;
-        const pinTier = classifyLocalModelTier({
-          providerName,
-          modelId: pinned,
-          parameterSize: await resolveCatalogParameterSize(this.catalog, pinCatalogId),
-        });
-        if (!tierAtLeast(pinTier, args.capabilityFloor)) {
-          log.warn(
-            `[chat] model-routing: pinned model ${pinned} (tier ${pinTier}) is below step floor ${args.capabilityFloor}; respecting pin`,
-          );
-        }
+      const config = await this.store.readConfig();
+      if (!modelRoutingEnabled(config)) return null;
+      const providerName =
+        args.providerName ??
+        (args.gezelId
+          ? await this.resolveProviderName(
+              args.gezelId,
+              args.nightShift ? { nightShift: true } : undefined,
+            )
+          : resolveDefaultProviderName(config));
+      const gezel = args.gezelId ? await this.store.getGezel(args.gezelId) : null;
+      if (gezel?.parsed.frontmatter.model) return null;
+      const nightOverride = config.nightShift?.modelOverride;
+      if (
+        args.nightShift &&
+        nightOverride?.enabled === true &&
+        nightOverride.provider === providerName &&
+        nightOverride.model
+      ) {
         return null;
       }
-
-      const installed = (await this.llamaCppModels?.listInstalled()) ?? [];
-      if (installed.length === 0) return null;
-      const config = await this.store.readConfig();
-      const defaultModel = config.defaultModel?.['llama-cpp'];
-      const snapshot = await this.engineStatus().catch(() => null);
-      const resident = new Set(
-        (snapshot?.entries ?? []).filter((e) => e.provider === 'llama-cpp').map((e) => e.modelId),
-      );
-
-      const candidates: RoutingCandidate[] = [];
-      for (const m of installed) {
-        const catalogId = (await resolveCatalogIdFromModelId(this.catalog, m.id)) ?? m.id;
-        const parameterSize = await resolveCatalogParameterSize(this.catalog, catalogId);
-        const parameterSizeB = parseBillionsFromParameterSize(parameterSize);
-        candidates.push({
-          provider: 'llama-cpp',
-          modelId: m.id,
-          tier: classifyLocalModelTier({ providerName: 'llama-cpp', modelId: m.id, parameterSize }),
-          ...(parameterSizeB !== undefined ? { parameterSizeB } : {}),
-          ...(m.approxSizeBytes > 0 ? { residentBytes: m.approxSizeBytes } : {}),
-          isDefault: m.id === defaultModel,
-          isResident: resident.has(m.id),
+      const preferred = config.efficientModel?.[providerName];
+      if (providerName === 'llama-cpp' || providerName === 'mlx') {
+        return await this.localEfficiencyRoute({
+          providerName,
+          config,
+          floor: args.floor,
+          ...(preferred ? { preferred } : {}),
+          ...(args.bookCatalogId ? { bookCatalogId: args.bookCatalogId } : {}),
         });
       }
-
-      const fitnessRecords = (await this.modelFitness?.list().catch(() => [])) ?? [];
-      const decision = rankModelForFloor({
-        floor: args.capabilityFloor,
-        candidates,
-        fitness: fitnessLookupFromRecords(fitnessRecords),
-        ...(await this.modelGateEvidenceLookup(args.bookCatalogId).then((lookup) =>
-          lookup ? { gateEvidence: lookup } : {},
-        )),
-      });
-      if (!decision) return null;
-      // No-override guard: the pick IS what default resolution would
-      // produce — apply nothing, emit nothing.
-      if (decision.model === defaultModel) return null;
-      return decision;
+      if (HOSTED_EFFICIENCY_PROVIDERS.has(providerName)) {
+        return await this.hostedEfficiencyRoute({
+          providerName,
+          config,
+          ...(preferred ? { preferred } : {}),
+        });
+      }
+      return null;
     } catch (err) {
       log.warn(
-        `[chat] model-routing failed (${err instanceof Error ? err.message : String(err)}); falling back to default resolution`,
+        `[chat] efficiency route failed (${err instanceof Error ? err.message : String(err)}); staying on the Default model`,
       );
       return null;
     }
+  }
+
+  /**
+   * A lighter installed model on this computer. Only one that is loaded
+   * already or fits beside what is loaded with nothing unloaded: the broker's
+   * no-eviction check plus the launch check the failed-turn card uses. Not
+   * when the machine engine owns the pool, whose broker is another process.
+   */
+  private async localEfficiencyRoute(args: {
+    providerName: 'llama-cpp' | 'mlx';
+    config: GezelConfig;
+    floor: ModelTier | null;
+    preferred?: string;
+    bookCatalogId?: string;
+    /** The model to be lighter than; default: the install's Default model. */
+    powerModel?: string;
+    /** Only a model already loaded (a chore never loads one). */
+    residentOnly?: boolean;
+  }): Promise<RoutedModelDecision | null> {
+    if (this.machineEngineRemoteId?.()) return null;
+    const store = this.localModelStore(args.providerName);
+    const router = await this.getEngineRouter();
+    if (!store || !router) return null;
+    const installed = await store.listInstalled();
+    if (installed.length < 2) return null;
+    const configured = args.powerModel ?? args.config.defaultModel?.[args.providerName];
+    const powerId = configured
+      ? await this.ensureServableLocalModel(args.providerName, configured, args.config)
+      : (await store.resolveDefaultModel())?.id;
+    if (!powerId) return null;
+    const resident = new Set(
+      router
+        .snapshot()
+        .entries.filter((e) => e.provider === args.providerName && !e.draining)
+        .map((e) => e.modelId),
+    );
+    let view: LiveLaunchView | null | undefined;
+    const startsNow = async (catalogId: string): Promise<boolean> => {
+      if (view === undefined) view = await liveLaunchView().catch(() => null);
+      if (!view) return false;
+      const detail = await this.catalog.get('chat-model', catalogId).catch(() => null);
+      if (detail?.manifest.kind !== 'chat-model') return false;
+      // The candidate mapper picks the engine block by platform; MLX is the Mac engine.
+      const platform =
+        args.providerName === 'mlx'
+          ? 'darwin'
+          : view.platform === 'darwin'
+            ? 'linux'
+            : view.platform;
+      const candidate = toRecoCandidate(detail.manifest, platform, view.machine);
+      return candidate ? launchFitsNow(candidate, view.device) : false;
+    };
+
+    const candidates: RoutingCandidate[] = [];
+    let power: { modelId: string; tier: ModelTier; parameterSizeB?: number } | null = null;
+    for (const m of installed) {
+      const catalogId = (await resolveCatalogIdFromModelId(this.catalog, m.id)) ?? m.id;
+      const parameterSize = await resolveCatalogParameterSize(this.catalog, catalogId);
+      const parameterSizeB = parseBillionsFromParameterSize(parameterSize);
+      const tier = classifyLocalModelTier({
+        providerName: args.providerName,
+        modelId: m.id,
+        parameterSize,
+      });
+      if (m.id === powerId) {
+        power = {
+          modelId: m.id,
+          tier,
+          ...(parameterSizeB !== undefined ? { parameterSizeB } : {}),
+        };
+        continue;
+      }
+      const isResident = resident.has(m.id);
+      const fitsBesideLoad =
+        isResident ||
+        (!args.residentOnly &&
+          router.broker.canReserve(router.resolveBytes(args.providerName, m.id)) &&
+          (await startsNow(catalogId)));
+      candidates.push({
+        provider: args.providerName,
+        modelId: m.id,
+        tier,
+        ...(parameterSizeB !== undefined ? { parameterSizeB } : {}),
+        ...(m.approxSizeBytes > 0 ? { residentBytes: m.approxSizeBytes } : {}),
+        isResident,
+        fitsBesideLoad,
+      });
+    }
+    if (!power) return null;
+    const fitnessRecords = (await this.modelFitness?.list().catch(() => [])) ?? [];
+    const gateEvidence = await this.modelGateEvidenceLookup(args.bookCatalogId);
+    return rankLightModel({
+      floor: args.floor,
+      power,
+      candidates,
+      ...(args.preferred ? { preferred: args.preferred } : {}),
+      fitness: fitnessLookupFromRecords(fitnessRecords),
+      ...(gateEvidence ? { gateEvidence } : {}),
+    });
+  }
+
+  /**
+   * One step down on Claude or ChatGPT (core `lighterHostedSibling`), or the
+   * person's pick, among the models the provider lists now, so a retired id
+   * never routes. A listing that fails keeps the work on the Default model.
+   */
+  private async hostedEfficiencyRoute(args: {
+    providerName: ProviderName;
+    config: GezelConfig;
+    preferred?: string;
+    /** The model to step down from; default: the install's Default model. */
+    powerModel?: string;
+  }): Promise<RoutedModelDecision | null> {
+    const model =
+      args.powerModel ??
+      args.config.defaultModel?.[args.providerName] ??
+      hostedProviderDefaultModel(args.providerName) ??
+      '';
+    if (!model && !args.preferred) return null;
+    const listed = (await this.listedModelInfos(args.providerName)).map((m) => m.id);
+    const pick = pickHostedLightModel({
+      provider: args.providerName,
+      model,
+      listed,
+      ...(args.preferred ? { preferred: args.preferred } : {}),
+    });
+    return pick
+      ? { provider: args.providerName, model: pick.model, tier: 'cloud', reason: pick.reason }
+      : null;
+  }
+
+  /**
+   * A provider's model list through the same five-minute cache the model
+   * picker reads, so a route costs no extra call while Settings is open.
+   */
+  /**
+   * The lighter model Efficiency mode would pick on its own for a provider
+   * right now, for the "Automatic" row in Settings. Ignores the person's
+   * pick and whether the mode is on.
+   */
+  async previewEfficientModel(
+    providerName: ProviderName,
+  ): Promise<{ model: string; reason: string } | null> {
+    try {
+      const config = await this.store.readConfig();
+      const decision =
+        providerName === 'llama-cpp' || providerName === 'mlx'
+          ? await this.localEfficiencyRoute({ providerName, config, floor: null })
+          : HOSTED_EFFICIENCY_PROVIDERS.has(providerName)
+            ? await this.hostedEfficiencyRoute({ providerName, config })
+            : null;
+      return decision ? { model: decision.model, reason: decision.reason } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Efficiency mode's model for a light chore: a lighter model than the one
+   * the chore would use, on the same provider. On this computer only one
+   * already loaded, because chores never load a model for themselves.
+   */
+  private async lightChoreModel(
+    providerName: ProviderName,
+    model: string | undefined,
+    config: GezelConfig,
+  ): Promise<string | null> {
+    if (!modelRoutingEnabled(config)) return null;
+    const preferred = config.efficientModel?.[providerName];
+    if (providerName === 'llama-cpp' || providerName === 'mlx') {
+      const decision = await this.localEfficiencyRoute({
+        providerName,
+        config,
+        floor: null,
+        residentOnly: true,
+        ...(preferred ? { preferred } : {}),
+        ...(model ? { powerModel: model } : {}),
+      });
+      return decision?.model ?? null;
+    }
+    if (!HOSTED_EFFICIENCY_PROVIDERS.has(providerName)) return null;
+    const decision = await this.hostedEfficiencyRoute({
+      providerName,
+      config,
+      ...(preferred ? { preferred } : {}),
+      ...(model ? { powerModel: model } : {}),
+    });
+    return decision?.model ?? null;
+  }
+
+  async listedModelInfos(providerName: ProviderName): Promise<ModelInfo[]> {
+    const hit = modelInventoryCache.get(providerName);
+    if (hit && Date.now() - hit.at < MODEL_INVENTORY_CACHE_TTL_MS) return hit.models;
+    const models = await this.listModelsForProvider(providerName).catch(() => null);
+    if (!models) return [];
+    modelInventoryCache.set(providerName, { at: Date.now(), models });
+    return models;
+  }
+
+  /**
+   * The model a task step's dispatch runs on under Efficiency mode: the
+   * whole task's route when one was decided at create and not handed back,
+   * else a light step's own route, else null (the Default model).
+   */
+  private async resolveHandoffRoute(args: {
+    gezelId: string;
+    taskRef: string;
+    providerName: ProviderName;
+    lightWork: boolean;
+    floor: ModelTier | null;
+    nightShift?: boolean;
+    bookCatalogId?: string;
+  }): Promise<(RoutedModelDecision & { scope: 'task' | 'step' }) | null> {
+    const ref = parseTaskRef(args.taskRef);
+    const task = ref ? await this.store.readTask(ref.projectId, ref.num).catch(() => null) : null;
+    const taskRoute = task?.modelRoute;
+    if (taskRoute) {
+      if (taskRoute.releasedAt || taskRoute.provider !== args.providerName) return null;
+      const gezel = await this.store.getGezel(args.gezelId);
+      if (gezel?.parsed.frontmatter.model) return null;
+      return {
+        provider: args.providerName,
+        model: taskRoute.model,
+        reason: taskRoute.reason ?? 'light task',
+        scope: 'task',
+      };
+    }
+    if (!args.lightWork) return null;
+    const decision = await this.resolveEfficiencyRoute({
+      gezelId: args.gezelId,
+      providerName: args.providerName,
+      floor: args.floor,
+      ...(args.nightShift ? { nightShift: true } : {}),
+      ...(args.bookCatalogId ? { bookCatalogId: args.bookCatalogId } : {}),
+    });
+    return decision ? { ...decision, scope: 'step' } : null;
   }
 
   /**
@@ -4491,12 +4767,17 @@ export class ChatManager extends LocalEngineRuntime {
     /** Apply Night Shift's provider/model defaults for this deferred handoff. */
     nightShift?: boolean;
     /**
-     * Effective capability floor for the step (derived by the
-     * TaskRunner at dispatch). When set, the worker session is routed
-     * to the cheapest installed local model that clears it — see
-     * {@link resolveRoutedModelForHandoff}. Absent → no routing.
+     * Effective capability floor for the step (derived by the TaskRunner at
+     * dispatch). Under Efficiency mode it bounds how low a light step's
+     * lighter model may go.
      */
     capabilityFloor?: ModelTier;
+    /**
+     * The step is light work (core `stepRoutesLight`): under Efficiency
+     * mode its session may run on a lighter model. Absent: the Default
+     * model, unless the whole task was moved at create (`Task.modelRoute`).
+     */
+    lightWork?: boolean;
     /** Book join key for the routing ranker's gate-evidence lookup. */
     bookCatalogId?: string;
     /**
@@ -4521,20 +4802,24 @@ export class ChatManager extends LocalEngineRuntime {
         : undefined;
     const nightShiftModelWins =
       configuredNightShiftModel !== undefined && !dispatchGezel?.parsed.frontmatter.model;
-    const routed =
-      args.capabilityFloor && !nightShiftModelWins
-        ? await this.resolveRoutedModelForHandoff({
-            gezelId: args.gezelId,
-            capabilityFloor: args.capabilityFloor,
-            providerName: dispatchProviderName,
-            ...(args.bookCatalogId ? { bookCatalogId: args.bookCatalogId } : {}),
-          })
-        : null;
-    // D3 tier-collapse: when the EFFECTIVE executor (routed model, else
-    // the gezel's pin / config default) classifies tiny, render the
-    // task's embedded book down to a ≤3-step gated chain before the
-    // session exists — the dispatched stepId maps through to its merge
-    // anchor. Best-effort: any failure leaves the book as-authored.
+    const routed = nightShiftModelWins
+      ? null
+      : await this.resolveHandoffRoute({
+          gezelId: args.gezelId,
+          taskRef: args.taskRef,
+          providerName: dispatchProviderName,
+          lightWork: args.lightWork === true,
+          floor: args.capabilityFloor ?? null,
+          ...(args.nightShift ? { nightShift: true } : {}),
+          ...(args.bookCatalogId ? { bookCatalogId: args.bookCatalogId } : {}),
+        });
+    // D3 tier-collapse: when the EFFECTIVE executor (the gezel's pin, else
+    // the config default) classifies tiny, render the task's embedded book
+    // down to a ≤3-step gated chain before the session exists — the
+    // dispatched stepId maps through to its merge anchor. Best-effort: any
+    // failure leaves the book as-authored. An Efficiency route never counts:
+    // the collapse rewrites the whole book for good, and light work hands
+    // back to the Default model after one failed check.
     let dispatchStepId = args.stepId;
     if (this.tierCollapser) {
       try {
@@ -4543,7 +4828,6 @@ export class ChatManager extends LocalEngineRuntime {
           const effectiveModel =
             dispatchGezel?.parsed.frontmatter.model ??
             configuredNightShiftModel ??
-            routed?.model ??
             dispatchConfig.defaultModel?.[providerName];
           const catalogId =
             (await resolveCatalogIdFromModelId(this.catalog, effectiveModel)) ?? effectiveModel;
@@ -4787,36 +5071,56 @@ export class ChatManager extends LocalEngineRuntime {
       ...(handoffFrom ? { handoffFrom } : {}),
       ...(args.nightShift ? { nightShift: true } : {}),
       ...((await this.isScheduledTaskRecord(taskRecord)) ? { scheduledRun: true } : {}),
-      ...(routed && args.capabilityFloor
+      ...(routed
         ? {
             routedModel: {
               provider: routed.provider,
               model: routed.model,
-              capabilityFloor: args.capabilityFloor,
+              ...(args.capabilityFloor ? { capabilityFloor: args.capabilityFloor } : {}),
               reason: routed.reason,
             },
           }
         : {}),
     });
-    if (!resumedExisting && routed && session.model === routed.model) {
+    if (
+      !resumedExisting &&
+      routed?.scope === 'step' &&
+      session.model === routed.model &&
+      session.modelSource === 'capability-routing'
+    ) {
       log.info(
-        `[chat] model-routing: step ${dispatchStepId} of ${args.taskRef} → ${routed.provider}/${routed.model} (${routed.reason})`,
+        `[chat] efficiency: step ${dispatchStepId} of ${args.taskRef} → ${routed.provider}/${routed.model} (${routed.reason})`,
       );
-      const defaultModel = (await this.store.readConfig()).defaultModel?.[routed.provider];
+      if (parsedTaskRef) {
+        await this.stepModelRouteRecorder?.(
+          parsedTaskRef.projectId,
+          parsedTaskRef.num,
+          dispatchStepId,
+          {
+            provider: routed.provider,
+            model: routed.model,
+            at: nowIso(),
+            reason: routed.reason,
+          },
+        ).catch((err) => {
+          log.warn(`[chat] efficiency route stamp failed: ${err}`);
+        });
+      }
+      const defaultModel = dispatchConfig.defaultModel?.[routed.provider];
       await this.historyManager
         ?.log({
           kind: 'task.step.routed',
           projectId: args.projectId,
           gezelId: args.gezelId,
-          summary: `Step ${dispatchStepId} of ${args.taskRef} routed to ${routed.model} (floor ${args.capabilityFloor})`,
+          summary: `Step ${dispatchStepId} of ${args.taskRef} runs on ${routed.model} (light work)`,
           details: {
             ref: args.taskRef,
             stepId: dispatchStepId,
             gezelId: args.gezelId,
             provider: routed.provider,
             model: routed.model,
-            tier: routed.tier,
-            capabilityFloor: args.capabilityFloor,
+            ...(routed.tier ? { tier: routed.tier } : {}),
+            ...(args.capabilityFloor ? { capabilityFloor: args.capabilityFloor } : {}),
             reason: routed.reason,
             ...(defaultModel ? { defaultModel } : {}),
           },
@@ -5162,6 +5466,28 @@ export class ChatManager extends LocalEngineRuntime {
               currentTask.activeStepId !== dispatchStepId
             ) {
               throw error;
+            }
+            // Light work gets one try on its lighter model: a failed turn
+            // there starts the step again on the Default model, in a fresh
+            // session, rather than a second try on the lighter one.
+            if (
+              handoffSession.modelSource === 'capability-routing' &&
+              parsed &&
+              dispatchStepId &&
+              this.lightRouteRetrier
+            ) {
+              const movedToDefault = await this.lightRouteRetrier(
+                parsed.projectId,
+                parsed.num,
+                dispatchStepId,
+                'its turn failed on the lighter model',
+              ).catch(() => false);
+              if (movedToDefault) {
+                log.info(
+                  `[chat] handoff turn for ${args.taskRef}/${dispatchStepId} failed on ${handoffSession.model ?? 'the lighter model'}; the step starts again on the Default model`,
+                );
+                return;
+              }
             }
             // Required-tool failures can poison a warm local-provider cache:
             // another send against the same KV state tends to reproduce the
@@ -10482,6 +10808,7 @@ export class ChatManager extends LocalEngineRuntime {
                       providerName: snap.providerName,
                       ...(snap.model ? { model: snap.model } : {}),
                     }),
+                modelNeed: 'light',
                 jobLabel: `memory · ${snap.id.slice(0, 8)}`,
                 ofSessionId: snap.id,
               }),
@@ -12486,6 +12813,13 @@ export class ChatManager extends LocalEngineRuntime {
       /** Override the background default for explicitly user-awaited utility work. */
       lane?: Lane;
       /**
+       * Light work: under Efficiency mode the chore runs on a lighter model
+       * of the same provider, stepping down from the model it would use
+       * (the caller's, else the Default one). Never when the gezel has its
+       * own model. On this computer only a lighter model already loaded.
+       */
+      modelNeed?: 'light';
+      /**
        * Live streaming hooks for callers that surface progress (the
        * transform dialog's metacommentary feed). `onDelta` is the
        * visible output stream; `onReasoningDelta` fires only on
@@ -12650,7 +12984,24 @@ export class ChatManager extends LocalEngineRuntime {
       }
     };
     mustStayHere(providerName, model);
-    const modelWasPinned = Boolean(opts.model) || pinnedByGezel;
+    let lightModel: string | null = null;
+    if (opts.modelNeed === 'light' && !pinnedByGezel) {
+      lightModel = await wait(this.lightChoreModel(providerName, model, config).catch(() => null));
+      if (lightModel) {
+        oneShotLog.info(
+          `efficiency: ${opts.jobLabel ?? 'chore'} runs on ${providerName}:${lightModel} instead of ${model ?? 'the Default model'}`,
+        );
+        model = lightModel;
+        if (reasoningEffort && !isLocalProvider(providerName)) {
+          const listed = await wait(this.listedModelInfos(providerName).catch(() => []));
+          reasoningEffort = clampReasoningEffort(
+            reasoningEffort,
+            listed.find((m) => m.id === lightModel)?.reasoningEfforts,
+          );
+        }
+      }
+    }
+    const modelWasPinned = Boolean(opts.model) || pinnedByGezel || lightModel !== null;
     // Housekeeping waits for an engine instead of taking one from a turn.
     const engine = opts.ambient ? { engineBackground: true } : {};
     const bgTarget = modelWasPinned ? null : await wait(this.selectEngineForTask(providerName));
@@ -13276,12 +13627,14 @@ export class ChatManager extends LocalEngineRuntime {
   async executionModelProfile(
     providerName: ProviderName,
     gezelId?: string,
+    opts: { model?: string } = {},
   ): Promise<ExecutionModelProfile> {
     return resolveExecutionModelFor({
       store: this.store,
       catalog: this.catalog,
       providerName,
       ...(gezelId ? { gezelId } : {}),
+      ...(opts.model ? { model: opts.model } : {}),
     });
   }
 
@@ -13459,6 +13812,7 @@ export class ChatManager extends LocalEngineRuntime {
                           providerName: snap.providerName,
                           ...(snap.model ? { model: snap.model } : {}),
                         }),
+                    modelNeed: 'light',
                     jobLabel: `memory · ${snap.id.slice(0, 8)}`,
                     ofSessionId: snap.id,
                   }),
@@ -16721,10 +17075,25 @@ export class ChatManager extends LocalEngineRuntime {
         frontmatterModel: gezelFm?.model,
         config,
       });
-    const resolvedReasoningEffort =
+    let resolvedReasoningEffort =
       gezelFm?.reasoningEffort ??
       config.defaultReasoningEffort?.[providerName] ??
       record.reasoningEffort;
+    // A lighter model Efficiency mode moved this session to may not offer
+    // the effort chosen for the Default one: Codex has no `ultra` on Luna,
+    // and Sonnet refuses `max` with thinking off.
+    if (
+      record.modelSource === 'capability-routing' &&
+      resolvedReasoningEffort &&
+      resolvedModel &&
+      !isLocalProvider(providerName)
+    ) {
+      const listed = await this.listedModelInfos(providerName).catch(() => []);
+      resolvedReasoningEffort = clampReasoningEffort(
+        resolvedReasoningEffort,
+        listed.find((m) => m.id === resolvedModel)?.reasoningEfforts,
+      );
+    }
 
     // Resolve effective sandbox mode for Copilot sessions: gezel
     // frontmatter wins, then install-level setting, else safely on. Ignored for
@@ -16871,7 +17240,7 @@ export class ChatManager extends LocalEngineRuntime {
       };
       if (steering.action && steering.terminalToolPolicy) {
         opts.terminalToolPolicy = steering.terminalToolPolicy;
-        opts.tuning = tuningForStepAction(resolvedTuning, steering.action);
+        opts.tuning = tuningForStepAction(resolvedTuning, steering.action, steering.actionTokens);
       }
     }
     // Craftbook hooks: when this session's active task carries a

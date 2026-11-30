@@ -10,7 +10,12 @@ export function formatTaskNotesDigest(notes: readonly TaskNote[], limit = 10): s
   if (notes.length === 0) return '';
   const lines: string[] = [];
   for (const n of notes.slice(0, limit)) {
-    const author = n.author.kind === 'user' ? 'User' : n.author.name;
+    const author =
+      n.author.kind === 'gezel'
+        ? n.author.name
+        : n.author.kind === 'workflow'
+          ? 'Workflow'
+          : 'User';
     const body = n.text.trim();
     lines.push(`- _${n.at}_ — **${author}**:\n${body}`);
   }

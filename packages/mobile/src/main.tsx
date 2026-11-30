@@ -28,12 +28,20 @@ async function boot() {
   const host = isNativeHost() ? createNativeHost() : createBrowserHost();
   const token = crypto.randomUUID();
   const store = new PortableStore({ files: host.files, version });
+  let documentHost: Promise<import('@bendyline/gezel/runtime').PortableDocumentTools> | undefined;
+  const documents = () => {
+    documentHost ??= import('./document-tools.js').then(({ createDocumentTools }) =>
+      createDocumentTools(store),
+    );
+    return documentHost;
+  };
   const htmlPreview = Boolean(
     host.native &&
       host.publishHtmlPreview &&
       (await host.previewAvailability?.().catch(() => false)),
   );
   const service = new PortableProductService(store, host.inference, token, {
+    documents: { run: (...args) => documents().then((host) => host.run(...args)) },
     htmlPreview,
     pageLibraries: await pageLibraryLinesLoad.catch(() => []),
     speech: host.speech,
@@ -95,6 +103,26 @@ async function boot() {
   const viewport = window.visualViewport;
   let viewportWidth = window.innerWidth;
   let expandedHeight = window.innerHeight;
+  let observedBody: HTMLElement | null = null;
+  function revealCaret() {
+    const body = observedBody;
+    const field = document.activeElement;
+    if (!body || !body.contains(field) || !(field instanceof HTMLElement)) return;
+    const selection = window.getSelection();
+    const range =
+      selection?.rangeCount && field.contains(selection.focusNode)
+        ? selection.getRangeAt(0).cloneRange()
+        : null;
+    range?.collapse(false);
+    const caret = range?.getBoundingClientRect();
+    const target = caret?.height ? caret : field.getBoundingClientRect();
+    const bounds = body.getBoundingClientRect();
+    if (target.bottom > bounds.bottom) body.scrollTop += target.bottom - bounds.bottom;
+    else if (target.top < bounds.top) body.scrollTop += target.top - bounds.top;
+  }
+  // The app frame and the editor finish resizing on different frames in WKWebView
+  // and Chromium. Follow the actual draft area through the keyboard animation.
+  const draftResize = new ResizeObserver(revealCaret);
   const resize = () => {
     if (!viewport || viewport.scale !== 1) return;
     const root = document.documentElement;
@@ -106,12 +134,23 @@ async function boot() {
     root.style.setProperty('--app-viewport-top', `${viewport.offsetTop}px`);
     // WKWebView keeps a layout-sized viewport behind the keyboard. Android's
     // native host resizes it and supplies a zero bottom inset itself.
-    const editing = document.activeElement?.matches('input, textarea, [contenteditable="true"]');
+    const field = document.activeElement;
+    const editing = field?.matches('input, textarea, [contenteditable="true"]');
     root.dataset.keyboard =
       root.clientHeight - viewport.height > 120 ||
       (editing && expandedHeight - viewport.height > 120)
         ? 'open'
         : 'closed';
+    const body =
+      root.dataset.keyboard === 'open' && editing
+        ? (field?.closest<HTMLElement>('.chat-composer-body') ?? null)
+        : null;
+    if (body !== observedBody) {
+      draftResize.disconnect();
+      observedBody = body;
+      if (body) draftResize.observe(body);
+    }
+    if (body) window.requestAnimationFrame(revealCaret);
   };
   viewport?.addEventListener('resize', resize);
   viewport?.addEventListener('scroll', resize);

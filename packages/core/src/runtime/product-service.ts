@@ -28,17 +28,13 @@ import {
 import { rewritePromptDraftFileRefs } from '../prompt-drafts.js';
 import { PROMPT_FOOTPRINT_POLICY, resolvePromptFootprint } from '../prompt-footprint.js';
 import type { BuiltInstructions } from '../prompt/instructions.js';
-import { formatAnswerSeed, outstandingSessionQuestion } from '../question-format.js';
+import { outstandingSessionQuestion } from '../question-format.js';
 import { parseRemoteModelId, remoteChatFetch } from '../remote/index.js';
 import { resolveRoleId, roleForMatching } from '../roles/index.js';
 import {
   type AnswerQuestionRequest,
-  AskQuestionRequestSchema,
-  type GezelConfig,
-} from '../schemas/api.js';
-import {
   type CreateGezelRequest,
-  MessageGezelRequestSchema,
+  type GezelConfig,
   UpdateConfigRequestSchema,
 } from '../schemas/api.js';
 import type { ProjectTypeTool } from '../schemas/catalog.js';
@@ -71,6 +67,7 @@ import { ChatEventBus } from './chat-events.js';
 import type { PortableContent } from './content.js';
 import { type HistoryMessage, portableConversationHistory } from './conversation-history.js';
 import { handlePortableDataRequest } from './data-routes.js';
+import type { PortableDocumentTools } from './document-tools.js';
 import { draftMatchesSession } from './draft-address.js';
 import {
   type PortableEntityRouteHost,
@@ -97,8 +94,8 @@ import { PORTABLE_HANDOFF_LIMITS } from './inference-limits.js';
 import { resolvePortableKlerkModel } from './klerk-model.js';
 import { PortableEngineHost } from './local-loop-host.js';
 import {
+  deliverPortableCrewMessage,
   portableFileTurnContext,
-  preparePortableMessage,
   validatePortableMessageHints,
 } from './message-delivery.js';
 import { handlePortableModelsRoute, modelBudget } from './model-budget.js';
@@ -122,7 +119,7 @@ import {
 } from './project-type-support.js';
 import { type PortableProjectType, PortableProjectTypes } from './project-types.js';
 import { AbortedWhileQueuedError, type Lane, ProviderQueue, runInQueue } from './provider-queue.js';
-import { answeredQuestion } from './questions.js';
+import { handlePortableQuestionRoute } from './question-routes.js';
 import { type PortableQueueHost, handlePortableQueueRoute } from './queue-routes.js';
 import {
   type PortablePairedServer,
@@ -187,6 +184,7 @@ type Turn = {
   job?: string;
   providerId: TurnProviderId;
   taskOwned: boolean;
+  pausedByApp?: boolean;
   /** Carries a question answer, whose seed must survive a turn that never ran. */
   answered: boolean;
   /** Whether the person started this turn (typed it or answered a question); gates notes about them. */
@@ -245,6 +243,7 @@ function withNotice(notice: string | undefined, warnings: readonly string[]) {
 }
 
 export class PortableProductService {
+  private readonly documents: PortableDocumentTools | undefined;
   private readonly audio?: PortableSpeechRoutes;
   private readonly vision?: PortableVision;
   /** Other devices' gezel servers this one paired with, for their models. */
@@ -317,7 +316,14 @@ export class PortableProductService {
   }
 
   setContent(content: PortableContent): void {
-    this.content = content;
+    this.content = this.documents
+      ? content
+      : {
+          ...content,
+          craftbooks: content.craftbooks.filter(
+            ({ book }) => !book.toolsets?.some((t) => t.toolsetId === 'docblocks' && !t.optional),
+          ),
+        };
   }
 
   /** Handoffs whose target session exists, waiting for their sender to settle. */
@@ -354,6 +360,8 @@ export class PortableProductService {
       (turn) => turn.state === 'running' || turn.taskOwned,
     );
     for (const turn of interrupted) {
+      if (!turn.cancelled && !turn.taskOwned && !turn.session.taskRef && turn.userDirected)
+        turn.pausedByApp = true;
       turn.cancelled = true;
       turn.abort.abort();
     }
@@ -404,6 +412,7 @@ export class PortableProductService {
     readonly inference: PortableInference,
     private readonly token: string,
     host: {
+      documents?: PortableDocumentTools;
       htmlPreview?: boolean;
       speech?: PortableSpeech;
       /** The host's bundled catalog project types; omitted hosts offer none. */
@@ -419,6 +428,7 @@ export class PortableProductService {
     const pageLibraryLines = host.htmlPreview ? (host.pageLibraries ?? []) : [];
     this.pageLibrariesNote = pageLibrariesNote(pageLibraryLines);
     this.pageLibraryIds = [...new Set(pageLibraryLines.map((line) => line.library))];
+    this.documents = host.documents;
     this.vision = host.vision;
     this.remotes = new PortableRemoteServers(store, host.remote ?? null);
     if (host.speech)
@@ -460,6 +470,15 @@ export class PortableProductService {
     this.projectTypes = new PortableProjectTypes(host.projectTypes ?? (async () => []));
     this.tasks = new PortableTaskRunner({
       store,
+      outputPageReads: async (id, path) => {
+        if (!this.capabilities.htmlPreview) return false;
+        const type = await this.projectTypes.forProject(await store.getProject(id));
+        return (
+          type?.item.manifest.pages?.reads?.some(
+            (r) => r.source === 'workspace' && r.path === path,
+          ) ?? false
+        );
+      },
       samples: {
         read: async (craftbookId, sample) => this.readBundledSample(craftbookId, sample),
       },
@@ -580,6 +599,9 @@ export class PortableProductService {
         session.messages.at(-1)?.role === 'user'
           ? 'The app closed before this response started. You can send another message.'
           : 'The app closed before this response finished. You can send another message.';
+      const request = [...session.messages].reverse().find((message) => message.role === 'user');
+      if (!session.taskRef && request && !request.hidden && !request.from && !request.origin)
+        session.lastTurnErrorDetail = { code: 'app-interrupted' };
       await this.store.writeSession(session);
     }
   }
@@ -986,7 +1008,7 @@ export class PortableProductService {
       inference: this.inference,
       scripts: () => this.scripts,
       craftbooks: () => this.content.craftbooks,
-      unavailableCraftbooks: () => this.content.unavailableCraftbooks ?? [],
+      documentTools: !!this.documents,
       catalogModelFor: (inventory, modelId) => this.catalogModelFor(inventory, modelId),
     };
   }
@@ -1321,7 +1343,11 @@ export class PortableProductService {
             : {}),
         };
         if (stepSteering.action && structuredChat.tuning)
-          structuredChat.tuning = tuningForStepAction(structuredChat.tuning, stepSteering.action);
+          structuredChat.tuning = tuningForStepAction(
+            structuredChat.tuning,
+            stepSteering.action,
+            stepSteering.actionTokens,
+          );
       }
       const projectTools = await portableProjectScriptTools(this.projectTypes, context.project);
       // What the type's tools declare: a turn call ends the turn, and a
@@ -1349,6 +1375,7 @@ export class PortableProductService {
         session,
         !!this.scripts,
         projectTools,
+        !!this.documents,
       );
       // Only phones and tablets host this runtime, and every prompt token is
       // prefill time there — unless another device runs the model.
@@ -2008,6 +2035,7 @@ export class PortableProductService {
               this.emit(session, { type: 'delta', content: text });
             },
             actions: {
+              documents: this.documents,
               userDirectedTurn: turn.userDirected,
               askQuestion: async (input) => {
                 const result = await this.store.askQuestion({
@@ -2251,6 +2279,10 @@ export class PortableProductService {
     session.lastActivityAt = new Date().toISOString();
     session.title = deriveThreadTitleFromMessages(session.messages) ?? session.title;
     if (failure && !turn.cancelled) session.lastTurnError = failure;
+    if (turn.pausedByApp) {
+      session.lastTurnError = 'Gezel stopped replying when you left the app.';
+      session.lastTurnErrorDetail = { code: 'app-interrupted' };
+    }
     try {
       await this.store.writeSession(session);
       if (response) this.emit(session, { type: 'complete', message: response });
@@ -2832,53 +2864,22 @@ export class PortableProductService {
       );
     if (resource === 'reminders' && !id && method === 'GET')
       return json({ reminders: await this.store.listReminders() });
-    if (resource === 'questions') {
-      if (!id && method === 'GET')
-        return json({
-          questions: await this.store.listQuestions({
-            projectId: query.get('project') ?? undefined,
-            pending: !query.get('project') || query.get('pending') === 'true',
-          }),
-        });
-      if (!id && method === 'POST') {
-        const result = await this.store.askQuestion(AskQuestionRequestSchema.parse(body));
-        this.emit(await this.session(result.question.sessionId), {
-          type: 'question_asked',
-          question: result.question,
-        });
-        return json(
-          { questionId: result.question.id, ...(result.deduped ? { deduped: true } : {}) },
-          result.deduped ? 200 : 201,
-        );
-      }
-      if (id && action === 'answer' && method === 'POST') {
-        const current = await this.store.getQuestion(id);
-        if (!current) throw new ProductError('Question not found', 404);
-        if (current.answer) return json(current);
-        const answered = answeredQuestion(current, body, new Date().toISOString());
-        if (answered.answer!.silentSkip) {
-          const saved = await this.store.answerQuestion(id, body);
-          this.emit(
-            { id: saved.sessionId, gezelId: saved.gezelId, projectId: saved.projectId },
-            { type: 'question_answered', question: saved },
-          );
-          return json(saved);
-        }
-        const activation = current.taskRef
-          ? (await this.store.getTaskLifecycle(current.taskRef))?.activationId
-          : undefined;
-        await this.startTurn(
-          current.sessionId,
-          { message: formatAnswerSeed(answered) },
-          undefined,
-          false,
-          { id, input: body },
-        );
-        if (current.taskRef)
-          void this.continueTaskAfterAnswer(current.sessionId, current.taskRef, activation);
-        return json(await this.store.getQuestion(id));
-      }
-    }
+    const questionResponse = await handlePortableQuestionRoute(
+      {
+        store: this.store,
+        session: (sessionId) => this.session(sessionId),
+        emit: (session, event) => this.emit(session, event),
+        answerTurn: (sessionId, message, answer) =>
+          this.startTurn(sessionId, { message }, undefined, false, answer),
+        continueTaskAfterAnswer: (sessionId, ref, activation) =>
+          this.continueTaskAfterAnswer(sessionId, ref, activation),
+      },
+      method,
+      parts,
+      body,
+      query,
+    );
+    if (questionResponse) return questionResponse;
     const taskResponse = await this.tasks.route(method, url.pathname, body, query);
     if (taskResponse) return taskResponse;
     if (resource === 'projects' && id && action === 'craftbooks' && method === 'GET')
@@ -2940,45 +2941,21 @@ export class PortableProductService {
           resource === 'gezels' ? id : undefined,
         ),
       );
-    if (resource === 'gezels' && id && action === 'message' && !child && method === 'POST') {
-      this.assertNoConflict();
-      if (!isEngagementAllowed(await this.store.readConfig()))
-        throw new ProductError(
-          'AI engagement is off. Turn it on in Settings to send a message.',
-          403,
-        );
-      const message = MessageGezelRequestSchema.parse(body);
-      if (message.suppressReply !== true)
-        throw new ProductError(
-          'This host supports one-way crew messages. Set suppressReply to true; automatic reply routing requires desktop execution.',
-          501,
-        );
-      const epoch = this.handoffEpoch;
-      const check = () => {
-        if (epoch !== this.handoffEpoch || this.suspended)
-          throw new ProductError('This message was stopped before delivery began.', 409);
-      };
-      const prepared = await preparePortableMessage(this.store, id, message, !!this.scripts, check);
-      check();
-      const delivered = await this.submit(
-        prepared.session.id,
+    if (resource === 'gezels' && id && action === 'message' && !child && method === 'POST')
+      return deliverPortableCrewMessage(
         {
-          message: `[Message from ${prepared.from.gezelName}]: ${message.text}`,
-          fileTurnIntent: message.fileTurnIntent,
+          store: this.store,
+          hasScripts: !!this.scripts,
+          assertNoConflict: () => this.assertNoConflict(),
+          stopWatch: () => {
+            const epoch = this.handoffEpoch;
+            return () => epoch !== this.handoffEpoch || this.suspended;
+          },
+          submit: (sessionId, message, delivery) => this.submit(sessionId, message, delivery),
         },
-        {
-          from: prepared.from,
-          expectedDeliverable: message.expectedDeliverable,
-        },
+        id,
+        body,
       );
-      return json({
-        accepted: true,
-        sessionId: prepared.session.id,
-        toGezelId: prepared.session.gezelId,
-        toGezelName: prepared.toName,
-        deliveryState: delivered.queued ? 'queued' : 'dispatched',
-      });
-    }
     // Entity and file dispatch lives below the same public API boundary.
     return handlePortableEntityRoute(this.entityRouteHost(), request, url, body, parts);
   }

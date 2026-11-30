@@ -8,7 +8,7 @@ function fixture() {
     cancelExport: vi.fn(async () => {}),
   };
 }
-describe('native ZIP export transport', () => {
+describe('native file export transport', () => {
   it('bounds bridge messages, preserves bytes and presents Files only when staging completes', async () => {
     const plugin = fixture();
     const bytes = Uint8Array.from({ length: 600_000 }, (_, index) => index % 256);
@@ -30,6 +30,43 @@ describe('native ZIP export transport', () => {
     expect(plugin.appendExport).toHaveBeenCalledTimes(3);
     expect(plugin.saveExport).toHaveBeenCalledExactlyOnceWith({ token: 'opaque' });
     expect(plugin.cancelExport).toHaveBeenCalledExactlyOnceWith({ token: 'opaque' });
+  });
+  it.each([
+    ['docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+    ['pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+    ['xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+  ])('presents a .%s file with its Office type', async (ext, mimeType) => {
+    const plugin = fixture();
+    await saveNativeExport(plugin, {
+      name: `Estimate.${ext}`,
+      mimeType,
+      bytes: new Uint8Array([80, 75]),
+    });
+    expect(plugin.beginExport).toHaveBeenCalledWith({
+      name: `Estimate.${ext}`,
+      mimeType,
+      sizeBytes: 2,
+    });
+  });
+  it('stages a named PDF and enforces its matching file type', async () => {
+    const plugin = fixture();
+    const file = {
+      name: 'Café lighting.pdf',
+      mimeType: 'application/pdf',
+      bytes: new Uint8Array([37, 80, 68, 70]),
+    };
+    await saveNativeExport(plugin, file);
+    expect(plugin.beginExport).toHaveBeenCalledWith({
+      name: file.name,
+      mimeType: file.mimeType,
+      sizeBytes: 4,
+    });
+    await expect(
+      saveNativeExport(plugin, { ...file, mimeType: 'application/zip' }),
+    ).rejects.toThrow('filename');
+    await expect(saveNativeExport(plugin, { ...file, name: '../Café.pdf' })).rejects.toThrow(
+      'filename',
+    );
   });
   it('cleans incomplete staging after failure without opening the picker or hiding the error', async () => {
     const plugin = fixture();

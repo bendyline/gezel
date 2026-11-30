@@ -45,6 +45,11 @@ const cases: Array<[string, Record<string, unknown>, Record<string, unknown>]> =
     { path: 'notes.md', startLine: 1, endLine: 1, content: '' },
     { path: 'notes.md' },
   ],
+  [
+    'copy_artifact_to_workspace',
+    { source: 'estimates/lighting.pdf', dest: 'client/lighting.pdf' },
+    { source: 'estimates/lighting.pdf' },
+  ],
   ['list_artifacts', {}, { path: 1 }],
   ['read_artifact', { path: 'report.md' }, {}],
   ['write_artifact', { path: 'report.md', content: 'x' }, { content: 'x' }],

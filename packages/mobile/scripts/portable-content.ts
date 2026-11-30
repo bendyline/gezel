@@ -61,7 +61,6 @@ export function portableContentPlugin(): Plugin {
       // Each bundled book's samples, so a first project runs on its sample
       // offline: base64 by version-folder path, keyed by craftbook id.
       const sampleFiles: Record<string, Record<string, string>> = {};
-      const unavailableCraftbooks: unknown[] = [];
       for (const item of await source.list('craftbook-template')) {
         const raw = await source.readItemFile(
           'craftbook-template',
@@ -78,21 +77,8 @@ export function portableContentPlugin(): Plugin {
         });
         if (!compiled.ok) continue;
         const book = { ...compiled.craftbook, version: item.manifest.version };
-        const reason = portableContentGap(book, portableToolNames());
-        if (reason) {
-          // Shown in New Task as unavailable, with the reason; never run.
-          const manifest = item.manifest as { steps?: Array<{ id: string; name: string }> };
-          unavailableCraftbooks.push({
-            ...item,
-            logoUrl: undefined,
-            manifest: {
-              ...item.manifest,
-              steps: (manifest.steps ?? []).map((step) => ({ id: step.id, name: step.name })),
-            },
-            unavailableReason: reason,
-          });
-          continue;
-        }
+        const reason = portableContentGap(book, portableToolNames(true));
+        if (reason) continue;
         const detail = await source.get(
           'craftbook-template',
           item.manifest.id,
@@ -115,7 +101,7 @@ export function portableContentPlugin(): Plugin {
         }
       }
       const models = portableCatalogModels(await source.list('chat-model'));
-      return `export default ${JSON.stringify({ templates, craftbooks, models, sampleFiles, unavailableCraftbooks })};`;
+      return `export default ${JSON.stringify({ templates, craftbooks, models, sampleFiles })};`;
     },
   };
 }
@@ -142,7 +128,7 @@ function embeddedCraftbooks(
       continue;
     }
     const book = { ...compiled.craftbook, version: compiled.craftbook.version ?? '1.0.0' };
-    if (supportsPortableContent(book, portableToolNames())) books[id] = book;
+    if (supportsPortableContent(book, portableToolNames(true))) books[id] = book;
   }
   return books;
 }
@@ -237,7 +223,7 @@ async function portableProjectTypes(source: BundledSource, dataDir: string) {
       id: item.manifest.id,
       now: item.manifest.releasedAt,
     });
-    if (compiled.ok && supportsPortableContent(compiled.craftbook, portableToolNames()))
+    if (compiled.ok && supportsPortableContent(compiled.craftbook, portableToolNames(true)))
       runnable.add(item.manifest.id);
   }
   const types = [];

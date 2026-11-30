@@ -10,6 +10,7 @@ import {
 } from './files.js';
 import { PortableStore } from './store.js';
 import { evaluatePortableTaskGate } from './task-gates.js';
+import { portableTaskResult } from './task-result.js';
 import { PortableTaskRunner } from './task-routes.js';
 import { taskActiveAssignee } from './tasks.js';
 
@@ -93,6 +94,23 @@ const input = {
 };
 
 describe('portable ordinary task lifecycle', () => {
+  it('resolves a saved result after reopening and never promotes an input or another task’s file', async () => {
+    const { store, options } = fixture();
+    await store.ensureLayout();
+    const task = await store.createTask('default', input);
+    await store.writeFile('artifacts', 'default', 'tasks/1/inputs/brief.pdf', 'original');
+    await store.writeFile('artifacts', 'default', 'tasks/2/other.pdf', 'other');
+    expect(await portableTaskResult(store, task)).toEqual({ deliverable: null, outputs: [] });
+    await store.writeFile('artifacts', 'default', 'tasks/1/packing-list.md', '- rulers');
+    const result = await portableTaskResult(new PortableStore(options), task);
+    expect(result.deliverable).toMatchObject({
+      projectId: 'default',
+      kind: 'artifact',
+      path: 'tasks/1/packing-list.md',
+      bytes: 8,
+    });
+    expect(result.outputs).toEqual([{ kind: 'artifact', path: 'tasks/1/packing-list.md' }]);
+  });
   it('persists ordinary task/about/notes files, assigns monotonic numbers and restores them', async () => {
     const { store, files, options } = fixture();
     await store.ensureLayout();

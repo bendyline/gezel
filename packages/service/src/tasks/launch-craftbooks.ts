@@ -140,6 +140,10 @@ export async function resolveLaunchCraftbooks(
       // shard then pauses with a gate_infrastructure_error naming a path
       // the model cannot create.
       ...(mainBook.scripts ? { scripts: mainBook.scripts } : {}),
+      // A shard does the parent's work, so it works under the parent's
+      // floor and, under Efficiency mode, the parent's model need.
+      ...(mainBook.capabilityFloor ? { capabilityFloor: mainBook.capabilityFloor } : {}),
+      ...(mainBook.modelNeed ? { modelNeed: mainBook.modelNeed } : {}),
     });
   }
 

@@ -669,6 +669,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
   // Flat index-backed workspace file list ({path, size, mtimeMs}); fetched
   // lazily when the flat "by modified" view is active. Null = not loaded.
   const [workspaceIndexFiles, setWorkspaceIndexFiles] = useState<WorkspaceIndexFile[] | null>(null);
+  const fileOpenRevision = useRef(0);
   const [openFile, setOpenFile] = useState<{
     path: string;
     content: string;
@@ -1362,6 +1363,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       const project = await api.getProject(id);
       setSelected(project);
       setBrowsingProjects(false);
+      fileOpenRevision.current += 1;
       setOpenFile(null);
       setFileTreeFold(null);
       setWorkspaceFiles([]);
@@ -1407,15 +1409,25 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       fromQuestion?: boolean,
       startMs?: number,
     ) => {
+      const revision = ++fileOpenRevision.current;
+      // A result can be opened from a full-window project board. Reveal its
+      // file editor for this visit without changing the project's saved layout.
+      setOutputOverride((current) => ({
+        ...(current?.projectId === projectId ? current : {}),
+        projectId,
+        maximized: false,
+      }));
       setTab(source);
       setQuestionReturnPath(fromQuestion ? path : null);
       setMediaStart(startMs === undefined ? null : { path, startMs });
       try {
         const file = await loadProjectFile(projectId, path, source);
+        if (revision !== fileOpenRevision.current) return;
         setOpenFile(file);
         setError(null);
         if (file.outsideIn) await refreshFilesRef.current(projectId);
       } catch (err) {
+        if (revision !== fileOpenRevision.current) return;
         setError(err instanceof Error ? err.message : 'Could not open this file.');
         return;
       }
@@ -1516,30 +1528,30 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
   // any queued "open this file" intent the search left for this project.
   useEffect(() => {
     if (!forceProjectId) return;
-    // A project kept alive while hidden runs this again when shown. It is
-    // still open on the tab, file and fold the person left: refresh what it
-    // shows and keep the rest.
+    const openQueuedFile = () => {
+      const intent = consumeOpenFile(forceProjectId);
+      if (!intent) return;
+      foldFileTreeFor(intent.source);
+      void focusFile(
+        forceProjectId,
+        intent.path,
+        intent.source,
+        intent.line,
+        intent.fromQuestion,
+        intent.startMs,
+      );
+    };
+    // A hidden project misses the navigation event. Honor the file the
+    // person just selected before restoring this already-mounted view.
     if (openedProjectIdRef.current === forceProjectId) {
+      openQueuedFile();
       void api
         .getProject(forceProjectId)
         .then((project) => setSelected(project))
         .catch(() => {});
       return;
     }
-    void openProject(forceProjectId).then(() => {
-      const intent = consumeOpenFile(forceProjectId);
-      if (intent) {
-        foldFileTreeFor(intent.source);
-        void focusFile(
-          forceProjectId,
-          intent.path,
-          intent.source,
-          intent.line,
-          intent.fromQuestion,
-          intent.startMs,
-        );
-      }
-    });
+    void openProject(forceProjectId).then(openQueuedFile);
   }, [forceProjectId, openProject, focusFile, foldFileTreeFor]);
 
   /**

@@ -414,7 +414,7 @@ describe('file checks', () => {
       'remove game-over wording',
     );
     expect(labeledForbidden.detail).toBe(
-      'a.md contains forbidden content: remove game-over wording (matched "Game Over")',
+      'a.md fails "remove game-over wording": found "Game Over"',
     );
     // A row-shaped pattern matches from the row's start; the word that caused
     // it is at the end, and the quote has to reach it.
@@ -426,9 +426,9 @@ describe('file checks', () => {
       'im',
       'findings use definite mechanisms',
     );
-    expect(longRow.detail).toContain('(matched "| 1 | major | ');
+    expect(longRow.detail).toContain('found "| 1 | major | ');
     expect(longRow.detail).toContain(' … ');
-    expect(longRow.detail.endsWith('this could")')).toBe(true);
+    expect(longRow.detail.endsWith('this could"')).toBe(true);
     const grep = await grepMatches(w, 'game over', { flags: 'i', minMatches: 2 });
     expect(grep.ok).toBe(true);
     expect(grep.matched.sort()).toEqual(['a.md', 'src/c.ts']);
@@ -831,7 +831,9 @@ describe('prose checks', () => {
       [{ pattern: '[' }],
     );
     expect(invalid.ok).toBe(false);
-    expect(invalid.detail).toBe('invalid unsupported-claims pattern /[/');
+    expect(invalid.detail).toBe(
+      "this check's own pattern /[/ is not a regular expression JavaScript can run (Unterminated character class), so no file can pass it. Rewriting the file will not help: the check needs fixing.",
+    );
   });
 
   describe('dataTableSniff (data-class deliverable floor)', () => {

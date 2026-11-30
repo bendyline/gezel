@@ -137,8 +137,32 @@ export function isDirectCreateSourceWritePrompt(prompt: string): boolean {
 // refused the write and named a `read_file` the surface no longer offered
 // (LFM2.5-24B-A2B, incident postmortem, 2026-10-14). The condition governs its
 // whole sentence; "already read … first" is a report, not a request.
+/**
+ * A prompt that names a tool to call before writing wants that call first.
+ * wikipedia-research-brief says "First call `search_wikipedia`, then call
+ * `read_wikipedia_sources`" and ends "Write the complete file now.", and the
+ * ending made it a write_file-only turn, so neither model could research:
+ * Qwen 3.8 wrote from memory and the factual-writing check refused it,
+ * Inkling 2 Mini declined to invent the brief (2026-11-27). Read on the raw
+ * prompt, since the name sits in backticks. A writing tool named first
+ * ("Your next tool call must be `write_file`") is still a write.
+ */
+const CALL_FIRST_RE =
+  /\b(?:first,?\s+(?:call|use|run)|(?:start|begin)\s+(?:by\s+)?(?:calling|using|running|with)|(?:first|next)\s+tool\s+call\s+(?:must|should)\s+be)\s+`([A-Za-z_][\w.-]*)|\b(?:call|use|run)\s+`([A-Za-z_][\w.-]*)`\s+first\b/gi;
+const WRITING_TOOL_RE =
+  /^(?:write|append|replace|insert|create|save|apply|copy|rename|delete|make)_/i;
+
+function callsAToolBeforeWriting(prompt: string): boolean {
+  for (const m of prompt.matchAll(CALL_FIRST_RE)) {
+    const name = m[1] ?? m[2];
+    if (name && !WRITING_TOOL_RE.test(name)) return true;
+  }
+  return false;
+}
+
 function requiresReadsBeforeWrite(prompt: string): boolean {
   return (
+    callsAToolBeforeWriting(prompt) ||
     /\b(?:do not|don't)\s+write\s+until\b|\bread\b[\s\S]{0,100}\bbefore\s+(?:writing|drafting|creating|editing)\b/i.test(
       prompt,
     ) ||

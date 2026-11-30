@@ -1,4 +1,5 @@
 import { expandStepDeliverables } from './deliverable.js';
+import { stepGatePatternProblems } from './gate-pattern-problems.js';
 import { parseCraftbookMarkdown, serializeCraftbookMarkdown } from './markdown/craftbook-md.js';
 import type {
   Craftbook,
@@ -365,6 +366,7 @@ export function craftbookFromDoc(
     ...(doc.spawn ? { spawn: doc.spawn } : {}),
     ...(doc.diffpackCapable !== undefined ? { diffpackCapable: doc.diffpackCapable } : {}),
     ...(doc.capabilityFloor ? { capabilityFloor: doc.capabilityFloor } : {}),
+    ...(doc.modelNeed ? { modelNeed: doc.modelNeed } : {}),
     ...(doc.contract ? { contract: doc.contract } : {}),
     createdAt: opts.createdAt ?? doc.releasedAt ?? opts.now,
     updatedAt: opts.now,
@@ -391,8 +393,35 @@ export function craftbookFromDoc(
   for (const error of validateHookScriptRefs(doc)) {
     errors.push(error);
   }
+  for (const error of validateGatePatterns(candidate)) {
+    errors.push(error);
+  }
   if (errors.length > 0) return { ok: false, errors };
   return { ok: true, craftbook: candidate };
+}
+
+/**
+ * A gate pattern JavaScript cannot compile fails on every attempt, and once a
+ * task starts its checks cannot change, so the run can never pass. Refuse it
+ * at save time, with the same compiler the gate uses.
+ */
+function validateGatePatterns(cb: Craftbook): CraftbookDocError[] {
+  const errors: CraftbookDocError[] = [];
+  const walk = (steps: Craftbook['steps'], where: string) => {
+    for (const step of steps) {
+      if (!step.gate) continue;
+      for (const message of stepGatePatternProblems(step.gate)) {
+        errors.push({
+          where: `${where} "${step.id}" gate`,
+          message,
+          fix: 'write the pattern in JavaScript syntax: flags go in `flags` (for example "i"), not inline as (?i)',
+        });
+      }
+    }
+  };
+  walk(cb.steps, 'step');
+  if (cb.spawn) walk(cb.spawn.steps, 'spawn step');
+  return errors;
 }
 
 /**
@@ -515,6 +544,7 @@ export function docFromCraftbook(book: Craftbook): CraftbookDoc {
     ...(book.spawn ? { spawn: book.spawn } : {}),
     ...(book.diffpackCapable !== undefined ? { diffpackCapable: book.diffpackCapable } : {}),
     ...(book.capabilityFloor ? { capabilityFloor: book.capabilityFloor } : {}),
+    ...(book.modelNeed ? { modelNeed: book.modelNeed } : {}),
     ...(book.contract ? { contract: book.contract } : {}),
     steps: book.steps,
     ...(book.scripts ? { scripts: book.scripts } : {}),

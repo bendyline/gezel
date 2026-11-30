@@ -7,6 +7,16 @@ final class MainViewController: CAPBridgeViewController {
     private var schemeBoundaryReady = false
     private var messageBoundary: PackagedMainFrameMessages?
 
+    /// While held, the page's bridge messages are dropped. Tests hold it while
+    /// they swap the product tree back under a live page. Removing the handler
+    /// instead makes Capacitor's `postToNative` log the failure through the
+    /// same bridge, which recursed until the page stopped answering and the
+    /// next test's script call never returned (2026-11-30).
+    var bridgeMessagesHeld: Bool {
+        get { messageBoundary?.held ?? false }
+        set { messageBoundary?.held = newValue }
+    }
+
     private var instanceSettings: InstanceConfiguration?
     override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
         instanceSettings = instanceConfiguration
@@ -58,9 +68,10 @@ final class MainViewController: CAPBridgeViewController {
 
 private final class PackagedMainFrameMessages: NSObject, WKScriptMessageHandler {
     weak var original: WebViewDelegationHandler?
+    var held = false
     init(original: WebViewDelegationHandler) { self.original = original }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame,
+        guard !held, message.frameInfo.isMainFrame,
               message.frameInfo.securityOrigin.protocol == "capacitor",
               message.frameInfo.securityOrigin.host == "localhost",
               PreviewSnapshots.packaged(message.frameInfo.request.url) else { return }

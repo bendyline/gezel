@@ -213,7 +213,11 @@ prompt rules; graduate them to mechanism:
   handles gate-rejection repairs, a 4B grinds the bounded steps, and the
   gate (not either model's self-assessment) decides what counts as done.
   The preflight-gate machinery already measures per-model capability
-  evidence to drive this.
+  evidence to drive this. (Built, then made opt-in on 2026-11-28 after it
+  ran a Builder's game and repair pass on a 4B beside a 26B default. It
+  became Efficiency mode: only work marked `modelNeed: 'light'` moves, and a
+  failed check sends it back to the Default model. See
+  [model-fitness.md](model-fitness.md).)
 
 ### 2.4 Growth, now that it can mean something
 

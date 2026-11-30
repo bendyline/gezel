@@ -917,6 +917,82 @@ describe('Activity — a request is one row', () => {
     expect(trigger.querySelectorAll('.activity-control-avatar')).toHaveLength(3);
     expect(within(trigger).queryByText('Activity')).toBeNull();
   });
+
+  // 2026-11-29: a 167-part review read "0 of 167 done" under Working, with a
+  // stopped run from another day under Next, and nothing said which part ran.
+  it('names the part under way, and lists the parts still to start under Next', async () => {
+    const base = snapshot([]);
+    const part = (n: number) => ({ taskRef: `docblocks/${n}`, title: `Review batch ${n - 20}` });
+    const track = {
+      key: 'hieu-thread@2026-11-29T16:14:42.768Z',
+      sessionId: 'hieu-thread',
+      projectId: 'docblocks',
+      at: '2026-11-29T16:14:42.768Z',
+      summary: 'Pull Request Review',
+      kind: 'work' as const,
+      leadGezelId: 'koray',
+      stop: 'making' as const,
+      state: 'working' as const,
+      line: { gezelId: 'koray', doing: 'is working through it in parts' },
+      taskRefs: ['docblocks/20', 'docblocks/21', 'docblocks/22'],
+      parts: { done: 0, total: 167, now: [part(21)], next: [22, 23, 24].map(part), queued: 166 },
+      liveSessionIds: ['batch-1'],
+      crew: [],
+      questionIds: [],
+    };
+    vi.mocked(api.getActivityStatus).mockResolvedValue({
+      ...base,
+      items: [
+        {
+          id: `request:${track.key}`,
+          section: 'working' as const,
+          title: track.summary,
+          detail: 'Working through it in parts.',
+          projectId: 'docblocks',
+          sessionId: 'hieu-thread',
+          taskRef: 'docblocks/20',
+          gezelId: 'koray',
+          questionIds: [],
+          requestKey: track.key,
+        },
+        {
+          id: `request-next:${track.key}`,
+          section: 'next' as const,
+          title: track.summary,
+          detail: '166 parts still to start.',
+          projectId: 'docblocks',
+          taskRef: 'docblocks/20',
+          gezelId: 'koray',
+          questionIds: [],
+          upNextFor: track.key,
+        },
+      ],
+      requests: [track],
+    });
+    render(
+      <ActivityProvider>
+        <ActivityControl />
+      </ActivityProvider>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: /^Activity/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'What’s going on' });
+    const working = within(dialog).getByRole('region', { name: 'Working' });
+    expect(within(working).getByTestId('request-tracker-now')).toHaveTextContent(
+      'NowReview batch 1',
+    );
+    const next = within(dialog).getByRole('region', { name: 'Next' });
+    expect(within(next).queryByTestId('request-tracker')).toBeNull();
+    const parts = within(next).getByTestId('activity-up-next-parts');
+    expect(
+      within(parts)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Review batch 2', 'Review batch 3', 'Review batch 4']);
+    expect(within(next).getByText('and 163 more after these')).toBeVisible();
+    expect(
+      within(next).getByRole('button', { name: 'View task details for Pull Request Review' }),
+    ).toBeInTheDocument();
+  });
 });
 
 // The panel once stacked four-line entries and full cards at one weight:

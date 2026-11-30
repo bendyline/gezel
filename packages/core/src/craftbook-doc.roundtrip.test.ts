@@ -52,6 +52,7 @@ const FULL_BOOK: Craftbook = {
   scripts: { guard: 'export {};\n' },
   diffpackCapable: true,
   capabilityFloor: 'medium',
+  modelNeed: 'light',
   contract: {
     goal: 'A cited summary of the region the person picked.',
     deliverables: [
@@ -160,6 +161,7 @@ describe('markdown codec round-trip', () => {
     expect(parsed.doc.services).toEqual(FULL_BOOK.services);
     expect(parsed.doc.diffpackCapable).toBe(true);
     expect(parsed.doc.capabilityFloor).toBe('medium');
+    expect(parsed.doc.modelNeed).toBe('light');
     expect(parsed.doc.steps.find((s) => s.id === 'host')?.promptProfile).toBe('focused');
     expect(parsed.doc.steps.find((s) => s.id === 'host')?.authoring).toBe('squisq-slideshow');
     expect(parsed.doc.steps.find((s) => s.id === 'host')?.spawnFanout).toBe(true);

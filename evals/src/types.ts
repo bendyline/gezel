@@ -553,6 +553,14 @@ export interface TrialOptions {
    */
   generalistMode?: 'auto' | 'on' | 'off';
   /**
+   * Efficiency mode for the trial daemon (`--efficiency on|off`). `on` writes
+   * `config.modelRouting: 'efficiency'` and pins `GEZEL_MODEL_ROUTING` to
+   * match, so craftbook steps may run on a smaller installed model that
+   * clears the step's capability floor; `off` (or omitted) keeps every step
+   * on the model under evaluation.
+   */
+  efficiency?: 'on' | 'off';
+  /**
    * The strategy-benchmark arm. Sets the daemon's `config.taskStrategy`,
    * creates craftbook tasks with this strategy and its options, and turns
    * tier-collapse off so it cannot differ between arms.
@@ -679,11 +687,10 @@ export interface TrialOptions {
    */
   disableBackgroundEnrich?: boolean;
   /**
-   * Opt back IN to capability-floor model routing
-   * (`GEZEL_DISABLE_MODEL_ROUTING` is set in every trial daemon by
-   * default — multi-model trial homes would otherwise let routing swap
-   * craftbook worker steps off the model under evaluation). Only a
-   * dedicated routing eval should set this.
+   * Opt IN to capability-floor model routing (`GEZEL_MODEL_ROUTING=efficiency`;
+   * every other trial daemon gets `off` — multi-model trial homes would
+   * otherwise let routing swap craftbook worker steps off the model under
+   * evaluation). Only a dedicated routing eval should set this.
    */
   enableModelRouting?: boolean;
 }
@@ -749,6 +756,11 @@ export interface TrialResult {
    * parsing `log.txt`. Absent when the run left the daemon default.
    */
   generalistMode?: 'auto' | 'on' | 'off';
+  /**
+   * The Efficiency-mode arm the trial ran (`--efficiency`). Absent when the
+   * flag was not passed, which runs the same as `off`.
+   */
+  efficiency?: 'on' | 'off';
   /** The strategy-benchmark arm the trial ran, when it was one. */
   taskStrategy?: TrialTaskStrategy;
   /** The retrieval arm the trial ran under (`--retrieval` and friends). */

@@ -83,6 +83,17 @@ export const ReplaceLinesInputSchema = z
   })
   .strict();
 
+export const CopyArtifactToWorkspaceInputSchema = z.strictObject({
+  source: z
+    .string()
+    .min(1)
+    .describe('Path in the artifacts drawer, e.g. `estimates/lighting.pdf`.'),
+  dest: z
+    .string()
+    .min(1)
+    .describe('Destination path in the workspace, e.g. `client/lighting.pdf`.'),
+});
+
 export const ListArtifactsInputSchema = z
   .object({
     path: z

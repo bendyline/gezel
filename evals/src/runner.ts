@@ -14,6 +14,7 @@ import {
 } from '@bendyline/gezel';
 import type { GezelClient } from '@bendyline/gezel-client/node';
 import { startAutoAnswerer } from './auto-answer.ts';
+import { modelLlamaCppUbatchSize } from './chat-model-manifest.ts';
 import { keepCodexRollouts } from './codex-rollouts.ts';
 import { seedDocblocksBrowser, seedDocblocksRuntime } from './docblocks-runtime.ts';
 import { type EngineContextRecord, extractEngineContext } from './engine-context.ts';
@@ -282,14 +283,18 @@ export function slugifyForDirName(modelId: string): string {
 
 /**
  * Conservative native-device preset for unattended evals. It is intentionally
- * separate from model tuning: one slot and a smaller llama.cpp ubatch reduce
+ * separate from model tuning: one slot (unless `GEZEL_EVAL_LLAMA_SLOTS` names
+ * a llama.cpp width) and a smaller llama.cpp ubatch reduce
  * allocation/kernel pressure, while the shared device-health gate owns thermal
  * admission. `GEZEL_EVAL_DEVICE_SAFETY=off|observe|guard` is the operator
  * escape hatch; new local eval invocations default to guard.
  */
+const EVAL_LLAMA_UBATCH_CAP = 512;
+
 export function localEvalDeviceSafetyConfig(
   engine: ChatProvider,
   env: NodeJS.ProcessEnv = process.env,
+  modelUbatchSize?: number,
 ): Partial<GezelConfig> {
   if (!isLocalEngine(engine)) return {};
   const rawMode = env.GEZEL_EVAL_DEVICE_SAFETY?.trim().toLowerCase();
@@ -297,12 +302,28 @@ export function localEvalDeviceSafetyConfig(
     rawMode === 'off' || rawMode === 'observe' || rawMode === 'guard' ? rawMode : 'guard';
   const telemetryFailure = env.GEZEL_EVAL_DEVICE_SAFETY_TELEMETRY_FAILURE?.trim().toLowerCase();
   const onTelemetryFailure = telemetryFailure === 'block' ? 'block' : 'allow';
+  // An explicit slot count is the operator's choice. The guard used to
+  // replace it with one slot without a word, so a 4-slot llama.cpp arm ran
+  // serially until someone read `n_slots = 1` in daemon.log (2026-11-29).
+  // The ubatch cap and thermal admission still apply.
+  const explicitSlots = engine === 'llama-cpp' && Boolean(env.GEZEL_EVAL_LLAMA_SLOTS?.trim());
   return {
     deviceSafety: { mode, onTelemetryFailure },
     ...(mode === 'guard'
       ? {
-          providerConcurrency: { [engine]: 1 },
-          ...(engine === 'llama-cpp' ? { llamaCppUbatchSize: 512 } : {}),
+          ...(explicitSlots ? {} : { providerConcurrency: { [engine]: 1 } }),
+          // A cap, not a value: the install-wide setting outranks the model's
+          // own, so a flat 512 raised Inkling 2 Mini's catalog 128 and
+          // quadrupled its attention compute buffer in every scorecard trial
+          // (2026-11-27).
+          ...(engine === 'llama-cpp'
+            ? {
+                llamaCppUbatchSize: Math.min(
+                  EVAL_LLAMA_UBATCH_CAP,
+                  modelUbatchSize ?? EVAL_LLAMA_UBATCH_CAP,
+                ),
+              }
+            : {}),
         }
       : {}),
   };
@@ -550,6 +571,7 @@ export async function runTrial(
   if (!authProbe.ok) {
     return finalize({
       generalistMode: opts.generalistMode,
+      efficiency: opts.efficiency,
       taskStrategy: opts.taskStrategy,
       retrievalArm: opts.retrieval,
       repairPolicy: scenario.repairPolicy,
@@ -604,6 +626,7 @@ export async function runTrial(
   } catch (err) {
     return finalize({
       generalistMode: opts.generalistMode,
+      efficiency: opts.efficiency,
       taskStrategy: opts.taskStrategy,
       retrievalArm: opts.retrieval,
       repairPolicy: scenario.repairPolicy,
@@ -755,6 +778,7 @@ export async function runTrial(
     const warmFailure = modelWarmFailure(err, opts.signal);
     return finalize({
       generalistMode: opts.generalistMode,
+      efficiency: opts.efficiency,
       taskStrategy: opts.taskStrategy,
       retrievalArm: opts.retrieval,
       repairPolicy: scenario.repairPolicy,
@@ -907,6 +931,7 @@ export async function runTrial(
     ...(opts.disableBackgroundEnrich ? { disableBackgroundEnrich: true } : {}),
     ...(opts.enrichModelId ? { enrichModelId: opts.enrichModelId } : {}),
     ...(opts.enableModelRouting ? { enableModelRouting: true } : {}),
+    ...(opts.efficiency ? { efficiency: opts.efficiency } : {}),
     ...(scenario.requiresEmbeddings || opts.retrieval?.embeddings
       ? { enableEmbeddings: true }
       : {}),
@@ -941,6 +966,7 @@ export async function runTrial(
     } catch (err) {
       return finalize({
         generalistMode: opts.generalistMode,
+        efficiency: opts.efficiency,
         taskStrategy: opts.taskStrategy,
         retrievalArm: opts.retrieval,
         repairPolicy: scenario.repairPolicy,
@@ -1013,6 +1039,7 @@ export async function runTrial(
       await mockRuntime?.close().catch(() => {});
       return finalize({
         generalistMode: opts.generalistMode,
+        efficiency: opts.efficiency,
         taskStrategy: opts.taskStrategy,
         retrievalArm: opts.retrieval,
         repairPolicy: scenario.repairPolicy,
@@ -1053,6 +1080,7 @@ export async function runTrial(
       await mockRuntime?.close().catch(() => {});
       return finalize({
         generalistMode: opts.generalistMode,
+        efficiency: opts.efficiency,
         taskStrategy: opts.taskStrategy,
         retrievalArm: opts.retrieval,
         repairPolicy: scenario.repairPolicy,
@@ -1099,6 +1127,7 @@ export async function runTrial(
     await mockRuntime?.close().catch(() => {});
     return finalize({
       generalistMode: opts.generalistMode,
+      efficiency: opts.efficiency,
       taskStrategy: opts.taskStrategy,
       retrievalArm: opts.retrieval,
       repairPolicy: scenario.repairPolicy,
@@ -1209,7 +1238,7 @@ export async function runTrial(
       ...(reasoningEffortConfig ? reasoningEffortConfig : {}),
       ...(evalLlamaSpecType ? { llamaCppSpecType: evalLlamaSpecType } : {}),
       ...(evalLlamaKvCache ? { llamaCppKvCacheType: evalLlamaKvCache } : {}),
-      ...localEvalDeviceSafetyConfig(engine),
+      ...localEvalDeviceSafetyConfig(engine, process.env, modelLlamaCppUbatchSize(opts.modelId)),
       // Theme-F lever probe: point `GEZEL_EVAL_SPEC_DRAFT_PATH` at a draft
       // GGUF to A/B speculative decoding on a real scenario via the
       // gezel-session path (where per-model tuning applies, unlike raw /v1).
@@ -1247,6 +1276,7 @@ export async function runTrial(
         : {}),
       ...(imageModelId ? { imageProvider: 'sd-cpp' as const } : {}),
       ...(opts.generalistMode ? { generalistMode: opts.generalistMode } : {}),
+      ...(opts.efficiency === 'on' ? { modelRouting: 'efficiency' as const } : {}),
       ...(opts.taskStrategy ? { taskStrategy: opts.taskStrategy.strategy } : {}),
       // Every scorecard and strategy round was measured without the product's
       // review after the checks pass. An arm that names one
@@ -1362,7 +1392,7 @@ export async function runTrial(
       );
     }
     log(
-      `[trial] provider=${engine}${evalLlamaSpecType ? ` llamaSpec=${evalLlamaSpecType}` : ''}${imageModelId ? ' imageProvider=sd-cpp' : ''}${opts.generalistMode ? ` generalistMode=${opts.generalistMode}` : ''}${opts.taskStrategy ? ` taskStrategy=${opts.taskStrategy.arm}` : ''}${scenario.repairPolicy ? ` repairPolicy=${scenario.repairPolicy}` : ''}${scenario.modelNetworkAccess ? ` modelNetwork=${scenario.modelNetworkAccess}` : ''}${scenario.packageScripts ? ' packageScripts=on' : ''}${opts.keurmeester ? ` keurmeester=${opts.keurmeester.providerName}${opts.keurmeester.model ? `/${opts.keurmeester.model}` : ''}` : ''} configured, firstRunCompleted=true`,
+      `[trial] provider=${engine}${evalLlamaSpecType ? ` llamaSpec=${evalLlamaSpecType}` : ''}${imageModelId ? ' imageProvider=sd-cpp' : ''}${opts.generalistMode ? ` generalistMode=${opts.generalistMode}` : ''}${opts.efficiency === 'on' ? ' efficiency=on' : ''}${opts.taskStrategy ? ` taskStrategy=${opts.taskStrategy.arm}` : ''}${scenario.repairPolicy ? ` repairPolicy=${scenario.repairPolicy}` : ''}${scenario.modelNetworkAccess ? ` modelNetwork=${scenario.modelNetworkAccess}` : ''}${scenario.packageScripts ? ' packageScripts=on' : ''}${opts.keurmeester ? ` keurmeester=${opts.keurmeester.providerName}${opts.keurmeester.model ? `/${opts.keurmeester.model}` : ''}` : ''} configured, firstRunCompleted=true`,
     );
 
     // Phase 5: ensure Meester exists.
@@ -1722,6 +1752,7 @@ export async function runTrial(
 
   return finalize({
     generalistMode: opts.generalistMode,
+    efficiency: opts.efficiency,
     taskStrategy: opts.taskStrategy,
     retrievalArm: opts.retrieval,
     repairPolicy: scenario.repairPolicy,
@@ -1985,6 +2016,8 @@ export function evalDaemonEnvForTrial(opts: {
   enrichModelId?: string;
   /** See {@link TrialOptions.enableModelRouting} — opt back IN to routing. */
   enableModelRouting?: boolean;
+  /** See {@link TrialOptions.efficiency} — `on` lifts the routing pin for this arm. */
+  efficiency?: TrialOptions['efficiency'];
   /** Keep spawned/recovery gezels on this local provider during the trial. */
   providerLock?: ChatProvider;
   /** Opt into embeddings only for dedicated semantic-retrieval scenarios. */
@@ -2037,13 +2070,16 @@ export function evalDaemonEnvForTrial(opts: {
             : {}),
         }
       : {}),
-    // Capability-floor model routing is default-ON in the product but
-    // MUST be off in trials: a trial home links up to three models
-    // (chat + image + enrich/keurmeester), so routing would swap
-    // craftbook worker steps off the model under evaluation and
-    // silently corrupt every craftbook-scenario result. A future
-    // routing eval opts back in via `enableModelRouting`.
-    ...(opts.enableModelRouting ? {} : { GEZEL_DISABLE_MODEL_ROUTING: '1' }),
+    // Capability-floor model routing is off in the product unless asked
+    // for, and pinned off here even when the operator's shell turned it on:
+    // a trial home links up to three models (chat + image +
+    // enrich/keurmeester), so routing would swap craftbook worker steps
+    // off the model under evaluation and silently corrupt every
+    // craftbook-scenario result. Only the trial's own arm turns it on: an
+    // Efficiency-mode trial (`--efficiency on`) or a routing eval
+    // (`enableModelRouting`). The env outranks config.modelRouting in both
+    // directions, so the pin has to follow the arm or `on` would be undone.
+    GEZEL_MODEL_ROUTING: opts.enableModelRouting || opts.efficiency === 'on' ? 'efficiency' : 'off',
     // A local model can author a recovery gezel pinned to Copilot/OpenAI.
     // That changes the model under test (or fails on unavailable cloud auth),
     // invalidating the trial. Cloud/CLI evals intentionally do not set this.
@@ -5340,6 +5376,7 @@ async function finalize(args: {
   modelId: string;
   modelTier: import('@bendyline/gezel').ModelTier;
   generalistMode?: TrialOptions['generalistMode'];
+  efficiency?: TrialOptions['efficiency'];
   taskStrategy?: TrialOptions['taskStrategy'];
   retrievalArm?: TrialOptions['retrieval'];
   repairPolicy?: TrialOptions['repairPolicy'];
@@ -5434,6 +5471,7 @@ async function finalize(args: {
     modelId: args.modelId,
     modelTier: args.modelTier,
     ...(args.generalistMode ? { generalistMode: args.generalistMode } : {}),
+    ...(args.efficiency ? { efficiency: args.efficiency } : {}),
     ...(args.taskStrategy ? { taskStrategy: args.taskStrategy } : {}),
     ...(args.retrievalArm ? { retrievalArm: args.retrievalArm } : {}),
     ...(args.repairPolicy ? { repairPolicy: args.repairPolicy } : {}),

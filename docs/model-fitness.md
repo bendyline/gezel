@@ -14,7 +14,7 @@ call, reasons unbounded, or decodes below a floor. It caught real manifest
 regressions before they wasted a whole matrix. This document describes bringing
 that thinking into the product: every installed model earns a **fitness
 profile** — a *proeve van bekwaamheid* (a journeyman's competence trial) — that
-the UI shows as capability-honest badges and that per-step routing consumes.
+the UI shows as capability-honest badges and that Efficiency mode consumes.
 
 The guiding rule: **fitness is advisory, never a gate.** Badges warn; routing
 prefers; nothing ever stops you from selecting a model. You own your fleet.
@@ -184,65 +184,114 @@ The predicates behind the browse hint —
 > `excludesMoE` itself changes the first-run pick and is deferred to a
 > deliberate review of that flow.
 
-## Capability floors → per-step routing
+## Efficiency mode: light work on a lighter model
 
-The payoff: **"27B plans and repairs, 4B executes, gates verify."** Eval data
-shows small models execute well-scoped steps fine but fail planning and repair —
-so routing each craftbook step to the right-sized model is the multiplier that
-makes a heterogeneous local fleet worth assembling.
+**Full power** is the default: a gezel whose model is Default runs on the
+person's Default model, on every step and every chore. On consumer hardware
+the right model for real work is the largest one that fits, and the person
+already chose it.
 
-A craftbook step declares a **`capabilityFloor`** (a `ModelTier`:
-`tiny|small|medium|large|cloud`). When a step doesn't set one, its
-`suggestedRole`'s registry floor applies
-([roles/registry.ts](../packages/core/src/roles/registry.ts) — developer/designer
-= small, reviewer/planner/voorman/meester = medium, image/video = tiny). No
-floor and no role → no routing.
+**Efficiency** (`config.modelRouting: 'efficiency'`, Settings → Artificial
+intelligence → Model use) keeps the Default model as the power model and
+moves only work **marked light** to a lighter model of the same provider.
+The rules live in [core model-efficiency.ts](../packages/core/src/model-efficiency.ts);
+`GEZEL_MODEL_ROUTING=off|efficiency` overrides the setting both ways. The
+Settings control is behind the work-in-progress switch until the eval gate
+below passes.
 
-At step handoff the TaskRunner derives the effective floor and the engine picks
-the **cheapest installed local model that clears it**
-([chat/model-routing.ts](../packages/service/src/chat/model-routing.ts)):
+Why only marked work: routing every step to the cheapest model that cleared
+its floor put a solo Builder's whole game, and its repair pass after the
+review, on Gemma 4 E4B beside an idle 26B default (2026-11-28). Floors are
+minimums, not reasons to move.
 
-1. Keep models whose tier clears the floor.
-2. Drop a model only on **fresh, completed negative fitness evidence** (probed
-   and not admitted, or a measured decode rate below the floor). Missing,
-   stale, failed, deferred, or blocked records exclude nothing — advisory only.
-3. **Demote** (never exclude) a model with a poor gate-history against this book
-   (≥2 pauses, or ≥6 attempts with zero approvals). Ordinary repair-loop holds
-   are *not* a demotion signal.
-4. Sort cheapest-first: tier ascending, then the config default within its tier
-   (a deliberate deviation from strict-cheapest — don't second-guess a same-tier
-   choice or force a third resident engine), then already-resident, then
-   parameter size, then resident bytes.
+### What counts as light
 
-An explicit gezel frontmatter model **pin always wins** — routing only replaces
-the config-default fallback. Routing is **default-on for craftbook worker
-sessions** on the llama-cpp engine family (mlx/ds4 are a symmetric follow-up;
-cloud providers are exempt). Interactive chats are never routed. Any routing
-failure degrades silently to normal resolution — a step is never blocked on it.
+- A craftbook step or book with **`modelNeed: 'light'`** (`'full'` on a step
+  opts it out of a light book). It means: a lighter model does this as well
+  as the strongest one, and the step's check catches a bad result. The
+  craftbook checkup flags a light step without a gate or deliverable, and a
+  mark on a fanout host step (it runs no model; mark the shard steps).
+- A background chore whose caller passes `modelNeed: 'light'` to
+  `oneShotCompletion`: memory extraction, conversation summaries (unless the
+  person pinned a summarization model), memory compaction and lessons, growth
+  proposals, the Meester status report, the ambient dashboard. About drafts,
+  icons, context compaction, the Inspector, rewrites and index enrichment stay
+  where they are.
 
-Kill switch: `GEZEL_DISABLE_MODEL_ROUTING=1`. Every applied route emits a
-`task.step.routed` history event (`{ref, stepId, provider, model, tier,
-capabilityFloor, reason, defaultModel}`) and a `[chat] model-routing:` log line;
-a route that equals the default emits nothing.
+Nothing else moves: a gezel with its own model, a Night Shift model override,
+and helper consultations (`consult_<role>`) are never routed.
 
-Gate outcomes are stamped with the working model+provider
-([logStepGated](../packages/service/src/tasks/manager.ts)), which
-[aggregateModelGateEvidence](../packages/service/src/tasks/gate-telemetry.ts)
-rolls up per model — that's the gate-history evidence the ranker consumes,
-closing the loop from "which model ran this step" to "how did it fare."
+### What moves, by task shape
 
-> The ranker takes the floor as a plain input, so a future gate-escalation
-> caller (Theme A stages 2/3) could pass `floor + 1` to re-route *repair* to a
-> stronger model — "27B repairs." That escalation hook is not built yet; the
-> seam is deliberately left open.
+A session never changes model, so the unit that moves is the unit that owns a
+conversation.
+
+| Task shape | What moves | Decided |
+|---|---|---|
+| Stepwise | each light step's session (`TaskRunner` → `startHandoffSession({ lightWork })`) | at dispatch |
+| Fanout shards | the child: per step when stepwise; the whole child when one owner runs it and every step is light | at spawn (`childModelRoute`) |
+| One owner (generalist, outcome) | the whole task, only when every step a model works on is light (`bookRunsLight`) | at create (`applyExecutionMode`), stamped as `Task.modelRoute`, so `auto` reads the strategy for the model that will run |
+| Chores | one call | per call |
+
+A light step inside an otherwise unmarked one-owner book does not move: on
+Claude or ChatGPT, where every book runs one owner, savings come from wholly
+light books, shards and chores.
+
+### Picking the lighter model
+
+- **On this computer** (llama-cpp, mlx): `config.efficientModel[provider]`
+  when the person picked one, else the lightest installed model that is
+  lighter than the Default one, clears the work's floor, and is never below
+  `small` ([rankLightModel](../packages/service/src/chat/model-routing.ts)).
+  A model that is not loaded must fit beside what is loaded with nothing
+  unloaded: the broker's `canReserve` plus the same `launchFitsNow` check the
+  failed-turn card uses. The Default model is never unloaded for light work;
+  a chore uses only a model already loaded. No route for ds4, ollama, paired
+  servers, or a machine engine (its broker is another process).
+- **On Claude and ChatGPT**: one step down within a generation, among the
+  models the provider lists now ([lighterHostedSibling](../packages/core/src/model-efficiency.ts)):
+  Opus, Fable or Mythos to Sonnet, Sonnet to Haiku; Claude Code's `opus`,
+  `best`, `fable`, `opusplan` to `sonnet`, `sonnet` to `haiku` (never
+  `default`); a GPT Sol or Astra model to the newest Luna of its generation.
+  Copilot moves only to a model the person picked. The person's reasoning
+  effort is clamped to what the lighter model offers (`clampReasoningEffort`).
+
+Fitness evidence stays advisory: fresh negative probe results drop a local
+candidate, and a poor gate history demotes one ([aggregateModelGateEvidence](../packages/service/src/tasks/gate-telemetry.ts)
+reads the model stamped on each `task.step.gated` outcome).
+
+### One try on the lighter model
+
+Light work that fails goes back to the Default model, in a fresh session:
+
+- a non-converging gate rejection releases the step's route (or the whole
+  task's) and re-activates the step, so the runner retires the lighter
+  model's session (`releaseLightWorkOnReject`);
+- a review that sends work back to an earlier step releases that step;
+- a turn that fails on the lighter model starts the step again on the Default
+  model instead of retrying in place (`retryStepOnDefaultModel`);
+- a person's Try again runs on the Default model, in a fresh session.
+
+A release is stamped as `modelRoute.releasedAt` on the step or task and
+recorded as `task.route.released`; an applied step route is
+`task.step.routed`, and a task route is on `task.created`. Turning the mode
+on or off reaches new work only, like generalist mode.
 
 ### Evals
 
-Capability-floor routing is **forced OFF in every eval trial**
-(`GEZEL_DISABLE_MODEL_ROUTING=1` in `evalDaemonEnvForTrial`): a trial home links
-several models (chat + image + enrich), and default-on routing would swap
-craftbook worker steps off the model under evaluation and corrupt the result. A
-dedicated routing eval opts back in via `TrialOptions.enableModelRouting`.
+Every eval trial daemon gets `GEZEL_MODEL_ROUTING=off` from
+`evalDaemonEnvForTrial`, so a variable left in a shell cannot move a trial off
+the model under test. A trial opts in with `--efficiency on` (or
+`TrialOptions.enableModelRouting`), which also writes `modelRouting` to the
+trial config.
+
+**Release gate before the Settings control leaves work in progress:** marked
+work passes at the same rate under Efficiency as under Full power, on a local
+pair (a 26-27B Default with E4B installed) and a hosted pair (Opus Default,
+Sonnet light). No gilde book is marked yet; the first marks should come from
+those runs, judged by the rule above: the step collects or transforms provided
+content, its check fully catches a bad result, and it asks for no planning,
+repair or design judgment.
 
 ## Where things live
 
@@ -254,7 +303,8 @@ dedicated routing eval opts back in via `TrialOptions.enableModelRouting`.
 | Probe + checks | [packages/service/src/fitness/probe.ts](../packages/service/src/fitness/probe.ts), [checks.ts](../packages/service/src/fitness/checks.ts) |
 | Probe orchestration + persistence | [packages/service/src/fitness/manager.ts](../packages/service/src/fitness/manager.ts) |
 | HTTP surface | [packages/service/src/http/routes/model-fitness.ts](../packages/service/src/http/routes/model-fitness.ts) |
-| Routing ranker (pure) | [packages/service/src/chat/model-routing.ts](../packages/service/src/chat/model-routing.ts) |
-| Floor derivation + threading | [packages/service/src/tasks/runner.ts](../packages/service/src/tasks/runner.ts), [chat/manager.ts](../packages/service/src/chat/manager.ts) |
+| Efficiency rules (pure) | [packages/core/src/model-efficiency.ts](../packages/core/src/model-efficiency.ts) |
+| Light-model ranker (pure) | [packages/service/src/chat/model-routing.ts](../packages/service/src/chat/model-routing.ts) |
+| Light work at dispatch, create and release | [tasks/runner.ts](../packages/service/src/tasks/runner.ts), [tasks/execution-mode.ts](../packages/service/src/tasks/execution-mode.ts), [tasks/manager.ts](../packages/service/src/tasks/manager.ts), [chat/manager.ts](../packages/service/src/chat/manager.ts) |
 | UI fitness column (shared) | [packages/ui/src/components/ModelFitnessCell.tsx](../packages/ui/src/components/ModelFitnessCell.tsx) |
 | UI badges + hints | [packages/ui/src/components/LlamaCppModelManager.tsx](../packages/ui/src/components/LlamaCppModelManager.tsx), [MlxModelManager.tsx](../packages/ui/src/components/MlxModelManager.tsx), [Ds4ModelManager.tsx](../packages/ui/src/components/Ds4ModelManager.tsx), [ModelPicker.tsx](../packages/ui/src/components/ModelPicker.tsx) |

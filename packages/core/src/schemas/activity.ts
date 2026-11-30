@@ -28,6 +28,11 @@ export const ActivityItemSchema = z.object({
   scheduled: z.boolean().optional(),
   /** The person's request this row stands for (`RequestTrack.key`), when it is one. */
   requestKey: z.string().optional(),
+  /**
+   * The working request whose parts still to start this row lists under Next
+   * (`RequestTrack.key`). The request itself stays one row under Working.
+   */
+  upNextFor: z.string().optional(),
 });
 export type ActivityItem = z.infer<typeof ActivityItemSchema>;
 

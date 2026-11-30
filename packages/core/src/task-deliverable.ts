@@ -1,6 +1,7 @@
 import { interpolateContext, taskInterpolationContext } from './craftbook-params.js';
 import { stepDeliverableTarget } from './deliverable.js';
 import type { ReferencedFile, ReferencedFileKind } from './schemas/referenced-file.js';
+import type { ChatSession } from './schemas/session.js';
 import type { Task } from './schemas/task.js';
 
 /**
@@ -287,4 +288,66 @@ export function outputsWithDeliverableFirst(
   const same = (f: ReferencedFile) =>
     f.kind === deliverable.kind && f.path.toLowerCase() === deliverable.path.toLowerCase();
   return [{ kind: deliverable.kind, path: deliverable.path }, ...outputs.filter((f) => !same(f))];
+}
+
+const ARTIFACT_WRITERS: ReadonlySet<string> = new Set(['write_artifact']);
+const WORKSPACE_WRITERS: ReadonlySet<string> = new Set([
+  'write_file',
+  'append_to_file',
+  'replace_in_file',
+  'replace_lines',
+  'insert_at_marker',
+  'apply_patch',
+  // How a book lands a binary deliverable in the workspace (the PowerPoint
+  // book's deck). Its receipt carries the destination as `path`.
+  'copy_artifact_to_workspace',
+]);
+
+function canonicalArtifactPath(path: string): string {
+  let out = path.trim().replace(/^\.?\/+/, '');
+  while (/^artifacts\/+/i.test(out)) out = out.replace(/^artifacts\/+/i, '');
+  return out;
+}
+
+/**
+ * Files the task's sessions wrote, newest write first, one entry per file.
+ * Task inputs are the owner's own files, never an output.
+ */
+export function collectTaskOutputs(
+  sessions: readonly ChatSession[],
+  opts: { inputsPrefix?: string } = {},
+): ReferencedFile[] {
+  const writes: Array<{ at: string; file: ReferencedFile }> = [];
+  for (const session of sessions) {
+    for (const message of session.messages) {
+      for (const call of message.toolCalls ?? []) {
+        if (!call.success) continue;
+        const kind = ARTIFACT_WRITERS.has(call.name)
+          ? 'artifact'
+          : WORKSPACE_WRITERS.has(call.name)
+            ? 'workspace'
+            : null;
+        if (!kind) continue;
+        const raw = call.paths && call.paths.length > 0 ? call.paths : call.path ? [call.path] : [];
+        for (const p of raw) {
+          const path = kind === 'artifact' ? canonicalArtifactPath(p) : p.replace(/^\.?\/+/, '');
+          if (!path) continue;
+          if (kind === 'artifact' && opts.inputsPrefix && path.startsWith(opts.inputsPrefix)) {
+            continue;
+          }
+          writes.push({ at: call.at ?? message.at, file: { kind, path } });
+        }
+      }
+    }
+  }
+  writes.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  const seen = new Set<string>();
+  const out: ReferencedFile[] = [];
+  for (const { file } of writes) {
+    const key = `${file.kind}:${file.path}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(file);
+  }
+  return out;
 }

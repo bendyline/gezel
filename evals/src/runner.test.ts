@@ -504,13 +504,13 @@ describe('behaviorEnvForTrial', () => {
 
 describe('evalDaemonEnvForTrial', () => {
   it('disables post-turn memory extraction AND capability-floor routing for eval daemons', () => {
-    // Routing is force-OFF: a trial home links several models (chat + image +
-    // enrich), so default-on routing would swap craftbook worker steps off the
-    // model under evaluation and corrupt the result.
+    // Routing is pinned off even when the operator's shell turned it on: a
+    // trial home links several models (chat + image + enrich), so routing
+    // would swap craftbook worker steps off the model under evaluation.
     expect(evalDaemonEnvForTrial({})).toEqual({
       GEZEL_DISABLE_MEMORY_EXTRACTION: '1',
       GEZEL_DISABLE_EMBEDDINGS: '1',
-      GEZEL_DISABLE_MODEL_ROUTING: '1',
+      GEZEL_MODEL_ROUTING: 'off',
       GEZEL_EVAL_REUSE_PREPARED_CONNECTOR_CORPORA: '1',
     });
   });
@@ -521,10 +521,25 @@ describe('evalDaemonEnvForTrial', () => {
     expect(env).toHaveProperty('GEZEL_KNOWLEDGE_PREWARM_TIMEOUT_MS', '30000');
   });
 
-  it('enableModelRouting opts back in (a dedicated routing eval)', () => {
-    expect(evalDaemonEnvForTrial({ enableModelRouting: true })).not.toHaveProperty(
-      'GEZEL_DISABLE_MODEL_ROUTING',
+  it('enableModelRouting opts in (a dedicated routing eval)', () => {
+    expect(evalDaemonEnvForTrial({ enableModelRouting: true })).toHaveProperty(
+      'GEZEL_MODEL_ROUTING',
+      'efficiency',
     );
+  });
+
+  it('an Efficiency-mode arm lifts the routing pin; every other trial stays off', () => {
+    // The env outranks config.modelRouting both ways, so a pin left at `off`
+    // would silently run the `--efficiency on` arm at Full power.
+    expect(evalDaemonEnvForTrial({ efficiency: 'on' })).toHaveProperty(
+      'GEZEL_MODEL_ROUTING',
+      'efficiency',
+    );
+    expect(evalDaemonEnvForTrial({ efficiency: 'off' })).toHaveProperty(
+      'GEZEL_MODEL_ROUTING',
+      'off',
+    );
+    expect(evalDaemonEnvForTrial({})).toHaveProperty('GEZEL_MODEL_ROUTING', 'off');
   });
 
   it('locks only local-engine trials to the provider under test', () => {
@@ -560,7 +575,7 @@ describe('evalDaemonEnvForTrial', () => {
     expect(evalDaemonEnvForTrial({ craftbookDocFormat: 'json' })).toEqual({
       GEZEL_DISABLE_MEMORY_EXTRACTION: '1',
       GEZEL_DISABLE_EMBEDDINGS: '1',
-      GEZEL_DISABLE_MODEL_ROUTING: '1',
+      GEZEL_MODEL_ROUTING: 'off',
       GEZEL_EVAL_REUSE_PREPARED_CONNECTOR_CORPORA: '1',
       GEZEL_CRAFTBOOK_DOC_FORMAT: 'json',
     });
@@ -2193,6 +2208,22 @@ describe('localEvalDeviceSafetyConfig', () => {
       providerConcurrency: { 'llama-cpp': 1 },
       llamaCppUbatchSize: 512,
     });
+  });
+
+  it('keeps an explicit llama.cpp slot count under the guard', () => {
+    expect(localEvalDeviceSafetyConfig('llama-cpp', { GEZEL_EVAL_LLAMA_SLOTS: '4' })).toEqual({
+      deviceSafety: { mode: 'guard', onTelemetryFailure: 'allow' },
+      llamaCppUbatchSize: 512,
+    });
+    // The slot override is llama.cpp's; it says nothing about MLX's width.
+    expect(
+      localEvalDeviceSafetyConfig('mlx', { GEZEL_EVAL_LLAMA_SLOTS: '4' }).providerConcurrency,
+    ).toEqual({ mlx: 1 });
+  });
+
+  it('caps the ubatch instead of raising a model that asks for less', () => {
+    expect(localEvalDeviceSafetyConfig('llama-cpp', {}, 128).llamaCppUbatchSize).toBe(128);
+    expect(localEvalDeviceSafetyConfig('llama-cpp', {}, 2048).llamaCppUbatchSize).toBe(512);
   });
 
   it('supports an explicit observe/off escape hatch without workload overrides', () => {

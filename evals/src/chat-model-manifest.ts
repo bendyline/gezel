@@ -44,3 +44,12 @@ export function modelParameterSize(modelId: string): string | undefined {
   const size = readChatModelManifest(modelId)?.parameterSize;
   return typeof size === 'string' ? size : undefined;
 }
+
+/** The manifest's `tuning.engine.llamaCpp.ubatchSize`, if any. */
+export function modelLlamaCppUbatchSize(modelId: string): number | undefined {
+  const tuning = readChatModelManifest(modelId)?.tuning as
+    | { engine?: { llamaCpp?: { ubatchSize?: unknown } } }
+    | undefined;
+  const size = tuning?.engine?.llamaCpp?.ubatchSize;
+  return typeof size === 'number' && Number.isSafeInteger(size) && size > 0 ? size : undefined;
+}

@@ -133,6 +133,7 @@ export * from './craftbook-focus.js';
 export * from './skills/index.js';
 export * from './generalist-mode.js';
 export * from './task-strategy.js';
+export * from './model-efficiency.js';
 export * from './craftbook-outcome.js';
 export * from './work-routing/index.js';
 export * from './plan/plan-document.js';
@@ -299,3 +300,5 @@ export * from './web-pages/index.js';
 export * from './prompt-connectors/index.js';
 export * from './connector-cloud.js';
 export * from './connector-corpus.js';
+
+export { documentExportTypes, documentExportMime } from './document-export-types.js';

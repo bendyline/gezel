@@ -21,7 +21,7 @@ Models come in sizes, and size matters for what a model can be trusted to do alo
 | large | 45B and up, local | most roles, unsupervised steps |
 | cloud | hosted frontier models | everything |
 
-Every role declares a **model floor** — the minimum tier it needs to work unsupervised. A reviewer gating your deliverables needs more headroom than someone drafting a shopping list, and gezel enforces that automatically.
+Every role declares a **model floor** — the minimum tier it needs to work unsupervised. A reviewer gating your deliverables needs more headroom than someone drafting a shopping list. Gezel uses the floor to tell you when a model is too small for a kind of work; it never moves work to a smaller model because of it. Your Default model does the work.
 
 A tier says what a size class *should* manage. For what individual models actually did — measured, on a real machine — see the **[Model scorecard](../technical/model-scorecard.md)**. It is the fastest way to pick a local model you can trust with a given job, and [How we test models](../technical/how-we-test-models.md) explains what the numbers do and do not tell you.
 

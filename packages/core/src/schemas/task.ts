@@ -21,6 +21,7 @@ import {
   CraftbookStepToolPolicySchema,
   type CraftbookStepZodSchema,
   CraftbookToolsetNeedSchema,
+  ModelNeedSchema,
   ModelTierSchema,
   NewCraftbookStepSchema,
   StepGateUnionSchema,
@@ -157,6 +158,24 @@ export type TaskNightShift = z.infer<typeof TaskNightShiftSchema>;
  */
 export const MAX_RESTART_RESUMES = 3;
 
+/**
+ * The lighter model Efficiency mode moved light work to: one step's session,
+ * or a whole task under one owner. Stamped by the service at dispatch (a
+ * step) or at create (a task), never accepted from a request. `releasedAt`
+ * marks the work handed back to the Default model after its one try: a
+ * failed check, or a person's Retry.
+ */
+export const ModelRouteSchema = z.object({
+  provider: z.string(),
+  model: z.string(),
+  at: z.string(),
+  /** Why this model, from the ranker or the hosted ladder. */
+  reason: z.string().optional(),
+  releasedAt: z.string().optional(),
+  releaseReason: z.string().optional(),
+});
+export type ModelRoute = z.infer<typeof ModelRouteSchema>;
+
 const TaskCraftbookStepLifecycleShape = {
   createdAt: z.string(),
   completedAt: z.string().optional(),
@@ -262,6 +281,12 @@ const TaskCraftbookStepLifecycleShape = {
    * re-activation, so a step a gate sent back counts its final pass.
    */
   workMs: z.number().nonnegative().optional(),
+  /**
+   * Efficiency mode's route for this light step (see {@link ModelRouteSchema}).
+   * Survives loop-backs, so a released step stays on the Default model for
+   * the rest of the task.
+   */
+  modelRoute: ModelRouteSchema.optional(),
   /**
    * Rolling reject trail (capped at 8 entries, oldest dropped). One entry
    * per real completion-gate rejection PLUS one per damped byte-identical
@@ -370,6 +395,8 @@ export const TaskCraftbookSchema = z.object({
   diffpackCapable: z.boolean().optional(),
   /** Whole-book model-tier floor snapshotted from the source craftbook. */
   capabilityFloor: ModelTierSchema.optional(),
+  /** Whole-book model need snapshotted from the source craftbook. */
+  modelNeed: ModelNeedSchema.optional(),
   /** The book's contract, snapshotted so the task is held to the bar it launched with. */
   contract: CraftbookContractSchema.optional(),
   createdAt: z.string(),
@@ -567,6 +594,13 @@ export const TaskSchema = z.object({
    */
   requestedStrategy: TaskStrategySchema.optional(),
   strategyOptions: TaskStrategyOptionsSchema.optional(),
+  /**
+   * Efficiency mode moved this whole task to a lighter model: decided at
+   * create when one owner runs a book whose every step is light, and
+   * inherited by fanout children. A released route runs on the Default
+   * model from the next dispatch. See {@link ModelRouteSchema}.
+   */
+  modelRoute: ModelRouteSchema.optional(),
   craftbook: TaskCraftbookSchema,
   spawnsCraftbook: TaskCraftbookSchema.optional(),
   sourceCraftbookIds: z.array(TaskCraftbookSourceSchema).optional(),
@@ -1227,6 +1261,13 @@ export type TaskResponse = z.infer<typeof TaskResponseSchema>;
 export const TaskNoteAuthorSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('gezel'), gezelId: z.string(), name: z.string() }),
   z.object({ kind: z.literal('user') }),
+  /**
+   * Written by Gezel itself: gate verdicts, pauses, setup and script failures.
+   * These were once stored as `user`, so the app showed a gate's rejection as
+   * "You" and the model read it as the person's instruction. An older build
+   * drops a note line it cannot parse, so it hides these instead of failing.
+   */
+  z.object({ kind: z.literal('workflow') }),
 ]);
 export type TaskNoteAuthor = z.infer<typeof TaskNoteAuthorSchema>;
 

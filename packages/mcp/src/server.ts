@@ -5,6 +5,7 @@ import {
   AskUserQuestionInputSchema,
   type BriefRoutableType,
   type BriefTypeMatch,
+  CopyArtifactToWorkspaceInputSchema,
   CreateTaskInputSchema,
   type DiffpackDraftOperation,
   EmptyInputSchema,
@@ -58,6 +59,7 @@ import {
   projectTypesMentionedByBrief,
   renderSuggestWorkResult,
   routingRequestText,
+  taskNoteBody,
 } from '@bendyline/gezel';
 /**
  * Gezel MCP Server
@@ -137,6 +139,7 @@ import {
   expandStepDeliverable,
   formatReviewProvenance,
   formatTaskLine,
+  gateLoopBackTarget,
   getScriptRunText,
   getTaskText,
   inferDeliverableKind,
@@ -280,9 +283,11 @@ import {
   registerScriptTools,
 } from './script-tools.js';
 import {
+  BUILD_LOOP_TEMPLATE_DELIVERABLE,
   type RetargetableGateCheck,
   craftbookPinFloor,
   policyForDeliverable,
+  readsTemplateDeliverable,
   retargetEntryToolPolicy,
   retargetGateLayers,
 } from './solo-loop-policy.js';
@@ -1757,14 +1762,8 @@ async function loadFileForValidation(
 
 server.tool(
   'copy_artifact_to_workspace',
-  "Copy a file from the project's artifacts drawer into the workspace, preserving bytes exactly. **Use this for binaries (images, PDFs, audio) instead of `read_artifact` + `write_file`** — the read/write round-trip goes through a JSON string and corrupts non-UTF-8 content (the petshop 4-byte logo.png case). `source` is the artifact path (e.g. `pet-shop-website/generated/image-X.png`); `dest` is where it lands in the workspace (e.g. `assets/logo.png`).",
-  {
-    source: z
-      .string()
-      .min(1)
-      .describe('Path in the artifacts drawer, e.g. `pet-shop-website/generated/image-X.png`.'),
-    dest: z.string().min(1).describe('Destination path in the workspace, e.g. `assets/logo.png`.'),
-  },
+  GEZEL_TOOL_DESCRIPTIONS.copy_artifact_to_workspace,
+  CopyArtifactToWorkspaceInputSchema.shape,
   async ({ source, dest }) => {
     const stale = await staleStepMutationResult();
     if (stale) return stale;
@@ -7666,6 +7665,9 @@ async function buildRetargetedBuildLoop(
       : undefined;
     const policy = policyForDeliverable(deliverablePath, briefText);
     const { isArcade, isMultiScreen, isRasterImage, suggestedProducerRole, sniff } = policy;
+    const templateDeliverable =
+      craftbook.steps.find((s) => s.id === craftbook.entryStepId)?.advanceWhen?.file ??
+      BUILD_LOOP_TEMPLATE_DELIVERABLE;
     const multiScreenChecks = isMultiScreen
       ? [
           {
@@ -7732,10 +7734,16 @@ async function buildRetargetedBuildLoop(
       if (step.id === craftbook.entryStepId && step.toolPolicy) {
         step.toolPolicy = retargetEntryToolPolicy(policy, step.toolPolicy);
       }
-      if (step.advanceWhen) {
+      // Only the step that reads the book's own deliverable (Build) moves onto
+      // the brief's; Evaluate keeps watching and gating its verdict.
+      const reads = readsTemplateDeliverable(
+        step as Parameters<typeof readsTemplateDeliverable>[0],
+        templateDeliverable,
+      );
+      if (step.advanceWhen && reads.advanceWhen) {
         step.advanceWhen = { ...step.advanceWhen, file: deliverablePath, sniff };
       }
-      if (step.gate) {
+      if (step.gate && reads.gate) {
         // Repoint both gate layers at the invocation's deliverable path.
         // Class-aware (see retargetGateLayers): HTML keeps its layers
         // retargeted; data gets the data floor; other non-HTML drops the
@@ -10240,8 +10248,17 @@ server.tool(
     }
     const { task, gate } = advanced;
     if (gate) {
+      const loopedBackTo = gateLoopBackTarget(task, stepId);
       return {
-        content: [{ type: 'text' as const, text: advanceGateFailureText(ref, stepId, gate) }],
+        content: [
+          {
+            type: 'text' as const,
+            text: advanceGateFailureText(ref, stepId, {
+              ...gate,
+              ...(loopedBackTo ? { loopedBackTo } : {}),
+            }),
+          },
+        ],
         isError: true,
       };
     }
@@ -10291,7 +10308,7 @@ server.tool(
   GEZEL_TOOL_DESCRIPTIONS.write_task_note,
   WriteTaskNoteInputSchema.shape,
   async ({ ref, text, note, content, stepId }) => {
-    const body = text ?? note ?? content;
+    const body = taskNoteBody({ text, note, content });
     if (!body) {
       return errorResult(
         'write_task_note needs the note body — pass it as `text` (or `note` / `content`), a non-empty string.',

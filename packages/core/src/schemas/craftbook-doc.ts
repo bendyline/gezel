@@ -16,6 +16,7 @@ import {
   CraftbookServiceNeedSchema,
   CraftbookSpawnSchema,
   CraftbookToolsetNeedSchema,
+  ModelNeedSchema,
   ModelTierSchema,
   NewCraftbookStepSchema,
 } from './craftbook.js';
@@ -88,6 +89,8 @@ export const CraftbookDocSchema = zod.object({
   diffpackCapable: zod.boolean().optional(),
   /** Minimum model tier for the whole book — see `CraftbookSchema.capabilityFloor`. */
   capabilityFloor: ModelTierSchema.optional(),
+  /** Whole-book model need — see `CraftbookSchema.modelNeed`. */
+  modelNeed: ModelNeedSchema.optional(),
   /** Final goal, deliverables and quality bar — see `CraftbookSchema.contract`. */
   contract: CraftbookContractSchema.optional(),
   /** Inline script sources (name → TypeScript). */

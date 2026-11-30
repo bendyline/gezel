@@ -167,7 +167,7 @@ describe('craftbook eval gate checks', () => {
     );
     expect(result.pass).toBe(false);
     expect(result.failures[0]).toBe(
-      'report.md contains forbidden content: remove promotional wording (matched "significant")',
+      'report.md fails "remove promotional wording": found "significant"',
     );
   });
 

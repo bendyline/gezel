@@ -66,6 +66,18 @@ describe('project type composition rules', () => {
         host,
       ),
     ).toMatch(/desktop/);
+    expect(
+      projectTypeHostGap(
+        { tools: [], toolsets: [{ id: 'external', need: 'suggested', autoAllow: [] }] },
+        host,
+      ),
+    ).toBeUndefined();
+    expect(
+      projectTypeHostGap(
+        { tools: [], toolsets: [{ id: 'docblocks', need: 'required', autoAllow: [] }] },
+        { ...host, bundledToolsets: new Set(['docblocks']) },
+      ),
+    ).toBeUndefined();
     // No model chosen yet: the floor cannot be judged, so it is not held against the type.
     expect(
       projectTypeHostGap(

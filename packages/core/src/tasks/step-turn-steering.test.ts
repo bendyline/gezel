@@ -84,4 +84,32 @@ describe('stepTurnSteering', () => {
       toolChoice: 'required',
     });
   });
+
+  // 2026-11-29: a twenty-record read stopped at 512 tokens on every try, after
+  // 1,220 characters of the call, and its batch paused before reading anything.
+  it('gives a read the room its spelled-out call needs', () => {
+    const records = Array.from(
+      { length: 20 },
+      (_, i) =>
+        `data/github-pulls/pr-52/files/${101 + i}--src-features-feature-${101 + i}-ts--cc4b151f.md`,
+    );
+    const read = step({
+      id: 'open-batch',
+      prompt: `FIRST call \`read_artifacts({ paths: ${JSON.stringify(records)} })\`. Then stop.`,
+      toolPolicy: { outputMedium: 'none', allowTools: ['read_artifacts', 'read_artifact'] },
+      gate: {
+        at: 'completion',
+        checks: [{ kind: 'corpusReadEvidence', batchesFile: 'b.json', batchNumber: '5' }],
+      },
+    });
+    const steering = stepTurnSteering(taskOf([read]), read);
+    const callChars = `read_artifacts({ paths: ${JSON.stringify(records)} })`.length + 2;
+    expect(steering.actionTokens).toBe(Math.ceil(callChars / 2) + 256);
+    const tuning = { sampling: { maxTokens: 8192 }, reasoning: {} } as unknown as ResolvedTuning;
+    const sized = tuningForStepAction(tuning, 'evidence', steering.actionTokens);
+    expect(sized.sampling.maxTokens).toBeGreaterThan(callChars / 2.4 + 64);
+    // Never past what the model allows, and never below the floor for a short call.
+    expect(tuningForStepAction(tuning, 'evidence', 99_999).sampling.maxTokens).toBe(8192);
+    expect(tuningForStepAction(tuning, 'evidence', 40).sampling.maxTokens).toBe(512);
+  });
 });

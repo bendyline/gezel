@@ -1,39 +1,35 @@
 /**
- * Capability-floor model routing — pick the cheapest installed local
- * model that clears a craftbook step's floor. "27B plans and repairs,
- * 4B executes, gates verify": small models execute well-scoped steps
- * fine; per-step routing is what makes a heterogeneous local fleet pay
- * off. See docs/model-fitness.md and docs/local-model-strategy-2026-07.md §4-C.
+ * Efficiency mode's local pick: a lighter installed model for work marked
+ * light (core model-efficiency.ts holds the rules). Full power, the default,
+ * runs a gezel set to Default on the person's Default model; only Efficiency
+ * moves light work, and only to a model that is loaded already or fits beside
+ * what is loaded, so the Default model is never unloaded for it.
  *
- * Pure module: no I/O, no logging. ChatManager assembles the
- * candidates/evidence and applies the decision at session build
- * (`resolveRoutedModelForHandoff`); the TaskRunner derives the floor at
- * dispatch. Everything here is unit-tested with fake inputs.
+ * Floors bound the pick; they never cause one. Routing every step to the
+ * cheapest model that cleared its floor sent a solo Builder's game and its
+ * repair pass to a 4B beside an idle 26B default (choplifter, 2026-11-28).
+ *
+ * Pure module: no I/O, no logging. ChatManager assembles the candidates and
+ * evidence (`resolveEfficiencyRoute`); everything here is unit-tested with
+ * fake inputs.
  *
  * Evidence is ADVISORY, never load-bearing:
- * - A fresh fitness record that says `probed` + not admitted (or a
- *   measured decode rate below the floor) removes a candidate; a
- *   missing, stale, `failed`, `deferred`, or `blocked` record removes
- *   nothing.
- * - Gate history DEMOTES (stable-partitions to the back), never
- *   excludes — the only clearing candidate still gets picked even
- *   with an ugly record.
- *
- * Ordering within the floor-clearing set:
- *   tier ascending (cheapest tier that clears IS the goal)
- *   → config default first (one deliberate deviation from literal
- *     cheapest: within the qualifying tier the user's default wins —
- *     a strict parameterSize sort would swap a user's 27B default for
- *     a 20B on every medium step, second-guessing a same-tier choice
- *     and forcing a third resident engine; flipping to strict-cheapest
- *     is this one comparator line)
- *   → already-resident first (avoid eviction thrash / cold spawns)
- *   → parameterSize ascending (nulls last) → residentBytes ascending
- *   → modelId (stable).
+ * - A fresh fitness record that says `probed` + not admitted (or a measured
+ *   decode rate below the floor) removes a candidate; a missing, stale,
+ *   `failed`, `deferred`, or `blocked` record removes nothing.
+ * - Gate history DEMOTES (stable-partitions to the back), never excludes.
  */
 
-import { type ModelTier, tierAtLeast, tierRank } from '@bendyline/gezel';
+import {
+  LIGHT_MIN_TIER,
+  type ModelRoutingSetting,
+  type ModelTier,
+  resolveModelRouting,
+  tierAtLeast,
+  tierRank,
+} from '@bendyline/gezel';
 import type { LocalProviderName } from '@bendyline/gezel-inference/internal/providers/native/engine-key';
+import type { ProviderName } from '@bendyline/gezel-inference/internal/providers/types';
 import type { ResolvedModelFitness } from '../fitness/manager.js';
 
 export interface RoutingCandidate {
@@ -43,10 +39,13 @@ export interface RoutingCandidate {
   /** Parsed parameter count in billions (from catalog `parameterSize`). */
   parameterSizeB?: number;
   residentBytes?: number;
-  /** This model is `config.defaultModel[provider]`. */
-  isDefault?: boolean;
   /** A replica of this model is resident in the engine pool right now. */
   isResident?: boolean;
+  /**
+   * Loaded already, or would start beside what is loaded with nothing
+   * unloaded. Unknown counts as false.
+   */
+  fitsBesideLoad?: boolean;
 }
 
 export interface ModelFitnessEvidence {
@@ -71,9 +70,10 @@ export type GateEvidenceLookup = (
 ) => ModelGateEvidence | undefined;
 
 export interface RoutedModelDecision {
-  provider: LocalProviderName;
+  provider: ProviderName;
   model: string;
-  tier: ModelTier;
+  /** The pick's tier; `cloud` for a hosted model. */
+  tier?: ModelTier;
   /** Human-readable rationale — logged and stamped on the history event. */
   reason: string;
 }
@@ -81,9 +81,12 @@ export interface RoutedModelDecision {
 /** Mirrors the fitness probe's throughput floor (checks.ts). */
 export const MIN_ROUTING_GEN_TPS = 3;
 
-/** Kill switch — same shape as GEZEL_DISABLE_GATE_ESCALATION. */
-export function modelRoutingDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.GEZEL_DISABLE_MODEL_ROUTING === '1';
+/** Efficiency mode: `config.modelRouting`, overridden by `GEZEL_MODEL_ROUTING`. */
+export function modelRoutingEnabled(
+  config: { modelRouting?: ModelRoutingSetting | undefined } = {},
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return resolveModelRouting(config, env) === 'efficiency';
 }
 
 /** Adapt C1's resolved fitness records into the ranker's lookup. */
@@ -125,26 +128,76 @@ function gateEvidenceDemotes(evidence: ModelGateEvidence | undefined): boolean {
   return evidence.pauses >= 2 || (evidence.attempts >= 6 && evidence.approves === 0);
 }
 
-export function rankModelForFloor(args: {
-  floor: ModelTier;
+/** The Default model the light pick has to be lighter than. */
+export interface PowerModel {
+  modelId: string;
+  tier: ModelTier;
+  parameterSizeB?: number;
+}
+
+/** A smaller tier, or the same tier and a known smaller size. */
+function lighterThan(c: RoutingCandidate, power: PowerModel): boolean {
+  const byTier = tierRank(c.tier) - tierRank(power.tier);
+  if (byTier !== 0) return byTier < 0;
+  return (
+    c.parameterSizeB !== undefined &&
+    power.parameterSizeB !== undefined &&
+    c.parameterSizeB < power.parameterSizeB
+  );
+}
+
+/**
+ * The lighter installed model for light work, or null to stay on the
+ * Default model. Every candidate must clear the work's floor and fit beside
+ * what is loaded.
+ *
+ * - The person's pick (`preferred`), when they made one, is the only
+ *   candidate: used when installed, fitting and clearing the floor, else
+ *   nothing moves.
+ * - Otherwise the pick is lighter than the Default model and never below
+ *   {@link LIGHT_MIN_TIER}. A loaded model wins (no load at all), then the
+ *   smallest tier that clears, then the smaller model.
+ */
+export function rankLightModel(args: {
+  floor: ModelTier | null;
+  power: PowerModel;
   candidates: RoutingCandidate[];
+  preferred?: string | undefined;
   fitness?: FitnessLookup;
   gateEvidence?: GateEvidenceLookup;
 }): RoutedModelDecision | null {
-  const clearing = args.candidates.filter((c) => tierAtLeast(c.tier, args.floor));
-  const fit = clearing.filter((c) => !fitnessRejects(args.fitness?.(c.provider, c.modelId)));
-  if (fit.length === 0) return null;
+  const others = args.candidates.filter(
+    (c) => c.modelId !== args.power.modelId && c.fitsBesideLoad,
+  );
+  if (args.preferred) {
+    const pick = others.find((c) => c.modelId === args.preferred);
+    if (!pick || (args.floor && !tierAtLeast(pick.tier, args.floor))) return null;
+    return {
+      provider: pick.provider,
+      model: pick.modelId,
+      tier: pick.tier,
+      reason: 'the lighter model chosen in Settings',
+    };
+  }
+
+  const floor: ModelTier =
+    args.floor && tierAtLeast(args.floor, LIGHT_MIN_TIER) ? args.floor : LIGHT_MIN_TIER;
+  const eligible = others.filter(
+    (c) =>
+      tierAtLeast(c.tier, floor) &&
+      lighterThan(c, args.power) &&
+      !fitnessRejects(args.fitness?.(c.provider, c.modelId)),
+  );
+  if (eligible.length === 0) return null;
 
   const kept: RoutingCandidate[] = [];
   const demoted: RoutingCandidate[] = [];
-  for (const c of fit) {
+  for (const c of eligible) {
     (gateEvidenceDemotes(args.gateEvidence?.(c.provider, c.modelId)) ? demoted : kept).push(c);
   }
-
-  const byCheapest = (a: RoutingCandidate, b: RoutingCandidate): number => {
-    if (tierRank(a.tier) !== tierRank(b.tier)) return tierRank(a.tier) - tierRank(b.tier);
-    if ((a.isDefault ? 1 : 0) !== (b.isDefault ? 1 : 0)) return a.isDefault ? -1 : 1;
+  const byLightest = (a: RoutingCandidate, b: RoutingCandidate): number => {
     if ((a.isResident ? 1 : 0) !== (b.isResident ? 1 : 0)) return a.isResident ? -1 : 1;
+    if (tierRank(a.tier) !== tierRank(b.tier)) return tierRank(a.tier) - tierRank(b.tier);
     const aSize = a.parameterSizeB ?? Number.POSITIVE_INFINITY;
     const bSize = b.parameterSizeB ?? Number.POSITIVE_INFINITY;
     if (aSize !== bSize) return aSize - bSize;
@@ -153,15 +206,14 @@ export function rankModelForFloor(args: {
     if (aBytes !== bBytes) return aBytes - bBytes;
     return a.modelId.localeCompare(b.modelId);
   };
-  kept.sort(byCheapest);
-  demoted.sort(byCheapest);
+  kept.sort(byLightest);
+  demoted.sort(byLightest);
   const pick = kept[0] ?? demoted[0];
   if (!pick) return null;
 
-  const notes: string[] = [`floor=${args.floor}`, `cheapest clearing tier=${pick.tier}`];
-  if (pick.isDefault) notes.push('default');
-  if (pick.isResident) notes.push('resident');
-  if (!kept.includes(pick)) notes.push('demoted-by-gate-history (only clearing candidate)');
+  const notes = [`lighter than ${args.power.modelId}`, `floor=${floor}`, `tier=${pick.tier}`];
+  notes.push(pick.isResident ? 'already loaded' : 'fits beside the Default model');
+  if (!kept.includes(pick)) notes.push('demoted-by-gate-history (only candidate)');
   return {
     provider: pick.provider,
     model: pick.modelId,

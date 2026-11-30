@@ -34,6 +34,7 @@ import { GreetingBand, type HomeGreetingTab } from './GreetingBand.js';
 import { MakeSomething } from './MakeSomething.js';
 import { MeesterConversation } from './MeesterConversation.js';
 import type { WelcomeSetup } from './MeesterWelcome.js';
+import { RecentWork } from './RecentWork.js';
 import { startupHandover } from './StartupReadingOverlay.js';
 import {
   type HomeChip,
@@ -497,6 +498,7 @@ export function HomeWorkshop({
     });
   }
 
+  const [welcomeResults, setWelcomeResults] = useState(false);
   const showGreeting = !welcoming || startupReading !== undefined;
   return (
     <div className="home-workshop" data-testid="home-workshop">
@@ -516,6 +518,15 @@ export function HomeWorkshop({
           }
         }}
       >
+        {!showGreeting && runtimeCapabilities().taskOutputs && (
+          <details
+            className="home-welcome-results"
+            onToggle={(event) => setWelcomeResults(event.currentTarget.open)}
+          >
+            <summary>Recent work</summary>
+            {welcomeResults && <RecentWork />}
+          </details>
+        )}
         {showGreeting && (
           <GreetingBand
             chips={chips}
@@ -540,6 +551,7 @@ export function HomeWorkshop({
                 ? { question: morningQuestion, review: morningReview, onAnswered: refreshQuestions }
                 : null
             }
+            recentWork={runtimeCapabilities().taskOutputs && <RecentWork />}
             makeSomething={
               runtimeCapabilities().tasks ? (
                 <MakeSomething

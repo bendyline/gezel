@@ -75,7 +75,7 @@ describe('bench pack contract', () => {
   });
 
   it('rejects a pack from a newer contract, and malformed checks', () => {
-    expect(BenchPackManifestSchema.safeParse({ ...manifest, schemaVersion: 2 }).success).toBe(
+    expect(BenchPackManifestSchema.safeParse({ ...manifest, schemaVersion: 3 }).success).toBe(
       false,
     );
     const badCheck = {
@@ -83,6 +83,85 @@ describe('bench pack contract', () => {
       checks: [{ id: 'x', label: 'x', score: 1.5, weight: 1 }],
     };
     expect(BenchCaseOutcomeSchema.safeParse(badCheck).success).toBe(false);
+  });
+
+  it("accepts meshbench's version-2 manifest and outcome", () => {
+    const v2 = {
+      ...manifest,
+      schemaVersion: 2,
+      id: 'meshbench',
+      tasks: [
+        {
+          ...manifest.tasks[0],
+          id: 'objects',
+          family: 'review',
+          judge: {
+            rubricId: 'meshbench-visual@1',
+            mode: 'visual',
+            vision: true,
+            instructions: 'Judge the rendered model.',
+            axes: [{ id: 'construction', label: 'Construction', description: 'Attached.' }],
+          },
+          cases: [{ id: 'dining-chair', label: 'A chair', tags: ['grid', 'tier-1'] }],
+        },
+      ],
+      arms: [
+        {
+          id: 'parts/check',
+          label: 'parts with checks',
+          format: 'parts',
+          feedback: 'check',
+          rounds: 3,
+        },
+      ],
+    };
+    expect(BenchPackManifestSchema.parse(v2).arms?.[0]?.rounds).toBe(3);
+    const drawn = {
+      ...outcome,
+      schemaVersion: 2,
+      taskId: 'objects',
+      caseId: 'dining-chair',
+      arm: 'parts/check',
+      judgeInput: {
+        rubricId: 'meshbench-visual@1',
+        context: 'A wooden dining chair.',
+        checklist: [{ id: 'legs', feature: 'Four legs', importance: 3 }],
+        identify: { answer: 'dining chair', choices: ['dining chair', 'stool'] },
+        sheetCode: 'K7QXA',
+      },
+      files: [
+        { role: 'sheet', path: 'dining-chair-t0/sheet.png', sha256: 'a'.repeat(64), bytes: 1200 },
+      ],
+      trace: [
+        { round: 0, usable: false, stage: 'compile', message: 'parts[0].size: bad' },
+        { round: 1, usable: true, stage: 'built', findings: [], metrics: { parts: 9 } },
+      ],
+      metrics: { parts: 9, finalRound: 1 },
+    };
+    expect(BenchCaseOutcomeSchema.parse(drawn).trace?.[1]?.stage).toBe('built');
+  });
+
+  it('refuses version-2 fields on a version-1 document, and unsafe file paths', () => {
+    expect(BenchCaseOutcomeSchema.safeParse({ ...outcome, arm: 'parts/check' }).success).toBe(
+      false,
+    );
+    expect(BenchPackManifestSchema.safeParse({ ...manifest, arms: [] }).success).toBe(false);
+    const escaping = {
+      ...outcome,
+      schemaVersion: 2,
+      files: [{ role: 'glb', path: '../../etc/model.glb', sha256: 'a'.repeat(64), bytes: 1 }],
+    };
+    expect(BenchCaseOutcomeSchema.safeParse(escaping).success).toBe(false);
+    const wrongAnswer = {
+      ...outcome,
+      schemaVersion: 2,
+      judgeInput: {
+        rubricId: 'x',
+        context: 'y',
+        identify: { answer: 'boat', choices: ['car', 'bus'] },
+      },
+    };
+    expect(BenchCaseOutcomeSchema.safeParse(wrongAnswer).success).toBe(false);
   });
 
   it('reads progress lines and ignores everything else', () => {

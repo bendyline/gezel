@@ -66,10 +66,12 @@ migrated once by `Store.ensureLayout` and is never written by current code.
   afterwards — fixed-action steps depend on it for auto-advance. The union is
   invariant across steps, so the tools block stays prefix-cache-stable on local
   engines; only the task block changes per step.
-- **No per-step model routing.** The runner passes no `capabilityFloor` for a
-  generalist task: one model per run, the owner's pin or the install default.
-  Routing per step would move the owner between models, and a model change is
-  exactly what breaks the shared transcript.
+- **No per-step model routing.** Under Efficiency mode the runner never moves
+  a generalist task's step to a lighter model: one model per run, the owner's
+  pin or the install default. Routing per step would move the owner between
+  models, and a model change is exactly what breaks the shared transcript. A
+  task whose every step is light moves as a whole instead, decided at create
+  (`Task.modelRoute`; see [model-fitness.md](model-fitness.md)).
 - **Fanout is preserved.** A `spawnFanout` step still spawns one child task
   per item; each child inherits `executionMode` and the pinned owner, and runs
   in its own session (that is the parallelism). The host's session is held by
@@ -89,7 +91,7 @@ migrated once by `Store.ensureLayout` and is never written by current code.
 | Resolution + owner pinning | `TaskManager.applyExecutionMode` / `setExecutionModeResolver`, `pinCraftbookOwner` in [tasks/craftbook-instantiation.ts](../packages/service/src/tasks/craftbook-instantiation.ts); the closure in `product-service.ts` beside the role resolver; `ChatManager.classifyExecutionTier` |
 | Generalist gezel | `ensureGezel({ templateId: GENERALIST_TEMPLATE_ID })` in [gezels/ensure.ts](../packages/service/src/gezels/ensure.ts); role `generalist` in `core/src/roles/registry.ts` |
 | Session continuity | `ChatManager.startHandoffSession` (`generalistTask`, `compatibleTranscript`); `sessionContextPoisoned`, `renderEntryPreface`, `classifyExecutionTierFor` in [chat/generalist-continuity.ts](../packages/service/src/chat/generalist-continuity.ts); resolver types + `applyExecutionMode` in [tasks/execution-mode.ts](../packages/service/src/tasks/execution-mode.ts) |
-| Routing skip | `TaskRunner.tickOnce` floor derivation |
+| Routing skip | `TaskRunner.tickOnce` light-work check (`stepRoutesLight`) |
 | Outline + anchor | `renderTaskOutline` in [chat/instructions.ts](../packages/service/src/chat/instructions.ts) |
 | Union surface | `generalistSteps` / `unionStepKit` in [chat/session-tool-surface.ts](../packages/service/src/chat/session-tool-surface.ts) |
 | New project shape | `resolveNewProjectMode` in [core/src/task-strategy.ts](../packages/core/src/task-strategy.ts); `ChatManager.newProjectMode`; `autoMode` in [projects/create-project.ts](../packages/service/src/projects/create-project.ts) |

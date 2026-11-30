@@ -27,6 +27,8 @@ export const TOOL_DESCRIPTIONS = {
     'Edit an existing workspace file with a literal find/replace. By default exactly one match is required; occurrence selects a 1-based match or all. Returns the saved path and size.',
   replace_lines:
     'Replace an inclusive 1-based line range in an existing workspace file. Empty content deletes the range. Read current line numbers after each edit.',
+  copy_artifact_to_workspace:
+    'Copy a project artifact to a new workspace file, preserving the original bytes.',
   list_artifacts: 'List project artifacts.',
   read_artifact: 'Read a project artifact.',
   write_artifact: 'Save supporting notes or a report to the project artifacts.',

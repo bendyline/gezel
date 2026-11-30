@@ -4,6 +4,8 @@ import {
   type CraftbookConnectorNeed,
   type CraftbookStep,
   type CraftbookToolsetNeed,
+  type ModelNeed,
+  type ModelTier,
   type NewCraftbookStep,
   type TaskAssignee,
   type TaskCraftbook,
@@ -81,6 +83,7 @@ export function snapshotCraftbookForTask(book: Craftbook, now: string): TaskCraf
     // Snapshot the whole-book floor so dispatch routing reads it from the
     // task record alone (effectiveCapabilityFloor).
     ...(book.capabilityFloor ? { capabilityFloor: book.capabilityFloor } : {}),
+    ...(book.modelNeed ? { modelNeed: book.modelNeed } : {}),
     // The contract the run is held to, whatever strategy runs it.
     ...(book.contract ? { contract: book.contract } : {}),
     createdAt: now,
@@ -161,6 +164,9 @@ export function inlineStepsToCraftbook(
     connectors?: CraftbookConnectorNeed[];
     /** Embedded script sources the children's `scope: 'craftbook'` refs resolve against. */
     scripts?: Record<string, string>;
+    /** The parent book's floor and model need, which its fanout children work under. */
+    capabilityFloor?: ModelTier;
+    modelNeed?: ModelNeed;
   },
 ): Craftbook {
   const resolved: CraftbookStep[] = expandStepDeliverables(assignOwnerApprovalSteps(steps));
@@ -176,6 +182,8 @@ export function inlineStepsToCraftbook(
     ...(opts.toolsets ? { toolsets: opts.toolsets } : {}),
     ...(opts.connectors ? { connectors: opts.connectors } : {}),
     ...(opts.scripts ? { scripts: opts.scripts } : {}),
+    ...(opts.capabilityFloor ? { capabilityFloor: opts.capabilityFloor } : {}),
+    ...(opts.modelNeed ? { modelNeed: opts.modelNeed } : {}),
     steps: resolved,
     entryStepId: entry,
     createdAt: now,

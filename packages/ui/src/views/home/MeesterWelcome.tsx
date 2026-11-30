@@ -523,8 +523,7 @@ function WelcomeTools({ setup }: { setup: WelcomeSetup }) {
     return (
       <div className="meester-welcome-tools">
         <p className="meester-welcome-line">
-          Before we start, I need my tools: an AI model to think with. Pick one on this device or
-          one to download.
+          Choose how I’ll answer on this device. Your conversations are saved here.
         </p>
         {setup.hostModels({ setup: true })}
       </div>

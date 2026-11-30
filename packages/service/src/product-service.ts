@@ -851,6 +851,12 @@ export async function startProductService(
   chat.setTierCollapser((projectId, num, opts) =>
     tasks.collapseCraftbookForTier(projectId, num, opts),
   );
+  chat.setStepModelRouteRecorder((projectId, num, stepId, route) =>
+    tasks.recordStepModelRoute(projectId, num, stepId, route),
+  );
+  chat.setLightRouteRetrier((projectId, num, stepId, reason) =>
+    tasks.retryStepOnDefaultModel(projectId, num, stepId, reason),
+  );
 
   // Quota reserve for cloud-subscription night work — one verdict source
   // shared by the runner's per-handoff admission gate and the manager's
@@ -1148,7 +1154,7 @@ export async function startProductService(
       'Tune or disable this via the `taskBudget` config.',
     ].join(' ');
     await tasks
-      .appendNote(projectId, num, { text: noteText, author: { kind: 'user' } })
+      .appendNote(projectId, num, { text: noteText, author: { kind: 'workflow' } })
       .catch(() => {});
     await tasks.setStatus(projectId, num, 'paused').catch(() => {});
     const budgetTask = await tasks.get(projectId, num).catch(() => null);
@@ -1693,6 +1699,9 @@ export async function startProductService(
               parsedParent.projectId,
               parsedParent.num,
               `last ${parent?.spawnsCraftbook ? 'fanout child' : 'subtask'} ${task.ref} settled (${outcome})`,
+              // A spawn host's post-fanout setup merges what the parts wrote.
+              // `spawnsCraftbook` is the spawn template, never a boolean.
+              { rerunOnEnter: Boolean(parent?.spawnsCraftbook) },
             )
             .catch((err) =>
               log.warn(

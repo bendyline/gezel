@@ -18,10 +18,9 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   BENCH_COMPLEXITIES,
   type BenchCaseOutcome,
@@ -30,7 +29,10 @@ import {
   type BenchJudgeSpec,
   type BenchTaskInfo,
 } from '@bendyline/gezel/eval';
+import { parseClaudeOutput } from '../bench/judge-cli.ts';
 import type { CaseJudgement, LevelCounts, MatchCounts } from './score.ts';
+
+export { parseClaudeOutput, resolveClaudeCli } from '../bench/judge-cli.ts';
 
 /**
  * Bumped when a prompt or schema below changes, so verdicts from two versions
@@ -60,73 +62,6 @@ export interface JudgeProvider {
 }
 
 // ---------------------------------------------------------------- providers
-
-function onPath(name: string, env: NodeJS.ProcessEnv): string | null {
-  const extensions =
-    process.platform === 'win32'
-      ? (env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').map((ext) => ext.toLowerCase())
-      : [''];
-  for (const dir of (env.PATH ?? '').split(delimiter)) {
-    if (!dir) continue;
-    for (const ext of ['', ...extensions]) {
-      const candidate = join(dir, `${name}${ext}`);
-      try {
-        if (statSync(candidate).isFile()) return candidate;
-      } catch {
-        // not here
-      }
-    }
-  }
-  return null;
-}
-
-/** The Claude CLI bundled with the VS Code extension, newest first. */
-function vscodeBundledClaude(): string | null {
-  const root = join(homedir(), '.vscode', 'extensions');
-  if (!existsSync(root)) return null;
-  const extensions = readdirSync(root)
-    .filter((name) => name.startsWith('anthropic.claude-code-'))
-    .sort()
-    .reverse();
-  for (const extension of extensions) {
-    for (const file of ['claude.exe', 'claude']) {
-      const candidate = join(root, extension, 'resources', 'native-binary', file);
-      if (existsSync(candidate)) return candidate;
-    }
-  }
-  return null;
-}
-
-/** `--claude-bin`, else GEZEL_CLAUDE_BIN, else `claude` on PATH, else the VS Code extension's copy. */
-export function resolveClaudeCli(explicit?: string, env: NodeJS.ProcessEnv = process.env): string {
-  const resolved =
-    explicit?.trim() ||
-    env.GEZEL_CLAUDE_BIN?.trim() ||
-    onPath('claude', env) ||
-    vscodeBundledClaude();
-  if (!resolved) {
-    throw new Error(
-      'The Claude CLI was not found. Install Claude Code, or pass --claude-bin <path> ' +
-        '(or set GEZEL_CLAUDE_BIN). Use --judge none to run without a judge.',
-    );
-  }
-  return resolved;
-}
-
-/** The structured result of `claude -p --output-format json --json-schema`. */
-export function parseClaudeOutput(stdout: string): Record<string, unknown> {
-  const outer = JSON.parse(stdout) as {
-    is_error?: boolean;
-    result?: string;
-    structured_output?: unknown;
-  };
-  if (outer.is_error) throw new Error(`judge call failed: ${String(outer.result).slice(0, 300)}`);
-  const raw = outer.structured_output ?? JSON.parse(outer.result ?? '');
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    throw new Error('judge returned no object');
-  }
-  return raw as Record<string, unknown>;
-}
 
 function runProcess(
   command: string,

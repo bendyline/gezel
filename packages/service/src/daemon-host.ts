@@ -17,6 +17,19 @@ export type DaemonHost = 'app' | 'standalone';
 
 let resolved: DaemonHost | undefined;
 
+/**
+ * The desktop app process this daemon runs for, whose window and helpers are
+ * Gezel's memory too: Electron's main process when the service runs in it,
+ * its parent from a utility process or a supervisor-spawned daemon. Null for
+ * a standalone daemon, or one whose app has quit and left it with launchd.
+ */
+export function hostingAppPid(): number | null {
+  const type = (process as { type?: string }).type;
+  if (type === 'browser') return process.pid;
+  if (daemonHost() !== 'app') return null;
+  return process.ppid > 1 ? process.ppid : null;
+}
+
 export function daemonHost(): DaemonHost {
   if (resolved === undefined) {
     const type = (process as { type?: string }).type;

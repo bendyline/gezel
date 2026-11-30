@@ -1087,6 +1087,7 @@ function craftbookManifestFromDoc(
     ...(doc.spawn ? { spawn: doc.spawn } : {}),
     ...(doc.diffpackCapable ? { diffpackCapable: true } : {}),
     ...(doc.capabilityFloor ? { capabilityFloor: doc.capabilityFloor } : {}),
+    ...(doc.modelNeed ? { modelNeed: doc.modelNeed } : {}),
     ...(doc.contract ? { contract: doc.contract } : {}),
     availableVersions,
   };

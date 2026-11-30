@@ -3,13 +3,26 @@ import type { CraftbookStepStage } from '../schemas/craftbook.js';
 import { type ChatMessage, isLocalProvider } from '../schemas/gezel.js';
 import { type ProjectMode, projectLeadGezelId } from '../schemas/project.js';
 import type { Question } from '../schemas/question.js';
-import type { TaskDeliverable } from '../schemas/referenced-file.js';
-import type { RequestState, RequestStop, RequestTrack } from '../schemas/request-track.js';
+import {
+  REQUEST_NEXT_PARTS,
+  type RequestPart,
+  type RequestState,
+  type RequestStop,
+  type RequestTrack,
+  requestUnderWay,
+} from '../schemas/request-track.js';
 import { type Task, type TaskWaitState, taskEffectiveStatus } from '../schemas/task.js';
 import { deliverableFormatNoun, taskDeliverableCandidates } from '../task-deliverable.js';
 import { taskActiveAssignee } from '../task-execution.js';
 import type { EtaEngine } from './duration-seeds.js';
-import { type DurationEstimates, estimateRemaining, remainingText } from './eta.js';
+import {
+  type DurationEstimates,
+  type RemainingEstimate,
+  estimatePartsRemaining,
+  estimateRemaining,
+  pathEstimateMs,
+  remainingText,
+} from './eta.js';
 import {
   type TaskRequestRef,
   deriveTaskRequestRef,
@@ -308,18 +321,30 @@ export function resolveRequestTracks(input: RequestTrackInput): RequestTrack[] {
     const engine =
       input.engineOf?.(current) ??
       (runningOn ? (isLocalProvider(runningOn) ? 'device' : 'cloud') : undefined);
-    const estimate =
-      state === 'working' || (state === 'waiting' && !waits.some((w) => w.reason === 'night-shift'))
-        ? estimateRemaining(current, input.estimates, {
+    const lineup =
+      state === 'working' || state === 'waiting'
+        ? partsLineup(
+            shards,
+            new Set([
+              ...turns.flatMap((t) => (t.taskRef ? [t.taskRef] : [])),
+              ...waits.filter((w) => w.reason === 'dispatching').map((w) => w.ref),
+            ]),
+          )
+        : undefined;
+    const estimate = !(
+      state === 'working' ||
+      (state === 'waiting' && !waits.some((w) => w.reason === 'night-shift'))
+    )
+      ? null
+      : awaitingParts
+        ? fanoutRemaining(current, shards, lineup?.now?.length ?? 1, input, engine)
+        : estimateRemaining(current, input.estimates, {
             now: input.now,
             ...(engine ? { engine } : {}),
-          })
-        : null;
+          });
 
     const wrapUp = allDone ? wrapUpFor(thread, refs) : undefined;
-    const fallback: TaskDeliverable | undefined =
-      allDone && promised ? { ...promised, projectId: current.projectId } : undefined;
-    const deliverable = wrapUp?.deliverable ?? fallback;
+    const deliverable = wrapUp?.deliverable;
     const assignee = active ? taskActiveAssignee(current) : undefined;
     const crew = [...onWork].filter((id) => id !== lead);
     const joined = joinedCrewFor(thread, refs).filter((id) => id !== lead);
@@ -353,8 +378,9 @@ export function resolveRequestTracks(input: RequestTrackInput): RequestTrack[] {
       ...(shards.length > 0
         ? {
             parts: {
-              done: shards.filter((t) => taskEffectiveStatus(t) === 'complete').length,
+              done: shards.filter(partDone).length,
               total: shards.length,
+              ...lineup,
             },
           }
         : {}),
@@ -411,8 +437,93 @@ export function resolveRequestTracks(input: RequestTrackInput): RequestTrack[] {
   return out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
+/**
+ * A part counts as done when it finished, even if the request was canceled
+ * afterwards: a shard's effective status follows its parent, so a run
+ * canceled after three of its fifteen parts finished read "0 of 15 done".
+ */
+function partDone(shard: Task): boolean {
+  return shard.status === 'complete' || taskEffectiveStatus(shard) === 'complete';
+}
+
+/** When a part last finished a step: its finish, for a part that is done. */
+function partFinishedAt(shard: Task): number {
+  const times = shard.craftbook.steps.map((step) => Date.parse(step.completedAt ?? ''));
+  const last = Math.max(...times.filter((at) => Number.isFinite(at)));
+  return Number.isFinite(last) ? last : Date.parse(shard.updatedAt);
+}
+
+/**
+ * What is left of a host waiting on its parts: the open parts at the pace the
+ * finished ones set, then the waiting step and the steps after it, which have
+ * not started yet.
+ */
+function fanoutRemaining(
+  host: Task,
+  shards: readonly Task[],
+  width: number,
+  input: Pick<RequestTrackInput, 'estimates' | 'now'>,
+  engine: EtaEngine | undefined,
+): RemainingEstimate {
+  const parts = shards.filter((shard) => shard.parentTaskRef === host.ref);
+  const isOpen = (shard: Task) => {
+    const status = taskEffectiveStatus(shard);
+    return status === 'active' || status === 'draft';
+  };
+  const open = parts.filter(isOpen);
+  const notStarted =
+    open.find((shard) => !shard.craftbook.steps.some((step) => step.completedAt)) ?? open[0];
+  const sentOut = Date.parse(
+    host.craftbook.steps.find((step) => step.spawnFanout && step.completedAt)?.completedAt ?? '',
+  );
+  const sentOutAt = Number.isFinite(sentOut)
+    ? sentOut
+    : Math.min(...parts.map((shard) => Date.parse(shard.createdAt)));
+  const pace = estimatePartsRemaining({
+    sentOutAt,
+    doneAt: parts.filter(partDone).map(partFinishedAt),
+    open: open.length,
+    perPartMs: notStarted ? pathEstimateMs(notStarted, input.estimates, engine) : 0,
+    width,
+    now: input.now,
+  });
+  return { ...pace, remainingMs: pace.remainingMs + pathEstimateMs(host, input.estimates, engine) };
+}
+
 function activeStepOf(task: Task) {
   return task.craftbook.steps.find((step) => step.id === task.activeStepId);
+}
+
+/**
+ * Which open parts are being worked on and which start next. A part is under
+ * way while a turn runs for it or once any of its work ran: between two of
+ * its steps it holds its place in the runner's admission, so it is not
+ * "next". The rest wait in the order they were made, which is the order the
+ * runner takes them.
+ */
+function partsLineup(
+  shards: readonly Task[],
+  running: ReadonlySet<string>,
+): { now?: RequestPart[]; next?: RequestPart[]; queued: number } {
+  const open = shards
+    .filter((shard) => {
+      const status = taskEffectiveStatus(shard);
+      return status === 'active' || status === 'draft';
+    })
+    .sort((a, b) => a.num - b.num);
+  const underWay = (shard: Task) =>
+    running.has(shard.ref) ||
+    (shard.workMs ?? 0) > 0 ||
+    shard.craftbook.steps.some((step) => step.completedAt);
+  const part = (shard: Task): RequestPart => ({ taskRef: shard.ref, title: shard.title });
+  const now = open.filter(underWay).map(part);
+  const waiting = open.filter((shard) => !underWay(shard));
+  const next = waiting.slice(0, REQUEST_NEXT_PARTS).map(part);
+  return {
+    ...(now.length > 0 ? { now } : {}),
+    ...(next.length > 0 ? { next } : {}),
+    queued: waiting.length,
+  };
 }
 
 /**
@@ -523,5 +634,5 @@ export async function assembleRequestTracks(
     ...(src.engineOf ? { engineOf: src.engineOf } : {}),
     now: src.now,
   });
-  return filter.live ? tracks.filter((track) => track.state !== 'ready' || track.trailing) : tracks;
+  return filter.live ? tracks.filter(requestUnderWay) : tracks;
 }

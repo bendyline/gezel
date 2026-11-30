@@ -52,6 +52,7 @@ import {
   isTaskWorkAllowed,
   parseTaskRef,
   projectAllowsUnattendedWork,
+  stepRoutesLight,
   taskEffectiveStatus,
 } from '@bendyline/gezel';
 import { isLocalProvider as isPooledLocalProvider } from '@bendyline/gezel-inference/internal/providers/native/engine-key';
@@ -198,13 +199,16 @@ export interface TaskRunnerDispatcher {
     /** Apply the install's Night Shift provider/model defaults. */
     nightShift?: boolean;
     /**
-     * Effective capability floor for the step — derived at dispatch as
-     * `step.capabilityFloor ?? roleCapabilityFloor(step.suggestedRole)`.
-     * When set, ChatManager routes the worker session to the cheapest
-     * installed local model that clears it (see chat/model-routing.ts).
-     * Absent → normal model resolution, no routing.
+     * Effective capability floor of a light step (see
+     * `effectiveCapabilityFloor`): the lowest tier its lighter model may
+     * have under Efficiency mode.
      */
     capabilityFloor?: ModelTier;
+    /**
+     * The step is light work: under Efficiency mode ChatManager may run it
+     * on a lighter model (chat/model-routing.ts). Absent: the Default model.
+     */
+    lightWork?: boolean;
     /** Book join key for per-model gate evidence in the routing ranker. */
     bookCatalogId?: string;
     /** Continue the latest persisted task-step session instead of opening a duplicate. */
@@ -467,6 +471,25 @@ export class TaskRunner {
     if (this.pending.some((h) => h.taskRef === taskRef && h.stepId === stepId)) return true;
     for (const dispatch of this.activeDispatches.values()) {
       if (dispatch.taskRef === taskRef && dispatch.stepId === stepId) return true;
+    }
+    return false;
+  }
+
+  /**
+   * True while any task step in this project has a handoff in flight, or
+   * queued to go out on the runner's own schedule. A handoff held for the
+   * Night Shift or its quota is scheduled work, not live work, so it does
+   * not count. The Meester's check-in consults this: between two steps
+   * nobody is mid-turn, and a check-in fired into that gap took the engine
+   * ahead of the next step and set the lead re-briefing the worker in a
+   * second session (pull-request-review, 2026-11-29, twice in five runs).
+   */
+  hasLiveHandoffInProject(projectId: string): boolean {
+    const live = (h: PendingHandoff) =>
+      h.projectId === projectId && h.heldFor !== 'night-shift' && h.heldFor !== 'night-quota';
+    if (this.pending.some(live)) return true;
+    for (const dispatch of this.activeDispatches.values()) {
+      if (parseTaskRef(dispatch.taskRef)?.projectId === projectId) return true;
     }
     return false;
   }
@@ -1204,21 +1227,22 @@ export class TaskRunner {
       }
       handoff.heldFor = undefined;
 
-      // Effective capability floor, derived at dispatch (not enqueue)
-      // so it covers every enqueue source — activation hook, command
-      // launcher, and boot rehydration — and reads the PERSISTED step
-      // (maybeResolveStepRole keeps `suggestedRole` intact when it
-      // stamps `suggestedGezelId`, so the role is available here).
+      // Efficiency mode, decided at dispatch (not enqueue) so it covers every
+      // enqueue source — activation hook, command launcher, and boot
+      // rehydration — and reads the PERSISTED step. Only a step marked light
+      // may move, and never on a person's Retry or after its route was handed
+      // back; its effective floor bounds how low it goes. A generalist task
+      // never routes per step: the dispatcher refuses to share a transcript
+      // across a model change, so per-step moves would turn "one session
+      // across every step" back into a session per step. Its whole-task
+      // route, when it has one, was decided at create (`Task.modelRoute`).
       const step = task.craftbook?.steps.find((s) => s.id === handoff.stepId);
-      // Effective floor = explicit step floor, else max(role floor,
-      // whole-book floor) — see effectiveCapabilityFloor. A generalist task
-      // passes NO floor: per-step routing would move the owner between
-      // models as floors change, and the dispatcher refuses to share a
-      // transcript across a model change — silently turning "one session
-      // across every step" back into a session per step on local engines.
-      // One model per run; the owner's pin or the install default decides.
+      const lightWork =
+        step !== undefined &&
+        task.executionMode !== 'generalist' &&
+        stepRoutesLight({ step, book: task.craftbook, handoffKind: handoff.kind });
       const floor =
-        step && task.executionMode !== 'generalist'
+        lightWork && step
           ? (effectiveCapabilityFloor(step, task.craftbook) ?? undefined)
           : undefined;
 
@@ -1240,9 +1264,8 @@ export class TaskRunner {
           lane,
           ...(isNight ? { ambient: true } : {}),
           ...(isNight ? { nightShift: true } : {}),
-          ...(floor
-            ? { capabilityFloor: floor, bookCatalogId: mainBookSource(task).catalogId }
-            : {}),
+          ...(lightWork ? { lightWork: true, bookCatalogId: mainBookSource(task).catalogId } : {}),
+          ...(floor ? { capabilityFloor: floor } : {}),
           ...(handoff.resumeExisting ? { resumeExisting: true } : {}),
         });
         const activationAt =

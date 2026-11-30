@@ -87,6 +87,30 @@
 .request-tracker-compact .request-tracker-line {
   font-size: var(--text-sm);
 }
+/* The part being worked on, when the work is in parts (Activity only). */
+.request-tracker-now {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+.request-tracker-now-label {
+  flex: none;
+  font-weight: 600;
+  color: var(--text);
+}
+.request-tracker-now-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.request-tracker-now-more {
+  flex: none;
+}
 .request-tracker-eta,
 .request-tracker-actual {
   margin: 0;

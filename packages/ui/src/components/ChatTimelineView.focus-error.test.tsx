@@ -217,6 +217,23 @@ describe('ChatTimelineView — jumping to a failed turn', () => {
     expect(screen.queryByRole('button', { name: /report error on github/i })).toBeNull();
   });
 
+  it('continues a saved phone reply only when the user chooses to resume', async () => {
+    vi.mocked(api.retryChatSessionTurn).mockResolvedValue({ accepted: true, sessionId: 's1' });
+    renderTimeline(vi.fn(), [
+      message({
+        sessionLastTurnError: 'Gezel stopped replying when you left the app.',
+        sessionLastTurnErrorDetail: { code: 'app-interrupted' },
+      }),
+    ]);
+    const resume = await screen.findByRole('button', { name: 'Continue reply' });
+    expect(screen.getByText('Reply paused.')).toBeVisible();
+    expect(api.retryChatSessionTurn).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /report error on github/i })).toBeNull();
+    fireEvent.click(resume);
+    await waitFor(() => expect(api.retryChatSessionTurn).toHaveBeenCalledWith('s1'));
+    expect(screen.getByRole('button', { name: 'Continuing…' })).toBeDisabled();
+  });
+
   it('offers a real Retry plus Acknowledge for a recoverable engine failure', async () => {
     vi.mocked(api.retryChatSessionTurn).mockResolvedValue({
       accepted: true,

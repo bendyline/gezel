@@ -184,11 +184,24 @@ public final class GezelMobilePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPic
         }
         return url
     }
+    private static let exportTypes = [
+        "zip": "application/zip",
+        "pdf": "application/pdf",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "md": "text/markdown",
+        "csv": "text/csv",
+        "html": "text/html",
+        "epub": "application/epub+zip",
+        "dbk": "application/zip",
+    ]
     @objc public func beginExport(_ call: CAPPluginCall) {
-        guard let name = call.getString("name"), name.range(of: "^[a-zA-Z0-9][a-zA-Z0-9._ -]{0,150}$", options: .regularExpression) != nil,
-              name.hasSuffix(".zip"), call.getString("mimeType") == "application/zip",
+        guard let name = call.getString("name"), name.range(of: #"^[\p{L}\p{N}][\p{L}\p{M}\p{N}._ -]{0,150}\z"#, options: .regularExpression) != nil,
+              let mime = call.getString("mimeType"),
+              Self.exportTypes[(name as NSString).pathExtension] == mime,
               let size = call.getInt("sizeBytes"), (1...(72 * 1024 * 1024)).contains(size) else {
-            call.reject("Invalid ZIP export or archive exceeds 72 MiB"); return
+            call.reject("Invalid export or file exceeds 72 MiB"); return
         }
         guard store != nil else { call.reject("Storage is unavailable"); return }
         guard reserveModelMutation() else { call.reject("Finish the current operation before exporting", "BUSY"); return }

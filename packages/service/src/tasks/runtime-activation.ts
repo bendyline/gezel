@@ -165,7 +165,7 @@ export async function runActivationGate(
     await tasks
       .appendNote(projectId, task.num, {
         text: `# Evaluation gate — not yet met (attempt ${attempt})\n\n${outcome.message ?? ''}\n\nAddress these, then the gate re-checks automatically.`,
-        author: { kind: 'user' },
+        author: { kind: 'workflow' },
         stepId: outcome.goto ?? onFail,
       })
       .catch(() => {});

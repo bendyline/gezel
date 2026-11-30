@@ -63,7 +63,7 @@ const MAX_ACTION_KEYS = 50;
 export type StatusOneShot = (
   prompt: string,
   timeoutMs: number,
-  opts: { gezelId: string; jobLabel: string },
+  opts: { gezelId: string; jobLabel: string; modelNeed?: 'light' },
 ) => Promise<string>;
 
 export interface MeesterStatusGeneratorOptions {
@@ -231,6 +231,7 @@ export class MeesterStatusGenerator {
       const raw = await this.oneShot(prompt, ONE_SHOT_TIMEOUT_MS, {
         gezelId: meesterId,
         jobLabel: 'meester status report',
+        modelNeed: 'light',
       });
 
       const output = parseModelOutput(raw);

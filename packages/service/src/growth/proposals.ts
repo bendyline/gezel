@@ -42,7 +42,11 @@ export function generateProposals(args: ProposalGenArgs): Promise<GrowthProposal
       activeTraits: () => store.getGezel(gezelId).then((g) => g?.parsed.frontmatter.traits ?? []),
       lessons: () => store.readMemoryLessons(gezelId),
       complete: (prompt) =>
-        oneShot(prompt, 180_000, { useKlerk: true, jobLabel: `growth proposals · ${gezelId}` }),
+        oneShot(prompt, 180_000, {
+          useKlerk: true,
+          modelNeed: 'light',
+          jobLabel: `growth proposals · ${gezelId}`,
+        }),
     },
     gezelId,
     toLevel: args.toLevel,

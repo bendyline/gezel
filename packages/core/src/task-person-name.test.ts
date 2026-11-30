@@ -19,6 +19,12 @@ describe('taskPersonName', () => {
     expect(taskPersonName(task('Invoices for October'))).toBe('Invoices for October');
   });
 
+  it('keeps the title copied into an inline plan on either host', () => {
+    const title = 'Field trip packing list';
+    for (const id of ['task-213ac0be', 'task-7']) {
+      expect(taskPersonName({ title, craftbook: { id, name: title } })).toBe(title);
+    }
+  });
   it("drops a title that is only the craftbook's name or id", () => {
     expect(taskPersonName(task('Formatted Report'))).toBeUndefined();
     expect(taskPersonName(task('formatted report.'))).toBeUndefined();

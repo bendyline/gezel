@@ -94,7 +94,7 @@ function renderEntry(e: ParsedEntry): string {
 export type CompactOneShot = (
   prompt: string,
   timeoutMs: number,
-  opts: { useKlerk: true; jobLabel: string },
+  opts: { useKlerk: true; jobLabel: string; modelNeed?: 'light' },
 ) => Promise<string>;
 
 export interface MemoryCompactorOptions {
@@ -303,6 +303,7 @@ export class MemoryCompactor {
     const raw = (
       await this.oneShot(`${COMPACT_PROMPT}${input}`, 180_000, {
         useKlerk: true,
+        modelNeed: 'light',
         jobLabel: `memory compact · ${scope}/${id}`,
       })
     ).trim();

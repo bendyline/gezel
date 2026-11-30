@@ -16,6 +16,11 @@
     "sync:android": "node scripts/verify-native-build.mjs android && cap sync android && node scripts/sync-native.mjs android"
   },
   "dependencies": {
+    "@bendyline/docblocks": "2.8.5",
+    "@bendyline/squisq": "2.14.5",
+    "@bendyline/squisq-formats": "2.8.28",
+    "@bendyline/squisq-react": "2.12.39",
+    "pdfjs-dist": "4.10.38",
     "@bendyline/gezel-capacitor": "workspace:*",
     "@bendyline/gezel": "workspace:*",
     "@bendyline/gezel-script-runtime": "workspace:*",

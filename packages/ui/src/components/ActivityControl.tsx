@@ -16,6 +16,7 @@ import {
   ActivityResultRow,
   ActivityRow,
   ActivitySub,
+  ActivityUpNextRow,
 } from './ActivityRows.js';
 import { GezelIcon } from './GezelIcon.js';
 import {
@@ -472,6 +473,22 @@ export function ActivityControl() {
                     const track = item.requestKey
                       ? snapshot.requests?.find((r) => r.key === item.requestKey)
                       : undefined;
+                    const upNext = item.upNextFor
+                      ? snapshot.requests?.find((r) => r.key === item.upNextFor)
+                      : undefined;
+                    if (upNext) {
+                      return (
+                        <ActivityUpNextRow
+                          key={item.id}
+                          track={upNext}
+                          title={item.title}
+                          project={project}
+                          gezels={gezels}
+                          namesOnly={boringMode}
+                          onOpen={item.taskRef ? () => void openItem(item) : undefined}
+                        />
+                      );
+                    }
                     if (track) {
                       return (
                         <ActivityRequestRow

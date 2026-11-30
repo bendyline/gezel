@@ -233,6 +233,23 @@ describe('parsePrVerificationCandidates', () => {
       parsePrVerificationCandidates(`${wrap([])}\`\`\`json\n{}\n\`\`\`\n`, 1, ['a.ts']).problems[0],
     ).toContain('exactly one fenced JSON block');
   });
+
+  // 2026-11-29: two of eighteen batches wrote questions as bullets under one
+  // file's own heading and were told the section lacked its JSON block.
+  it('names every heading when a file has its own Verification candidates', () => {
+    const text = [
+      '# Batch 18',
+      '## e2e/a.ts',
+      '### Verification candidates',
+      '- Does the toolbar still render the button?',
+      '## e2e/b.ts',
+      '### Checks',
+      wrap([valid]),
+    ].join('\n');
+    expect(parsePrVerificationCandidates(text, 3, ['e2e/journey.ts']).problems).toEqual([
+      'there are 2 "Verification candidates" headings (lines 3, 7); keep only the one after the last file, holding the single JSON block, and move each question from the others into its verificationCandidates array',
+    ]);
+  });
 });
 
 describe('generatedFileKind', () => {

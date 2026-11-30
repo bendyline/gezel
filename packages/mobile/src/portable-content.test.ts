@@ -21,6 +21,9 @@ describe('bundled offline catalog', () => {
     expect(content.templates.length).toBeGreaterThan(0);
     const ids = content.craftbooks.map((item: { book: { id: string } }) => item.book.id);
     expect(ids).toContain('tone-rewrite');
+    expect(ids).toContain('report-pdf');
+    expect(ids).not.toContain('narrated-slideshow');
+    expect(content).not.toHaveProperty('unavailableCraftbooks');
     expect(ids).not.toContain('audio-ad-spot');
     expect(ids).not.toContain('thumbnail-generator');
     expect(ids).not.toContain('booking-automation');

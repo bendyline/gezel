@@ -93,6 +93,42 @@ describe('pull-request-review workflow diagnostics', () => {
     });
   });
 
+  // 2026-11-29: every multi-slot llama.cpp arm failed these budgets while its
+  // review was correct and its makespan inside budget. Three shards sharing
+  // one engine each take about three times as long.
+  it('scales the per-shard budgets by how many shards were in the step at once', () => {
+    const host = task({
+      num: 1,
+      createdAt: at(0),
+      updatedAt: at(59),
+      steps: [
+        { id: 'scan', name: 'scan', createdAt: at(0), completedAt: at(1) },
+        { id: 'report', name: 'report', createdAt: at(45), completedAt: at(55) },
+      ],
+    });
+    const children = [2, 3, 4].map((num) =>
+      task({
+        num,
+        parentTaskRef: host.ref,
+        createdAt: at(1),
+        updatedAt: at(44),
+        steps: [
+          { id: 'open-batch', name: 'open', createdAt: at(1), completedAt: at(3) },
+          { id: 'review-batch', name: 'review', createdAt: at(3), completedAt: at(3 + 36 + num) },
+        ],
+      }),
+    );
+
+    const diagnostics = pullRequestReviewPhaseDiagnostics(host, children);
+    expect(diagnostics.phaseLatencies.childReviewBatch).toEqual({
+      actualMs: 40 * 60_000,
+      budgetMs: 3 * PR_REVIEW_PHASE_BUDGETS_MS.childReviewBatch,
+      pass: true,
+      sharedBy: 3,
+    });
+    expect(diagnostics.violations).toEqual([]);
+  });
+
   it('fails a spinning review phase independently of the overall timeout', () => {
     const host = task({
       num: 1,
