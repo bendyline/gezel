@@ -1093,7 +1093,7 @@ export async function startProductService(
     task: async (projectId, num) => (await chat.keptLocalTaskSources(projectId, num)).length > 0,
     artifacts: async (projectId, paths) => {
       const areas = await keptLocal.areas(projectId);
-      return paths.some((path) => keptLocal.areaForPath(areas, path) !== undefined);
+      return paths.some((path) => keptLocal.sourcesForPath(areas, path).length > 0);
     },
   });
   tasks.setKeurmeester(keurmeester);

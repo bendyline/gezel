@@ -104,9 +104,39 @@ const topAreas = [...distribution]
   .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   .slice(0, 10)
   .map(([area, count]) => ({ area, count }));
+
+/**
+ * The overview record the manifest is attached to. A connector record's
+ * attachments live in `attachments/<ordinal>/` beside `<ordinal>--<stem>--<hash>.md`,
+ * so the manifest path names its record. Without this the report step had no
+ * path for "the PR overview record" and guessed (2026-12-01).
+ */
+async function findOverviewFile(): Promise<string | undefined> {
+  const owner = /^(.+)\/attachments\/(\d+)\/[^/]+$/.exec(manifestFile);
+  const corpusDir = owner?.[1];
+  const ordinal = owner?.[2];
+  if (!corpusDir || !ordinal) return undefined;
+  const entries = await gezel.artifacts.list(corpusDir).catch(() => []);
+  const records = entries
+    .map((entry) => entry.path.replace(/\\+/g, '/'))
+    .filter((path) => {
+      const name = path.slice(path.lastIndexOf('/') + 1);
+      return (
+        path === `${corpusDir}/${name}` && name.startsWith(`${ordinal}--`) && name.endsWith('.md')
+      );
+    })
+    .sort();
+  // An ordinal shared after damage: only the overview's own stem is certain.
+  const overview = records.filter((path) => /--pr-\d+-overview--/.test(path));
+  if (records.length === 1) return records[0];
+  return overview.length === 1 ? overview[0] : undefined;
+}
+const overviewFile = await findOverviewFile();
+
 const content = `${JSON.stringify(
   {
     manifestFile,
+    ...(overviewFile ? { overviewFile } : {}),
     pullRequest: fields.pullRequest,
     totalFiles,
     batchCount: ranges.length,

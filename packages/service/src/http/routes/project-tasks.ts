@@ -68,7 +68,7 @@ import {
 } from '../../tasks/session-recipe-guard.js';
 import { askTaskTeammate } from '../../tasks/teammates.js';
 import type { ServiceContext } from '../context.js';
-import { keptLocalFileRefusal } from '../kept-local-gate.js';
+import { keptLocalFileRefusal, rememberKeptLocalWrite } from '../kept-local-gate.js';
 
 const taskDocLog = createLogger('craftbooks');
 
@@ -691,6 +691,9 @@ export function projectTaskRoutes(ctx: ServiceContext): Hono {
       author,
       ...(body.stepId ? { stepId: body.stepId } : {}),
     });
+    // Notes are judged by their task's folder, so a conversation that read
+    // kept-local data fences the task it writes to, whichever task it serves.
+    await rememberKeptLocalWrite(ctx, c, projectId, [taskArtifactFolder(num)]);
     return c.json({ note }, 201);
   });
 

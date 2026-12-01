@@ -1553,10 +1553,16 @@ jobs:
     needs: [quality, e2e, release-preflight]
     strategy:
       fail-fast: false
+      # Both legs name their image, never ubuntu-latest (Ubuntu 26.04 since
+      # 2026-11-06). The service bundle carries the build host's compiled
+      # node-pty, and a pty.node compiled on 26.04 needs glibc 2.43, which
+      # Ubuntu 24.04, Debian 12 and 22.04 LTS do not have. The v1.26334.114
+      # draft's x64 leg was built from a pnpm store filled on 26.04. Same rule
+      # as the native engines (build-native.yml, LINUX_MAX_GLIBC).
       matrix:
         include:
           - arch: x64
-            runner: ubuntu-latest
+            runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
@@ -1616,8 +1622,8 @@ jobs:
             --service-meta packages/app/dist/service-bundle.meta.json
 
       # electron-builder's rpm target shells out to `rpmbuild` via fpm.
-      # The x64 `ubuntu-latest` image has historically shipped `rpm`,
-      # but the new `ubuntu-24.04-arm` image does not — leaving it out
+      # The x64 `ubuntu-24.04` image has historically shipped `rpm`,
+      # but the `ubuntu-24.04-arm` image does not — leaving it out
       # makes the rpm step fail with "Need executable 'rpmbuild' to
       # convert dir to rpm" only on the arm64 matrix entry, which is
       # exactly the bug that bit a local arm64 build. Installing on

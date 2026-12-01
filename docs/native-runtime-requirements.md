@@ -88,6 +88,19 @@ weaker, alternative or non-64-bit requirements. Update the native build limits,
 package declarations, verifier and download-page notes together when changing the
 supported floor.
 
+The declarations are only half of it: every file in the package has to keep to
+them. [`linux-symbol-floor.mjs`](../scripts/linux-symbol-floor.mjs) reads the
+version needs of each ELF file in the unpacked DEB and RPM, including those
+inside `service-bundle.tar.gz`, where the service's node modules ship, and
+`verify-installer-licenses.mjs` fails the release when one exceeds the floor.
+That covers what the native workflow never sees, the modules compiled while
+the app is built. node-pty publishes no Linux prebuild, so its `pty.node` is
+compiled on the release runner. In the v1.26334.114 draft the x64 runner was
+`ubuntu-latest`, by then Ubuntu 26.04, and the packages shipped a `pty.node`
+needing `GLIBC_2.42`. The Terminal tab would have failed on every system the
+packages promise. So the Linux release jobs name `ubuntu-24.04`, and the pnpm
+store cache, which keeps compiled modules, is keyed by runner image.
+
 ## Linux — Vulkan loader
 
 `gezel-sd-server` on `linux-x64` is built with the Vulkan backend and

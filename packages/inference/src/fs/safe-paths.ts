@@ -319,12 +319,44 @@ export function isAgentCliSettingsPath(relPath: string): boolean {
  * real path, like `.git`.
  */
 export async function assertNotAgentCliSettingsPath(base: string, relPath: string): Promise<void> {
-  const real = await realRelativePath(base, relPath);
-  if (!isAgentCliSettingsPath(relPath) && !(real !== null && isAgentCliSettingsPath(real))) return;
+  if (!(await matchesNameOrRealPath(base, relPath, isAgentCliSettingsPath))) return;
   throw new PathSafetyError(
     `"${relPath}" is an AI coding tool's settings file (Claude Code or Codex). Those files can run commands when the tool starts, so a gezel does not change them. Ask the person to edit it if it needs to change.`,
     'agent-settings',
   );
+}
+
+/**
+ * True when moving or copying something to `relPath` can put an agent CLI's
+ * settings in place: the settings path itself, or a `.claude` folder, since a
+ * folder moved there brings whatever `settings.json` it holds.
+ */
+export function isAgentCliSettingsDestination(relPath: string): boolean {
+  if (isAgentCliSettingsPath(relPath)) return true;
+  const names = relPath.split(/[\\/]+/).filter(Boolean);
+  return resolvedSegmentName(names.at(-1) ?? '') === '.claude';
+}
+
+/** {@link assertNotAgentCliSettingsPath} for the destination of a gezel's move or copy. */
+export async function assertNotAgentCliSettingsDestination(
+  base: string,
+  relPath: string,
+): Promise<void> {
+  if (!(await matchesNameOrRealPath(base, relPath, isAgentCliSettingsDestination))) return;
+  throw new PathSafetyError(
+    `"${relPath}" is an AI coding tool's settings folder (Claude Code or Codex). What lands there can run commands when the tool starts, so a gezel does not move or copy anything into it. Ask the person if it needs to change.`,
+    'agent-settings',
+  );
+}
+
+async function matchesNameOrRealPath(
+  base: string,
+  relPath: string,
+  test: (path: string) => boolean,
+): Promise<boolean> {
+  if (test(relPath)) return true;
+  const real = await realRelativePath(base, relPath);
+  return real !== null && test(real);
 }
 
 /** `relPath` on the real filesystem, relative to the real `base`, or null when it leaves `base`. */

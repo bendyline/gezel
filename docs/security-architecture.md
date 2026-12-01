@@ -603,8 +603,9 @@ Three more layers keep credentials out of what an agent's own tools can reach at
   `--setting-sources user`, so only the person's own settings and Gezel's `--settings` file
   load; the deny rules also cover `Edit(**/.claude/settings*.json)`; and the Store and the
   change-proposal drafter refuse a gezel's write to those paths
-  (`assertNotAgentCliSettingsPath` in inference `fs/safe-paths.ts`). The person may still
-  edit them.
+  (`assertNotAgentCliSettingsPath` in inference `fs/safe-paths.ts`), and its move or copy of
+  anything to a `.claude` folder, which would bring the folder's `settings.json` along
+  (`assertNotAgentCliSettingsDestination`). The person may still edit them.
 - **One-shots run without tools.** A session built with no context (an about, a summary, a
   script's `llm.oneShot`) runs Claude with no built-ins in `plan` mode and Codex in its
   read-only sandbox with the shell off, each in an empty folder. Codex's had run in the

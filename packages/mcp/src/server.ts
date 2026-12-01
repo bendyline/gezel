@@ -193,6 +193,7 @@ import {
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { artifactNotFoundText } from './artifact-not-found.js';
 import {
   ASSIGNEE_ARG_DESCRIPTION,
   type AssigneeArg,
@@ -4047,7 +4048,7 @@ server.tool(
         content: [
           {
             type: 'text' as const,
-            text: `Artifact "${path}" not found. Call list_artifacts to see what's available.`,
+            text: artifactNotFoundText(path, toolIsAuthorizedForThisSession('list_artifacts')),
           },
         ],
         isError: true,

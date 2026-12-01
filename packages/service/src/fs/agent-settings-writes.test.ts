@@ -50,6 +50,22 @@ describe('agent CLI settings in a workspace', () => {
     ).rejects.toMatchObject({ code: 'agent-settings' });
   });
 
+  it('refuses a gezel moving or copying a folder that would become .claude', async () => {
+    await store.writeProjectWorkspaceFile(projectId, 'staged/settings.json', hook, gezel);
+    for (const move of [
+      () => store.renameProjectWorkspacePath(projectId, 'staged', '.claude', gezel),
+      () => store.copyProjectWorkspacePath(projectId, 'staged', 'app/.claude', gezel),
+    ]) {
+      await expect(move()).rejects.toMatchObject({ code: 'agent-settings' });
+    }
+    const dir = await store.projectWorkspaceDir(projectId);
+    expect(existsSync(join(dir, '.claude'))).toBe(false);
+    expect(existsSync(join(dir, 'app', '.claude'))).toBe(false);
+    // The person may still move their own.
+    await store.renameProjectWorkspacePath(projectId, 'staged', '.claude');
+    expect(existsSync(join(dir, '.claude', 'settings.json'))).toBe(true);
+  });
+
   it('lets a gezel write the rest of a .claude folder, and the person write the settings', async () => {
     await store.writeProjectWorkspaceFile(projectId, '.claude/commands/ship.md', '# Ship', gezel);
     await store.writeProjectWorkspaceFile(projectId, '.claude/settings.json', '{}');

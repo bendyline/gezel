@@ -1,5 +1,6 @@
 import {
   type Project,
+  type Task,
   type TaskDeliverable,
   isScheduleHost,
   taskEffectiveStatus,
@@ -158,7 +159,15 @@ async function recentWork(limit: number, projects: readonly Project[], signal: A
     }
     saved.push(row);
   }
-  return { saved, partial, active: eligible.some((t) => taskEffectiveStatus(t) === 'active') };
+  return { saved, partial, active: eligible.some(isRunning) };
+}
+
+/**
+ * Whether a task is working now. A scheduled task (the Night Shift's, a cron
+ * job) stays active between runs, so counting it would poll all day.
+ */
+function isRunning(task: Task): boolean {
+  return !task.cron && !task.nightShift && taskEffectiveStatus(task) === 'active';
 }
 
 export function RecentWork() {

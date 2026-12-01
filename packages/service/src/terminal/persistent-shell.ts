@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { createLogger } from '@bendyline/gezel';
 import type { IPty } from 'node-pty';
 import { OutputRingBuffer } from '../fs/ring.js';
@@ -76,14 +79,50 @@ export function scanDeviceAttributeRequests(
 
 type NodePtyRuntime = Pick<typeof import('node-pty'), 'spawn'>;
 type NodePtyImporter = () => Promise<NodePtyRuntime>;
+type NodePtyAddonProbe = () => string | undefined;
+
+const MISSING_NODE_PTY_RE = /Cannot find (?:package|module) ['"]?node-pty(?:['"/]|$|\s)/;
+
+function firstLine(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const text = (message.split('\n', 1)[0] ?? '').trim();
+  return text.length > 400 ? `${text.slice(0, 400)}…` : text;
+}
+
+/**
+ * Why node-pty's compiled addon does not load here, or undefined when there
+ * is no compiled addon or it loads. node-pty tries build/Release, then
+ * build/Debug, then a prebuild, and reports only the last failure, so a
+ * Linux addon compiled against a newer glibc surfaces as "Cannot find module
+ * '../prebuilds/linux-x64/pty.node'". Loading build/Release directly gives
+ * the real reason ("version `GLIBC_2.42' not found").
+ */
+function probeNodePtyAddon(): string | undefined {
+  const require = createRequire(import.meta.url);
+  let addon: string;
+  try {
+    addon = join(dirname(require.resolve('node-pty/package.json')), 'build', 'Release', 'pty.node');
+  } catch {
+    return undefined;
+  }
+  if (!existsSync(addon)) return undefined;
+  try {
+    require(addon);
+    return undefined;
+  } catch (err) {
+    return firstLine(err);
+  }
+}
 
 /** Stable error surfaced by terminal clients when the optional PTY runtime is absent or broken. */
 export class NodePtyUnavailableError extends Error {
   readonly code = 'GEZEL_NODE_PTY_UNAVAILABLE';
 
-  constructor(cause: unknown) {
+  constructor(cause: unknown, addonFailure?: string) {
     super(
-      'Interactive terminal support requires node-pty, but it is not installed or could not be loaded. Install it alongside Gezel, then retry: npm install node-pty',
+      MISSING_NODE_PTY_RE.test(firstLine(cause))
+        ? 'Interactive terminal support requires node-pty, but it is not installed. Install it alongside Gezel, then retry: npm install node-pty'
+        : `The terminal could not start: node-pty, the component it runs on, is installed but does not load on this computer (${addonFailure ?? firstLine(cause)}). Update or reinstall Gezel. If you installed Gezel from npm, run: npm rebuild node-pty`,
       { cause },
     );
     this.name = 'NodePtyUnavailableError';
@@ -99,10 +138,11 @@ export class NodePtyUnavailableError extends Error {
  * this machine. Node caches a successful module evaluation, so later terminal
  * threads do not pay another native-load cost.
  *
- * The importer argument is a test seam for the unavailable-runtime path.
+ * The importer and probe arguments are test seams for the unavailable-runtime path.
  */
 export async function loadNodePty(
   importer: NodePtyImporter = () => import('node-pty'),
+  probeAddon: NodePtyAddonProbe = probeNodePtyAddon,
 ): Promise<NodePtyRuntime> {
   try {
     const runtime = await importer();
@@ -112,7 +152,10 @@ export async function loadNodePty(
     return runtime;
   } catch (cause) {
     if (cause instanceof NodePtyUnavailableError) throw cause;
-    throw new NodePtyUnavailableError(cause);
+    const addonFailure = MISSING_NODE_PTY_RE.test(firstLine(cause)) ? undefined : probeAddon();
+    const error = new NodePtyUnavailableError(cause, addonFailure);
+    log.warn(`node-pty unavailable: ${addonFailure ?? firstLine(cause)}`);
+    throw error;
   }
 }
 

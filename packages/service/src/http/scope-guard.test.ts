@@ -554,13 +554,18 @@ describe('sessionRouteGuard', () => {
     it('keeps AI App installs, direct package installs, icons, drafts and step jumps first-party', async () => {
       const app = sessionPolicyApp(session('proj-a'));
       const post = (path: string, body: unknown = {}) => app.request(path, json('POST', body));
-      expect(
-        (await post('/api/projects/proj-a/ai-apps/import', { path: 'a.gezapp', confirm: true }))
-          .status,
-      ).toBe(403);
+      for (const confirm of [true, 1, 'yes', 'false']) {
+        expect(
+          (await post('/api/projects/proj-a/ai-apps/import', { path: 'a.gezapp', confirm })).status,
+        ).toBe(403);
+      }
       expect((await post('/api/projects/proj-a/ai-apps/import', { path: 'a.gezapp' })).status).toBe(
         200,
       );
+      expect(
+        (await post('/api/projects/proj-a/ai-apps/import', { path: 'a.gezapp', confirm: false }))
+          .status,
+      ).toBe(200);
       expect((await post('/api/projects/proj-a/ai-apps/export')).status).toBe(200);
       expect((await post('/api/projects/proj-a/install', { name: 'left-pad' })).status).toBe(403);
       expect((await post('/api/projects/proj-a/icon/draw')).status).toBe(403);

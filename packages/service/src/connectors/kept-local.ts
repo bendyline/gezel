@@ -137,31 +137,46 @@ export class KeptLocalData {
     return [...found.values()];
   }
 
-  /** Remember artifacts that now hold this data, so later reads are judged by it. */
+  /**
+   * Remember artifacts that now hold this data, so later reads are judged by
+   * it. Each connection gets its own entry: allowing cloud models for one
+   * frees only what that one covers.
+   */
   async remember(
     projectId: string,
     paths: readonly string[],
     sources: readonly KeptLocalSource[],
   ): Promise<void> {
-    const source = sources[0];
-    const added = paths.map((p) => artifactKey(p)).filter(Boolean);
-    if (!source || added.length === 0) return;
+    const added = [...new Set(paths.map((p) => artifactKey(p)).filter(Boolean))];
+    const connections = uniqueSources(sources);
+    if (connections.length === 0 || added.length === 0) return;
     await this.store.updateKeptLocal(projectId, (entries) => {
-      const held = new Set(entries.map((e) => artifactKey(e.path)));
-      const fresh = added.filter((path) => !held.has(path) && !coveredBy(entries, path));
+      const fresh: KeptLocalEntry[] = [];
+      for (const source of connections) {
+        const own = entries.filter((e) => sameSource(e.source, source));
+        for (const path of added) if (!coveredBy(own, path)) fresh.push({ path, source });
+      }
       if (fresh.length === 0) return entries;
-      return foldLedger([...entries, ...fresh.map((path) => ({ path, source }))]);
+      return foldLedger([...entries, ...fresh]);
     });
   }
 
-  /** The kept area an artifact path is in, judged by the path alone. */
-  areaForPath(areas: readonly KeptLocalArea[], artifactPath: string): KeptLocalArea | undefined {
-    if (areas.length === 0) return undefined;
+  /**
+   * Every connection that keeps an artifact path here, judged by the path
+   * alone. Empty when none does. A path can sit under more than one: a task
+   * folder that read Calendar holding a file a Gmail conversation wrote.
+   */
+  sourcesForPath(areas: readonly KeptLocalArea[], artifactPath: string): KeptLocalSource[] {
+    if (areas.length === 0) return [];
     const path = artifactKey(artifactPath);
-    return areas.find((area) => {
-      const key = artifactKey(area.path);
-      return path === key || path.startsWith(`${key}/`);
-    });
+    return uniqueSources(
+      areas
+        .filter((area) => {
+          const key = artifactKey(area.path);
+          return path === key || path.startsWith(`${key}/`);
+        })
+        .map((area) => area.source),
+    );
   }
 
   /** The kept areas a path is in, or that are in it: an input can name a parent folder. */
@@ -174,23 +189,45 @@ export class KeptLocalData {
   }
 
   /**
-   * The kept area that holds `file`, an absolute path a reader is about to
-   * open. Real paths resolve case, `.`/`..`, links and short names the way
-   * the read itself will.
+   * {@link sourcesForPath}, and the connections whose areas hold `file`, the
+   * absolute path a reader is about to open. Real paths resolve case,
+   * `.`/`..`, links and short names the way the read itself will, so a link
+   * from one area into another counts both.
    */
-  async areaForFile(
+  async sourcesFor(
     projectId: string,
     areas: readonly KeptLocalArea[],
-    file: string,
-  ): Promise<KeptLocalArea | undefined> {
-    if (areas.length === 0) return undefined;
+    artifactPath: string,
+    file?: string | null,
+  ): Promise<KeptLocalSource[]> {
+    const found = this.sourcesForPath(areas, artifactPath);
+    if (!file || areas.length === 0) return found;
     const target = await canonicalPath(file);
     const artifactsDir = this.store.projectArtifactsDir(projectId);
     for (const area of areas) {
+      if (found.some((s) => sameSource(s, area.source))) continue;
       const root = await canonicalPath(join(artifactsDir, area.path));
-      if (target === root || isPathInside(target, root)) return area;
+      if (target === root || isPathInside(target, root)) found.push(area.source);
     }
-    return undefined;
+    return found;
+  }
+
+  /**
+   * Where a renamed artifact's entries go: a kept area at or above `from`
+   * covers `to`, and one inside a renamed folder moves with it.
+   */
+  carried(
+    areas: readonly KeptLocalArea[],
+    from: string,
+    to: string,
+  ): Array<{ path: string; source: KeptLocalSource }> {
+    const fromKey = artifactKey(from);
+    const toKey = artifactKey(to);
+    return this.areasTouching(areas, from).map((area) => {
+      const key = artifactKey(area.path);
+      const inside = key.startsWith(`${fromKey}/`);
+      return { path: inside ? `${toKey}${key.slice(fromKey.length)}` : toKey, source: area.source };
+    });
   }
 }
 
@@ -210,25 +247,42 @@ function sameFolder(a: string, b: string): boolean {
   return artifactKey(a) === artifactKey(b);
 }
 
+/** Whether one of `entries` is `path` or a folder above it. */
 function coveredBy(entries: readonly KeptLocalEntry[], path: string): boolean {
-  return entries.some((e) => path.startsWith(`${artifactKey(e.path)}/`));
+  return entries.some((e) => {
+    const key = artifactKey(e.path);
+    return path === key || path.startsWith(`${key}/`);
+  });
 }
 
-/** Over the cap, the oldest files become their folder: wider, never narrower. */
+/**
+ * Over the cap, the oldest files become their folder: wider, never narrower.
+ * Folded per connection, so no connection's entry is lost to another's.
+ */
 function foldLedger(entries: KeptLocalEntry[]): KeptLocalEntry[] {
   if (entries.length <= MAX_LEDGER_ENTRIES) return entries;
   const folded = new Map<string, KeptLocalEntry>();
   entries.forEach((entry, i) => {
     const key = artifactKey(entry.path);
     const folder = i < entries.length / 2 && key.includes('/') ? key.replace(/\/[^/]*$/, '') : key;
-    if (!folded.has(folder)) folded.set(folder, { ...entry, path: folder });
+    const id = `${sourceKey(entry.source)}\0${folder}`;
+    if (!folded.has(id)) folded.set(id, { ...entry, path: folder });
   });
   return [...folded.values()];
 }
 
+function sourceKey(source: KeptLocalSource): string {
+  return `${source.projectId}\0${source.bindingId}`;
+}
+
+/** Whether two sources name the same connection. */
+export function sameSource(a: KeptLocalSource, b: KeptLocalSource): boolean {
+  return sourceKey(a) === sourceKey(b);
+}
+
 /** The distinct sources in a list. */
 export function uniqueSources(sources: readonly KeptLocalSource[]): KeptLocalSource[] {
-  return [...new Map(sources.map((s) => [`${s.projectId}\0${s.bindingId}`, s])).values()];
+  return [...new Map(sources.map((s) => [sourceKey(s), s])).values()];
 }
 
 /** "Google Calendar", "Google Calendar and Gmail", for a sentence. */

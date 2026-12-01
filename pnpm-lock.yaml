@@ -6,6 +6,7 @@ settings:
 
 overrides:
   body-parser: 2.4.0
+  cross-spawn@>=7 <8: 7.1.2
   follow-redirects: 1.16.2
   markdown-it: 14.3.3
   katex: 0.18.2
@@ -290,8 +291,8 @@ importers:
         specifier: workspace:*
         version: link:../knowledge
       '@bendyline/gilde':
-        specifier: 0.3.16
-        version: 0.3.16
+        specifier: 0.3.17
+        version: 0.3.17
       esbuild:
         specifier: ^0.28.1
         version: 0.28.1
@@ -329,14 +330,14 @@ importers:
         specifier: workspace:*
         version: link:../service
       '@bendyline/squisq':
-        specifier: 2.14.5
-        version: 2.14.5(supports-color@8.1.1)
+        specifier: 2.14.6
+        version: 2.14.6(supports-color@8.1.1)
       '@bendyline/squisq-formats':
-        specifier: 2.8.28
-        version: 2.8.28(supports-color@8.1.1)
+        specifier: 2.8.29
+        version: 2.8.29(supports-color@8.1.1)
       '@bendyline/squisq-react':
-        specifier: 2.12.39
-        version: 2.12.39(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
+        specifier: 2.12.40
+        version: 2.12.40(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
       commander:
         specifier: ^15.0.0
         version: 15.0.0
@@ -674,14 +675,14 @@ importers:
         specifier: workspace:*
         version: link:../script-runtime
       '@bendyline/squisq':
-        specifier: 2.14.5
-        version: 2.14.5(supports-color@8.1.1)
+        specifier: 2.14.6
+        version: 2.14.6(supports-color@8.1.1)
       '@bendyline/squisq-formats':
-        specifier: 2.8.28
-        version: 2.8.28(supports-color@8.1.1)
+        specifier: 2.8.29
+        version: 2.8.29(supports-color@8.1.1)
       '@bendyline/squisq-react':
-        specifier: 2.12.39
-        version: 2.12.39(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
+        specifier: 2.12.40
+        version: 2.12.40(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
       '@capacitor/android':
         specifier: 8.5.2
         version: 8.5.2(@capacitor/core@8.5.2)
@@ -873,17 +874,17 @@ importers:
         specifier: workspace:*
         version: link:../sdk
       '@bendyline/gilde':
-        specifier: 0.3.16
-        version: 0.3.16
+        specifier: 0.3.17
+        version: 0.3.17
       '@bendyline/squisq':
-        specifier: 2.14.5
-        version: 2.14.5(supports-color@8.1.1)
+        specifier: 2.14.6
+        version: 2.14.6(supports-color@8.1.1)
       '@bendyline/squisq-cli':
-        specifier: 2.9.43
-        version: 2.9.43(supports-color@8.1.1)
+        specifier: 2.9.44
+        version: 2.9.44(supports-color@8.1.1)
       '@bendyline/squisq-formats':
-        specifier: 2.8.28
-        version: 2.8.28(supports-color@8.1.1)
+        specifier: 2.8.29
+        version: 2.8.29(supports-color@8.1.1)
       '@hono/node-server':
         specifier: 2.1.6
         version: 2.1.6(hono@4.13.16)
@@ -1032,23 +1033,23 @@ importers:
         specifier: workspace:*
         version: link:../client
       '@bendyline/squisq':
-        specifier: 2.14.5
-        version: 2.14.5(supports-color@8.1.1)
+        specifier: 2.14.6
+        version: 2.14.6(supports-color@8.1.1)
       '@bendyline/squisq-calc':
         specifier: 2.11.2
         version: 2.11.2(@ironcalc/wasm@0.8.4)
       '@bendyline/squisq-editor-react':
-        specifier: 2.14.5
-        version: 2.14.5(@ironcalc/wasm@0.8.4)(@types/react@19.2.17)(harper.js@2.7.0)(monaco-editor@0.50.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
+        specifier: 2.14.6
+        version: 2.14.6(@ironcalc/wasm@0.8.4)(@types/react@19.2.17)(harper.js@2.7.0)(monaco-editor@0.50.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
       '@bendyline/squisq-formats':
-        specifier: 2.8.28
-        version: 2.8.28(supports-color@8.1.1)
+        specifier: 2.8.29
+        version: 2.8.29(supports-color@8.1.1)
       '@bendyline/squisq-graph':
         specifier: 2.13.1
         version: 2.13.1
       '@bendyline/squisq-react':
-        specifier: 2.12.39
-        version: 2.12.39(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
+        specifier: 2.12.40
+        version: 2.12.40(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
       '@ironcalc/wasm':
         specifier: 0.8.4
         version: 0.8.4
@@ -1363,8 +1364,8 @@ packages:
     resolution: {integrity: sha512-4izFY30KFsgjYKhcQHXtxZIEnttHxKPbl9c6X/RZe8olWv+1/lzx2YbPcwCjw43hOAm1xOYT0yaMXzGuogepdw==}
     engines: {node: ^24.18.0 || >=26.0.0}
 
-  '@bendyline/gilde@0.3.16':
-    resolution: {integrity: sha512-L6+A534kw5URGBzo8nx/4+X10g5ji2RHe4X75oQBKRcSjbP6ystiYcgfUqI3vWNLGEKI3PLnfnTGcBu+W8jGiw==}
+  '@bendyline/gilde@0.3.17':
+    resolution: {integrity: sha512-ZJ7txV1Yvb28TU6zBX3BMvIssk+Nv01x2vIT336NnbiA0N6DwQFFhF41N8QhHjOT0wQKWAy5z/T5Sdi1+KDSLQ==}
 
   '@bendyline/squisq-calc@2.11.2':
     resolution: {integrity: sha512-5F73g6ZyO5/QtOgv4JTw2cycBGr26mVU11ajXf4+Ynz9uGh/mxdBfY3yXLKceUUUqRYiIfDd+X28FqkQXge3Ag==}
@@ -1380,13 +1381,13 @@ packages:
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     hasBin: true
 
-  '@bendyline/squisq-cli@2.9.43':
-    resolution: {integrity: sha512-fliYqQO/fDr/gTrd2KYfJefAsqVqaUwxNOvceihF1LOGFYDgwVxaMSXOTldBBxLIb/w2VWtTcwnd8Qz2zrk69g==}
+  '@bendyline/squisq-cli@2.9.44':
+    resolution: {integrity: sha512-Gp4pKCLok9m94loPsi+9Xy3rmNYuErFKpLa2pEAHYcfYlvj+h9yv3HYSQuMDx6BZ0pfEQYNLteNBHuIApbRjyA==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     hasBin: true
 
-  '@bendyline/squisq-editor-react@2.14.5':
-    resolution: {integrity: sha512-4qC+qR2WTY9Gw2aHagwogB6tSNPte2u48DgK6/wmCYPswYpdFJPgYdKTUncS/45Mfd/epqmE+ZUrXB1ufjwiWA==}
+  '@bendyline/squisq-editor-react@2.14.6':
+    resolution: {integrity: sha512-SKw1Pe/fGEgQojTc7wPvvucAsWu9UEarPpuWm3bfjXLfXVsURUJq05U33FXmZJNJlk6E/Ku1ZaJ1tcFkApkC9w==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       harper.js: ^2.7.0
@@ -1406,8 +1407,8 @@ packages:
       hyparquet:
         optional: true
 
-  '@bendyline/squisq-formats@2.8.28':
-    resolution: {integrity: sha512-CbxbWe7qyBj5/qRH/QaEafQsTp6LJjcBTC19/lFVFZa8sn/JSHjwo7Vco5pIBxVexXDQfcmIV1TCouRDM5sHSA==}
+  '@bendyline/squisq-formats@2.8.29':
+    resolution: {integrity: sha512-HRbhX9ZS+pBJwZI0JQuq+EIBZnaS2fMQyFRDsLNk62hAhg+LLwJ0VvNfxA9pORDQA6PFhkZy4TwtJ786bOHBqA==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       hyparquet: ^1.29.1
@@ -1419,8 +1420,8 @@ packages:
     resolution: {integrity: sha512-BltjR7oSAHGWkUrwZgAUapHJNN3Ke5HvQtRvd3DfVCDznmEEuLOqCGWEHU0r/Z+cWxcwSv+yE86o2OetSU0rNQ==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
-  '@bendyline/squisq-grid-react@2.11.55':
-    resolution: {integrity: sha512-Of4yjMAb+CShq9i/7no8dkvBk8oY8V/82s2/t4z2Dpg945b8v7ZYOwDlt4xJRb7gMPNtLS0XPYGJeaitcVGjuA==}
+  '@bendyline/squisq-grid-react@2.11.56':
+    resolution: {integrity: sha512-0iD+irufURRvhpWCxvljTkwZJj2ZWq/yZZecA/ETmncy8PXBUzNvj3HBVO6trfHu0eGYKzaexxqqwu5dKBkd6w==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
@@ -1433,15 +1434,15 @@ packages:
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
 
-  '@bendyline/squisq-react@2.12.39':
-    resolution: {integrity: sha512-ckmiQ4lsFJql0qeZB9te8JdnDvyCidfr5nK1nvQJhIDVP2PwVPfQIAMMYew1XL2BXHZGyEonhrylBerw5RsFzw==}
+  '@bendyline/squisq-react@2.12.40':
+    resolution: {integrity: sha512-6jF+Zz6ZcGDmenpTaULKdUoohCNVBz/0jO660/OtzfIYSq6feRGPEC8ONMwPGVQHJ5PviwfB/ZGtH6nx/g9MGw==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
 
-  '@bendyline/squisq-video-react@2.5.42':
-    resolution: {integrity: sha512-XREq+8ZC89CEospRUMNMxp//em0Ioxh4nPLtLiZ8lJPmhOi8qRc6kR2VUdYaWBh85MYnZpT5I3RZwNzUfyUcKw==}
+  '@bendyline/squisq-video-react@2.5.43':
+    resolution: {integrity: sha512-Sd8ZiNwIPQpUqKvjxDLL0v6ZCWNKfjOusHdBOaaYxV5RRL0zWlggQQ7CIk1eJA9+kllvL5p6mEv1W8997gVw/A==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
     peerDependencies:
       react: ^18.0.0 || ^19.0.0
@@ -1451,16 +1452,16 @@ packages:
     resolution: {integrity: sha512-xV2RQVHH7FosLjVO/0hFe3m1oJblYMe75BGIRCgm3UMeUjxc4iADylJnbeq53aMOVK/pC7zll4XpdJVvgIrKKw==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
-  '@bendyline/squisq-video@2.4.32':
-    resolution: {integrity: sha512-p+qNj93puN9spQQF8iKqk+KqYru9GO8gYwXQ/nWhcySNwU4HK5QHePr/dt3LWtXr50qzDBU4NhdWl2O7SrwuzA==}
+  '@bendyline/squisq-video@2.4.33':
+    resolution: {integrity: sha512-WYn2Tgams+4Qy8u7HmzhNwmevEGCquEdWSNDJPVT+NwiMWtwUY9wy1znOVOKXRL7BOYXZDYol7ri3A+B6/+RVw==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
   '@bendyline/squisq@2.13.20':
     resolution: {integrity: sha512-/99wo4oqsHxMrWczCZCo1oVhO4gijkh66CVLbS10EGOj7ujLydgvBikwvxLBs4mD0Ts94QOabpS1rW5ujZ51LA==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
-  '@bendyline/squisq@2.14.5':
-    resolution: {integrity: sha512-sRR8p8kXX7CHhpof6WZtk79FVj3c4+OyvdvG8fVnX5TRb4HA/q1ECjxLNKaooiqRneCnguE723ShQgAzD4/khw==}
+  '@bendyline/squisq@2.14.6':
+    resolution: {integrity: sha512-WNheLYFaolNc+vezuOQG7yeGWrobcJBAerw0YCY/fhR6lAYl7pk9O65ykxidvbihDeWqQd+jin+WjjDtC6zRDQ==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0}
 
   '@biomejs/biome@1.9.4':
@@ -4899,8 +4900,8 @@ packages:
   cross-dirname@0.1.0:
     resolution: {integrity: sha512-+R08/oI0nl3vfPcqftZRpytksBXDzOUveBq/NBVx0sUp1axwzPQrKinNx5yd5sxPu8j1wIy8AfnVQ+5eFdha6Q==}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   crypto-random-string@4.0.0:
@@ -9079,7 +9080,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/gilde@0.3.16': {}
+  '@bendyline/gilde@0.3.17': {}
 
   '@bendyline/squisq-calc@2.11.2(@ironcalc/wasm@0.8.4)':
     optionalDependencies:
@@ -9096,25 +9097,25 @@ snapshots:
       - hyparquet
       - supports-color
 
-  '@bendyline/squisq-cli@2.9.43(supports-color@8.1.1)':
+  '@bendyline/squisq-cli@2.9.44(supports-color@8.1.1)':
     dependencies:
-      '@bendyline/squisq': 2.14.5(supports-color@8.1.1)
-      '@bendyline/squisq-formats': 2.8.28(supports-color@8.1.1)
-      '@bendyline/squisq-video': 2.4.32(supports-color@8.1.1)
+      '@bendyline/squisq': 2.14.6(supports-color@8.1.1)
+      '@bendyline/squisq-formats': 2.8.29(supports-color@8.1.1)
+      '@bendyline/squisq-video': 2.4.33(supports-color@8.1.1)
       commander: 12.1.0
       playwright-core: 1.63.0
     transitivePeerDependencies:
       - hyparquet
       - supports-color
 
-  '@bendyline/squisq-editor-react@2.14.5(@ironcalc/wasm@0.8.4)(@types/react@19.2.17)(harper.js@2.7.0)(monaco-editor@0.50.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)':
+  '@bendyline/squisq-editor-react@2.14.6(@ironcalc/wasm@0.8.4)(@types/react@19.2.17)(harper.js@2.7.0)(monaco-editor@0.50.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)':
     dependencies:
-      '@bendyline/squisq': 2.14.5(supports-color@8.1.1)
+      '@bendyline/squisq': 2.14.6(supports-color@8.1.1)
       '@bendyline/squisq-calc': 2.11.2(@ironcalc/wasm@0.8.4)
-      '@bendyline/squisq-formats': 2.8.28(supports-color@8.1.1)
-      '@bendyline/squisq-grid-react': 2.11.55(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
-      '@bendyline/squisq-react': 2.12.39(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
-      '@bendyline/squisq-video-react': 2.5.42(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
+      '@bendyline/squisq-formats': 2.8.29(supports-color@8.1.1)
+      '@bendyline/squisq-grid-react': 2.11.56(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
+      '@bendyline/squisq-react': 2.12.40(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
+      '@bendyline/squisq-video-react': 2.5.43(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
       '@fortawesome/fontawesome-free': 7.3.1
       '@tiptap/core': 2.27.3(@tiptap/pm@2.27.3)
       '@tiptap/extension-heading': 2.27.3(@tiptap/core@2.27.3(@tiptap/pm@2.27.3))
@@ -9158,9 +9159,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/squisq-formats@2.8.28(supports-color@8.1.1)':
+  '@bendyline/squisq-formats@2.8.29(supports-color@8.1.1)':
     dependencies:
-      '@bendyline/squisq': 2.14.5(supports-color@8.1.1)
+      '@bendyline/squisq': 2.14.6(supports-color@8.1.1)
       '@pdf-lib/fontkit': 1.1.1
       '@pdf-lib/upng': 1.0.1
       '@xmldom/xmldom': 0.9.12
@@ -9172,9 +9173,9 @@ snapshots:
 
   '@bendyline/squisq-graph@2.13.1': {}
 
-  '@bendyline/squisq-grid-react@2.11.55(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)':
+  '@bendyline/squisq-grid-react@2.11.56(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)':
     dependencies:
-      '@bendyline/squisq': 2.14.5(supports-color@8.1.1)
+      '@bendyline/squisq': 2.14.6(supports-color@8.1.1)
       '@tanstack/react-virtual': 3.14.13(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
@@ -9191,9 +9192,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/squisq-react@2.12.39(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)':
+  '@bendyline/squisq-react@2.12.40(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)':
     dependencies:
-      '@bendyline/squisq': 2.14.5(supports-color@8.1.1)
+      '@bendyline/squisq': 2.14.6(supports-color@8.1.1)
       '@bendyline/squisq-graph': 2.13.1
       mermaid: 11.17.2
       react: 19.2.8
@@ -9201,11 +9202,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/squisq-video-react@2.5.42(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)':
+  '@bendyline/squisq-video-react@2.5.43(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)':
     dependencies:
-      '@bendyline/squisq': 2.14.5(supports-color@8.1.1)
-      '@bendyline/squisq-react': 2.12.39(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
-      '@bendyline/squisq-video': 2.4.32(supports-color@8.1.1)
+      '@bendyline/squisq': 2.14.6(supports-color@8.1.1)
+      '@bendyline/squisq-react': 2.12.40(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(supports-color@8.1.1)
+      '@bendyline/squisq-video': 2.4.33(supports-color@8.1.1)
       '@ffmpeg/core': 0.12.10
       '@ffmpeg/ffmpeg': 0.12.15
       '@ffmpeg/util': 0.12.2
@@ -9224,9 +9225,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/squisq-video@2.4.32(supports-color@8.1.1)':
+  '@bendyline/squisq-video@2.4.33(supports-color@8.1.1)':
     dependencies:
-      '@bendyline/squisq': 2.14.5(supports-color@8.1.1)
+      '@bendyline/squisq': 2.14.6(supports-color@8.1.1)
       '@ffmpeg/ffmpeg': 0.12.15
       '@ffmpeg/util': 0.12.2
     transitivePeerDependencies:
@@ -9249,7 +9250,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/squisq@2.14.5(supports-color@8.1.1)':
+  '@bendyline/squisq@2.14.6(supports-color@8.1.1)':
     dependencies:
       '@bendyline/squisq-graph': 2.13.1
       genson-js: 0.0.8
@@ -9846,7 +9847,7 @@ snapshots:
       '@ionic/utils-process': 2.1.12(supports-color@8.1.1)
       '@ionic/utils-stream': 3.1.7(supports-color@8.1.1)
       '@ionic/utils-terminal': 2.3.5(supports-color@8.1.1)
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@8.1.1)
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -9974,7 +9975,7 @@ snapshots:
 
   '@malept/cross-spawn-promise@2.0.0':
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
 
   '@malept/flatpak-bundler@0.4.0(supports-color@8.1.1)':
     dependencies:
@@ -10012,7 +10013,7 @@ snapshots:
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.0
       express: 5.2.1(supports-color@8.1.1)
@@ -10034,7 +10035,7 @@ snapshots:
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.0
       express: 5.2.1(supports-color@8.1.1)
@@ -12344,7 +12345,7 @@ snapshots:
       '@types/debug': 4.1.13
       builder-util-runtime: 9.7.0(supports-color@8.1.1)
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3(supports-color@8.1.1)
       fs-extra: 10.1.0
       http-proxy-agent: 7.0.2(supports-color@8.1.1)
@@ -12641,7 +12642,7 @@ snapshots:
   cross-dirname@0.1.0:
     optional: true
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -13251,7 +13252,7 @@ snapshots:
 
   execa@4.1.0:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 5.2.0
       human-signals: 1.1.1
       is-stream: 2.0.1
@@ -13263,7 +13264,7 @@ snapshots:
 
   execa@8.0.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       get-stream: 8.0.1
       human-signals: 5.0.0
       is-stream: 3.0.0
@@ -13276,7 +13277,7 @@ snapshots:
   execa@9.6.1:
     dependencies:
       '@sindresorhus/merge-streams': 4.0.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       figures: 6.1.0
       get-stream: 9.0.1
       human-signals: 8.0.1
@@ -13435,7 +13436,7 @@ snapshots:
 
   foreground-child@3.3.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       signal-exit: 4.1.0
 
   form-data@4.0.6:

@@ -79,10 +79,18 @@ concurrency:
 # they are, because quality.yml fans the same work across more, smaller jobs.
 # When one is approached, move more of the chain into a phase rather than
 # raise it.
+#
+# Every job names ubuntu-24.04, never ubuntu-latest (Ubuntu 26.04 since
+# 2026-11-06). The container images this run builds use ubuntu-24.04 runners
+# and an ubuntu:24.04 base, and they install from the pnpm store these jobs
+# bank. On 2026-11-30 these jobs filled that store on 26.04, with a node-pty
+# compiled there, and every x64 image failed to load it. The store key now
+# names the image too (.github/actions/setup-workspace), so this pin is what
+# lets the image builds reuse a warm store from the same run.
 jobs:
   verify:
     name: Verify release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -161,7 +169,7 @@ jobs:
 
   verify-stability:
     name: Verify release (stability pass ${{ matrix.pass }} of 3)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # `validate`'s `test:stability` repeats the UI, service and CLI TUI suites
     # twice after `test:ci` ran them once; here each repeat gets a runner. Not
     # fail-fast: whether a flake reproduces in the other pass is the point.
@@ -198,7 +206,7 @@ jobs:
 
   verify-e2e:
     name: Verify release (Electron and browser E2E)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -232,7 +240,7 @@ jobs:
   release:
     name: Publish packages
     needs: [verify, verify-stability, verify-e2e]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # npm publish-time scanning can now delay artifact availability for tens of
     # minutes. Leave room for the 40-minute registry verifier plus build,
     # publishing, and the clean-consumer checks that follow availability.

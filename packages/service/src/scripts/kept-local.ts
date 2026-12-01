@@ -9,7 +9,7 @@
 
 import { type KeptLocalSource, parseTaskRef, stepOwnerGezelId } from '@bendyline/gezel';
 import type { ChatManager } from '../chat/manager.js';
-import { type KeptLocalArea, KeptLocalData, taskArtifactFolder } from '../connectors/kept-local.js';
+import { KeptLocalData, taskArtifactFolder } from '../connectors/kept-local.js';
 import type { Store } from '../fs/store.js';
 import { keptMemoryTag } from '../memory/daily-markdown.js';
 
@@ -40,28 +40,24 @@ export class ScriptKeptLocal {
     this.data = new KeptLocalData(store);
   }
 
-  /** The kept area an artifact path is in, or undefined when there is none. */
-  async areaFor(caller: ScriptCaller, path: string): Promise<KeptLocalArea | undefined> {
+  /** The connections that keep an artifact path here; empty when none does. */
+  async sourcesFor(caller: ScriptCaller, path: string): Promise<KeptLocalSource[]> {
     const areas = await this.data.areas(caller.projectId);
-    const byPath = this.data.areaForPath(areas, path);
-    if (byPath || areas.length === 0) return byPath;
+    if (areas.length === 0) return [];
     const file = await this.store
       .resolveProjectArtifactReadPath(caller.projectId, path)
       .catch(() => null);
-    return file ? this.data.areaForFile(caller.projectId, areas, file) : undefined;
+    return this.data.sourcesFor(caller.projectId, areas, path, file);
   }
 
   /** A listing as this run may see it. */
   async visible<T extends { path: string }>(caller: ScriptCaller, entries: T[]): Promise<T[]> {
     const areas = await this.data.areas(caller.projectId);
     if (areas.length === 0) return entries;
-    const kept = entries.filter((e) => this.data.areaForPath(areas, e.path));
-    if (kept.length === 0) return entries;
-    if (await this.withheld(caller)) return entries.filter((e) => !kept.includes(e));
-    await this.shown(
-      caller,
-      kept.flatMap((e) => this.data.areaForPath(areas, e.path)?.source ?? []),
-    );
+    const sources = entries.map((e) => this.data.sourcesForPath(areas, e.path));
+    if (sources.every((s) => s.length === 0)) return entries;
+    if (await this.withheld(caller)) return entries.filter((_, i) => sources[i]?.length === 0);
+    await this.shown(caller, sources.flat());
     return entries;
   }
 

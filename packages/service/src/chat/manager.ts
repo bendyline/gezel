@@ -46,6 +46,7 @@ import {
   resolveSocialMode,
   routingRequestText,
   selectPersonNotes,
+  shownPersonNoteEntries,
   stateAnswerTool,
   stepDeliverableTarget,
   stepOwnerGezelId,
@@ -3584,14 +3585,13 @@ export class ChatManager extends LocalEngineRuntime {
         const file = await this.store
           .resolveProjectArtifactReadPath(record.projectId, path)
           .catch(() => null);
-        const area =
-          this.keptLocal.areaForPath(areas, path) ??
-          (file ? await this.keptLocal.areaForFile(record.projectId, areas, file) : undefined);
-        if (!area) return null;
+        const sources = await this.keptLocal.sourcesFor(record.projectId, areas, path, file);
+        if (sources.length === 0) return null;
         if (!runsHere) {
-          return `A picture from ${area.source.name} was left out: ${area.source.name} stays on this computer, and this chat runs on a cloud AI.`;
+          const names = sourceNames(sources);
+          return `A picture from ${names} was left out: ${names} stays on this computer, and this chat runs on a cloud AI.`;
         }
-        await this.markRecordKeptLocal(record, [area.source]);
+        await this.markRecordKeptLocal(record, sources);
         return null;
       },
     };
@@ -3610,7 +3610,7 @@ export class ChatManager extends LocalEngineRuntime {
     if (areas.length === 0) return [];
     const task = await this.store.readTask(projectId, num).catch(() => null);
     const folders = [taskArtifactFolder(num), ...(task?.artifactDir ? [task.artifactDir] : [])];
-    return folders.flatMap((folder) => this.keptLocal.areaForPath(areas, folder)?.source ?? []);
+    return uniqueSources(folders.flatMap((folder) => this.keptLocal.sourcesForPath(areas, folder)));
   }
 
   /**
@@ -15016,10 +15016,10 @@ export class ChatManager extends LocalEngineRuntime {
       for (const id of [state.record.projectId, ...linkedProjectIds]) {
         keptAreas.set(id, await this.keptLocal.areas(id));
       }
-      const keptAreaFor = (projectId: string | undefined, path: string | undefined) =>
+      const keptSourcesFor = (projectId: string | undefined, path: string | undefined) =>
         projectId && path
-          ? this.keptLocal.areaForPath(keptAreas.get(projectId) ?? [], path)
-          : undefined;
+          ? this.keptLocal.sourcesForPath(keptAreas.get(projectId) ?? [], path)
+          : [];
       const evidenceLedger = this.evidenceLedgers.get(state.record.id);
       // Captured by the probe callback so telemetry exists even when the
       // floor/hydration turn the whole retrieval into null — the exact blind
@@ -15050,7 +15050,7 @@ export class ChatManager extends LocalEngineRuntime {
           ? {}
           : {
               omitArtifact: (projectId: string, path: string) =>
-                keptAreaFor(projectId, path) !== undefined,
+                keptSourcesFor(projectId, path).length > 0,
               omitKeptLocalMemory: true,
             }),
         ...(contextWindow ? { contextWindow } : {}),
@@ -15120,7 +15120,7 @@ export class ChatManager extends LocalEngineRuntime {
       state.retrievalQueryHashes = already;
       if (runsHere) {
         const sources = result.hits.flatMap((hit) =>
-          hit.source === 'artifacts' ? (keptAreaFor(hit.projectId, hit.path)?.source ?? []) : [],
+          hit.source === 'artifacts' ? keptSourcesFor(hit.projectId, hit.path) : [],
         );
         const tags = result.hits.flatMap((hit) => (hit.memory?.kept ? [hit.memory.kept] : []));
         await this.markRecordKeptLocal(state.record, [
@@ -16101,14 +16101,6 @@ export class ChatManager extends LocalEngineRuntime {
       : ((await this.memory.allEntries?.('user', USER_MEMORY_ID).catch(() => [])) ?? []).filter(
           (entry) => runsHere || !entry.source?.kept,
         );
-    if (runsHere) {
-      await this.markRecordKeptLocal(
-        record,
-        await this.keptLocal.sourcesForTags(
-          personEntries.flatMap((entry) => (entry.source?.kept ? [entry.source.kept] : [])),
-        ),
-      );
-    }
     // What this session's model may not read here, and what it is told of it.
     const keptAreas = runsHere ? [] : await this.keptLocal.areas(record.projectId);
     const voorman =
@@ -16901,6 +16893,18 @@ export class ChatManager extends LocalEngineRuntime {
     // the prompt that go with it: a solo lead (`on`) or a crew (`off`).
     const generalistKickoff: GeneralistMode =
       (await this.newProjectMode(config)) === 'solo' ? 'on' : 'off';
+    const personNotesMaxChars = PROMPT_FOOTPRINT_POLICY[promptFootprint].personNotesMaxChars;
+    // Marked for the notes the prompt holds, not every note the person has:
+    // the mark pins the session here and fences its task's folders.
+    if (runsHere) {
+      const shown = shownPersonNoteEntries(personEntries, personNotesMaxChars);
+      await this.markRecordKeptLocal(
+        record,
+        await this.keptLocal.sourcesForTags(
+          shown.flatMap((entry) => (entry.source?.kept ? [entry.source.kept] : [])),
+        ),
+      );
+    }
     const systemInstructions = buildInstructions({
       name: gezel?.name ?? 'Agent',
       // Session stamp wins over the live config flag: a TUI-created
@@ -16909,10 +16913,7 @@ export class ChatManager extends LocalEngineRuntime {
       ...(gezel?.id ? { gezelId: gezel.id } : {}),
       about: aboutText,
       ...(lessonsMd.trim() ? { lessons: lessonsMd.trim() } : {}),
-      personNotes: selectPersonNotes(
-        personEntries ?? [],
-        PROMPT_FOOTPRINT_POLICY[promptFootprint].personNotesMaxChars,
-      ),
+      personNotes: selectPersonNotes(personEntries, personNotesMaxChars),
       ...((gezel?.parsed.frontmatter.traits?.length ?? 0) > 0
         ? { traits: gezel!.parsed.frontmatter.traits!.map((t) => t.text) }
         : {}),

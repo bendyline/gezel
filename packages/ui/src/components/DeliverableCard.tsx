@@ -10,6 +10,7 @@ import {
   saveCopyFileName,
 } from '@bendyline/gezel';
 import { useContext, useEffect, useState } from 'react';
+import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { formatAbsoluteTime, formatRelativeTime } from '../relative-time.js';
 import { DeliverableCover, hasTextCover } from './DeliverableCover.js';
@@ -159,7 +160,7 @@ export function DeliverableCard({
       });
       if (!result.ok) setError(result.error);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(apiErrorMessage(err));
     }
   };
 
@@ -178,7 +179,7 @@ export function DeliverableCard({
       const { saveDocumentExport } = await import('./DocumentExport/save-document-export.js');
       await saveDocumentExport(blob, saveCopyFileName(workTitle, deliverable.path) ?? name);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(apiErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -219,7 +220,7 @@ export function DeliverableCard({
         );
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(apiErrorMessage(err));
     } finally {
       setBusy(false);
     }

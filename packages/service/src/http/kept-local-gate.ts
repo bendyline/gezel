@@ -44,10 +44,10 @@ export class KeptLocalGate {
 
   /** Whether an entry must be left out of what the caller is given. */
   hidesPath(artifactPath: string): boolean {
-    const area = this.data.areaForPath(this.areas, artifactPath);
-    if (!area) return false;
+    const sources = this.data.sourcesForPath(this.areas, artifactPath);
+    if (sources.length === 0) return false;
     if (this.withheld) return true;
-    this.shownSources.push(area.source);
+    this.shownSources.push(...sources);
     return false;
   }
 
@@ -56,12 +56,10 @@ export class KeptLocalGate {
    * path the read will open, when the route knows it.
    */
   async refusal(artifactPath: string, file?: string | null): Promise<string | null> {
-    const area =
-      this.data.areaForPath(this.areas, artifactPath) ??
-      (file ? await this.data.areaForFile(this.projectId, this.areas, file) : undefined);
-    if (!area) return null;
-    if (this.withheld) return keptLocalRefusal([area.source]);
-    this.shownSources.push(area.source);
+    const sources = await this.data.sourcesFor(this.projectId, this.areas, artifactPath, file);
+    if (sources.length === 0) return null;
+    if (this.withheld) return keptLocalRefusal(sources);
+    this.shownSources.push(...sources);
     return null;
   }
 
@@ -191,8 +189,9 @@ export async function carryKeptLocal(
   to: string,
 ): Promise<void> {
   const data = new KeptLocalData(ctx.store);
-  const area = data.areaForPath(await data.areas(projectId), from);
-  if (area) await data.remember(projectId, [to], [area.source]);
+  for (const { path, source } of data.carried(await data.areas(projectId), from, to)) {
+    await data.remember(projectId, [path], [source]);
+  }
 }
 
 /**

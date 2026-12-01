@@ -81,16 +81,13 @@ export function memoryScopeOfSource(source: string | undefined): MemoryScope | n
  * go stale and examples belong to one craft, so neither stands here; they
  * still come back through recall when a message asks for them.
  */
-export function selectPersonNotes(
-  entries: readonly { text: string; kind?: MemoryKind; day: string }[],
-  maxChars: number,
-): string[] {
+export function selectPersonNotes(entries: readonly PersonNoteEntry[], maxChars: number): string[] {
   const seen = new Set<string>();
   const picked: string[] = [];
   let used = 0;
   for (const entry of [...entries].sort((a, b) => b.day.localeCompare(a.day))) {
     if (entry.kind === 'status' || entry.kind === 'example') continue;
-    const text = entry.text.replace(/\s+/g, ' ').trim();
+    const text = personNoteText(entry.text);
     const key = text.toLocaleLowerCase();
     if (!text || seen.has(key)) continue;
     if (used + text.length + 3 > maxChars) continue;
@@ -99,6 +96,31 @@ export function selectPersonNotes(
     used += text.length + 3;
   }
   return picked;
+}
+
+/**
+ * The entries whose words {@link selectPersonNotes} shows, with every repeat
+ * of a shown note: what a session was actually shown. A session that keeps
+ * data on this computer is marked from these, never from the whole list.
+ */
+export function shownPersonNoteEntries<T extends PersonNoteEntry>(
+  entries: readonly T[],
+  maxChars: number,
+): T[] {
+  const shown = new Set(
+    selectPersonNotes(entries, maxChars).map((text) => text.toLocaleLowerCase()),
+  );
+  return entries.filter((entry) => shown.has(personNoteText(entry.text).toLocaleLowerCase()));
+}
+
+export interface PersonNoteEntry {
+  text: string;
+  kind?: MemoryKind;
+  day: string;
+}
+
+function personNoteText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
 }
 
 /**

@@ -2342,6 +2342,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     const writerFlagsForFailures = {
       artifactWriterAvailable: knownToolNamesForFailures.has('write_artifact'),
       workspaceWriterAvailable: knownToolNamesForFailures.has('write_file'),
+      listerAvailable:
+        knownToolNamesForFailures.has('list_artifacts') ||
+        knownToolNamesForFailures.has('list_dir'),
     };
     const failureTracker = new ToolFailureTracker({
       surgicalEditsAvailable: surgicalEditsAvailableForFailures,

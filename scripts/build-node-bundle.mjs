@@ -49,6 +49,7 @@ import {
   verifyRuntimeDeclarationAssets,
 } from './prune-runtime-files.mjs';
 import { stageSharpCompatibilityStub, verifySharpCompatibilityTree } from './sharp-compat.mjs';
+import { verifyDeployedNodePty } from './verify-deployed-node-pty.mjs';
 
 const exec = promisify(execFile);
 
@@ -177,18 +178,7 @@ async function main() {
   // complete relocatable bundle must. The service imports it lazily, so
   // exercise the deployed native module explicitly or a deployment-only merge
   // failure would stay hidden until a user ran their first terminal command.
-  const nodePtyUrl = pathToFileURL(
-    join(target, 'node_modules', 'node-pty', 'lib', 'index.js'),
-  ).href;
-  await exec(
-    process.execPath,
-    [
-      '--input-type=module',
-      '-e',
-      `const p=await import(${JSON.stringify(nodePtyUrl)}); if(typeof p.spawn!=='function') throw new Error('bundled node-pty spawn export missing');`,
-    ],
-    { cwd: target, maxBuffer: 16 * 1024 * 1024 },
-  );
+  await verifyDeployedNodePty(target);
 
   // Main-service import does not touch the lazy local-ML path. Import both
   // optional libraries explicitly so a missing Sharp stub or merge omission

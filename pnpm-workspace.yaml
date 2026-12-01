@@ -52,6 +52,7 @@ minimumReleaseAgeExclude:
   # Exact security fixes for the release audit; no package-wide age exemption.
   - "@modelcontextprotocol/sdk@1.32.2"
   - "body-parser@2.4.0"
+  - "cross-spawn@7.1.2"
   - "ip-address@10.7.5"
   - "nodemailer@10.2.1"
   - "qs@6.16.1"
@@ -118,6 +119,9 @@ ignoredOptionalDependencies:
 overrides:
   # Security floors for the October 2026 release audit; preserve major APIs.
   "body-parser": "2.4.0"
+  # Windows batch-file command injection (GHSA-ghv9-86vm-4v8m, critical), fixed
+  # in 7.1.0; 7.1.2 also gives a batch file found in PATH its own %~dp0 again.
+  "cross-spawn@>=7 <8": "7.1.2"
   "follow-redirects": "1.16.2"
   "markdown-it": "14.3.3"
   "katex": "0.18.2"

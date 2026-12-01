@@ -42,8 +42,11 @@ person can do.
 
 The last two are in `projects/{id}/kept-local.json`, through
 `Store.readKeptLocal` / `updateKeptLocal`. Every entry names its connection, so
-allowing cloud models for it releases everything it covers. The list folds
-files into folders past 2,000 entries: wider, never narrower.
+allowing cloud models for it releases everything it covers. A path that more
+than one connection's data reached has an entry for each, and a reader is told
+every connection that covers what it opens, so allowing one releases only its
+own. A renamed artifact or folder takes its entries with it. The list folds
+files into folders past 2,000 entries, per connection: wider, never narrower.
 
 ## Reads
 

@@ -102,6 +102,12 @@ export interface ToolFailureTrackerOpts {
    */
   artifactWriterAvailable?: boolean;
   workspaceWriterAvailable?: boolean;
+  /**
+   * Whether `list_artifacts` or `list_dir` is on this turn's roster. Without
+   * one, "list the directory" is advice the model cannot follow, so the
+   * corrective tells it to stop guessing instead.
+   */
+  listerAvailable?: boolean;
 }
 
 /** What a provider keeps of the failing call that ended its tool loop. */
@@ -139,6 +145,7 @@ export class ToolFailureTracker {
   private readonly delegationAvailable: boolean;
   private readonly artifactWriterAvailable: boolean;
   private readonly workspaceWriterAvailable: boolean;
+  private readonly listerAvailable: boolean;
 
   constructor(opts: ToolFailureTrackerOpts = {}) {
     this.softWarningAt = opts.softWarningAt ?? SOFT_WARNING_AT_DEFAULT;
@@ -147,6 +154,7 @@ export class ToolFailureTracker {
     this.delegationAvailable = opts.delegationAvailable ?? false;
     this.artifactWriterAvailable = opts.artifactWriterAvailable ?? false;
     this.workspaceWriterAvailable = opts.workspaceWriterAvailable ?? false;
+    this.listerAvailable = opts.listerAvailable ?? false;
   }
 
   /**
@@ -238,7 +246,7 @@ export class ToolFailureTracker {
       }
       if (fails >= this.softWarningAt) {
         return {
-          output: `${output}\n\n[runtime] This is your ${ordinalSuffix(fails)} consecutive \`${toolName}\` on a path that does not exist. The call shape is fine — the file is not there, and reading it again cannot create it. ${missingPathRemedy(this.artifactWriterAvailable, this.workspaceWriterAvailable)}`,
+          output: `${output}\n\n[runtime] This is your ${ordinalSuffix(fails)} consecutive \`${toolName}\` on a path that does not exist. The call shape is fine — the file is not there, and reading it again cannot create it. ${missingPathRemedy(this.artifactWriterAvailable, this.workspaceWriterAvailable, this.listerAvailable)}`,
           shouldAbort: false,
           count: fails,
           missingPath: true,
@@ -333,9 +341,10 @@ export class ToolFailureTracker {
     missingPath?: boolean;
     artifactWriterAvailable?: boolean;
     workspaceWriterAvailable?: boolean;
+    listerAvailable?: boolean;
   }): string {
     if (opts.missingPath) {
-      return `[${opts.providerLabel}] aborting — \`${opts.toolName}\` answered "not found" ${opts.count} times in a row this turn. The path does not exist and reading it again cannot create it. ${missingPathRemedy(opts.artifactWriterAvailable ?? false, opts.workspaceWriterAvailable ?? false)}`;
+      return `[${opts.providerLabel}] aborting — \`${opts.toolName}\` answered "not found" ${opts.count} times in a row this turn. The path does not exist and reading it again cannot create it. ${missingPathRemedy(opts.artifactWriterAvailable ?? false, opts.workspaceWriterAvailable ?? false, opts.listerAvailable ?? false)}`;
     }
     if (opts.transportFailure) {
       return `[${opts.providerLabel}] aborting — Gezel's internal tool connection failed ${opts.count} times in this turn. The calls were not rejected by their schemas; the local service backchannel was unavailable, so changing tools or arguments cannot recover this turn.`;
@@ -418,6 +427,7 @@ export class ToolFailureTracker {
     delegationAvailable: boolean;
     artifactWriterAvailable: boolean;
     workspaceWriterAvailable: boolean;
+    listerAvailable?: boolean;
   }): TurnAbortError {
     const { loop } = args;
     return ToolFailureTracker.buildAbort({
@@ -433,6 +443,7 @@ export class ToolFailureTracker {
             missingPath: true,
             artifactWriterAvailable: args.artifactWriterAvailable,
             workspaceWriterAvailable: args.workspaceWriterAvailable,
+            listerAvailable: args.listerAvailable ?? false,
           }
         : {}),
     });
@@ -449,6 +460,7 @@ export class ToolFailureTracker {
     missingPath?: boolean;
     artifactWriterAvailable?: boolean;
     workspaceWriterAvailable?: boolean;
+    listerAvailable?: boolean;
   }): TurnAbortError {
     return new TurnAbortError(
       ToolFailureTracker.buildAbortMessage(opts),
@@ -476,18 +488,25 @@ function isMissingPathReadFailure(toolName: string, output: string): boolean {
 }
 
 /**
- * Name only the writer the turn actually wired — a hint that prescribes an
- * absent tool is the McKinley Park shape (ADR 0001).
+ * Name only the writer and lister the turn actually wired — a hint that
+ * prescribes an absent tool is the McKinley Park shape (ADR 0001).
  */
-function missingPathRemedy(artifactWriter: boolean, workspaceWriter: boolean): string {
+function missingPathRemedy(
+  artifactWriter: boolean,
+  workspaceWriter: boolean,
+  lister: boolean,
+): string {
+  const otherwise = lister
+    ? 'Otherwise list the directory once and read the real path.'
+    : 'Otherwise stop guessing: read only paths that appear exactly in your instructions or in a file you have already read.';
   if (artifactWriter && workspaceWriter) {
-    return 'If a gate or check named this path as YOUR deliverable, create it now: paths under `tasks/<n>/` are artifacts — `write_artifact`; other paths are workspace files — `write_file`. Otherwise list the directory once and read the real path.';
+    return `If a gate or check named this path as YOUR deliverable, create it now: paths under \`tasks/<n>/\` are artifacts — \`write_artifact\`; other paths are workspace files — \`write_file\`. ${otherwise}`;
   }
   if (artifactWriter) {
-    return 'If a gate or check named this path as YOUR deliverable, create it now with `write_artifact` at exactly that path. Otherwise list the directory once and read the real path.';
+    return `If a gate or check named this path as YOUR deliverable, create it now with \`write_artifact\` at exactly that path. ${otherwise}`;
   }
   if (workspaceWriter) {
-    return 'If a gate or check named this path as YOUR deliverable, create it now with `write_file` at exactly that path. Otherwise list the directory once and read the real path.';
+    return `If a gate or check named this path as YOUR deliverable, create it now with \`write_file\` at exactly that path. ${otherwise}`;
   }
   return 'This roster cannot create files: record the blocker in a task note and end the turn instead of reading the path again.';
 }

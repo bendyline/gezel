@@ -9,6 +9,7 @@ import {
 } from '@bendyline/gezel';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
 import {
+  assertNotAgentCliSettingsDestination,
   assertNotAgentCliSettingsPath,
   assertNotGitControlPath,
   resolveInside,
@@ -358,6 +359,13 @@ export class DiffpackDraftStore {
       throw new WorkspaceEditError(`invalid destination "${input.to}"`, 'invalid-range');
     }
     await this.refuseGitControl(projectId, to, ...(from ? [from] : []));
+    // A folder moved or copied to `.claude` brings any `settings.json` it holds.
+    if (from) {
+      await assertNotAgentCliSettingsDestination(
+        await this.store.projectWorkspaceDir(projectId),
+        to,
+      );
+    }
     const current = await this.listOperations(projectId, packId);
     const drafted = await this.listDraftedPaths(projectId, packId);
     const deletions = await this.listDeletions(projectId, packId);

@@ -5,8 +5,10 @@ import type { KeptLocalSource } from '@bendyline/gezel';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../fs/store.js';
+import { TaskManager } from '../tasks/manager.js';
 import type { ServiceContext } from './context.js';
 import { connectorRoutes } from './routes/connectors.js';
+import { projectTaskRoutes } from './routes/project-tasks.js';
 import { projectRoutes } from './routes/projects.js';
 import { referencePreviewRoutes } from './routes/reference-preview.js';
 import { reportActionRoutes } from './routes/report-actions.js';
@@ -88,6 +90,7 @@ function as(caller: Caller, opts: { kept?: KeptLocalSource[] } = {}) {
       getSessionRecord: async () => null,
     },
     history: { log: async () => {} },
+    tasks: new TaskManager(store),
     catalog: { list: async () => [] },
     git: {},
     contentIndex: {
@@ -134,6 +137,7 @@ function as(caller: Caller, opts: { kept?: KeptLocalSource[] } = {}) {
   });
   for (const routes of [
     projectRoutes,
+    projectTaskRoutes,
     toolRoutes,
     referencePreviewRoutes,
     reportActionRoutes,
@@ -281,6 +285,36 @@ describe('what leaves a kept folder', () => {
         })
       ).status,
     ).toBe(403);
+  });
+
+  it('fences the task a conversation that read it writes a note to', async () => {
+    const kept = [{ projectId, bindingId: 'calendar-google:ab12', name: 'Work' }];
+    const make = async () =>
+      (
+        await new TaskManager(store).create(projectId, {
+          title: 'Plan the week',
+          assignee: { kind: 'gezel', gezelId: 'leo' },
+          steps: [{ name: 'Look' }],
+        })
+      ).num;
+    const [noted, ordinary] = [await make(), await make()];
+    await as('local', { kept }).post(`/tasks/${noted}/notes`, { text: SECRET });
+    await as('local').post(`/tasks/${ordinary}/notes`, { text: 'fine' });
+    expect((await as('cloud').get(`/tasks/${noted}/notes`)).status).toBe(403);
+    expect((await as('local').get(`/tasks/${noted}/notes`)).text).toContain(SECRET);
+    expect((await as('cloud').get(`/tasks/${ordinary}/notes`)).status).toBe(200);
+  });
+
+  it('moves with a renamed folder, and frees nothing beside it', async () => {
+    const kept = [{ projectId, bindingId: 'calendar-google:ab12', name: 'Work' }];
+    await as('local', { kept }).post(
+      '/artifacts/write',
+      { path: 'reports/week.md', content: SECRET },
+      'PUT',
+    );
+    await as('person').post('/artifacts/rename', { fromPath: 'reports', toPath: 'archive' });
+    expect((await as('cloud').get('/artifacts/read?path=archive/week.md')).status).toBe(403);
+    expect((await as('cloud').get('/artifacts/read?path=archive/plan.md')).status).toBe(200);
   });
 
   it('is not remembered when an ordinary conversation writes one', async () => {

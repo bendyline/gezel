@@ -138,6 +138,7 @@ import { copyFileAtomic, writeFileAtomic } from '@bendyline/gezel-inference/inte
 import { ensurePrivateUserHome } from '@bendyline/gezel-inference/internal/fs/home-permissions';
 import {
   assertNoTemplatePlaceholderPath,
+  assertNotAgentCliSettingsDestination,
   assertNotAgentCliSettingsPath,
   assertNotGitControlPath,
   intoWorkspaceRelative,
@@ -5632,6 +5633,8 @@ export class Store {
       path: [fromPath, toPath],
     });
     if (!gate.ok) throw new WorkspaceWriteDeniedError(gate);
+    // A folder moved to `.claude` brings any `settings.json` it holds.
+    if (ctx?.gezelId) await assertNotAgentCliSettingsDestination(gate.workspaceDir, toPath);
     const fromFull = await resolveInside(gate.workspaceDir, fromPath, { allowRoot: false });
     const toFull = await resolveInside(gate.workspaceDir, toPath, { allowRoot: false });
     if (opts.noReplace && (await pathExists(toFull))) {
@@ -5668,6 +5671,8 @@ export class Store {
       path: [fromPath, toPath],
     });
     if (!gate.ok) throw new WorkspaceWriteDeniedError(gate);
+    // A folder moved to `.claude` brings any `settings.json` it holds.
+    if (ctx?.gezelId) await assertNotAgentCliSettingsDestination(gate.workspaceDir, toPath);
     const fromFull = await resolveInside(gate.workspaceDir, fromPath, { allowRoot: false });
     const toFull = await resolveInside(gate.workspaceDir, toPath, { allowRoot: false });
     if (await pathExists(toFull)) throw new Error(`${toPath} already exists`);
