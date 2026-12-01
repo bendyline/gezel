@@ -628,6 +628,35 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+; The line above the progress bar, for whoever is installing. electron-builder
+; hides the details list (ShowInstDetails nevershow) and runs an interactive
+; install under SetDetailsPrint none, so no DetailPrint in this file is ever
+; seen: an install that spent 11 minutes securing folders looked hung, its bar
+; still at a quarter (1.26326.113). Plain words only, no paths or service names.
+; `lastused` hands back whatever mode the caller was in.
+!macro GezelStatus TEXT
+  SetDetailsPrint textonly
+  DetailPrint "${TEXT}"
+  SetDetailsPrint lastused
+!macroend
+
+; Remove one tree of daemon code the installer wrote under the data root, for a
+; real uninstall. Through the permission helper, not RMDir /r: the helper opens
+; every entry relative to a pinned handle and removes links as links, so a
+; planted junction cannot turn this elevated delete on anything else. Best
+; effort: a daemon another account still runs from the tree holds its native
+; addons, and an uninstall must not fail over leftovers. The helper removes the
+; bundle sentinel first, so what stays behind never passes for a whole tree.
+!macro RemoveCodeTree CHILD
+  ${If} ${FileExists} "${GEZEL_ACL_TOOL}"
+    nsExec::ExecToLog '"${GEZEL_ACL_TOOL}" remove-tree -Root "${GEZEL_DATA_DIR}" -Child "${CHILD}"'
+    !insertmacro PopAclToolExit
+    ${If} $0 != 0
+      DetailPrint "WARNING: ${GEZEL_DATA_DIR}\${CHILD} could not be removed completely (exit $0)."
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 ; Ensure the Microsoft Visual C++ 2015-2022 Redistributable is present.
 ;
 ; Every native engine we ship (ggml-base.dll, ggml-cpu.dll, llama.dll,
@@ -671,7 +700,7 @@ FunctionEnd
     DetailPrint "Microsoft Visual C++ runtime already present."
   ${Else}
 !if /FileExists "${PROJECT_DIR}\dist\vc-redist\vc_redist.${GEZEL_VCREDIST_ARCH}.exe"
-    DetailPrint "Installing the Microsoft Visual C++ runtime (required by local model engines)..."
+    !insertmacro GezelStatus "Installing the Microsoft Visual C++ runtime..."
     ; $PLUGINSDIR is a temp dir NSIS deletes on exit, so the 25 MB payload
     ; does not linger under Program Files after the install completes.
     ; SetOutPath rather than File /oname= — /oname with a variable is not
@@ -719,6 +748,7 @@ FunctionEnd
   ; of them means something other than "the user is not an admin".
   DetailPrint "Installing least-privileged GezelService..."
 
+  !insertmacro GezelStatus "Preparing the shared model engine..."
   !insertmacro RemoveGezelService
   ; From here the old registration is either gone or deliberately
   ; quarantined; an installer abort must not try to revive it.
@@ -754,6 +784,7 @@ FunctionEnd
   ; Close and repair the tree before any path-based link cleanup. Ownership
   ; and ACL changes operate on the same no-follow handles that were checked,
   ; so a pre-created root or a concurrent descendant swap cannot redirect them.
+  !insertmacro GezelStatus "Securing Gezel's shared folders..."
   !insertmacro SanitizeDescendantsKeepingSealedTree "${GEZEL_DATA_DIR}" "existing machine-service data" "service" "shared,service" "shared" SkipNssm
   !insertmacro NeutralizeReparseDescendants "${GEZEL_DATA_DIR}" "Gezel machine-service data" SkipNssm "${GEZEL_SHARED_DIR}"
 
@@ -905,7 +936,7 @@ FunctionEnd
   !insertmacro InvalidateTreeSentinel "${GEZEL_SERVICE_TREE}" SkipNssm
   !insertmacro InvalidateTreeSentinel "${GEZEL_SERVICE_TREE}.previous" SkipNssm
 
-  DetailPrint "Extracting service bundle..."
+  !insertmacro GezelStatus "Unpacking the shared model engine. This can take a minute..."
   nsExec::ExecToLog '"${GEZEL_INTERPRETER}" "${GEZEL_EXTRACT_CLI}" --tarball="${GEZEL_BUNDLE_TARBALL}" --meta="${GEZEL_BUNDLE_META}" --dest="${GEZEL_SERVICE_TREE}" --force'
   Pop $0
   ${If} $0 != 0
@@ -914,6 +945,7 @@ FunctionEnd
     Goto SkipNssm
   ${EndIf}
 
+  !insertmacro GezelStatus "Setting up the shared model engine..."
   !insertmacro PublishServiceTree
 
   ; One atomic registration: born disabled AND born LocalService — no
@@ -1087,6 +1119,7 @@ FunctionEnd
   ; `sc start` returns before the service reaches RUNNING, so a service that
   ; dies during startup still exits 0 here. Re-query after a bounded wait and
   ; believe the state, not the launch call.
+  !insertmacro GezelStatus "Starting the shared model engine..."
   nsExec::ExecToLog '"$SYSDIR\sc.exe" start ${GEZEL_SERVICE_NAME}'
   Pop $0
   ${If} $0 != 0
@@ -1207,6 +1240,17 @@ FunctionEnd
   !insertmacro RejectReparsePoint "${GEZEL_DATA_DIR}\runtime" "Gezel runtime directory" SkipUninstallRuntimeCleanup
   !insertmacro ClearGezelRuntime
 
+  ; The service tree is program code, not data: 35,000 files and 660 MB that
+  ; nothing runs once the app is gone, that deleting the state key below leaves
+  ; without an attestation, and that the next install would secure again file
+  ; by file only to replace it. An upgrade keeps it: the installer running this
+  ; uninstaller decides from the attestation it read in customInit.
+  ${ifNot} ${isUpdated}
+    DetailPrint "Removing the shared model engine's program files..."
+    !insertmacro RemoveCodeTree "service"
+    !insertmacro RemoveCodeTree "service.previous"
+  ${EndIf}
+
   ; Shared models survive uninstall so standalone app/CLI runs can keep using
   ; them. Re-publish their inherited read-only ACL after the broker has
   ; stopped: directories atomically moved out of the broker's private staging
@@ -1232,9 +1276,10 @@ FunctionEnd
   ; user data.
   ;
   ; This also withdraws ${GEZEL_PUBLISHED_TREE_VALUE}, which is what stops the
-  ; supervisor adopting the preserved service tree after uninstall. The tree's
-  ; read ACE is deliberately left alone rather than re-privatized: it holds
-  ; daemon code, not user data, and the same bytes were readable to every
+  ; supervisor adopting a service tree that outlives this uninstaller: one an
+  ; upgrade is about to replace, or whatever RemoveCodeTree had to leave. The
+  ; tree's read ACE is deliberately left alone rather than re-privatized: it
+  ; holds daemon code, not user data, and the same bytes were readable to every
   ; account under $INSTDIR until a moment ago. Removing the attestation is the
   ; control; the ACL is not load-bearing once no build claims that sha.
   SetRegView 64

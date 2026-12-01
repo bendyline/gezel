@@ -17,7 +17,7 @@ const { spawnSync } = require('node:child_process');
 
 const HELPER_NAME = 'gezel-acl.exe';
 const SOURCE_DIR = path.join(__dirname, '..', 'installer', 'windows');
-const SOURCES = ['GezelAcl.cs', 'ResetTreeAcl.cs', 'GrantServiceSid.cs'];
+const SOURCES = ['GezelAcl.cs', 'ResetTreeAcl.cs', 'GrantServiceSid.cs', 'RemoveTree.cs'];
 const DEFAULT_OUT_FILE = path.join(__dirname, '..', 'dist', 'installer-security', HELPER_NAME);
 
 function findCompiler(env = process.env) {

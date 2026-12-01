@@ -15,6 +15,7 @@ import { mkdtemp, readdir, readlink, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import * as tar from 'tar';
+import { unpackArchive } from '../packages/app/src/supervisor/unpack-archive.ts';
 
 function slash(path) {
   return path.replace(/\\/g, '/');
@@ -77,7 +78,7 @@ export async function inventoryBundleTree(root) {
 
 /**
  * Create the archive with the same maintained Node implementation used to
- * inspect and extract it. Windows' bundled bsdtar has returned success while
+ * inspect and read it. Windows' bundled bsdtar has returned success while
  * silently omitting individual files from large service trees, so it is not a
  * safe release-artifact creator.
  *
@@ -193,8 +194,9 @@ function describeDifferenceGroups({ missing, unexpected, changed }) {
 }
 
 /**
- * Extract `archivePath`, prove it mirrors `sourceDir`, then run an optional
- * runtime validator against the extracted tree before deleting the scratch dir.
+ * Extract `archivePath` with the unpacker the app and the installers ship,
+ * prove it mirrors `sourceDir`, then run an optional runtime validator against
+ * the extracted tree before deleting the scratch dir.
  */
 export async function verifyBundleArchiveRoundTrip({
   sourceDir,
@@ -231,13 +233,7 @@ export async function verifyBundleArchiveRoundTrip({
       );
     }
 
-    await tar.extract({
-      file: archivePath,
-      cwd: extractedDir,
-      strict: true,
-      preservePaths: false,
-      preserveOwner: false,
-    });
+    await unpackArchive({ source: createReadStream(archivePath), root: extractedDir });
     const extracted = await inventoryBundleTree(extractedDir);
     const differences = describeDifferences(source, extracted);
     if (differences) {

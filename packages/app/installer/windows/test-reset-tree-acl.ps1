@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 # observers' path comparisons must use the same form or they never match.
 $Scratch = [System.IO.Path]::GetFullPath($Scratch)
 $env:PSModulePath = $PSHOME + '\Modules'
-Add-Type -Path (Join-Path $PSScriptRoot 'ResetTreeAcl.cs')
+Add-Type -Path (Join-Path $PSScriptRoot 'ResetTreeAcl.cs'), (Join-Path $PSScriptRoot 'RemoveTree.cs')
 $testOwner = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 function Assert($condition, [string]$message) {
     if (!$condition) { throw $message }
@@ -259,6 +259,71 @@ try {
     Assert ((AclText $busyFile) -eq $busyBefore) 'Busy child changed before refusal'
 } finally { $held.Dispose() }
 
+# A reader that does not share delete is not a mutable handle. llama.cpp holds a
+# loaded model that way, and an account-local engine may be reading one from the
+# shared store while an upgrade secures it.
+$reading = Fixture 'busy-reader'
+$readFile = Join-Path $reading 'model.gguf'
+Set-Content -LiteralPath $readFile -Value 'weights'
+$readBefore = AclText $readFile
+$held = [System.IO.File]::Open($readFile, 'Open', 'Read', 'ReadWrite')
+try {
+    Assert ((Repair $reading) -eq 2) 'A file someone is reading was not repaired'
+    Assert ((AclText $readFile) -ne $readBefore) 'A file someone is reading kept its ACL'
+} finally { $held.Dispose() }
+
+# A file is pinned without reading it: a read-data open makes Defender scan the
+# file first, which was 11.6 minutes of one install. An opener that shares with
+# no reader gets in beside this pin only because the pin is not one. The pin
+# must still bind: an open that asks for no data right at all pins nothing.
+$filePin = Fixture 'file-pin'
+$pinnedFile = Join-Path $filePin 'code.js'
+Set-Content -LiteralPath $pinnedFile -Value 'code'
+$script:pin = @{ Seen = $false; Unread = $false; WriterBlocked = $false; MoveBlocked = $false }
+Repair $filePin {
+    param($stage, $path)
+    if ($stage -eq 'opened' -and $path -eq $pinnedFile) {
+        $script:pin.Seen = $true
+        try { [System.IO.File]::Open($path, 'Open', 'Read', 'Delete').Dispose(); $script:pin.Unread = $true }
+        catch [System.IO.IOException] { }
+        try { [System.IO.File]::Open($path, 'Open', 'ReadWrite', 'ReadWrite, Delete').Dispose() }
+        catch [System.IO.IOException] { $script:pin.WriterBlocked = $true }
+        try { [System.IO.File]::Move($path, $path + '.moved') }
+        catch [System.IO.IOException] { $script:pin.MoveBlocked = $true }
+    }
+} | Out-Null
+Assert $script:pin.Seen 'The file pin was not checked'
+Assert $script:pin.Unread 'A file was opened for reading, which Defender scans'
+Assert $script:pin.WriterBlocked 'A file could be opened for writing while it was pinned'
+Assert $script:pin.MoveBlocked 'A file could be replaced while it was pinned'
+
+# The listing is only a hint. A file replaced before it is opened is repaired as
+# what it became: a directory with its contents, a junction as a link.
+foreach ($case in @(
+        @{ Name = 'file-becomes-directory'; Type = 'Directory'; Count = 3 },
+        @{ Name = 'file-becomes-junction'; Type = 'Junction'; Count = 2 })) {
+    $became = Fixture $case.Name
+    $turn = Join-Path $became 'turn'
+    Set-Content -LiteralPath $turn -Value 'file'
+    $script:turned = $false
+    $count = Repair $became {
+        param($stage, $path)
+        if ($stage -eq 'enumerated' -and $path -eq $turn -and !$script:turned) {
+            [System.IO.File]::Delete($turn)
+            if ($case.Type -eq 'Junction') { New-Item -ItemType Junction -Path $turn -Target $outside | Out-Null }
+            else {
+                New-Item -ItemType Directory -Path $turn | Out-Null
+                Set-Content -LiteralPath (Join-Path $turn 'child.txt') -Value 'inside'
+            }
+            $script:turned = $true
+        }
+    }
+    Assert $script:turned "The $($case.Name) replacement did not run"
+    Assert ($count -eq $case.Count) "A $($case.Name) swap repaired $count entries"
+}
+Assert ((AclText $outside) -eq $outsideAcl) 'A file swapped for a junction was followed'
+Assert ((AclText $marker) -eq $markerAcl) 'A file behind a swapped junction changed'
+
 # An upgrade leaves the previous service tree out of the data-root repair only
 # while it is still sealed as the installer published it and its sentinel
 # matches the attestation. Every other state is repaired like any child.
@@ -329,6 +394,118 @@ foreach ($arguments in @(@('a\b', $attested), @('..', $attested), @('service', '
     Assert $refused "Accepted keep arguments $($arguments -join ', ')"
 }
 
+# An uninstall removes the service tree through the same kind of handles. Links
+# go as links, a second name of an outside file goes as a name, and everything
+# beside the tree stays.
+function RemoveChild([string]$path, [string]$child, [Action[string,string]]$observe = $null) {
+    [Gezel.Installer.RemoveTree]::Run($path, $child, $observe)
+}
+function ServiceTree([string]$name) {
+    $parent = Fixture $name
+    New-Item -ItemType Directory -Path (Join-Path $parent 'service\dist\bin'), (Join-Path $parent 'assets') | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $parent 'service\.gezel-bundle.sha256'), $attested + "`n")
+    Set-Content -LiteralPath (Join-Path $parent 'service\dist\bin\gezeld.js') -Value 'code'
+    Set-Content -LiteralPath (Join-Path $parent 'assets\model.bin') -Value 'weights'
+    return $parent
+}
+$removal = ServiceTree 'remove-tree'
+$removedTree = Join-Path $removal 'service'
+$readOnly = Join-Path $removedTree 'read-only.js'
+Set-Content -LiteralPath $readOnly -Value 'code'
+Set-ItemProperty -LiteralPath $readOnly -Name IsReadOnly -Value $true
+New-Item -ItemType Junction -Path (Join-Path $removedTree 'escape') -Target $outside | Out-Null
+New-Item -ItemType Junction -Path (Join-Path $removedTree 'cycle') -Target $removal | Out-Null
+New-Item -ItemType HardLink -Path (Join-Path $removedTree 'alias.txt') -Target $marker | Out-Null
+$deep = $removedTree
+for ($level = 0; $level -lt 6; $level++) {
+    $deep = $deep + '\' + ('segment-' + ('x' * 55))
+    [System.IO.Directory]::CreateDirectory('\\?\' + $deep) | Out-Null
+}
+[System.IO.File]::WriteAllText('\\?\' + $deep + '\leaf.txt', 'long path')
+$script:openedPaths = @()
+$result = RemoveChild $removal 'service' {
+    param($stage, $path)
+    if ($stage -eq 'opened') { $script:openedPaths += $path }
+}
+Assert ($result.Left.Count -eq 0) "The service tree was not removed completely: $($result.Left -join '; ')"
+Assert ($result.Removed -eq 16) "Removed $($result.Removed) entries of the service tree"
+Assert (!(Test-Path -LiteralPath $removedTree)) 'The service tree survived its removal'
+Assert ($script:openedPaths[1] -eq (Join-Path $removedTree '.gezel-bundle.sha256')) 'The sentinel was not removed first'
+Assert ((Get-Content -LiteralPath (Join-Path $removal 'assets\model.bin')).Trim() -eq 'weights') 'Data beside the tree was removed'
+Assert ((Get-Content -LiteralPath $marker).Trim() -eq 'outside data') 'Removal reached an outside file'
+Assert ((AclText $outside) -eq $outsideAcl -and (AclText $marker) -eq $markerAcl) 'Removal changed an outside ACL'
+Assert (Test-Path -LiteralPath (Join-Path $outside 'nested')) 'Removal followed a junction'
+$again = RemoveChild $removal 'service'
+Assert ($again.Removed -eq 0 -and $again.Left.Count -eq 0) 'Removing an absent tree reported work'
+$absent = RemoveChild (Join-Path $Scratch 'no-such-root') 'service'
+Assert ($absent.Removed -eq 0 -and $absent.Left.Count -eq 0) 'Removing below an absent root reported work'
+
+# A directory replaced by a junction after its parent was listed.
+$removeSwap = ServiceTree 'remove-swap'
+$swapTarget = Join-Path $removeSwap 'service\z-swap'
+New-Item -ItemType Directory -Path $swapTarget | Out-Null
+$script:swapped = $false
+$result = RemoveChild $removeSwap 'service' {
+    param($stage, $path)
+    if ($stage -eq 'opened' -and $path.EndsWith('.gezel-bundle.sha256') -and !$script:swapped) {
+        [System.IO.Directory]::Delete($swapTarget)
+        New-Item -ItemType Junction -Path $swapTarget -Target $outside | Out-Null
+        $script:swapped = $true
+    }
+}
+Assert $script:swapped 'The replacement during removal did not run'
+Assert ($result.Left.Count -eq 0 -and !(Test-Path -LiteralPath (Join-Path $removeSwap 'service'))) "A tree holding a swapped junction was not removed: $($result.Left -join '; ')"
+Assert ((Get-Content -LiteralPath $marker).Trim() -eq 'outside data') 'Removal followed a swapped junction'
+Assert (Test-Path -LiteralPath (Join-Path $outside 'nested')) 'Removal emptied a swapped junction target'
+
+# A junction where the tree should be.
+$removeLink = Fixture 'remove-link'
+New-Item -ItemType Junction -Path (Join-Path $removeLink 'service') -Target $outside | Out-Null
+$result = RemoveChild $removeLink 'service'
+Assert ($result.Removed -eq 1 -and $result.Left.Count -eq 0) 'A linked tree was not removed as a link'
+Assert ((Get-Content -LiteralPath $marker).Trim() -eq 'outside data') 'Removal followed a linked tree'
+
+# A scanner reading a file shares delete and must not keep its folder. A daemon
+# running from the tree does not: what it holds is left and reported, the rest
+# and the sentinel go, and a later removal finishes.
+$removeBusy = ServiceTree 'remove-busy'
+$scanned = Join-Path $removeBusy 'service\dist\bin\gezeld.js'
+$loaded = Join-Path $removeBusy 'service\addon.node'
+Set-Content -LiteralPath $loaded -Value 'native'
+$scan = [System.IO.File]::Open($scanned, 'Open', 'Read', 'ReadWrite, Delete')
+$load = [System.IO.File]::Open($loaded, 'Open', 'Read', 'Read')
+try {
+    $result = RemoveChild $removeBusy 'service'
+    Assert (!(Test-Path -LiteralPath (Join-Path $removeBusy 'service\dist'))) 'A scanned file kept its folder'
+    Assert ($result.Left.Count -eq 2 -and $result.Left[0].StartsWith($loaded)) "Unexpected leftovers: $($result.Left -join '; ')"
+    Assert (Test-Path -LiteralPath $loaded) 'A file in use was removed'
+    Assert (!(Test-Path -LiteralPath (Join-Path $removeBusy 'service\.gezel-bundle.sha256'))) 'A partial tree kept its sentinel'
+} finally { $scan.Dispose(); $load.Dispose() }
+$result = RemoveChild $removeBusy 'service'
+Assert ($result.Left.Count -eq 0 -and !(Test-Path -LiteralPath (Join-Path $removeBusy 'service'))) 'A second removal did not finish'
+
+# A tree that cannot lose its sentinel keeps everything.
+$removeSealed = ServiceTree 'remove-sentinel-held'
+$heldSentinel = [System.IO.File]::Open((Join-Path $removeSealed 'service\.gezel-bundle.sha256'), 'Open', 'Read', 'Read')
+try {
+    $result = RemoveChild $removeSealed 'service'
+    Assert ($result.Removed -eq 0 -and $result.Left.Count -gt 0) 'A tree whose sentinel is held was partly removed'
+    Assert (Test-Path -LiteralPath (Join-Path $removeSealed 'service\dist\bin\gezeld.js')) 'Code was removed under a surviving sentinel'
+} finally { $heldSentinel.Dispose() }
+
+foreach ($bad in @('a\b', '..', '.', '')) {
+    $refused = $false
+    try { RemoveChild $removeSealed $bad | Out-Null } catch { $refused = $true }
+    Assert $refused "Accepted removal of '$bad'"
+}
+$refused = $false
+try { RemoveChild 'C:\' 'service' | Out-Null } catch { $refused = $true }
+Assert $refused 'Accepted removal below a volume root'
+$refused = $false
+try { RemoveChild $rootLink 'nested' | Out-Null } catch { $refused = $true }
+Assert $refused 'Accepted removal through a linked root'
+Assert (Test-Path -LiteralPath (Join-Path $outside 'nested')) 'Removal went through a linked root'
+
 # The release Windows runner is elevated. Exercise the actual production
 # launcher/owner and privilege recovery there; ordinary desktop runs retain
 # the same syscall/race coverage on files owned by the test account.
@@ -389,6 +566,19 @@ if ($principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administ
     Assert ($oneZone.Code -eq 0) "Production launcher refused an in-tree hard link without zones: $($oneZone.Text)"
     Assert ($oneZone.Text.Contains('Secured 5 entries without following links.')) "Production launcher reported an unexpected repair: $($oneZone.Text)"
     Write-Output 'Elevated zone launcher passed'
+
+    $launchRemoval = ServiceTree 'production-removal'
+    $removedLaunch = Launch remove-tree -Root $launchRemoval -Child service
+    Assert ($removedLaunch.Code -eq 0) "Production launcher failed to remove a tree: $($removedLaunch.Text)"
+    Assert ($removedLaunch.Text.Contains('Removed 5 entries')) "Production launcher reported an unexpected removal: $($removedLaunch.Text)"
+    Assert (!(Test-Path -LiteralPath (Join-Path $launchRemoval 'service'))) 'Production launcher left the tree'
+    Assert (Test-Path -LiteralPath (Join-Path $launchRemoval 'assets\model.bin')) 'Production launcher removed data beside the tree'
+    $heldLaunch = ServiceTree 'production-removal-held'
+    $heldCode = [System.IO.File]::Open((Join-Path $heldLaunch 'service\dist\bin\gezeld.js'), 'Open', 'Read', 'Read')
+    try { $partial = Launch remove-tree -Root $heldLaunch -Child service } finally { $heldCode.Dispose() }
+    Assert ($partial.Code -eq 1) "Production launcher hid a partial removal: $($partial.Text)"
+    Assert ($partial.Text.Contains('gezeld.js')) "Production launcher did not name what it left: $($partial.Text)"
+    Write-Output 'Elevated removal launcher passed'
 } else {
     Write-Output 'Elevated production launcher not run: current token is not elevated'
 }

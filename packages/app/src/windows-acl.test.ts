@@ -83,6 +83,8 @@ describe.skipIf(process.platform !== 'win32')('gezel-acl.exe', () => {
       [['reset-tree-acl', '-Root', 'C:\\a', '-Recurse', 'yes']],
       [['grant-service-sid', '-Path', 'C:\\a', '-Service', 'GezelService']],
       [['grant-service-sid', '-Path', 'C:\\a', '-Service', 'GezelService', '-Grant', '']],
+      [['remove-tree', '-Root', 'C:\\Gezel']],
+      [['remove-tree', '-Root', 'C:\\Gezel', '-Child', '']],
     ])(
       'exits 2 with usage for %j',
       (args) => {
@@ -188,6 +190,7 @@ describe.skipIf(process.platform !== 'win32')('gezel-acl.exe', () => {
             'Elevated sealed-tree launcher passed',
             'Elevated attestation launcher passed',
             'Elevated zone launcher passed',
+            'Elevated removal launcher passed',
           ]) {
             expect(result.stdout).toContain(passed);
           }

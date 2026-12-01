@@ -15,10 +15,22 @@ namespace Gezel.Installer
     public static class ResetTreeAcl
     {
         const uint ReadControl = 0x20000, WriteDac = 0x40000, WriteOwner = 0x80000;
-        const uint Synchronize = 0x100000, ReadAttributes = 0x80, ListDirectory = 1;
+        const uint Synchronize = 0x100000, ReadAttributes = 0x80;
         const uint ShareRead = 1, OpenReparsePoint = 0x200000, BackupIntent = 0x4000;
         const uint Synchronous = 0x20, CaseInsensitive = 0x40, DontReparse = 0x1000;
-        const uint Directory = 0x10, ReparsePoint = 0x400;
+        internal const uint Directory = 0x10, ReparsePoint = 0x400;
+        // The right that makes Open's share mode bind. Windows checks sharing
+        // only between opens that can read, write, execute or delete: an open
+        // with none of those pins nothing, so a later writer or deleter gets
+        // in and a writer already holding the file goes unnoticed.
+        //
+        // ListOrRead is FILE_LIST_DIRECTORY on a directory and FILE_READ_DATA
+        // on a file, and on a file it makes Defender scan the contents before
+        // the open returns: 9-27 ms each, against 0.1 ms without. Re-securing
+        // a leftover service tree that way was 11.6 of an install's 15 minutes
+        // (1.26326.113, Windows on ARM). Delete binds the same sharing and is
+        // not scanned; the repair never deletes anything through it.
+        internal const uint ListOrRead = 1, Delete = 0x10000;
         const uint OwnerSecurity = 1, DaclSecurity = 4;
         const uint ProtectedDacl = 0x80000000, UnprotectedDacl = 0x20000000;
         const int NoMoreFiles = unchecked((int)0x80000006);
@@ -30,7 +42,7 @@ namespace Gezel.Installer
         // delete-child, WRITE_DAC, WRITE_OWNER, GENERIC_WRITE and GENERIC_ALL:
         // any one of them lets its holder change a tree.
         const int WriteMask = 0x500D0156;
-        const string SentinelName = ".gezel-bundle.sha256";
+        internal const string SentinelName = ".gezel-bundle.sha256";
 
         [StructLayout(LayoutKind.Sequential)]
         struct UnicodeString { public ushort Length, MaximumLength; public IntPtr Buffer; }
@@ -43,9 +55,9 @@ namespace Gezel.Installer
             public IntPtr SecurityDescriptor, SecurityQualityOfService;
         }
         [StructLayout(LayoutKind.Sequential)]
-        struct IoStatus { public IntPtr Status, Information; }
+        internal struct IoStatus { public IntPtr Status, Information; }
         [StructLayout(LayoutKind.Sequential)]
-        struct FileInfo
+        internal struct FileInfo
         {
             public uint Attributes;
             public System.Runtime.InteropServices.ComTypes.FILETIME Created, Accessed, Written;
@@ -86,7 +98,7 @@ namespace Gezel.Installer
         static extern bool ReadFile(SafeFileHandle handle, byte[] buffer, uint count,
             out uint read, IntPtr overlapped);
         [DllImport("kernel32.dll", SetLastError = true)]
-        static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInfo info);
+        internal static extern bool GetFileInformationByHandle(SafeFileHandle handle, out FileInfo info);
         [DllImport("kernel32.dll")]
         static extern IntPtr GetCurrentProcess();
         [DllImport("advapi32.dll", SetLastError = true)]
@@ -97,11 +109,23 @@ namespace Gezel.Installer
         static extern bool AdjustTokenPrivileges(SafeFileHandle token, bool disable,
             ref TokenPrivilege state, uint length, IntPtr previous, IntPtr returned);
 
-        static void Check(int status, string operation)
+        internal static uint DosError(int status) { return RtlNtStatusToDosError(status); }
+
+        internal static void Check(int status, string operation)
         {
             if (status < 0)
-                throw new Win32Exception((int)RtlNtStatusToDosError(status),
+                throw new Win32Exception((int)DosError(status),
                     operation + " (NTSTATUS 0x" + status.ToString("X8") + ")");
+        }
+
+        internal static string LocalDirectory(string root)
+        {
+            if (root == null || root.Length < 4 || !char.IsLetter(root[0]) ||
+                root[1] != ':' || root[2] != '\\' || root.IndexOf(':', 2) >= 0)
+                throw new ArgumentException("An absolute local drive directory is required");
+            string full = Path.GetFullPath(root).TrimEnd('\\');
+            if (full.Length <= 3) throw new ArgumentException("A volume root is not allowed");
+            return full;
         }
 
         // Backup/restore privileges are available to the elevated installer.
@@ -128,7 +152,37 @@ namespace Gezel.Installer
             }
         }
 
-        static SafeFileHandle Open(IntPtr parent, string name, bool root)
+        static SafeFileHandle Open(IntPtr parent, string name, bool root, uint pin)
+        {
+            SafeFileHandle handle;
+            Check(TryOpen(parent, name, root,
+                ReadControl | WriteDac | WriteOwner | ReadAttributes | Synchronize | pin, out handle),
+                "Cannot pin " + name);
+            return handle;
+        }
+
+        // The listing only says which pin to try first. A file that cannot be
+        // pinned by Delete (someone reads it without sharing delete, as
+        // llama.cpp does a model it has loaded), and anything that turns out
+        // to be a directory, gets ListOrRead, which serves either kind. Every
+        // decision is made on the handle returned here, so a swap between the
+        // listing and the open, or between these two opens, changes only how
+        // long the open took.
+        static SafeFileHandle OpenChild(IntPtr parent, string name, bool listedAsDirectory)
+        {
+            SafeFileHandle file;
+            if (!listedAsDirectory && TryOpen(parent, name, false,
+                ReadControl | WriteDac | WriteOwner | ReadAttributes | Synchronize | Delete, out file) >= 0)
+            {
+                FileInfo info;
+                if (GetFileInformationByHandle(file, out info) && (info.Attributes & Directory) == 0)
+                    return file;
+                file.Dispose();
+            }
+            return Open(parent, name, false, ListOrRead);
+        }
+
+        internal static int TryOpen(IntPtr parent, string name, bool root, uint access, out SafeFileHandle handle)
         {
             if (!root && (name.Length == 0 || name == "." || name == ".." ||
                 name.IndexOfAny(new[] { '\\', '/', ':', '\0' }) >= 0))
@@ -148,21 +202,57 @@ namespace Gezel.Installer
                     // directories with WSL case sensitivity enabled.
                     ObjectName = unicode, Attributes = root ? CaseInsensitive | DontReparse : 0
                 };
-                SafeFileHandle handle;
                 IoStatus status;
                 // Deny write and delete sharing: replacement, conversion into a
                 // junction, and pre-existing mutable handles must fail, not race.
-                int result = NtOpenFile(out handle,
-                    ReadControl | WriteDac | WriteOwner | ReadAttributes | ListDirectory | Synchronize,
-                    ref attributes, out status, ShareRead, OpenReparsePoint | BackupIntent | Synchronous);
+                int result = NtOpenFile(out handle, access, ref attributes, out status,
+                    ShareRead, OpenReparsePoint | BackupIntent | Synchronous);
                 if (result < 0)
                 {
                     if (handle != null) handle.Dispose();
-                    Check(result, "Cannot pin " + name);
+                    handle = null;
                 }
-                return handle;
+                return result;
             }
             finally { Marshal.FreeHGlobal(unicode); Marshal.FreeHGlobal(text); }
+        }
+
+        internal struct Entry
+        {
+            public string Name;
+            // As listed, so a hint: the handle opened for the entry decides.
+            public bool Directory;
+        }
+
+        internal static IEnumerable<Entry> Entries(SafeFileHandle directory, string display)
+        {
+            IntPtr buffer = Marshal.AllocHGlobal(65536);
+            try
+            {
+                bool restart = true;
+                for (;;)
+                {
+                    IoStatus status;
+                    // FileDirectoryInformation
+                    int result = NtQueryDirectoryFile(directory, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
+                        out status, buffer, 65536, 1, true, IntPtr.Zero, restart);
+                    restart = false;
+                    if (result == NoMoreFiles) yield break;
+                    Check(result, "Cannot enumerate " + display);
+                    if (status.Information.ToInt64() < 64)
+                        throw new IOException("Truncated directory result");
+                    int bytes = Marshal.ReadInt32(buffer, 60);
+                    if (bytes < 0 || bytes > status.Information.ToInt64() - 64 || bytes % 2 != 0)
+                        throw new IOException("Invalid directory result");
+                    string name = Marshal.PtrToStringUni(IntPtr.Add(buffer, 64), bytes / 2);
+                    if (name == "." || name == "..") continue;
+                    yield return new Entry {
+                        Name = name,
+                        Directory = (unchecked((uint)Marshal.ReadInt32(buffer, 56)) & Directory) != 0
+                    };
+                }
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
         }
 
         static byte[] Descriptor(string owner, bool directory, bool root)
@@ -206,7 +296,7 @@ namespace Gezel.Installer
         static bool SentinelMatches(SafeFileHandle tree, string sealedSha)
         {
             SafeFileHandle sentinel;
-            try { sentinel = Open(tree.DangerousGetHandle(), SentinelName, false); }
+            try { sentinel = Open(tree.DangerousGetHandle(), SentinelName, false, ListOrRead); }
             catch (Win32Exception) { return false; }
             using (sentinel)
             {
@@ -462,40 +552,21 @@ namespace Gezel.Installer
             // Reparse entries get their own ACL repaired; their targets are
             // never opened. Legitimate uv/pnpm links therefore survive intact.
             if (!directory || reparse) return count;
-            IntPtr buffer = Marshal.AllocHGlobal(65536);
-            try
+            foreach (Entry entry in Entries(handle, display))
             {
-                bool restart = true;
-                for (;;)
+                string childDisplay = display + "\\" + entry.Name;
+                if (observe != null) observe("enumerated", childDisplay);
+                using (SafeFileHandle child = OpenChild(handle.DangerousGetHandle(), entry.Name, entry.Directory))
                 {
-                    IoStatus status;
-                    int result = NtQueryDirectoryFile(handle, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero,
-                        out status, buffer, 65536, 12, true, IntPtr.Zero, restart);
-                    restart = false;
-                    if (result == NoMoreFiles) break;
-                    Check(result, "Cannot enumerate " + display);
-                    if (status.Information.ToInt64() < 12)
-                        throw new IOException("Truncated directory result");
-                    int bytes = Marshal.ReadInt32(buffer, 8);
-                    if (bytes < 0 || bytes > status.Information.ToInt64() - 12 || bytes % 2 != 0)
-                        throw new IOException("Invalid directory result");
-                    string name = Marshal.PtrToStringUni(IntPtr.Add(buffer, 12), bytes / 2);
-                    if (name == "." || name == "..") continue;
-                    string childDisplay = display + "\\" + name;
-                    if (observe != null) observe("enumerated", childDisplay);
-                    using (SafeFileHandle child = Open(handle.DangerousGetHandle(), name, false))
+                    if (root && keepSealedChild != null && entry.Name == keepSealedChild &&
+                        IsSealedTree(child, childDisplay, owner, sealedSha))
                     {
-                        if (root && keepSealedChild != null && name == keepSealedChild &&
-                            IsSealedTree(child, childDisplay, owner, sealedSha))
-                        {
-                            if (observe != null) observe("kept", childDisplay);
-                            continue;
-                        }
-                        count += Visit(child, childDisplay, owner, false, depth + 1, observe, null, null, scope);
+                        if (observe != null) observe("kept", childDisplay);
+                        continue;
                     }
+                    count += Visit(child, childDisplay, owner, false, depth + 1, observe, null, null, scope);
                 }
             }
-            finally { Marshal.FreeHGlobal(buffer); }
             return count;
         }
 
@@ -540,11 +611,7 @@ namespace Gezel.Installer
                     open.Add(Array.Find(separateZones, z => string.Equals(z, zone, StringComparison.OrdinalIgnoreCase)));
                 else throw new ArgumentException("An open zone must be \".\" or one of the separate zones");
             }
-            if (root == null || root.Length < 4 || !char.IsLetter(root[0]) ||
-                root[1] != ':' || root[2] != '\\' || root.IndexOf(':', 2) >= 0)
-                throw new ArgumentException("An absolute local drive directory is required");
-            string full = Path.GetFullPath(root).TrimEnd('\\');
-            if (full.Length <= 3) throw new ArgumentException("A volume root cannot be repaired");
+            string full = LocalDirectory(root);
             if (string.IsNullOrEmpty(keepSealedChild))
             {
                 keepSealedChild = null;
@@ -556,7 +623,7 @@ namespace Gezel.Installer
                     throw new ArgumentException("A single directory name is required");
                 if (!IsSha256(sealedSha)) throw new ArgumentException("A sha256 attestation is required");
             }
-            using (SafeFileHandle handle = Open(IntPtr.Zero, "\\??\\" + full, true))
+            using (SafeFileHandle handle = Open(IntPtr.Zero, "\\??\\" + full, true, ListOrRead))
             {
                 var scope = new Scope {
                     Root = handle, RootPath = FinalPath(handle, full).TrimEnd('\\'),
