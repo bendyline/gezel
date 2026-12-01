@@ -1,6 +1,6 @@
 {
   "package": "@bendyline/gilde",
-  "version": "0.3.16",
+  "version": "0.3.17",
   "models": [
     {
       "name": "Qwen 3.5 (0.8B, Q4)",
@@ -335,7 +335,20 @@
         "filename": "Spark-X2.6-4B-Q4_K_M.gguf",
         "sha256": "91cb2811aebb47ac916aa619d27d4cdd7f4143106b7917accb8ead4cd7f5cbd9"
       },
-      "licenseClass": "open"
+      "licenseClass": "open",
+      "docbench": {
+        "score": 64.6,
+        "band": 4,
+        "version": "0.3.0",
+        "families": {
+          "review": 31.4,
+          "writing": 83.7,
+          "visuals": 65.7,
+          "presentations": 81.6,
+          "study": 69.8,
+          "narration": 81.7
+        }
+      }
     },
     {
       "name": "Gemma 4 (E4B, Q4)",
