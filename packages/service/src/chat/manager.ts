@@ -46,6 +46,7 @@ import {
   resolveSocialMode,
   routingRequestText,
   selectPersonNotes,
+  shownPersonNoteEntries,
   stateAnswerTool,
   stepDeliverableTarget,
   stepOwnerGezelId,
@@ -16101,14 +16102,6 @@ export class ChatManager extends LocalEngineRuntime {
       : ((await this.memory.allEntries?.('user', USER_MEMORY_ID).catch(() => [])) ?? []).filter(
           (entry) => runsHere || !entry.source?.kept,
         );
-    if (runsHere) {
-      await this.markRecordKeptLocal(
-        record,
-        await this.keptLocal.sourcesForTags(
-          personEntries.flatMap((entry) => (entry.source?.kept ? [entry.source.kept] : [])),
-        ),
-      );
-    }
     // What this session's model may not read here, and what it is told of it.
     const keptAreas = runsHere ? [] : await this.keptLocal.areas(record.projectId);
     const voorman =
@@ -16901,6 +16894,18 @@ export class ChatManager extends LocalEngineRuntime {
     // the prompt that go with it: a solo lead (`on`) or a crew (`off`).
     const generalistKickoff: GeneralistMode =
       (await this.newProjectMode(config)) === 'solo' ? 'on' : 'off';
+    const personNotesMaxChars = PROMPT_FOOTPRINT_POLICY[promptFootprint].personNotesMaxChars;
+    // Marked for the notes the prompt holds, not every note the person has:
+    // the mark pins the session here and fences its task's folders.
+    if (runsHere) {
+      const shown = shownPersonNoteEntries(personEntries, personNotesMaxChars);
+      await this.markRecordKeptLocal(
+        record,
+        await this.keptLocal.sourcesForTags(
+          shown.flatMap((entry) => (entry.source?.kept ? [entry.source.kept] : [])),
+        ),
+      );
+    }
     const systemInstructions = buildInstructions({
       name: gezel?.name ?? 'Agent',
       // Session stamp wins over the live config flag: a TUI-created
@@ -16909,10 +16914,7 @@ export class ChatManager extends LocalEngineRuntime {
       ...(gezel?.id ? { gezelId: gezel.id } : {}),
       about: aboutText,
       ...(lessonsMd.trim() ? { lessons: lessonsMd.trim() } : {}),
-      personNotes: selectPersonNotes(
-        personEntries ?? [],
-        PROMPT_FOOTPRINT_POLICY[promptFootprint].personNotesMaxChars,
-      ),
+      personNotes: selectPersonNotes(personEntries, personNotesMaxChars),
       ...((gezel?.parsed.frontmatter.traits?.length ?? 0) > 0
         ? { traits: gezel!.parsed.frontmatter.traits!.map((t) => t.text) }
         : {}),

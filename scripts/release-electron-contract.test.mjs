@@ -761,3 +761,52 @@ test('Windows ships an installer per arch, each built on its own runner, behind 
     'the feed is merged before assets are staged, attested and published',
   );
 });
+
+test('Linux release builds name their runner image, and the pnpm store is keyed by it', async () => {
+  const [electron, npm, docker, setup, installerVerifier] = await Promise.all([
+    readFile(join(root, '.github', 'workflows', 'release-electron.yml'), 'utf8'),
+    readFile(join(root, '.github', 'workflows', 'publish-npm.yml'), 'utf8'),
+    readFile(join(root, '.github', 'workflows', 'release-docker.yml'), 'utf8'),
+    readFile(join(root, '.github', 'actions', 'setup-workspace', 'action.yml'), 'utf8'),
+    readFile(join(root, 'scripts', 'verify-installer-licenses.mjs'), 'utf8'),
+  ]);
+  // node-pty has no Linux prebuilds, so bundles carry the pty.node pnpm compiled
+  // on whichever runner filled the store. One compiled on ubuntu-latest (26.04,
+  // glibc 2.43) does not load on 24.04, the Docker base, or Debian 12; on
+  // 2026-11-30 all three x64 images failed on it.
+  const linux = workflowJobs(electron)['build-linux'];
+  assert.ok(linux, 'release must build Linux');
+  assert.match(linux, /- arch: x64\n\s+runner: ubuntu-24\.04\n/);
+  assert.match(linux, /- arch: arm64\n\s+runner: ubuntu-24\.04-arm\n/);
+
+  const npmJobs = Object.entries(workflowJobs(npm)).filter(([, job]) =>
+    /runs-on: ubuntu/.test(job),
+  );
+  assert.ok(npmJobs.length >= 4, `parsed only ${npmJobs.length} publish-npm.yml jobs`);
+  for (const [id, job] of npmJobs) {
+    assert.match(job, /runs-on: ubuntu-24\.04\n/, `publish-npm.yml ${id} must run on ubuntu-24.04`);
+  }
+  assert.doesNotMatch(docker, /ubuntu-latest/);
+
+  const storeKey = String.raw`pnpm-store-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ steps\.store\.outputs\.image \}\}-`;
+  assert.match(setup, new RegExp(`key: ${storeKey}\\$\\{\\{ hashFiles`));
+  assert.match(setup, new RegExp(`restore-keys: ${storeKey}\\n`));
+  assert.match(setup, /image="\$\{ImageOS:-\}"/);
+
+  // The pins keep the runner from compiling above the floor; this check is
+  // what notices when something does. The v1.26334.114 draft's x64 packages
+  // declared glibc 2.38 and carried a pty.node needing GLIBC_2.42, inside
+  // service-bundle.tar.gz, so a scan that reads no tarball proves nothing.
+  assert.match(
+    installerVerifier,
+    /if \(\['\.deb', '\.rpm'\]\.includes\(extname\(artifact\)\.toLowerCase\(\)\)\) \{\n\s+const \{ elfFiles, tarballs, highest \} = await verifyLinuxSymbolFloor\(scratch\);/,
+  );
+  assert.match(installerVerifier, /if \(tarballs === 0\) \{/);
+  const legalStart = electron.indexOf('- name: Verify Linux installer legal payloads');
+  const legal = electron.slice(legalStart, electron.indexOf('\n      - ', legalStart + 1));
+  assert.match(
+    legal,
+    /for installer in packages\/app\/dist\/installers\/\*\.deb packages\/app\/dist\/installers\/\*\.rpm; do/,
+  );
+  assert.match(legal, /node scripts\/verify-installer-licenses\.mjs "\$installer"/);
+});

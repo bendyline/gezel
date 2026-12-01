@@ -7,6 +7,7 @@ import {
   renderMemoryNotes,
   renderPersonNotesBlock,
   selectPersonNotes,
+  shownPersonNoteEntries,
 } from './memory-notes.js';
 import { buildInstructions } from './prompt/instructions.js';
 
@@ -73,6 +74,16 @@ describe('the standing notes about the person', () => {
   it('stays inside its budget', () => {
     expect(selectPersonNotes(entries, 40)).toEqual(['Is travelling to Valencia in May.']);
     expect(selectPersonNotes(entries, 10)).toEqual([]);
+  });
+
+  it('names the entries it showed, every copy of a shown note included', () => {
+    expect(shownPersonNoteEntries(entries, 500).map((entry) => entry.day)).toEqual([
+      '2026-09-01',
+      '2026-10-01',
+      '2026-08-01',
+    ]);
+    expect(shownPersonNoteEntries(entries, 40).map((entry) => entry.day)).toEqual(['2026-10-01']);
+    expect(shownPersonNoteEntries(entries, 10)).toEqual([]);
   });
 
   it('sits in the stable prompt after lessons, and only when there is something to say', () => {

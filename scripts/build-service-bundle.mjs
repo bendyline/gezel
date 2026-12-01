@@ -50,6 +50,7 @@ import { stageSharpCompatibilityStub, verifySharpCompatibilityTree } from './sha
 import { signMachOTree } from './sign-macho-tree.mjs';
 import { stageDeployedSecurityPatches } from './stage-deployed-security-patches.mjs';
 import { createBundleArchive, verifyBundleArchiveRoundTrip } from './verify-bundle-archive.mjs';
+import { verifyDeployedNodePty } from './verify-deployed-node-pty.mjs';
 import { verifyPeTree } from './verify-pe-tree.mjs';
 
 const exec = promisify(execFile);
@@ -232,16 +233,7 @@ async function verifyBundleRuntime(root) {
   // optional-feature installs: the desktop terminal must be present. Import
   // the deployed module explicitly so the deployment-only merge cannot
   // silently ship a terminal-less application.
-  const nodePtyUrl = pathToFileURL(join(root, 'node_modules', 'node-pty', 'lib', 'index.js')).href;
-  await exec(
-    process.execPath,
-    [
-      '--input-type=module',
-      '-e',
-      `const p=await import(${JSON.stringify(nodePtyUrl)}); if(typeof p.spawn!=='function') throw new Error('bundled node-pty spawn export missing');`,
-    ],
-    { cwd: root, maxBuffer: 16 * 1024 * 1024 },
-  );
+  await verifyDeployedNodePty(root);
 
   // The service imports Transformers/Kokoro lazily. Exercise that complete
   // distribution path explicitly so the dependency merge and Sharp stub are

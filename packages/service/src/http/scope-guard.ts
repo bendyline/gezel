@@ -526,10 +526,11 @@ async function isSessionRouteAllowed(
 
     // An AI App adds project types, gezel templates and craftbooks for the
     // whole install, and project scripts matching it run trusted.
-    // Previewing a package and exporting this project's own stay open.
+    // Previewing a package and exporting this project's own stay open. The
+    // route installs on any truthy `confirm` (`1`, `"yes"`), so this refuses the same.
     if (method === 'POST' && /^\/ai-apps\/import\/?$/.test(rest)) {
       const body = await readJsonSafe(c);
-      if (body?.confirm === true) {
+      if (body?.confirm) {
         return sessionDeny(
           'installing an AI App is the person’s decision; tell them it passed the preview and ask them to add it in Gezel',
         );

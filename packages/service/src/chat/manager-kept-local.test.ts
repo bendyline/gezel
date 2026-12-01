@@ -26,6 +26,7 @@ let cloud: MockProvider;
 let projectId: string;
 let source: KeptLocalSource;
 let saves: Array<{ text: string; source?: { kept?: string } }>;
+let personNotes: Array<{ text: string; kind: 'fact'; day: string; source?: { kept: string } }>;
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'gezel-kept-chat-'));
@@ -40,7 +41,9 @@ beforeEach(async () => {
   await allowCloud(false);
   source = { projectId, bindingId: 'calendar-google:ab12', name: 'Work' };
   saves = [];
+  personNotes = [];
   const memory = {
+    allEntries: async (scope: string) => (scope === 'user' ? personNotes : []),
     save: async (_s: string, _i: string, text: string, _k: string, src?: { kept?: string }) => {
       saves.push({ text, ...(src ? { source: src } : {}) });
       return { status: 'saved' as const };
@@ -305,6 +308,44 @@ describe('a task that read kept data', () => {
     const next = await manager.createSession({ gezelId: 'cleo', projectId, taskRef: task.ref });
     await say(next.id).catch(() => {});
     expect(sent(cloud)).toBe(0);
+  });
+});
+
+describe('the notes about the person', () => {
+  const kept = (text: string, day: string) => ({
+    text,
+    kind: 'fact' as const,
+    day,
+    source: { kept: 'calendar-google.ab12' },
+  });
+  const taskSession = async (title: string) => {
+    const { TaskManager } = await import('../tasks/manager.js');
+    const task = await new TaskManager(store).create(projectId, {
+      title,
+      assignee: { kind: 'gezel', gezelId: 'leo' },
+      steps: [{ name: 'Look' }],
+    });
+    const session = await manager.createSession({ gezelId: 'leo', projectId, taskRef: task.ref });
+    return { num: task.num, id: session.id };
+  };
+
+  it('marks a conversation here only for the notes its prompt holds', async () => {
+    // Past every footprint's budget, so no prompt holds it.
+    personNotes = [kept(`Works with ${'a great many people, '.repeat(60)}`, '2026-10-01')];
+    const left = await taskSession('Plan the week');
+    await say(left.id);
+    expect(await manager.keptLocalSources(left.id)).toEqual([]);
+    expect(await manager.keptLocalTaskSources(projectId, left.num)).toEqual([]);
+
+    personNotes.push(kept('Sees the dentist on Tuesdays.', '2026-10-02'));
+    const shown = await taskSession('Plan the month');
+    await say(shown.id);
+    const setup = JSON.stringify(local.calls.filter((c) => c.kind === 'create').at(-1)?.opts);
+    expect(setup).toContain('Sees the dentist on Tuesdays.');
+    expect(setup).not.toContain('a great many people');
+    expect(await manager.keptLocalSources(shown.id)).toEqual([source]);
+    // Its task's notes and files are judged by the same data.
+    expect(await manager.keptLocalTaskSources(projectId, shown.num)).toContainEqual(source);
   });
 });
 

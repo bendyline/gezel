@@ -60,20 +60,35 @@ runs:
     # Resolved, never hardcoded: on Windows pnpm relocates the store onto the
     # workspace drive when LOCALAPPDATA sits on a different one, and the runner
     # checks out to D: while LOCALAPPDATA is on C:.
+    #
+    # The store also keeps what install scripts compiled, and pnpm reuses it
+    # without rebuilding. node-pty has no Linux prebuilds, so its pty.node is
+    # whatever node-gyp made on the runner that first filled the store. A build
+    # from a newer image does not load on an older one: on 2026-11-30 a store
+    # filled on ubuntu-26.04 (glibc 2.43) reached the ubuntu-24.04 Docker
+    # builds (glibc 2.39) and all three x64 images failed. So the key names the
+    # runner image ($ImageOS: ubuntu24, ubuntu26, win25, ...), not only the OS
+    # and architecture. Self-hosted runners have no $ImageOS; os-release
+    # stands in for it.
     - name: Resolve pnpm store path
       id: store
       shell: bash
       run: |
         set -euo pipefail
         echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+        image="${ImageOS:-}"
+        if [ -z "$image" ] && [ -r /etc/os-release ]; then
+          image="$(. /etc/os-release && echo "${ID:-linux}${VERSION_ID:-}")"
+        fi
+        echo "image=${image:-unknown}" >> "$GITHUB_OUTPUT"
 
     - name: Restore pnpm store
       id: restore
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.store.outputs.path }}
-        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
-        restore-keys: pnpm-store-${{ runner.os }}-${{ runner.arch }}-
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ steps.store.outputs.image }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ steps.store.outputs.image }}-
 
     - name: Reject local workspace links
       if: inputs.check-local-links == 'true'

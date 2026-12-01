@@ -30,6 +30,54 @@ describe('optional node-pty runtime', () => {
     );
   });
 
+  it('asks the addon probe only for a node-pty that is installed', async () => {
+    const probe = vi.fn(() => undefined);
+    await loadNodePty(async () => Promise.reject(new Error('dlopen failed')), probe).catch(
+      () => undefined,
+    );
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats an ESM resolution failure for the package as not installed', async () => {
+    const cause = Object.assign(
+      new Error("Cannot find package 'node-pty' imported from /opt/Gezel/service/dist/index.js"),
+      { code: 'ERR_MODULE_NOT_FOUND' },
+    );
+    const probe = vi.fn(() => 'should not be asked');
+
+    await expect(loadNodePty(async () => Promise.reject(cause), probe)).rejects.toThrow(
+      /requires node-pty, but it is not installed\. .*npm install node-pty/,
+    );
+    expect(probe).not.toHaveBeenCalled();
+  });
+
+  it('says an installed addon does not load here, with its real reason, not to install it', async () => {
+    // node-pty reports only the last directory it tried, so a pty.node built
+    // against a newer glibc reads as a missing prebuild (v1.26334.114 x64).
+    const cause = new Error(
+      "Failed to load native module: pty.node, checked: build/Release, build/Debug, prebuilds/linux-x64: Error: Cannot find module '../prebuilds/linux-x64/pty.node'",
+    );
+    const reason =
+      "/lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.42' not found (required by /opt/Gezel/resources/app.asar.unpacked/dist/service-bundle/node_modules/node-pty/build/Release/pty.node)";
+
+    const error = await loadNodePty(
+      async () => Promise.reject(cause),
+      () => reason,
+    ).catch((err: unknown) => err);
+    expect(error).toMatchObject({ code: 'GEZEL_NODE_PTY_UNAVAILABLE', cause });
+    expect((error as Error).message).toContain('is installed but does not load on this computer');
+    expect((error as Error).message).toContain("version `GLIBC_2.42' not found");
+    expect((error as Error).message).toContain('Update or reinstall Gezel');
+    expect((error as Error).message).not.toContain('npm install node-pty');
+
+    await expect(
+      loadNodePty(
+        async () => Promise.reject(cause),
+        () => undefined,
+      ),
+    ).rejects.toThrow(/does not load on this computer \(Failed to load native module: pty\.node/);
+  });
+
   it('does not double-wrap an already normalized unavailable error', async () => {
     const unavailable = new NodePtyUnavailableError(new Error('native ABI mismatch'));
     const importer = vi.fn(async () => Promise.reject(unavailable));

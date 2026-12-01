@@ -3,12 +3,15 @@
  * Extract a finished desktop installer and verify the resources/licenses
  * payload. This is intentionally separate from electron-builder's afterPack
  * check: release CI proves the final EXE/PKG/DEB/RPM container retained it.
+ * A DEB or RPM is also held to its declared glibc/libstdc++ floor, file by
+ * file (linux-symbol-floor.mjs), while it is unpacked here.
  */
 import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { verifyLinuxSymbolFloor } from './linux-symbol-floor.mjs';
 import { platformKeysFromRoot, verifyNativeFileTree } from './native-file-manifest-lib.mjs';
 import { verifyLicenseBundle } from './verify-packaged-licenses.mjs';
 
@@ -194,6 +197,19 @@ async function main() {
   try {
     await extract(artifact, scratch);
     await verifyLinuxAppStreamMetadata(artifact, scratch);
+    if (['.deb', '.rpm'].includes(extname(artifact).toLowerCase())) {
+      const { elfFiles, tarballs, highest } = await verifyLinuxSymbolFloor(scratch);
+      // node-pty and the other service modules ship inside
+      // service-bundle.tar.gz; a scan that read no tarball never saw them.
+      if (tarballs === 0) {
+        throw new Error(
+          `${basename(artifact)}: no .tar.gz was read for the symbol-floor check, so the service bundle went unchecked`,
+        );
+      }
+      console.log(
+        `✓ ${basename(artifact)}: ${elfFiles} ELF files, counting those in ${tarballs} tarball${tarballs === 1 ? '' : 's'}, within the declared floor (highest GLIBC_${highest.glibc ?? '-'}, GLIBCXX_${highest.glibcxx ?? '-'}, CXXABI_${highest.cxxabi ?? '-'}).`,
+      );
+    }
     const manifests = await findManifests(scratch);
     if (manifests.length === 0) {
       throw new Error(`${basename(artifact)} contains no resources/licenses/manifest.json`);
