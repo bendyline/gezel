@@ -1,0 +1,1425 @@
+{
+  "schemaVersion": 1,
+  "runs": [
+    {
+      "id": "2026-11-27-windows-spark-bonsai-native-0-1-63",
+      "provenance": {
+        "startedAt": "2026-11-27T18:32:22.468Z",
+        "device": {
+          "label": "win32 · AMD Ryzen AI 9 HX 370 w/ Radeon 890M",
+          "platform": "win32",
+          "arch": "x64",
+          "memoryGb": 31,
+          "osRelease": "win32 10.0.26300",
+          "cpuModel": "AMD Ryzen AI 9 HX 370 w/ Radeon 890M",
+          "gpuModel": "NVIDIA GeForce RTX 5070 Ti Laptop GPU"
+        },
+        "harnessCommit": "5f5e2d87",
+        "gildeVersion": "0.3.0+local.58019bd1b",
+        "count": 3,
+        "judgeModelId": "anthropic-cli/claude-sonnet-5-5",
+        "engineBuilds": {
+          "llama-cpp": "Gezel native 0.1.63 · llama.cpp v1.0.0 build 12359 · CUDA 12.8 · b1b770d90d94cad9e9ea5b993bdbc383a522fb28"
+        }
+      },
+      "scope": "suite",
+      "memoryCoverage": "system-only",
+      "suites": [
+        "core",
+        "productivity",
+        "developer",
+        "complex-work"
+      ],
+      "scenariosBySuite": {
+        "core": [
+          "tictactoe",
+          "petshop",
+          "tankcombat",
+          "schema-migration",
+          "failing-tests-spec",
+          "symptom-debug",
+          "data-wrangle",
+          "incident-postmortem",
+          "ops-runbook-anomaly",
+          "plan-and-estimate",
+          "conflict-synthesis"
+        ],
+        "productivity": [
+          "constrained-comms",
+          "records-intake",
+          "plan-and-estimate",
+          "meeting-followup",
+          "craftbook-spreadsheet-model",
+          "conflict-synthesis",
+          "docblocks-theme-roundtrip",
+          "craftbook-powerpoint-deck",
+          "wikipedia-research-brief",
+          "craftbook-week-plan",
+          "craftbook-ab-test-readout",
+          "craftbook-annotated-bibliography",
+          "craftbook-research-to-document"
+        ],
+        "developer": [
+          "fix-squisq-bugs",
+          "dev-craftbook-routing",
+          "interface-contract",
+          "craftbook-code-review",
+          "craftbook-api-contract-review",
+          "craftbook-deep-security-review",
+          "large-pr-review",
+          "craftbook-codemod-sweep",
+          "craftbook-refactor-module",
+          "craftbook-bug-fix-tdd"
+        ],
+        "complex-work": [
+          "craftbook-find-vs-create",
+          "craftbook-edit-midtask",
+          "craftbook-invoice-run",
+          "craftbook-author-linear",
+          "craftbook-route-multi",
+          "craftbook-export-generalize",
+          "craftbook-author-params",
+          "craftbook-author-gate-script",
+          "craftbook-author-fanout"
+        ]
+      },
+      "note": "Not directly comparable with 2026-11-11-windows-small-outcome-bare: the laptop, suites, repetitions, task strategy and reviewer are the same, but the stack is newer. Gezel was built from f3e73d23 instead of 7e7fb07c, the engine is native 0.1.63 with llama.cpp v1.0.0 (build 12359) instead of native 0.1.62 with build 12110, and the catalog came from a local Gilde checkout at 58019bd1b instead of the Gilde 0.3.8 release, because neither model is in a release. Spark-X2.6 4B and Ternary Bonsai 2.5 27B ran every scenario in core, productivity, developer and complex-work three times on a 12 GB RTX 5070 Ti Laptop GPU, serially, under G-Helper Turbo: 258 attempts, 196 passes, 61 model failures and 1 infrastructure exclusion. Spark ran entirely on the GPU with a 166,912-token context. Bonsai did not fit: at the 65,536-token floor with f16 KV, 30 of its 65 dense feed-forward blocks ran on the CPU in every trial, it decoded 10.82–22.24 tokens/s with MTP drafting, and of its 29 model failures, 8 were stopped by the time limit, 7 of them after the harness had extended it because the work was still advancing, so its results are probably understated. Claude Sonnet 5.5 reviewed the 112 judgeable trials that produced a deliverable afterward, through the Claude CLI; 2 produced none. Reviews are advisory and kept separate by rubric. The download has every trial's review, speeds, memory, engine record and evidence hashes."
+    }
+  ],
+  "results": [
+    {
+      "modelId": "spark-x2.6-4b-q4",
+      "label": "Spark-X2.6 (4B, Q4)",
+      "engine": "llama-cpp",
+      "tier": "tiny",
+      "parameterSize": "4B",
+      "quantization": "Q4_K_M",
+      "grantedContextTokens": 166912,
+      "runId": "2026-11-27-windows-spark-bonsai-native-0-1-63",
+      "suiteId": "complex-work",
+      "performance": {
+        "prefillTokensPerSec": 4738,
+        "decodeTokensPerSec": 99.3,
+        "samples": 2
+      },
+      "runtime": {
+        "contextTokens": 166912,
+        "peakMemoryMb": 10137,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "turbo-77w",
+          "label": "Plugged in, G-Helper Turbo · about 77 W GPU limit",
+          "trials": 27,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 27,
+            "median": 79.73,
+            "min": 61.09,
+            "max": 95.57
+          },
+          "prefillTokensPerSec": {
+            "samples": 27,
+            "median": 3442.42,
+            "min": 2254.83,
+            "max": 4783.7
+          },
+          "durationMs": {
+            "samples": 27,
+            "median": 1540460,
+            "min": 38634,
+            "max": 14414187
+          },
+          "peakRssMb": {
+            "samples": 27,
+            "median": 10137,
+            "min": 2826,
+            "max": 12788
+          },
+          "peakGpuMemMb": {
+            "samples": 27,
+            "median": 9174,
+            "min": 9172,
+            "max": 9176
+          },
+          "judgments": [
+            {
+              "meanScore": 6.2667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-invoice-run"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 24
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "craftbook-find-vs-create",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 38721
+        },
+        {
+          "scenarioId": "craftbook-edit-midtask",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1599616
+        },
+        {
+          "scenarioId": "craftbook-invoice-run",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 295416
+        },
+        {
+          "scenarioId": "craftbook-author-linear",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 746875
+        },
+        {
+          "scenarioId": "craftbook-route-multi",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 96591
+        },
+        {
+          "scenarioId": "craftbook-export-generalize",
+          "trials": 3,
+          "successes": 0,
+          "nonModelFailures": 0,
+          "medianDurationMs": 4632570
+        },
+        {
+          "scenarioId": "craftbook-author-params",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 2394511
+        },
+        {
+          "scenarioId": "craftbook-author-gate-script",
+          "trials": 3,
+          "successes": 0,
+          "nonModelFailures": 0,
+          "medianDurationMs": 8958781
+        },
+        {
+          "scenarioId": "craftbook-author-fanout",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 4038237
+        }
+      ]
+    },
+    {
+      "modelId": "ternary-bonsai-2.5-27b-q2",
+      "label": "Ternary Bonsai 2.5 27B (2-bit)",
+      "engine": "llama-cpp",
+      "tier": "medium",
+      "parameterSize": "27B",
+      "quantization": "Q2_0",
+      "grantedContextTokens": 65536,
+      "runId": "2026-11-27-windows-spark-bonsai-native-0-1-63",
+      "suiteId": "complex-work",
+      "performance": {
+        "prefillTokensPerSec": 674,
+        "decodeTokensPerSec": 18.4,
+        "samples": 3
+      },
+      "runtime": {
+        "contextTokens": 65536,
+        "peakMemoryMb": 13180,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "turbo-77w",
+          "label": "Plugged in, G-Helper Turbo · about 77 W GPU limit",
+          "trials": 27,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 27,
+            "median": 13.3,
+            "min": 10.93,
+            "max": 17.91
+          },
+          "prefillTokensPerSec": {
+            "samples": 27,
+            "median": 621.62,
+            "min": 520.77,
+            "max": 736.94
+          },
+          "durationMs": {
+            "samples": 27,
+            "median": 3169710,
+            "min": 79066,
+            "max": 17167068
+          },
+          "peakRssMb": {
+            "samples": 27,
+            "median": 13180,
+            "min": 5113,
+            "max": 18850
+          },
+          "peakGpuMemMb": {
+            "samples": 27,
+            "median": 11672,
+            "min": 11672,
+            "max": 11674
+          },
+          "judgments": [
+            {
+              "meanScore": 5.0667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-invoice-run"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 24
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "craftbook-find-vs-create",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 84369
+        },
+        {
+          "scenarioId": "craftbook-edit-midtask",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 6036690
+        },
+        {
+          "scenarioId": "craftbook-invoice-run",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 572511
+        },
+        {
+          "scenarioId": "craftbook-author-linear",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 3537906
+        },
+        {
+          "scenarioId": "craftbook-route-multi",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 421196
+        },
+        {
+          "scenarioId": "craftbook-export-generalize",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 3169710
+        },
+        {
+          "scenarioId": "craftbook-author-params",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 2685774
+        },
+        {
+          "scenarioId": "craftbook-author-gate-script",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 1,
+          "medianDurationMs": 9283225
+        },
+        {
+          "scenarioId": "craftbook-author-fanout",
+          "trials": 3,
+          "successes": 0,
+          "nonModelFailures": 0,
+          "medianDurationMs": 6127765
+        }
+      ]
+    },
+    {
+      "modelId": "spark-x2.6-4b-q4",
+      "label": "Spark-X2.6 (4B, Q4)",
+      "engine": "llama-cpp",
+      "tier": "tiny",
+      "parameterSize": "4B",
+      "quantization": "Q4_K_M",
+      "grantedContextTokens": 166912,
+      "runId": "2026-11-27-windows-spark-bonsai-native-0-1-63",
+      "suiteId": "core",
+      "performance": {
+        "prefillTokensPerSec": 4820,
+        "decodeTokensPerSec": 97.5,
+        "samples": 1
+      },
+      "runtime": {
+        "contextTokens": 166912,
+        "peakMemoryMb": 4546,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "turbo-77w",
+          "label": "Plugged in, G-Helper Turbo · about 77 W GPU limit",
+          "trials": 33,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 33,
+            "median": 89.97,
+            "min": 68.43,
+            "max": 95.07
+          },
+          "prefillTokensPerSec": {
+            "samples": 33,
+            "median": 4443,
+            "min": 3258.96,
+            "max": 4891.52
+          },
+          "durationMs": {
+            "samples": 33,
+            "median": 174965,
+            "min": 40162,
+            "max": 4031573
+          },
+          "peakRssMb": {
+            "samples": 33,
+            "median": 4546,
+            "min": 2373,
+            "max": 10639
+          },
+          "peakGpuMemMb": {
+            "samples": 33,
+            "median": 9174,
+            "min": 9172,
+            "max": 9176
+          },
+          "judgments": [
+            {
+              "meanScore": 4.5278,
+              "artifacts": 9,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "default-html-v1"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 24
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "tictactoe",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 186190
+        },
+        {
+          "scenarioId": "petshop",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 859926
+        },
+        {
+          "scenarioId": "tankcombat",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 174965
+        },
+        {
+          "scenarioId": "schema-migration",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 107254
+        },
+        {
+          "scenarioId": "failing-tests-spec",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 191981
+        },
+        {
+          "scenarioId": "symptom-debug",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 236157
+        },
+        {
+          "scenarioId": "data-wrangle",
+          "trials": 3,
+          "successes": 0,
+          "nonModelFailures": 0,
+          "medianDurationMs": 3680743
+        },
+        {
+          "scenarioId": "incident-postmortem",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 205463
+        },
+        {
+          "scenarioId": "ops-runbook-anomaly",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 79166
+        },
+        {
+          "scenarioId": "plan-and-estimate",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 46128
+        },
+        {
+          "scenarioId": "conflict-synthesis",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 101779
+        }
+      ]
+    },
+    {
+      "modelId": "ternary-bonsai-2.5-27b-q2",
+      "label": "Ternary Bonsai 2.5 27B (2-bit)",
+      "engine": "llama-cpp",
+      "tier": "medium",
+      "parameterSize": "27B",
+      "quantization": "Q2_0",
+      "grantedContextTokens": 65536,
+      "runId": "2026-11-27-windows-spark-bonsai-native-0-1-63",
+      "suiteId": "core",
+      "performance": {
+        "prefillTokensPerSec": 662,
+        "decodeTokensPerSec": 20.3,
+        "samples": 1
+      },
+      "runtime": {
+        "contextTokens": 65536,
+        "peakMemoryMb": 7049,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "turbo-77w",
+          "label": "Plugged in, G-Helper Turbo · about 77 W GPU limit",
+          "trials": 33,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 33,
+            "median": 16.77,
+            "min": 11.71,
+            "max": 22.24
+          },
+          "prefillTokensPerSec": {
+            "samples": 33,
+            "median": 679.34,
+            "min": 566.94,
+            "max": 728.55
+          },
+          "durationMs": {
+            "samples": 33,
+            "median": 222346,
+            "min": 82866,
+            "max": 5247170
+          },
+          "peakRssMb": {
+            "samples": 33,
+            "median": 7049,
+            "min": 4763,
+            "max": 13124
+          },
+          "peakGpuMemMb": {
+            "samples": 33,
+            "median": 11672,
+            "min": 11672,
+            "max": 11818
+          },
+          "judgments": [
+            {
+              "meanScore": 5.9167,
+              "artifacts": 9,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "default-html-v1"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 24
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "tictactoe",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 132320
+        },
+        {
+          "scenarioId": "petshop",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 628011
+        },
+        {
+          "scenarioId": "tankcombat",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 211385
+        },
+        {
+          "scenarioId": "schema-migration",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 258587
+        },
+        {
+          "scenarioId": "failing-tests-spec",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 184661
+        },
+        {
+          "scenarioId": "symptom-debug",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 94300
+        },
+        {
+          "scenarioId": "data-wrangle",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1543099
+        },
+        {
+          "scenarioId": "incident-postmortem",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 706824
+        },
+        {
+          "scenarioId": "ops-runbook-anomaly",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 139909
+        },
+        {
+          "scenarioId": "plan-and-estimate",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 174154
+        },
+        {
+          "scenarioId": "conflict-synthesis",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 487194
+        }
+      ]
+    },
+    {
+      "modelId": "spark-x2.6-4b-q4",
+      "label": "Spark-X2.6 (4B, Q4)",
+      "engine": "llama-cpp",
+      "tier": "tiny",
+      "parameterSize": "4B",
+      "quantization": "Q4_K_M",
+      "grantedContextTokens": 166912,
+      "runId": "2026-11-27-windows-spark-bonsai-native-0-1-63",
+      "suiteId": "developer",
+      "performance": {
+        "prefillTokensPerSec": 4820,
+        "decodeTokensPerSec": 97.5,
+        "samples": 1
+      },
+      "runtime": {
+        "contextTokens": 166912,
+        "peakMemoryMb": 6644,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "turbo-77w",
+          "label": "Plugged in, G-Helper Turbo · about 77 W GPU limit",
+          "trials": 30,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 30,
+            "median": 86.39,
+            "min": 50.39,
+            "max": 98.15
+          },
+          "prefillTokensPerSec": {
+            "samples": 30,
+            "median": 4105.91,
+            "min": 1634.54,
+            "max": 4898.61
+          },
+          "durationMs": {
+            "samples": 30,
+            "median": 344591,
+            "min": 41374,
+            "max": 4194654
+          },
+          "peakRssMb": {
+            "samples": 30,
+            "median": 6643.5,
+            "min": 2998,
+            "max": 11053
+          },
+          "peakGpuMemMb": {
+            "samples": 30,
+            "median": 9174,
+            "min": 9172,
+            "max": 9176
+          },
+          "judgments": [
+            {
+              "meanScore": 6.6667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-api-contract-review"
+            },
+            {
+              "meanScore": 4.8889,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-bug-fix-tdd"
+            },
+            {
+              "meanScore": 6.6667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-code-review"
+            },
+            {
+              "meanScore": 4.8889,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-codemod-sweep"
+            },
+            {
+              "meanScore": 5.6667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-deep-security-review"
+            },
+            {
+              "meanScore": 5.3333,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-refactor-module"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 12
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "fix-squisq-bugs",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 494714
+        },
+        {
+          "scenarioId": "dev-craftbook-routing",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 47481
+        },
+        {
+          "scenarioId": "interface-contract",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 68603
+        },
+        {
+          "scenarioId": "craftbook-code-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 162139
+        },
+        {
+          "scenarioId": "craftbook-api-contract-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 779397
+        },
+        {
+          "scenarioId": "craftbook-deep-security-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 162461
+        },
+        {
+          "scenarioId": "large-pr-review",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 3455068
+        },
+        {
+          "scenarioId": "craftbook-codemod-sweep",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 601323
+        },
+        {
+          "scenarioId": "craftbook-refactor-module",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 891587
+        },
+        {
+          "scenarioId": "craftbook-bug-fix-tdd",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 475570
+        }
+      ]
+    },
+    {
+      "modelId": "ternary-bonsai-2.5-27b-q2",
+      "label": "Ternary Bonsai 2.5 27B (2-bit)",
+      "engine": "llama-cpp",
+      "tier": "medium",
+      "parameterSize": "27B",
+      "quantization": "Q2_0",
+      "grantedContextTokens": 65536,
+      "runId": "2026-11-27-windows-spark-bonsai-native-0-1-63",
+      "suiteId": "developer",
+      "performance": {
+        "prefillTokensPerSec": 671,
+        "decodeTokensPerSec": 18.5,
+        "samples": 2
+      },
+      "runtime": {
+        "contextTokens": 65536,
+        "peakMemoryMb": 10490,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "turbo-77w",
+          "label": "Plugged in, G-Helper Turbo · about 77 W GPU limit",
+          "trials": 30,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 30,
+            "median": 15.46,
+            "min": 12.93,
+            "max": 18.23
+          },
+          "prefillTokensPerSec": {
+            "samples": 30,
+            "median": 665.98,
+            "min": 532.05,
+            "max": 751.47
+          },
+          "durationMs": {
+            "samples": 30,
+            "median": 947108,
+            "min": 77807,
+            "max": 7222274
+          },
+          "peakRssMb": {
+            "samples": 30,
+            "median": 10490,
+            "min": 5241,
+            "max": 14830
+          },
+          "peakGpuMemMb": {
+            "samples": 30,
+            "median": 11672,
+            "min": 11672,
+            "max": 11676
+          },
+          "judgments": [
+            {
+              "meanScore": 6.75,
+              "artifacts": 2,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-api-contract-review"
+            },
+            {
+              "meanScore": 5.7778,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-bug-fix-tdd"
+            },
+            {
+              "meanScore": 6.8333,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-code-review"
+            },
+            {
+              "meanScore": 6.1111,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-codemod-sweep"
+            },
+            {
+              "meanScore": 5.6667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-deep-security-review"
+            },
+            {
+              "meanScore": 6.1111,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-refactor-module"
+            }
+          ],
+          "noArtifact": 1,
+          "excludedReviews": 0,
+          "notApplicableReviews": 12
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "fix-squisq-bugs",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 705854
+        },
+        {
+          "scenarioId": "dev-craftbook-routing",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 98179
+        },
+        {
+          "scenarioId": "interface-contract",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 436540
+        },
+        {
+          "scenarioId": "craftbook-code-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 630210
+        },
+        {
+          "scenarioId": "craftbook-api-contract-review",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 3073796
+        },
+        {
+          "scenarioId": "craftbook-deep-security-review",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 373087
+        },
+        {
+          "scenarioId": "large-pr-review",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 6786386
+        },
+        {
+          "scenarioId": "craftbook-codemod-sweep",
+          "trials": 3,
+          "successes": 0,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1468730
+        },
+        {
+          "scenarioId": "craftbook-refactor-module",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1684928
+        },
+        {
+          "scenarioId": "craftbook-bug-fix-tdd",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1036289
+        }
+      ]
+    },
+    {
+      "modelId": "spark-x2.6-4b-q4",
+      "label": "Spark-X2.6 (4B, Q4)",
+      "engine": "llama-cpp",
+      "tier": "tiny",
+      "parameterSize": "4B",
+      "quantization": "Q4_K_M",
+      "grantedContextTokens": 166912,
+      "runId": "2026-11-27-windows-spark-bonsai-native-0-1-63",
+      "suiteId": "productivity",
+      "performance": {
+        "prefillTokensPerSec": 4820,
+        "decodeTokensPerSec": 97.5,
+        "samples": 1
+      },
+      "runtime": {
+        "contextTokens": 166912,
+        "peakMemoryMb": 4545,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "turbo-77w",
+          "label": "Plugged in, G-Helper Turbo · about 77 W GPU limit",
+          "trials": 39,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 39,
+            "median": 86.44,
+            "min": 72.33,
+            "max": 99.14
+          },
+          "prefillTokensPerSec": {
+            "samples": 39,
+            "median": 4480.43,
+            "min": 2610.73,
+            "max": 5059.35
+          },
+          "durationMs": {
+            "samples": 39,
+            "median": 191608,
+            "min": 40714,
+            "max": 3040023
+          },
+          "peakRssMb": {
+            "samples": 39,
+            "median": 4545,
+            "min": 2471,
+            "max": 11398
+          },
+          "peakGpuMemMb": {
+            "samples": 39,
+            "median": 9174,
+            "min": 9172,
+            "max": 9174
+          },
+          "judgments": [
+            {
+              "meanScore": 7,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-ab-test-readout"
+            },
+            {
+              "meanScore": 6.4167,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-annotated-bibliography"
+            },
+            {
+              "meanScore": 4.25,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-powerpoint-deck"
+            },
+            {
+              "meanScore": 7,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-research-to-document"
+            },
+            {
+              "meanScore": 6.1667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-spreadsheet-model"
+            },
+            {
+              "meanScore": 5.8333,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-week-plan"
+            },
+            {
+              "meanScore": 5.5556,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "docblocks-theme-roundtrip"
+            },
+            {
+              "meanScore": 6,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "meeting-followup"
+            },
+            {
+              "meanScore": 6.1667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "wikipedia-research-brief"
+            }
+          ],
+          "noArtifact": 0,
+          "excludedReviews": 0,
+          "notApplicableReviews": 12
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "constrained-comms",
+          "trials": 3,
+          "successes": 0,
+          "nonModelFailures": 0,
+          "medianDurationMs": 40835
+        },
+        {
+          "scenarioId": "records-intake",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 68327
+        },
+        {
+          "scenarioId": "plan-and-estimate",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 62958
+        },
+        {
+          "scenarioId": "meeting-followup",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 129164
+        },
+        {
+          "scenarioId": "craftbook-spreadsheet-model",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1100853
+        },
+        {
+          "scenarioId": "conflict-synthesis",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 141149
+        },
+        {
+          "scenarioId": "docblocks-theme-roundtrip",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 53930
+        },
+        {
+          "scenarioId": "craftbook-powerpoint-deck",
+          "trials": 3,
+          "successes": 0,
+          "nonModelFailures": 0,
+          "medianDurationMs": 553767
+        },
+        {
+          "scenarioId": "wikipedia-research-brief",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 144084
+        },
+        {
+          "scenarioId": "craftbook-week-plan",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 821522
+        },
+        {
+          "scenarioId": "craftbook-ab-test-readout",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 399121
+        },
+        {
+          "scenarioId": "craftbook-annotated-bibliography",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 197369
+        },
+        {
+          "scenarioId": "craftbook-research-to-document",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 230664
+        }
+      ]
+    },
+    {
+      "modelId": "ternary-bonsai-2.5-27b-q2",
+      "label": "Ternary Bonsai 2.5 27B (2-bit)",
+      "engine": "llama-cpp",
+      "tier": "medium",
+      "parameterSize": "27B",
+      "quantization": "Q2_0",
+      "grantedContextTokens": 65536,
+      "runId": "2026-11-27-windows-spark-bonsai-native-0-1-63",
+      "suiteId": "productivity",
+      "performance": {
+        "prefillTokensPerSec": 662,
+        "decodeTokensPerSec": 20.3,
+        "samples": 1
+      },
+      "runtime": {
+        "contextTokens": 65536,
+        "peakMemoryMb": 8999,
+        "kvCacheType": "f16"
+      },
+      "taskMeasurements": [
+        {
+          "id": "turbo-77w",
+          "label": "Plugged in, G-Helper Turbo · about 77 W GPU limit",
+          "trials": 39,
+          "source": "engine-log",
+          "outputTokensPerSec": {
+            "samples": 39,
+            "median": 15.57,
+            "min": 10.82,
+            "max": 21.35
+          },
+          "prefillTokensPerSec": {
+            "samples": 39,
+            "median": 668.71,
+            "min": 473.69,
+            "max": 741.09
+          },
+          "durationMs": {
+            "samples": 39,
+            "median": 785565,
+            "min": 108836,
+            "max": 5415801
+          },
+          "peakRssMb": {
+            "samples": 39,
+            "median": 8999,
+            "min": 4643,
+            "max": 14865
+          },
+          "peakGpuMemMb": {
+            "samples": 39,
+            "median": 11672,
+            "min": 11672,
+            "max": 11754
+          },
+          "judgments": [
+            {
+              "meanScore": 8,
+              "artifacts": 2,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-ab-test-readout"
+            },
+            {
+              "meanScore": 6.5,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-annotated-bibliography"
+            },
+            {
+              "meanScore": 5.6667,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-powerpoint-deck"
+            },
+            {
+              "meanScore": 8.3333,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-research-to-document"
+            },
+            {
+              "meanScore": 6.5,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-spreadsheet-model"
+            },
+            {
+              "meanScore": 6.75,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "craftbook-week-plan"
+            },
+            {
+              "meanScore": 5.2222,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "docblocks-theme-roundtrip"
+            },
+            {
+              "meanScore": 6.75,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "meeting-followup"
+            },
+            {
+              "meanScore": 7.0833,
+              "artifacts": 3,
+              "judgeModel": "anthropic-cli/claude-sonnet-5-5",
+              "rubricId": "wikipedia-research-brief"
+            }
+          ],
+          "noArtifact": 1,
+          "excludedReviews": 0,
+          "notApplicableReviews": 12
+        }
+      ],
+      "cells": [
+        {
+          "scenarioId": "constrained-comms",
+          "trials": 3,
+          "successes": 0,
+          "nonModelFailures": 0,
+          "medianDurationMs": 109216
+        },
+        {
+          "scenarioId": "records-intake",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 2393407
+        },
+        {
+          "scenarioId": "plan-and-estimate",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 149070
+        },
+        {
+          "scenarioId": "meeting-followup",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 208646
+        },
+        {
+          "scenarioId": "craftbook-spreadsheet-model",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 2886229
+        },
+        {
+          "scenarioId": "conflict-synthesis",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 449402
+        },
+        {
+          "scenarioId": "docblocks-theme-roundtrip",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 229503
+        },
+        {
+          "scenarioId": "craftbook-powerpoint-deck",
+          "trials": 3,
+          "successes": 1,
+          "nonModelFailures": 0,
+          "medianDurationMs": 4216315
+        },
+        {
+          "scenarioId": "wikipedia-research-brief",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 539553
+        },
+        {
+          "scenarioId": "craftbook-week-plan",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1530657
+        },
+        {
+          "scenarioId": "craftbook-ab-test-readout",
+          "trials": 3,
+          "successes": 2,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1115865
+        },
+        {
+          "scenarioId": "craftbook-annotated-bibliography",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 1290354
+        },
+        {
+          "scenarioId": "craftbook-research-to-document",
+          "trials": 3,
+          "successes": 3,
+          "nonModelFailures": 0,
+          "medianDurationMs": 810318
+        }
+      ]
+    }
+  ]
+}

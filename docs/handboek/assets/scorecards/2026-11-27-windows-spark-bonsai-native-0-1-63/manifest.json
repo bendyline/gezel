@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "publicationId": "2026-11-27-windows-spark-bonsai-native-0-1-63",
+  "regenerate": "node scripts/run-with-dependency-lease.mjs --direct-node scripts/import-spark-bonsai-scorecard.mjs",
+  "check": "node scripts/run-with-dependency-lease.mjs --direct-node scripts/import-spark-bonsai-scorecard.mjs --check",
+  "prepare": "node scripts/run-with-dependency-lease.mjs --direct-node scripts/import-spark-bonsai-scorecard.mjs --prepare --gilde-repo=<gilde checkout containing 58019bd1b>",
+  "files": [
+    {
+      "path": "packages/core/src/scorecard/data/runs/2026-11-27-windows-spark-bonsai-native-0-1-63.json",
+      "bytes": 41197,
+      "sha256": "1a0a1ffb028b94ac7335815e937100e730f524ed7d4f1d41530b8bf56d4fbb52"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-windows-spark-bonsai-native-0-1-63/scorecard.json",
+      "bytes": 41197,
+      "sha256": "1a0a1ffb028b94ac7335815e937100e730f524ed7d4f1d41530b8bf56d4fbb52"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-windows-spark-bonsai-native-0-1-63/scorecard-details.json",
+      "bytes": 1095222,
+      "sha256": "ae56816bfc478899c94dfa39baf95f3af643befda96f25edeed25a0b34ca1129"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-windows-spark-bonsai-native-0-1-63/trials.csv",
+      "bytes": 56136,
+      "sha256": "adb836ae42e6b98c4f6e3d3956346379d878b1c0a0600f737981a8c9043559b4"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-windows-spark-bonsai-native-0-1-63/README.md",
+      "bytes": 5541,
+      "sha256": "250e8ac77f20f3ac51e5d2815cf30d49604b6e3342d8ac6b937eda1f6d6821bf"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-11-27-windows-spark-bonsai-native-0-1-63/verification.json",
+      "bytes": 1166,
+      "sha256": "1080e40850ce0f5f23124ab1f8e044d9a767e627e93e650d052143d48b032949"
+    }
+  ]
+}
