@@ -29,6 +29,11 @@ const h = vi.hoisted(() => {
         async write(path: string, content: string) {
           files.set(path, content);
         },
+        async list(prefix: string) {
+          return [...files.keys()]
+            .filter((path) => path.startsWith(`${prefix}/`))
+            .map((path) => ({ path, size: 0, modified: '' }));
+        },
       },
     },
   };
@@ -93,6 +98,27 @@ describe('summarizePullRequestCorpus', () => {
       generatedFiles: 1,
     });
     expect(summary.ranges[1]).toEqual({ number: 2, start: 3, end: 3, files: 1, generated: true });
+  });
+  it('records the overview record the manifest is attached to', async () => {
+    const corpus = 'data/github-pulls/pr-52';
+    h.gezel.input.manifestFile = `${corpus}/attachments/001/pr-52-files.json`;
+    h.files.set(h.gezel.input.manifestFile, h.files.get('data/pr/attachments/pr-files.json')!);
+    h.files.set(`${corpus}/001--pr-52-overview--fixture.md`, '# PR 52');
+    h.files.set(`${corpus}/files/002--src-a-ts--1234abcd.md`, 'a');
+    try {
+      vi.resetModules();
+      await import('./summarizePullRequestCorpus');
+      const summary = JSON.parse(h.files.get('tasks/1/pr-review/scope-data.json')!);
+      expect(summary.overviewFile).toBe(`${corpus}/001--pr-52-overview--fixture.md`);
+    } finally {
+      h.gezel.input.manifestFile = 'data/pr/attachments/pr-files.json';
+    }
+  });
+  it('leaves the overview out when the manifest path does not name a record', async () => {
+    vi.resetModules();
+    await import('./summarizePullRequestCorpus');
+    const summary = JSON.parse(h.files.get('tasks/1/pr-review/scope-data.json')!);
+    expect(summary).not.toHaveProperty('overviewFile');
   });
   it('fails closed when the manifest file count disagrees with its array', async () => {
     h.files.set(

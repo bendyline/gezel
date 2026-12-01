@@ -492,6 +492,36 @@ describe('ToolFailureTracker — reads of a path that does not exist', () => {
     expect(third.output).not.toContain('write_file');
   });
 
+  it('says to list the directory only when the roster can list one', () => {
+    const missing = 'ERROR: Artifact "data/github-pulls/pr-52/pr-52.json" not found.';
+    const withLister = new ToolFailureTracker({
+      artifactWriterAvailable: true,
+      listerAvailable: true,
+    });
+    const without = new ToolFailureTracker({ artifactWriterAvailable: true });
+    for (let i = 0; i < 2; i++) {
+      withLister.recordResult('read_artifact', missing);
+      without.recordResult('read_artifact', missing);
+    }
+    expect(withLister.recordResult('read_artifact', missing).output).toContain(
+      'list the directory once',
+    );
+    const third = without.recordResult('read_artifact', missing).output;
+    expect(third).not.toContain('list the directory');
+    expect(third).toContain('stop guessing');
+
+    const abort = ToolFailureTracker.buildLoopAbort({
+      providerLabel: 'Mac AI',
+      loop: { tool: 'read_artifact', count: 5, missingPath: true },
+      surgicalEditsAvailable: false,
+      delegationAvailable: false,
+      artifactWriterAvailable: true,
+      workspaceWriterAvailable: false,
+    });
+    expect(abort.message).toContain('stop guessing');
+    expect(abort.message).not.toContain('list the directory');
+  });
+
   it('leaves genuine shape failures on the generic corrective', () => {
     const t = new ToolFailureTracker();
     for (let i = 0; i < 2; i++)

@@ -1305,6 +1305,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     const writerFlags = {
       artifactWriterAvailable: knownToolNames.has('write_artifact'),
       workspaceWriterAvailable: knownToolNames.has('write_file'),
+      listerAvailable: knownToolNames.has('list_artifacts') || knownToolNames.has('list_dir'),
     };
     // Counter for the model self-correction loop: each malformed tool
     // call we nudge the model about counts against this budget. Not

@@ -23,6 +23,7 @@ import {
 import type { GezelClient } from '@bendyline/gezel-client';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { artifactNotFoundText } from './artifact-not-found.js';
 import type { LinkedWorkspaceTarget } from './linked-workspace.js';
 import { closestFileNames } from './near-miss.js';
 import { errorResult } from './tool-contracts.js';
@@ -843,7 +844,7 @@ export function registerArtifactReadTools(dependencies: CrossDrawerReadDependenc
           content: [
             {
               type: 'text' as const,
-              text: `Artifact "${path}" not found. Call list_artifacts to see what's available.`,
+              text: artifactNotFoundText(path, toolIsAuthorized('list_artifacts')),
             },
           ],
           isError: true,
