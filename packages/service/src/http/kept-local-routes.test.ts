@@ -305,6 +305,18 @@ describe('what leaves a kept folder', () => {
     expect((await as('cloud').get(`/tasks/${ordinary}/notes`)).status).toBe(200);
   });
 
+  it('moves with a renamed folder, and frees nothing beside it', async () => {
+    const kept = [{ projectId, bindingId: 'calendar-google:ab12', name: 'Work' }];
+    await as('local', { kept }).post(
+      '/artifacts/write',
+      { path: 'reports/week.md', content: SECRET },
+      'PUT',
+    );
+    await as('person').post('/artifacts/rename', { fromPath: 'reports', toPath: 'archive' });
+    expect((await as('cloud').get('/artifacts/read?path=archive/week.md')).status).toBe(403);
+    expect((await as('cloud').get('/artifacts/read?path=archive/plan.md')).status).toBe(200);
+  });
+
   it('is not remembered when an ordinary conversation writes one', async () => {
     await as('local').post('/artifacts/write', { path: REPORT, content: 'x' }, 'PUT');
     expect((await as('cloud').get(`/artifacts/read?path=${REPORT}`)).status).toBe(200);

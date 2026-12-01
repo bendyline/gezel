@@ -271,13 +271,13 @@ export function buildDispatcher(deps: DispatcherDeps): {
       capability: 'artifacts.read',
       handler: async (ctx, params) => {
         const path = requireParam<string>(params, 'path');
-        const area = await deps.keptLocal?.areaFor(ctx, path);
-        if (area && (await deps.keptLocal!.withheld(ctx))) {
-          throw new Error(keptLocalRefusal([area.source]));
+        const kept = (await deps.keptLocal?.sourcesFor(ctx, path)) ?? [];
+        if (kept.length > 0 && (await deps.keptLocal!.withheld(ctx))) {
+          throw new Error(keptLocalRefusal(kept));
         }
         const content = await store.readProjectArtifact(ctx.projectId, path);
         if (content === null) throw new Error(`artifact not found: ${path}`);
-        if (area) await deps.keptLocal!.shown(ctx, [area.source]);
+        if (kept.length > 0) await deps.keptLocal!.shown(ctx, kept);
         return content;
       },
     },

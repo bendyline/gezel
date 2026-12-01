@@ -1,7 +1,7 @@
 import { isLocalProvider } from '@bendyline/gezel';
 import type { ProjectConnectorBinding } from '@bendyline/gezel';
 import type { Context } from 'hono';
-import { KeptLocalData } from '../connectors/kept-local.js';
+import { KeptLocalData, sourceNames } from '../connectors/kept-local.js';
 import { cameraAllowsCloud, cameraBindingForFile } from '../connectors/live/camera/frame-access.js';
 import { isOwnerCaller } from './auth.js';
 import type { ServiceContext } from './context.js';
@@ -87,13 +87,10 @@ async function keptLocalInputRefusal(
 ): Promise<string | null> {
   if (engine === 'this-computer') return keptLocalFileRefusal(ctx, c, projectId, path, file);
   const data = new KeptLocalData(ctx.store);
-  const areas = await data.areas(projectId);
-  const area =
-    data.areaForPath(areas, path) ??
-    (file ? await data.areaForFile(projectId, areas, file) : undefined);
-  return area
-    ? `${area.source.name} stays on this computer, so this picture can't be sent to ${engine === 'cloud' ? 'a cloud' : "another computer's"} image engine. Pick a model on this computer, or turn on "Let cloud AI read this" for ${area.source.name} under the project's Connections.`
-    : null;
+  const sources = await data.sourcesFor(projectId, await data.areas(projectId), path, file);
+  if (sources.length === 0) return null;
+  const names = sourceNames(sources);
+  return `${names} stays on this computer, so this picture can't be sent to ${engine === 'cloud' ? 'a cloud' : "another computer's"} image engine. Pick a model on this computer, or turn on "Let cloud AI read this" for ${names} under the project's Connections.`;
 }
 
 /**

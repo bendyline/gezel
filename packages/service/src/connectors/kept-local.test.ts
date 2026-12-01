@@ -72,10 +72,13 @@ describe('what stays on this computer', () => {
       'reports/../data/work/x.md',
       'data\\work\\x.md',
     ]) {
-      expect(data.areaForPath(areas, path)?.source.name, path).toBe('Work');
+      expect(
+        data.sourcesForPath(areas, path).map((s) => s.name),
+        path,
+      ).toEqual(['Work']);
     }
     for (const path of ['data/workshop/x.md', 'data', 'reports/work.md']) {
-      expect(data.areaForPath(areas, path), path).toBeUndefined();
+      expect(data.sourcesForPath(areas, path), path).toEqual([]);
     }
   });
 
@@ -87,7 +90,8 @@ describe('what stays on this computer', () => {
     await symlink(join(artifacts, 'data/work'), join(artifacts, 'shortcut'));
     const areas = await data.areas(projectId);
     const file = join(artifacts, 'shortcut/standup.md');
-    expect((await data.areaForFile(projectId, areas, file))?.source.name).toBe('Work');
+    const found = await data.sourcesFor(projectId, areas, 'shortcut/standup.md', file);
+    expect(found.map((s) => s.name)).toEqual(['Work']);
   });
 });
 
@@ -156,8 +160,79 @@ describe('the ledger', () => {
     const areas = await data.areas(projectId);
     expect(areas.length).toBeLessThan(2100);
     for (const path of [paths[0]!, paths[1500]!, paths[2099]!]) {
-      expect(data.areaForPath(areas, path), path).toBeDefined();
+      expect(data.sourcesForPath(areas, path), path).toEqual([source()]);
     }
+  });
+});
+
+describe('two connections in one place', () => {
+  const MAIL = { id: 'mail-gmail:cd34', type: 'mail-gmail', displayName: 'Mail' };
+  const calendar = () => keptLocalSource(projectId, CALENDAR);
+  const mail = () => keptLocalSource(projectId, MAIL);
+  const bindBoth = (cloud: { calendar?: boolean } = {}) =>
+    bind(
+      {
+        ...CALENDAR,
+        corpusDir: 'data/work',
+        ...(cloud.calendar ? { allowCloudModels: true } : {}),
+      },
+      { ...MAIL, corpusDir: 'data/mail' },
+    );
+
+  beforeEach(() => bindBoth());
+
+  it('keeps a folder for each, so allowing one frees only its own', async () => {
+    await data.remember(projectId, ['tasks/4'], [calendar()]);
+    await data.remember(projectId, ['tasks/4'], [mail()]);
+    await data.remember(projectId, ['reports/week.md'], [calendar(), mail()]);
+    let areas = await data.areas(projectId);
+    for (const path of ['tasks/4/notes.md', 'reports/week.md']) {
+      expect(data.sourcesForPath(areas, path), path).toEqual([calendar(), mail()]);
+    }
+
+    await bindBoth({ calendar: true });
+    areas = await data.areas(projectId);
+    for (const path of ['tasks/4/notes.md', 'reports/week.md']) {
+      expect(data.sourcesForPath(areas, path), path).toEqual([mail()]);
+    }
+  });
+
+  it("records a file inside another connection's folder, once", async () => {
+    await data.remember(projectId, ['tasks/4'], [calendar()]);
+    await data.remember(projectId, ['tasks/4/draft.md'], [mail()]);
+    await data.remember(projectId, ['tasks/4/draft.md'], [calendar(), mail()]);
+    expect(await store.readKeptLocal(projectId)).toEqual([
+      { path: 'tasks/4', source: calendar() },
+      { path: 'tasks/4/draft.md', source: mail() },
+    ]);
+  });
+
+  it('folds each connection on its own', async () => {
+    const seeded = Array.from({ length: 2000 }, (_, i) => ({
+      path: `reports/day-${i}.md`,
+      source: i % 2 === 0 ? calendar() : mail(),
+    }));
+    await store.updateKeptLocal(projectId, () => seeded);
+    await data.remember(projectId, ['notes.md'], [calendar()]);
+    const areas = await data.areas(projectId);
+    expect(areas.length).toBeLessThan(2001);
+    expect(data.sourcesForPath(areas, 'reports/day-0.md')).toContainEqual(calendar());
+    expect(data.sourcesForPath(areas, 'reports/day-1.md')).toContainEqual(mail());
+  });
+
+  it('carries what a renamed folder held, inside it and above it', async () => {
+    await data.remember(projectId, ['tasks/4'], [calendar()]);
+    await data.remember(projectId, ['tasks/4/draft.md'], [mail()]);
+    const areas = await data.areas(projectId);
+    expect(data.carried(areas, 'tasks/4', 'archive/4')).toEqual([
+      { path: 'archive/4', source: calendar() },
+      { path: 'archive/4/draft.md', source: mail() },
+    ]);
+    expect(data.carried(areas, 'tasks/4/draft.md', 'out.md')).toEqual([
+      { path: 'out.md', source: calendar() },
+      { path: 'out.md', source: mail() },
+    ]);
+    expect(data.carried(areas, 'reports/plan.md', 'out.md')).toEqual([]);
   });
 });
 

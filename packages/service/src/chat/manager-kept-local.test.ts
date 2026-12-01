@@ -301,10 +301,52 @@ describe('a task that read kept data', () => {
     await manager.markKeptLocal(step.id, [source]);
     expect(await manager.keptLocalTaskSources(projectId, task.num)).toContainEqual(source);
     const data = new KeptLocalData(store);
-    expect(
-      data.areaForPath(await data.areas(projectId), `tasks/${task.num}/week.md`)?.source,
-    ).toEqual(source);
+    expect(data.sourcesForPath(await data.areas(projectId), `tasks/${task.num}/week.md`)).toEqual([
+      source,
+    ]);
 
+    const next = await manager.createSession({ gezelId: 'cleo', projectId, taskRef: task.ref });
+    await say(next.id).catch(() => {});
+    expect(sent(cloud)).toBe(0);
+  });
+
+  it('stays here for a second connection after the first is allowed', async () => {
+    const mail: KeptLocalSource = { projectId, bindingId: 'mail-gmail:cd34', name: 'Mail' };
+    const bindBoth = (calendarCloud: boolean) =>
+      store.updateProject(projectId, {
+        connectors: [
+          {
+            id: 'calendar-google:ab12',
+            type: 'calendar-google',
+            displayName: 'Work',
+            corpusDir: 'data/work',
+            config: {},
+            ...(calendarCloud ? { allowCloudModels: true } : {}),
+          },
+          {
+            id: 'mail-gmail:cd34',
+            type: 'mail-gmail',
+            displayName: 'Mail',
+            corpusDir: 'data/mail',
+            config: {},
+          },
+        ],
+      });
+    await bindBoth(false);
+    const { TaskManager } = await import('../tasks/manager.js');
+    const task = await new TaskManager(store).create(projectId, {
+      title: 'Plan the week',
+      assignee: { kind: 'gezel', gezelId: 'leo' },
+      steps: [{ name: 'Look' }, { name: 'Write' }],
+    });
+    const step = await manager.createSession({ gezelId: 'leo', projectId, taskRef: task.ref });
+    await manager.markKeptLocal(step.id, [source]);
+    await manager.markKeptLocal(step.id, [mail]);
+
+    await bindBoth(true);
+    const held = await manager.keptLocalTaskSources(projectId, task.num);
+    expect(held).toContainEqual(mail);
+    expect(held).not.toContainEqual(source);
     const next = await manager.createSession({ gezelId: 'cleo', projectId, taskRef: task.ref });
     await say(next.id).catch(() => {});
     expect(sent(cloud)).toBe(0);

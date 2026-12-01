@@ -128,7 +128,9 @@ describe('a script reading kept data', () => {
     await expect(read(as(theirs))).rejects.toThrow(/stays on this computer/);
     expect(await read(as(mine))).toBe('Dentist on Tuesday');
     const data = new KeptLocalData(store);
-    expect(data.areaForPath(await data.areas(projectId), `tasks/${mine.num}/x.md`)).toBeDefined();
+    expect(data.sourcesForPath(await data.areas(projectId), `tasks/${mine.num}/x.md`)).toHaveLength(
+      1,
+    );
   });
 
   it('takes the cautious answer when it cannot tell whose run it is', async () => {
@@ -139,7 +141,7 @@ describe('a script reading kept data', () => {
     await read(HERE);
     await dispatch(run(HERE), 'artifact.write', { path: 'reports/week.md', content: 'x' });
     const data = new KeptLocalData(store);
-    expect(data.areaForPath(await data.areas(projectId), 'reports/week.md')).toBeDefined();
+    expect(data.sourcesForPath(await data.areas(projectId), 'reports/week.md')).toHaveLength(1);
     await dispatch(run(HERE), 'memory.save', { text: 'Dentist on Tuesday' });
     expect(save.mock.calls[0]?.at(-1)).toMatchObject({ kept: 'calendar-google.ab12' });
   });
