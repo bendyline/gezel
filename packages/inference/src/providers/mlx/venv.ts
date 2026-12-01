@@ -139,12 +139,26 @@ export function mlxVenvPackages(packageSpec?: string): string[] {
   // tower both live there — and modern mlx-vlm no longer declares it as
   // a dependency (0.6.6 did, which is the only reason the old list
   // worked). Dropping this pin kills the batch engine at import time.
-  // 0.31.3 is also the combination used for the 0.7.1 Qwen4-Exp batch
-  // compatibility check and the 0.7.12 and 0.8.1 verifications above; keep it
-  // independent of mlx-vlm's deps.
+  // Keep it independent of mlx-vlm's deps.
+  //
+  // 0.32.2 (2026-12-01, from 0.31.3; swaps that one wheel, mlx stays 0.32.4).
+  // Its cache classes dropped `meta_state`: offsets, windows and padding moved
+  // into `state`, and `from_state` takes the state alone. That reaches only
+  // mlx_lm's own classes, so only text-tower (qwen3_5) caches change shape;
+  // cache_persist.py records each layer's API and treats a 0.31.3-written
+  // text-tower cache as a miss (one re-prefill per session after the
+  // upgrade). Verified on an M5 Max against 0.31.3 through the real sidecar:
+  // gemma4-e4b, gemma4-12b + MTP, inkling2-mini and qwen3.8-27b + MTP (vlm
+  // tower) give byte-identical greedy prose, code, thinking, flat and nested
+  // tool calls, JSON, vision, two-row waves and cache reuse, and load
+  // 0.31.3-written disk caches. ornith1.5-9b and qwen3.8-27b on the text
+  // tower match on code, tool calls and JSON; some prose and long-prompt
+  // answers take different wording partway through, so the text model's
+  // numerics moved slightly (gaps not measured). Single-stream decode on
+  // qwen3.8-27b + MTP: 42.4 vs 38.5 tok/s at 10k, 22.5 vs 21.5 at 40k.
   return [
     packageSpec ?? MLX_DEFAULT_PACKAGE_SPEC,
-    'mlx-lm==0.31.3',
+    'mlx-lm==0.32.2',
     'torch',
     'torchvision',
     'llguidance',

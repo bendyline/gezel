@@ -20,12 +20,19 @@ mlx_vlm or mlx_lm namespace, instantiate it, then assign the saved
 is near-instant; the restored cache is independent of the source (no
 shared mutable state).
 
+mlx-lm 0.32 dropped `meta_state` from its cache classes: offsets, window
+sizes and padding now ride inside `state`, and `from_state` takes the
+state alone. mlx-vlm's classes keep the split. Each file records which
+API every layer was saved under, and a layer whose class has since moved
+to the other API is a miss, never a guess.
+
 Best-effort throughout — any error returns None / silently drops. The
 caller treats absence as cache miss and re-prefills.
 """
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import time
@@ -77,8 +84,59 @@ def _resolve_cache_class(name: str, module_name: Optional[str] = None) -> Option
 # cache-state leaves in metadata: Qwen4's QSA cache carries an integer block
 # compression ratio alongside its arrays, and passing that integer to
 # ``mx.save_safetensors`` raises ``std::bad_cast``. Version 3 also records the
-# defining module for model-specific caches such as QSAKVCache.
-SCHEMA_VERSION = "3"
+# defining module for model-specific caches such as QSAKVCache. Version 4
+# records each layer's state API (see `layer_state_api`). Version 3 files are
+# still read: every library they were written under used the split API. Older
+# builds reject version 4, because mlx-lm 0.31 accepts a 0.32 ArraysCache
+# state without complaint and would serve from it.
+SCHEMA_VERSION = "4"
+_READABLE_SCHEMA_VERSIONS = {"3", SCHEMA_VERSION}
+
+# State APIs a cache layer class can use.
+SPLIT_STATE_API = "meta"
+STATE_ONLY_API = "state"
+
+
+def layer_state_api(cls: type) -> str:
+    """Which state API ``cls`` uses: split ``state`` + ``meta_state``, or
+    ``state`` alone (mlx-lm 0.32+)."""
+    from_state = getattr(cls, "from_state", None)
+    if not callable(from_state):
+        return SPLIT_STATE_API
+    try:
+        params = inspect.signature(from_state).parameters
+    except (TypeError, ValueError):
+        return SPLIT_STATE_API
+    return SPLIT_STATE_API if len(params) >= 2 else STATE_ONLY_API
+
+
+def rebuild_layer(cls: type, state: Any, meta_state: Any) -> Any:
+    """Construct a standalone cache layer of ``cls`` from saved state.
+
+    ``meta_state`` is ignored for a class on the state-only API, where the
+    metadata is already part of ``state``.
+    """
+    if layer_state_api(cls) == STATE_ONLY_API:
+        return cls.from_state(state)
+    from_state = getattr(cls, "from_state", None)
+    if callable(from_state):
+        # from_state bypasses __init__'s required args such as
+        # RotatingKVCache's `max_size`.
+        try:
+            return from_state(state, meta_state)
+        except AttributeError:
+            # The inherited from_state assigns state before meta_state, but
+            # mlx-vlm's BufferedRotatingKVCache (Gemma 4 + MTP) reads
+            # `offset` in its state setter, so every reload and prompt
+            # snapshot of a Gemma 4 spec session failed on it. Fall through.
+            pass
+    # Metadata first so a state setter can read it, then again so the saved
+    # values win over anything the state setter derived.
+    instance = cls.__new__(cls)
+    instance.meta_state = meta_state
+    instance.state = state
+    instance.meta_state = meta_state
+    return instance
 
 
 def _split_state_leaves(layer_states: Any) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -133,6 +191,7 @@ def save_cache(
         meta_state = [getattr(c, "meta_state", {}) for c in cache_layers]
         class_names = [type(c).__name__ for c in cache_layers]
         class_modules = [type(c).__module__ for c in cache_layers]
+        state_apis = [layer_state_api(type(c)) for c in cache_layers]
         # tree_flatten turns a nested structure of arrays into a flat
         # list of (path, array) tuples — exactly what save_safetensors
         # wants. The path encoding is what tree_unflatten reads back to
@@ -147,6 +206,7 @@ def save_cache(
             "schema_version": SCHEMA_VERSION,
             "classes": json.dumps(class_names),
             "class_modules": json.dumps(class_modules),
+            "state_apis": json.dumps(state_apis),
             "meta_state": json.dumps(meta_state, default=str),
             "state_scalars": json.dumps(state_scalars),
             "token_ids": json.dumps(token_ids),
@@ -211,7 +271,7 @@ def load_cache(
         )
         return None
 
-    if metadata.get("schema_version") != SCHEMA_VERSION:
+    if metadata.get("schema_version") not in _READABLE_SCHEMA_VERSIONS:
         print(
             f"[cache] schema version mismatch for cache_id={cache_id} "
             f"(have={metadata.get('schema_version')!r}); ignoring",
@@ -225,6 +285,9 @@ def load_cache(
         meta_state_list = json.loads(metadata.get("meta_state", "[]"))
         token_ids = json.loads(metadata.get("token_ids", "[]"))
         state_scalars = json.loads(metadata.get("state_scalars", "{}"))
+        state_apis = json.loads(
+            metadata.get("state_apis", json.dumps([SPLIT_STATE_API] * len(class_names)))
+        )
     except json.JSONDecodeError as exc:
         print(f"[cache] metadata parse failed for cache_id={cache_id}: {exc}", flush=True)
         return None
@@ -232,6 +295,8 @@ def load_cache(
     if (
         not class_names
         or len(class_modules) != len(class_names)
+        or not isinstance(state_apis, list)
+        or len(state_apis) != len(class_names)
         or not token_ids
         or not isinstance(state_scalars, dict)
     ):
@@ -259,8 +324,8 @@ def load_cache(
         return None
 
     cache_layers: list[Any] = []
-    for cls_name, cls_module, meta, layer_state in zip(
-        class_names, class_modules, meta_state_list, layer_states
+    for cls_name, cls_module, saved_api, meta, layer_state in zip(
+        class_names, class_modules, state_apis, meta_state_list, layer_states
     ):
         cls = _resolve_cache_class(cls_name, cls_module)
         if cls is None:
@@ -269,22 +334,19 @@ def load_cache(
                 flush=True,
             )
             return None
+        current_api = layer_state_api(cls)
+        if saved_api != current_api:
+            # The same class name now lays its state out differently: an
+            # mlx-lm 0.31 ArraysCache state is a bare list that 0.32 would
+            # accept as (cache, left_padding, lengths) without complaint.
+            print(
+                f"[cache] {cls_name} state API changed for cache_id={cache_id} "
+                f"(saved {saved_api}, now {current_api}); ignoring",
+                flush=True,
+            )
+            return None
         try:
-            # Prefer `from_state` classmethod when present (mlx-lm 0.20+
-            # cache classes all expose it: it does
-            # `cls.__new__(cls)` + assign state + assign meta_state in
-            # the correct order to bypass __init__'s required args like
-            # RotatingKVCache's `max_size`). Fall back to manual
-            # __new__-and-assign for mlx-vlm cache classes that don't
-            # have from_state but share the same state/meta_state
-            # property contract.
-            from_state = getattr(cls, "from_state", None)
-            if callable(from_state):
-                instance = from_state(layer_state, meta)
-            else:
-                instance = cls.__new__(cls)
-                instance.meta_state = meta
-                instance.state = layer_state
+            instance = rebuild_layer(cls, layer_state, meta)
         except Exception as exc:  # noqa: BLE001
             print(
                 f"[cache] reconstruct {cls_name} failed for cache_id={cache_id}: {exc}",

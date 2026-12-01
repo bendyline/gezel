@@ -142,5 +142,144 @@ def test_qsa_scalar_round_trip():
     print("PASS Qwen4 QSA scalar cache-state round trip")
 
 
+class SplitArraysCache:
+    """mlx-lm 0.31 shape: state is the bare list, metadata lives apart."""
+
+    def __init__(self, state=None, meta_state=None):
+        self.state = state
+        self.meta_state = meta_state or ""
+
+    @classmethod
+    def from_state(cls, state, meta_state):
+        return cls(state, meta_state)
+
+
+class StateOnlyArraysCache:
+    """mlx-lm 0.32 shape: state is (cache, left_padding, lengths), no meta_state."""
+
+    def __init__(self, state=None):
+        self.state = state
+
+    @classmethod
+    def from_state(cls, state):
+        obj = cls.__new__(cls)
+        obj.state = state
+        return obj
+
+
+def _arrays_cache(cls):
+    cls.__name__ = "ArraysCache"
+    cls.__module__ = "mlx_lm.models.cache"
+    mlx_lm_cache.ArraysCache = cls
+    return cls
+
+
+def test_state_only_api_round_trip():
+    cls = _arrays_cache(StateOnlyArraysCache)
+    layer = cls(([FakeArray("conv"), FakeArray("ssm")], None, 7))
+    state = SimpleNamespace(cache=[layer], token_ids=[4, 5])
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        assert cache_persist.save_cache(root, "model", "session", state)
+        restored = cache_persist.load_cache(root, "model", "session")
+        assert restored is not None
+        cache, left_padding, lengths = restored.cache[0].state
+        assert [a.value for a in cache] == ["conv", "ssm"]
+        assert left_padding is None and lengths == 7
+    print("PASS mlx-lm 0.32 state-only cache round trip")
+
+
+def test_layer_whose_api_changed_is_a_miss():
+    # Written under mlx-lm 0.31, read after the bump to 0.32: a bare
+    # two-array list must not be served as (cache, left_padding, lengths).
+    _arrays_cache(SplitArraysCache)
+    state = SimpleNamespace(
+        cache=[SplitArraysCache([FakeArray("conv"), FakeArray("ssm")])], token_ids=[4, 5]
+    )
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        assert cache_persist.save_cache(root, "model", "session", state)
+        _arrays_cache(StateOnlyArraysCache)
+        assert cache_persist.load_cache(root, "model", "session") is None
+    print("PASS a layer whose state API changed is a cache miss")
+
+
+def test_schema_3_file_reads_as_split_api():
+    _arrays_cache(SplitArraysCache)
+    state = SimpleNamespace(
+        cache=[SplitArraysCache([FakeArray("conv"), FakeArray("ssm")], "")], token_ids=[9]
+    )
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        assert cache_persist.save_cache(root, "model", "session", state)
+        target = cache_persist.cache_path(root, "model", "session")
+        arrays, metadata = pickle.loads(target.read_bytes())
+        metadata = {k: v for k, v in metadata.items() if k != "state_apis"}
+        metadata["schema_version"] = "3"
+        target.write_bytes(pickle.dumps((arrays, metadata)))
+        restored = cache_persist.load_cache(root, "model", "session")
+        assert restored is not None
+        assert [a.value for a in restored.cache[0].state] == ["conv", "ssm"]
+        _arrays_cache(StateOnlyArraysCache)
+        assert cache_persist.load_cache(root, "model", "session") is None
+    print("PASS schema 3 files read as the split API")
+
+
+class BufferedRotatingKVCache:
+    """mlx-vlm's Gemma 4 spec cache: the inherited from_state assigns state
+    first, and this state setter reads `offset`, which only meta_state sets."""
+
+    @classmethod
+    def from_state(cls, state, meta_state):
+        obj = cls.__new__(cls)
+        obj.state = state
+        obj.meta_state = meta_state
+        return obj
+
+    @property
+    def state(self):
+        return self.keys, self.values
+
+    @state.setter
+    def state(self, v):
+        self.keys, self.values = v
+        self._idx = 3
+        self.start_position = max(0, int(self.offset) - self._idx)
+
+    @property
+    def meta_state(self):
+        return tuple(map(str, (self.offset, self._idx, self.start_position)))
+
+    @meta_state.setter
+    def meta_state(self, v):
+        self.offset, self._idx, self.start_position = map(int, v)
+
+
+BufferedRotatingKVCache.__module__ = "mlx_vlm.models.cache"
+
+
+def test_state_setter_that_reads_metadata_round_trips():
+    mlx_vlm_cache = types.ModuleType("mlx_vlm.models.cache")
+    mlx_vlm_cache.BufferedRotatingKVCache = BufferedRotatingKVCache
+    sys.modules["mlx_vlm.models.cache"] = mlx_vlm_cache
+    live = BufferedRotatingKVCache.__new__(BufferedRotatingKVCache)
+    live.meta_state = ("40", "3", "37")
+    live.state = (FakeArray("k"), FakeArray("v"))
+    state = SimpleNamespace(cache=[live], token_ids=list(range(40)))
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        assert cache_persist.save_cache(root, "model", "session", state)
+        restored = cache_persist.load_cache(root, "model", "session")
+        assert restored is not None
+        layer = restored.cache[0]
+        assert (layer.offset, layer._idx, layer.start_position) == (40, 3, 37)
+        assert layer.keys.value == "k" and layer.values.value == "v"
+    print("PASS a state setter that reads offset restores (Gemma 4 + MTP)")
+
+
 if __name__ == "__main__":
     test_qsa_scalar_round_trip()
+    test_state_only_api_round_trip()
+    test_layer_whose_api_changed_is_a_miss()
+    test_schema_3_file_reads_as_split_api()
+    test_state_setter_that_reads_metadata_round_trips()

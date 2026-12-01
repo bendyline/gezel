@@ -305,13 +305,12 @@ def cache_matches_tower(layers, tower) -> bool:
 
 def clone_layers(layers) -> List[Any]:
     """Reconstruct standalone cache layers from live ones via the
-    state/meta_state round-trip (the same contract cache_persist relies
-    on). MLX arrays are functionally immutable, so sharing buffers with
-    the live cache is safe — later writes rebind, never mutate."""
-    out = []
-    for c in layers:
-        out.append(type(c).from_state(c.state, c.meta_state))
-    return out
+    state round-trip (the same contract cache_persist relies on). MLX
+    arrays are functionally immutable, so sharing buffers with the live
+    cache is safe — later writes rebind, never mutate."""
+    from cache_persist import rebuild_layer
+
+    return [rebuild_layer(type(c), c.state, getattr(c, "meta_state", None)) for c in layers]
 
 
 def cached_token_prefix(layers, tokens: Sequence[int]) -> Optional[List[int]]:

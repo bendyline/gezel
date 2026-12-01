@@ -22,6 +22,11 @@ lib-cov
 coverage
 *.lcov
 
+# LLVM coverage profiles, written to the working directory by any
+# instrumented binary (Swift, Clang, Rust) when it exits
+*.profraw
+*.profdata
+
 # nyc test coverage
 .nyc_output
 
