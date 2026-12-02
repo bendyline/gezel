@@ -24,3 +24,18 @@ export function calVerPrefix(now = new Date()) {
   const ddd = String(dayOfYear).padStart(3, '0');
   return `1.${yy}${ddd}`;
 }
+
+/**
+ * The UTC date, as YYYY-MM-DD, of a `1.YYDDD` or `1.YYDDD.RUN` version: the
+ * inverse of calVerPrefix. Null for a version on another scheme (an npm
+ * semver such as 1.3.8) or a day the year does not have.
+ */
+export function calVerDate(version) {
+  const match = /^1\.(\d{2})(\d{3})(?:\.\d+)?$/.exec(String(version));
+  if (!match) return null;
+  const year = 2000 + Number(match[1]);
+  const day = Number(match[2]);
+  const date = new Date(Date.UTC(year, 0, 0) + day * 86400000);
+  if (day < 1 || date.getUTCFullYear() !== year) return null;
+  return date.toISOString().slice(0, 10);
+}

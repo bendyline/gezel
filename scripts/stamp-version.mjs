@@ -22,7 +22,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { calVerPrefix } from './calver.mjs';
+import { calVerDate, calVerPrefix } from './calver.mjs';
 import { missingCoreVersionDeclaration, stampCoreVersionSource } from './core-version-stamp.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -36,6 +36,10 @@ const packagePaths = [
 // Rewritten in place, unlike the npm release's build-time stamp, because this
 // only ever runs in a release job's throwaway checkout.
 const coreVersionPath = resolve(repoRoot, 'packages/core/src/browser.ts');
+// AppStream clients (Ubuntu App Center, GNOME Software, KDE Discover) read the
+// installed version from the metainfo's <releases>. It holds one entry.
+const metainfoPath = resolve(repoRoot, 'packages/app/assets/com.bendyline.gezel.metainfo.xml');
+const metainfoReleasePattern = /<release version="[^"]*" date="[^"]*" \/>/g;
 
 function arg(name) {
   const idx = process.argv.indexOf(name);
@@ -91,6 +95,14 @@ if (missingDeclaration) {
   console.error(`could not find ${missingDeclaration} declaration in ${coreVersionPath}`);
   process.exit(1);
 }
+const metainfoSource = readFileSync(metainfoPath, 'utf8');
+if ((metainfoSource.match(metainfoReleasePattern) ?? []).length !== 1) {
+  console.error(`expected exactly one <release version="…" date="…" /> in ${metainfoPath}`);
+  process.exit(1);
+}
+// The day the version names, so the date matches the version even when a run
+// finishes after midnight UTC; today for a version on another scheme.
+const releaseDate = calVerDate(version) ?? new Date().toISOString().slice(0, 10);
 
 for (const { pkgPath, source } of packages) {
   writeFileSync(pkgPath, source.replace(packageVersionPattern, `  "version": "${version}",`));
@@ -106,3 +118,12 @@ writeFileSync(
   stampCoreVersionSource(coreSource, { version, contentCompat: version }),
 );
 console.log(`stamped ${coreVersionPath} → ${version}`);
+
+writeFileSync(
+  metainfoPath,
+  metainfoSource.replace(
+    metainfoReleasePattern,
+    `<release version="${version}" date="${releaseDate}" />`,
+  ),
+);
+console.log(`stamped ${metainfoPath} → ${version} (${releaseDate})`);

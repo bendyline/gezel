@@ -120,7 +120,10 @@ files:
   - assets/gezel-mark-transparent.png
   - '!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}'
   - '!**/node_modules/*/{test,__tests__,tests,powered-test,example,examples}'
-  - '!**/node_modules/*.d.ts'
+  # Anywhere inside a package, not just at node_modules/: the RC carried 50
+  # source maps from electron-updater, builder-util-runtime and js-yaml.
+  - '!**/node_modules/**/*.d.ts'
+  - '!**/node_modules/**/*.{js,mjs,cjs}.map'
   - '!**/node_modules/.bin'
   # @napi-rs/canvas comes in as a transitive optionalDependency of
   # pdfjs-dist (via @bendyline/squisq-editor-react). pdfjs-dist
@@ -537,6 +540,14 @@ linux:
 deb:
   afterInstall: installer/linux/after-install.sh
   afterRemove: installer/linux/after-remove.sh
+  # fpm writes `Section: default` unless told otherwise, which is not a Debian
+  # archive section.
+  packageCategory: utils
+  # electron-builder's default recommends libappindicator3-1, which no distro
+  # past our glibc 2.38 floor still ships (Ubuntu 24.04 and Debian 13 carry
+  # only the Ayatana fork), so it already installed nothing there. Empty, not
+  # omitted: omitting it restores the default.
+  recommends: []
   # zstd instead of electron-builder's xz default. This follows the platform
   # rather than departing from it: Ubuntu's own archive has shipped
   # zstd-compressed debs since 21.10, and every distro that clears our
@@ -601,6 +612,8 @@ deb:
 rpm:
   afterInstall: installer/linux/after-install.sh
   afterRemove: installer/linux/after-remove.sh
+  # The RPM Group tag; fpm writes `default` unless told otherwise.
+  packageCategory: Applications/Productivity
   # Keep both native Linux package formats discoverable by AppStream clients.
   fpm:
     - assets/com.bendyline.gezel.metainfo.xml=/usr/share/metainfo/com.bendyline.gezel.metainfo.xml

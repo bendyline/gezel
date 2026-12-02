@@ -254,6 +254,23 @@ async function verifyBundleRuntime(root) {
     { cwd: root, maxBuffer: 16 * 1024 * 1024 },
   );
 
+  // Importing onnxruntime-node loads its native binding and the shared library
+  // the binding links. prune-runtime-files drops the duplicate versioned
+  // dylib onnxruntime ships on macOS; this proves the name the binding loads
+  // is still there.
+  const onnxruntimeUrl = pathToFileURL(
+    join(root, 'node_modules', 'onnxruntime-node', 'dist', 'index.js'),
+  ).href;
+  await exec(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `const ort=await import(${JSON.stringify(onnxruntimeUrl)}); if(typeof (ort.default??ort).InferenceSession?.create!=='function') throw new Error('bundled onnxruntime-node did not load');`,
+    ],
+    { cwd: root, maxBuffer: 16 * 1024 * 1024 },
+  );
+
   // TypeScript is deliberately external in the service bundle and is used at
   // runtime for parsing/transpiling user scripts. Exercise that lazy path
   // after declarations have been pruned; importing the service alone does not
