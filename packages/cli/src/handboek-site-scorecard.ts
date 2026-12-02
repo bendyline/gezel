@@ -310,9 +310,14 @@ export const SCORECARD_FILTER_JS = `(function () {
       'Pick a machine, a model, or a round. Your choice goes into the address bar, so a link you copy opens the same view.';
 
     mount.appendChild(bar);
-    mount.appendChild(status);
     mount.appendChild(help);
     bar.appendChild(reset);
+    // The count names the rounds listed, so it sits on that list; the
+    // all-results table moves in between the pickers and the list, and a
+    // count above it read as a count of the table's rows.
+    var runs = root.querySelector('[' + ATTR.runs + ']');
+    if (runs) runs.parentNode.insertBefore(status, runs);
+    else mount.insertBefore(status, help);
 
     var state = readState();
     // Rounds the all-results table still shows rows for while its column

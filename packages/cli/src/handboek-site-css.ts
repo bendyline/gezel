@@ -455,6 +455,50 @@ th[aria-sort='descending'] .hb-data-table-sort::after { content: ' ↓'; opacity
 }
 .hb-data-table-filter:focus { outline: 2px solid var(--hb-accent); outline-offset: -1px; }
 
+/* Model comparison charts under the scorecard table, one squisq canvas per
+   measure. The player measures the canvas box to size the chart, so the box
+   itself carries no padding or border; its frame does. */
+.hb-compare { margin: 1.25rem 0 0; }
+.hb-compare[hidden] { display: none; }
+.hb-compare-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 0 0 0.75rem;
+}
+.hb-article .hb-compare-lead {
+  flex: 1 1 18rem;
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--hb-ink-muted);
+}
+.hb-compare-field { display: flex; flex-direction: column; gap: 0.25rem; flex: 0 1 14rem; }
+.hb-compare-chart {
+  margin: 0 0 1rem;
+  padding: 0.65rem 0.75rem 0.5rem;
+  background: var(--hb-panel);
+  border: 1px solid var(--hb-border);
+  border-radius: var(--hb-radius-md);
+}
+.hb-compare-title {
+  margin: 0 0 0.35rem;
+  font-family: var(--hb-font-display);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--hb-ink-warm);
+}
+.hb-compare-unit {
+  margin-left: 0.5rem;
+  font-family: var(--hb-font-ui);
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--hb-ink-muted);
+}
+.hb-compare-canvas { width: 100%; overflow: hidden; }
+.hb-article .hb-compare-note { font-size: 0.82rem; color: var(--hb-ink-muted); margin: 0; }
+
 /* Model scorecard.
 
    The stack of test rounds is complete in the markup; assets/scorecard.js
@@ -527,8 +571,10 @@ th[aria-sort='descending'] .hb-data-table-sort::after { content: ' ↓'; opacity
   font-family: var(--hb-font-ui);
   font-size: 0.82rem;
   color: var(--hb-ink-quiet);
-  margin: 0.15rem 0 0;
+  margin: 0.45rem 0 0;
 }
+/* On the site the round count sits on the list of rounds it counts. */
+.hb-article .hb-scorecard-runs-title + .hb-scorecard-status { margin: -0.2rem 0 0.35rem; }
 .hb-scorecard-round { margin: 1.75rem 0 0; }
 /* On the site each round is a line in a list, linking to its own page; the
    page itself opens straight into the stamp under its title. */

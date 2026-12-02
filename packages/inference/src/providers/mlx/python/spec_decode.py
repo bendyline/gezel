@@ -308,7 +308,7 @@ def clone_layers(layers) -> List[Any]:
     state round-trip (the same contract cache_persist relies on). MLX
     arrays are functionally immutable, so sharing buffers with the live
     cache is safe — later writes rebind, never mutate."""
-    from cache_persist import rebuild_layer
+    from cache_layers import rebuild_layer
 
     return [rebuild_layer(type(c), c.state, getattr(c, "meta_state", None)) for c in layers]
 

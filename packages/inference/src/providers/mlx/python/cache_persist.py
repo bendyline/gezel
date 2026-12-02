@@ -32,7 +32,6 @@ caller treats absence as cache miss and re-prefills.
 
 from __future__ import annotations
 
-import inspect
 import json
 import os
 import time
@@ -42,6 +41,13 @@ from typing import Any, Optional
 
 import mlx.core as mx
 from mlx.utils import tree_flatten, tree_unflatten
+
+from cache_layers import (
+    SPLIT_STATE_API,
+    STATE_ONLY_API,
+    layer_state_api,
+    rebuild_layer,
+)
 
 # Cache class lookup. mlx-vlm and mlx-lm both define KVCache /
 # RotatingKVCache / etc. — try mlx_vlm first since that's what our
@@ -85,58 +91,12 @@ def _resolve_cache_class(name: str, module_name: Optional[str] = None) -> Option
 # compression ratio alongside its arrays, and passing that integer to
 # ``mx.save_safetensors`` raises ``std::bad_cast``. Version 3 also records the
 # defining module for model-specific caches such as QSAKVCache. Version 4
-# records each layer's state API (see `layer_state_api`). Version 3 files are
+# records each layer's state API (see `cache_layers.layer_state_api`). Version 3 files are
 # still read: every library they were written under used the split API. Older
 # builds reject version 4, because mlx-lm 0.31 accepts a 0.32 ArraysCache
 # state without complaint and would serve from it.
 SCHEMA_VERSION = "4"
 _READABLE_SCHEMA_VERSIONS = {"3", SCHEMA_VERSION}
-
-# State APIs a cache layer class can use.
-SPLIT_STATE_API = "meta"
-STATE_ONLY_API = "state"
-
-
-def layer_state_api(cls: type) -> str:
-    """Which state API ``cls`` uses: split ``state`` + ``meta_state``, or
-    ``state`` alone (mlx-lm 0.32+)."""
-    from_state = getattr(cls, "from_state", None)
-    if not callable(from_state):
-        return SPLIT_STATE_API
-    try:
-        params = inspect.signature(from_state).parameters
-    except (TypeError, ValueError):
-        return SPLIT_STATE_API
-    return SPLIT_STATE_API if len(params) >= 2 else STATE_ONLY_API
-
-
-def rebuild_layer(cls: type, state: Any, meta_state: Any) -> Any:
-    """Construct a standalone cache layer of ``cls`` from saved state.
-
-    ``meta_state`` is ignored for a class on the state-only API, where the
-    metadata is already part of ``state``.
-    """
-    if layer_state_api(cls) == STATE_ONLY_API:
-        return cls.from_state(state)
-    from_state = getattr(cls, "from_state", None)
-    if callable(from_state):
-        # from_state bypasses __init__'s required args such as
-        # RotatingKVCache's `max_size`.
-        try:
-            return from_state(state, meta_state)
-        except AttributeError:
-            # The inherited from_state assigns state before meta_state, but
-            # mlx-vlm's BufferedRotatingKVCache (Gemma 4 + MTP) reads
-            # `offset` in its state setter, so every reload and prompt
-            # snapshot of a Gemma 4 spec session failed on it. Fall through.
-            pass
-    # Metadata first so a state setter can read it, then again so the saved
-    # values win over anything the state setter derived.
-    instance = cls.__new__(cls)
-    instance.meta_state = meta_state
-    instance.state = state
-    instance.meta_state = meta_state
-    return instance
 
 
 def _split_state_leaves(layer_states: Any) -> tuple[dict[str, Any], dict[str, Any]]:

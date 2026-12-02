@@ -20,18 +20,33 @@ import { pageScripts } from './handboek-export.js';
 import { SCORECARD_FILTER_JS, SCORECARD_VIEW_EVENT } from './handboek-site-scorecard.js';
 
 const CSV = [
-  'started_at,model,pass_rate_pct,notes,run_id,platform,model_id,tier',
-  '2026-10-30,Gemma,50.0,"a, b",r2,win32,gemma4-12b-q4,medium',
-  '2026-10-28,Qwen,76.9,</x>,r1,darwin,qwen3.8-27b-q4,medium',
+  'started_at,model,pass_rate_pct,notes,run_id,platform,model_id,tier,suite,judge_score,decode_tok_s,prefill_tok_s,rate_quotable',
+  '2026-10-30,Gemma,50.0,"a, b",r2,win32,gemma4-12b-q4,medium,core,6.1,40.2,900,yes',
+  '2026-10-28,Qwen,76.9,</x>,r1,darwin,qwen3.8-27b-q4,medium,productivity,7.4,,,no',
+  '',
+].join('\n');
+
+/** A scorecard file without what the comparison charts read. */
+const BARE_CSV = [
+  'model,run_id,platform,model_id,tier',
+  'Gemma,r2,win32,gemma4-12b-q4,medium',
   '',
 ].join('\n');
 
 const article = (params: string) =>
   `# Scores\n\n### Every result {[dataTable src=../assets/data/all.csv ${params}]}\n\nOne row per result. [Download every result as CSV](../assets/data/all.csv).\n\n## After\n\nMore prose.\n`;
 
-/** The shipped sorting and filtering rules, run as the page runs them. */
+interface CompareChart {
+  key: string;
+  only: string;
+  series: number[];
+  headers: string[];
+  rows: string[][];
+}
+
+/** The shipped sorting, filtering, and chart rules, run as the page runs them. */
 const logic = new Function(
-  `${DATA_TABLE_LOGIC_JS}; return { parseFilter, cellMatches, rowMatches, sortRows };`,
+  `${DATA_TABLE_LOGIC_JS}; return { parseFilter, cellMatches, rowMatches, sortRows, compareCharts };`,
 )() as {
   parseFilter: (text: string) => { op: string; value: string; num: number | null } | null;
   cellMatches: (cell: string, filter: object) => boolean;
@@ -41,6 +56,21 @@ const logic = new Function(
     col: number,
     dir: number,
   ) => { index: number }[];
+  compareCharts: (
+    entries: { round: string; values: string[] }[],
+    suites: { id: string; label: string }[],
+    rosters?: Record<string, string[]>,
+    focus?: string,
+  ) => {
+    round: string;
+    rounds: number;
+    models: number;
+    sideBySide: boolean;
+    sets: string[];
+    focus: string;
+    charts: CompareChart[];
+    withheld: number;
+  } | null;
 };
 
 describe('selectColumns', () => {
@@ -106,6 +136,7 @@ describe('dataTableMounts', () => {
     contentDir = await mkdtemp(join(tmpdir(), 'gezel-data-table-'));
     await mkdir(join(contentDir, 'assets', 'data'), { recursive: true });
     await writeFile(join(contentDir, 'assets', 'data', 'all.csv'), CSV);
+    await writeFile(join(contentDir, 'assets', 'data', 'bare.csv'), BARE_CSV);
   });
   afterAll(async () => {
     await rm(contentDir, { recursive: true, force: true });
@@ -154,6 +185,40 @@ describe('dataTableMounts', () => {
     expect(payloadOf(mounts[0]?.html ?? '').facets).toEqual([
       ['r2', 'windows', 'gemma4-12b', 'medium'],
       ['r1', 'mac', 'qwen3.8-27b', 'medium'],
+    ]);
+  });
+
+  it('carries what the comparison charts draw, keeping counts out of the pass rates', async () => {
+    const { mounts } = await mountsFor('follow=scorecard columns=model');
+    const compare = payloadOf(mounts[0]?.html ?? '').compare;
+    // Qwen's row ran under three times: its 76.9 is a count, never a rate.
+    expect(compare?.rows).toEqual([
+      ['Gemma', 'core', '50.0', '6.1', '40.2', '900', 'yes'],
+      ['Qwen', 'productivity', '', '7.4', '', '', 'no'],
+    ]);
+    expect(compare?.suites.map((suite) => [suite.id, suite.label])).toEqual([
+      ['core', 'General capability'],
+      ['productivity', 'Office and knowledge work'],
+    ]);
+    expect(compare?.palette.light).toHaveLength(6);
+    expect(compare?.palette.dark).toHaveLength(6);
+    expect(compare?.theme.typography.bodyFont).toEqual({
+      custom: { name: 'Hanken Grotesk', fallback: 'sans-serif' },
+    });
+  });
+
+  it('draws no comparison where the file lacks its columns, and says so', async () => {
+    const doc = markdownToDoc(
+      parseMarkdown(
+        '## Bare {[dataTable src=../assets/data/bare.csv follow=scorecard]}\n\n[csv](../assets/data/bare.csv)\n',
+      ),
+      { articleId: 'bare' },
+    );
+    const notes: string[] = [];
+    const [mount] = await dataTableMounts(doc, contentDir, (note) => notes.push(note));
+    expect(payloadOf(mount?.html ?? '').compare).toBeUndefined();
+    expect(notes).toEqual([
+      'data table ../assets/data/bare.csv: no model comparison charts without model, suite, pass_rate_pct, judge_score, decode_tok_s, prefill_tok_s, rate_quotable',
     ]);
   });
 
@@ -243,6 +308,191 @@ describe('column sorting', () => {
   });
 });
 
+describe('model comparison charts', () => {
+  const suites = [
+    { id: 'core', label: 'General capability' },
+    { id: 'productivity', label: 'Office and knowledge work' },
+    { id: 'developer', label: 'Engineering work' },
+  ];
+  // model, task set, pass rate, judge, output speed, prefill speed, quotable
+  const entry = (round: string, ...values: string[]) => ({ round, values });
+  const chart = (result: ReturnType<typeof logic.compareCharts>, key: string) =>
+    result?.charts.find((c) => c.key === key);
+
+  it('charts the newest round in view that measured two models, never a mix', () => {
+    const result = logic.compareCharts(
+      [
+        entry('solo', 'Gemma', 'core', '90.0', '7.0', '50', '800', 'yes'),
+        entry('pair', 'Gemma', 'core', '80.0', '6.5', '45', '700', 'yes'),
+        entry('pair', 'Qwen', 'core', '70.0', '6.0', '30', '600', 'yes'),
+        entry('older', 'Mistral', 'core', '99.0', '9.0', '99', '999', 'yes'),
+        entry('older', 'Qwen', 'core', '10.0', '1.0', '10', '100', 'yes'),
+      ],
+      suites,
+    );
+    expect(result).toMatchObject({ round: 'pair', rounds: 3, models: 2, sideBySide: true });
+    expect(result?.charts.map((c) => c.key)).toEqual(['pass', 'judge', 'decode', 'prefill']);
+    expect(chart(result, 'pass')).toMatchObject({
+      only: '',
+      series: [0, 1],
+      headers: ['Task set', 'Gemma', 'Qwen'],
+      rows: [['General capability', '80.0', '70.0']],
+    });
+  });
+
+  it('puts the task sets down the side and the models side by side, gaps as gaps', () => {
+    const result = logic.compareCharts(
+      [
+        entry('r', 'Gemma', 'productivity', '90.0', '', '', '', 'yes'),
+        entry('r', 'Gemma', 'core', '80.0', '', '', '', 'yes'),
+        entry('r', 'Qwen', 'core', '70.0', '', '', '', 'yes'),
+      ],
+      suites,
+    );
+    // Print order, and a set name too long for the label column breaks.
+    expect(chart(result, 'pass')?.rows).toEqual([
+      ['General capability', '80.0', '70.0'],
+      ['Office and\nknowledge work', '90.0', ''],
+    ]);
+    // No judge or speed numbers at all: those charts are left out.
+    expect(result?.charts.map((c) => c.key)).toEqual(['pass']);
+    // A taller chart sets larger text, so fewer characters fit a line.
+    const six = ['A', 'B', 'C', 'D', 'E', 'F'].flatMap((model) =>
+      suites.map((set) => entry('r', model, set.id, '50.0', '', '', '', 'yes')),
+    );
+    expect(chart(logic.compareCharts(six, suites), 'pass')?.rows.map((row) => row[0])).toEqual([
+      'General\ncapability',
+      'Office and\nknowledge work',
+      'Engineering work',
+    ]);
+    // A real zero is drawn (squisq labels a thousandth "0"); a gap stays a gap.
+    const zero = logic.compareCharts(
+      [
+        entry('r', 'Gemma', 'core', '0.0', '', '', '', 'yes'),
+        entry('r', 'Qwen', 'core', '70.0', '', '', '', 'yes'),
+      ],
+      suites,
+    );
+    expect(chart(zero, 'pass')?.rows[0]).toEqual(['General capability', '0.001', '70.0']);
+  });
+
+  it('keeps a model its color from the whole round while filters drop others', () => {
+    const rosters = { r: ['Gemma', 'Mistral', 'Qwen'] };
+    const result = logic.compareCharts(
+      [
+        entry('r', 'Gemma', 'core', '80.0', '', '', '', 'yes'),
+        entry('r', 'Qwen', 'core', '70.0', '', '', '', 'yes'),
+      ],
+      suites,
+      rosters,
+    );
+    expect(chart(result, 'pass')?.series).toEqual([0, 2]);
+    // A round with more models than colors colors what is in view, in order.
+    const big = { r: ['A', 'B', 'C', 'D', 'E', 'F', 'Gemma', 'Qwen'] };
+    expect(
+      chart(
+        logic.compareCharts(
+          [
+            entry('r', 'Gemma', 'core', '80.0', '', '', '', 'yes'),
+            entry('r', 'Qwen', 'core', '70.0', '', '', '', 'yes'),
+          ],
+          suites,
+          big,
+        ),
+        'pass',
+      )?.series,
+    ).toEqual([0, 1]);
+  });
+
+  it('leaves out a model with no number and a chart left with one model', () => {
+    const result = logic.compareCharts(
+      [
+        entry('r', 'Gemma', 'core', '', '6.5', '45', '', 'no'),
+        entry('r', 'Qwen', 'core', '70.0', '6.0', '', '', 'yes'),
+        entry('r', 'Mistral', 'core', '60.0', '', '', '', 'yes'),
+      ],
+      suites,
+      { r: ['Gemma', 'Mistral', 'Qwen'] },
+    );
+    expect(result?.withheld).toBe(1);
+    expect(chart(result, 'pass')).toMatchObject({
+      series: [2, 1],
+      headers: ['Task set', 'Qwen', 'Mistral'],
+    });
+    expect(chart(result, 'decode')).toBeUndefined();
+    expect(chart(result, 'judge')?.rows).toEqual([['General capability', '6.5', '6.0']]);
+  });
+
+  it('names each model in the legend by what sets it apart', () => {
+    const legend = (...models: string[]) =>
+      chart(
+        logic.compareCharts(
+          models.map((model) => entry('r', model, 'core', '50.0', '', '', '', 'yes')),
+          suites,
+        ),
+        'pass',
+      )?.headers.slice(1);
+    expect(
+      legend('Inkling 2 Mini (26B, NVFP4) / DSpark', 'Qwen 3.8 (27B, Q4)', 'Gemma 4 / MTP'),
+    ).toEqual(['Inkling 2 Mini · 26B · NVFP4 · DSpark', 'Qwen 3.8 · 27B · Q4', 'Gemma 4 · MTP']);
+    // Every bar is Q4, so the label leaves it to the table.
+    expect(legend('Gemma 4 (12B, Q4)', 'Gemma 4 (E2B, Q4)')).toEqual([
+      'Gemma 4 · 12B',
+      'Gemma 4 · E2B',
+    ]);
+  });
+
+  it('runs models down the side, one task set at a time, past the colors', () => {
+    const many = Array.from({ length: 7 }, (_, i) =>
+      suites.map((set) =>
+        entry('big', `Model ${i}`, set.id, '50.0', '', '', '', set.id === 'core' ? 'no' : 'yes'),
+      ),
+    ).flat();
+    const first = logic.compareCharts(many, suites);
+    expect(first).toMatchObject({
+      sideBySide: false,
+      focus: 'core',
+      sets: ['core', 'productivity', 'developer'],
+    });
+    expect(first?.withheld).toBe(7);
+    expect(chart(first, 'judge')).toBeUndefined();
+    const picked = logic.compareCharts(many, suites, undefined, 'developer');
+    expect(picked?.focus).toBe('developer');
+    expect(picked?.withheld).toBe(0);
+    expect(chart(picked, 'pass')).toMatchObject({
+      only: 'developer',
+      series: [0],
+      headers: ['Model', 'Engineering work'],
+    });
+    expect(chart(picked, 'pass')?.rows).toHaveLength(7);
+    // A long name breaks onto a second line down the side.
+    const named = logic.compareCharts(
+      [
+        ...many,
+        entry('big', 'Nemotron 3.5 Bolt (E4B, Q4)', 'developer', '40.0', '', '', '', 'yes'),
+      ],
+      suites,
+      undefined,
+      'developer',
+    );
+    expect(chart(named, 'pass')?.rows.at(-1)?.[0]).toBe('Nemotron 3.5 Bolt\nE4B · Q4');
+  });
+
+  it('draws nothing while no round in view compares two models', () => {
+    expect(
+      logic.compareCharts(
+        [
+          entry('a', 'Gemma', 'core', '80.0', '', '', '', 'yes'),
+          entry('a', 'Gemma', 'productivity', '70.0', '', '', '', 'yes'),
+          entry('b', 'Qwen', 'core', '60.0', '', '', '', 'yes'),
+        ],
+        suites,
+      ),
+    ).toBeNull();
+    expect(logic.compareCharts([], suites)).toBeNull();
+  });
+});
+
 describe('page scripts', () => {
   it('load the player before the mount script', () => {
     expect(pageScripts(`<div class="hb-data-table" ${DATA_TABLE_ATTR}></div>`)).toEqual([
@@ -263,5 +513,7 @@ describe('page scripts', () => {
     expect(DATA_TABLE_JS).toContain(`"${SCORECARD_VIEW_EVENT}"`);
     expect(DATA_TABLE_JS).toContain(`"${SCORECARD_DATA_ATTRS.root}"`);
     expect(DATA_TABLE_JS).toContain(`"${SCORECARD_DATA_ATTRS.controls}"`);
+    expect(DATA_TABLE_JS).toContain(`"${SCORECARD_DATA_ATTRS.round}"`);
+    expect(SCORECARD_FILTER_JS).toContain(`"${SCORECARD_DATA_ATTRS.runs}"`);
   });
 });
