@@ -275,7 +275,20 @@ describe('archetypeToCraftbook', () => {
           role: 'developer',
           summary: 'inventory deps',
           prompt: 'Inventory every dependency into `notes/scan.md`.',
-          produces: { path: 'notes/scan.md', kind: 'markdown-notes' },
+          produces: {
+            path: 'notes/scan.md',
+            kind: 'markdown-notes',
+            extraChecks: [
+              {
+                kind: 'valuesSubsetOf',
+                file: 'notes/scan.md',
+                artifact: true,
+                sourceFiles: ['manifest.json'],
+                pattern: 'package: (.+)',
+                minMatches: 1,
+              },
+            ],
+          },
         },
         {
           id: 'build',
@@ -311,6 +324,13 @@ describe('archetypeToCraftbook', () => {
         ? (byId.get('scan')!.gate!.checks ?? [])
         : [];
     expect(scanChecks.length).toBeGreaterThan(0);
+    expect(scanChecks).toContainEqual(
+      expect.objectContaining({
+        kind: 'valuesSubsetOf',
+        artifact: true,
+        sourceFiles: ['manifest.json'],
+      }),
+    );
     expect(scanChecks.every((c) => (c as { artifact?: boolean }).artifact === true)).toBe(true);
 
     // Deterministic drawer steering lands on the step prompt and the
@@ -346,6 +366,7 @@ describe('archetypeToCraftbook', () => {
   it('declares referenced prior outputs as surface-aware step inputs', () => {
     const spec: ArchetypeSpec = {
       ...arcade,
+      evaluate: { ...arcade.evaluate, prompt: 'Compare index.html against notes/scope.md.' },
       phases: [
         {
           id: 'scope',
@@ -360,7 +381,7 @@ describe('archetypeToCraftbook', () => {
           name: 'Build',
           role: 'developer',
           summary: 'build',
-          prompt: 'Use `notes/scope.md` to build the page.',
+          prompt: 'Use read_artifact to open `notes/scope.md` and build the page.',
           produces: { path: 'index.html', kind: 'html-page' },
         },
       ],
@@ -369,9 +390,14 @@ describe('archetypeToCraftbook', () => {
     const build = steps.find((step) => step.id === 'build');
     expect(build?.consumes).toEqual([{ file: 'notes/scope.md', artifact: true }]);
     expect(build?.prompt).toContain('`read_artifact`');
-    expect(steps.find((step) => step.id === 'evaluate')?.consumes).toEqual([
+    const review = steps.find((step) => step.id === 'evaluate');
+    expect(review?.consumes).toEqual([
       { file: 'index.html' },
+      { file: 'notes/scope.md', artifact: true },
     ]);
+    expect(review?.prompt).toContain(
+      'open the artifact input `notes/scope.md` with `read_artifact`',
+    );
   });
 
   it('drawer-defaulted books get the standing artifact note in the about when the spec has none', () => {

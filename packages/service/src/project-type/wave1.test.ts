@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { plainRoleTitle } from '@bendyline/gezel';
+import { compareSemver, plainRoleTitle } from '@bendyline/gezel';
 import { CatalogService } from '@bendyline/gezel-catalog';
 import { projectScriptFile } from '@bendyline/gezel/paths';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -38,6 +38,8 @@ interface Wave1Row {
   script: string;
   seeds: string[];
   craftbooks: string[];
+  newerCraftbooks?: { since: string; books: string[] };
+  gateScripts?: { since: string; names: string[] };
   /** Tools that are page-only (excluded from the model surface). */
   pageTools: string[];
   /** Seed keys that must render as JSON numbers (unquoted `{{param}}`). */
@@ -91,6 +93,7 @@ const WAVE1: Wave1Row[] = [
     gezel: 'maaltijdplanner',
     role: 'Maaltijdplanner',
     script: 'kitchen-store',
+    gateScripts: { since: '1.2.0', names: ['check-shopping-list', 'check-weekly-menu'] },
     seeds: ['menu.json', 'pantry.json'],
     craftbooks: ['weekly-menu-plan'],
     pageTools: ['page_set_menu', 'page_pantry_add', 'page_pantry_level'],
@@ -101,6 +104,7 @@ const WAVE1: Wave1Row[] = [
     gezel: 'zorgcoordinator',
     role: 'Zorgcoördinator',
     script: 'care-store',
+    gateScripts: { since: '1.2.1', names: ['check-visit-date'] },
     seeds: ['meds.json', 'care.json'],
     craftbooks: ['visit-prep'],
     pageTools: ['page_log_entry', 'page_log_appointment'],
@@ -113,6 +117,7 @@ const WAVE1: Wave1Row[] = [
     script: 'event-store',
     seeds: ['guests.json', 'budget.json'],
     craftbooks: ['runbook'],
+    newerCraftbooks: { since: '1.2.0', books: ['celebration-day-plan'] },
     pageTools: ['page_add_guest', 'page_guest_status', 'page_record_spend'],
   },
   {
@@ -121,6 +126,7 @@ const WAVE1: Wave1Row[] = [
     gezel: 'reisleider',
     role: 'Reisleider',
     script: 'trip-store',
+    gateScripts: { since: '1.1.1', names: ['check-trip-dates'] },
     seeds: ['trip.json', 'packing.json', 'journal.json'],
     craftbooks: ['pre-departure-countdown'],
     pageTools: ['mark_packed', 'page_plan_day', 'page_pack_add', 'page_journal_entry'],
@@ -180,6 +186,10 @@ afterEach(async () => {
 });
 
 describe.each(WAVE1)('Wave-1 bundled project type: $typeId', (row) => {
+  const expectedCraftbooks = (version: string) =>
+    row.newerCraftbooks && compareSemver(version, row.newerCraftbooks.since) >= 0
+      ? row.newerCraftbooks.books
+      : row.craftbooks;
   it('resolves with the declared category, gezel, tool binds, and page', async () => {
     const detail = await catalog.get('project-type', row.typeId);
     expect(detail).not.toBeNull();
@@ -187,7 +197,7 @@ describe.each(WAVE1)('Wave-1 bundled project type: $typeId', (row) => {
 
     expect(detail.manifest.category).toBe(row.category);
     expect(detail.manifest.gezels).toEqual([{ templateId: row.gezel, voorman: true }]);
-    expect(detail.manifest.craftbooks).toEqual(row.craftbooks);
+    expect(detail.manifest.craftbooks).toEqual(expectedCraftbooks(detail.manifest.version));
     expect(detail.manifest.pages?.entry).toBe('dashboard/index.html');
     expect(detail.manifest.pages?.reads?.length ?? 0).toBeGreaterThan(0);
 
@@ -217,13 +227,17 @@ describe.each(WAVE1)('Wave-1 bundled project type: $typeId', (row) => {
     const gezel = await store.getGezel(applied.gezelsCreated[0]!.id);
     expect(gezel?.role).toBe(plainRoleTitle(row.role));
 
-    expect(applied.scriptsInstalled).toEqual([row.script]);
+    const scripts = [row.script];
+    if (row.gateScripts && compareSemver(applied.version, row.gateScripts.since) >= 0) {
+      scripts.push(...row.gateScripts.names);
+    }
+    expect([...applied.scriptsInstalled].sort()).toEqual(scripts.sort());
     const scriptBody = await readFile(projectScriptFile(home, project.id, row.script), 'utf8');
     expect(
       scriptBody.startsWith(`// @gezel-project-type: ${row.typeId}@${applied.version}\n`),
     ).toBe(true);
 
-    expect(applied.craftbooksInstalled).toEqual(row.craftbooks);
+    expect(applied.craftbooksInstalled).toEqual(expectedCraftbooks(applied.version));
 
     const workspaceDir = await store.projectWorkspaceDir(project.id);
     for (const seed of row.seeds) {
@@ -246,7 +260,10 @@ describe.each(WAVE1)('Wave-1 bundled project type: $typeId', (row) => {
 
   it('executes the shipped store script end-to-end in the sandbox', async () => {
     const project = await store.createProject({ name: `Run ${row.typeId}` });
-    await applyProjectType({ store, catalog, home }, { projectId: project.id, typeId: row.typeId });
+    const applied = await applyProjectType(
+      { store, catalog, home },
+      { projectId: project.id, typeId: row.typeId },
+    );
     // The installed script byte-matches the catalog, so the provenance-
     // trusted lane executes it on every platform — including Windows and
     // Linux, where denyNet has no OS boundary.
@@ -272,6 +289,157 @@ describe.each(WAVE1)('Wave-1 bundled project type: $typeId', (row) => {
       expect(run.error).toBeUndefined();
       expect(run.status).toBe('ok');
       expect(String((run.output as { summary?: unknown } | undefined)?.summary ?? '')).not.toBe('');
+      if (row.typeId === 'trip-planner' && compareSemver(applied.version, '1.1.1') >= 0) {
+        const file = 'tasks/1/report.md';
+        const grade = async (report: string) => {
+          await store.writeProjectArtifact(project.id, file, report);
+          const result = await runner.run({
+            projectId: project.id,
+            scriptName: 'check-trip-dates',
+            inputs: { file },
+            trigger: { kind: 'manual', userInitiated: true },
+          });
+          expect(result.error).toBeUndefined();
+          return result.output;
+        };
+        await store.writeProjectWorkspaceFile(
+          project.id,
+          'trip.json',
+          '{"startDate":"2027-01-02"}',
+        );
+        const heading = 'Departure date: 2027-01-02\n';
+        expect(await grade(`${heading}Thursday, December 31 – Saturday, January 2`)).toMatchObject({
+          decision: 'approve',
+        });
+        expect(await grade(`${heading}January 2 (Tuesday)`)).toMatchObject({
+          decision: 'reject',
+          message: expect.stringContaining('Saturday'),
+        });
+        expect(await grade('Departure date: Saturday, January 2, 2027')).toMatchObject({
+          decision: 'approve',
+        });
+        expect(await grade('Departure date: 2026-01-02')).toMatchObject({ decision: 'reject' });
+        await store.writeProjectWorkspaceFile(
+          project.id,
+          'trip.json',
+          '{"startDate":"next spring"}',
+        );
+        expect(await grade('Departure date: To confirm')).toMatchObject({ decision: 'approve' });
+        expect(await grade(heading)).toMatchObject({ decision: 'reject' });
+      }
+      if (row.typeId === 'caregiving-binder' && compareSemver(applied.version, '1.2.1') >= 0) {
+        const file = 'tasks/1/report.md';
+        const scopeFile = 'tasks/1/scope.md';
+        await store.writeProjectWorkspaceFile(
+          project.id,
+          'care.json',
+          JSON.stringify({
+            events: [
+              {
+                id: 'winter',
+                kind: 'appointment',
+                at: '2027-01-05',
+                data: { whenAt: '2027-01-16' },
+              },
+              {
+                id: 'summer',
+                kind: 'appointment',
+                at: '2027-01-04',
+                data: { whenAt: '2027-07-11T00:30:00+14:00' },
+              },
+            ],
+          }),
+        );
+        const grade = async (scope: string, report: string) => {
+          await store.writeProjectArtifact(project.id, scopeFile, scope);
+          await store.writeProjectArtifact(project.id, file, report);
+          const result = await runner.run({
+            projectId: project.id,
+            scriptName: 'check-visit-date',
+            inputs: { file, scopeFile },
+            trigger: { kind: 'manual', userInitiated: true },
+          });
+          expect(result.error).toBeUndefined();
+          return result.output;
+        };
+        const selected = '**Appointment Record ID:** summer';
+        expect(await grade(selected, 'Appointment date: 2027-07-11')).toMatchObject({
+          decision: 'approve',
+        });
+        expect(await grade(selected, 'Date: July 11, 2027')).toMatchObject({ decision: 'approve' });
+        for (const date of ['2027-01-16', '2027-01-04', '2027-07-10', 'July 11, [Year TBD]']) {
+          expect(await grade(selected, `Appointment date: ${date}`)).toMatchObject({
+            decision: 'reject',
+            message: expect.stringContaining('2027-07-11'),
+          });
+        }
+        expect(
+          await grade('Appointment record: unrecorded', 'Appointment date: To confirm'),
+        ).toMatchObject({ decision: 'approve' });
+        expect(
+          await grade(
+            'Appointment record: unrecorded\nDate supplied by household: 2028-02-29',
+            'Appointment date: 2028-02-29',
+          ),
+        ).toMatchObject({ decision: 'approve' });
+      }
+      if (row.typeId === 'meal-planner' && compareSemver(applied.version, '1.2.0') >= 0) {
+        const trigger = { kind: 'manual', userInitiated: true } as const;
+        const kitchen = (inputs: Record<string, unknown>) =>
+          runner.run({
+            projectId: project.id,
+            scriptName: row.script,
+            inputs,
+            trigger,
+          });
+        await kitchen({
+          action: 'set_menu',
+          day: 'monday',
+          meal: 'Pasta',
+          ingredients: 'Mushrooms',
+        });
+        await kitchen({
+          action: 'set_menu',
+          day: 'monday',
+          meal: 'Tacos',
+          ingredientNames: ['Tortillas', 'Mac and cheese'],
+        });
+        const list = await kitchen({ action: 'grocery_list' });
+        expect(list.output).toMatchObject({ checklist: '- [ ] Tortillas\n- [ ] Mac and cheese' });
+        const checkWeek = () =>
+          runner.run({
+            projectId: project.id,
+            scriptName: 'check-weekly-menu',
+            inputs: {},
+            trigger,
+          });
+        expect((await checkWeek()).output).toMatchObject({
+          decision: 'reject',
+          message: expect.stringContaining('sunday'),
+        });
+        for (const day of ['tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']) {
+          await kitchen({ action: 'set_menu', day, meal: 'Leftovers', ingredients: '' });
+        }
+        expect((await checkWeek()).output).toMatchObject({ decision: 'approve' });
+        const file = 'tasks/1/report.md';
+        const grade = async (text: string) => {
+          await store.writeProjectArtifact(project.id, file, text);
+          const result = await runner.run({
+            projectId: project.id,
+            scriptName: 'check-shopping-list',
+            inputs: { file },
+            trigger,
+          });
+          expect(result.error).toBeUndefined();
+          return result.output;
+        };
+        expect(await grade('- [ ] Tortillas\n- [ ] Mushrooms')).toMatchObject({
+          decision: 'reject',
+        });
+        expect(await grade('- [ ] Tortillas\n- [ ] Mac and cheese')).toMatchObject({
+          decision: 'approve',
+        });
+      }
     } finally {
       await chat.drainBackground();
       await chat.shutdown();

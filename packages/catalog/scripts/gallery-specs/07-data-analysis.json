@@ -4,7 +4,13 @@
     "role": "general",
     "name": "Clean a Dataset",
     "description": "Profile, clean, and validate a messy CSV/TSV/JSON dataset into an analysis-ready table. Profiles the raw data FIRST (row/column counts, types, null rates, duplicates, outliers, encoding) so cleaning decisions are evidence-based, then applies deterministic transforms (dedup, type coercion, null handling, whitespace/case normalization, value standardization), then validates the cleaned output against the same profile so nothing was silently dropped or corrupted. Use this for data wrangling, tidying, deduplication, normalizing dirty spreadsheets, and prepping raw exports for charts or modeling.",
-    "tags": ["data", "cleaning", "csv", "etl", "wrangling"],
+    "tags": [
+      "data",
+      "cleaning",
+      "csv",
+      "etl",
+      "wrangling"
+    ],
     "triggers": [
       "clean this dataset",
       "tidy a csv",
@@ -18,10 +24,12 @@
         "name": "Profile the raw data",
         "role": "data-analyst",
         "summary": "measure the data's shape, types, and defects before touching it",
-        "prompt": "Load the raw dataset and PROFILE it before deciding any fix. Step 1: report row count, column count, and the delimiter/encoding. Step 2: for EACH column report inferred type, % null/blank, # distinct values, and 3 sample values. Step 3: count exact-duplicate rows and flag candidate key columns. Step 4: list concrete defects you observe — mixed types in a column, inconsistent casing ('USA' vs 'usa'), stray whitespace, mojibake/encoding issues, impossible values (negative ages, dates in the future), and outliers (values > 3 stdev). Step 5: turn each defect into a planned, deterministic fix and write an acceptance-criteria checklist (e.g. 'no exact-duplicate rows', 'date column parses as ISO-8601', 'no nulls in key columns', 'cleaned row count >= 95% of raw unless dupes explain the drop'). Call write_task_note with the profile table + defects + fixes + checklist, and also write the same content to notes/profile.md. No cleaning code yet.",
+        "prompt": "Open the original dataset and the owner’s cleanup or import instructions. If supplied the CSV is {{sourceCsv}}. Record the original columns, what distinguishes one record, the requested changes and which fields must stay exact in {{workPath}}/profile.md. Treat identifiers, postcodes and contact fields as text when required. People can share a name, address or phone number. If duplicates disagree, keep the originals available for review. Never fill a missing value from a guess.",
         "produces": {
-          "path": "notes/profile.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/profile.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 12
         }
       },
       {
@@ -29,32 +37,75 @@
         "name": "Clean the data",
         "role": "developer",
         "summary": "apply the planned deterministic transforms and emit the cleaned file",
-        "prompt": "Apply EXACTLY the fixes the profile planned — no new undocumented transforms. Step 1: read the raw file with the correct encoding/delimiter. Step 2: in order, drop exact duplicates, coerce each column to its target type, normalize whitespace and casing, standardize known value variants to a canonical form, and handle nulls per the plan (impute, drop, or leave with a reason). Step 3: keep a running tally of rows-in vs rows-out and WHY any row was dropped. Step 4: write the cleaned dataset to data/clean.csv with a header row and consistent quoting. Step 5: call write_task_note with the path, the rows-in/rows-out delta, and which checklist items the output now satisfies. Do not lose columns the profile expected to keep.",
+        "prompt": "Open {{workPath}}/profile.md and the original dataset and import instructions. Save data/clean.csv in the workspace with the requested columns, quoting and casing. Apply only authorized transformations. When asked to remove exact duplicates, keep all records that differ, even if two people have the same name. Preserve meaningful blanks, leading zeros, accents, punctuation and quoted commas. Report the before/after counts and explain each kind of changed or removed row. Leave the original dataset intact.",
         "produces": {
           "path": "data/clean.csv",
-          "kind": "data-file"
-        }
+          "kind": "data-file",
+          "minBytes": 2
+        },
+        "gateScripts": [
+          {
+            "name": "checkPreservedCsvFields",
+            "scope": "standard",
+            "inputs": {
+              "sourceFile": "{{sourceCsv}}",
+              "columns": "{{protectedFields}}",
+              "file": "data/clean.csv"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "Validate that data/clean.csv is genuinely analysis-ready by re-profiling it. Step 1: confirm it parses as CSV, has a header row, and zero exact-duplicate rows. Step 2: confirm the key column(s) have no nulls and every column holds its declared type. Step 3: reconcile the row count — raw rows minus documented duplicates must equal the cleaned row count, and no column was dropped. Step 4: re-measure at least two of these numbers yourself rather than trusting the build note. Step 5: spot-check 5 rows against the raw source to confirm values were transformed, not corrupted. Write PASS/FAIL per acceptance criterion from the profile note; any FAIL loops back to clean.",
+      "prompt": "Compare data/clean.csv with the original CSV, the owner’s rules and {{workPath}}/profile.md. Check which rows were removed, verify the fields stayed with the right people, and check that the file can be imported with its exact headers. Report specific discrepancies.",
       "loopBackTo": "clean",
       "deliverable": {
         "path": "data/clean.csv",
-        "kind": "data-file"
+        "kind": "data-file",
+        "minBytes": 2
       }
     },
     "release": {
-      "version": "1.2.2",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.2.7",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        },
+        "sourceCsv": {
+          "type": "string",
+          "title": "Original CSV",
+          "description": "Optional workspace path to the source CSV for protecting exact field values.",
+          "default": ""
+        },
+        "protectedFields": {
+          "type": "string",
+          "title": "Columns to keep together",
+          "description": "Optional. Enter one exact column name per line, including an identifier and the fields that must remain with it. Use with the original CSV.",
+          "default": ""
+        }
+      }
+    },
+    "minGezelVersion": "1.26336"
   },
   {
     "id": "data-to-report",
     "role": "general",
     "name": "Dataset to Narrative Report",
     "description": "Turn a dataset into a written, evidence-backed analytical report that a non-technical reader can act on. Analyzes the data FIRST to surface the real findings (key metrics, segments, trends, surprises) with supporting numbers, then writes a narrative that leads with the takeaway and traces every claim to a figure, then builds the polished report document with sections, a summary table, and an explicit limitations note. Use this for turning raw numbers into an insights report, executive summary, data storytelling, or a findings write-up stakeholders will read.",
-    "tags": ["data", "report", "analysis", "insights", "narrative"],
+    "tags": [
+      "data",
+      "report",
+      "analysis",
+      "insights",
+      "narrative"
+    ],
     "triggers": [
       "turn data into a report",
       "analyze this dataset",
@@ -115,7 +166,13 @@
     "role": "general",
     "name": "Chart Pack from Data",
     "description": "Build a single interactive HTML page of charts that answers a defined set of questions about a dataset. Scopes the questions and the right chart type per question FIRST (so you don't make a pretty chart that answers nothing), then analyzes the data into chart-ready series, then builds one self-contained HTML page rendering every chart with titles, axis labels, and a one-line takeaway caption each. Use this for a dashboard of charts, a visualization pack, a metrics page, or turning a CSV into graphs and plots.",
-    "tags": ["data", "charts", "visualization", "html", "dashboard"],
+    "tags": [
+      "data",
+      "charts",
+      "visualization",
+      "html",
+      "dashboard"
+    ],
     "triggers": [
       "make charts from data",
       "chart pack",
@@ -176,7 +233,13 @@
     "role": "general",
     "name": "Spreadsheet / Financial Model",
     "description": "Build a working spreadsheet-style model (budget, forecast, unit economics, pricing, or scenario calculator) with clearly separated inputs, calculations, and outputs. Scopes the model's purpose, drivers, and assumptions FIRST so the formulas have a contract, then builds the model with live formulas and labeled assumption cells, then verifies the math by hand-checking key outputs and a sanity scenario. Use this for a financial model, budget calculator, ROI/forecast spreadsheet, unit-economics model, or any input-driven calculator.",
-    "tags": ["data", "spreadsheet", "model", "finance", "calculator"],
+    "tags": [
+      "data",
+      "spreadsheet",
+      "model",
+      "finance",
+      "calculator"
+    ],
     "triggers": [
       "build a financial model",
       "make a budget spreadsheet",
@@ -226,7 +289,13 @@
     "role": "general",
     "name": "Answer a Question with SQL",
     "description": "Answer a specific business question against a database or table set with a correct, readable SQL query and a short written answer. Scopes the question, the tables/columns, and the grain FIRST (so the query measures the right thing at the right level), then writes and runs the query as a data-analyst, then verifies the result with a sanity check and an explanation. Use this for SQL analysis, querying a database, writing a report query, computing a metric in SQL, or answering 'how many / what's the trend' from tables.",
-    "tags": ["data", "sql", "database", "query", "analysis"],
+    "tags": [
+      "data",
+      "sql",
+      "database",
+      "query",
+      "analysis"
+    ],
     "triggers": [
       "answer this with sql",
       "write a sql query",
@@ -276,7 +345,13 @@
     "role": "general",
     "name": "A/B Test Readout",
     "description": "Analyze a controlled experiment and produce a decision-ready readout: does the variant beat control, by how much, and is it real? States the hypothesis, the primary metric, and the decision rule FIRST (to avoid p-hacking and metric-shopping), then computes lift, statistical significance, and confidence intervals as a data-analyst, then writes a plain-language ship/no-ship recommendation. Use this for an experiment analysis, A/B test results, significance testing, conversion-lift readout, or an experiment decision memo.",
-    "tags": ["data", "experiment", "ab-test", "statistics", "analysis"],
+    "tags": [
+      "data",
+      "experiment",
+      "ab-test",
+      "statistics",
+      "analysis"
+    ],
     "triggers": [
       "analyze an ab test",
       "experiment readout",
@@ -337,7 +412,13 @@
     "role": "general",
     "name": "CSV / Tabular Transformer",
     "description": "Reshape and convert tabular data from one schema to another: rename and reorder columns, split or merge fields, derive new columns, pivot/unpivot, change format (CSV<->JSON<->TSV), and filter rows. Locks the input and target schema and the field-by-field mapping FIRST (so the transform is a contract, not guesswork), then builds the transform and emits the output, then verifies row counts and a sample mapping. Use this for reshaping a CSV, converting data formats, remapping columns, flattening JSON to a table, or reformatting an export for another tool.",
-    "tags": ["data", "csv", "transform", "etl", "convert"],
+    "tags": [
+      "data",
+      "csv",
+      "transform",
+      "etl",
+      "convert"
+    ],
     "triggers": [
       "reshape a csv",
       "convert csv to json",
@@ -387,7 +468,13 @@
     "role": "general",
     "name": "Data Dictionary",
     "description": "Document a dataset's schema as a clear, complete data dictionary so others can use it without guessing. Inspects the data FIRST to derive each column's real type, value domain, null rate, units, and relationships from the actual values (not assumptions), then writes a readable dictionary with one entry per column plus dataset-level context. Use this for documenting a schema, building a data dictionary, a column glossary, a table reference, or onboarding docs for a dataset.",
-    "tags": ["data", "documentation", "schema", "dictionary", "metadata"],
+    "tags": [
+      "data",
+      "documentation",
+      "schema",
+      "dictionary",
+      "metadata"
+    ],
     "triggers": [
       "document a dataset",
       "build a data dictionary",
@@ -437,7 +524,13 @@
     "role": "general",
     "name": "Anomaly / Outlier Scan",
     "description": "Scan a dataset for anomalies and outliers and report what is genuinely unusual versus expected noise. Defines the detection criteria and thresholds FIRST (statistical and rule-based, with an explicit definition of 'anomalous') so findings are reproducible, then runs the scan to flag and rank suspect records, then writes a prioritized report a human can triage. Use this for outlier detection, anomaly scanning, finding bad records, fraud/error spotting, or surfacing data points that don't fit.",
-    "tags": ["data", "anomaly", "outliers", "detection", "quality"],
+    "tags": [
+      "data",
+      "anomaly",
+      "outliers",
+      "detection",
+      "quality"
+    ],
     "triggers": [
       "find anomalies",
       "detect outliers",
@@ -498,7 +591,13 @@
     "role": "general",
     "name": "Simple Forecast / Trend Model",
     "description": "Build a simple, defensible forecast of a time series (revenue, demand, signups, usage) with the assumptions and method stated up front and the projection plus a confidence band as the output. Scopes the series, horizon, method, and assumptions FIRST (so the forecast isn't an unexplained black box), then builds the projection with a baseline and an interval, then reviews it for sanity against history and overfitting. Use this for forecasting a metric, projecting a trend, estimating future demand, a simple time-series projection, or a 'what will this be next quarter' estimate.",
-    "tags": ["data", "forecast", "trend", "time-series", "projection"],
+    "tags": [
+      "data",
+      "forecast",
+      "trend",
+      "time-series",
+      "projection"
+    ],
     "triggers": [
       "forecast this metric",
       "project a trend",
@@ -548,7 +647,13 @@
     "role": "general",
     "name": "Survey Analysis",
     "description": "Analyze survey responses into a clear summary of what respondents actually said, across both quantitative (rating/multiple-choice) and open-text questions. Scopes the questions, response types, and segments FIRST, then analyzes — tallying closed questions and theming open-text comments as a data-analyst, then writes a findings summary with the headline results, segment differences, and representative quotes. Use this for analyzing survey results, summarizing a questionnaire, NPS/feedback analysis, theming open-ended responses, or a survey readout.",
-    "tags": ["data", "survey", "analysis", "feedback", "research"],
+    "tags": [
+      "data",
+      "survey",
+      "analysis",
+      "feedback",
+      "research"
+    ],
     "triggers": [
       "analyze survey responses",
       "summarize a questionnaire",
@@ -562,21 +667,53 @@
         "name": "Scope the survey",
         "role": "data-analyst",
         "summary": "lock the questions, response types, and segments to cut by",
-        "prompt": "Map the survey before analyzing it. Step 1: list every question, its type (single-choice, multi-select, Likert/rating, open text, NPS), and the response count / completion rate. Step 2: identify the segmentation dimensions worth cutting by (role, plan, region) and confirm the data supports them. Step 3: for rating questions decide the summary stat (mean, top-2-box %, NPS formula); for open-text plan a thematic coding pass. Step 4: flag data hygiene issues (straightliners, blank responses, low-N segments to suppress). Step 5: write an acceptance-criteria checklist ('every question summarized', 'closed questions show distribution + a headline stat', 'open-text is themed with counts and example quotes', 'segment cuts suppress low-N', 'response/completion counts stated'). Call write_task_note and write the question map + segments + checklist to notes/scope.md.",
+        "prompt": "Open the owner’s question, the survey export and any instructions about counting responses or sharing comments. Determine what each row represents, which rows are eligible and which question was skipped. Note any limits on representativeness and quotes. Save the scope in {{workPath}}/scope.md. For a ready-to-count single-choice CSV the selected file is {{responseFile}} and column is {{choiceColumn}}. Only use that option when the file already contains the intended respondents, one per row. If preparing a public notice, record each internal source path on a separate line beginning “Internal file:”. Include the analysis file if it will hold individual comments, and include any internal files named here: {{privateFiles}}. The organizer’s sharing file when selected is {{sharingFile}}. Open this file with read_file and copy one applicable instruction verbatim into the private scope on a line starting “Sharing instruction:”. A returned ballot count does not establish how many invitations were sent.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
-        }
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 12
+        },
+        "onExit": {
+          "scope": "standard",
+          "name": "tallySurveyChoices",
+          "inputs": {
+            "responseFile": "{{responseFile}}",
+            "choiceColumn": "{{choiceColumn}}",
+            "tallyFile": "{{workPath}}/choice-counts.json"
+          }
+        },
+        "gateScripts": [
+          {
+            "scope": "standard",
+            "name": "checkPublicSurveySources",
+            "inputs": {
+              "scopeFile": "{{workPath}}/scope.md",
+              "sharingFile": "{{sharingFile}}"
+            }
+          }
+        ]
       },
       {
         "id": "analyze",
         "name": "Analyze the responses",
         "role": "data-analyst",
         "summary": "tally closed questions and theme open-text comments",
-        "prompt": "Compute the survey results from the responses. Step 1: for each closed question, compute the full distribution and the chosen headline stat (mean, top-2-box %, or NPS), and the same per segment where N is adequate. Step 2: for each open-text question, read the comments, induce 4-8 recurring themes, code each comment to a theme, and count theme frequencies; pull 1-2 verbatim quotes per major theme. Step 3: identify the most striking segment differences and surprises with the numbers. Step 4: suppress or caveat low-N segments. Step 5: emit data/results.json (per-question distributions, headline stats, theme counts, quotes) and call write_task_note with the headline findings.",
+        "prompt": "Read {{workPath}}/scope.md and the original survey export. If a single-choice CSV and column were selected, open {{workPath}}/choice-counts.json with `read_artifact`. Use data/results.json for the requested analysis or additional questions. Gezel adds respondents, answered, unanswered and choices to the saved result from the verified tally. A counts-only request can use an empty JSON object for the remaining analysis. Analyze all other requested questions using the appropriate method. Count comments from the actual text, and only reproduce quotes if the owner permits it. Separate observed answers from interpretation; skip breakdowns the data cannot support. Keep internal commentary out of public-facing materials. Only store identifiable or quoted comments when the organizer actually needs them to answer the question.",
         "produces": {
           "path": "data/results.json",
-          "kind": "json"
+          "kind": "json",
+          "minBytes": 2
+        },
+        "onExit": {
+          "name": "publishSurveyChoiceCounts",
+          "scope": "standard",
+          "inputs": {
+            "responseFile": "{{responseFile}}",
+            "choiceColumn": "{{choiceColumn}}",
+            "tallyFile": "{{workPath}}/choice-counts.json",
+            "file": "data/results.json"
+          }
         }
       },
       {
@@ -584,32 +721,89 @@
         "name": "Write the summary",
         "role": "copywriter",
         "summary": "produce a findings summary with headlines, segments, and quotes",
-        "prompt": "Write the survey readout from the computed results — no invented numbers or quotes. Step 1: open with response counts and the 3 biggest takeaways. Step 2: one short section per key question: the headline stat, the distribution in words, and the notable segment difference. Step 3: a themes section for open-text: each theme with its frequency and a representative verbatim quote (quoted exactly). Step 4: a 'surprises / watch-outs' section. Step 5: caveat sample size and any suppressed segments. Write the summary to summary.md and call write_task_note with the path. On a loop-back, fix only the named gaps.",
+        "prompt": "Read data/results.json, {{workPath}}/scope.md and the survey source. In {{workPath}}/summary.md give the owner the short answer to their question. Attach counts or percentages to the right choices, explain the denominator and any skipped answers, then give a practical next step. Keep personal details and restricted comments out of a public summary. Distinguish these respondents from the wider community. Give a postable notice. A source note can say how many local people responded. Keep links and references to individual ballots and internal analyses off the notice. Frame the recommendation as a proposal. Describe only next steps the organizer has actually authorized. State how many ballots were received. Only say how many people were invited when a source gives that number.",
         "produces": {
-          "path": "summary.md",
-          "kind": "markdown-report"
-        }
+          "path": "{{workPath}}/summary.md",
+          "kind": "markdown-report",
+          "artifact": true,
+          "minBytes": 12
+        },
+        "gateScripts": [
+          {
+            "scope": "standard",
+            "name": "checkPublicSurveySources",
+            "inputs": {
+              "file": "{{workPath}}/summary.md",
+              "scopeFile": "{{workPath}}/scope.md",
+              "privateFiles": "{{privateFiles}}"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "Read summary.md and cross-check against notes/scope.md and data/results.json. Verify: every survey question is summarized; closed questions show a distribution plus a headline stat; open-text is themed with frequency counts and exact verbatim quotes; segment cuts suppress low-N; and response/completion counts are stated. Re-check two headline stats (e.g. an NPS or top-2-box) against the results data, and confirm quotes are verbatim, not paraphrased. Write PASS/FAIL per criterion; any FAIL loops back to write.",
+      "prompt": "Open the finished summary in {{workPath}}/summary.md, data/results.json, {{workPath}}/scope.md and the source responses. Reconcile the category totals with the number who answered. Check the recommendation against the lead or tie, and verify that all quotes and personal information respect the sharing instructions. Inspect footnotes and links on the public notice for references to the original ballots or internal analysis. Keep proposed actions distinct from confirmed announcements.",
       "loopBackTo": "write",
       "deliverable": {
-        "path": "summary.md",
-        "kind": "markdown-report"
+        "path": "{{workPath}}/summary.md",
+        "kind": "markdown-report",
+        "artifact": true,
+        "minBytes": 12
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.8",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        },
+        "responseFile": {
+          "type": "string",
+          "title": "Survey CSV",
+          "description": "Optional workspace CSV with one respondent per nonempty row. Pair it with the question column for a verified count.",
+          "default": ""
+        },
+        "choiceColumn": {
+          "type": "string",
+          "title": "Single-choice column",
+          "description": "Exact CSV header of a question with one choice per person. Leave both fields empty for other kinds of survey.",
+          "default": ""
+        },
+        "privateFiles": {
+          "type": "string",
+          "title": "Internal files",
+          "description": "Optional. One path per line to keep out of a public notice, including results with individual comments or identifiers.",
+          "default": ""
+        },
+        "sharingFile": {
+          "type": "string",
+          "title": "Sharing instructions",
+          "description": "Optional workspace file explaining what the organizer permits in the public summary.",
+          "default": ""
+        }
+      }
+    },
+    "minGezelVersion": "1.26336"
   },
   {
     "id": "dashboard-spec",
     "role": "general",
     "name": "Dashboard Specification",
     "description": "Specify a dashboard from the questions it must answer, before anyone builds it — the artifact that prevents a chart-salad dashboard nobody uses. Scopes the audience, the decisions, and the questions FIRST, then designs the dashboard layout: which widgets/charts answer which question, their metric definitions, filters, refresh, and visual hierarchy. The output is a build-ready spec, not the dashboard itself. Use this for planning a dashboard, a BI/reporting spec, a metrics dashboard design, deciding what charts a dashboard needs, or a dashboard requirements doc.",
-    "tags": ["data", "dashboard", "spec", "design", "bi"],
+    "tags": [
+      "data",
+      "dashboard",
+      "spec",
+      "design",
+      "bi"
+    ],
     "triggers": [
       "spec a dashboard",
       "plan a metrics dashboard",
@@ -660,7 +854,13 @@
     "sourceDiscipline": "Data output discipline:\n\n- `data/cohorts.json` must be valid JSON only: no Markdown fences, comments, formulas, or ratio strings.\n- Use stable keys such as `signup_week`, `total_users`, and `retention`.\n- Store retention rates as numeric decimals rounded consistently, for example `0.67`, not `\"2/3\"` or `\"66.7%\"`.\n- Distinguish observed zero retention from incomplete future periods: use `0` when the period is observed and no cohort users were active, and `null` when the period is outside the observed window.",
     "name": "Cohort / Retention Analysis",
     "description": "Analyze retention or behavior by cohort to reveal whether the product is getting stickier over time. Defines the cohort key, the activity event, and the retention window FIRST (so 'retained' has one unambiguous meaning), then builds the cohort/retention table and computes retention curves and trends as a data-analyst, then writes a readout on what the cohorts reveal. Use this for retention analysis, cohort tables, churn/stickiness analysis, a retention curve, or 'are newer users retaining better than older ones'.",
-    "tags": ["data", "cohort", "retention", "analysis", "churn"],
+    "tags": [
+      "data",
+      "cohort",
+      "retention",
+      "analysis",
+      "churn"
+    ],
     "triggers": [
       "cohort analysis",
       "retention curve",
@@ -721,7 +921,13 @@
     "role": "maintenance-review",
     "name": "Data Quality Audit",
     "description": "Audit a dataset against explicit data-quality rules and produce a scorecard of where it passes and fails across completeness, validity, consistency, uniqueness, and timeliness. Defines the quality rules and dimensions FIRST (so 'quality' is measurable, not a vibe), then runs the audit to measure each rule with pass rates and failing examples, then writes a prioritized report with an overall score and remediation steps. Use this for a data quality audit, data health check, validation report, data-quality scorecard, or assessing whether a dataset is trustworthy.",
-    "tags": ["data", "quality", "audit", "validation", "governance"],
+    "tags": [
+      "data",
+      "quality",
+      "audit",
+      "validation",
+      "governance"
+    ],
     "triggers": [
       "audit data quality",
       "data health check",
@@ -782,7 +988,13 @@
     "role": "general",
     "name": "KPI Scorecard Page",
     "description": "Build a single-page KPI scorecard that rolls a dataset up into the handful of numbers a team tracks, each shown with its current value, target, and period-over-period change. Defines the KPIs and their exact formulas and targets FIRST (so a number is never ambiguous), then computes the rollups, then builds a clean self-contained HTML scorecard with KPI tiles, deltas, and a tiny trend sparkline each. Use this for a KPI dashboard, a metrics scorecard, an executive summary page, a North Star metrics view, or rolling raw data into headline numbers.",
-    "tags": ["data", "kpi", "metrics", "scorecard", "html"],
+    "tags": [
+      "data",
+      "kpi",
+      "metrics",
+      "scorecard",
+      "html"
+    ],
     "triggers": [
       "build a kpi scorecard",
       "metrics dashboard page",
@@ -843,7 +1055,13 @@
     "role": "general",
     "name": "Join / Merge Two Datasets",
     "description": "Combine two datasets into one reconciled table on a shared key, correctly handling the join type, key mismatches, and duplicate fan-out. Profiles both sources and locks the join key, join type, and conflict rules FIRST (so the merge doesn't silently drop or duplicate rows), then builds the joined output, then verifies the match rate and that no row count exploded. Use this for joining two tables, merging datasets, a VLOOKUP-style match, enriching one file from another, or reconciling records across two sources.",
-    "tags": ["data", "join", "merge", "reconcile", "etl"],
+    "tags": [
+      "data",
+      "join",
+      "merge",
+      "reconcile",
+      "etl"
+    ],
     "triggers": [
       "join two datasets",
       "merge these tables",

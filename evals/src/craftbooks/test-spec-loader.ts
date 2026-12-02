@@ -37,6 +37,8 @@ export interface LoadedCraftbookTestSpec {
    * its image step still needs an image engine to do the work as written.
    */
   hasImageStep: boolean;
+  /** Local media capabilities required by the recipe at project launch. */
+  requiredMediaToolsets?: string[];
   /**
    * True when `craftbook.json` declares a required package command
    * (`commands[]` without `optional`). Its gates then need receipts from
@@ -61,6 +63,7 @@ interface CraftbookIndexFile {
     manifest: {
       id: string;
       version: string;
+      toolsets?: { toolsetId: string; optional?: boolean }[];
     };
   }>;
 }
@@ -179,6 +182,11 @@ export function loadCraftbookTestSpecsSync(): LoadedCraftbookTestSpec[] {
       spec: parsed.spec,
       hasSpawn: craftbookHasSpawn(versionDir),
       hasImageStep: craftbookHasImageStep(versionDir),
+      requiredMediaToolsets: (manifest.toolsets ?? [])
+        .filter(
+          (need) => !need.optional && ['builtin.images', 'builtin.audio'].includes(need.toolsetId),
+        )
+        .map((need) => need.toolsetId),
       runsPackageCommands: craftbookRunsPackageCommands(versionDir),
       stepPathTokens: craftbookStepPathTokens(versionDir),
     });

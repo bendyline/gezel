@@ -2,11 +2,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { compareSemver } from '@bendyline/gezel';
 import { expect, test } from '@playwright/test';
 import { writePageDemo, writePageDemoAssets } from '../../cli/src/page-demo-export.js';
 import { LAYOUT_TOLERANCE_PX } from '../e2e/helpers/layout.js';
 import { exerciseAppActions } from './helpers/app-actions.js';
 import { catalogPages } from './helpers/catalog-apps.js';
+import { exerciseMealGroceries } from './helpers/meal-groceries.js';
 const gilde = process.env.GILDE_DIR;
 for (const app of catalogPages()) {
   test(`${app.id}: fullscreen, working page actions, both themes, and narrow layout`, async ({
@@ -89,6 +91,9 @@ for (const app of catalogPages()) {
                 : 'A useful test note',
     );
     const searches = page.locator('gezel-collection-filter input');
+    if (app.id === 'meal-planner' && compareSemver(manifest.version, '1.2.0') >= 0) {
+      await exerciseMealGroceries(page);
+    }
     for (let i = 0; i < (await searches.count()); i++) {
       if (!(await searches.nth(i).isVisible())) continue;
       await searches.nth(i).fill('no such record xyz');

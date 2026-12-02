@@ -17,9 +17,9 @@
         "name": "Map the fit",
         "role": "planner",
         "summary": "must-hit requirements classified strong / partial / gap against the base résumé",
-        "prompt": "Map the posting against the real résumé before touching a word. Step 1: locate the base résumé and the job posting in the workspace or project documents; if either is missing, ask for it briefly and stop until provided. Step 2: extract the posting's must-hit requirements and keywords — the skills, experience markers, and phrases a screener will scan for. Step 3: classify EVERY must-hit item against the base résumé: strong-match (already evidenced), partial (evidenced but buried or under-worded), or GAP (not evidenced — and it stays a gap; inventing experience is forbidden). Step 4: decide the tailoring moves for each strong/partial item — which bullet moves up, which summary line changes, which keyword gets woven where. Step 5: write an explicit '## Gaps' section listing every unmet requirement with how to address it honestly in the cover letter or interview instead. Step 6: close with an acceptance-criteria checklist ('every must-hit addressed or consciously in Gaps', 'no invented experience', 'page count unchanged or lower', 'summary rewritten for THIS role'). Write the fit map + checklist via write_task_note AND to notes/fit-map.md.",
+        "prompt": "Map the posting against the real résumé before touching a word. Step 1: locate the base résumé and the job posting in the workspace or project documents; if either is missing, ask for it briefly and stop until provided. Step 2: extract the posting's must-hit requirements and keywords — the skills, experience markers, and phrases a screener will scan for. Step 3: classify EVERY must-hit item against the base résumé: strong-match (already evidenced), partial (evidenced but buried or under-worded), or GAP (not evidenced — and it stays a gap; inventing experience is forbidden). Step 4: decide the tailoring moves for each strong/partial item — which bullet moves up, which summary line changes, which keyword gets woven where. Step 5: write an explicit '## Gaps' section listing every unmet requirement with how to address it honestly in the cover letter or interview instead. Step 6: close with an acceptance-criteria checklist ('every must-hit addressed or consciously in Gaps', 'no invented experience', 'page count unchanged or lower', 'summary rewritten for THIS role'). Write the fit map + checklist via write_task_note AND to {{workPath}}/fit-map.md. When a role has no supporting details, record only the title, employer and dates the person supplied.",
         "produces": {
-          "path": "notes/fit-map.md",
+          "path": "{{workPath}}/fit-map.md",
           "kind": "markdown-notes",
           "extraChecks": [
             {
@@ -29,7 +29,8 @@
               "flags": "m",
               "label": "has an explicit Gaps section"
             }
-          ]
+          ],
+          "artifact": true
         }
       },
       {
@@ -37,15 +38,39 @@
         "name": "Tailor the résumé",
         "role": "copywriter",
         "summary": "the tailored variant — re-ordered, re-worded, nothing invented",
-        "prompt": "Produce the tailored variant as resume-tailored.md, working strictly from the base résumé and the fit map. Step 1: rewrite the professional summary to target this posting, weaving must-hit keywords naturally. Step 2: re-order experience bullets so the most relevant impact leads each role; re-word partial matches to surface the evidence the posting asks for — same facts, sharper framing. Step 3: cut or compress roles and bullets irrelevant to this posting rather than exceeding the base résumé's page count. Step 4: NEVER invent experience, titles, dates, or metrics — a gap identified in the fit map stays a gap. Step 5: keep the base résumé's format conventions (headings, date style) so the variant is drop-in. On a loop-back, fix ONLY the named issues. Write a short note confirming keyword coverage and page parity via write_task_note.",
+        "prompt": "Open {{workPath}}/fit-map.md and the original résumé. Write resume-tailored.md as a finished document the applicant can submit. Preserve the name, real job titles, dates, numbers and credentials. Bring supported achievements that match the posting to the top, and describe them using the applicant’s evidence. For an older role with only an employer, title and dates on record, those details are a complete entry. Keep coaching text, bracketed drafting prompts and notes about missing qualifications in the fit map. Read the finished résumé back as the employer would see it.",
         "produces": {
           "path": "resume-tailored.md",
           "kind": "markdown-doc"
-        }
+        },
+        "gateScripts": [
+          {
+            "name": "checkContains",
+            "scope": "standard",
+            "inputs": {
+              "file": "resume-tailored.md",
+              "pattern": "\\[(?:brief (?:description|summary)|insert (?:your |a |the )?(?:name|title|description|metric)|add (?:a |your )?(?:bullet|description|achievement))\\b[^\\]\\n]*\\]",
+              "flags": "i",
+              "absent": true,
+              "label": "remove unfinished drafting instructions before handing over the résumé"
+            }
+          },
+          {
+            "name": "checkContains",
+            "scope": "standard",
+            "inputs": {
+              "file": "resume-tailored.md",
+              "pattern": "\\b(?:the (?:candidate|applicant)|you)\\s+(?:currently\\s+)?(?:lacks?|do(?:es)? not (?:yet )?(?:hold|have|possess))\\b|\\b(?:preferred (?:credential|qualification) for this role|address (?:this|the) gap (?:in|during) (?:the |an? )?(?:cover letter|interview))\\b",
+              "flags": "i",
+              "absent": true,
+              "label": "move notes judging the applicant against the posting into the fit map; include only supported credentials in the résumé"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "QA the tailored résumé against the base and the fit map. Step 1: diff-read resume-tailored.md against the base résumé — FAIL immediately on any claim, title, date, or metric that the base does not support. Step 2: check keyword coverage — every strong/partial must-hit from the fit map appears naturally in the variant. Step 3: confirm the page count did not grow and the summary targets the posting's role. Step 4: confirm the Gaps section items were NOT smuggled into the résumé. Write PASS/FAIL per criterion with the specific line for any FAIL.",
+      "prompt": "QA the tailored résumé against the base and the fit map. Step 1: diff-read resume-tailored.md against the base résumé — FAIL immediately on any claim, title, date, or metric that the base does not support. Step 2: check keyword coverage — every strong/partial must-hit from the fit map appears naturally in the variant. Step 3: confirm the page count did not grow and the summary targets the posting's role. Step 4: confirm the Gaps section items were NOT smuggled into the résumé. Write PASS/FAIL per criterion with the specific line for any FAIL. Read the final résumé as the employer would. Return unfinished drafting prompts to the writer and name the offending line. Accept a shorter entry when the source only gives the job title, employer and dates. For each position, compare its bullets to the source for that employer. Remove a claim of duties that only sounds plausible from the job title. Move candidacy assessments to the fit map.",
       "loopBackTo": "tailor",
       "deliverable": {
         "path": "resume-tailored.md",
@@ -53,8 +78,20 @@
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
+      "version": "1.0.9",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "minGezelVersion": "1.26233",
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
     }
   },
   {
@@ -130,7 +167,12 @@
     "role": "general",
     "name": "Mock Interview",
     "description": "A realistic practice interview run live with the candidate — planned questions calibrated to the target role and round, a real-time interview with pressure follow-ups, and a kind, specific debrief: strengths in the candidate's own words, fixes with sketched stronger answers, one drill, and an honest readiness read. The debrief is the deliverable. Use before any real interview round.",
-    "tags": ["career", "interview", "practice", "debrief"],
+    "tags": [
+      "career",
+      "interview",
+      "practice",
+      "debrief"
+    ],
     "triggers": [
       "mock interview",
       "practice interview",
@@ -143,10 +185,12 @@
         "name": "Plan the interview",
         "role": "mock interviewer",
         "summary": "six to ten calibrated questions with planned follow-up chains",
-        "prompt": "Build the interview plan. Step 1: establish the target role, company, and round — read the project's pipeline record and company brief when present; otherwise ask, briefly. Step 2: draft six to ten questions mixing behavioral and role-specific, calibrated to the round (a recruiter screen is not a final loop). Step 3: for each major expected claim, plan a follow-up chain — the 'what did YOU do?' probe. At least one chain must apply real pressure. Step 4: define the debrief contract up front: two or three strengths quoting the candidate, two or three fixes each with a sketched stronger answer, exactly one drill, and a readiness read. Step 5: write an acceptance-criteria checklist ('questions specific to the target role', 'at least one pressure follow-up chain', 'debrief contract stated'). Write the plan + checklist via write_task_note AND to notes/interview-plan.md.",
+        "prompt": "Read the candidate’s request and the supplied role and round details. If a recording or completed practice transcript is supplied for feedback, identify its file and the hiring criteria in {{workPath}}/interview-plan.md. For a live session, establish missing target details with the candidate, then prepare six to ten role-specific questions and a sequence of follow-ups about personal contribution, evidence and remaining gaps. Save the target, round, available sources and debrief criteria. Do not presume experience the candidate has never described.",
         "produces": {
-          "path": "notes/interview-plan.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/interview-plan.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 30
         }
       },
       {
@@ -154,10 +198,12 @@
         "name": "Conduct the interview",
         "role": "mock interviewer",
         "summary": "the live practice round, transcribed as it runs",
-        "prompt": "Run the interview live with the user. Step 1: set the frame in one line ('I'm your interviewer for a <round> for <role> — ready?') then go in character. Step 2: one question per turn, through the user-interaction capabilities on your current roster; wait for the answer before the next. Step 3: use the planned follow-up chains on vague or team-credited answers; stay realistic, never cruel — if the candidate is rattled, step out of character, steady them, resume when ready. Step 4: after each exchange, append a condensed record to notes/interview-transcript.md: the question, the gist of the answer, your one-line read. Step 5: end the roleplay explicitly ('Stepping out of character now') once the planned questions or the candidate's energy are spent. The transcript file is the phase's deliverable — keep it current as you go, not reconstructed after.",
+        "prompt": "Read {{workPath}}/interview-plan.md. If the candidate supplied a completed round, open the original and retain its actual speaker turns, including where the candidate was unsure. For a live round ask the candidate one question at a time and wait for the actual reply. Use {{workPath}}/interview-in-progress.md for notes between questions. Ask what the candidate personally did, what they observed, and what remains unknown. Write the finished speaker-labelled exchange to {{workPath}}/interview-transcript.md only once the round is complete or the candidate chooses to stop. Keep unanswered questions unanswered. Answer examples and invented candidate lines do not belong in the transcript.",
         "produces": {
-          "path": "notes/interview-transcript.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/interview-transcript.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 20
         }
       },
       {
@@ -165,40 +211,134 @@
         "name": "Write the debrief",
         "role": "mock interviewer",
         "summary": "kind, specific, grounded in the transcript",
-        "prompt": "Write reports/interview-debrief.md to the contract from the plan. Step 1: '## Strengths' — two or three, each quoting the candidate's own words from the transcript so they can hear what worked. Step 2: '## Fixes' — two or three, each naming the moment it surfaced, why it lands badly in a real round, and a sketched stronger answer they could actually give. Step 3: '## Drill' — exactly one exercise to run before the real interview, matched to the biggest fix. Step 4: '## Readiness' — an honest read: ready, or one more round (and on what). Step 5: every point must trace to the transcript; no generic interview advice. On a loop-back, fix ONLY the named issues.",
+        "prompt": "Read {{workPath}}/interview-plan.md and {{workPath}}/interview-transcript.md. Write {{workPath}}/reports/interview-debrief.md. Use headings Strengths, Fixes, Drill and Readiness. Explain two concrete strengths using short verbatim quotes from the candidate. Identify the places where their answers need work and sketch stronger answers they could truthfully give. Label sample phrasing as coaching. Preserve the distinction between the candidate’s own contribution, their team’s work, observed results and unmeasured outcomes. Give one specific practice drill and a readiness judgment for this role and round. For each strength place the quoted words on a separate line written Evidence: followed by the quotation in double quotes.",
         "produces": {
-          "path": "reports/interview-debrief.md",
+          "path": "{{workPath}}/reports/interview-debrief.md",
           "kind": "markdown-report",
+          "artifact": true,
+          "minBytes": 60,
           "extraChecks": [
             {
               "kind": "contains",
-              "file": "reports/interview-debrief.md",
-              "pattern": "(?i)strengths",
-              "label": "has a Strengths section"
+              "artifact": true,
+              "file": "{{workPath}}/reports/interview-debrief.md",
+              "pattern": "^#{1,4}\\s+Strengths\\b",
+              "flags": "im",
+              "label": "Strengths section"
             },
             {
               "kind": "contains",
-              "file": "reports/interview-debrief.md",
-              "pattern": "(?i)drill",
-              "label": "has a Drill section"
+              "artifact": true,
+              "file": "{{workPath}}/reports/interview-debrief.md",
+              "pattern": "^#{1,4}\\s+Fixes\\b",
+              "flags": "im",
+              "label": "Fixes section"
+            },
+            {
+              "kind": "contains",
+              "artifact": true,
+              "file": "{{workPath}}/reports/interview-debrief.md",
+              "pattern": "^#{1,4}\\s+Drill\\b",
+              "flags": "im",
+              "label": "Drill section"
+            },
+            {
+              "kind": "contains",
+              "artifact": true,
+              "file": "{{workPath}}/reports/interview-debrief.md",
+              "pattern": "^#{1,4}\\s+Readiness\\b",
+              "flags": "im",
+              "label": "Readiness section"
+            },
+            {
+              "kind": "valuesSubsetOf",
+              "file": "{{workPath}}/reports/interview-debrief.md",
+              "artifact": true,
+              "sourceFiles": [
+                "{{workPath}}/interview-transcript.md"
+              ],
+              "pattern": "^[ \\t]*(?:[-*]\\s+)?(?:\\*\\*)?(?:Quote|Evidence)(?:\\*\\*)?\\s*:\\s*(?:\\*\\*)?[\"“]([^\"”\\n]{3,300})[\"”]",
+              "flags": "im",
+              "minMatches": 2,
+              "label": "two sourced candidate quotations"
             }
           ]
         }
       }
     ],
     "evaluate": {
-      "prompt": "Review the debrief as the candidate's coach. Step 1: cross-check every fix and strength against notes/interview-transcript.md — FAIL any point that does not trace to an actual exchange. Step 2: check the tone — kind and concrete; FAIL generic advice ('be more confident') that names no moment and sketches no stronger answer. Step 3: confirm exactly one drill, actionable tonight. Step 4: confirm the readiness read is honest about whether another round is needed. Write PASS/FAIL per criterion.",
+      "prompt": "Read {{workPath}}/reports/interview-debrief.md alongside {{workPath}}/interview-transcript.md and the original source, when supplied. Check every claim and quoted strength against the candidate’s actual words. Verify that suggested answers preserve ownership and uncertainty, and that the drill and readiness decision address the target role. Return any invented achievement or unsourced quotation for correction.",
       "loopBackTo": "debrief",
       "deliverable": {
-        "path": "reports/interview-debrief.md",
-        "kind": "markdown-report"
+        "path": "{{workPath}}/reports/interview-debrief.md",
+        "kind": "markdown-report",
+        "artifact": true,
+        "minBytes": 60,
+        "extraChecks": [
+          {
+            "kind": "contains",
+            "artifact": true,
+            "file": "{{workPath}}/reports/interview-debrief.md",
+            "pattern": "^#{1,4}\\s+Strengths\\b",
+            "flags": "im",
+            "label": "Strengths section"
+          },
+          {
+            "kind": "contains",
+            "artifact": true,
+            "file": "{{workPath}}/reports/interview-debrief.md",
+            "pattern": "^#{1,4}\\s+Fixes\\b",
+            "flags": "im",
+            "label": "Fixes section"
+          },
+          {
+            "kind": "contains",
+            "artifact": true,
+            "file": "{{workPath}}/reports/interview-debrief.md",
+            "pattern": "^#{1,4}\\s+Drill\\b",
+            "flags": "im",
+            "label": "Drill section"
+          },
+          {
+            "kind": "contains",
+            "artifact": true,
+            "file": "{{workPath}}/reports/interview-debrief.md",
+            "pattern": "^#{1,4}\\s+Readiness\\b",
+            "flags": "im",
+            "label": "Readiness section"
+          },
+          {
+            "kind": "valuesSubsetOf",
+            "file": "{{workPath}}/reports/interview-debrief.md",
+            "artifact": true,
+            "sourceFiles": [
+              "{{workPath}}/interview-transcript.md"
+            ],
+            "pattern": "^[ \\t]*(?:[-*]\\s+)?(?:\\*\\*)?(?:Quote|Evidence)(?:\\*\\*)?\\s*:\\s*(?:\\*\\*)?[\"“]([^\"”\\n]{3,300})[\"”]",
+            "flags": "im",
+            "minMatches": 2,
+            "label": "two sourced candidate quotations"
+          }
+        ]
       },
       "reviewer": "career coach"
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.7",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
+    },
+    "minGezelVersion": "1.26233"
   },
   {
     "id": "offer-compare",

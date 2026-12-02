@@ -5182,7 +5182,7 @@ export class ChatManager extends LocalEngineRuntime {
           .then((entries) => entries.filter((e) => !e.isDirectory).map((e) => e.path));
       }
     }
-    const { seed, dispatchStep, requiresExactOutcome, artifactCheckpointOutcome } =
+    const { seed, outputInstruction, dispatchStep, requiresExactOutcome, artifactCheckpointOutcome } =
       buildStepDispatchSeed({
         ...(args.kind ? { kind: args.kind } : {}),
         task: taskRecord,
@@ -5324,7 +5324,7 @@ export class ChatManager extends LocalEngineRuntime {
                       attempt: attempt - 1,
                       of: maxHandoffSendAttempts - 1,
                     })
-                  : `The automatic handoff turn failed before this active step completed. Retry step \`${dispatchStepId}\` now (bounded recovery ${attempt - 1}/${maxHandoffSendAttempts - 1}). Follow the exact step procedure already in your prompt, use its required tools, and persist only its declared output.`;
+                  : `The automatic handoff turn failed before this active step completed. Retry step \`${dispatchStepId}\` now (bounded recovery ${attempt - 1}/${maxHandoffSendAttempts - 1}). Follow the exact step procedure already in your prompt and use its required tools.${outputInstruction || ' Persist only its declared output.'}`;
           shardLeftStepOpen = false;
           rateLimitRetryPending = false;
           const sendStartedAt = nowIso();

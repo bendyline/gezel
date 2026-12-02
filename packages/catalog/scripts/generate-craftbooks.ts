@@ -272,7 +272,7 @@ async function main(): Promise<void> {
       const bookDir = join(root, generated.shard, generated.id);
       const version = spec.release?.version ?? '1.0.0';
       const versionFile = generated.files.find(
-        (file) => file.relPath === join('versions', version, 'craftbook.json'),
+        (file) => file.relPath === `versions/${version}/craftbook.json`,
       );
       if (!versionFile) {
         throw new Error(`generated release ${version} has no craftbook payload`);
@@ -290,9 +290,17 @@ async function main(): Promise<void> {
         const code = (error as NodeJS.ErrnoException).code;
         if (code !== 'ENOENT') throw error;
       }
-      const testSidecar = targetExists ? null : await latestTestSidecar(bookDir, version);
-      if (testSidecar)
-        validateInheritedWorkflowSidecar(generated.id, versionFile.content, testSidecar);
+      const authoredSidecar = await readFile(join(bookDir, 'versions', version, 'test.json')).catch(
+        (err: NodeJS.ErrnoException) => {
+          if (err.code === 'ENOENT') return null;
+          throw err;
+        },
+      );
+      const testSidecar =
+        targetExists || authoredSidecar ? null : await latestTestSidecar(bookDir, version);
+      const candidate = authoredSidecar ?? testSidecar;
+      if (!targetExists && candidate)
+        validateInheritedWorkflowSidecar(generated.id, versionFile.content, candidate);
       plans.push({ spec, generated, bookDir, version, targetExists, testSidecar });
     } catch (err) {
       // One malformed agent-authored spec must not block the other ~200.
@@ -316,6 +324,9 @@ async function main(): Promise<void> {
     throw new Error(
       `append-only preflight found ${immutableConflicts.length} immutable release conflict(s):\n${preview}${remainder}`,
     );
+  }
+  if (onlyIds && failures.length > 0) {
+    throw new Error(failures.map(({ id, error }) => `${id}: ${error}`).join('\n'));
   }
 
   const toWrite = plans.filter((plan) => !plan.targetExists);

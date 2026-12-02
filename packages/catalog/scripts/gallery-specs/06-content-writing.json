@@ -387,7 +387,13 @@
     "role": "general",
     "name": "Brand Tone Rewrite",
     "description": "Re-voice existing content to a specific brand tone while preserving every fact and the original structure: it first codifies the target voice into a concrete style guide — adjectives, do's and don'ts, banned and preferred words, sentence-length feel, point of view — then rewrites the content line by line to that voice without changing what it says. Covers tone of voice rewrite, rebranding copy, voice and tone, brand voice, re-voice content, and style adaptation. Codifying the voice into checkable rules before rewriting is the point: a small model that has explicit do/don't rules applies the tone consistently, instead of a vague 'make it friendlier' that drifts paragraph to paragraph.",
-    "tags": ["copywriting", "tone", "brand-voice", "rewrite", "style"],
+    "tags": [
+      "copywriting",
+      "tone",
+      "brand-voice",
+      "rewrite",
+      "style"
+    ],
     "triggers": [
       "rewrite in our brand tone",
       "change the voice",
@@ -401,10 +407,11 @@
         "name": "Voice scope",
         "role": "planner",
         "summary": "codify the target tone into a concrete, checkable style guide",
-        "prompt": "1) Define the target voice in 3-5 adjectives (e.g. 'confident, warm, plain-spoken'). 2) Translate each adjective into 1-2 concrete rules (e.g. 'confident → no hedging words like maybe/perhaps'; 'plain-spoken → grade-8 reading level, no jargon'). 3) List banned words/phrases and preferred replacements. 4) Set point of view (first/second person), contraction policy, sentence-length feel, and how to handle CTAs. 5) Write or pick one before/after example sentence showing the transformation. Crucially, note what must NOT change: facts, claims, structure, and meaning. Write an acceptance-criteria checklist (e.g. 'every banned word removed'; 'POV/contractions consistent'; 'reading level on target'; 'no fact or section changed'; 'reads as one consistent voice'). Use write_task_note for the style guide + checklist, and write the same to the produces path. No rewrite yet.",
+        "prompt": "Read the source and any separate style instructions. In {{workPath}}/voice-scope.md identify the source path, its exact headings in order and the details that must survive. Record the requested voice, audience and examples of wording to replace. Preserve anything the owner asked to keep verbatim.",
         "produces": {
-          "path": "notes/voice-scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/voice-scope.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -412,25 +419,41 @@
         "name": "Rewrite to voice",
         "role": "copywriter",
         "summary": "re-voice the content to the style guide, preserving meaning",
-        "prompt": "Rewrite the content to the locked style guide. 1) Go section by section, preserving the original structure and headings exactly. 2) Apply every voice rule: remove banned words, use the specified POV and contraction policy, hit the target sentence feel and reading level. 3) Change HOW it reads, never WHAT it says — every fact, number, claim, and instruction must survive unchanged. 4) Keep the voice identical across the whole piece; no drift. 5) Output the rewritten content in the same format/markdown as the source. Save to the produces path and note which style rules you applied and confirm no facts changed.",
+        "prompt": "Open {{workPath}}/voice-scope.md with `read_artifact`, then open the original and the owner’s style instructions. Copy the source headings verbatim into your draft, in order, including any headings that could be shortened with a contraction. Rewrite the text beneath them in the requested voice. Keep the directions, names, numbers, conditions and commitments intact. Avoid adding reassurance that promises a new service or outcome. Compare your headings and factual details to the originals before saving tone-rewrite.md with `write_file`.",
         "produces": {
           "path": "tone-rewrite.md",
-          "kind": "markdown-doc"
+          "kind": "markdown-doc",
+          "artifact": false,
+          "minBytes": 35
         }
       }
     ],
     "evaluate": {
-      "prompt": "Compare tone-rewrite.md to the source and the style guide. Check EACH criterion and write PASS/FAIL: (a) every banned word/phrase is gone and preferred terms used; (b) POV, contraction policy, and reading level match the guide; (c) NO fact, number, claim, or section was changed or dropped (diff the meaning carefully — this is critical); (d) structure/headings preserved; (e) reads as one consistent voice with no drift. A rewrite that nails the tone but altered a fact FAILS — loop back to rewrite.",
+      "prompt": "Read {{workPath}}/voice-scope.md, the original, the style instructions and tone-rewrite.md. Compare the headings, including spelling and contractions, in order. Verify the same audience can follow every original instruction with the same facts, names and contact details. Check the rewrite meets the requested tone and introduces no promises. Name the specific heading, missing fact or wording to fix.",
       "loopBackTo": "rewrite",
       "deliverable": {
         "path": "tone-rewrite.md",
-        "kind": "markdown-doc"
+        "kind": "markdown-doc",
+        "artifact": false,
+        "minBytes": 35
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.7",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
+    },
+    "minGezelVersion": "1.26233"
   },
   {
     "id": "localize-content",
@@ -498,7 +521,13 @@
     "role": "general",
     "name": "Summarize a Long Document",
     "description": "Distill a long document into a faithful, well-structured summary at a chosen depth: it first scopes the audience, the target length and format (TL;DR line, executive summary, or bulleted key points), and what the reader must take away, then writes the summary capturing every major point and decision in proportion, with nothing invented and nothing critical dropped. Covers summarize, TL;DR, executive summary, condense a document, key takeaways, and abstract writing. Scoping audience and depth before summarizing is the point: a small model that knows who it is for and how long it should be avoids both the bloated near-copy and the lossy summary that omits the document's actual conclusion.",
-    "tags": ["summary", "writing", "content", "tldr", "executive-summary"],
+    "tags": [
+      "summary",
+      "writing",
+      "content",
+      "tldr",
+      "executive-summary"
+    ],
     "triggers": [
       "summarize this document",
       "write a tldr",
@@ -512,37 +541,72 @@
         "name": "Summary scope",
         "role": "planner",
         "summary": "lock audience, depth, format, and required takeaways",
-        "prompt": "1) Identify the audience and why they need the summary (decision, briefing, study). 2) Choose the format and depth: a one-line TL;DR, a 3-5 sentence executive summary, a bulleted key-points list, or a layered combination — and set a target length (e.g. <=200 words). 3) Skim the document and list its major sections/arguments and, critically, its main conclusion or recommendation (this MUST appear in the summary). 4) Decide what is in-scope vs droppable detail. Write an acceptance-criteria checklist (e.g. 'captures the document's main conclusion'; 'covers every major point in proportion to its weight'; 'within target length'; 'no claim absent from the source'; 'matches the chosen format'; 'understandable without the original'). Use write_task_note for the scope + section map + checklist, and write the same to the produces path. No summary prose yet.",
+        "prompt": "Read the request and document. Identify the reader, the decision or action they need, and the source facts that support it. At the top of {{workPath}}/scope.md record \"Word limit: N\" using the maximum the reader requested, or \"Word limit: none\" if no maximum was requested. Choose a useful format and record what should be left out. If the user asked for a range, use the upper end for the maximum and keep the lower end in the format notes.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
-        }
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 20
+        },
+        "gateScripts": [
+          {
+            "name": "checkScopedWordLimit",
+            "scope": "standard",
+            "inputs": {
+              "scopeFile": "{{workPath}}/scope.md"
+            }
+          }
+        ]
       },
       {
         "id": "summarize",
         "name": "Write the summary",
         "role": "copywriter",
         "summary": "write the faithful summary to the locked depth and format",
-        "prompt": "Write the summary to the scoped format and length. 1) Lead with the single most important point or conclusion. 2) Cover every major section/argument in proportion to its importance — do not over-weight the intro or skip the conclusion. 3) Write in your own words; do not copy long passages. 4) Include nothing not present in the source — no inference presented as the document's claim. 5) Make it stand alone: a reader who never sees the original should grasp the key content. 6) Output the chosen format in markdown (e.g. a 'TL;DR:' line then an 'Executive summary' paragraph then 'Key points' bullets, as scoped). Save to the produces path and note the final word count.",
+        "prompt": "Read {{workPath}}/scope.md with `read_artifact`, then check the source document. Write one self-contained summary for that reader. Lead with the conclusion or action, give supporting facts once, and leave out the topics marked out of scope. Use the requested format. Keep the entire saved text, including headings and source references, within the agreed maximum. If the count is too high, remove repeated points and background. Save to {{workPath}}/summary.md.",
         "produces": {
-          "path": "summary.md",
-          "kind": "markdown-doc",
-          "artifact": true
-        }
+          "path": "{{workPath}}/summary.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 1
+        },
+        "gateScripts": [
+          {
+            "name": "checkScopedWordLimit",
+            "scope": "standard",
+            "inputs": {
+              "scopeFile": "{{workPath}}/scope.md",
+              "file": "{{workPath}}/summary.md"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "Read summary.md against the source and the scope. Check EACH criterion and write PASS/FAIL: (a) the document's main conclusion/recommendation is present; (b) every major point is covered in proportion (no critical section dropped); (c) within the target length; (d) no claim that is absent from or misrepresents the source; (e) matches the chosen format; (f) understandable on its own. A summary that drops the conclusion or invents claims FAILS — loop back to summarize and name the gaps.",
+      "prompt": "Read {{workPath}}/scope.md, {{workPath}}/summary.md and the original source. Can the intended reader act on this summary? Check that it includes the requested actions and source facts, preserves uncertainties, and omits the lower-priority material identified in the scope. Give a specific correction for any mismatch.",
       "loopBackTo": "summarize",
       "deliverable": {
-        "path": "summary.md",
-        "kind": "markdown-doc",
-        "artifact": true
+        "path": "{{workPath}}/summary.md",
+        "kind": "markdown-notes",
+        "artifact": true,
+        "minBytes": 1
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
+      "version": "1.0.8",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "minGezelVersion": "1.26336",
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
     }
   },
   {

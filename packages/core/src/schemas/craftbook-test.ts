@@ -95,16 +95,95 @@ export const BinaryDocumentCheckSchema = z
   .strict();
 export type BinaryDocumentCheck = z.infer<typeof BinaryDocumentCheckSchema>;
 
+/** The checked or unchecked Markdown task-list rows must match this unordered
+ * multiset. Useful for shopping, packing, and handoff lists. */
+const MarkdownChecklistCheckSchema = z
+  .object({
+    kind: z.literal('markdownChecklist'),
+    file: z.string().min(1),
+    items: z.array(z.string().trim().min(1)),
+    artifact: z.boolean().optional(),
+  })
+  .strict();
+
+/** Match the complete set of records by a string ID, comparing only the
+ * declared scalar fields. Row order and extra descriptive fields are free. */
+const JsonRowsMatchCheckSchema = z
+  .object({
+    kind: z.literal('jsonRowsMatch'),
+    file: z.string().min(1),
+    artifact: z.boolean().optional(),
+    rowsProperty: z.string().min(1).optional(),
+    key: z.string().min(1),
+    rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))),
+  })
+  .strict();
+
+/** Exact CSV header and complete rows, including repeated rows, in any row order. */
+const CsvRowsMatchCheckSchema = z
+  .object({
+    kind: z.literal('csvRowsMatch'),
+    file: z.string().min(1),
+    artifact: z.boolean().optional(),
+    columns: z.array(z.string().min(1)).min(1),
+    rows: z.array(z.array(z.string())),
+  })
+  .strict();
+
 /**
- * Everything a test.json check slot accepts: the full core gate-check
- * vocabulary (including `judge` for enforcing quality floors) plus the
- * two eval-only executable kinds.
+ * A test.json check can use the core gate vocabulary (including `judge`)
+ * and additional execution, file-format and fixture comparisons used by evals.
  */
 export const CraftbookTestCheckSchema = z.union([
   GateCheckSchema,
   PrometheusAlertsCheckSchema,
   NodeScriptPassesCheckSchema,
   BinaryDocumentCheckSchema,
+  MarkdownChecklistCheckSchema,
+  JsonRowsMatchCheckSchema,
+  CsvRowsMatchCheckSchema,
+  z
+    .object({
+      kind: z.literal('narratedSources'),
+      file: z.string().min(1),
+      artifact: z.boolean().optional(),
+      sources: z
+        .array(
+          z
+            .object({
+              path: z.string().min(1),
+              phrases: z.array(z.string().trim().min(1)).min(1),
+            })
+            .strict(),
+        )
+        .min(1),
+      voice: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('markdownTableCell'),
+      file: z.string().min(1),
+      artifact: z.boolean().optional(),
+      rowPattern: z.string().min(1),
+      columnPattern: z.string().min(1),
+      valuePattern: z.string().min(1),
+      /** Equivalent prose when the report doesn't give this fact in a table. */
+      textAlternative: z.string().min(1).optional(),
+      label: z.string().min(1),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('htmlBodyText'),
+      file: z.string().min(1),
+      artifact: z.boolean().optional(),
+      label: z.string().min(1),
+      pattern: z.string().min(1),
+      flags: z.string().optional(),
+      forbid: z.boolean().optional(),
+    })
+    .strict(),
 ]);
 export type CraftbookTestCheck = z.infer<typeof CraftbookTestCheckSchema>;
 
@@ -240,19 +319,34 @@ export type MockService = z.infer<typeof MockServiceSchema>;
 
 // ── Setup / success shapes ───────────────────────────────────────────
 
-export const CraftbookTestFixtureFileSchema = z
-  .object({
-    path: z.string().min(1),
-    content: z.string(),
-    /** Defaults to `workspace`; `harness` never enters the model-visible project. */
-    surface: z.enum(['workspace', 'artifact', 'harness']).optional(),
-    /**
-     * Whether the fixture is presented to the model as source material.
-     * Defaults to true; false still seeds the file for browsers and graders.
-     */
-    modelInput: z.boolean().optional(),
-  })
-  .strict();
+const fixtureFileFields = {
+  path: z.string().min(1),
+  /** False still seeds the file for browsers and graders. */
+  modelInput: z.boolean().optional(),
+};
+export const CraftbookTestFixtureFileSchema = z.union([
+  z
+    .object({
+      ...fixtureFileFields,
+      content: z.string(),
+      /** Defaults to workspace. Harness files are private grader inputs. */
+      surface: z.enum(['workspace', 'artifact', 'harness']).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      ...fixtureFileFields,
+      // Keep the text projection empty for consumers that enumerate fixture descriptions.
+      content: z.literal('').default(''),
+      contentBase64: z
+        .string()
+        .min(4)
+        .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/),
+      mimeType: z.string().min(1).optional(),
+      surface: z.enum(['workspace', 'artifact']).optional(),
+    })
+    .strict(),
+]);
 export type CraftbookTestFixtureFile = z.infer<typeof CraftbookTestFixtureFileSchema>;
 
 export const CraftbookTestWorkerSchema = z
@@ -268,6 +362,14 @@ export type CraftbookTestWorker = z.infer<typeof CraftbookTestWorkerSchema>;
 export const CraftbookTestSetupSchema = z
   .object({
     projectName: z.string().min(1),
+    /** Apply the catalog app before seeding records. A workflow runs as its installed crew lead. */
+    projectType: z
+      .object({
+        typeId: z.string().min(1),
+        params: z.record(z.string(), z.unknown()).optional(),
+      })
+      .strict()
+      .optional(),
     about: z.string().optional(),
     missionObjectives: z.string().optional(),
     /** Reproduce project write posture before the craftbook task starts. */
@@ -392,6 +494,8 @@ export const CraftbookTestSuccessSchema = z
     history: z.array(CraftbookTestHistoryExpectationSchema).optional(),
     /** Workspace fixtures whose final content must equal the seeded bytes exactly. */
     unchangedFixtures: z.array(z.string().min(1)).optional(),
+    /** Drawer attachments whose final bytes must match the supplied originals. */
+    unchangedArtifacts: z.array(z.string().min(1)).optional(),
   })
   .strict();
 export type CraftbookTestSuccess = z.infer<typeof CraftbookTestSuccessSchema>;
@@ -527,6 +631,17 @@ export const CraftbookTestSpecSchema = z
           message: `unchanged fixture "${path}" is not a seeded workspace file`,
         });
       }
+    }
+    const artifacts = new Set(
+      spec.setup.files.filter((f) => f.surface === 'artifact').map((f) => f.path),
+    );
+    for (const [i, path] of (spec.success.unchangedArtifacts ?? []).entries()) {
+      if (!artifacts.has(path))
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['success', 'unchangedArtifacts', i],
+          message: `unchanged artifact "${path}" is not a seeded artifact`,
+        });
     }
     for (const [i, expectation] of (spec.success.history ?? []).entries()) {
       if (expectation.maxEntries !== undefined && expectation.minEntries > expectation.maxEntries) {

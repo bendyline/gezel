@@ -87,6 +87,26 @@ describe('deliverableStep', () => {
     }
   });
 
+  it('keeps explicitly drawer-backed grounding while omitting workspace-only execution', () => {
+    const grounded = {
+      kind: 'valuesSubsetOf' as const,
+      file: 'debrief.md',
+      artifact: true,
+      sourceFiles: ['interview.md'],
+      pattern: '“([^”]+)”',
+      minMatches: 2,
+    };
+    const { gate } = deliverableStep({
+      selfId: 'file',
+      path: 'debrief.md',
+      kind: 'markdown-report',
+      artifact: true,
+      extraChecks: [grounded, { kind: 'nodeRuns', file: 'index.js' }],
+    });
+    expect(gate.checks).toContainEqual(grounded);
+    expect(gate.checks?.some((check) => check.kind === 'nodeRuns')).toBe(false);
+  });
+
   it('requireChange threads onto advanceWhen (edit deliverables hold until written)', () => {
     const { advanceWhen } = deliverableStep({
       selfId: 'fix',

@@ -4,7 +4,13 @@
     "role": "general",
     "name": "Plan the Episode",
     "description": "Turn the idea backlog and last episode's loose threads into a locked plan for the next episode: a rundown with timed segments, what to prep, and a record date — so the show ships on rhythm instead of on adrenaline. Locks the episode goal and the acceptance checklist FIRST, then builds the timed rundown, then writes the brief with prep owners and the record date. Use for planning the next episode, episode rundowns, show planning, and 'what's the next episode'.",
-    "tags": ["podcast", "episode", "planning", "rundown", "show"],
+    "tags": [
+      "podcast",
+      "episode",
+      "planning",
+      "rundown",
+      "show"
+    ],
     "triggers": [
       "plan the next episode",
       "episode plan",
@@ -65,7 +71,13 @@
     "role": "general",
     "name": "Transcript to Shownotes",
     "description": "Take a finished recording from raw transcript to publishable shownotes: a clean transcript on file, timestamped chapters, a summary listeners actually read, and the links mentioned — the per-episode ritual that turns audio into an archive. Locks the shownotes checklist FIRST (chapters timestamped, every link captured, names spelled right), then gets the transcript on file, then writes the shownotes from it. Use for episode shownotes, transcribing an episode, chapter timestamps, and 'turn this recording into shownotes'.",
-    "tags": ["podcast", "shownotes", "transcript", "chapters", "archive"],
+    "tags": [
+      "podcast",
+      "shownotes",
+      "transcript",
+      "chapters",
+      "archive"
+    ],
     "triggers": [
       "turn the recording into shownotes",
       "shownotes for the episode",
@@ -130,7 +142,13 @@
     "role": "general",
     "name": "Memory Session",
     "description": "Run one guided memory session and bank it properly: pick the theme the timeline is hungriest for, follow the thread of feeling through the recorded conversation, and file the session with the follow-up questions that keep the next one alive. Locks the theme and question set FIRST, then captures the session in the teller's own words, then files it in the store with the threads to pull next time. Use for memory sessions, filing an interview with a parent or grandparent, memoir capture, and 'what should I ask next time'.",
-    "tags": ["memoir", "memory", "session", "interview", "capture"],
+    "tags": [
+      "memoir",
+      "memory",
+      "session",
+      "interview",
+      "capture"
+    ],
     "triggers": [
       "file the memory session",
       "run a memory session",
@@ -144,10 +162,12 @@
         "name": "Scope the session",
         "role": "planner",
         "summary": "theme from the timeline's gaps, question set, capture rules",
-        "prompt": "Choose the session's aim before pressing record — or before opening the transcript. Step 1: read sessions.json and timeline.md from the workspace — what has been captured already, and which years and themes the timeline is hungriest for. Step 2: pick the session theme with the owner and draft the question set — open questions that follow feeling, not chronology ('what did the kitchen smell like' beats 'what year was that'). Step 3: write an acceptance-criteria checklist ('the session file preserves the teller's own words and phrasings', 'the session is recorded in the store with its date and theme', 'the report names the moments worth a chapter, each with the teller's words', 'at least three follow-up threads, each with the question to open it'). Call write_task_note with the theme + question set + checklist and write notes/scope.md.",
+        "prompt": "Read the request, the original transcript or recording, and sessions.json and timeline.md when present. For an upcoming live conversation identify the theme and ask the teller one open question at a time. For a completed conversation use the recorded facts. In {{workPath}}/scope.md name the source, date if known, teller, destination {{sessionPath}}, and any sharing restrictions without repeating the private material.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 20
         }
       },
       {
@@ -155,33 +175,59 @@
         "name": "Capture the session",
         "role": "interviewer",
         "summary": "session record in the teller's own words under sessions/",
-        "prompt": "Bank the session from the recording. Step 1: work from the session recording's transcript — through the project's transcription capabilities, or from a transcript file the owner provides. Step 2: shape it gently into a session record: keep the teller's own words and phrasings verbatim, keep the digressions (they are where the good material lives), and mark the interviewer's questions so the thread stays followable. Step 3: note the moments where the feeling changed — a laugh, a pause, a subject change — right where they happened. Step 4: save the session record in the sessions/ folder named for the date (for example sessions/2026-07-18-session.md) and call write_task_note with the path and the themes touched."
+        "prompt": "Read {{workPath}}/scope.md and open the original full transcript. If only a recording was supplied, use the project’s transcription capability. Archive the conversation to {{sessionPath}} with write_file in the workspace. Include who spoke, when and where if known. Preserve the speaker turns and wording throughout, including the final exchange. Keep stage directions only when the source records them. Honor any instructions to omit or redact private passages in every saved output. Leave the source intact. Read the saved archive back.",
+        "produces": {
+          "path": "{{sessionPath}}",
+          "kind": "markdown-doc",
+          "artifact": false,
+          "minBytes": 1
+        }
       },
       {
         "id": "file",
         "name": "File the session",
         "role": "archivist",
         "summary": "store record updated, chapter-worthy moments, follow-up threads",
-        "prompt": "File the session and set up the next one. Step 1: record the session in the store through the project's memoir capabilities — date, teller, theme, and the session file's path — so sessions.json stays the index of everything banked. Step 2: write report.md: what was captured this session in a few warm lines, the moments worth a chapter (quote the teller's words for each), and at least three follow-up threads — each one a specific question for next time, aimed at a gap the session opened. Step 3: note anything the teller said to come back to, or asked to keep private — that instruction outranks everything. Call write_task_note with the chapter-worthy count and the top follow-up question.",
+        "prompt": "Read {{workPath}}/scope.md, {{sessionPath}}, and the existing sessions.json. File this session in the project’s session index using its existing structure. In a file-based project use write_file to update sessions.json with the recording date, teller, theme, summary and exact workspace path {{sessionPath}}. Keep existing entries and index fields. Match an existing entry by the archive path on a retry. Write {{workPath}}/report.md with `write_artifact`. Quote the teller’s own words for the chapter-worthy moments and ask at least three specific questions for next time, including what the teller wants to revisit. Respect the recorded sharing instructions.",
         "produces": {
-          "path": "report.md",
+          "path": "{{workPath}}/report.md",
           "kind": "markdown-report",
-          "minBytes": 1000
+          "artifact": true,
+          "minBytes": 1
         }
       }
     ],
     "evaluate": {
-      "prompt": "Open report.md and the new session file under sessions/ and verify every criterion from notes/scope.md: the session file preserves the teller's own words (spot-check the report's quotes against the session file — they must be verbatim), the session is recorded in the store with date and theme, the chapter-worthy moments are named with the teller's words, and there are at least three follow-up threads each carrying a real question. Write PASS/FAIL per criterion; on any failure, name the gap and loop back to file.",
+      "prompt": "Open {{sessionPath}}, sessions.json, {{workPath}}/report.md and the original transcript. Verify the full conversation was archived with the agreed redactions, the index links to its file exactly once and retains earlier sessions, and the next questions use the teller’s actual words and open threads.",
       "loopBackTo": "file",
       "deliverable": {
-        "path": "report.md",
+        "path": "{{workPath}}/report.md",
         "kind": "markdown-report",
-        "minBytes": 1000
+        "artifact": true,
+        "minBytes": 1
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
+      "version": "1.0.5",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "minGezelVersion": "1.26336",
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        },
+        "sessionPath": {
+          "type": "string",
+          "title": "Session file",
+          "description": "Workspace path for the saved session file. Choose a dated filename when filing with an existing collection.",
+          "default": "sessions/session-{{task.num}}.md"
+        }
+      }
     }
   },
   {
@@ -189,7 +235,13 @@
     "role": "general",
     "name": "Weave a Chapter",
     "description": "Weave the banked sessions into one memoir chapter in the teller's voice: every scene traceable to something actually said, gaps marked for a future session instead of invented — the ritual that turns interviews into a book. Locks the chapter's arc and the no-invention rules FIRST, then drafts from session material only, with a faithfulness pass that loops until every detail traces. Use for drafting a memoir chapter, weaving sessions into a story, and 'turn the interviews into a chapter'.",
-    "tags": ["memoir", "chapter", "writing", "faithfulness", "voice"],
+    "tags": [
+      "memoir",
+      "chapter",
+      "writing",
+      "faithfulness",
+      "voice"
+    ],
     "triggers": [
       "weave the sessions into a chapter",
       "draft a memoir chapter",
@@ -231,7 +283,13 @@
     "role": "general",
     "name": "Log the Practice Session",
     "description": "Close out today's practice properly: log what was actually worked with honest minutes and tempo marks, and set up tomorrow's session so the next sit-down starts with intent instead of noodling. Locks the honest picture of the session FIRST, then logs it into the practice record, then writes tomorrow's targeted plan. Use for logging a practice session, ending today's practice, planning tomorrow's practice, and 'log my practice'.",
-    "tags": ["music", "practice", "log", "coaching", "daily"],
+    "tags": [
+      "music",
+      "practice",
+      "log",
+      "coaching",
+      "daily"
+    ],
     "triggers": [
       "log my practice",
       "log today's session",
@@ -290,7 +348,13 @@
     "role": "maintenance-review",
     "name": "Monthly Recording Review",
     "description": "Sit with the month's recordings the way a teacher would: compare each against last month's marks, hear the progress your own ears stopped noticing, and pick next month's one focus — proof over impression, once a month. Locks the review criteria FIRST (every recording assessed, deltas versus last month, exactly one focus), then assesses each recording with evidence, then writes the month's review. Use for monthly practice reviews, listening back to recordings, progress checks, and 'how did this month go'.",
-    "tags": ["music", "practice", "recordings", "review", "monthly"],
+    "tags": [
+      "music",
+      "practice",
+      "recordings",
+      "review",
+      "monthly"
+    ],
     "triggers": [
       "monthly recording review",
       "review this month's recordings",
@@ -351,7 +415,13 @@
     "role": "general",
     "name": "Record a Relative",
     "description": "Bank an elder's interview while the telling is fresh: file the transcript, pull the people, places, and dates into the family record with their source, and write the follow-up questions — because the questions you didn't ask are the ones that vanish. Locks the extraction rules FIRST (every fact carries its quote, uncertain stays uncertain), then files the transcript, then updates the tree and surfaces the conflicts. Use for filing a family interview, recording a relative's stories, pulling facts into the tree, and 'we interviewed grandma'.",
-    "tags": ["family-history", "interview", "genealogy", "transcript", "archive"],
+    "tags": [
+      "family-history",
+      "interview",
+      "genealogy",
+      "transcript",
+      "archive"
+    ],
     "triggers": [
       "file the interview with oma",
       "we interviewed grandma",
@@ -365,10 +435,12 @@
         "name": "Scope the extraction",
         "role": "genealogist",
         "summary": "target branch, extraction rules, fact-sourcing checklist",
-        "prompt": "Aim the interview at the tree before extracting a single fact. Step 1: read tree.json from the workspace — the people, the branches, the facts already recorded and the ones marked uncertain. Step 2: identify the relative who was interviewed and which branch facts this interview can confirm, correct, or newly supply. Step 3: lock the extraction rules — every fact carries the teller's quote or the transcript line behind it; a fact that conflicts with the tree is surfaced as a conflict, never silently overwritten; uncertain stays uncertain ('she thought it was 1954' is recorded as thought, not fact). Step 4: write the acceptance-criteria checklist from those rules, plus 'the transcript is filed under interviews/' and 'follow-up questions written for the gaps the interview opened'. Call write_task_note with the relative + target branch + checklist and write notes/scope.md.",
+        "prompt": "Read the owner’s request, the original interview and the existing tree.json if present. In {{workPath}}/scope.md identify the source, speakers, date if known, destination {{interviewPath}}, and any sharing restriction without repeating the private material. Plan to separate testimony, existing records and unresolved claims.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 20
         }
       },
       {
@@ -376,33 +448,81 @@
         "name": "File the transcript",
         "role": "archivist",
         "summary": "speaker-labeled transcript with a header, under interviews/",
-        "prompt": "Get the interview on file where the family can find it in fifty years. Step 1: if a transcript file was provided, start from it; otherwise produce one from the recording through the project's transcription capabilities. Step 2: label the speakers and add a header — who was interviewed, by whom, when and where. Step 3: save it in the interviews/ folder named for the relative and the date (for example interviews/oma-2026-07.md). Keep the telling verbatim — the phrasing is part of the record. Step 4: call write_task_note with the path."
+        "prompt": "Read {{workPath}}/scope.md and open the original full transcript. If only a recording was supplied, use the project’s transcription capability. Archive the conversation to {{interviewPath}} with write_file in the workspace. Include who spoke, when and where if known. Preserve the speaker turns and wording throughout, including the final exchange. Keep stage directions only when the source records them. Honor any instructions to omit or redact private passages in every saved output. Leave the source intact. Read the saved archive back.",
+        "produces": {
+          "path": "{{interviewPath}}",
+          "kind": "markdown-doc",
+          "artifact": false,
+          "minBytes": 1
+        }
       },
       {
         "id": "extract",
-        "name": "Extract the facts",
+        "name": "File interview evidence",
         "role": "genealogist",
-        "summary": "facts with quotes into the tree, conflicts surfaced, follow-ups",
-        "prompt": "Pull the facts into the record with their sources. Step 1: walk the transcript and list every person, place, date, and event it attests — each with the quote behind it. Step 2: compare against tree.json: which facts confirm the tree, which are new, and which conflict with what is recorded — update the tree through the project's family-record capabilities for confirmations and additions, and surface every conflict for the owner instead of picking a winner. Step 3: write report.md: the facts captured (each with its quote), the conflicts with the existing tree stated plainly, and the follow-up questions to ask while asking is still possible. Step 4: call write_task_note with the fact count, the conflict count, and the top follow-up question.",
+        "summary": "attach sourced recollections and unresolved claims to the register",
+        "prompt": "Open {{interviewPath}} and the existing tree.json when present. In {{workPath}}/evidence.json prepare an entries array. Each entry has a subject, an exact quote from the filed interview, and status recollection, uncertain, or conflict. Include the substantive additions from this interview and attribute disputed accounts to the teller. For an unidentified relative use a collective or unknown subject. One example of the format is {\"entries\":[{\"subject\":\"person or event\",\"quote\":\"exact interview passage\",\"status\":\"recollection\"}]}. The filing hook appends accepted passages to the register. Keep established identities, dates and notes as they are. Only include what the teller permitted the archive to hold. If the owner withheld every passage, use an empty entries array.",
         "produces": {
-          "path": "report.md",
+          "path": "{{workPath}}/evidence.json",
+          "artifact": true,
+          "kind": "json",
+          "minBytes": 2
+        },
+        "onExit": {
+          "scope": "standard",
+          "name": "publishInterviewEvidence",
+          "inputs": {
+            "evidence": "{{workPath}}/evidence.json",
+            "interview": "{{interviewPath}}",
+            "register": "tree.json"
+          }
+        }
+      },
+      {
+        "id": "report",
+        "name": "Write the family follow-up",
+        "role": "genealogist",
+        "summary": "explain discrepancies and identify who or what could resolve them",
+        "prompt": "Open {{interviewPath}}, the existing tree.json if present, and {{workPath}}/evidence.json. Save {{workPath}}/report.md in the drawer. Explain the sourced additions, both sides of each conflict and what the teller could not identify. Distinguish parents’ siblings from the teller’s siblings. Ask follow-up questions that a living witness or an identified document or photograph could actually answer. Check the relationships, dates and who holds each record. Each source reference must identify the interview or register it points to.",
+        "produces": {
+          "path": "{{workPath}}/report.md",
           "kind": "markdown-report",
-          "minBytes": 1200
+          "artifact": true,
+          "minBytes": 1
         }
       }
     ],
     "evaluate": {
-      "prompt": "Open report.md beside the interview transcript and tree.json and verify every criterion from notes/scope.md: every fact in the report carries a quote that actually appears in the transcript (spot-check five — a quote that isn't there is fabrication), every date and name in the report exists in the transcript or the tree, conflicts with the tree are surfaced as conflicts rather than silently resolved, uncertain memories are recorded as uncertain, and the follow-up questions are real questions aimed at real gaps. Write PASS/FAIL per criterion; on any failure, name the gap and loop back to extract.",
+      "prompt": "Read {{interviewPath}}, tree.json when present, the original transcript, and {{workPath}}/report.md. Check that the interview is complete, the owner’s files retain earlier records, and new facts carry a source. For each conflicting account check that the official record and testimony are distinguishable. Verify unresolved identities remain open and follow-up questions address those gaps.",
       "loopBackTo": "extract",
       "deliverable": {
-        "path": "report.md",
+        "path": "{{workPath}}/report.md",
         "kind": "markdown-report",
-        "minBytes": 1200
+        "artifact": true,
+        "minBytes": 1
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
+      "version": "1.0.6",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "minGezelVersion": "1.26336",
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        },
+        "interviewPath": {
+          "type": "string",
+          "title": "Interview file",
+          "description": "Workspace path for the saved interview file. Choose a dated filename when filing with an existing collection.",
+          "default": "interviews/interview-{{task.num}}.md"
+        }
+      }
     }
   },
   {
@@ -410,7 +530,13 @@
     "role": "general",
     "name": "Family Story Chapter",
     "description": "Write one chapter of the family story from the record you actually have — interviews and tree facts woven into narrative, speculation clearly dressed as speculation — the ritual that turns an archive into the book every family means to write. Locks the chapter's arc and the sourcing rules FIRST, then drafts from the record only, with a faithfulness pass that loops until every event traces. Use for drafting a family history chapter, writing up the emigration years, turning interviews into narrative, and 'write the family story'.",
-    "tags": ["family-history", "chapter", "narrative", "writing", "provenance"],
+    "tags": [
+      "family-history",
+      "chapter",
+      "narrative",
+      "writing",
+      "provenance"
+    ],
     "triggers": [
       "write the family story chapter",
       "draft the emigration chapter",
@@ -424,27 +550,68 @@
         "name": "Scope the chapter",
         "role": "editor",
         "summary": "arc from the interviews and tree, sourcing rules, target file",
-        "prompt": "Choose the chapter's arc from the record you actually have. Step 1: read tree.json and every file under interviews/ (plus any photo caption notes) — where is the material thick enough to carry a chapter, and what does the owner want told first. Step 2: fix the arc — the years, the people, and the journey it covers, and where it opens and closes. Step 3: lock the writing rules: every concrete event traces to an interview or a tree fact; quotes from the tellers stay verbatim; speculation is allowed only when dressed as speculation ('family legend has it', 'she may have') and never load-bearing; where the record is silent, the silence is acknowledged. Step 4: write the acceptance-criteria checklist from those rules, name the chapter file under chapters/ (the path the owner asks for, or chapters/<slug>.md named for the arc), and call write_task_note with the arc. Write notes/scope.md.",
+        "prompt": "First open {{recordPath}} with read_file when the record exists. Read the interviews and any caption notes for the requested chapter. Write {{workPath}}/scope.md in the drawer with the arc, chapter destination {{chapterPath}}, and which sources support each event. For a supplied record add a separate line starting “Record excerpt:” and copy a short relevant passage exactly from a record value. If the file is absent or has no records, say so and work from the available sources. Name the interviews and distinguish each teller’s recollection from documented facts.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
-        }
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true
+        },
+        "gateScripts": [
+          {
+            "scope": "standard",
+            "name": "checkRecordExcerpt",
+            "inputs": {
+              "scopeFile": "{{workPath}}/scope.md",
+              "sourceFile": "{{recordPath}}"
+            }
+          }
+        ]
       },
       {
         "id": "draft",
         "name": "Draft the chapter",
         "role": "writer",
         "summary": "the chapter under chapters/, sourced material only",
-        "prompt": "Write the chapter from the record. Step 1: gather everything in the interviews and the tree that belongs to the locked arc — events, dates, places, and the tellers' own words. Step 2: write the chapter as narrative — real prose with warmth and momentum — but built only from sourced material; let the tellers' verbatim phrases carry the voice. Step 3: dress every speculation as speculation, in the phrasings locked in scope. Step 4: where the record has a hole the story needs, acknowledge it on the page — an honest 'no one now remembers' is part of a family story. Step 5: save the chapter under chapters/ at the path locked in scope, make it substantial (a real chapter, not an outline), and call write_task_note with the word count."
+        "prompt": "Open {{workPath}}/scope.md in the drawer and the original interviews. Read {{recordPath}} in the workspace when available. Write the chapter at {{chapterPath}}. Tell the story in both tellers’ voices if two are supplied, attribute quotations to the correct speaker, and distinguish conflicting accounts. Close with brief source notes identifying the original files behind the chapter’s important events. Explain which documented facts the record supports. Keep the prose readable, name gaps only where they matter, and avoid inventing a source, quotation or route to fill one.",
+        "produces": {
+          "path": "{{chapterPath}}",
+          "kind": "markdown-doc",
+          "artifact": false,
+          "minBytes": 160
+        }
       }
     ],
     "evaluate": {
-      "prompt": "Open the chapter beside the interviews and tree.json and verify every criterion from notes/scope.md: pick five concrete events or dates in the chapter and trace each to an interview or the tree — anything untraceable is invented and fails the whole pass; quotes are verbatim (check two); every speculative line is explicitly dressed as speculation; holes in the record are acknowledged rather than filled. Write PASS/FAIL per criterion; on any failure, name the invented detail or missed criterion and loop back to draft.",
+      "prompt": "Open {{chapterPath}} in the workspace and {{workPath}}/scope.md in the drawer. Compare the chapter with {{recordPath}} if available and the interviews the scope identifies. Follow the chapter’s source notes back to those originals. Verify the documented facts, each teller’s voice, and any direct quotations. For a missing or wrong detail, give the author the actual source filename and the passage it supports. Accept the records supplied by the family as the boundary of what can be checked.",
       "loopBackTo": "draft"
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.8",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        },
+        "chapterPath": {
+          "type": "string",
+          "title": "Chapter file",
+          "description": "The file in the family book where this chapter will be written. Choose an existing chapter to revise it.",
+          "default": "chapters/chapter-{{task.num}}.md"
+        },
+        "recordPath": {
+          "type": "string",
+          "title": "Family record",
+          "description": "Workspace path to the family tree or other text record used to check names, relationships and events, when available.",
+          "default": "tree.json"
+        }
+      }
+    },
+    "minGezelVersion": "1.26336"
   }
 ]

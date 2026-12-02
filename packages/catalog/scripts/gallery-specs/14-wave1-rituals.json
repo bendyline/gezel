@@ -79,10 +79,11 @@
         "name": "Scope the review",
         "role": "reviewer",
         "summary": "inventory the roster, currency criteria per document kind",
-        "prompt": "Define the review before checking anything. Step 1: read documents.json from the workspace and inventory the roster — which documents are present, which are missing, and when each present one was last reviewed. Step 2: define the currency criteria per document kind — e.g. a will is current if it reflects today's family situation and executor; insurance is current if coverage amounts and beneficiaries are right; contact lists and password locations are current if verified within the year; anything expired or superseded is not current. Step 3: define what counts as done for a missing document — a concrete next step (who to call, what to draft), not just 'get one'. Step 4: write an acceptance-criteria checklist ('every roster record verified with the owner or explicitly deferred', 'every verified document gets its review recorded so staleness resets', 'every missing document has a named next step', 'the report ranks gaps by consequence, not alphabetically'). Call write_task_note with the inventory counts + criteria + checklist and write notes/scope.md.",
+        "prompt": "Define the review before checking anything. Step 1: read documents.json from the workspace and inventory the roster — which documents are present, which are missing, and when each present one was last reviewed. Step 2: define the currency criteria per document kind — e.g. a will is current if it reflects today's family situation and executor; insurance is current if coverage amounts and beneficiaries are right; contact lists and password locations are current if verified within the year; anything expired or superseded is not current. Step 3: define what counts as done for a missing document — a concrete next step (who to call, what to draft), not just 'get one'. Step 4: write an acceptance-criteria checklist ('every roster record verified with the owner or explicitly deferred', 'every verified document gets its review recorded so staleness resets', 'every missing document has a named next step', 'the report ranks gaps by consequence, not alphabetically'). Call write_task_note with the inventory counts + criteria + checklist and write {{workPath}}/scope.md.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -90,10 +91,11 @@
         "name": "Verify each document",
         "role": "reviewer",
         "summary": "walk the roster with the owner, record reviews, list gaps",
-        "prompt": "Verify the roster against the locked criteria. Step 1: walk each present document with the owner — ask the kind-specific currency questions from the scope and record the answer. Step 2: for each document confirmed current, record the review through the project's binder capabilities (or note the update for documents.json) so the reviewedAt tracking resets. Step 3: for each document that fails its criteria, record what specifically is out of date. Step 4: for each missing document, confirm the next step with the owner and capture it. Step 5: write the structured results — verified, out-of-date (with why), missing (with next step) — to notes/verify.md, and call write_task_note with the counts per bucket.",
+        "prompt": "Verify the roster against the locked criteria. Step 1: walk each present document with the owner — ask the kind-specific currency questions from the scope and record the answer. Step 2: for each document confirmed current, record the review through the project's binder capabilities (or note the update for documents.json) so the reviewedAt tracking resets. Step 3: for each document that fails its criteria, record what specifically is out of date. Step 4: for each missing document, confirm the next step with the owner and capture it. Step 5: write the structured results — verified, out-of-date (with why), missing (with next step) — to {{workPath}}/verify.md, and call write_task_note with the counts per bucket.",
         "produces": {
-          "path": "notes/verify.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/verify.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -101,25 +103,41 @@
         "name": "Write the binder report",
         "role": "copywriter",
         "summary": "binder health report with a ranked to-do",
-        "prompt": "Write the binder health report from the verification. Step 1: open with the headline — how many documents are in place and current, out of the full roster. Step 2: list what was verified current this review, one line each. Step 3: give the ranked to-do — out-of-date and missing documents ordered by consequence (what happens to the family if this one is needed and wrong), each with its concrete next step and who acts. Step 4: note the next review date one year out. Step 5: keep the tone calm and practical — the binder exists to make a hard day easier, and the report should read that way. Write report.md and call write_task_note with the report path and the to-do count.",
+        "prompt": "Write the binder health report from the verification. Step 1: open with the headline — how many documents are in place and current, out of the full roster. Step 2: list what was verified current this review, one line each. Step 3: give the ranked to-do — out-of-date and missing documents ordered by consequence (what happens to the family if this one is needed and wrong), each with its concrete next step and who acts. Step 4: note the next review date one year out. Step 5: keep the tone calm and practical — the binder exists to make a hard day easier, and the report should read that way. Write {{workPath}}/report.md and call write_task_note with the report path and the to-do count. State exactly what the owner or a dated record confirmed. Locating a document proves its whereabouts. Treat its legal status, ownership, terms and other unexamined details as open questions.",
         "produces": {
-          "path": "report.md",
-          "kind": "markdown-report"
+          "path": "{{workPath}}/report.md",
+          "kind": "markdown-report",
+          "minBytes": 180,
+          "artifact": true
         }
       }
     ],
     "evaluate": {
-      "prompt": "Open report.md and notes/verify.md and verify every criterion from notes/scope.md: every roster record was verified or explicitly deferred, every verified document had its review recorded (spot-check two against the roster), every missing or out-of-date document carries a concrete named next step, and the to-do is ranked by consequence with a stated rationale. Write PASS/FAIL per criterion; on any failure, name the gap and loop back to report.",
+      "prompt": "Open {{workPath}}/report.md and {{workPath}}/verify.md and verify every criterion from {{workPath}}/scope.md: every roster record was verified or explicitly deferred, every verified document had its review recorded (spot-check two against the roster), every missing or out-of-date document carries a concrete named next step, and the to-do is ranked by consequence with a stated rationale. Write PASS/FAIL per criterion; on any failure, name the gap and loop back to report.",
       "loopBackTo": "report",
       "deliverable": {
-        "path": "report.md",
-        "kind": "markdown-report"
+        "path": "{{workPath}}/report.md",
+        "kind": "markdown-report",
+        "minBytes": 180,
+        "artifact": true
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.5",
+      "releasedAt": "2026-12-01T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
+    },
+    "minGezelVersion": "1.26233"
   },
   {
     "id": "seasonal-maintenance-sweep",
@@ -140,10 +158,11 @@
         "name": "Scope the sweep",
         "role": "planner",
         "summary": "season, due and overdue list from the roster intervals",
-        "prompt": "Define the sweep before planning it. Step 1: read systems.json from the workspace and determine the current season and which systems' care is due or overdue from each record's interval and last-done date, plus anything already flagged for attention. Step 2: with the owner, add any season-specific care the roster doesn't carry yet (gutters before the rains, hose bibs before frost) so the roster grows with each sweep. Step 3: split the list into owner-doable versus needs-a-professional. Step 4: write an acceptance-criteria checklist ('every due or overdue system is in the plan or explicitly deferred with a reason', 'each completed item gets its care logged so the due-tracking resets', 'professional items produce a booking note, not a vague intention', 'the report states what was done, deferred, and flagged'). Call write_task_note with the due counts + checklist and write notes/scope.md.",
+        "prompt": "Read systems.json and the household request. Record the requested workday in {{workPath}}/scope.md using the same level of date precision as the household. If the household gives a reference date, include a line \"Reference date: YYYY-MM-DD\". Use that date for interval and due-date calculations. List due items, flagged issues and recently completed work by system. Distinguish confirmed system cards from suggestions to discuss. Identify owner jobs and professional jobs. In a planning request, leave every card unchanged.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -151,36 +170,73 @@
         "name": "Plan the walkthrough",
         "role": "planner",
         "summary": "ordered walkthrough with steps and supplies per system",
-        "prompt": "Plan the walkthrough from the locked list. Step 1: order the due items into a sensible route (outside before weather turns, top of the house down, wet work last). Step 2: for each item, write the short concrete care steps and what supplies or tools it needs, so the owner can walk the list without stopping to think. Step 3: batch the supply needs into one shopping line. Step 4: for the professional items, draft the booking note per trade — what is wrong or due, and the questions to ask. Step 5: write the ordered plan to notes/plan.md and call write_task_note with the item count and the supply list length.",
+        "prompt": "Prepare {{workPath}}/plan.md for the household’s requested day. Use the household’s day label; a heading such as “Saturday” is sufficient. If adding a numbered date alongside a weekday, calculate it from the reference date and check it against the calendar. For each due owner task, name the system, concrete action and supplies. For each professional task, name the issue and a next action such as calling a plumber. Keep recent service out of the due list.",
         "produces": {
-          "path": "notes/plan.md",
-          "kind": "markdown-notes"
-        }
+          "path": "{{workPath}}/plan.md",
+          "kind": "markdown-notes",
+          "artifact": true
+        },
+        "gateScripts": [
+          {
+            "name": "checkCalendarLabels",
+            "scope": "standard",
+            "inputs": {
+              "file": "{{workPath}}/plan.md",
+              "scopeFile": "{{workPath}}/scope.md"
+            }
+          }
+        ]
       },
       {
         "id": "log",
         "name": "Log the sweep",
         "role": "copywriter",
         "summary": "record completed care, flag findings, write the sweep report",
-        "prompt": "Close the sweep once the owner reports what got done. Step 1: for each completed item, log the maintenance through the project's house capabilities so the system's due-tracking resets. Step 2: for anything the walkthrough surfaced (a drip, a crack, a filter worse than expected), flag the system for attention with a note. Step 3: record what was deferred and why. Step 4: write the sweep report — done, deferred, flagged, and the professional bookings to make — short enough to read in a minute. Step 5: end with the next season's earliest due item so the ritual has a natural next date. Write report.md and call write_task_note with the done/deferred/flagged counts.",
+        "prompt": "Read the scope, planned jobs and original household request. Write {{workPath}}/report.md as a short checklist the owner can use on the requested workday. Carry forward the planned day and verify any explicit weekday/date pairing. Separate jobs the owner can do from calls still to make. If the household asked only for a plan, keep the work and appointments open and preserve the system cards. Record a completion or a booking only when the owner has confirmed it. Include the next due item when the records support it.",
         "produces": {
-          "path": "report.md",
-          "kind": "markdown-report"
-        }
+          "path": "{{workPath}}/report.md",
+          "kind": "markdown-report",
+          "artifact": true,
+          "minBytes": 200
+        },
+        "gateScripts": [
+          {
+            "name": "checkCalendarLabels",
+            "scope": "standard",
+            "inputs": {
+              "file": "{{workPath}}/report.md",
+              "scopeFile": "{{workPath}}/scope.md"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "Open report.md and notes/plan.md and verify every criterion from notes/scope.md: every due or overdue system appears as done, deferred-with-reason, or flagged; every completed item's care was logged so its due-tracking reset (spot-check two against the roster); professional items carry a booking note; and the report states done/deferred/flagged plainly. Write PASS/FAIL per criterion; on any failure, name the gap and loop back to log.",
+      "prompt": "Compare the handoff with systems.json, the household’s requested workday, and the plan. When the household requests a weekday, accept a schedule headed with that weekday alone. If the report gives both a weekday and numbered date, verify their agreement with the reference date. Keep a correct relative day on review. Confirm due owner jobs have concrete actions, professional bookings remain open unless confirmed, recently serviced items are excluded from the due list, and a planning request preserved the system cards.",
       "loopBackTo": "log",
       "deliverable": {
-        "path": "report.md",
-        "kind": "markdown-report"
+        "path": "{{workPath}}/report.md",
+        "kind": "markdown-report",
+        "artifact": true,
+        "minBytes": 200
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.7",
+      "releasedAt": "2026-12-01T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
+    },
+    "minGezelVersion": "1.26336"
   },
   {
     "id": "weekly-menu-plan",
@@ -201,10 +257,11 @@
         "name": "Scope the week",
         "role": "planner",
         "summary": "pantry picture, household constraints, week shape",
-        "prompt": "Define the week before planning a single meal. Step 1: read pantry.json and menu.json from the workspace — what is stocked, what is low or out, and whether any dinners are already set for the week. Step 2: confirm the household constraints with the owner — how many people, dietary lines that cannot be crossed, nights that need a fast meal or no meal (out, leftovers), and anything they are tired of. Step 3: set the planning rules — prefer meals that use stocked and low items before they turn, repeat no main protein two nights running, at most N new-recipe nights. Step 4: write an acceptance-criteria checklist ('all seven nights planned or explicitly marked out/leftovers', 'each dinner names its main ingredients', 'every ingredient not stocked appears on the grocery list', 'the list is grouped for one store walk', 'constraints respected on every night'). Call write_task_note with the pantry gap count + constraints + checklist and write notes/scope.md.",
+        "prompt": "Check the existing week and pantry using the kitchen tools or menu.json and pantry.json. Keep dinners the household has confirmed. Ask only for a missing constraint that changes the plan. Record the relevant stock, swaps and household constraints in {{workPath}}/scope.md.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -212,36 +269,68 @@
         "name": "Plan the menu",
         "role": "chef",
         "summary": "seven dinners against the pantry and the constraints",
-        "prompt": "Plan the seven dinners against the locked rules. Step 1: draft the week — a dinner per night, honoring the fast-night and out-night shape, using stocked and low pantry items first. Step 2: for each dinner, list the main ingredients and mark which are on hand versus needed. Step 3: sanity-check variety (proteins, cuisines, effort spread across the week) and swap where it clumps. Step 4: confirm the draft with the owner and adjust. Step 5: write the confirmed menu onto the week through the project's kitchen capabilities (set each day's dinner), write the per-dinner ingredient breakdown to notes/menu.md, and call write_task_note with the seven dinners in one line each.",
+        "prompt": "Save each dinner with set_menu. Use the dish name alone for meal. Set ingredientNames to an array with one grocery item per entry, including stocked items. For a night out or leftovers with no ingredients to track, pass an empty array. Keep the household’s agreed choices. Read back menu.json before writing {{workPath}}/menu.md and correct any mismatched day, dish or ingredient.",
         "produces": {
-          "path": "notes/menu.md",
-          "kind": "markdown-notes"
-        }
+          "path": "{{workPath}}/menu.md",
+          "kind": "markdown-notes",
+          "artifact": true
+        },
+        "gateScripts": [
+          {
+            "name": "check-weekly-menu",
+            "scope": "project"
+          }
+        ]
       },
       {
         "id": "list",
         "name": "Write the grocery list",
         "role": "copywriter",
         "summary": "one gap-covering list, grouped for the store",
-        "prompt": "Write the grocery list from the menu and the pantry. Step 1: collect every menu ingredient marked needed, plus every pantry item at low or out that the household actually uses. Step 2: dedupe and size the quantities to the week (and note which low staples are worth topping up while there). Step 3: group the list the way a store walks — produce, meat/fish, dairy, dry goods, frozen, household. Step 4: put the week's menu at the top of the page so the list explains itself at the store. Step 5: keep it one page. Write report.md and call write_task_note with the item count.",
+        "prompt": "Call grocery_list after the final menu changes. Build one short shopping checklist grouped for the store. Put one ingredient name on each checkbox line, with each needed item appearing once. Include low or out staples. Leave stocked items and ingredients used only by a replaced meal off the list. Put the week’s dinners above the checklist and omit a separate item count. Write {{workPath}}/report.md and save the summary in task notes. Use only the latest grocery_list result for shopping entries. A swapped meal can leave its old ingredients in the planning notes. Keep pantry records as they are unless the household reports an actual stock change.",
         "produces": {
-          "path": "report.md",
-          "kind": "markdown-report"
-        }
+          "path": "{{workPath}}/report.md",
+          "kind": "markdown-report",
+          "minBytes": 120,
+          "artifact": true
+        },
+        "gateScripts": [
+          {
+            "name": "check-shopping-list",
+            "scope": "project",
+            "inputs": {
+              "file": "{{workPath}}/report.md"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "Open report.md and notes/menu.md and verify every criterion from notes/scope.md: all seven nights are planned or explicitly out/leftovers, each dinner names its main ingredients, every needed ingredient (and every low/out staple in use) appears exactly once on the grocery list, the list is store-grouped, and every night respects the household constraints. Cross-check the written week against the menu store — the days set through the kitchen capabilities must match the report. Write PASS/FAIL per criterion; on any failure, name the gap and loop back to list.",
+      "prompt": "Compare the shopping checkboxes with a fresh grocery_list result and the dinners in menu.json. Earlier planning notes can include ingredients for a dinner that was replaced. Check the agreed constraints and readability. If the list needs correction, name the specific lines to fix.",
       "loopBackTo": "list",
       "deliverable": {
-        "path": "report.md",
-        "kind": "markdown-report"
+        "path": "{{workPath}}/report.md",
+        "kind": "markdown-report",
+        "minBytes": 120,
+        "artifact": true
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.1.0",
+      "releasedAt": "2026-12-01T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
+    },
+    "minGezelVersion": "1.26233"
   },
   {
     "id": "visit-prep",
@@ -262,21 +351,32 @@
         "name": "Scope the visit",
         "role": "planner",
         "summary": "target appointment, brief sections, what counts as raise-worthy",
-        "prompt": "Define the prep before compiling. Step 1: read care.json and meds.json from the workspace and identify the target appointment (the next upcoming one, or the one the owner names) and the last visit before it — the window between them is the compile range. Step 2: fix the brief's sections — current medications with doses; changes since last visit (meds started/stopped, new symptoms, incidents); patterns worth raising (sleep, appetite, mood, falls); the question list; and logistics (who attends, what to bring). Step 3: agree with the owner what counts as raise-worthy versus noise so the brief stays one page. Step 4: write an acceptance-criteria checklist ('every appointment-window event considered', 'med list matches the active roster exactly', 'each raised item cites the logged entry behind it', 'questions ranked, most important first', 'one page'). Call write_task_note with the appointment + window + checklist and write notes/scope.md.",
+        "prompt": "Define the prep before compiling. Step 1: read care.json and meds.json from the workspace and identify the target appointment (the next upcoming one, or the one the owner names) and the last visit before it — the window between them is the compile range. Step 2: fix the brief's sections — current medications with doses; changes since last visit (meds started/stopped, new symptoms, incidents); patterns worth raising (sleep, appetite, mood, falls); the question list; and logistics (who attends, what to bring). Step 3: agree with the owner what counts as raise-worthy versus noise so the brief stays one page. Step 4: write an acceptance-criteria checklist ('every appointment-window event considered', 'med list matches the active roster exactly', 'each raised item cites the logged entry behind it', 'questions ranked, most important first', 'one page'). Call write_task_note with the appointment + window + checklist and write {{workPath}}/scope.md. In the scope artifact write one standalone line \"Appointment record: <id>\" using the id of the selected appointment event in care.json. Select the named visit when given; otherwise select the next scheduled visit. Use \"unrecorded\" only if this visit has no matching journal record. The scheduled date comes from data.whenAt, not the journal entry timestamp. For a visit with no scheduled date in the journal, add a line \"Date supplied by household: YYYY-MM-DD\" only if the household explicitly provided the full date.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
-        }
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true
+        },
+        "gateScripts": [
+          {
+            "name": "check-visit-date",
+            "scope": "project",
+            "inputs": {
+              "scopeFile": "{{workPath}}/scope.md"
+            }
+          }
+        ]
       },
       {
         "id": "compile",
         "name": "Compile the record",
         "role": "data-analyst",
         "summary": "window events, med list, changes, draft questions",
-        "prompt": "Compile the brief's raw material from the record. Step 1: pull every care-log entry in the window and sort it into the agreed sections — changes, symptoms, patterns, noise. Step 2: pull the active medication list with doses from the meds roster and note anything started, stopped, or changed in the window. Step 3: for each raise-worthy item, attach the dates and the logged entries behind it so the clinician gets specifics, not vibes. Step 4: draft the question list from the raised items plus anything the owner adds, and rank it most-important-first. Step 5: write the compiled material to notes/compile.md and call write_task_note with the counts — window events, meds, raised items, questions.",
+        "prompt": "Compile the brief's raw material from the record. Step 1: pull every care-log entry in the window and sort it into the agreed sections — changes, symptoms, patterns, noise. Step 2: pull the active medication list with doses from the meds roster and note anything started, stopped, or changed in the window. Step 3: for each raise-worthy item, attach the dates and the logged entries behind it so the clinician gets specifics, not vibes. Step 4: draft the question list from the raised items plus anything the owner adds, and rank it most-important-first. Step 5: write the compiled material to {{workPath}}/compile.md and call write_task_note with the counts — window events, meds, raised items, questions.",
         "produces": {
-          "path": "notes/compile.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/compile.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -284,25 +384,51 @@
         "name": "Write the brief",
         "role": "copywriter",
         "summary": "one-page visit brief, questions first",
-        "prompt": "Write the one-page visit brief from the compiled material. Step 1: header — who the visit is for, the appointment, who attends. Step 2: the ranked questions, numbered, at the top — the room time goes here first. Step 3: current medications with doses, flagging window changes. Step 4: since-last-visit summary — the raised items with their dates, briefest sufficient wording. Step 5: close with logistics and space for the clinician's answers. One page, printable, calm. Write report.md and call write_task_note with the report path and the top question.",
+        "prompt": "Open {{workPath}}/compile.md, care.json, and the request. Start the brief with the appointment date, person attending and clinician named in the appointment note or request. Use the matching appointment’s recorded date. Put the household’s open questions next. Separate current medication names and recorded doses from stopped items. Describe only dated observations that the record supports. A dose entry supplies no evidence about treatment effect, stability or why a change was made. Keep the handoff short and save {{workPath}}/report.md. Read {{workPath}}/scope.md and look up that appointment id in care.json. Near the top write one standalone line \"Appointment date: YYYY-MM-DD\", copying the full calendar date from data.whenAt. Put time, location and clinician on separate lines. If the journal has no exact date, copy the date explicitly supplied by the household. If neither source gives a complete date, write \"Appointment date: To confirm\".",
         "produces": {
-          "path": "report.md",
-          "kind": "markdown-report"
-        }
+          "path": "{{workPath}}/report.md",
+          "kind": "markdown-report",
+          "artifact": true,
+          "minBytes": 200
+        },
+        "gateScripts": [
+          {
+            "name": "check-visit-date",
+            "scope": "project",
+            "inputs": {
+              "file": "{{workPath}}/report.md",
+              "scopeFile": "{{workPath}}/scope.md"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "Open report.md and notes/compile.md and verify every criterion from notes/scope.md: the medication list matches the active meds roster exactly (check every med and dose), every raised item traces to a logged entry with a date, every window event was sorted or consciously set aside, the questions are ranked with the most important first, and the brief fits one page. Write PASS/FAIL per criterion; on any failure, name the gap and loop back to brief.",
+      "prompt": "Read {{workPath}}/report.md against the dated care record. Verify the appointment header names the requested visit and clinician, the current list excludes every stopped item, and the questions are the household’s own. Reject any statement about therapeutic effects or reasons for medication changes without a recorded source. Verify the complete appointment date including the year against data.whenAt for the selected visit.",
       "loopBackTo": "brief",
       "deliverable": {
-        "path": "report.md",
-        "kind": "markdown-report"
+        "path": "{{workPath}}/report.md",
+        "kind": "markdown-report",
+        "artifact": true,
+        "minBytes": 200
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.7",
+      "releasedAt": "2026-12-01T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
+    },
+    "minGezelVersion": "1.26233"
   },
   {
     "id": "pre-departure-countdown",
@@ -323,10 +449,11 @@
         "name": "Scope the countdown",
         "role": "planner",
         "summary": "days remaining, audit areas, readiness criteria",
-        "prompt": "Define the audit before checking anything. Step 1: read trip.json and packing.json from the workspace — the destination, the departure date and days remaining, the planned days, and the packing roster's packed/unpacked split. Step 2: fix the audit areas — documents (passports/IDs valid, visas if needed), bookings (transport, lodging, the first day's plan), packing (the roster, plus anything the itinerary implies that isn't on it), money and phones (cards that work there, plans that roam), and home prep (mail, plants, locks, who has a key). Step 3: agree the readiness criterion per area — what 'checked' concretely means. Step 4: write an acceptance-criteria checklist ('every area audited with its criterion', 'every itinerary-implied item is on the packing roster', 'every open item lands on a specific countdown day', 'the checklist ends at walk-out-the-door'). Call write_task_note with days-remaining + areas + checklist and write notes/scope.md.",
+        "prompt": "Define the audit before checking anything. Step 1: read trip.json and packing.json from the workspace — the destination, the departure date and days remaining, the planned days, and the packing roster's packed/unpacked split. Step 2: fix the audit areas — documents (passports/IDs valid, visas if needed), bookings (transport, lodging, the first day's plan), packing (the roster, plus anything the itinerary implies that isn't on it), money and phones (cards that work there, plans that roam), and home prep (mail, plants, locks, who has a key). Step 3: record each area as confirmed or needing a specific traveler check. An open item is a useful finding: the countdown is complete when the traveler can see what to check and when. Step 4: write an acceptance-criteria checklist ('every area audited with its criterion', 'packing gaps are listed in the countdown and any requested roster changes are verified', 'every open item lands on a specific countdown day', 'the checklist ends at walk-out-the-door'). Call write_task_note with days-remaining + areas + checklist and write {{workPath}}/scope.md.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -334,10 +461,11 @@
         "name": "Audit readiness",
         "role": "reviewer",
         "summary": "check each area, grow the packing roster, list open items",
-        "prompt": "Audit each area against its criterion. Step 1: walk documents, bookings, money/phones, and home prep with the owner — record each as ready or open-with-what's-missing. Step 2: read the itinerary's planned days and derive what they imply for packing (boots for the walking day, adapters, medications for the length of the trip); add anything missing to the packing roster through the project's trip capabilities. Step 3: list the packing roster's remaining unpacked items. Step 4: for every open item, capture the concrete closing action and how long it takes (some need a week — expedited documents; some need an hour). Step 5: write the audit results to notes/audit.md and call write_task_note with ready/open counts per area.",
+        "prompt": "Audit each area against its criterion. Read the entry in trip.json days for the startDate. Record confirmed travel times and boarding locations in the audit alongside any replaced or canceled booking. Walk documents, bookings, money/phones and home prep with the owner and record each as ready or open. Step 2: read the itinerary's planned days and derive what they imply for packing (boots for the walking day, adapters, medications for the length of the trip); list likely omissions as suggestions in the countdown. Add them to the packing roster only if the traveler asks you to update it. When asked to leave the records as they are, keep both the trip and packing files intact. Step 3: list the packing roster's remaining unpacked items. Step 4: for every open item, capture the concrete closing action and how long it takes (some need a week — expedited documents; some need an hour). Step 5: write the audit results to {{workPath}}/audit.md and call write_task_note with ready/open counts per area.",
         "produces": {
-          "path": "notes/audit.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/audit.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -345,25 +473,50 @@
         "name": "Write the countdown",
         "role": "copywriter",
         "summary": "day-by-day checklist to departure",
-        "prompt": "Write the day-by-day countdown from the audit. Step 1: place every open item and every unpacked-item batch onto a specific day between now and departure, longest-lead-time first, packing finishing the day before, not the morning of. Step 2: keep each day's load honest — a few items a day beats a heroic final evening. Step 3: write the departure-day section — the walk-out list (documents in hand, phone charged, home-prep final steps) in the order they happen. Step 4: top the page with the trip, the departure date, and the days remaining, so the list orients anyone who picks it up. Step 5: keep it one page. Write report.md and call write_task_note with the report path and the heaviest day.",
+        "prompt": "Write the day-by-day countdown from the audit. Step 1: place every open item and every unpacked-item batch onto a specific day between now and departure, longest-lead-time first, packing finishing the day before, not the morning of. Step 2: keep each day's load honest — a few items a day beats a heroic final evening. Step 3: write the departure-day section — the walk-out list (documents in hand, phone charged, home-prep final steps) in the order they happen. Step 4: top the page with the trip, the departure date, and the days remaining, so the list orients anyone who picks it up. Step 5: keep it one page. Use the dates from the trip record. Calendar dates alone are sufficient; include a weekday only after verifying it for the travel year. Write {{workPath}}/report.md and call write_task_note with the report path and the heaviest day. Read trip.json again and look up days[startDate] before writing the departure instructions. If the traveler recorded a booking there, give its confirmed time and boarding location exactly as recorded. If the note mentions a replacement, direct the traveler to the current booking. Ask them to verify only details the record leaves open. Keep already packed items off the list of things to pack. Near the top write one standalone line \"Departure date: YYYY-MM-DD\" using trip.json startDate. Put the time and pier on another line. Use ISO dates on countdown rows; if you include weekdays, check each against its calendar date. For a tentative trip use \"Departure date: To confirm\" or copy the tentative wording.",
         "produces": {
-          "path": "report.md",
-          "kind": "markdown-report"
-        }
+          "path": "{{workPath}}/report.md",
+          "kind": "markdown-report",
+          "artifact": true,
+          "minBytes": 180
+        },
+        "gateScripts": [
+          {
+            "name": "check-trip-dates",
+            "scope": "project",
+            "inputs": {
+              "file": "{{workPath}}/report.md"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "Open report.md and notes/audit.md and verify every criterion from notes/scope.md: every audit area appears as ready or open, every itinerary-implied packing item made it onto the roster (spot-check two planned days), every open item and unpacked batch sits on a specific countdown day with lead times respected (nothing week-long scheduled for the last day), and the departure-day walk-out list is present and ordered. Write PASS/FAIL per criterion; on any failure, name the gap and loop back to countdown.",
+      "prompt": "Open {{workPath}}/report.md and {{workPath}}/audit.md and verify every criterion from {{workPath}}/scope.md: every audit area is either supported by a record or visibly open with a dated action. Approve honestly open items that have a next step; the traveler will do those checks after receiving the plan. Open trip.json and compare the report with startDate and the itinerary entry for that day. Return it for correction if it asks the traveler to verify a time or boarding location the itinerary already confirms, or if a calendar label is wrong. Check that every itinerary-implied packing gap appears as an action or suggestion (spot-check the planned days), and the roster was changed only at the traveler’s request, every open item and unpacked batch sits on a specific countdown day with lead times respected (nothing week-long scheduled for the last day), and the departure-day walk-out list is present and ordered. Write PASS/FAIL per criterion; on any failure, name the gap and loop back to countdown.",
       "loopBackTo": "countdown",
       "deliverable": {
-        "path": "report.md",
-        "kind": "markdown-report"
+        "path": "{{workPath}}/report.md",
+        "kind": "markdown-report",
+        "artifact": true,
+        "minBytes": 180
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.7",
+      "releasedAt": "2026-12-01T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
+    },
+    "minGezelVersion": "1.26233"
   },
   {
     "id": "drive-wrap-up",

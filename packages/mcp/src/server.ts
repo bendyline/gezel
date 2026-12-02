@@ -194,6 +194,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { artifactNotFoundText } from './artifact-not-found.js';
+import { transcriptionResult } from './transcription-result.js';
 import {
   ASSIGNEE_ARG_DESCRIPTION,
   type AssigneeArg,
@@ -11116,6 +11117,10 @@ server.tool(
       .string()
       .optional()
       .describe('Manifest id of the STT model. Defaults to the first installed.'),
+    timestamps: z
+      .boolean()
+      .optional()
+      .describe('Include the recorded start and end times of recognized speech segments.'),
     language: z
       .string()
       .optional()
@@ -11127,12 +11132,10 @@ server.tool(
         audio: args.audio,
         ...(args.model ? { model: args.model } : {}),
         ...(args.language ? { language: args.language } : {}),
+        ...(args.timestamps ? { timestamps: true } : {}),
         projectId,
       });
-      const head = `Transcribed in ${(res.durationMs / 1000).toFixed(1)}s${res.language ? ` (${res.language})` : ''}.`;
-      return {
-        content: [{ type: 'text' as const, text: `${head}\n\n${res.text}` }],
-      };
+      return { content: [{ type: 'text' as const, text: transcriptionResult(res, args.timestamps) }] };
     } catch (err) {
       let msg = err instanceof Error ? err.message : String(err);
       const details = (err as { details?: unknown }).details;

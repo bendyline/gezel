@@ -44,13 +44,13 @@ describe('buildStepDispatchSeed', () => {
   it('orients a fresh launch with the craftbook arc', () => {
     expect(buildStepDispatchSeed({ ...base, kind: 'entry' }).seed).toBe(
       'Task repair-day/3 ("Prepare repair handover") was just created from the **Handover** craftbook. Hand a job to the next volunteer.\n\nIts steps:\n1. Gather — Collect the facts\n2. Write the note ← your step\n3. Route\n\n' +
-        'You\'ve been assigned task repair-day/3 (step `write`). Follow the step instructions already in your prompt — start with the first tool call they name, then keep working through the procedure. Persist the primary result to the artifacts-drawer path named by the procedure. When the step is done, call `advance_task_step({ ref: "repair-day/3", stepId: "write" })` to hand off to whoever\'s next.',
+        'You\'ve been assigned task repair-day/3 (step `write`). Follow the step instructions already in your prompt — start with the first tool call they name, then keep working through the procedure. Save the result to "tasks/3/handover.md" in the artifacts drawer. When the step is done, call `advance_task_step({ ref: "repair-day/3", stepId: "write" })` to hand off to whoever\'s next.',
     );
   });
 
   it('names who handed the step over', () => {
     expect(buildStepDispatchSeed({ ...base, fromGezelDisplayName: 'Noor' }).seed).toBe(
-      'Noor has handed step `write` of task repair-day/3 to you. Follow the step instructions already in your prompt — start with the first tool call they name, then keep working through the procedure. Persist the primary result to the artifacts-drawer path named by the procedure. When the step is done, call `advance_task_step({ ref: "repair-day/3", stepId: "write" })` to hand off to whoever\'s next.',
+      'Noor has handed step `write` of task repair-day/3 to you. Follow the step instructions already in your prompt — start with the first tool call they name, then keep working through the procedure. Save the result to "tasks/3/handover.md" in the artifacts drawer. When the step is done, call `advance_task_step({ ref: "repair-day/3", stepId: "write" })` to hand off to whoever\'s next.',
     );
   });
 
@@ -66,6 +66,45 @@ describe('buildStepDispatchSeed', () => {
     expect(result.dispatchStep?.id).toBe('write');
     expect(result.artifactCheckpointOutcome).toBe(false);
     expect(result.requiresExactOutcome).toBe(false);
+  });
+
+  it('uses the resolved workspace file on handoff and retry', () => {
+    const step = {
+      ...task.craftbook.steps[1]!,
+      id: 'draft',
+      toolPolicy: { outputMedium: 'workspace' as const },
+      advanceWhen: { file: '{{destination}}' },
+    };
+    const inbox = {
+      ...task,
+      craftbookParams: { destination: 'drafts.md' },
+      craftbook: { ...task.craftbook, steps: [step] },
+    };
+    for (const kind of ['handoff', 'retry'] as const) {
+      const result = buildStepDispatchSeed({ ...base, task: inbox, stepId: 'draft', kind });
+      expect(result.outputInstruction).toContain('"drafts.md" in the project workspace');
+      expect(result.seed).toContain(result.outputInstruction);
+    }
+    expect(
+      buildStepDispatchSeed({ ...base, task: { ...inbox, craftbookParams: {} }, stepId: 'draft' })
+        .outputInstruction,
+    ).toBe('');
+    const legacyStep = { ...step, toolPolicy: undefined };
+    const legacy = { ...inbox, craftbook: { ...inbox.craftbook, steps: [legacyStep] } };
+    expect(
+      buildStepDispatchSeed({ ...base, task: legacy, stepId: 'draft' }).outputInstruction,
+    ).toContain('"drafts.md" in the project workspace');
+    const scripted = {
+      ...legacyStep,
+      onEnter: [{ name: 'prepare', inputs: { outFile: '{{destination}}' } }],
+    };
+    expect(
+      buildStepDispatchSeed({
+        ...base,
+        task: { ...legacy, craftbook: { ...legacy.craftbook, steps: [scripted] } },
+        stepId: 'draft',
+      }).outputInstruction,
+    ).toBe('');
   });
 
   it('repeats a fixed-action entry procedure at the end and withholds advancing', () => {

@@ -1,8 +1,12 @@
 import { auditCraftbookTemplates, validateCraftbookEvalSpecs } from '../craftbooks/audit.ts';
 import { findBoilerplateEvalSpecs } from '../craftbooks/boilerplate.ts';
 import { loadCraftbookTemplates } from '../craftbooks/catalog.ts';
-import { auditDeliverableReachability } from '../craftbooks/deliverable-reachability.ts';
+import {
+  auditDeliverableReachability,
+  auditWorkspaceWritePolicies,
+} from '../craftbooks/deliverable-reachability.ts';
 import { auditCraftbookParameterContracts } from '../craftbooks/parameter-contract.ts';
+import { newPlaceholderAcceptances, probePlaceholder } from '../craftbooks/placeholder-probe.ts';
 import { CRAFTBOOK_EVAL_SPECS } from '../craftbooks/specs.ts';
 
 function hasFlag(name: string): boolean {
@@ -26,18 +30,51 @@ async function main(): Promise<void> {
   const boilerplate = findBoilerplateEvalSpecs(CRAFTBOOK_EVAL_SPECS);
   const boilerplateValidated = boilerplate.filter((b) => b.coverageStatus === 'validated');
   const reach = auditDeliverableReachability(CRAFTBOOK_EVAL_SPECS, templates);
+  const blockedWorkspaceWrites = auditWorkspaceWritePolicies(CRAFTBOOK_EVAL_SPECS, templates);
   const parameterContracts = auditCraftbookParameterContracts(CRAFTBOOK_EVAL_SPECS, templates);
+  const placeholders = await Promise.all(CRAFTBOOK_EVAL_SPECS.map(probePlaceholder));
+  const accepted = placeholders.filter((probe) => probe.verdict === 'accepted');
+  const regressions = newPlaceholderAcceptances(accepted);
 
   if (json) {
     console.log(
       JSON.stringify(
-        { summary, specErrors, boilerplate, reachability: reach, parameterContracts, audits },
+        {
+          summary,
+          specErrors,
+          boilerplate,
+          reachability: reach,
+          blockedWorkspaceWrites,
+          parameterContracts,
+          placeholders,
+          placeholderRegressions: regressions,
+          audits,
+        },
         null,
         2,
       ),
     );
   } else {
     console.log('Craftbook eval coverage');
+    for (const finding of blockedWorkspaceWrites) {
+      console.log(
+        `  ${finding.craftbookId}@${finding.version} disables workspace writers for ${finding.paths.join(', ')}`,
+      );
+    }
+    if (regressions.length)
+      console.log(
+        `  new versions accepting placeholders: ${regressions.map((p) => p.craftbookId).join(', ')}`,
+      );
+    console.log(
+      `  unrelated placeholder files: accepted=${accepted.length} rejected=${placeholders.filter((p) => p.verdict === 'rejected').length} unprobed=${placeholders.filter((p) => p.verdict === 'unprobed').length}`,
+    );
+    if (accepted.length)
+      console.log(
+        `    accepted by file checks: ${accepted
+          .slice(0, limit)
+          .map((p) => p.craftbookId)
+          .join(', ')}`,
+      );
     console.log(`  templates:        ${summary.totalTemplates}`);
     console.log(`  eval specs:       ${summary.evalSpecs}`);
     console.log(`  implemented:      ${summary.implementedSpecs}`);
@@ -131,12 +168,15 @@ async function main(): Promise<void> {
     audit.issues.some((issue) => issue.severity === 'fail'),
   );
   if (
+    (hasFlag('--strict-outcomes') && accepted.length > 0) ||
     (strict && (specErrors.length > 0 || summary.byEvalStatus.missing > 0)) ||
     (strictQuality &&
       (specErrors.length > 0 ||
         summary.byEvalStatus.missing > 0 ||
         reach.findings.length > 0 ||
+        blockedWorkspaceWrites.length > 0 ||
         parameterContracts.findings.length > 0 ||
+        regressions.length > 0 ||
         boilerplate.length > 0 ||
         graphFailures.length > 0))
   ) {

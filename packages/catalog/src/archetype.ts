@@ -10,6 +10,7 @@ import {
   type StepGate,
   advanceSniffForKind,
   completionGate,
+  deliverableStep,
   serializeCraftbookDoc,
 } from '@bendyline/gezel';
 import { isAccessoryArtifactPath } from './artifact-surface.js';
@@ -60,6 +61,10 @@ export interface ArchetypePhase {
   summary: string;
   /** The step procedure — concrete, instructive instructions for this phase. */
   prompt: string;
+  /** Additional runtime checks for this phase's deliverable. */
+  gateScripts?: NonNullable<StepGate['scripts']>;
+  /** Publish or normalize an approved deliverable before handing it to the next phase. */
+  onExit?: CraftbookStep['onExit'];
   /**
    * The checkable artifact this phase produces. When set, the generator
    * (a) auto-advances the phase once the artifact lands (`advanceWhen`) and
@@ -88,6 +93,8 @@ export interface ArchetypePhase {
 }
 
 export interface ArchetypeSpec {
+  paramSchema?: CraftbookDoc['paramSchema'];
+  minGezelVersion?: CraftbookDoc['minGezelVersion'];
   /** Craftbook id, e.g. `html-arcade-game`. Lowercase kebab. */
   id: string;
   /** Display name, e.g. `HTML Arcade Game`. */
@@ -222,15 +229,21 @@ function artifactInputPromptNote(paths: string[]): string {
   return `Before working, open the artifact input${paths.length === 1 ? '' : 's'} ${list} with \`read_artifact\`; do not look for ${paths.length === 1 ? 'it' : 'them'} in the workspace.`;
 }
 
+// Consumed artifacts need an explicit tool call that the first-action scanner recognizes.
+const explicitArtifactRead = /`read_artifact(?:`|\()/;
+
 function referencedPhaseInputs(
   phases: ArchetypePhase[],
   prompt: string,
+  primary?: { path: string; artifact?: boolean },
 ): NonNullable<CraftbookStep['consumes']> {
   const seen = new Set<string>();
   const inputs: NonNullable<CraftbookStep['consumes']> = [];
-  for (const phase of phases) {
-    const output = phase.produces;
-    if (!output || !prompt.includes(output.path)) continue;
+  const referenced = phases
+    .map((phase) => phase.produces)
+    .filter((p) => p && prompt.includes(p.path));
+  for (const output of [primary, ...referenced]) {
+    if (!output) continue;
     const key = `${output.artifact === true ? 'artifact' : 'workspace'}:${output.path}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -290,10 +303,19 @@ export function archetypeToCraftbook(rawSpec: ArchetypeSpec): ArchetypeCraftbook
     // gate on their own artifact; the last phase gates on the FINAL
     // deliverable (which defaults to its own `produces`).
     const gated = isLast ? deliverable : p.produces;
+    const gate =
+      gated &&
+      (gated.artifact
+        ? artifactCompletionGate(gated, p.id, isLast ? 4 : 3)
+        : completionGate(gated, p.id, isLast ? 4 : 3));
+    if (p.gateScripts?.length) {
+      if (!gate) throw new Error(`Phase ${p.id} has gate scripts without a deliverable`);
+      gate.scripts = [...(gate.scripts ?? []), ...p.gateScripts];
+    }
     const inputs = referencedPhaseInputs(spec.phases.slice(0, i), p.prompt);
     const artifactInputs = inputs.filter((input) => input.artifact).map((input) => input.file);
     let prompt = p.prompt.trim();
-    if (artifactInputs.length > 0 && !prompt.includes('read_artifact')) {
+    if (artifactInputs.length > 0 && !explicitArtifactRead.test(prompt)) {
       prompt = `${prompt}\n\n${artifactInputPromptNote(artifactInputs)}`;
     }
     if (p.produces?.artifact && !prompt.includes('write_artifact')) {
@@ -320,17 +342,14 @@ export function archetypeToCraftbook(rawSpec: ArchetypeSpec): ArchetypeCraftbook
             },
           }
         : {}),
-      ...(gated
-        ? {
-            gate: gated.artifact
-              ? artifactCompletionGate(gated, p.id, isLast ? 4 : 3)
-              : completionGate(gated, p.id, isLast ? 4 : 3),
-          }
-        : {}),
+      ...(gate ? { gate } : {}),
+      ...(p.onExit ? { onExit: p.onExit } : {}),
       next: onward,
     });
   });
 
+  const reviewInputs = referencedPhaseInputs(spec.phases, spec.evaluate.prompt, deliverable);
+  const drawerInputs = reviewInputs.filter((input) => input.artifact).map((input) => input.file);
   steps.push({
     id: 'evaluate',
     name: 'Evaluate',
@@ -340,20 +359,11 @@ export function archetypeToCraftbook(rawSpec: ArchetypeSpec): ArchetypeCraftbook
     prompt: `${spec.evaluate.prompt.trim()}\n\n${evaluateRoutingFooter(
       loopBackTo,
       deliverable !== undefined,
-      deliverable?.artifact && !spec.evaluate.prompt.includes('read_artifact')
-        ? deliverable.path
-        : null,
+      drawerInputs.length > 1 || !explicitArtifactRead.test(spec.evaluate.prompt)
+        ? drawerInputs
+        : [],
     )}`,
-    ...(deliverable
-      ? {
-          consumes: [
-            {
-              file: deliverable.path,
-              ...(deliverable.artifact ? { artifact: true } : {}),
-            },
-          ],
-        }
-      : {}),
+    ...(reviewInputs.length ? { consumes: reviewInputs } : {}),
     // Route on a written verdict, not on a `next` argument the model must
     // remember. The old shape defaulted this edge back to the build phase and
     // asked for `next: "finish"` in prose; one added sentence made gemma-12b
@@ -406,18 +416,13 @@ export const EVALUATE_VERDICT_PATH = '{{task.dir}}/verdict.md';
 function evaluateRoutingFooter(
   loopBackTo: string,
   hasGate: boolean,
-  artifactPath: string | null = null,
+  artifactPaths: string[],
 ): string {
   const judgment = hasGate
     ? " The build phase's completion gate already blocked a grossly incomplete deliverable; your job is the judgment an automated check cannot make (does it actually work, read well, look right)."
     : '';
   return [
-    ...(artifactPath
-      ? [
-          `The deliverable lives in the project's artifacts drawer — open \`${artifactPath}\` with \`read_artifact\`, not \`read_file\`.`,
-          '',
-        ]
-      : []),
+    ...(artifactPaths.length ? [artifactInputPromptNote(artifactPaths), ''] : []),
     `Then write your verdict to the artifact \`${EVALUATE_VERDICT_PATH}\` with \`write_artifact\`: one line per acceptance criterion, each marked **PASS** or **FAIL**, and for every FAIL the specific gap to fix. Then call \`advance_task_step({ ref, stepId: "evaluate" })\` with no target.`,
     '',
     `The runtime routes on what you wrote: every criterion PASS → finish; any FAIL → back to \`${loopBackTo}\`, where the builder fixes exactly the gaps you named. Mark PASS only for a criterion you actually checked.${judgment}`,
@@ -433,21 +438,16 @@ const MARKDOWN_HEADING_PATTERN = '(?:^|\\n)#{1,3}\\s+\\S';
 
 /**
  * The completion gate for a phase whose deliverable lands in the artifacts
- * drawer. Mirrors core's `deliverableStep({ artifact: true })` filtering:
- * only the drawer-capable checks (minBytes / sniff / contains) survive, each
- * tagged `artifact: true`, and the workspace-reading gate scripts are dropped
- * — the markdown heading script is re-expressed as a `contains` check so the
- * structural bar is not lost.
+ * drawer. Core selects the drawer checks. Re-express the workspace-only
+ * Markdown heading script as a check that reads the drawer.
  */
 function artifactCompletionGate(
   produces: { path: string; kind: DeliverableKind; minBytes?: number; extraChecks?: GateCheck[] },
   selfId: string,
   maxAttempts: number,
 ): StepGate {
-  const base = completionGate(produces, selfId, maxAttempts);
-  const checks: GateCheck[] = (base.checks ?? [])
-    .filter((c) => c.kind === 'minBytes' || c.kind === 'sniff' || c.kind === 'contains')
-    .map((c) => ({ ...c, artifact: true }) as GateCheck);
+  const { gate } = deliverableStep({ ...produces, artifact: true, selfId, maxAttempts });
+  const checks = gate.checks ?? [];
   if (produces.kind === 'markdown-doc' || produces.kind === 'markdown-report') {
     checks.push({
       kind: 'contains',
@@ -528,6 +528,8 @@ export function archetypeToFiles(
       id: spec.id,
       name: spec.name,
       description: aboutMarkdown(spec),
+      ...(spec.paramSchema ? { paramSchema: spec.paramSchema } : {}),
+      ...(spec.minGezelVersion ? { minGezelVersion: spec.minGezelVersion } : {}),
       entryStepId,
       ...(spec.triggers && spec.triggers.length > 0 ? { triggers: spec.triggers } : {}),
       ...(spec.toolsets && spec.toolsets.length > 0 ? { toolsets: spec.toolsets } : {}),

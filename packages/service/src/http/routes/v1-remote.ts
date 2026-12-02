@@ -391,6 +391,7 @@ export function v1RemoteRoutes(ctx: EngineContext): Hono {
       ...(body.model ? { model: body.model } : {}),
       ...(body.language ? { language: body.language } : {}),
       ...(body.prompt ? { prompt: body.prompt } : {}),
+      ...(body.timestamps ? { timestamps: true } : {}),
     });
     return c.json(out);
   });

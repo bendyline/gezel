@@ -452,6 +452,7 @@ export class Store {
   private projectCreationTail: Promise<void> = Promise.resolve();
   private readonly findingLifecycleLocks = new KeyedLock();
   private readonly questionWriteLocks = new KeyedLock();
+  private readonly workspaceTextWriteLocks = new KeyedLock();
   /** The BW issue registry (`boekwachter-issues.json`) and its verdict log. */
   readonly boekwachterIssues: BoekwachterIssueStore;
   /**
@@ -5078,7 +5079,7 @@ export class Store {
     filePath: string,
     content: string,
     ctx?: JournalContext,
-    opts?: { userInitiated?: boolean; createOnly?: boolean },
+    opts?: { userInitiated?: boolean; createOnly?: boolean; expectedContent?: string },
   ): Promise<void> {
     const gate = await this.assertWorkspaceWritable(id, {
       initiatedByGezel: !!ctx?.gezelId,
@@ -5087,9 +5088,22 @@ export class Store {
     });
     if (!gate.ok) throw new WorkspaceWriteDeniedError(gate);
     const full = await resolveInside(gate.workspaceDir, filePath, { allowRoot: false });
-    await this.guardPackageScriptEdit(filePath, full, content, ctx, opts);
-    await mkdir(dirname(full), { recursive: true });
-    await writeFileAtomic(full, content, { noReplace: opts?.createOnly });
+    await this.workspaceTextWriteLocks.run(
+      process.platform === 'win32' ? full.toLowerCase() : full,
+      async () => {
+        await this.guardPackageScriptEdit(filePath, full, content, ctx, opts);
+        await mkdir(dirname(full), { recursive: true });
+        if (
+          opts?.expectedContent !== undefined &&
+          (await readFileForEditOrThrow(full, filePath)) !== opts.expectedContent
+        ) {
+          throw new Error(
+            `Workspace file changed since review: ${filePath}. Reread the current text before applying the edit.`,
+          );
+        }
+        await writeFileAtomic(full, content, { noReplace: opts?.createOnly });
+      },
+    );
     await appendJournalEntry(this.home, id, 'write', filePath, { content, ctx });
     await this.history?.log({
       kind: 'workspace.write',

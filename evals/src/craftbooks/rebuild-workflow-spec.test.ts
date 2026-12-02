@@ -111,4 +111,39 @@ describe('rebuildWorkflowTestSpec', () => {
     expect(rebuilt.success.unchangedFixtures).toEqual(['source/records.csv']);
     expect(rebuilt.success.deliverables).toEqual(original.success.deliverables);
   });
+
+  it('retains independent outcome checks, the installed app crew, and the stricter byte floor', () => {
+    const spec = CraftbookTestSpecSchema.parse({
+      ...original,
+      setup: { ...original.setup, projectType: { typeId: 'sample-app' } },
+      success: {
+        ...original.success,
+        deliverables: [
+          {
+            path: '{{task.dir}}/report.md',
+            kind: 'markdown-report',
+            artifact: true,
+            minBytes: 600,
+            checks: [{ kind: 'contains', file: '{{task.dir}}/report.md', pattern: 'Northbank' }],
+          },
+        ],
+        history: [{ kind: 'tool.gated', minEntries: 1 }],
+        unchangedFixtures: ['source/records.csv'],
+        checks: [{ kind: 'jsonPathEquals', file: 'status.json', path: 'ready', value: true }],
+      },
+    });
+    const rebuilt = rebuildWorkflowTestSpec(doc, spec).spec;
+    expect(rebuilt.success).toMatchObject({
+      deliverables: spec.success.deliverables,
+      history: spec.success.history,
+      unchangedFixtures: spec.success.unchangedFixtures,
+      checks: spec.success.checks,
+    });
+    expect(rebuilt.setup.worker).toBeUndefined();
+    expect(rebuilt.setup.projectType).toEqual(spec.setup.projectType);
+    const authored = rebuildWorkflowTestSpec(doc, { ...spec, mode: 'workflow' }).spec;
+    expect(authored.prompt).toBe(spec.prompt);
+    expect(authored.rubric).toEqual(spec.rubric);
+    expect(authored.setup).toEqual(spec.setup);
+  });
 });

@@ -542,6 +542,28 @@ export function resolveSdBinary(): ResolvedBinary | null {
   return null;
 }
 
+/** A local Whisper server for trials with a real recording. Prefer the portable
+ * build so transcription can run beside the chat model on smaller GPUs. */
+export function resolveWhisperBinary(): string {
+  const override = process.env.GEZEL_WHISPER_SERVER_BIN?.trim();
+  if (override) {
+    if (existsSync(override)) return override;
+    throw new Error(`Whisper server does not exist at GEZEL_WHISPER_SERVER_BIN: ${override}`);
+  }
+  for (const variant of ['', '-metal', '-cuda']) {
+    if (variant === '-cuda' && !shouldProbeLlamaBackend('cuda')) continue;
+    for (const root of [...lookupRoots(), ...installedAppRoots()]) {
+      for (const exe of exeCandidates('whisper-server')) {
+        const path = join(root, platformKey() + variant, exe);
+        if (existsSync(path)) return path;
+      }
+    }
+  }
+  throw new Error(
+    'This trial needs local speech recognition. Install whisper-server or set GEZEL_WHISPER_SERVER_BIN.',
+  );
+}
+
 /**
  * Resolve the `ds4-server` (DeepSeek-V4 / DwarfStar) binary. The staged
  * `metal/` shader dir sits beside it, which `buildDs4Provider` relies on (it

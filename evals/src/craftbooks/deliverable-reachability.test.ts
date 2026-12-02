@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { loadCraftbookTemplates } from './catalog.ts';
 import {
   auditDeliverableReachability,
+  blockedWorkspaceDeliverables,
   classifyDeliverableReachability,
   craftbookGatedPaths,
 } from './deliverable-reachability.ts';
@@ -51,6 +52,44 @@ describe('craftbookGatedPaths', () => {
 });
 
 describe('classifyDeliverableReachability', () => {
+  it('detects a requested file when all model steps block workspace writers', () => {
+    const evaluation = spec(
+      [{ path: 'notice.md' }, { path: 'source.md' }, { path: 'verdict.md', artifact: true }],
+      { files: [{ path: 'source.md' }, { path: 'notice.md', surface: 'artifact' }] },
+    );
+    evaluation.mode = 'workflow';
+    const blocked = {
+      id: 'draft',
+      name: 'Draft',
+      toolPolicy: { disallowBuiltinToolsets: ['workspace-fs-write', 'code-execution'] },
+    };
+    expect(blockedWorkspaceDeliverables(evaluation, template([blocked]))).toEqual(['notice.md']);
+    expect(
+      blockedWorkspaceDeliverables(
+        evaluation,
+        template([blocked, { id: 'revise', name: 'Revise' }]),
+      ),
+    ).toEqual([]);
+    expect(
+      blockedWorkspaceDeliverables(
+        evaluation,
+        template([{ ...blocked, onEnter: [{ name: 'writeNotice' }] }]),
+      ),
+    ).toEqual([]);
+    expect(
+      blockedWorkspaceDeliverables({ ...evaluation, mode: 'artifact-task' }, template([blocked])),
+    ).toEqual([]);
+  });
+  it('matches a mirrored translation only to a supplied workspace source', () => {
+    const book = template([
+      { id: 'translate', prompt: 'Write translations/es/<same relative path>.' },
+    ]);
+    const seeded = { files: [{ path: 'notices/meet.md', content: 'Come along.' }] };
+    const check = (path: string) => classifyDeliverableReachability(spec([{ path }], seeded), book);
+    expect(check('translations/es/notices/meet.md')).toBeNull();
+    expect(check('translations/es/notices/unrelated.md')?.verdict).toBe('unreachable');
+    expect(check('translations/fr/notices/meet.md')?.verdict).toBe('unreachable');
+  });
   const book = template([
     {
       id: 'build',
@@ -69,7 +108,7 @@ describe('classifyDeliverableReachability', () => {
       {
         id: 'build',
         prompt:
-          'Write characters/<name>/sheet.json and posts/<created>-<slug>/variants/bluesky.md.',
+          'Write characters/<name>/sheet.json, posts/<created>-<slug>/variants/bluesky.md and chapters/<slug>.md.',
       },
     ]);
     expect(
@@ -77,10 +116,16 @@ describe('classifyDeliverableReachability', () => {
         spec([
           { path: 'characters/pip/sheet.json' },
           { path: 'posts/2026-08-12-returns-desk/variants/bluesky.md' },
+          { path: 'chapters/crossing.md' },
         ]),
         dynamicBook,
       ),
     ).toBeNull();
+    for (const path of ['chapters/nested/crossing.md', 'chapters/crossing.pdf']) {
+      expect(classifyDeliverableReachability(spec([{ path }]), dynamicBook)?.verdict).toBe(
+        'unreachable',
+      );
+    }
   });
 
   it('passes named children under a separately declared symbolic destination folder', () => {

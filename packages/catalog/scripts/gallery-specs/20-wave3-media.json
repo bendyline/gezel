@@ -96,7 +96,14 @@
     "role": "general",
     "name": "Rough Cut Assembly",
     "description": "Execute the cut list and prove it ran: every clip verified against the media index before anything renders, the assembly driven through the project's media pipeline with a run log, and the result checked against the expected duration — an assembly you can trust unwatched. Locks the pre-flight checks FIRST (clips exist, in and out points sit inside their durations, failure handling decided), then runs the assembly, then verifies and reports. Use for rough cuts, assembling a cutlist, executing an edit pass, render runs, and 'put the cut together'.",
-    "tags": ["video", "assembly", "render", "cutlist", "pipeline", "ritual"],
+    "tags": [
+      "video",
+      "assembly",
+      "render",
+      "cutlist",
+      "pipeline",
+      "ritual"
+    ],
     "triggers": [
       "assemble the rough cut",
       "run the cutlist",
@@ -110,10 +117,12 @@
         "name": "Pre-flight the cut list",
         "role": "video editor",
         "summary": "cutlist validated against the media index, run plan locked",
-        "prompt": "Verify before you render — an assembly that runs on a bad cut list wastes the whole pass. Step 1: read cutlist.json and media/index.json from the workspace and check every record: the clip id exists in the index, the in point is before the out point, and both sit inside that clip's duration. List every violation precisely; if any exist, stop and report them instead of assembling around them. Step 2: compute the expected output — how many segments, and the total duration the kept material should add up to — so the verify phase has a number to check against. Step 3: lock the run plan — the assembly runs through the project's pipeline script via the run_installed_script tool, it writes its run log to renders/assembly-log.json with a status field, and on any failure the run stops and the error is reported rather than papered over. Step 4: write an acceptance-criteria checklist ('every cutlist record validated before the run', 'the render exists at renders/rough-cut.mp4', 'the run log reports status ok', 'actual duration matches the expected duration', 'the report states what ran and what to spot-check'). Call write_task_note with the segment count + expected duration + checklist and write notes/scope.md.",
+        "prompt": "Read cutlist.json and media/index.json. Check every clip ID and every in/out point against the source duration. Stop on an invalid record and identify it. Count the valid segments and sum their kept durations. In {{workPath}}/scope.md record the expected count, duration, render path, pipeline name, run-log location and what to check after assembly. The next phase will run the pipeline. Use write_task_note for the expected count and duration.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 120
         }
       },
       {
@@ -168,8 +177,20 @@
       "loopBackTo": "report"
     },
     "release": {
-      "version": "1.0.2",
-      "releasedAt": "2026-08-14T00:00:00Z"
+      "version": "1.0.7",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "minGezelVersion": "1.26233",
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
     }
   },
   {

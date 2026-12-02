@@ -27,6 +27,7 @@ export async function findProjectIdByName(
 export function workspaceFromClient(
   client: GezelClient,
   projectId: string,
+  transcripts?: Map<string, string>,
 ): CraftbookEvalWorkspace {
   const readCache = new Map<string, Promise<string | null>>();
   const bytesCache = new Map<string, Promise<Uint8Array | null>>();
@@ -35,6 +36,16 @@ export function workspaceFromClient(
   let listCache: Promise<string[]> | undefined;
   let artifactListCache: Promise<string[]> | undefined;
   return {
+    async transcribeWav(bytes, hash) {
+      const cached = transcripts?.get(hash);
+      if (cached !== undefined) return cached;
+      const result = await client.transcribeAudio({
+        projectId,
+        audio: { data: Buffer.from(bytes).toString('base64'), mimeType: 'audio/wav' },
+      });
+      transcripts?.set(hash, result.text);
+      return result.text;
+    },
     async read(file: string): Promise<string | null> {
       let cached = readCache.get(file);
       if (!cached) {

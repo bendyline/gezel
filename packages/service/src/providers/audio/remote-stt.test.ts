@@ -22,8 +22,9 @@ describe('RemoteSttProvider', () => {
     await provider.transcribe({
       audio: { data: Buffer.from('RIFF-test'), mimeType: 'audio/wav' },
       prompt: 'one two three four',
+      timestamps: true,
     });
 
-    expect(requestBody).toMatchObject({ prompt: 'one two three four' });
+    expect(requestBody).toMatchObject({ prompt: 'one two three four', timestamps: true });
   });
 });

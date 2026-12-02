@@ -11,9 +11,55 @@
  * declarative checks and the eval harness's sniffs.
  */
 export * from '@bendyline/gezel/checks';
+export { planTranslationChanges, translationSourceInventory } from './translation-changes.js';
 
 import type { GateScriptResult } from './types.js';
+import type { GezelSDK } from './portable.js';
 export type { GateScriptResult };
+
+/** Enumerate the owner's chosen receipt folder without asking the model to copy paths. */
+export async function receiptFolderSources(
+  sdk: Pick<GezelSDK, 'artifacts' | 'fs'>,
+  folderPath: string,
+  surface: string,
+): Promise<Array<{ surface: 'workspace' | 'artifact'; path: string }>> {
+  if (surface !== 'artifact' && surface !== 'workspace')
+    throw new Error('Choose the drawer or the workspace for the receipt folder.');
+  const folder = folderPath === '.' ? '' : folderPath.replace(/\/$/, '');
+  if (
+    folderPath !== '.' &&
+    (!folder ||
+      folder
+        .split('/')
+        .some(
+          (part) =>
+            !part || part === '..' || part === '.' || part.includes('\0') || /[\\:]/.test(part),
+        ))
+  )
+    throw new Error('Choose a project-relative receipt folder.');
+  const prefix = folder ? `${folder}/` : '';
+  const paths =
+    surface === 'workspace'
+      ? (await sdk.fs.list(folder))
+          .filter((entry) => !entry.isDirectory)
+          .map((entry) => prefix + entry.name)
+      : (await sdk.artifacts.list(folder))
+          .filter((entry) => !('isDirectory' in entry && entry.isDirectory))
+          .map((entry) => entry.path);
+  const sources = paths
+    .filter(
+      (p) =>
+        p.startsWith(prefix) &&
+        !p.slice(prefix.length).includes('/') &&
+        /\.(?:png|jpe?g|webp|gif|heic|heif|tiff?|bmp|pdf)$/i.test(p),
+    )
+    .sort();
+  if (!sources.length)
+    throw new Error(
+      `No receipt scans found in the selected ${surface} folder "${folderPath}". Check its location or select individual files.`,
+    );
+  return sources.map((path) => ({ surface, path }));
+}
 
 /**
  * Convenience for gate scripts: stamp a GateResult-shaped output from a

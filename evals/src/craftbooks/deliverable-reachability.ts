@@ -132,6 +132,61 @@ function seededFixturePaths(spec: CraftbookEvalSpec): Set<string> {
   return new Set((spec.setup?.files ?? []).map((file) => file.path));
 }
 
+/** A new Markdown file needs a writer even when its path comes from the kickoff. */
+export function blockedWorkspaceDeliverables(
+  spec: CraftbookEvalSpec,
+  book: CraftbookTemplateSummary & {
+    commands?: unknown[];
+    toolsets?: Array<{ toolsetId: string }>;
+    cliWorkflow?: unknown;
+  },
+): string[] {
+  if (
+    spec.mode !== 'workflow' ||
+    spec.mocks?.length ||
+    spec.setup?.simulators?.length ||
+    book.spawn ||
+    book.hooks?.length ||
+    book.connectors?.length ||
+    book.commands?.length ||
+    book.cliWorkflow ||
+    book.toolsets?.some((t) => !t.toolsetId.startsWith('builtin.')) ||
+    !book.steps.length ||
+    !book.steps.every((step) => {
+      const denied = step.toolPolicy?.disallowBuiltinToolsets;
+      return (
+        step.suggestedRole !== 'user' &&
+        !step.onEnter &&
+        !step.onExit &&
+        denied?.includes('workspace-fs-write') &&
+        denied.includes('code-execution')
+      );
+    })
+  )
+    return [];
+  const existing = new Set(
+    (spec.setup?.files ?? [])
+      .filter((f) => !f.surface || f.surface === 'workspace')
+      .map((f) => f.path),
+  );
+  return (spec.success.deliverables ?? [])
+    .filter((d) => !d.artifact && /\.md$/i.test(d.path) && !existing.has(d.path))
+    .map((d) => d.path);
+}
+
+export function auditWorkspaceWritePolicies(
+  specs: CraftbookEvalSpec[],
+  templates: CraftbookTemplateSummary[],
+) {
+  const byId = new Map(templates.map((template) => [template.id, template]));
+  return specs.flatMap(spec => {
+    const book = byId.get(spec.craftbookId);
+    if (!book) return [];
+    const paths = blockedWorkspaceDeliverables(spec, book);
+    return paths.length ? [{ craftbookId: book.id, version: book.version, paths }] : [];
+  });
+}
+
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -144,10 +199,10 @@ function escapeRegExp(value: string): string {
  */
 function documentNamesPathTemplate(document: string, path: string): boolean {
   const filename = basename(path);
-  if (!document.includes(filename)) return false;
-  const candidatePattern = new RegExp(`(?:[A-Za-z0-9_.{}<>-]+\\/)+${escapeRegExp(filename)}`, 'g');
+  // The variable can name the file itself, as in chapters/<slug>.md.
+  const candidatePattern = /(?:[A-Za-z0-9_.{}<>-]+\/)+[A-Za-z0-9_.{}<>-]+/g;
   for (const match of document.matchAll(candidatePattern)) {
-    const candidate = match[0];
+    const candidate = match[0].replace(/\.+$/, '');
     if (!candidate.includes('<')) continue;
     const expression = candidate
       .split(/(<[^>]+>)/g)
@@ -160,6 +215,7 @@ function documentNamesPathTemplate(document: string, path: string): boolean {
   // children separately (for example "posts/<created>-<slug>/" followed by
   // "post.md at the root" and "variants/ files"). A concrete child remains
   // reachable when that symbolic folder is a prefix and its filename is named.
+  if (!document.includes(filename)) return false;
   for (const match of document.matchAll(/(?:[A-Za-z0-9_.{}<>-]+\/)+/g)) {
     const candidate = match[0];
     if (!candidate.includes('<')) continue;
@@ -202,10 +258,23 @@ export function classifyDeliverableReachability(
   }
 
   const document = resolveBookDocument(spec, template);
+  const mirroredInputs = new Set<string>();
+  for (const match of document.matchAll(/([\w./-]+\/)<same relative path>/g)) {
+    for (const file of spec.setup?.files ?? []) {
+      if ((!file.surface || file.surface === 'workspace') && file.modelInput !== false) {
+        mirroredInputs.add(match[1] + file.path);
+      }
+    }
+  }
   const unreachable: string[] = [];
   const drifted: string[] = [];
   for (const path of graded) {
-    if (document.includes(path) || documentNamesPathTemplate(document, path)) continue;
+    if (
+      document.includes(path) ||
+      documentNamesPathTemplate(document, path) ||
+      mirroredInputs.has(path)
+    )
+      continue;
     if (document.includes(basename(path))) drifted.push(path);
     else unreachable.push(path);
   }

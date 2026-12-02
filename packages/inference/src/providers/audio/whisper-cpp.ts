@@ -2,8 +2,8 @@
  * WhisperCppProvider — talks to a local `whisper-server` binary over
  * HTTP. The server speaks `POST /inference` with a multipart form
  * upload (`file=@audio.wav`) plus optional `language`, `prompt`,
- * `temperature`, `response_format`. We always request `json` so we
- * get `{ text, segments, language }` back in one parse.
+ * `temperature`, `response_format`. Plain dictation requests `json`.
+ * Timed transcription requests `verbose_json` for the segment offsets.
  *
  * Lifecycle of the binary itself is the supervisor's concern — this
  * provider just calls `ensureRunning()` before each transcription and
@@ -165,7 +165,7 @@ export class WhisperCppProvider implements SpeechToTextProvider {
     // receives a real multipart `file` field.
     const form = new FormData();
     form.set('file', new Blob([new Uint8Array(bytes)], { type: mime }), filename);
-    form.set('response_format', 'json');
+    form.set('response_format', input.timestamps ? 'verbose_json' : 'json');
     if (input.language) form.set('language', input.language);
     if (input.model) form.set('model', input.model);
     if (input.prompt) form.set('prompt', input.prompt);

@@ -29,6 +29,86 @@ function binaryWorkspace(
   };
 }
 
+describe('narratedSources', () => {
+  // A tenth of a second of 8 kHz, mono 16-bit PCM with a standard 44-byte header.
+  const header = Buffer.from(
+    '524946466406000057415645666d74201000000001000100401f0000803e0000020010006461746140060000',
+    'hex',
+  );
+  const recording = Buffer.concat([header, Buffer.alloc(1600, 4)]);
+  const check = {
+    kind: 'narratedSources' as const,
+    file: 'playlist.json',
+    voice: 'local',
+    sources: [{ path: 'one.txt', phrases: ['blue desk'] }],
+  };
+  const track = {
+    source: 'one.txt',
+    audio: 'audio/welcome.wav',
+    voice: 'local',
+    durationSeconds: 0.1,
+  };
+  const checkTrack = async (wav: Uint8Array, heard: string, row = track) =>
+    evaluateCraftbookGateChecks([check], {
+      ...workspace({ 'playlist.json': JSON.stringify({ tracks: [row] }) }),
+      readArtifactBytes: async (file) => (file === track.audio ? wav : null),
+      transcribeWav: async () => heard,
+    });
+  it('checks the linked audio, its actual duration and words', async () => {
+    expect((await checkTrack(recording, 'The BLUE desk.')).pass).toBe(true);
+    expect((await checkTrack(recording, 'The green door.')).pass).toBe(false);
+    expect((await checkTrack(recording, 'blue desk', { ...track, durationSeconds: 12 })).pass).toBe(
+      false,
+    );
+    expect(
+      (await checkTrack(recording, 'blue desk', { ...track, audio: 'audio/gone.wav' })).pass,
+    ).toBe(false);
+  });
+  it('rejects an incomplete or silent file even with a matching claimed transcript', async () => {
+    expect((await checkTrack(recording.subarray(0, 60), 'blue desk')).pass).toBe(false);
+    expect((await checkTrack(Buffer.concat([header, Buffer.alloc(1600)]), 'blue desk')).pass).toBe(
+      false,
+    );
+  });
+});
+
+describe('csvRowsMatch', () => {
+  const file = 'list.csv';
+  const columns = ['id', 'name', 'note'];
+  const rows = [
+    ['001', 'Li, Pat', ''],
+    ['002', 'Ava', 'says "yes"'],
+    ['002', 'Ava', 'says "yes"'],
+  ];
+  const correct =
+    'id,name,note\r\n002,Ava,"says ""yes"""\r\n001,"Li, Pat",\r\n002,Ava,"says ""yes"""';
+  const grade = (content: string) =>
+    evaluateCraftbookGateChecks(
+      [{ kind: 'csvRowsMatch', file, columns, rows }],
+      workspace({ [file]: content }),
+    );
+  it('keeps identifiers, quotes, blanks and duplicate counts across a different row order', async () => {
+    expect((await grade(correct)).pass).toBe(true);
+    for (const changed of [
+      correct.replace('001,', '1,'),
+      correct.replace('Li, Pat', 'Pat Li'),
+      correct.replace('001,"Li, Pat",', '001,"Li, Pat",unknown'),
+      correct.slice(0, correct.lastIndexOf('\r\n')),
+      correct.replace('id,name', 'name,id'),
+      correct.slice(0, -1),
+    ])
+      expect((await grade(changed)).pass).toBe(false);
+  });
+  it('checks only the requested surface', async () => {
+    const check = { kind: 'csvRowsMatch' as const, file, columns, rows, artifact: true };
+    expect((await evaluateCraftbookGateChecks([check], workspace({ [file]: correct }))).pass).toBe(
+      false,
+    );
+    const ws = { ...workspace({}), readArtifact: async () => correct };
+    expect((await evaluateCraftbookGateChecks([check], ws)).pass).toBe(true);
+  });
+});
+
 describe('binaryDocument gate check', () => {
   const pptx = minimalPptxFixture();
 
