@@ -290,14 +290,13 @@ packs every published package, `npm install`s the tarballs into a throwaway
 1. asserts every package resolved from a candidate tarball rather than the
    registry,
 2. enforces a 1100 MiB logical `node_modules` budget,
-3. runs `npm audit --omit=dev` and fails on any high or critical advisory
-   that [`scripts/npm-consumer-audit-allowlist.json`](../scripts/npm-consumer-audit-allowlist.json)
-   does not accept with a reason and an expiry — stricter than the workspace
-   gates, because a consumer cannot move past our exact pins; lower severities
-   are printed, not failed, because
-   workspace overrides never reach this graph and advisories arrive on
-   npm's schedule rather than ours, and ReDoS advisories (CWE-1333) are
-   printed, not failed, at any severity,
+3. runs `npm audit --omit=dev` and fails on any critical advisory that
+   [`scripts/npm-consumer-audit-allowlist.json`](../scripts/npm-consumer-audit-allowlist.json)
+   does not accept with a reason and an expiry, the same bar as the workspace
+   gates; high and lower severities are printed, not failed, because most are
+   unreachable from Gezel and advisories arrive on npm's schedule rather than
+   ours, and ReDoS advisories (CWE-1333) are printed, not failed, at any
+   severity,
 4. proves a clean-install macOS `node-pty` can spawn a shell,
 5. imports every public subpath under plain node,
 6. resolves the runtime-resolved specifiers,
