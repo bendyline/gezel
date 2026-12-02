@@ -285,13 +285,18 @@ export function buildDispatcher(deps: DispatcherDeps): {
       capability: 'artifacts.write',
       handler: async (ctx, params) => {
         const path = requireParam<string>(params, 'path');
+        const privacy = deps.keptLocal;
         await store.writeProjectArtifact(
           ctx.projectId,
           path,
           requireParam<string>(params, 'content'),
-          { initiatedByGezel: ctx.initiatedByGezel === true },
+          {
+            initiatedByGezel: ctx.initiatedByGezel === true,
+            ...(privacy && ctx.sessionId
+              ? { classify: (paths, temporary) => privacy.protectWrite(ctx, paths, temporary) }
+              : {}),
+          },
         );
-        await deps.keptLocal?.wrote(ctx, path);
       },
     },
     'artifact.list': {

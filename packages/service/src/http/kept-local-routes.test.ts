@@ -1,7 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { KeptLocalSource } from '@bendyline/gezel';
+import { errorToResponse } from '@bendyline/gezel/runtime';
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../fs/store.js';
@@ -26,6 +27,27 @@ let home: string;
 let store: Store;
 let projectId: string;
 
+const disk = vi.hoisted(() => ({ interruptTarget: '', orphan: '' }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...fs,
+    writeFile: async (...args: Parameters<typeof fs.writeFile>) => {
+      if (disk.interruptTarget && String(args[0]).startsWith(`${disk.interruptTarget}.tmp-`)) {
+        disk.orphan = String(args[0]);
+        await fs.writeFile(disk.orphan, 'partial');
+        throw Object.assign(new Error('Disk full'), { code: 'ENOSPC' });
+      }
+      return fs.writeFile(...args);
+    },
+    rm: async (...args: Parameters<typeof fs.rm>) => {
+      if (args[0] === disk.orphan)
+        throw Object.assign(new Error('Disk unavailable'), { code: 'EIO' });
+      return fs.rm(...args);
+    },
+  };
+});
+
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'gezel-kept-routes-'));
   store = new Store({ home });
@@ -44,6 +66,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  disk.interruptTarget = '';
+  disk.orphan = '';
   await rm(home, { recursive: true, force: true });
 });
 
@@ -131,6 +155,10 @@ function as(caller: Caller, opts: { kept?: KeptLocalSource[] } = {}) {
     },
   } as unknown as ServiceContext;
   const app = new Hono();
+  app.onError((err, c) => {
+    const reply = errorToResponse(err, { exposeUnknown: false });
+    return c.json(reply.body, reply.status as 500);
+  });
   app.use('*', async (c, next) => {
     c.set('auth', AUTH[caller] as never);
     await next();
@@ -153,6 +181,7 @@ function as(caller: Caller, opts: { kept?: KeptLocalSource[] } = {}) {
     marked,
     searchOpts,
     get: (path: string) => request(path),
+    putRaw: (path: string, bytes: string) => request(path, { method: 'PUT', body: bytes }),
     post: (path: string, body: unknown, method = 'POST') =>
       request(path, {
         method,
@@ -163,6 +192,88 @@ function as(caller: Caller, opts: { kept?: KeptLocalSource[] } = {}) {
 }
 
 const q = encodeURIComponent;
+
+describe('privacy during storage failures', () => {
+  const protectedWriter = () =>
+    as('local', { kept: [{ projectId, bindingId: 'calendar-google:ab12', name: 'Work' }] });
+
+  it('withholds every non-owner and prevents publication until the ledger is repaired', async () => {
+    const file = join(home, 'projects', projectId, 'kept-local.json');
+    const task = await new TaskManager(store).create(projectId, {
+      title: 'Synthetic task',
+      assignee: { kind: 'gezel', gezelId: 'leo' },
+      steps: [{ name: 'Review' }],
+    });
+    const notes = `/tasks/${task.num}/notes`;
+    const original = await as('person').post(notes, { text: 'Original note' });
+    const noteId = JSON.parse(original.text).note.id;
+    await writeFile(file, '{ damaged');
+    for (const caller of ['local', 'cloud', 'outside-app', 'app-grant'] as const) {
+      const result = await as(caller).get(`/artifacts/read?path=${REPORT}`);
+      expect(result.status).toBe(503);
+      expect(result.text).not.toContain('# Plan');
+    }
+    const writer = protectedWriter();
+    expect(
+      (await writer.post('/artifacts/write', { path: REPORT, content: 'New text' }, 'PUT')).status,
+    ).toBe(503);
+    expect((await writer.putRaw(`/artifacts/raw?path=${REPORT}`, 'New bytes')).status).toBe(503);
+    expect((await writer.post(notes, { text: 'New note' })).status).toBe(503);
+    expect((await writer.post(`${notes}/${noteId}`, { text: 'Edited note' }, 'PATCH')).status).toBe(
+      503,
+    );
+    expect(await readFile(file, 'utf8')).toBe('{ damaged');
+    expect((await as('person').get(`/artifacts/read?path=${REPORT}`)).text).toContain('# Plan');
+    expect(
+      (await new TaskManager(store).listNotes(projectId, task.num)).map((n) => n.text),
+    ).toEqual(['Original note']);
+    await writeFile(file, JSON.stringify({ version: 1, entries: [] }));
+    expect(
+      (await writer.putRaw(`/artifacts/raw?path=artifacts/artifacts/${REPORT}`, 'New bytes'))
+        .status,
+    ).toBe(200);
+    expect((await writer.post(`${notes}/${noteId}`, { text: 'Edited note' }, 'PATCH')).status).toBe(
+      200,
+    );
+    expect((await as('cloud').get(notes)).status).toBe(403);
+    expect((await as('cloud').get(`/artifacts/read?raw=1&path=${REPORT}`)).status).toBe(403);
+  });
+
+  it('retains the classification across interruption and retries after restart', async () => {
+    disk.interruptTarget = join(store.projectArtifactsDir(projectId), REPORT);
+    const write = () =>
+      protectedWriter().post('/artifacts/write', { path: REPORT, content: 'New text' }, 'PUT');
+    expect((await write()).status).toBe(500);
+    expect(await readFile(disk.orphan, 'utf8')).toBe('partial');
+    const temporary = REPORT + disk.orphan.slice(disk.interruptTarget.length);
+    disk.interruptTarget = '';
+    expect(await store.readProjectArtifact(projectId, REPORT)).toBe('# Plan\n');
+    store = new Store({ home });
+    const entries = await store.readKeptLocal(projectId);
+    expect(entries.map((e) => e.path)).toContain(REPORT);
+    expect(entries.map((e) => e.path)).toContain(temporary);
+    expect((await as('cloud').get(`/artifacts/read?path=${q(temporary)}`)).status).toBe(403);
+    expect((await as('cloud').get(`/artifacts/read?path=${REPORT}`)).status).toBe(403);
+    expect((await write()).status).toBe(200);
+    expect(await store.readProjectArtifact(projectId, REPORT)).toBe('New text');
+    expect(await store.readKeptLocal(projectId)).toEqual(entries);
+  });
+
+  it('rechecks an in-flight read when a protected writer replaces the original', async () => {
+    const original = store.readProjectArtifact.bind(store);
+    vi.spyOn(store, 'readProjectArtifact').mockImplementationOnce(async (id, path) => {
+      expect(
+        (await protectedWriter().putRaw(`/artifacts/raw?path=${REPORT}`, 'Private replacement'))
+          .status,
+      ).toBe(200);
+      return original(id, path);
+    });
+    const result = await as('cloud').get(`/artifacts/read?path=${REPORT}`);
+    expect(result.status).toBe(403);
+    expect(result.text).not.toContain('Private replacement');
+    expect((await store.readKeptLocal(projectId)).map((e) => e.path)).toEqual([REPORT]);
+  });
+});
 
 /** Every read of one event, and what a caller that may see it is answered. */
 const READS: Array<

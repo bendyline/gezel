@@ -8,7 +8,7 @@ import type {
 } from '@bendyline/gezel';
 import { CatalogService } from '@bendyline/gezel-catalog';
 import type { CatalogSource } from '@bendyline/gezel-catalog';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ImageModelPullRegistry,
   type ImageProviderSource,
@@ -210,6 +210,49 @@ async function flush(): Promise<void> {
 }
 
 describe('ImageModelPullRegistry', () => {
+  it('joins starts made while catalog resolution is pending and cancels the shared job', async () => {
+    let resume!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const provider = new ScriptedProvider();
+    const pull = vi.spyOn(provider, 'pullModel');
+    const resolve = vi.fn(async (id: string) => {
+      await ready;
+      return {
+        totalBytes: 100,
+        run: (signal: AbortSignal) => provider.pullModel(id, {} as ImageModelPullSpec, signal),
+      };
+    });
+    const registry = new ImageModelPullRegistry({ resolve, kind: 'image-model' });
+    const starts = [registry.start('example'), registry.start('example')];
+    resume();
+    expect((await Promise.all(starts)).map((r) => r.alreadyRunning)).toEqual([false, true]);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(pull).toHaveBeenCalledTimes(1);
+    expect(registry.cancel('example')).toBe(true);
+    expect(provider.lastSignal?.aborted).toBe(true);
+  });
+
+  it('does not resurrect a pull cleared while its lookup was pending', async () => {
+    let resume!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const registry = new ImageModelPullRegistry({
+      kind: 'image-model',
+      resolve: async () => {
+        await ready;
+        return null;
+      },
+    });
+    const pull = registry.start('model');
+    registry.clear();
+    resume();
+    await expect(pull).rejects.toMatchObject({ name: 'AbortError' });
+    expect(registry.list()).toEqual([]);
+  });
+
   it('rejects unknown catalog ids with UnknownImageModelError', async () => {
     const { registry } = buildRegistry();
     await expect(registry.start('does-not-exist')).rejects.toBeInstanceOf(UnknownImageModelError);

@@ -1,9 +1,11 @@
 import { pendingQuestions, sortQuestionsNewestFirst } from '@bendyline/gezel';
 import {
+  HttpStatusError,
   pickRoleBasedName,
   sessionSummary,
   slugifyEntityName as slugify,
 } from '@bendyline/gezel/runtime';
+import { migrateLegacyRoster } from './migrate-legacy-roster.js';
 export { pickRoleBasedName } from '@bendyline/gezel/runtime';
 import { ConfigStore } from '@bendyline/gezel-inference/internal/fs/config-store';
 export { ConfigCorruptionError } from '@bendyline/gezel-inference/internal/fs/config-store';
@@ -13,6 +15,7 @@ import {
   chmod,
   copyFile,
   cp,
+  lstat,
   mkdir,
   readFile,
   readdir,
@@ -46,8 +49,8 @@ import {
   type InstalledToolset,
   InstalledToolsetSchema,
   type KeptLocalEntry,
-  KeptLocalEntrySchema,
   type KeptLocalLedger,
+  KeptLocalLedgerSchema,
   KeyedLock,
   type Lookout,
   LookoutSchema,
@@ -265,6 +268,7 @@ import {
 import { extForMimeType, mimeTypeForFilename, safeBasename } from './media-types.js';
 import { MemoryStore } from './memory-store.js';
 import {
+  type ArtifactWriteOptions,
   type ProjectArtifactGrepResult,
   type ProjectArtifactResolveResult,
   type ProjectArtifactSliceResult,
@@ -648,27 +652,7 @@ export class Store {
       ]);
       return;
     }
-    // One-time rename: the folder used to be called `agents/`. If the old
-    // path exists and the new one doesn't, rename it. Safe to remove once
-    // all installs have upgraded. Always operates against the local root —
-    // legacy installs predate externalization.
-    const legacyAgents = join(local.root, 'agents');
-    try {
-      const [hadLegacy, hasNew] = await Promise.all([
-        stat(legacyAgents)
-          .then(() => true)
-          .catch(() => false),
-        stat(local.gezels)
-          .then(() => true)
-          .catch(() => false),
-      ]);
-      if (hadLegacy && !hasNew) {
-        await rename(legacyAgents, local.gezels);
-        log.info('[store] migrated legacy agents/ directory to gezels/');
-      }
-    } catch {
-      /* best-effort */
-    }
+    await migrateLegacyRoster(local.root, local.gezels);
     // Read before the mkdirs below, which make every home look started.
     const [existingGezels, existingProjects] = await Promise.all([
       safeReaddir(p.gezels),
@@ -1655,23 +1639,24 @@ export class Store {
    * Gezel-to-gezel messages accepted but never dispatched — see
    * {@link PendingGezelMessageSchema}. Small (a parked handoff lives
    * seconds to minutes) and rewritten wholesale, so no journal shape is
-   * warranted; a corrupt or absent file reads as an empty queue, because
-   * losing a replay is strictly better than failing a boot over it.
+   * warranted. Only a missing file denotes an empty queue.
    */
   async readPendingHandoffs(): Promise<PendingGezelMessage[]> {
     const file = pendingHandoffsFile(this.home);
+    let raw: string;
     try {
-      const parsed = PendingHandoffQueueSchema.safeParse(JSON.parse(await readFile(file, 'utf8')));
-      return parsed.success ? parsed.data.messages : [];
-    } catch {
-      return [];
+      raw = await readFile(file, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw err;
     }
+    return PendingHandoffQueueSchema.parse(JSON.parse(raw)).messages;
   }
 
   async writePendingHandoffs(messages: PendingGezelMessage[]): Promise<void> {
     const file = pendingHandoffsFile(this.home);
     if (messages.length === 0) {
-      await rm(file, { force: true }).catch(() => {});
+      await rm(file, { force: true });
       return;
     }
     await mkdir(dirname(file), { recursive: true });
@@ -4616,7 +4601,7 @@ export class Store {
     id: string,
     filePath: string,
     content: string,
-    opts?: { initiatedByGezel?: boolean },
+    opts?: ArtifactWriteOptions,
   ): Promise<void> {
     await this.artifacts.writeProjectArtifact(id, filePath, content, opts);
   }
@@ -4631,7 +4616,7 @@ export class Store {
     id: string,
     filePath: string,
     data: Buffer,
-    options?: { createOnly?: boolean; initiatedByGezel?: boolean },
+    options?: ArtifactWriteOptions & { createOnly?: boolean },
   ): Promise<string> {
     return this.artifacts.writeProjectArtifactBinary(id, filePath, data, options);
   }
@@ -6910,24 +6895,49 @@ export class Store {
 
   /** The project's kept-local ledger: artifacts that hold kept-local data. */
   async readKeptLocal(projectId: string): Promise<KeptLocalEntry[]> {
-    let raw: string;
+    const path = projectKeptLocalFile(this.home, projectId);
     try {
-      raw = await readFile(projectKeptLocalFile(this.home, projectId), 'utf8');
+      let raw: string;
+      try {
+        raw = await readFile(path, 'utf8');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+        // A dangling ledger link or a missing ledger that previously existed
+        // is indeterminate. Only a project with neither entry is new.
+        const names: string[] = await readdir(dirname(path)).catch(
+          (dirErr: NodeJS.ErrnoException): string[] => {
+            if (dirErr.code === 'ENOENT') return [];
+            throw dirErr;
+          },
+        );
+        if (!names.includes(basename(path)) && !names.includes(`${basename(path)}.required`)) {
+          return [];
+        }
+        throw err;
+      }
+      // Once observed, even a damaged legacy ledger must never look like first use.
+      await this.markKeptLocalLedgerRequired(path);
+      const { entries } = KeptLocalLedgerSchema.parse(JSON.parse(raw));
+      const root = this.projectArtifactsDir(projectId);
+      for (const entry of entries) {
+        const full = safeJoin(root, entry.path.replaceAll('\\', '/'));
+        if (!full || full === root) throw new Error('Invalid kept-local artifact path');
+      }
+      return entries;
     } catch {
-      return [];
+      log.warn(`[kept-local] cannot verify the project ledger for ${projectId}`);
+      throw new HttpStatusError('Gezel cannot verify this project’s local-only protections.', 503);
     }
-    let file: unknown;
+  }
+
+  private async markKeptLocalLedgerRequired(path: string): Promise<void> {
+    const marker = `${path}.required`;
     try {
-      file = JSON.parse(raw);
-    } catch {
-      log.warn(`[kept-local] ignoring an unreadable kept-local.json for ${projectId}`);
-      return [];
+      if (!(await lstat(marker)).isFile()) throw new Error('Invalid ledger marker');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      await writeFileAtomic(marker, '1\n', { mode: 0o600, durable: true });
     }
-    const entries = (file as { entries?: unknown })?.entries;
-    return (Array.isArray(entries) ? entries : []).flatMap((entry) => {
-      const parsed = KeptLocalEntrySchema.safeParse(entry);
-      return parsed.success ? [parsed.data] : [];
-    });
   }
 
   /** Change the ledger; returning the same array writes nothing. */
@@ -6942,7 +6952,11 @@ export class Store {
       const path = projectKeptLocalFile(this.home, projectId);
       await mkdir(dirname(path), { recursive: true });
       const file: KeptLocalLedger = { version: 1, entries: next };
-      await writeFileAtomic(path, `${JSON.stringify(file, null, 2)}\n`, { mode: 0o600 });
+      await writeFileAtomic(path, `${JSON.stringify(file, null, 2)}\n`, {
+        mode: 0o600,
+        durable: true,
+      });
+      await this.markKeptLocalLedgerRequired(path);
     });
   }
 

@@ -33,6 +33,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Require immutable full-length action pins
         run: node scripts/check-workflow-action-pins.mjs
+      - name: Check screenshot gallery contracts
+        run: python3 .github/actions/publish-screenshots/test_gallery.py
 
   unit:
     name: Build, lint, typecheck, and package tests
@@ -445,12 +447,23 @@ jobs:
         with:
           filter: '@bendyline/gezel-app'
       - name: Run the full browser suite
+        id: full
+        env:
+          GEZEL_PORTRAIT_SHOTS: ${{ github.workspace }}/packages/app/ux-screenshots/portrait
+          GEZEL_RESPONSIVE_SHOTS: ${{ github.workspace }}/packages/app/ux-screenshots/responsive
         # Every spec, not a subset. The Electron release gates on this same
         # suite, and a spec left out here first fails on a release candidate:
         # PR #71 changed three behaviors the unrun specs still asserted, and
         # the first run to notice was the release, 30 s after the merge.
         run: pnpm test:e2e:web:run
+      - name: Publish browser screenshot gallery
+        if: ${{ !cancelled() && (steps.full.outcome == 'success' || steps.full.outcome == 'failure') }}
+        uses: ./.github/actions/publish-screenshots
+        with:
+          suite: browser
+          outcome: ${{ steps.full.outcome }}
       - name: Repeat shell and write flows without retries
+        if: ${{ !cancelled() && steps.full.outcome == 'success' }}
         run: pnpm test:e2e:web:smoke
       - name: Preserve failure diagnostics
         if: failure()
@@ -478,10 +491,18 @@ jobs:
           pnpm-version: ${{ env.PNPM_VERSION }}
       - run: pnpm build
       - name: Run the full Electron suite
+        id: full
         # Release run 38003585468 caught a knowledge-catalog regression that
         # the two-spec smoke subset never exercised. Match the release gate.
         run: xvfb-run -a pnpm test:e2e:run
+      - name: Publish electron screenshot gallery
+        if: ${{ !cancelled() && (steps.full.outcome == 'success' || steps.full.outcome == 'failure') }}
+        uses: ./.github/actions/publish-screenshots
+        with:
+          suite: electron
+          outcome: ${{ steps.full.outcome }}
       - name: Repeat Electron shell and child-daemon supervision without retries
+        if: ${{ !cancelled() && steps.full.outcome == 'success' }}
         run: xvfb-run -a pnpm test:e2e:desktop:smoke
       - name: Preserve failure diagnostics
         if: failure()

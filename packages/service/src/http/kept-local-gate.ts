@@ -126,6 +126,24 @@ export async function keptLocalFileRefusal(
   return refused;
 }
 
+/** Check the completed snapshot as well as admission: a protected write may overlap the read. */
+export async function keptLocalRead(
+  ctx: ServiceContext,
+  c: Context,
+  projectId: string,
+  path: string,
+  read: () => Promise<Response>,
+  file?: string | null,
+): Promise<Response> {
+  if (isOwnerCaller(c)) return read();
+  const check = () => keptLocalFileRefusal(ctx, c, projectId, path, file);
+  const before = await check();
+  if (before) return c.json({ error: before }, 403);
+  const response = await read();
+  const after = await check();
+  return after ? c.json({ error: after }, 403) : response;
+}
+
 /**
  * Whether a caller whose own model is elsewhere may be given text a session
  * on this computer wrote. Owner and on-device callers may; the others not.
@@ -136,18 +154,19 @@ export async function callerRunsHere(ctx: ServiceContext, c: Context): Promise<b
   return sessionId ? ctx.chat.sessionRunsOnThisComputer(sessionId) : false;
 }
 
-/** What a session that read kept-local data just wrote into the drawer. */
+/** Classify a session's output before publishing any of its bytes. */
 export async function rememberKeptLocalWrite(
   ctx: ServiceContext,
   c: Context,
   projectId: string,
   paths: readonly string[],
-): Promise<void> {
+  temporaryPaths: readonly string[] = [],
+): Promise<void | (() => Promise<void>)> {
   const sessionId = callerSessionId(c);
   if (!sessionId) return;
-  const sources = await ctx.chat.keptLocalSources(sessionId);
+  const sources = await ctx.chat.keptLocalSources(sessionId, { requireSession: true });
   if (sources.length === 0) return;
-  await new KeptLocalData(ctx.store).remember(projectId, paths, sources);
+  return new KeptLocalData(ctx.store).protectWrite(projectId, paths, temporaryPaths, sources);
 }
 
 /** The memory tag for what this caller saves, when its conversation read kept-local data. */

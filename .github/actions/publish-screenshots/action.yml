@@ -1,0 +1,37 @@
+name: Publish screenshot gallery
+description: Preserve reviewable full-suite screenshots before any smoke rerun
+inputs:
+  suite:
+    required: true
+    description: browser, electron, or portable
+  outcome:
+    required: true
+    description: Outcome of the screenshot-producing test step
+runs:
+  using: composite
+  steps:
+    - name: Collect screenshots and build the offline index
+      shell: bash
+      env:
+        SUITE: ${{ inputs.suite }}
+        OUTCOME: ${{ inputs.outcome }}
+      run: python3 "$GITHUB_ACTION_PATH/gallery.py" "$SUITE" "$OUTCOME"
+    - name: Upload gallery
+      if: ${{ !cancelled() }}
+      id: upload
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      with:
+        name: screenshots-${{ inputs.suite }}
+        path: artifacts/screenshots-${{ inputs.suite }}/
+        if-no-files-found: error
+        retention-days: 14
+    - name: Link the gallery in the job summary
+      if: ${{ !cancelled() && steps.upload.outputs.artifact-url != '' }}
+      shell: bash
+      env:
+        GALLERY_URL: ${{ steps.upload.outputs.artifact-url }}
+        SUITE: ${{ inputs.suite }}
+        OUTCOME: ${{ inputs.outcome }}
+      run: |
+        echo "### Screenshot review" >> "$GITHUB_STEP_SUMMARY"
+        echo "[Download the $SUITE gallery]($GALLERY_URL), extract it, and open \`index.html\`. Test outcome: $OUTCOME." >> "$GITHUB_STEP_SUMMARY"

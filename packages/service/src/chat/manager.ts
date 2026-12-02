@@ -100,6 +100,7 @@ import {
   type ModelTier,
   NEW_THREAD_TITLE,
   type NewProjectMode,
+  type PendingGezelMessage,
   type ProjectFileEntry,
   type Question,
   type ScriptMeta,
@@ -196,7 +197,11 @@ import {
 import { SCRIPT_DENY_NET_BOUNDARY_ENV, SCRIPT_NETWORK_ALLOWED_ENV } from '@bendyline/gezel-mcp';
 import { gezelPaths } from '@bendyline/gezel/paths';
 import type { SessionQueueState } from '@bendyline/gezel/queue-status';
-import { SessionSendQueue, isProviderRateLimitError } from '@bendyline/gezel/runtime';
+import {
+  HttpStatusError,
+  SessionSendQueue,
+  isProviderRateLimitError,
+} from '@bendyline/gezel/runtime';
 import { createAppToolRelayTransport } from '../app-tools/relay-mcp-transport.js';
 import {
   type AppToolBinding,
@@ -884,6 +889,7 @@ function buildUserTurnMessage(
   userText: string,
   opts:
     | (Parameters<typeof resolveTurnMessageOrigin>[0] & {
+        handoffId?: string;
         hidden?: boolean;
         draftId?: string;
         relayedImages?: NonNullable<ChatMessage['relayedImages']>;
@@ -891,7 +897,7 @@ function buildUserTurnMessage(
     | undefined,
 ): ChatMessage {
   return {
-    id: randomUUID(),
+    id: opts?.handoffId ?? randomUUID(),
     role: 'user',
     content: userText,
     at: nowIso(),
@@ -1644,6 +1650,7 @@ export class ChatManager extends LocalEngineRuntime {
   private readonly afterSessionIdle = new Map<string, Array<() => void>>();
   /** Serializes read-modify-write on the whole-file parked-handoff queue. */
   private readonly pendingHandoffLock = new KeyedLock();
+  private readonly activeHandoffs = new Set<string>();
   /**
    * One live async file handoff per sender/target/project/path/intent. Models can
    * emit the same `message_gezel` call several times while the sender turn
@@ -3492,8 +3499,17 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   /** The connections this conversation read that still keep their data here. */
-  async keptLocalSources(sessionId: string): Promise<KeptLocalSource[]> {
-    const record = await this.getSessionRecord(sessionId).catch(() => null);
+  async keptLocalSources(
+    sessionId: string,
+    options?: { requireSession: boolean },
+  ): Promise<KeptLocalSource[]> {
+    const record = await this.getSessionRecord(sessionId);
+    if (!record && options?.requireSession) {
+      throw new HttpStatusError(
+        'Gezel cannot verify this conversation’s local-only protections.',
+        503,
+      );
+    }
     return this.keptLocal.active(record?.keptLocal);
   }
 
@@ -3568,7 +3584,7 @@ export class ChatManager extends LocalEngineRuntime {
    */
   private async keptLocalFingerprint(record: ChatSession): Promise<string> {
     if (await this.recordRunsHere(record)) return '';
-    const areas = await this.keptLocal.areas(record.projectId).catch(() => []);
+    const areas = await this.keptLocal.areas(record.projectId);
     return areas.map((area) => area.path).join('\n');
   }
 
@@ -3576,7 +3592,7 @@ export class ChatManager extends LocalEngineRuntime {
   private async withholdTurnImages(
     record: ChatSession,
   ): Promise<{ withholdImage?: (ref: string) => Promise<string | null> }> {
-    const areas = await this.keptLocal.areas(record.projectId).catch(() => []);
+    const areas = await this.keptLocal.areas(record.projectId);
     if (areas.length === 0) return {};
     const runsHere = await this.recordRunsHere(record);
     return {
@@ -5570,15 +5586,19 @@ export class ChatManager extends LocalEngineRuntime {
    * return promptly. Failures surface in the target's session (via its
    * own error/done events), not as a tool-call error in the sender's chat.
    */
-  async messageGezel(args: MessageGezelArgs): Promise<{
+  async messageGezel(
+    args: MessageGezelArgs,
+    recovery?: PendingGezelMessage,
+  ): Promise<{
     sessionId: string;
     toGezelName: string;
     toGezelId: string;
     deliveryState: 'parked' | 'dispatched';
     deduplicated?: boolean;
   }> {
-    const fromRec = args.fromSessionId
-      ? await this.getSessionRecord(args.fromSessionId).catch(() => null)
+    const sourceSessionId = args.fromSessionId ?? recovery?.fromSessionId;
+    const fromRec = sourceSessionId
+      ? await this.getSessionRecord(sourceSessionId).catch(() => null)
       : null;
     let projectId = args.projectId;
     if (!projectId) projectId = fromRec?.projectId;
@@ -5661,16 +5681,18 @@ export class ChatManager extends LocalEngineRuntime {
       );
     }
 
-    const fileHandoffKey = requestedFilePath
-      ? [
-          args.fromSessionId ?? args.fromGezelId,
-          target.id,
-          projectId,
-          normalizeExpectedDeliverablePath(requestedFilePath),
-          fileHandoffIntentKey(args.text),
-          JSON.stringify(args.fileTurnIntent ?? null),
-        ].join('\u0000')
-      : null;
+    // Each parked record was accepted independently. Recovery deduplicates by its durable id.
+    const fileHandoffKey =
+      requestedFilePath && !recovery
+        ? [
+            args.fromSessionId ?? args.fromGezelId,
+            target.id,
+            projectId,
+            normalizeExpectedDeliverablePath(requestedFilePath),
+            fileHandoffIntentKey(args.text),
+            JSON.stringify(args.fileTurnIntent ?? null),
+          ].join('\u0000')
+        : null;
     const pendingHandoff = fileHandoffKey
       ? this.inflightFileHandoffs.get(fileHandoffKey)
       : undefined;
@@ -5682,19 +5704,41 @@ export class ChatManager extends LocalEngineRuntime {
     const delegationParent: SessionParent | undefined = fromRec
       ? { sessionId: fromRec.id, gezelId: fromRec.gezelId, kind: 'delegation' }
       : undefined;
-    const session = args.taskRef
-      ? await this.ensureOrCreateTaskSession({
-          gezelId: target.id,
+    const boundSession = recovery?.targetSessionId
+      ? await this.store.getSession(target.id, recovery.targetSessionId)
+      : null;
+    if (recovery?.targetSessionId && !boundSession) {
+      throw new Error(`pending handoff recipient session ${recovery.targetSessionId} unavailable`);
+    }
+    const session =
+      boundSession ??
+      (args.taskRef
+        ? await this.ensureOrCreateTaskSession({
+            gezelId: target.id,
+            projectId,
+            taskRef: args.taskRef,
+            ...(args.stepId ? { stepId: args.stepId } : {}),
+            ...(delegationParent ? { parentSession: delegationParent } : {}),
+          })
+        : await this.ensureOrCreateSession({
+            gezelId: target.id,
+            projectId,
+            ...(delegationParent ? { parentSession: delegationParent } : {}),
+          }));
+    if (recovery && !recovery.targetSessionId) {
+      // Bind old queue records before sending so a restart checks the same transcript.
+      await this.pendingHandoffLock.run('queue', async () => {
+        const queue = await this.store.readPendingHandoffs();
+        const entry = queue.find((item) => item.id === recovery.id);
+        if (!entry) throw new Error('pending handoff already removed');
+        Object.assign(entry, {
+          targetSessionId: session.id,
+          toGezelIdOrName: target.id,
           projectId,
-          taskRef: args.taskRef,
-          ...(args.stepId ? { stepId: args.stepId } : {}),
-          ...(delegationParent ? { parentSession: delegationParent } : {}),
-        })
-      : await this.ensureOrCreateSession({
-          gezelId: target.id,
-          projectId,
-          ...(delegationParent ? { parentSession: delegationParent } : {}),
         });
+        await this.store.writePendingHandoffs(queue);
+      });
+    }
     if (passedOn.length > 0) await this.markKeptLocal(session.id, passedOn);
 
     const fromGezel = await this.store.getGezel(args.fromGezelId);
@@ -5760,6 +5804,7 @@ export class ChatManager extends LocalEngineRuntime {
     // reply back into the same session would loop).
     const resolvedFromSessionId =
       args.fromSessionId ??
+      fromRec?.id ??
       (args.suppressReply || target.id === args.fromGezelId
         ? null
         : await this.ensureOrCreateSession({ gezelId: args.fromGezelId, projectId })
@@ -5832,17 +5877,14 @@ export class ChatManager extends LocalEngineRuntime {
           : '—'
       })`;
     let dispatched = false;
-    // Set only when this handoff parks (below). Cleared here rather than at
-    // the park callback because the watchdog dispatches too, and a record
-    // that outlives its dispatch is a message the next boot sends twice.
-    let parkedHandoffId: string | null = null;
+    let parkedHandoffId = recovery?.id;
     const dispatchTargetSend = () => {
       if (dispatched) return; // once-guard: park-flush AND watchdog can both call this
       dispatched = true;
       result.deliveryState = 'dispatched';
-      if (parkedHandoffId) void this.clearPendingHandoff(parkedHandoffId);
       log.info(`[chat] ${htag}: dispatching — recipient turn entering the provider queue`);
       const targetSend = this.sendWithBusyRetry(session.id, seed, {
+        handoffId: parkedHandoffId,
         ...(args.fileTurnIntent ? { fileTurnIntent: args.fileTurnIntent } : {}),
         // sessionId/kind are the durable per-edge delegation record — see
         // SessionParentSchema's lineage contract in core.
@@ -5911,6 +5953,7 @@ export class ChatManager extends LocalEngineRuntime {
           },
         )
         .finally(() => {
+          if (parkedHandoffId) this.activeHandoffs.delete(parkedHandoffId);
           if (fileHandoffKey && this.inflightFileHandoffs.get(fileHandoffKey) === result) {
             this.inflightFileHandoffs.delete(fileHandoffKey);
           }
@@ -5925,7 +5968,10 @@ export class ChatManager extends LocalEngineRuntime {
       // seed is a persisted user message on the recipient's session, which
       // boot recovery can finish. Record the intent so a restart can
       // re-issue this exact call.
-      parkedHandoffId = await this.recordPendingHandoff(args);
+      parkedHandoffId = await this.recordPendingHandoff(
+        { ...args, projectId, toGezelIdOrName: target.id },
+        session.id,
+      );
       this.runAfterSessionIdle(args.fromSessionId, dispatchTargetSend);
       // Watchdog for the parked-callback hop — the one place a handoff
       // can strand silently (sender's idle-flush missed → recipient
@@ -7134,6 +7180,7 @@ export class ChatManager extends LocalEngineRuntime {
     sessionId: string,
     userText: string,
     opts?: {
+      handoffId?: string;
       from?: NonNullable<ChatMessage['from']>;
       coalescable?: boolean;
       lane?: Lane;
@@ -7612,7 +7659,7 @@ export class ChatManager extends LocalEngineRuntime {
       } else {
         const record = await this.store.findSessionById(sessionId);
         if (!record) return;
-        await this.store.mutateSession(record.gezelId, record.id, apply);
+        if (!(await this.store.mutateSession(record.gezelId, record.id, apply))) return;
       }
     } catch (writeErr) {
       log.warn(
@@ -7620,7 +7667,44 @@ export class ChatManager extends LocalEngineRuntime {
       );
       return;
     }
+    if (opts?.handoffId) await this.clearPendingHandoff(opts.handoffId);
     this.events.publish(scope, { type: 'user_message', message: userMessage });
+  }
+
+  /** Persist the seed before a handoff can cause model or tool side effects. */
+  private async persistUserTurn(
+    record: ChatSession,
+    message: ChatMessage,
+    opts: { handoffId?: string; markStarted?: boolean; response?: ChatMessage },
+  ): Promise<void> {
+    const previousTitle = record.title;
+    const previousStart = record.turnStartedAt;
+    if (!record.title || record.title === NEW_THREAD_TITLE) {
+      record.title =
+        (await this.taskThreadTitle(record, message)) ??
+        deriveThreadTitleFromMessages(record.messages, { requireCompletedTurn: true }) ??
+        deriveThreadTitleFromMessages([message]) ??
+        'Untitled';
+    }
+    const title = record.title;
+    record.messages.push(message);
+    if (opts.response) record.messages.push(opts.response);
+    if (opts.markStarted) record.turnStartedAt = message.at;
+    try {
+      await this.store.writeSession(record);
+    } catch (err) {
+      if (opts.handoffId) {
+        record.messages = record.messages.filter((m) => m !== message && m !== opts.response);
+        if (record.title === title) record.title = previousTitle;
+        if (opts.markStarted && record.turnStartedAt === message.at)
+          record.turnStartedAt = previousStart;
+        throw err;
+      }
+      // Ordinary composer sends can continue from the live copy if the disk write fails.
+      log.warn('failed to persist user message before send:', String(err));
+      return;
+    }
+    if (opts.handoffId) await this.clearPendingHandoff(opts.handoffId);
   }
 
   /**
@@ -7628,12 +7712,17 @@ export class ChatManager extends LocalEngineRuntime {
    * idle. Serialized through one lock because several gezels can park at the
    * same instant and this is a read-modify-write of a whole-file queue.
    */
-  private async recordPendingHandoff(args: MessageGezelArgs): Promise<string> {
+  private async recordPendingHandoff(
+    args: MessageGezelArgs,
+    targetSessionId: string,
+  ): Promise<string> {
     const id = randomUUID();
     await this.pendingHandoffLock.run('queue', async () => {
       const queue = await this.store.readPendingHandoffs();
       queue.push({
         id,
+        targetSessionId,
+        fileTurnIntent: args.fileTurnIntent,
         at: nowIso(),
         fromGezelId: args.fromGezelId,
         ...(args.fromSessionId ? { fromSessionId: args.fromSessionId } : {}),
@@ -7649,6 +7738,7 @@ export class ChatManager extends LocalEngineRuntime {
         ...(args.expectedDeliverable ? { expectedDeliverable: args.expectedDeliverable } : {}),
       });
       await this.store.writePendingHandoffs(queue);
+      this.activeHandoffs.add(id);
     });
     return id;
   }
@@ -7661,8 +7751,6 @@ export class ChatManager extends LocalEngineRuntime {
         if (remaining.length !== queue.length) await this.store.writePendingHandoffs(remaining);
       })
       .catch((err) => {
-        // A stale record re-sends one message after the next boot. Noisy,
-        // not harmful — and far better than failing the dispatch it belongs to.
         log.warn(
           `[chat] could not clear pending handoff ${id.slice(0, 8)}: ${err instanceof Error ? err.message : err}`,
         );
@@ -7671,43 +7759,48 @@ export class ChatManager extends LocalEngineRuntime {
 
   /**
    * Boot recovery: re-issue gezel-to-gezel messages that were accepted but
-   * never dispatched. The queue is drained BEFORE any is re-issued — each
-   * re-issued `messageGezel` can park again and write its own fresh record,
-   * and a drain afterwards would delete those too.
+   * never reached the recipient transcript. Its message id is the durable receipt.
    */
   async replayPendingHandoffs(): Promise<{ replayed: number }> {
     const queued = await this.store.readPendingHandoffs();
     if (queued.length === 0) return { replayed: 0 };
-    const config = await this.store.readConfig().catch(() => ({}));
+    const config = await this.store.readConfig();
     if (!isTaskWorkAllowed(config)) {
       log.info(
         `[chat] ${queued.length} parked handoff(s) held — engagement mode does not allow starting them`,
       );
       return { replayed: 0 };
     }
-    await this.pendingHandoffLock.run('queue', () => this.store.writePendingHandoffs([]));
     let replayed = 0;
     for (const entry of queued) {
       if (this.shuttingDown) break;
       // The sender's own turn died with the process, so there is nothing
       // left to wait for: dropping `fromSessionId` sends now instead of
       // parking against a session that will never go idle again. It stays
-      // in the record for provenance, not for routing.
-      const { id, at, fromSessionId, ...rest } = entry;
-      const delivered = await this.messageGezel({
-        ...rest,
-        ...(fromSessionId ? { callerSessionId: fromSessionId } : {}),
-      })
-        .then(() => true)
-        .catch((err) => {
-          log.warn(
-            `[chat] parked handoff ${id.slice(0, 8)} (${entry.fromGezelId}→${entry.toGezelIdOrName}) could not be re-sent: ${
-              err instanceof Error ? err.message : err
-            }`,
-          );
-          return false;
-        });
-      if (delivered) replayed++;
+      // available for sender provenance and reply routing when its transcript survives.
+      const { id, fromSessionId } = entry;
+      if (this.activeHandoffs.has(id)) continue;
+      this.activeHandoffs.add(id);
+      let dispatched = false;
+      try {
+        if (entry.targetSessionId) {
+          const target = await this.store.getSession(entry.toGezelIdOrName, entry.targetSessionId);
+          if (target?.messages.some((message) => message.role === 'user' && message.id === id)) {
+            await this.clearPendingHandoff(id);
+            continue;
+          }
+        }
+        const result = await this.messageGezel(
+          { ...entry, fromSessionId: undefined, callerSessionId: fromSessionId },
+          entry,
+        );
+        dispatched = !result.deduplicated;
+        if (dispatched) replayed++;
+      } catch (err) {
+        log.warn(`[chat] parked handoff ${id} could not be re-sent: ${String(err)}`);
+      } finally {
+        if (!dispatched) this.activeHandoffs.delete(id);
+      }
     }
     if (replayed > 0) {
       log.info(`[chat] re-sent ${replayed} handoff(s) that were parked when the process stopped`);
@@ -8064,6 +8157,7 @@ export class ChatManager extends LocalEngineRuntime {
     sessionId: string,
     userText: string,
     opts?: {
+      handoffId?: string;
       from?: NonNullable<ChatMessage['from']>;
       /**
        * When true, merge this send into the tail of the session's
@@ -8199,6 +8293,7 @@ export class ChatManager extends LocalEngineRuntime {
     sessionId: string,
     userText: string,
     opts?: {
+      handoffId?: string;
       from?: NonNullable<ChatMessage['from']>;
       lane?: Lane;
       ambient?: boolean;
@@ -8325,6 +8420,7 @@ export class ChatManager extends LocalEngineRuntime {
     userText: string,
     inflightTurn: InflightTurn,
     opts?: {
+      handoffId?: string;
       from?: NonNullable<ChatMessage['from']>;
       lane?: Lane;
       ambient?: boolean;
@@ -8444,6 +8540,19 @@ export class ChatManager extends LocalEngineRuntime {
         log.debug(
           `runSend#${sessionId.slice(0, 8)} skipping stale file request for ${staleMissingPath}`,
         );
+        if (opts?.handoffId) {
+          const record = this.states.get(sessionId)?.record ?? ffRecord;
+          try {
+            const seed = buildUserTurnMessage(userText, opts);
+            await this.persistUserTurn(record, seed, {
+              handoffId: opts.handoffId,
+              response: message,
+            });
+            this.events.publish(scope, { type: 'user_message', message: seed });
+          } catch (err) {
+            return fail(err);
+          }
+        }
         this.events.publish(scope, { type: 'complete', message });
         this.events.publish(scope, { type: 'done' });
         return message;
@@ -8542,6 +8651,15 @@ export class ChatManager extends LocalEngineRuntime {
       ...(state.record.parentSession ? { parentSession: state.record.parentSession } : {}),
       ...(state.record.handoffFrom ? { handoffFrom: state.record.handoffFrom } : {}),
     };
+    const userMessage = buildUserTurnMessage(userText, opts);
+    try {
+      await this.persistUserTurn(state.record, userMessage, {
+        handoffId: opts?.handoffId,
+        markStarted: true,
+      });
+    } catch (err) {
+      return fail(err);
+    }
     // Reset the tool-call accumulator for this turn. The `onToolCall`
     // bridge handler (built in buildSessionOpts) pushes here; we drain
     // into the final assistant message below.
@@ -8576,37 +8694,6 @@ export class ChatManager extends LocalEngineRuntime {
         buf?.push(message);
       }
       state.routeNotices = undefined;
-    }
-    const userMessage = buildUserTurnMessage(userText, opts);
-    state.record.messages.push(userMessage);
-    // Stamped here rather than at cancel time: this write already happens,
-    // and a process that dies without unwinding never reaches a cancel path
-    // at all. Whatever still carries a stamp at boot is a turn nobody
-    // finished. Cleared on every terminal write below.
-    state.record.turnStartedAt = nowIso();
-    if (!state.record.title || state.record.title === NEW_THREAD_TITLE) {
-      state.record.title =
-        (await this.taskThreadTitle(state.record, userMessage)) ??
-        deriveThreadTitleFromMessages(state.record.messages.slice(0, -1), {
-          requireCompletedTurn: true,
-        }) ??
-        deriveThreadTitleFromMessages([userMessage]) ??
-        'Untitled';
-    }
-    // Persist the user turn immediately. Writing the session only after
-    // the assistant reply means that a provider timeout — e.g. Copilot's
-    // `session.idle` after 180s — loses the user's message on disk, and
-    // the UI "forgets the chat" the moment they switch tabs. Writing
-    // here keeps the user turn durable regardless of what happens with
-    // the model. Best-effort — if it fails we still proceed with the
-    // send (the in-memory state is authoritative for this turn).
-    try {
-      await this.store.writeSession(state.record);
-    } catch (err) {
-      log.warn(
-        'failed to persist user message before send:',
-        err instanceof Error ? err.message : err,
-      );
     }
     if (userMessage.draftId && this.promptDrafts) {
       void this.promptDrafts
@@ -11173,6 +11260,7 @@ export class ChatManager extends LocalEngineRuntime {
     sessionId: string,
     userText: string,
     opts?: {
+      handoffId?: string;
       from?: NonNullable<ChatMessage['from']>;
       hidden?: boolean;
       draftId?: string;
@@ -11232,33 +11320,12 @@ export class ChatManager extends LocalEngineRuntime {
     // Persist the user message before the tool runs so the on-disk
     // record stays useful even if the tool throws or hangs. Same
     // contract the LLM path follows in {@link runSend}.
-    const userMessage: ChatMessage = {
-      id: randomUUID(),
-      role: 'user',
-      content: userText,
-      at: nowIso(),
-      ...(opts?.from ? { from: opts.from } : {}),
-      ...(opts?.hidden ? { hidden: true } : {}),
-      ...(opts?.draftId ? { draftId: opts.draftId } : {}),
-      ...(resolveTurnMessageOrigin(opts) === 'system' ? { origin: 'system' as const } : {}),
-    };
-    record.messages.push(userMessage);
-    if (!record.title || record.title === NEW_THREAD_TITLE) {
-      record.title =
-        (await this.taskThreadTitle(record, userMessage)) ??
-        deriveThreadTitleFromMessages(record.messages.slice(0, -1), {
-          requireCompletedTurn: true,
-        }) ??
-        deriveThreadTitleFromMessages([userMessage]) ??
-        'Untitled';
-    }
+    const userMessage = buildUserTurnMessage(userText, opts);
     try {
-      await this.store.writeSession(record);
+      await this.persistUserTurn(record, userMessage, { handoffId: opts?.handoffId });
     } catch (err) {
-      log.warn(
-        'failed to persist user message before fixed-function send:',
-        err instanceof Error ? err.message : err,
-      );
+      this.currentTurnTools.delete(sessionId);
+      return fail(err);
     }
     this.events.publish(scope, { type: 'user_message', message: userMessage });
 

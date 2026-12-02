@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -26,6 +27,41 @@ describe('ensureLayout', () => {
     expect(existsSync(join(home, 'projects'))).toBe(true);
     expect(existsSync(join(home, 'runtime'))).toBe(true);
     expect(existsSync(join(home, 'logs'))).toBe(true);
+  });
+
+  it('retries a busy legacy roster on the next boot before seeding a new one', async () => {
+    const old = await store.createGezel({ name: 'Original', role: 'Reviewer' });
+    const agents = join(home, 'agents');
+    const gezels = join(home, 'gezels');
+    await fs.rename(gezels, agents);
+    const rename = vi
+      .spyOn(fs, 'rename')
+      .mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EBUSY' }));
+    try {
+      await expect(new Store({ home }).ensureLayout()).rejects.toMatchObject({ code: 'EBUSY' });
+      await expect(stat(gezels)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      rename.mockRestore();
+    }
+    const restarted = new Store({ home });
+    await restarted.ensureLayout();
+    expect(await restarted.getGezel(old.id)).toMatchObject({ id: old.id, name: 'Original' });
+  });
+
+  it('repairs split rosters without overwriting newer identities on a collision', async () => {
+    const moved = await store.createGezel({ name: 'Recovered' });
+    const current = await store.createGezel({ name: 'Current' });
+    const legacy = join(home, 'agents');
+    await mkdir(join(legacy, current.id), { recursive: true });
+    await writeFile(join(legacy, current.id, 'gezel.md'), 'older conflicting identity');
+    await fs.rename(join(home, 'gezels', moved.id), join(legacy, moved.id));
+    await store.ensureLayout();
+    await store.ensureLayout();
+    expect(await store.getGezel(moved.id)).toMatchObject({ name: 'Recovered' });
+    expect(await store.getGezel(current.id)).toMatchObject({ name: 'Current' });
+    expect(await readFile(join(legacy, current.id, 'gezel.md'), 'utf8')).toBe(
+      'older conflicting identity',
+    );
   });
 
   describe('first use', () => {

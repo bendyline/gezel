@@ -92,6 +92,12 @@ export interface ProjectArtifactsStoreOptions {
   touchProject: (projectId: string) => Promise<void>;
 }
 
+export interface ArtifactWriteOptions {
+  initiatedByGezel?: boolean;
+  /** Persist restrictions on the validated destination before any files become visible. */
+  classify?: (paths: string[], temporaryPaths: string[]) => Promise<void | (() => Promise<void>)>;
+}
+
 /**
  * A change refused because of which reserved part of the drawer its path
  * names. An `HttpStatusError`, so a route that does not list the specific
@@ -540,33 +546,48 @@ export class ProjectArtifactsStore {
     id: string,
     filePath: string,
     content: string,
-    opts?: { initiatedByGezel?: boolean },
+    opts?: ArtifactWriteOptions,
   ): Promise<void> {
-    const base = this.projectArtifactsDir(id);
-    const cleaned = normalizeArtifactPath(filePath);
-    if (!cleaned) throw new Error('empty artifact path');
-    assertNoTemplatePlaceholderPath(cleaned);
-    const full = await guardArtifactMutation(base, cleaned, 'write', opts?.initiatedByGezel);
-    await mkdir(dirname(full), { recursive: true });
-    await writeFileAtomic(full, content);
-    await this.touchProject(id);
+    await this.writeArtifact(id, filePath, content, opts);
   }
 
   async writeProjectArtifactBinary(
     id: string,
     filePath: string,
     data: Buffer,
-    options?: { createOnly?: boolean; initiatedByGezel?: boolean },
+    options?: ArtifactWriteOptions & { createOnly?: boolean },
+  ): Promise<string> {
+    return this.writeArtifact(id, filePath, data, options);
+  }
+
+  private async writeArtifact(
+    id: string,
+    filePath: string,
+    data: string | Buffer,
+    options?: ArtifactWriteOptions & { createOnly?: boolean },
   ): Promise<string> {
     const base = this.projectArtifactsDir(id);
     const cleaned = normalizeArtifactPath(filePath);
     if (!cleaned) throw new Error('empty artifact path');
     assertNoTemplatePlaceholderPath(cleaned);
-    // The binary path is how a camera's keyframes or a mirrored file would be
-    // overwritten; it owes every reserved subtree the same rules as text.
-    const full = await guardArtifactMutation(base, cleaned, 'write', options?.initiatedByGezel);
+    const { full, onDisk } = await guardArtifactMutation(
+      base,
+      cleaned,
+      'write',
+      options?.initiatedByGezel,
+    );
+    const paths = onDisk && onDisk !== cleaned ? [cleaned, onDisk] : [cleaned];
     await mkdir(dirname(full), { recursive: true });
-    await writeFileAtomic(full, data, { noReplace: options?.createOnly });
+    await writeFileAtomic(full, data, {
+      noReplace: options?.createOnly,
+      beforeWrite: async (tmp) => {
+        const suffix = tmp.slice(full.length);
+        return options?.classify?.(
+          paths,
+          paths.map((p) => p + suffix),
+        );
+      },
+    });
     await this.touchProject(id);
     return cleaned;
   }
@@ -581,7 +602,7 @@ export class ProjectArtifactsStore {
     if (!cleaned || namesArtifactsRoot(base, cleaned, null)) {
       throw new ArtifactRootDeniedError('deleted');
     }
-    const full = await guardArtifactMutation(base, cleaned, 'delete', opts?.initiatedByGezel);
+    const { full } = await guardArtifactMutation(base, cleaned, 'delete', opts?.initiatedByGezel);
     if (namesArtifactsRoot(base, cleaned, full)) throw new ArtifactRootDeniedError('deleted');
     await rm(full, { recursive: true, force: true });
     await this.touchProject(id);
@@ -596,7 +617,7 @@ export class ProjectArtifactsStore {
     const cleaned = normalizeArtifactPath(folderPath);
     if (!cleaned) throw new Error('empty artifact path');
     assertNoTemplatePlaceholderPath(cleaned);
-    const full = await guardArtifactMutation(base, cleaned, 'mkdir', opts?.initiatedByGezel);
+    const { full } = await guardArtifactMutation(base, cleaned, 'mkdir', opts?.initiatedByGezel);
     await mkdir(full, { recursive: true });
     await this.touchProject(id);
     return cleaned;
@@ -621,8 +642,18 @@ export class ProjectArtifactsStore {
     if (!from || namesArtifactsRoot(base, from, null)) throw new ArtifactRootDeniedError('renamed');
     if (!to || namesArtifactsRoot(base, to, null)) throw new ArtifactRootDeniedError('replaced');
     assertNoTemplatePlaceholderPath(to);
-    const fromFull = await guardArtifactMutation(base, from, 'move-from', opts?.initiatedByGezel);
-    const toFull = await guardArtifactMutation(base, to, 'move-to', opts?.initiatedByGezel);
+    const { full: fromFull } = await guardArtifactMutation(
+      base,
+      from,
+      'move-from',
+      opts?.initiatedByGezel,
+    );
+    const { full: toFull } = await guardArtifactMutation(
+      base,
+      to,
+      'move-to',
+      opts?.initiatedByGezel,
+    );
     if (namesArtifactsRoot(base, from, fromFull)) throw new ArtifactRootDeniedError('renamed');
     if (namesArtifactsRoot(base, to, toFull)) throw new ArtifactRootDeniedError('replaced');
     if (fromFull === toFull) return { fromPath: from, toPath: to };
@@ -708,7 +739,7 @@ async function guardArtifactMutation(
   cleaned: string,
   mutation: ArtifactMutation,
   initiatedByGezel = false,
-): Promise<string> {
+): Promise<{ full: string; onDisk: string | null }> {
   if (initiatedByGezel) {
     const alias = cleaned.split(/[\\/]+/).find(looksLikeWindowsShortName);
     if (alias) throw new ArtifactShortNamePathDeniedError(alias);
@@ -721,7 +752,7 @@ async function guardArtifactMutation(
     const real = artifactMutationDenial(onDisk, mutation, initiatedByGezel);
     if (real) throw real;
   }
-  return full;
+  return { full, onDisk };
 }
 
 /**

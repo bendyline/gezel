@@ -56,7 +56,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 export async function writeFileAtomic(
   absPath: string,
   content: string | Uint8Array,
-  opts?: { mode?: number; durable?: boolean; noReplace?: boolean },
+  opts?: {
+    mode?: number;
+    durable?: boolean;
+    noReplace?: boolean;
+    /** Protect the temporary file before creating it. Release only after its name is gone. */
+    beforeWrite?: (temporaryPath: string) => Promise<void | (() => Promise<void>)>;
+  },
 ): Promise<void> {
   const tmp = `${absPath}.tmp-${process.pid}-${randomUUID()}`;
   // When a mode is given (secret files), create the tmp with it so the
@@ -76,6 +82,7 @@ export async function writeFileAtomic(
     }
   }
   const modeOpt = mode !== undefined ? { mode } : {};
+  const releaseTemporary = await opts?.beforeWrite?.(tmp);
   try {
     if (typeof content === 'string') {
       await writeFile(tmp, content, { encoding: 'utf8', ...modeOpt });
@@ -85,18 +92,23 @@ export async function writeFileAtomic(
     // Creation applies the process umask. Restore the intended permissions
     // before publication, even under a more restrictive current umask.
     if (mode !== undefined && process.platform !== 'win32') await chmod(tmp, mode);
-    if (opts?.durable) await fsyncPath(tmp);
+    if (opts?.durable || releaseTemporary) await fsyncPath(tmp);
     if (opts?.noReplace) {
       // A hard link publishes the fully written sibling inode only when the
       // destination is absent. This gives backups create-only semantics
       // without exposing a partially written target or a check/write race.
       await link(tmp, absPath);
-      await rm(tmp, { force: true }).catch(() => undefined);
-      if (opts.durable) await fsyncDirectoryIfSupported(dirname(absPath));
+      const removed = await rm(tmp, { force: true }).then(
+        () => true,
+        () => false,
+      );
+      if (opts.durable || releaseTemporary) await fsyncDirectoryIfSupported(dirname(absPath));
+      if (removed) await releaseTemporary?.();
       return;
     }
     await renameWithWindowsRetry(tmp, absPath);
-    if (opts?.durable) await fsyncDirectoryIfSupported(dirname(absPath));
+    if (opts?.durable || releaseTemporary) await fsyncDirectoryIfSupported(dirname(absPath));
+    await releaseTemporary?.();
   } catch (err) {
     try {
       await rm(tmp, { force: true });

@@ -589,6 +589,25 @@ test('PR CI runs the full browser and Electron suites the release gates on', asy
   assert.doesNotMatch(desktop, /continue-on-error: true/);
   assert.match(desktop, /if: failure\(\)[\s\S]*packages\/app\/test-results\//);
 
+  for (const [job, suite, full, repeat] of [
+    [web, 'browser', 'run: pnpm test:e2e:web:run', 'run: pnpm test:e2e:web:smoke'],
+    [
+      desktop,
+      'electron',
+      'run: xvfb-run -a pnpm test:e2e:run',
+      'run: xvfb-run -a pnpm test:e2e:desktop:smoke',
+    ],
+  ]) {
+    const upload = job.indexOf('uses: ./.github/actions/publish-screenshots');
+    assert.ok(
+      job.indexOf(full) < upload && upload < job.indexOf(repeat),
+      `publish the full ${suite} gallery before the smoke rerun clears it`,
+    );
+    assert.match(job, new RegExp(`suite: ${suite}\\b`));
+  }
+  assert.match(web, /GEZEL_PORTRAIT_SHOTS:/);
+  assert.match(web, /GEZEL_RESPONSIVE_SHOTS:/);
+
   const releaseE2eStart = release.indexOf('\n  e2e:');
   const releaseE2eEnd = release.indexOf('\n  build-windows:', releaseE2eStart);
   assert.notEqual(releaseE2eStart, -1, 'the release must keep its E2E suites in their own job');

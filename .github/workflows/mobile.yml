@@ -27,6 +27,7 @@ on:
       - 'package.json'
       - '.github/actions/setup-workspace/**'
       - '.github/actions/install-chromium/**'
+      - '.github/actions/publish-screenshots/**'
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
 
@@ -59,6 +60,7 @@ jobs:
         with:
           filter: '@bendyline/gezel-ui'
       - name: Check phone and tablet persistence
+        id: smoke
         shell: bash
         run: |
           set -euo pipefail
@@ -69,6 +71,15 @@ jobs:
             if curl --fail --silent http://127.0.0.1:4178/ > /dev/null; then break; fi
             sleep 1
           done
-          pnpm mobile:smoke http://127.0.0.1:4178
+          pnpm mobile:smoke http://127.0.0.1:4178 "$GITHUB_WORKSPACE/artifacts/mobile-smoke"
+      - name: Publish portable screenshot gallery
+        if: ${{ !cancelled() && (steps.smoke.outcome == 'success' || steps.smoke.outcome == 'failure') }}
+        uses: ./.github/actions/publish-screenshots
+        with:
+          suite: portable
+          outcome: ${{ steps.smoke.outcome }}
+      - name: Check portable files and scripts
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        run: |
           pnpm mobile:test:files
           pnpm mobile:test:scripts

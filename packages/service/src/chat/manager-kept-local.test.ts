@@ -116,6 +116,12 @@ const reply = async (sessionId: string) =>
     .at(-1);
 
 describe('a conversation that read kept data', () => {
+  it('withholds a write when its session can no longer be verified', async () => {
+    await expect(
+      manager.keptLocalSources('missing-session', { requireSession: true }),
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
   it('stays on the model here when its gezel moves to a cloud one', async () => {
     const id = await markedSession();
     await say(id);

@@ -94,11 +94,15 @@ export class ScriptKeptLocal {
     if (caller.sessionId) await this.chat.markKeptLocalTags(caller.sessionId, tags);
   }
 
-  /** Artifacts a run wrote for a conversation that read kept-local data. */
-  async wrote(caller: ScriptCaller, path: string): Promise<void> {
+  /** Persist the restrictions for a script write before its temporary or final file appears. */
+  async protectWrite(
+    caller: ScriptCaller,
+    paths: string[],
+    temporary: string[],
+  ): Promise<void | (() => Promise<void>)> {
     if (!caller.sessionId) return;
-    const sources = await this.chat.keptLocalSources(caller.sessionId);
-    await this.data.remember(caller.projectId, [path], sources);
+    const sources = await this.chat.keptLocalSources(caller.sessionId, { requireSession: true });
+    return this.data.protectWrite(caller.projectId, paths, temporary, sources);
   }
 
   /** The tag for a memory the run saves. */
