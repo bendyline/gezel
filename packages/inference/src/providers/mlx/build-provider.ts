@@ -28,8 +28,8 @@ import { readMlxModelGeometry } from './model-geometry.js';
 import { MlxProvider } from './provider.js';
 import { templateOpensReasoning } from './reasoning-stream.js';
 import { drafterDirFor, resolveSpecDrafter } from './spec-drafter.js';
-import { MLX_DEFAULT_PACKAGE_SPEC, MLX_VENV_NAME, mlxVenvPackages } from './venv.js';
-import { MlxVisionMode, mlxCacheFingerprint, resolveMlxVisionPolicy } from './vision-mode.js';
+import { MLX_DEFAULT_PACKAGE_SPEC, mlxVenvSpec } from './venv.js';
+import { MlxVisionMode, resolveMlxVisionPolicy } from './vision-mode.js';
 import { hasMlxVisionTower } from './vision.js';
 
 const log = createLogger('chat');
@@ -202,15 +202,16 @@ export async function buildMlxProvider(opts: {
     throw notReadyError(noModelYetMessage('Apple MLX', activeInstall()), 'model-not-ready');
   }
 
-  // Text-only until a request carries pixels — see vision-mode.ts for why the
-  // vision tower is not simply loaded whenever the checkpoint has one.
+  // A checkpoint with a vision tower serves images from the first turn unless
+  // the person turned vision off for it — see vision-mode.ts.
+  const modelHasVisionTower = await hasMlxVisionTower(modelDir);
   const visionMode = new MlxVisionMode(
     resolveMlxVisionPolicy({
       preference: nativeVisionPreferenceFor(
         config.nativeVision,
         modelCatalogInfo?.id ?? defaultModelId,
       ),
-      hasVisionTower: await hasMlxVisionTower(modelDir),
+      hasVisionTower: modelHasVisionTower,
     }),
     modelCatalogInfo?.id ?? defaultModelId ?? modelDir,
   );
@@ -253,14 +254,11 @@ export async function buildMlxProvider(opts: {
   // pill updates correctly if the venv was deleted out from under us.
   opts.mlxRuntimeStatus?.publish({
     phase: 'provisioning',
-    message: `Installing ${mlxPackageSpec} + torch wheels (one-time, ~1–5 min)…`,
+    message: `Installing the MLX engine (oMLX, ${mlxPackageSpec}; one-time, ~1–5 min)…`,
   });
   let venv: Awaited<ReturnType<typeof opts.uvRuntime.ensureVenv>>;
   try {
-    venv = await opts.uvRuntime.ensureVenv({
-      name: MLX_VENV_NAME,
-      packages: mlxVenvPackages(config.mlxPackageSpec),
-    });
+    venv = await opts.uvRuntime.ensureVenv(mlxVenvSpec(config.mlxPackageSpec));
   } catch (err) {
     opts.mlxRuntimeStatus?.publish({
       phase: 'error',
@@ -334,28 +332,8 @@ export async function buildMlxProvider(opts: {
   })();
   const venvPython = venv.binPath('python');
 
-  // KV cache quantization. **Opt-in only.** Originally defaulted to 4 bits but
-  // backed out after `RotatingKVCache Quantization NYI` crashed mid-prefill on
-  // a session whose prompt approached the model's context limit. That class
-  // now implements `to_quantized` upstream, and `maybe_quantize_kv_cache`
-  // skips any layer still lacking it rather than raising — so the crash is
-  // gone, but so is any signal that a layer went unquantized.
-  //
-  // Which is the whole difficulty: quantization lands on the SERIAL path only.
-  // mlx-lm's BatchGenerator builds `BatchKVCache` layers, which have no
-  // `to_quantized` and are silently skipped. Planning KV at q8 while the
-  // engine runs f16 would under-reserve by ~45%, and an MLX overcommit is not
-  // a soft failure — a Metal command-buffer OOM SIGABRTs the whole process.
-  //
-  // So the flags always go to the engine (a wave that collapses to serial
-  // still gets the saving, which only ever over-reserves), while PLANNING
-  // always prices KV at f16. Every slot the engine owns is a slot the
-  // BatchGenerator may batch across, so there is no configuration in which the
-  // q8 discount is safe to plan against — and under-reserving here is the
-  // failure that SIGABRTs the whole python process.
-  const kvBits = config.mlxKvBits ?? 0;
-  const kvQuantArgs: string[] =
-    kvBits > 0 ? ['--kv-bits', String(kvBits), '--kv-quant-scheme', 'uniform'] : [];
+  // `config.mlxKvBits` is not passed on: oMLX keeps KV in the model's dtype
+  // in its paged cache, and memory planning has always priced KV at f16.
 
   // Speculative decoding is on whenever a drafter for this model exists
   // (see spec-drafter.ts). Resolved before the memory figures because a
@@ -368,18 +346,12 @@ export async function buildMlxProvider(opts: {
   });
 
   // ── MTP speculative decoding ──
-  // Arms the sidecar's spec wave. Every safety lives sidecar-side — the
-  // capability probe, the mlx-vlm >= 0.6.17 exactness gate, per-request
-  // routing (greedy vs the processed/positioned assisted path), `[spec]`
-  // fingerprints — so an incompatible drafter degrades to normal serving
-  // with a logged reason, never a launch failure.
-  const specArgs: string[] = specDrafter
-    ? [
-        '--spec-draft-model',
-        specDrafter.dir,
-        ...(config.mlxSpecBlockSize ? ['--spec-block-size', String(config.mlxSpecBlockSize)] : []),
-      ]
-    : [];
+  // oMLX's Lightning MTP loads the drafter as the model's own MTP layer, so
+  // the server builds a view of the model folder with the drafter merged in
+  // (hard links plus one new shard; the catalog folder is never modified,
+  // its files are pinned by hash). A drafter that fails to merge degrades to
+  // serving without MTP and a logged reason, never a launch failure.
+  const specArgs: string[] = specDrafter ? ['--spec-draft-model', specDrafter.dir] : [];
   if (specDrafter) {
     log.info(
       `[mlx] speculative decoding armed (${specDrafter.source}): ${specDrafter.dir} ` +
@@ -594,14 +566,11 @@ export async function buildMlxProvider(opts: {
   // catalog republishes that don't change weights. A catalog version
   // bump or a switch to a different model path produces a different
   // fingerprint, so old caches are never accidentally loaded against
-  // new weights. The launch's tower segments it further — see
-  // `mlxCacheFingerprint` — while the PLE view below keys on the weights alone.
-  // Replica isolation: replica 0 keeps the canonical cache root; 1+
-  // get a `replica-N` sibling subdir so concurrent MLX wrappers
-  // don't collide on each other's disk-cache writes. The python
-  // wrapper hashes (model-fingerprint, cache_id) into the on-disk
-  // filename, so a different `--persist-dir` per replica is
-  // sufficient isolation.
+  // new weights. oMLX keeps its paged prompt cache and settings under
+  // `<cache root>/<fingerprint>/`, and the MTP view keys on the same
+  // fingerprint. Replica isolation: replica 0 keeps the canonical cache
+  // root; 1+ get a `replica-N` sibling so concurrent engines never share a
+  // cache folder.
   const mlxReplicaSuffix =
     opts.modelOverride && opts.modelOverride.replicaIdx > 0
       ? `replica-${opts.modelOverride.replicaIdx}`
@@ -685,7 +654,7 @@ export async function buildMlxProvider(opts: {
     },
     onRawLine: (line) => providerHolder.current?.onStdoutLine(line),
     resolveLaunch: async () => {
-      const vision = visionMode.takeLaunch();
+      visionMode.takeLaunch();
       const port = cachedPort ?? (await pickFreePort());
       cachedPort = port;
       return {
@@ -699,16 +668,11 @@ export async function buildMlxProvider(opts: {
           pythonServerPath,
           '--model',
           modelDir,
-          ...(vision ? ['--vision'] : []),
-          '--external-ple-dir',
-          join(
-            store.homePath,
-            'engines',
-            'mlx',
-            'views',
-            modelCatalogInfo?.id ?? 'explicit',
-            `${modelFingerprint}-qwen4-ple`,
-          ),
+          // oMLX loads a checkpoint's vision tower with the model; only a
+          // person who turned vision off for a model that has one skips it.
+          // A model without a tower gets no flag: oMLX picks its loader, and
+          // forcing mlx-lm breaks text checkpoints stored mlx-vlm's way.
+          ...(modelHasVisionTower && visionMode.policy === 'never' ? ['--text-only'] : []),
           '--host',
           '127.0.0.1',
           '--port',
@@ -718,7 +682,7 @@ export async function buildMlxProvider(opts: {
           '--persist-dir',
           cacheRoot,
           '--model-fingerprint',
-          mlxCacheFingerprint(modelFingerprint, vision),
+          modelFingerprint,
           '--disk-cache-budget-mb',
           String(diskCacheBudgetMb),
           // Tunable prefill chunk size — only forwarded when the
@@ -739,12 +703,6 @@ export async function buildMlxProvider(opts: {
           // collectively overshoot. The server further caps at Metal's
           // recommended working set (whichever is tighter). Singleton path:
           // committedOther = 0 → full budget.
-          // Opt-in structured tool-call streaming (GEZEL_MLX_STREAM_TOOL_CALLS=1).
-          // Off by default: without a matching mlx_vlm tool parser the server
-          // falls back to streaming markup as content, which is the path the
-          // gezel-side salvage layer has always handled. On, the client gets a
-          // real call boundary and can end a turn once the write is usable.
-          ...(process.env.GEZEL_MLX_STREAM_TOOL_CALLS === '1' ? ['--stream-tool-calls'] : []),
           '--gpu-memory-limit-mb',
           String(Math.max(0, Math.floor((mlxBudgetBytes - mlxCommittedOther) / (1024 * 1024)))),
           // What this engine may PIN, as distinct from what it may use. Wiring
@@ -761,8 +719,20 @@ export async function buildMlxProvider(opts: {
                 String(Math.max(1, Math.floor(mlxPlannedReservationBytes / (1024 * 1024)))),
               ]
             : []),
-          ...kvQuantArgs,
           ...specArgs,
+          ...(specDrafter
+            ? [
+                '--mtp-view-dir',
+                join(
+                  store.homePath,
+                  'engines',
+                  'mlx',
+                  'views',
+                  modelCatalogInfo?.id ?? 'explicit',
+                  `${modelFingerprint}-omlx-mtp`,
+                ),
+              ]
+            : []),
         ],
         env: {
           // Force the engine to operate purely off-disk. We've already
@@ -797,7 +767,6 @@ export async function buildMlxProvider(opts: {
     // Supervised path only; external-baseUrl MLX stays at one in-flight
     // request because we don't control that server's width.
     batchMaxConcurrency: mlxBatchMaxConcurrency,
-    ...(specDrafter ? { speculativeDrafter: true } : {}),
     // mlx_vlm.server's `/v1/chat/completions` keys its in-memory cache
     // on `request.model` and reloads when it doesn't match what was
     // preloaded via `--model` (`PRELOAD_MODEL` env). The reload path

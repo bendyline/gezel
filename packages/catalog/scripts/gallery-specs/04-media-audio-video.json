@@ -4,13 +4,7 @@
     "role": "general",
     "name": "Text-to-Speech a Folder",
     "description": "Turn a folder of text files (articles, chapters, notes, markdown) into a set of spoken audio files using text-to-speech, so a reading list becomes a listening list. Scopes the voice, file mapping, and chunking rules FIRST so long inputs do not get truncated or mispronounced, then synthesizes one audio artifact per source file with a consistent voice, then verifies every file was rendered and is audible. The scope-before-synthesize ordering is the point: deciding chunk size, file naming, and a manifest up front is what keeps a batch TTS run complete and re-runnable instead of half-finished.",
-    "tags": [
-      "audio",
-      "tts",
-      "text-to-speech",
-      "batch",
-      "narration"
-    ],
+    "tags": ["audio", "tts", "text-to-speech", "batch", "narration"],
     "triggers": [
       "convert text to audio",
       "text to speech a folder",
@@ -106,13 +100,7 @@
     "role": "general",
     "name": "Transcribe Audio or Video",
     "description": "Convert an audio or video recording into an accurate, readable transcript using speech-to-text, with speaker labels and timestamps. Scopes the output format, speaker-labeling, and timestamp granularity FIRST so the transcript is usable downstream (search, subtitles, minutes), then transcribes the full recording end-to-end, then verifies coverage against the recording's duration and checks for dropped segments. The scope-first ordering matters because deciding timestamp cadence and speaker handling up front is what separates a clean, searchable transcript from a wall of unattributed text.",
-    "tags": [
-      "audio",
-      "video",
-      "transcription",
-      "speech-to-text",
-      "stt"
-    ],
+    "tags": ["audio", "video", "transcription", "speech-to-text", "stt"],
     "triggers": [
       "transcribe this audio",
       "transcribe a video",

@@ -167,14 +167,11 @@ import {
   APPEND_TO_FILE_CONTINUATION_TOOL,
   type ChatCompletionTool,
   MlxToolCallAccumulator,
-  applyCallableToolGrammar,
   callableRequestToolNames,
   chatCompletionToolName,
   externalToolsAsChatCompletions,
-  hermesRequiredArgGrammarRequested,
   missingTopLevelRequiredToolArgs,
   toChatCompletionsTools,
-  validatorReportedMissingRequiredArgs,
 } from './tool-call-protocol.js';
 import { LeakyToolCallStripper } from './tool-call-stripper.js';
 import { TOOL_IMAGES_MESSAGE, retireInspectedToolImages } from './tool-image-retention.js';
@@ -370,8 +367,6 @@ export class MlxProvider implements LLMProvider {
   /** Width-N gate over physical engine requests; see {@link MlxEngineGate}. */
   private readonly engineGate: MlxEngineGate;
   private readonly batchMaxConcurrency: number;
-  /** See the `speculativeDrafter` constructor option. */
-  private readonly speculativeDrafter: boolean;
   private readonly turnProtection = new AsyncLocalStorage<boolean>();
 
   constructor(opts: {
@@ -397,16 +392,6 @@ export class MlxProvider implements LLMProvider {
      * adaptive interactive policy.
      */
     batchMaxConcurrency?: number;
-    /**
-     * The engine was launched with a speculative drafter. The sidecar starts a
-     * wave only once the last has drained, and runs a request speculatively
-     * only when it is alone in its wave, so two task sessions take turns one
-     * generation at a time: each `[batch] admitted … waited=195s` of a
-     * 15-shard review was one shard waiting out the other. Task admission
-     * drops to one session; interactive turns and the queue's lanes are
-     * unchanged, so a chat still starts and parks a background wave.
-     */
-    speculativeDrafter?: boolean;
     affinity?: boolean;
     fetchImpl?: typeof fetch;
     modelManager?: import('./models.js').MlxModelManager;
@@ -445,7 +430,6 @@ export class MlxProvider implements LLMProvider {
     if (opts.inklingMessages) this.inklingMessages = true;
     const batchMax = Math.max(1, opts.batchMaxConcurrency ?? 1);
     this.batchMaxConcurrency = batchMax;
-    this.speculativeDrafter = opts.speculativeDrafter === true;
     this.engineGate = new MlxEngineGate(batchMax);
     this.visionMode = opts.vision ?? MlxVisionMode.fixed(opts.visionEnabled === true);
     this.visionMode.bindEngine(this.supervisor, this.engineGate, () => this.disposed);
@@ -487,10 +471,7 @@ export class MlxProvider implements LLMProvider {
    * See {@link LLMProvider.batch}.
    */
   get batch(): BatchCapability {
-    return {
-      maxConcurrency: this.batchMaxConcurrency,
-      ...(this.speculativeDrafter ? { taskConcurrency: 1 } : {}),
-    };
+    return { maxConcurrency: this.batchMaxConcurrency };
   }
 
   /** Can see images now, or after one reload into the vision tower. */
@@ -887,15 +868,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
   private readonly externalToolNames: Set<string>;
   private capturedCalls: ExternalToolCall[] = [];
   private toolSurface: ToolSurfaceSize | undefined;
-  /**
-   * Session-scoped quarantine for the assisted MTP route. Once an emitted
-   * Hermes call proves that decode-time required-field enforcement diverged,
-   * every later grammar-armed request from this live session uses ordinary
-   * sequential BatchGenerator decoding. The latch preserves speculation for
-   * healthy sessions while ensuring one bad call cannot become a five-retry
-   * validator loop.
-   */
-  private forceSequentialToolGrammar = false;
 
   constructor(private readonly deps: MlxSessionDeps) {
     super();
@@ -1024,7 +996,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
       stream: false,
       max_tokens: 1,
     };
-    applyMlxRequestShape(body, this.deps, { hasTools: tools.length > 0 });
+    applyMlxRequestShape(body, this.deps);
     // A warm must remain a one-token prefill even when catalog tuning carries
     // a wider output cap.
     body.max_tokens = 1;
@@ -1507,7 +1479,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           // catalog `tuning.sampling.maxTokens`.
           max_tokens: 16_384,
         };
-        applyMlxRequestShape(body, this.deps, { hasTools: Boolean(tools?.length) });
+        applyMlxRequestShape(body, this.deps);
         if (opts?.reducedThinking) {
           const reduced = applyReducedThinkingBudget(body, 'max_thinking_tokens');
           if (reduced && turn === 0) {
@@ -1537,9 +1509,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             `turn#${seq}.${turn} cap-truncation retry: max_tokens ${body.max_tokens} -> ${capRetryCap}`,
           );
           body.max_tokens = capRetryCap;
-        }
-        if (this.forceSequentialToolGrammar && hermesRequiredArgGrammarRequested(body)) {
-          body.disable_speculation = true;
         }
         // Tool surface actually sent this turn. Defaults to the full roster;
         // constrained turns narrow it below.
@@ -1668,7 +1637,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             body.tools = [...body.tools, APPEND_TO_FILE_CONTINUATION_TOOL];
           }
         }
-        applyCallableToolGrammar(body, this.deps.bridges);
         // Cache reuse extras from the engine's adapter (Phase 2). Adds
         // `cache_id: <sessionId>` so our wrapped `gezel_mlx_server.py`
         // preserves and reuses the prompt cache across turns. Falls
@@ -2191,6 +2159,15 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               break;
             }
             const chunk = event as ChatCompletionChunk;
+            // The engine reports a failure mid-stream as `{"error": "..."}`
+            // and ends the stream. Read as an ordinary chunk it carried no
+            // choices, so the turn used to end quietly with whatever text
+            // had arrived.
+            const engineError = (event as { error?: unknown }).error;
+            if (typeof engineError === 'string' && engineError) {
+              sseExitReason = 'error';
+              throw new Error(`[Mac AI] the engine failed mid-reply: ${engineError}`);
+            }
             const choice = chunk.choices?.[0];
             const delta = choice?.delta;
             const hasContent = Boolean(delta?.content);
@@ -2675,11 +2652,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           truncatedSalvage,
           bareInvokeRepaired,
         } = salvaged;
-        // A prose-shaped call such as lookup_record({}) was ordinary TEXT
-        // to the Hermes grammar, not a constrained tool envelope. Missing
-        // arguments in that salvage cannot establish a decoding violation.
-        // Keep provenance by id through coercion and duplicate collapse.
-        const proseCallIds = new Set(proseRepaired.map((call) => call.id));
         const rawTurnContentBeforeReasoning = turnContent;
 
         // Reasoning-tag extraction applies regardless of which (if any)
@@ -3333,25 +3305,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               toolArgSchemas.get(call.function.name),
               args,
             );
-            const grammarContractViolation =
-              missingRequired.length > 0 &&
-              !proseCallIds.has(call.id) &&
-              hermesRequiredArgGrammarRequested(body) &&
-              !this.forceSequentialToolGrammar;
             if (missingRequired.length > 0) {
-              if (grammarContractViolation) {
-                this.forceSequentialToolGrammar = true;
-                log.warn(
-                  `turn#${seq}.${turn} required-argument grammar contract violation tool=${call.function.name} missing=${missingRequired.join(',')} — latching this session to sequential decode`,
-                );
-              }
               // Do not send a call that the advertised schema proves cannot
-              // pass validation, regardless of how it was parsed. A rejected
-              // prose salvage gets ordinary corrective feedback and retains
-              // speculation; native grammar violations keep the circuit breaker.
-              output = grammarContractViolation
-                ? `ERROR: ${call.function.name} was not executed because the constrained decoder omitted required fields: ${missingRequired.join(', ')}. The runtime switched this session to sequential decoding; retry the call once.`
-                : `ERROR: ${call.function.name} was not executed because its arguments are missing required fields: ${missingRequired.join(', ')}. Retry the call with all declared required fields.`;
+              // pass validation, however it was parsed.
+              output = `ERROR: ${call.function.name} was not executed because its arguments are missing required fields: ${missingRequired.join(', ')}. Retry the call with all declared required fields.`;
             } else {
               try {
                 const budgetChars = computeToolBudgetChars(
@@ -3373,23 +3330,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
                 output += unseenToolImagesNote(unseenImages);
               } catch (err) {
                 output = `ERROR: ${err instanceof Error ? err.message : String(err)}`;
-              }
-              // Defense in depth for a schema skew between the model-facing
-              // roster and the authoritative MCP validator. The local presence
-              // check above catches the normal case before execution; this arm
-              // catches a validator that knows about a required key absent from
-              // the advertised schema. Sequential decode may still recover on
-              // the next iteration, and the log now makes the skew explicit.
-              if (
-                validatorReportedMissingRequiredArgs(output) &&
-                !proseCallIds.has(call.id) &&
-                hermesRequiredArgGrammarRequested(body) &&
-                !this.forceSequentialToolGrammar
-              ) {
-                this.forceSequentialToolGrammar = true;
-                log.warn(
-                  `turn#${seq}.${turn} MCP validator reported a required-argument violation not visible in the emitted call for tool=${call.function.name} — latching this session to sequential decode`,
-                );
               }
             }
             // Successful ask_user_question (output not an ERROR

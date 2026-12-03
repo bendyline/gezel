@@ -763,13 +763,7 @@
     "role": "general",
     "name": "Receipts to Expense Ledger",
     "description": "Turn a folder of receipt photos/PDFs into a clean expense ledger: OCR each receipt, extract vendor, date, line items, tax, and total, assign an expense category, and reconcile that each extracted total matches its line items. Locks the per-receipt field schema, the category set, and the math/reconciliation rules FIRST, then OCRs and extracts each receipt into rows, then verifies every receipt was processed, totals reconcile, currencies/dates are normalized, and low-confidence reads are flagged for review. Defining the schema and the total-equals-line-items check before extraction is what keeps an expense ledger trustworthy for reimbursement or tax.",
-    "tags": [
-      "receipts",
-      "ocr",
-      "expenses",
-      "finance",
-      "data"
-    ],
+    "tags": ["receipts", "ocr", "expenses", "finance", "data"],
     "triggers": [
       "scan my receipts",
       "receipts to a spreadsheet",
@@ -877,10 +871,7 @@
           "type": "string",
           "title": "Where the folder is stored",
           "description": "Choose the project drawer for attachments or the workspace for files you keep with the project.",
-          "enum": [
-            "artifact",
-            "workspace"
-          ],
+          "enum": ["artifact", "workspace"],
           "default": "artifact"
         }
       }

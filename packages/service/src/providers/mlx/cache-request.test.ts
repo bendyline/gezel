@@ -397,7 +397,7 @@ describe('MlxProvider cache request wiring', () => {
   });
 });
 
-describe('MLX required-argument grammar fallback', () => {
+describe('MLX required-argument check', () => {
   it('detects only absent declared top-level fields', () => {
     const schema = {
       type: 'object',
@@ -413,7 +413,7 @@ describe('MLX required-argument grammar fallback', () => {
     expect(missingTopLevelRequiredToolArgs({ type: 'object' }, {})).toEqual([]);
   });
 
-  it('routes the retry through sequential decoding after an impossible assisted call', async () => {
+  it('refuses a call missing a required field without running it, and lets the model retry', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     const fetchImpl = (async (_url: string, init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
@@ -482,9 +482,9 @@ describe('MLX required-argument grammar fallback', () => {
 
     expect(calls).toEqual([]);
     expect(bodies).toHaveLength(2);
-    expect(bodies[0]?.tool_grammar).toEqual({ format: 'hermes', mode: 'name-and-params' });
-    expect(bodies[0]?.disable_speculation).toBeUndefined();
-    expect(bodies[1]?.disable_speculation).toBe(true);
+    // oMLX enforces no tool grammar, so nothing grammar-shaped goes out.
+    expect(bodies[0]?.tool_grammar).toBeUndefined();
+    expect(bodies[1]?.disable_speculation).toBeUndefined();
     await session.disconnect();
   });
 });

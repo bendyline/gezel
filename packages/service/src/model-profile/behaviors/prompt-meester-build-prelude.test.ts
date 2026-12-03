@@ -85,6 +85,20 @@ describe('PromptMeesterBuildPrelude', () => {
     expect(looksLikeNewBuildRequest('Set up a team workspace')).toBe(true);
   });
 
+  it('does not read a build the person rules out as a build request', () => {
+    expect(
+      looksLikeNewBuildRequest(
+        'Render a single image of a sunset as sunset.png. Use the image tool; no need to build a website around it.',
+      ),
+    ).toBe(false);
+    expect(looksLikeNewBuildRequest("I don't want to build an app, just a list of ideas")).toBe(
+      false,
+    );
+    // A negation reaches only its own clause.
+    expect(looksLikeNewBuildRequest('No, build me a website for the bakery')).toBe(true);
+    expect(looksLikeNewBuildRequest('Not a game. Build me a website instead')).toBe(true);
+  });
+
   it('matches its effective tool surface', () => {
     const out = PromptMeesterBuildPrelude.userPromptPrelude!(
       turnCtx({ userText: 'Can you create a Frogger-style browser game?' }),

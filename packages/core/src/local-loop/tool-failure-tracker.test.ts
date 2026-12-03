@@ -449,6 +449,58 @@ describe('ToolFailureTracker — a refused fragment write', () => {
   });
 });
 
+describe('ToolFailureTracker — text written to an image path', () => {
+  const refusal =
+    'ERROR: sunset.png is a raster image, and text written to it is not an image. To make it, render it with `generate_image({ prompt, saveAs: "sunset.png" })`, or copy an existing image with `copy_artifact_to_workspace`. When vector art will do, write SVG markup to a .svg path instead.';
+
+  it('names the image tool from the first refusal and never prescribes a line edit', () => {
+    const t = new ToolFailureTracker({ surgicalEditsAvailable: true });
+    const first = t.recordResult('write_file', refusal);
+    expect(first).toMatchObject({
+      shouldAbort: false,
+      count: 1,
+      sourceFailureKind: 'raster-image',
+    });
+    expect(first.output).toContain('Nothing was written');
+    expect(first.output).toContain('next call must be `generate_image`');
+    expect(first.output).not.toContain('replace_lines');
+  });
+
+  it('stops the turn at the second refusal with an image-shaped abort', () => {
+    const t = new ToolFailureTracker({ surgicalEditsAvailable: true });
+    t.recordResult('write_file', refusal);
+    const second = t.recordResult('write_file', refusal);
+    expect(second).toMatchObject({
+      shouldAbort: true,
+      count: 2,
+      sourceFailureKind: 'raster-image',
+    });
+    const abort = ToolFailureTracker.buildAbort({
+      providerLabel: 'Mac AI',
+      toolName: 'write_file',
+      count: second.count,
+      surgicalEditsAvailable: true,
+      sourceFailureKind: 'raster-image',
+    });
+    expect(abort.message).toContain('was refused 2 times');
+    expect(abort.message).toContain('the tool the refusal named');
+    expect(abort.message).not.toContain('replace_lines');
+    expect(abort.message).not.toMatch(/corrupt/i);
+    expect(abort.userMessage).toContain('writing text into an image file');
+  });
+
+  it('names no image tool when the refusal offered none', () => {
+    const t = new ToolFailureTracker();
+    const first = t.recordResult(
+      'write_artifact',
+      'ERROR: logo.png is a raster image, and text written to it is not an image. No tool on your roster this turn can make one; say so in your reply. When vector art will do, write SVG markup to a .svg path instead.',
+    );
+    expect(first.sourceFailureKind).toBe('raster-image');
+    expect(first.output).not.toContain('generate_image');
+    expect(first.output).toContain('no tool on your roster can make the image');
+  });
+});
+
 describe('ToolFailureTracker — reads of a path that does not exist', () => {
   const notFound = 'ERROR: read_file "tasks/1/scope.md": not found';
 

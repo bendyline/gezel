@@ -55,20 +55,16 @@ if (entries.length) {
   const added = existing.slice();
   const clean = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   for (const entry of entries) {
-    const subject = clean(entry?.subject),
-      quote = clean(entry?.quote),
-      status = entry?.status;
+    const subject = clean(entry?.subject);
+    const quote = clean(entry?.quote);
+    const status = entry?.status;
     if (!subject || !quote || !['recollection', 'uncertain', 'conflict'].includes(status))
       throw new Error(
         'Each passage needs a subject, an exact interview quote and status recollection, uncertain or conflict.',
       );
     if (!transcript.includes(normalize(quote)))
       throw new Error(
-        'The passage for ' +
-          subject +
-          ' was not found in ' +
-          interview +
-          '. Copy words from the filed interview.',
+        `The passage for ${subject} was not found in ${interview}. Copy words from the filed interview.`,
       );
     const prior = added.find((record): record is { status: unknown } => {
       if (!record || typeof record !== 'object') return false;
@@ -87,6 +83,6 @@ if (entries.length) {
   }
   if (added.length !== existing.length) {
     tree.interviewEvidence = added;
-    await gezel.fs.writeIfUnchanged(register, original, JSON.stringify(tree, null, 2) + '\n');
+    await gezel.fs.writeIfUnchanged(register, original, `${JSON.stringify(tree, null, 2)}\n`);
   }
 }

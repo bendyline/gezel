@@ -14,11 +14,10 @@
  *    local engine.
  *
  * Anything a prompt says about call syntax comes from here, keyed on the
- * same family → format map the MLX grammar uses, so prompt, grammar, and
- * salvage parser describe one shape. `tool-call-idiom-examples.json` holds
- * calls written in each idiom: `tool-call-idiom.test.ts` runs them through
- * the salvage parser, `tool_grammar_modeltest.py` through the grammar on
- * real tokenizers.
+ * family → format map in tool-grammar.ts, so prompt and salvage parser
+ * describe one shape. `tool-call-idiom-examples.json` holds calls written in
+ * each idiom, and `tool-call-idiom.test.ts` runs them through the salvage
+ * parser.
  *
  * Say nothing about syntax the chat template already teaches. An idiom
  * carries only what the template leaves out.

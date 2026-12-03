@@ -703,13 +703,7 @@
     "role": "general",
     "name": "Photo Cull & Rank",
     "description": "Rank and cull a set of photos by objective quality — sharpness/focus, exposure, composition, eyes-open/expression for people, and duplicate-of-a-better-shot — to surface the keepers and justify the rejects. Lock the scoring CRITERIA and weights FIRST (what 'good' means for this set: a portrait shoot weights expression, a landscape weights sharpness and horizon) because an unstated rubric makes the cull arbitrary; then score every photo and produce a ranked report with keep/reject and reasons. Covers photo culling, image quality ranking, best-shot selection, photo curation, and burst/best-of selection.",
-    "tags": [
-      "photo",
-      "culling",
-      "quality",
-      "ranking",
-      "curation"
-    ],
+    "tags": ["photo", "culling", "quality", "ranking", "curation"],
     "triggers": [
       "cull my photos",
       "rank photos by quality",

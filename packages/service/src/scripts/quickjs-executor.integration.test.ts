@@ -491,8 +491,8 @@ describe('QuickJS worker through ScriptRunner', () => {
   });
 
   it('removes internal source references from public notices without suppressing aggregate results', async () => {
-    const scopeFile = 'scope.md',
-      file = 'summary.md';
+    const scopeFile = 'scope.md';
+    const file = 'summary.md';
     await store.writeProjectArtifact('default', scopeFile, 'Internal file: poll/responses.csv');
     const check = async (notice: string) => {
       await store.writeProjectArtifact('default', file, notice);
@@ -511,17 +511,17 @@ describe('QuickJS worker through ScriptRunner', () => {
   });
 
   it('keeps the spoken inventory aligned with the selected texts and actual recordings', async () => {
-    const file = 'audio/manifest.json',
-      scopeFile = 'tasks/1/scope.json',
-      voice = 'af_heart',
-      sources = ['notices/first.txt', 'notices/last.md'];
+    const file = 'audio/manifest.json';
+    const scopeFile = 'tasks/1/scope.json';
+    const voice = 'af_heart';
+    const sources = ['notices/first.txt', 'notices/last.md'];
     for (const path of sources)
-      await store.writeProjectWorkspaceFile('default', path, 'Sample ' + path);
+      await store.writeProjectWorkspaceFile('default', path, `Sample ${path}`);
     await store.writeProjectArtifact('default', scopeFile, JSON.stringify({ sources, voice }));
     const tracks = sources.map((source, i) => ({
       source,
       voice,
-      audio: 'audio/track-' + i + '.wav',
+      audio: `audio/track-${i}.wav`,
       durationSeconds: 4,
     }));
     for (const t of tracks)
@@ -539,7 +539,7 @@ describe('QuickJS worker through ScriptRunner', () => {
     };
     expect(await grade(tracks)).toBe('approve');
     expect(await grade(tracks.slice(0, 1))).toBe('reject');
-    expect(await grade(tracks.toReversed())).toBe('reject');
+    expect(await grade([...tracks].reverse())).toBe('reject');
     expect(await grade(tracks.map((t) => ({ ...t, audio: tracks[0]!.audio })))).toBe('reject');
     expect(await grade(tracks.map((t) => ({ ...t, audio: 'audio/made-up.wav' })))).toBe('reject');
     expect(await grade(tracks.map((t) => ({ ...t, voice: 'bm_george' })))).toBe('reject');
@@ -589,9 +589,9 @@ describe('QuickJS worker through ScriptRunner', () => {
   });
 
   it('adds quoted interview evidence without replacing prior records or publishing part of an invalid batch', async () => {
-    const interview = 'interviews/july.md',
-      evidence = 'tasks/1/evidence.json',
-      register = 'tree.json';
+    const interview = 'interviews/july.md';
+    const evidence = 'tasks/1/evidence.json';
+    const register = 'tree.json';
     const person = { id: 'fred', name: 'Fred', born: 1921, note: 'Whereabouts unknown after 1936' };
     const base = { family: 'River', people: [person], unrelated: { event: 'school opening' } };
     await store.writeProjectWorkspaceFile('default', register, JSON.stringify(base));
@@ -599,7 +599,7 @@ describe('QuickJS worker through ScriptRunner', () => {
     await store.writeProjectWorkspaceFile(
       'default',
       interview,
-      'Teller: ' + passage + ' I do not know which brother went.',
+      `Teller: ${passage} I do not know which brother went.`,
     );
     const entry = { subject: 'Fred’s shop', quote: passage, status: 'recollection' };
     const file = async (entries: unknown[]) => {
@@ -691,8 +691,8 @@ describe('QuickJS worker through ScriptRunner', () => {
   });
 
   it('keeps protected CSV fields with their original identifiers through deduplication', async () => {
-    const sourceFile = 'original.csv',
-      file = 'clean.csv';
+    const sourceFile = 'original.csv';
+    const file = 'clean.csv';
     await store.writeProjectWorkspaceFile(
       'default',
       sourceFile,
@@ -716,8 +716,8 @@ describe('QuickJS worker through ScriptRunner', () => {
   });
 
   it('checks sender-provided email links and the approved links in the design', async () => {
-    const designFile = 'tasks/1/design.md',
-      file = 'email.html';
+    const designFile = 'tasks/1/design.md';
+    const file = 'email.html';
     await store.writeProjectArtifact(
       'default',
       designFile,

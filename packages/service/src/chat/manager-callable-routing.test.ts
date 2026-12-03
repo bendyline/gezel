@@ -19,7 +19,7 @@ const noopMemory = {
   getRecent: async () => '',
 } as unknown as MemoryManager;
 
-describe('ChatManager — coordinator routing clamps on a decode-time grammar', () => {
+describe('ChatManager — coordinator routing clamps on MLX', () => {
   // The prompt bytes under test do not depend on embeddings; loading the
   // embedder for the routing preview cost 12 s of this test's 14.6 s.
   beforeEach(() => {
@@ -29,11 +29,12 @@ describe('ChatManager — coordinator routing clamps on a decode-time grammar', 
     vi.unstubAllEnvs();
   });
 
-  it('keeps an MLX meester prompt byte-identical when a build request routes the turn', async () => {
-    // gemma4-e4b on MLX: the build clamp swapped a 60-tool roster for the
-    // 30-tool router surface, rewrote the prompt at token 1,126, and the
-    // sliding-window cache — which cannot trim — re-prefilled all 6,420
-    // tokens. With a decode-time grammar the clamp narrows what is callable.
+  it('narrows the roster an MLX meester sees when a build request routes the turn', async () => {
+    // The previous MLX server confined tool calls with a decode-time grammar,
+    // so the clamp could narrow only what was callable and keep the prompt
+    // byte-identical. oMLX enforces no tool grammar, so the clamp narrows the
+    // rendered roster, as on every other engine; oMLX's content-keyed cache
+    // reuses the prompt up to the roster and re-prefills the rest.
     const home = await mkdtemp(join(tmpdir(), 'gezel-mlx-meester-callable-'));
     const localStore = new Store({ home });
     await localStore.ensureLayout();
@@ -64,17 +65,12 @@ describe('ChatManager — coordinator routing clamps on a decode-time grammar', 
 
       const [ordinary, routed] = localMock.calls.filter((c) => c.kind === 'create');
       expect(routed).toBeDefined();
-      expect(routed!.opts!.systemMessage).toBe(ordinary!.opts!.systemMessage);
-      expect(routed!.opts!.toolAllowlist).toEqual(ordinary!.opts!.toolAllowlist);
       expect(ordinary!.opts!.toolAllowlist!.has('write_artifact')).toBe(true);
-
-      expect(ordinary!.opts!.callableToolRestriction).toBeUndefined();
-      const restriction = routed!.opts!.callableToolRestriction!;
       // A small model routes through start_work by default.
-      expect(restriction.builtins.has('start_work')).toBe(true);
-      expect(restriction.builtins.has('start_project')).toBe(false);
-      expect(restriction.builtins.has('write_artifact')).toBe(false);
-      expect(restriction.thirdParty).toBe(true);
+      expect(routed!.opts!.toolAllowlist!.has('start_work')).toBe(true);
+      expect(routed!.opts!.toolAllowlist!.has('write_artifact')).toBe(false);
+      expect(ordinary!.opts!.callableToolRestriction).toBeUndefined();
+      expect(routed!.opts!.callableToolRestriction).toBeUndefined();
     } finally {
       await localMgr.drainBackground();
       await localMgr.shutdown();

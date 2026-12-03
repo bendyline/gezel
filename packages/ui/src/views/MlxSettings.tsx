@@ -142,25 +142,6 @@ export function MlxSettings({ config, onConfigChanged }: Props) {
     }
   }, [packageSpecDraft, onConfigChanged]);
 
-  const saveKvBits = useCallback(
-    async (value: number) => {
-      setSaving('saving');
-      try {
-        const next = await api.updateConfig({
-          // 0 = off, the default — send null to clear the pinned value.
-          // undefined is stripped by JSON.stringify and never clears it.
-          mlxKvBits: value === 0 ? null : value,
-        });
-        onConfigChanged(next);
-        setSaving('saved');
-        setTimeout(() => setSaving('idle'), 1200);
-      } catch {
-        setSaving('idle');
-      }
-    },
-    [onConfigChanged],
-  );
-
   const saveDefaultModel = useCallback(
     async (value: string | undefined) => {
       setSaving('saving');
@@ -389,11 +370,11 @@ export function MlxSettings({ config, onConfigChanged }: Props) {
 
           <div className="new-row" style={{ marginTop: '0.5rem', alignItems: 'center' }}>
             <label className="muted" style={{ fontSize: 'var(--text-md)', minWidth: '12rem' }}>
-              mlx-lm package spec
+              mlx-vlm package spec
             </label>
             <input
               type="text"
-              placeholder="e.g. mlx-lm==0.25.3 (blank → latest)"
+              placeholder="e.g. mlx-vlm==0.8.1 (blank → the tested pin)"
               value={packageSpecDraft}
               onChange={(e) => setPackageSpecDraft(e.target.value)}
               style={{ flex: 1 }}
@@ -406,29 +387,6 @@ export function MlxSettings({ config, onConfigChanged }: Props) {
               Save
             </button>
           </div>
-
-          <div className="new-row" style={{ marginTop: '0.5rem', alignItems: 'center' }}>
-            <label className="muted" style={{ fontSize: 'var(--text-md)', minWidth: '12rem' }}>
-              KV cache quantization
-            </label>
-            <select
-              value={String(config?.mlxKvBits ?? 0)}
-              onChange={(e) => void saveKvBits(Number(e.target.value))}
-              style={{ flex: 1 }}
-            >
-              <option value="0">Off — full precision (default)</option>
-              <option value="8">8-bit — about half the memory, near-lossless</option>
-              <option value="6">6-bit — smaller still</option>
-              <option value="4">4-bit — smallest, some quality loss</option>
-            </select>
-          </div>
-          <p className="muted small" style={{ marginTop: '0.35rem' }}>
-            Compresses the conversation history the model keeps in memory. That history is the
-            biggest cost in a long chat — on a large model with a 256K context it can outweigh the
-            model itself — and 8-bit roughly halves it at close to no quality cost. Only applies
-            while the engine serves one chat at a time; when it is set up to handle several at once,
-            the history stays at full precision. Takes effect the next time the engine starts.
-          </p>
         </section>
       </details>
     </div>

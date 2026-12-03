@@ -130,6 +130,7 @@
     "eval:judge-sweep:unleased": "pnpm --filter @bendyline/gezel-evals run judge-sweep",
     "eval:postmortems": "node scripts/run-with-dependency-lease.mjs --direct-node evals/src/bin/render-postmortems.ts",
     "eval:postmortems:unleased": "pnpm --filter @bendyline/gezel-evals run postmortems",
+    "eval:compare-engines": "node scripts/run-with-dependency-lease.mjs --direct-node evals/src/bin/compare-engines.ts",
     "eval:viewer": "node scripts/run-with-dependency-lease.mjs eval:viewer:unleased",
     "eval:viewer:unleased": "pnpm --filter @bendyline/gezel-eval-viewer run dev",
     "eval:viewer:build": "node scripts/run-with-dependency-lease.mjs eval:viewer:build:unleased",

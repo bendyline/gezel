@@ -317,8 +317,18 @@ Khronos **Vulkan-Headers** (Apache-2.0 OR MIT). The bundled Vulkan loader
 compiles in **cJSON** (MIT, © 2009 Dave Gamble, with Khronos, Valve and LunarG
 notices on the loader's copy). The license texts these notices
 require ship in `native/licenses/` with every native artifact. `uv` is used only to bootstrap the managed Python venv for
-the MLX provider — the MLX framework and `mlx-vlm` are installed into
-that venv at runtime (Apache-2.0/MIT) and are not bundled. The `duckdb` CLI —
+the MLX provider. The MLX engine is **oMLX** (Apache-2.0, © 2025 oMLX
+contributors, https://github.com/jundot/omlx), whose engine layer Gezel's
+`gezel_mlx_server.py` embeds; it is installed into that venv at runtime from
+oMLX's own release wheels, together with the MLX framework, `mlx-lm` and
+`mlx-vlm` (MIT) from PyPI, and none of them is bundled. oMLX's README credits
+code adapted from vllm-mlx, MLX and mlx-lm (MIT), MTPLX, mlx-serve (MIT),
+TensorFold, Splash and dflash-mlx (Apache-2.0); its license and those notices
+ship inside the wheel. oMLX's Lightning MTP verify kernels are powered by
+**MTPLX** (Apache-2.0, © 2026 Youssof Altoukhi,
+https://github.com/youssofal/mtplx), whose NOTICE asks products built on it to
+show "Powered by MTPLX" with that link where users can see it; on a Mac, Gezel
+shows it under Settings → About → Legal and privacy. The `duckdb` CLI —
 the query engine for observation corpora — is listed under **Bundled
 application runtimes** above rather than here: like Node.js and pnpm it is a
 precompiled binary we redistribute exactly as its upstream published it,

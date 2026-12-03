@@ -133,7 +133,7 @@ async function evaluateOne(
           html
             ? block.replace(
                 /^([^\n]+)/,
-                (header) => header + '\n' + header.replace(/[^|]+/g, '---'),
+                (header) => `${header}\n${header.replace(/[^|]+/g, '---')}`,
               )
             : block,
         );

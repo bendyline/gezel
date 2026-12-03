@@ -1,0 +1,236 @@
+"""Stdlib tests for gezel_mlx_protocol.py; the image cases also need Pillow.
+
+Run: python3 gezel_mlx_protocol_test.py
+"""
+
+import base64
+import json
+import os
+import struct
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import gezel_mlx_protocol as protocol  # noqa: E402
+
+
+def png(color=(255, 0, 0), size=8) -> bytes:
+    raw = b"".join(b"\x00" + bytes(color) * size for _ in range(size))
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff))
+
+    ihdr = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+
+
+def test_reasoning_open_header():
+    assert protocol.prompt_opens_reasoning("<|im_start|>assistant\n<think>\n")
+    assert protocol.prompt_opens_reasoning("<start_of_turn>model\n<|channel>thought\n")
+    assert protocol.prompt_opens_reasoning("[THINK]")
+    assert not protocol.prompt_opens_reasoning("<think>done</think>\n\nanswer")
+    assert not protocol.prompt_opens_reasoning("<|im_start|>assistant\n")
+    assert not protocol.prompt_opens_reasoning("")
+
+
+def test_leading_echo():
+    def run(opener, pieces):
+        echo = protocol.LeadingEcho(opener)
+        return "".join(echo.feed(p) for p in pieces) + echo.finish()
+
+    assert protocol.reasoning_opener("<|im_start|>assistant\n<think>\n") == "<think>"
+    assert protocol.reasoning_opener("<start_of_turn>model\n<|channel>thought\n") == "<|channel>thought"
+    assert protocol.reasoning_opener("plain") is None
+    assert run("<think>", ["<think>\nWe need", " to add"]) == "We need to add"
+    assert run("<think>", ["<thi", "nk>", "\nok</think>done"]) == "ok</think>done"
+    assert run("<think>", ["We need", " more"]) == "We need more"
+    assert run("<think>", ["<th"]) == "<th"
+    assert run(None, ["<think>x"]) == "<think>x"
+    assert run("<|channel>thought", ["<|channel>thought\nplan<channel|>answer"]) == "plan<channel|>answer"
+
+
+def test_scrub_keeps_tool_markers():
+    assert protocol.scrub("<eos><|tool_response><eos>") == ""
+    kept = "<|tool_call>call:write_file{}<tool_call|>"
+    assert protocol.scrub(kept) == kept
+    assert protocol.scrub("<tool_call>\n<function=x>\n</function>\n</tool_call>") == \
+        "<tool_call>\n<function=x>\n</function>\n</tool_call>"
+    assert protocol.scrub("a<|im_end|>b") == "ab"
+    assert protocol.scrub(None) == ""
+
+
+def test_tool_call_deltas():
+    calls = protocol.tool_call_deltas([
+        {"id": "c1", "name": "write_file", "arguments": {"path": "a.txt"}},
+        {"name": ""},
+        {"function": {"name": "read_file", "arguments": "{\"path\": \"b\"}"}},
+        "not a call",
+    ])
+    assert [c["function"]["name"] for c in calls] == ["write_file", "read_file"]
+    assert [c["index"] for c in calls] == [0, 1]
+    assert calls[0]["id"] == "c1" and calls[1]["id"].startswith("call_")
+    assert json.loads(calls[0]["function"]["arguments"]) == {"path": "a.txt"}
+    assert calls[1]["function"]["arguments"] == "{\"path\": \"b\"}"
+    assert protocol.tool_call_deltas(None) == []
+
+
+def test_finish_reason():
+    assert protocol.finish_reason("length", True) == "length"
+    assert protocol.finish_reason("stop", True) == "tool_calls"
+    assert protocol.finish_reason(None, False) == "stop"
+
+
+def test_usage_rates_wait_for_a_second_token():
+    now = [100.0]
+    usage = protocol.Usage(started=99.0, clock=lambda: now[0])
+    usage.update(SimpleNamespace(completion_tokens=1, new_text="a", prompt_tokens=1000, cached_tokens=600))
+    first = usage.as_dict()
+    assert first["generation_tps"] == 0.0, first
+    assert first["prompt_tps"] == 400.0, first
+    assert first["input_tokens"] == 1000 and first["cached_tokens"] == 600
+    now[0] = 102.0
+    usage.update(SimpleNamespace(completion_tokens=21, new_text="b", prompt_tokens=0, cached_tokens=0))
+    later = usage.as_dict()
+    assert later["generation_tps"] == 10.0, later
+    assert later["output_tokens"] == 21 and later["total_tokens"] == 1021
+    assert later["cached_tokens"] == 600, "a zero in a later output must not erase the count"
+
+
+def test_sse_chunk_shape():
+    usage = protocol.Usage(started=0.0, clock=lambda: 1.0)
+    line = protocol.sse_chunk("id1", "m", {"content": "hi"}, usage, "stop")
+    assert line.startswith("data: ") and line.endswith("\n\n")
+    body = json.loads(line[6:])
+    assert body["choices"][0] == {"index": 0, "delta": {"content": "hi"}, "finish_reason": "stop"}
+    assert set(body["usage"]) == {"input_tokens", "output_tokens", "total_tokens", "prompt_tps",
+                                  "generation_tps", "cached_tokens"}
+
+
+def test_reasoning_tag_for():
+    assert protocol.reasoning_tag_for("qwen3_5", False) == "qwen_3_5"
+    assert protocol.reasoning_tag_for("qwen3_5_moe", True) == "qwen_3_5"
+    assert protocol.reasoning_tag_for("qwen3", False) == "qwen_3"
+    assert protocol.reasoning_tag_for("gemma4_unified", False) == "gemma_4"
+    assert protocol.reasoning_tag_for("llama", True) == "qwen_3"
+    assert protocol.reasoning_tag_for("llama", False) is None
+    assert protocol.reasoning_tag_for(None, False) is None
+
+
+def test_template_kwargs_and_stops():
+    assert protocol.template_kwargs(None, None) is None
+    assert protocol.template_kwargs({"enable_thinking": False}, None) == {"enable_thinking": False}
+    assert protocol.template_kwargs({}, "{{x}}") == {"chat_template": "{{x}}"}
+    assert protocol.stop_list(None) is None
+    assert protocol.stop_list("") is None
+    assert protocol.stop_list("END") == ["END"]
+    assert protocol.stop_list(["a", "", None, "b"]) == ["a", "b"]
+
+
+def test_restore_tool_call_types():
+    msgs = [{"role": "user", "content": "x"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "1", "function": {"name": "f"}},
+                                                               {"id": "2", "type": "custom", "function": {}}]}]
+    protocol.restore_tool_call_types(msgs)
+    assert msgs[1]["tool_calls"][0]["type"] == "function"
+    assert msgs[1]["tool_calls"][1]["type"] == "custom"
+
+
+def test_fold_leading_system():
+    msgs = [{"role": "system", "content": "Be terse."}, {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "hello"}]
+    folded = protocol.fold_leading_system(msgs)
+    assert folded == [{"role": "user", "content": "Be terse.\n\nhi"}, {"role": "assistant", "content": "hello"}]
+    assert msgs[1]["content"] == "hi", "the input must not change"
+    parts = protocol.fold_leading_system([{"role": "system", "content": "S"},
+                                          {"role": "user", "content": [{"type": "image_url"}]}])
+    assert parts[0]["content"][0] == {"type": "text", "text": "S"}
+    assert protocol.fold_leading_system([{"role": "user", "content": "hi"}]) is None
+    assert protocol.fold_leading_system([{"role": "system", "content": "S"},
+                                         {"role": "assistant", "content": "x"}]) is None
+
+
+def test_template_repairs():
+    msgs = [{"role": "user", "content": "x"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function",
+                                                                "function": {"name": "f", "arguments": {"a": 1}}}]},
+            {"role": "tool", "content": "ok"}]
+    repair, fixed = protocol.template_repair('can only concatenate str (not "dict") to str', msgs)
+    assert repair and fixed[1]["tool_calls"][0]["function"]["arguments"] == '{"a": 1}'
+    assert msgs[1]["tool_calls"][0]["function"]["arguments"] == {"a": 1}, "the input must not change"
+    assert protocol.stringify_tool_arguments(fixed) is None
+    repair, fixed = protocol.template_repair("Conversation roles must alternate user/assistant",
+                                             [{"role": "system", "content": "S"}, {"role": "user", "content": "u"}])
+    assert fixed == [{"role": "user", "content": "S\n\nu"}]
+    assert protocol.template_repair("something else", msgs) == ("", None)
+
+
+def test_text_of():
+    assert protocol.text_of(None) == ""
+    assert protocol.text_of("x") == "x"
+    assert protocol.text_of([{"type": "text", "text": "a"}, {"text": "b"}]) == "a\nb"
+    try:
+        protocol.text_of([{"type": "image_url", "image_url": {"url": "http://x"}}])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("an image part in content must be refused")
+
+
+def test_sweep_legacy_cache():
+    with tempfile.TemporaryDirectory() as root:
+        fp = Path(root) / "abc"
+        (fp / "omlx-cache").mkdir(parents=True)
+        (fp / "omlx-cache" / "block.safetensors").write_text("x")
+        (fp / "sess-1.safetensors").write_text("x")
+        (fp / "sess-1.json").write_text("{}")
+        (Path(root) / "abc-vision").mkdir()
+        (Path(root) / "abc-vision" / "s.safetensors").write_text("x")
+        (Path(root) / "other").mkdir()
+        (Path(root) / "other" / "keep.safetensors").write_text("x")
+        assert protocol.sweep_legacy_cache(root, "abc") == 3
+        assert (fp / "omlx-cache" / "block.safetensors").exists()
+        assert not (fp / "sess-1.safetensors").exists()
+        assert not (Path(root) / "abc-vision").exists()
+        assert (Path(root) / "other" / "keep.safetensors").exists()
+        assert protocol.sweep_legacy_cache(root, "abc") == 0
+    assert protocol.sweep_legacy_cache(None, "abc") == 0
+
+
+def test_image_parts():
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        print("SKIP image parts: Pillow is not installed")
+        return
+    good = base64.b64encode(png()).decode()
+    parts = protocol.image_parts([good], protocol.ImageBudget())
+    assert parts[0]["type"] == "image_url"
+    assert parts[0]["image_url"]["url"].startswith("data:image/png;base64,iVBOR")
+    budget = protocol.ImageBudget()
+    for bad, why in [("not base64!", "invalid base64"),
+                     (base64.b64encode(b"GIF89a" + b"\x00" * 20).decode(), "a GIF")]:
+        try:
+            protocol.image_parts([bad], budget)
+        except Exception:
+            continue
+        raise AssertionError(f"{why} must be refused")
+    budget = protocol.ImageBudget()
+    budget.count = protocol.MAX_IMAGES
+    try:
+        protocol.image_parts([good], budget)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("more than MAX_IMAGES images must be refused")
+
+
+if __name__ == "__main__":
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    for test in tests:
+        test()
+    print(f"PASS gezel_mlx_protocol ({len(tests)} tests)")

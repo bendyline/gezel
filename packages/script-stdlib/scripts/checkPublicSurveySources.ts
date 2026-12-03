@@ -11,7 +11,10 @@ export const meta = defineScript({
       description: 'Final notice in the drawer. Omit to check the scope before analysis.',
     },
     privateFiles: { type: 'string', description: 'Internal-only paths, one per line.' },
-    sharingFile: { type: 'string', description: 'Workspace file with the organizer’s sharing instructions.' },
+    sharingFile: {
+      type: 'string',
+      description: 'Workspace file with the organizer’s sharing instructions.',
+    },
     scopeFile: {
       type: 'string',
       required: true,
@@ -31,7 +34,10 @@ const paths = [
     ...scope.matchAll(/^[ \t]*(?:[-*] )?(?:\*\*)?Internal file:(?:\*\*)?[ \t]*(.+?)[ \t]*$/gim),
   ].map((m) => {
     const value = m[1]!.trim();
-    return value.match(/^[\x60<]([^\x60>]+)[\x60>]/)?.[1] ?? value.replace(/\s+(?:\[\d+\]|\(.*\)).*$/, '');
+    return (
+      value.match(/^[\x60<]([^\x60>]+)[\x60>]/)?.[1] ??
+      value.replace(/\s+(?:\[\d+\]|\(.*\)).*$/, '')
+    );
   }),
 ];
 const target = (s: string) =>
@@ -48,18 +54,25 @@ const pathsInNotice = paths.map(target).filter((p) => p && body.includes(p));
 let missingInstruction = false;
 if (gezel.input.sharingFile) {
   const instructions = await gezel.fs.read(String(gezel.input.sharingFile));
-  const line = scope.match(/^\s*(?:[-*] )?(?:\*\*)?Sharing instruction:(?:\*\*)?[ \t]*(.+)$/im)?.[1];
-  const plain = (s:string) => s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  const line = scope.match(
+    /^\s*(?:[-*] )?(?:\*\*)?Sharing instruction:(?:\*\*)?[ \t]*(.+)$/im,
+  )?.[1];
+  const plain = (s: string) =>
+    s
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
   const quote = plain((line ?? '').replace(/\s*\[\d+\]\s*$/, ''));
-  missingInstruction = !quote || !(' '+plain(instructions)+' ').includes(' '+quote+' ');
+  missingInstruction = !quote || !` ${plain(instructions)} `.includes(` ${quote} `);
 }
 gezel.output(
   gateResult(
     !missingInstruction && !pathsInNotice.length,
-    missingInstruction ? 'Open '+String(gezel.input.sharingFile)+' with read_file. Copy the applicable instruction on its own line starting “Sharing instruction:” in the scope.' : pathsInNotice.length
-      ? 'Remove internal references from the public notice: ' +
-          [...new Set(pathsInNotice)].join(', ') +
-          '. Cite a public aggregate or describe the poll without a file reference.'
-      : 'Internal references are absent from the notice.',
+    missingInstruction
+      ? `Open ${String(gezel.input.sharingFile)} with read_file. Copy the applicable instruction on its own line starting “Sharing instruction:” in the scope.`
+      : pathsInNotice.length
+        ? `Remove internal references from the public notice: ${[...new Set(pathsInNotice)].join(', ')}. Cite a public aggregate or describe the poll without a file reference.`
+        : 'Internal references are absent from the notice.',
   ),
 );

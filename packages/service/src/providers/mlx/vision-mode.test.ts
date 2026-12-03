@@ -3,7 +3,6 @@ import { TOOL_IMAGES_MESSAGE } from '@bendyline/gezel-inference/internal/provide
 import {
   MlxVisionMode,
   describeVisionNeed,
-  mlxCacheFingerprint,
   resolveMlxVisionPolicy,
   unseenToolImagesNote,
 } from '@bendyline/gezel-inference/internal/providers/mlx/vision-mode';
@@ -57,10 +56,12 @@ function fakeEngine(
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('MLX vision policy', () => {
-  it('defaults to on-demand and lets an explicit per-model choice win', () => {
+  it('serves images whenever the checkpoint has a tower, unless turned off', () => {
+    // oMLX loads the vision tower with the model; only an explicit per-model
+    // `false` launches it text-only.
     const policy = (preference: 'on' | 'off' | 'default', hasVisionTower = true) =>
       resolveMlxVisionPolicy({ preference, hasVisionTower });
-    expect(policy('default')).toBe('on-demand');
+    expect(policy('default')).toBe('always');
     expect(policy('on')).toBe('always');
     expect(policy('off')).toBe('never');
     expect(policy('on', false)).toBe('never');
@@ -82,11 +83,6 @@ describe('MLX vision policy', () => {
     expect(new MlxVisionMode('on-demand').takeLaunch()).toBe(false);
     expect(new MlxVisionMode('always').takeLaunch()).toBe(true);
     expect(new MlxVisionMode('never').takeLaunch()).toBe(false);
-  });
-
-  it('keeps text-tower caches on the historical fingerprint and segments vision ones', () => {
-    expect(mlxCacheFingerprint('abc123', false)).toBe('abc123');
-    expect(mlxCacheFingerprint('abc123', true)).not.toBe('abc123');
   });
 
   it('names why a request needs the vision tower', () => {

@@ -141,10 +141,11 @@ of the OS, the engines link only system frameworks plus their own bundled
 dylibs, and AppleClang links no OpenMP runtime.
 
 The engines' 13.3 is not the product floor. Gezel as a whole requires
-**macOS 14 Sonoma or newer** (`mac.minimumSystemVersion` in
-`packages/app/electron-builder.yml`), because the service tree ships
-prebuilt sqlite-vec and ONNX Runtime Mach-Os, which back memory and
-embeddings and declare 14.0. The same value becomes the app's
+**macOS 15 Sequoia or newer** (`mac.minimumSystemVersion` in
+`packages/app/electron-builder.yml`). The service tree's prebuilt sqlite-vec
+and ONNX Runtime Mach-Os, which back memory and embeddings, declare 14.0,
+and the MLX engine (oMLX) installs wheels built for macOS 15. The same
+value becomes the app's
 `LSMinimumSystemVersion`, the PKG's `allowed-os-versions`, and the
 `minimumSystemVersion` stamped into `latest-mac.yml`, which is what stops an
 installed Gezel on an older macOS from being offered the update.

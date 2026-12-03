@@ -5182,17 +5182,22 @@ export class ChatManager extends LocalEngineRuntime {
           .then((entries) => entries.filter((e) => !e.isDirectory).map((e) => e.path));
       }
     }
-    const { seed, outputInstruction, dispatchStep, requiresExactOutcome, artifactCheckpointOutcome } =
-      buildStepDispatchSeed({
-        ...(args.kind ? { kind: args.kind } : {}),
-        task: taskRecord,
-        taskRef: args.taskRef,
-        stepId: dispatchStepId,
-        selfHandoff,
-        ...(fromGezelDisplayName ? { fromGezelDisplayName } : {}),
-        resumedExisting,
-        persistedArtifacts,
-      });
+    const {
+      seed,
+      outputInstruction,
+      dispatchStep,
+      requiresExactOutcome,
+      artifactCheckpointOutcome,
+    } = buildStepDispatchSeed({
+      ...(args.kind ? { kind: args.kind } : {}),
+      task: taskRecord,
+      taskRef: args.taskRef,
+      stepId: dispatchStepId,
+      selfHandoff,
+      ...(fromGezelDisplayName ? { fromGezelDisplayName } : {}),
+      resumedExisting,
+      persistedArtifacts,
+    });
     // Fire-and-forget: the voorman's MCP tool call doesn't need to wait for
     // Maya's first turn to return. `send` already publishes error + done
     // events on its own bus, so a failure just surfaces in Maya's session

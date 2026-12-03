@@ -4,13 +4,7 @@
     "role": "general",
     "name": "Inbox Triage & Reply Drafts",
     "description": "Triage a batch of incoming emails or messages into priority buckets and draft replies for the ones that need them. Locks the triage rules and bucket taxonomy FIRST (urgent / needs-reply / FYI / archive, plus the criteria for each and a reply policy), then classifies every message deterministically against those rules, then a copywriter drafts on-voice replies only for the messages flagged needs-reply. The rules-before-triage ordering is what stops a small model from inventing ad-hoc categories and gives the reviewer something to grade. Use for inbox zero, support-queue triage, email sorting, message prioritization, and auto-drafting responses.",
-    "tags": [
-      "email",
-      "triage",
-      "inbox",
-      "automation",
-      "comms"
-    ],
+    "tags": ["email", "triage", "inbox", "automation", "comms"],
     "triggers": [
       "triage my inbox",
       "sort these emails",

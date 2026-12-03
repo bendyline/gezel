@@ -1,19 +1,11 @@
 /**
- * Runs the MLX sidecar's python suites so they actually gate.
+ * Runs the MLX engine server's python suites so they actually gate.
  *
- * Until now nothing executed them: `cache_seed_test.py` says so in its own
- * docstring ("No pytest harness is wired for the MLX python sidecar"), and the
- * companion vitest files pin only the *wiring* by reading the source. That was
- * a reasonable call when every suite needed mlx installed — a CI runner has no
- * MLX venv, so executing them would have failed everywhere.
+ * The server (gezel_mlx_server.py) starts oMLX's engine at import, so what a
+ * runner without an MLX venv can check lives in modules that import neither
+ * oMLX nor MLX, and their suites run on a bare python3.
  *
- * The tool-call converter changed that: `tool_call_stream.py` and
- * `tool_args_json.py` are pure-stdlib, so their suites run on a bare python3.
- * The differential halves that DO need `mlx_vlm` raise `_ReferenceUnavailable`
- * and report themselves as skipped, so the same command is meaningful on a
- * laptop with the venv and on a runner without it.
- *
- * Deliberately does not fail when python3 is missing: this is a sidecar for an
+ * Deliberately does not fail when python3 is missing: the MLX engine is
  * Apple-silicon-only engine, and a Linux CI box without python should not turn
  * the whole service suite red. It logs instead, so a silent skip is visible.
  */
@@ -32,31 +24,14 @@ const PYTHON_DIR = fileURLToPath(
  * exit 0 with no cases, so the marker is what separates green from silent.
  */
 const STDLIB_SUITES: ReadonlyArray<{ file: string; ranMarker: RegExp }> = [
-  { file: 'vision_inputs_test.py', ranMarker: /PASS vision inputs and scheduling/ },
-  { file: 'qwen3_5_text_compat_test.py', ranMarker: /PASS / },
-  { file: 'qwen4_ple_test.py', ranMarker: /PASS / },
-  { file: 'tool_call_stream_test.py', ranMarker: /PASS / },
-  { file: 'tool_args_json_test.py', ranMarker: /PASS / },
-  { file: 'tool_args_json_fuzz_test.py', ranMarker: /PASS / },
-  // Contract assertions are stdlib-only; grammar compilation runs too when
-  // the local MLX venv's llguidance package is available.
-  { file: 'tool_grammar_test.py', ranMarker: /PASS / },
-  // Same shape: request contracts on stdlib; with llguidance and an installed
-  // model's tokenizer it also proves the JSON grammar accepts and rejects.
-  { file: 'response_format_test.py', ranMarker: /PASS / },
-  // Pure stdlib for the list contract; with the MLX venv it also drives
-  // mlx_lm's real BatchGenerator to prove a grammar survives the wave after
-  // an unconstrained one.
-  { file: 'batch_processors_test.py', ranMarker: /PASS / },
-  // cache_seed_test.py predates this runner and was never executed by
-  // anything — its own docstring says "No pytest harness is wired for the
-  // MLX python sidecar". It is pure stdlib, so it can simply gate.
-  { file: 'cache_seed_test.py', ranMarker: /all cache_seed tests passed/ },
-  { file: 'cache_persist_test.py', ranMarker: /PASS / },
-  { file: 'template_stability_test.py', ranMarker: /PASS / },
-  { file: 'prompt_reasoning_test.py', ranMarker: /PASS prompt reasoning controls/ },
-  { file: 'spec_decode_test.py', ranMarker: /all spec_decode tests passed/ },
-  { file: 'wave_policy_test.py', ranMarker: /all wave_policy tests passed/ },
+  // The wire contract: images, the reasoning-open header, the framing-token
+  // scrub, per-chunk usage, tool-call deltas, the old engine's cache sweep.
+  // The image cases skip themselves without Pillow.
+  { file: 'gezel_mlx_protocol_test.py', ranMarker: /PASS gezel_mlx_protocol/ },
+  // Interactive-ahead-of-background queueing and the MTP view's reuse check.
+  { file: 'omlx_runtime_test.py', ranMarker: /PASS omlx_runtime/ },
+  // Pausing a background prefill for a person's request, against a fake engine.
+  { file: 'gezel_mlx_flights_test.py', ranMarker: /PASS gezel_mlx_flights/ },
 ];
 
 function python3(): string | null {
@@ -71,7 +46,7 @@ function python3(): string | null {
   return null;
 }
 
-describe('MLX sidecar python suites', () => {
+describe('MLX engine server python suites', () => {
   const py = python3();
 
   for (const { file: suite, ranMarker } of STDLIB_SUITES) {

@@ -15,8 +15,9 @@ async function grade(checks: CraftbookEvalGateCheck[], body: string, artifact: b
 
 describe('community task outcomes', () => {
   it('registers Clean a Dataset under its own executable craftbook scenario', () => {
-    expect(runnableGenericCraftbookSpecs().find((s) => s.craftbookId === 'dataset-clean')?.scenarioId)
-      .toBe('craftbook-dataset-clean');
+    expect(
+      runnableGenericCraftbookSpecs().find((s) => s.craftbookId === 'dataset-clean')?.scenarioId,
+    ).toBe('craftbook-dataset-clean');
   });
   const cases = [
     {

@@ -98,8 +98,10 @@ The engine tables come from the pinned upstream source.
   key, and stays listed only while the pinned loader for that design never
   reads the key, so the native bump that brings support drops it;
 - [mlx-model-support.ts](../packages/core/src/native/mlx-model-support.ts),
-  from mlx-vlm's model packages and `MODEL_REMAPPING`. Gezel's MLX sidecar
-  loads every model through mlx-vlm.
+  from mlx-vlm's model packages and `MODEL_REMAPPING`. Gezel's MLX engine
+  (oMLX) loads a checkpoint with a vision tower through mlx-vlm and a text
+  checkpoint through mlx-lm, and adds patches of its own for some
+  architectures, so the table is a floor for what loads.
 
 `engine-model-support.test.ts` fails when either table no longer matches its
 pin (`native/engines/llama-cpp/VERSION`, `MLX_DEFAULT_PACKAGE_SPEC`).

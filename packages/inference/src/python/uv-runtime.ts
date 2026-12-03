@@ -82,6 +82,14 @@ export interface EnsureVenvOptions {
    */
   packages: string[];
   /**
+   * Specs installed after {@link packages} with `--no-deps`: the caller
+   * names every dependency itself. For a wheel whose declared dependencies
+   * cannot be installed as published — oMLX pins git commits, and resolving
+   * a git dependency makes uv shell out to `git`, which on a Mac without the
+   * developer tools opens the install dialog. Part of the fast-path key.
+   */
+  noDepsPackages?: string[];
+  /**
    * Minimum acceptable Python version as `major.minor`. Default `3.10`.
    * Checked against both system Python (for the system-python branch)
    * and the venv's Python (reported after creation).
@@ -209,6 +217,7 @@ export class UvRuntime {
     const minPy = opts.minPythonVersion ?? DEFAULT_MIN_PY;
     const preferredPy = opts.preferredPythonVersion ?? DEFAULT_PREFERRED_PY;
     const packages = [...opts.packages].sort();
+    const noDepsPackages = [...(opts.noDepsPackages ?? [])].sort();
     const indexConfig: IndexConfig = {
       ...(opts.indexUrl ? { indexUrl: opts.indexUrl } : {}),
       ...(opts.extraIndexUrls && opts.extraIndexUrls.length > 0
@@ -225,6 +234,7 @@ export class UvRuntime {
       existing &&
       existsSync(pythonPath) &&
       packageListsEqual(existing.packages, packages) &&
+      packageListsEqual(existing.noDepsPackages ?? [], noDepsPackages) &&
       indexConfigEqual(existing, indexConfig)
     ) {
       return toHandle(existing, venvRoot);
@@ -239,6 +249,9 @@ export class UvRuntime {
     if (packages.length > 0) {
       await this.installPackages(probe, venvRoot, packages, indexConfig);
     }
+    if (noDepsPackages.length > 0) {
+      await this.installPackages(probe, venvRoot, noDepsPackages, indexConfig, { noDeps: true });
+    }
 
     const pythonVersion = await this.readPythonVersion(venvPythonPath(venvRoot));
     const now = new Date().toISOString();
@@ -249,6 +262,7 @@ export class UvRuntime {
       pythonVersion,
       ...(probe.uvVersion ? { uvVersion: probe.uvVersion } : {}),
       packages,
+      ...(noDepsPackages.length > 0 ? { noDepsPackages } : {}),
       ...(indexConfig.indexUrl ? { indexUrl: indexConfig.indexUrl } : {}),
       ...(indexConfig.extraIndexUrls ? { extraIndexUrls: indexConfig.extraIndexUrls } : {}),
       installedAt: now,
@@ -428,9 +442,10 @@ export class UvRuntime {
     venvRoot: string,
     packages: string[],
     indexConfig: IndexConfig = {},
+    opts: { noDeps?: boolean } = {},
   ): Promise<void> {
     const pythonPath = venvPythonPath(venvRoot);
-    const indexArgs = indexInstallArgs(indexConfig);
+    const indexArgs = [...indexInstallArgs(indexConfig), ...(opts.noDeps ? ['--no-deps'] : [])];
     if (probe.source === 'system-python') {
       // Use the venv's own pip, pinned against its python.
       await this.run(pythonPath, [
@@ -587,6 +602,7 @@ interface StoredManifest {
   pythonVersion: string;
   uvVersion?: string;
   packages: string[];
+  noDepsPackages?: string[];
   indexUrl?: string;
   extraIndexUrls?: string[];
   installedAt: string;

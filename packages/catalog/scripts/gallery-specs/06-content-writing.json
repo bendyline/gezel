@@ -387,13 +387,7 @@
     "role": "general",
     "name": "Brand Tone Rewrite",
     "description": "Re-voice existing content to a specific brand tone while preserving every fact and the original structure: it first codifies the target voice into a concrete style guide — adjectives, do's and don'ts, banned and preferred words, sentence-length feel, point of view — then rewrites the content line by line to that voice without changing what it says. Covers tone of voice rewrite, rebranding copy, voice and tone, brand voice, re-voice content, and style adaptation. Codifying the voice into checkable rules before rewriting is the point: a small model that has explicit do/don't rules applies the tone consistently, instead of a vague 'make it friendlier' that drifts paragraph to paragraph.",
-    "tags": [
-      "copywriting",
-      "tone",
-      "brand-voice",
-      "rewrite",
-      "style"
-    ],
+    "tags": ["copywriting", "tone", "brand-voice", "rewrite", "style"],
     "triggers": [
       "rewrite in our brand tone",
       "change the voice",
@@ -521,13 +515,7 @@
     "role": "general",
     "name": "Summarize a Long Document",
     "description": "Distill a long document into a faithful, well-structured summary at a chosen depth: it first scopes the audience, the target length and format (TL;DR line, executive summary, or bulleted key points), and what the reader must take away, then writes the summary capturing every major point and decision in proportion, with nothing invented and nothing critical dropped. Covers summarize, TL;DR, executive summary, condense a document, key takeaways, and abstract writing. Scoping audience and depth before summarizing is the point: a small model that knows who it is for and how long it should be avoids both the bloated near-copy and the lossy summary that omits the document's actual conclusion.",
-    "tags": [
-      "summary",
-      "writing",
-      "content",
-      "tldr",
-      "executive-summary"
-    ],
+    "tags": ["summary", "writing", "content", "tldr", "executive-summary"],
     "triggers": [
       "summarize this document",
       "write a tldr",

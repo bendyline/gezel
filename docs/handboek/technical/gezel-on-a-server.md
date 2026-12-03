@@ -23,7 +23,7 @@ If the server runs Docker, [Gezel in Docker](gezel-in-docker.md) is the shorter 
 - **The command line itself:** `npm install -g gezel-cli`, or `npx gezel-cli` to run it without installing. `gezel-cli` is the short name for `@bendyline/gezel-cli`; install one of the two, not both. Either way the command is `gezel`.
 - **For local models on Linux, a recent C library.** Gezel's on-device engines need glibc 2.38 or newer and the GCC 14.1 C++ runtime. Ubuntu 24.04, Debian 13 and Fedora 40 or later meet that floor. Ubuntu 22.04, Debian 12, RHEL 9 and Fedora 39 do not; see the next section.
 - **On Windows,** the Microsoft Visual C++ 2015–2022 Redistributable. The desktop installer adds it for you; an npm install does not.
-- **On macOS,** macOS 13.3 or newer for the on-device engines.
+- **On macOS,** macOS 13.3 or newer for the llama.cpp engine, and macOS 15 or newer for the MLX engine on Apple silicon.
 
 ## Older Linux: cloud models, or an engine you run yourself
 

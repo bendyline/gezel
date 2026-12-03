@@ -1088,7 +1088,9 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
       notes:
         'Gemma 4 E4B Q4 completed the workflow and passed all 10 checks. Kokoro rendered two different announcements and Whisper verified the words of each linked recording.',
     },
-    gaps: ['Exercise a chapter longer than the single speech-call limit with an installed assembly pipeline.'],
+    gaps: [
+      'Exercise a chapter longer than the single speech-call limit with an installed assembly pipeline.',
+    ],
   },
   'forecast-model': {
     coverage: {

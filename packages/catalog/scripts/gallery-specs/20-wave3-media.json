@@ -96,14 +96,7 @@
     "role": "general",
     "name": "Rough Cut Assembly",
     "description": "Execute the cut list and prove it ran: every clip verified against the media index before anything renders, the assembly driven through the project's media pipeline with a run log, and the result checked against the expected duration — an assembly you can trust unwatched. Locks the pre-flight checks FIRST (clips exist, in and out points sit inside their durations, failure handling decided), then runs the assembly, then verifies and reports. Use for rough cuts, assembling a cutlist, executing an edit pass, render runs, and 'put the cut together'.",
-    "tags": [
-      "video",
-      "assembly",
-      "render",
-      "cutlist",
-      "pipeline",
-      "ritual"
-    ],
+    "tags": ["video", "assembly", "render", "cutlist", "pipeline", "ritual"],
     "triggers": [
       "assemble the rough cut",
       "run the cutlist",

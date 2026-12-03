@@ -8,14 +8,15 @@ const log = createLogger('mlx');
 /**
  * When an MLX engine loads its vision tower.
  *
- * `--vision` makes the sidecar load mlx_vlm's full multimodal tower, and for
- * the architectures that otherwise get mlx_lm's text tower that tax lands on
- * every text turn: 32 -> 45 ms/token at 11k context and 41 -> 87 at 54k on
- * qwen3.8-27b (the `[tower]` note in gezel_mlx_server.py). So a checkpoint
- * that has a vision tower starts text-only (`on-demand`) and reloads once, the
- * first time a request carries pixels, then stays in vision mode for the rest
- * of that engine process. An explicit per-model `config.nativeVision` wins:
- * `true` is `always`, `false` is `never`.
+ * oMLX loads a checkpoint's vision tower with the model and renders text-only
+ * turns through the same path (its cache prefixes stay stable that way), and
+ * its kernels carry no per-token tax for it: qwen3.8-27b decodes faster on its
+ * vision engine than the previous sidecar did on mlx_lm's text tower. So a
+ * checkpoint with a vision tower serves images from the first turn
+ * (`always`). `config.nativeVision: false` (`never`) launches the engine
+ * text-only, which also saves the tower's memory. `on-demand`, a reload into
+ * vision on the first image, is what the previous sidecar needed and is kept
+ * only for callers that construct it explicitly.
  */
 export type MlxVisionPolicy = 'always' | 'on-demand' | 'never';
 
@@ -24,19 +25,7 @@ export function resolveMlxVisionPolicy(opts: {
   hasVisionTower: boolean;
 }): MlxVisionPolicy {
   if (!opts.hasVisionTower || opts.preference === 'off') return 'never';
-  return opts.preference === 'on' ? 'always' : 'on-demand';
-}
-
-/**
- * Disk-cache segment for one launch. KV persisted by mlx_lm's text tower and
- * by mlx_vlm's tower is not interchangeable — the saved cache classes come
- * from different packages, and the vlm tower keeps multimodal position state
- * the text tower never wrote — so the two must never restore each other's
- * entries. The text segment keeps the historical fingerprint: every release
- * before on-demand vision launched text-only, and its caches stay valid.
- */
-export function mlxCacheFingerprint(modelFingerprint: string, vision: boolean): string {
-  return vision ? `${modelFingerprint}-vision` : modelFingerprint;
+  return 'always';
 }
 
 interface VisionMessage {

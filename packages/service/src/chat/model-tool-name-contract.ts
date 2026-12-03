@@ -2,7 +2,12 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import type { CatalogItemManifest, CatalogKind } from '@bendyline/gezel';
+import {
+  type CatalogItemManifest,
+  type CatalogKind,
+  type ProjectTypeManifest,
+  projectTypeModelTools,
+} from '@bendyline/gezel';
 import { BundledSource, gildeDataDir } from '@bendyline/gezel-catalog';
 import { TOOL_REGISTRY } from '@bendyline/gezel-mcp';
 import { loadBuiltinToolContractsForLint } from '@bendyline/gezel-mcp/lint-contracts';
@@ -247,10 +252,21 @@ async function readCatalogToolsets(dataDir: string): Promise<Map<string, readonl
   return toolsets;
 }
 
-async function projectTypeToolsByGezelTemplate(
-  dataDir: string,
-): Promise<Map<string, readonly string[]>> {
+interface ProjectTypeToolIndex {
+  /** Every tool a project type declares, by the gezel templates it recruits. */
+  byGezelTemplate: ReadonlyMap<string, readonly string[]>;
+  /** The model-facing tools a craftbook runs with, by the project types that bundle it. */
+  byCraftbook: ReadonlyMap<string, readonly string[]>;
+}
+
+async function projectTypeToolIndex(dataDir: string): Promise<ProjectTypeToolIndex> {
   const byTemplate = new Map<string, Set<string>>();
+  const byCraftbook = new Map<string, Set<string>>();
+  const addAll = (map: Map<string, Set<string>>, key: string, tools: readonly string[]) => {
+    const declared = map.get(key) ?? new Set<string>();
+    for (const tool of tools) declared.add(tool);
+    map.set(key, declared);
+  };
   for (const { id, version, availableVersions } of await catalogManifests(
     dataDir,
     'project-type',
@@ -265,22 +281,110 @@ async function projectTypeToolsByGezelTemplate(
         selectedVersion,
         'manifest.json',
       );
-      const manifest = JSON.parse(await readFile(path, 'utf8')) as {
-        tools?: Array<{ name?: string }>;
+      const manifest = JSON.parse(await readFile(path, 'utf8')) as Pick<
+        ProjectTypeManifest,
+        'tools' | 'pages'
+      > & {
         gezels?: Array<{ templateId?: string }>;
+        craftbooks?: unknown[];
       };
-      const tools = (manifest.tools ?? [])
-        .map((tool) => tool.name)
-        .filter((name): name is string => Boolean(name));
+      const toolNames = (tools: ReadonlyArray<{ name?: string }>) =>
+        tools.map((tool) => tool.name).filter((name): name is string => Boolean(name));
+      const tools = toolNames(manifest.tools ?? []);
       for (const gezel of manifest.gezels ?? []) {
-        if (!gezel.templateId) continue;
-        const declared = byTemplate.get(gezel.templateId) ?? new Set<string>();
-        for (const tool of tools) declared.add(tool);
-        byTemplate.set(gezel.templateId, declared);
+        if (gezel.templateId) addAll(byTemplate, gezel.templateId, tools);
+      }
+      const modelTools = toolNames(projectTypeModelTools(manifest));
+      for (const craftbookId of manifest.craftbooks ?? []) {
+        if (typeof craftbookId === 'string') addAll(byCraftbook, craftbookId, modelTools);
       }
     }
   }
-  return new Map([...byTemplate].map(([id, tools]) => [id, [...tools]]));
+  const frozen = (map: Map<string, Set<string>>) =>
+    new Map([...map].map(([key, tools]) => [key, [...tools]]));
+  return { byGezelTemplate: frozen(byTemplate), byCraftbook: frozen(byCraftbook) };
+}
+
+/**
+ * Offsets and first lines of each object or array element of a top-level JSON
+ * array, or null when the text is not one. String contents are skipped, so
+ * brackets inside prose do not count.
+ */
+function topLevelArrayElementSpans(
+  text: string,
+): Array<{ start: number; end: number; line: number }> | null {
+  const spans: Array<{ start: number; end: number; line: number }> = [];
+  let depth = 0;
+  let line = 1;
+  let inString = false;
+  let start = -1;
+  let startLine = 1;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\n') line++;
+    if (inString) {
+      if (ch === '\\') i++;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{' || ch === '[') {
+      if (depth === 0 && ch !== '[') return null;
+      depth++;
+      if (depth === 2) {
+        start = i;
+        startLine = line;
+      }
+    } else if (ch === '}' || ch === ']') {
+      if (depth === 2) spans.push({ start, end: i + 1, line: startLine });
+      depth--;
+    }
+  }
+  return spans;
+}
+
+/**
+ * A gallery-spec file is a JSON array of craftbook specs. Each spec runs with
+ * the model tools of the project types that bundle it (`weekly-menu-plan`
+ * calls the meal planner's `grocery_list`), so each is its own corpus entry
+ * declaring exactly those tools, rather than one entry for the whole file.
+ */
+export function craftbookSpecEntries(args: {
+  source: string;
+  sourceText: string;
+  category: ModelToolNameCorpusCategory;
+  declaredTools: readonly string[];
+  toolsForCraftbook: ReadonlyMap<string, readonly string[]>;
+}): ModelToolNameCorpusEntry[] {
+  const wholeFile: ModelToolNameCorpusEntry[] = [
+    {
+      category: args.category,
+      source: args.source,
+      line: 1,
+      text: args.sourceText,
+      declaredTools: args.declaredTools,
+    },
+  ];
+  let specs: unknown;
+  try {
+    specs = JSON.parse(args.sourceText);
+  } catch {
+    return wholeFile;
+  }
+  const spans = topLevelArrayElementSpans(args.sourceText);
+  if (!Array.isArray(specs) || !spans || spans.length !== specs.length) return wholeFile;
+  return spans.map((span, index) => {
+    const id = (specs as Array<{ id?: unknown }>)[index]?.id;
+    const bundled = typeof id === 'string' ? (args.toolsForCraftbook.get(id) ?? []) : [];
+    return {
+      category: args.category,
+      source: args.source,
+      line: span.line,
+      text: args.sourceText.slice(span.start, span.end),
+      declaredTools: [...new Set([...args.declaredTools, ...bundled])],
+    };
+  });
 }
 
 /**
@@ -314,6 +418,7 @@ const TOOLSET_SCOPED_SOURCES: ReadonlyMap<string, string> = new Map([
 async function sourceEntries(
   rootDir: string,
   catalogToolsets: ReadonlyMap<string, readonly string[]>,
+  projectTypeTools: ProjectTypeToolIndex,
 ): Promise<{
   entries: ModelToolNameCorpusEntry[];
   files: Set<string>;
@@ -380,6 +485,16 @@ async function sourceEntries(
             category: group.category,
           }).map((entry) => ({ ...entry, declaredTools: [...declaredTools] })),
         );
+      } else if (source.startsWith('packages/catalog/scripts/gallery-specs/')) {
+        entries.push(
+          ...craftbookSpecEntries({
+            source,
+            sourceText: text,
+            category: group.category,
+            declaredTools: [...declaredTools],
+            toolsForCraftbook: projectTypeTools.byCraftbook,
+          }),
+        );
       } else {
         entries.push({
           category: group.category,
@@ -398,6 +513,7 @@ async function generatedCatalogEntries(
   rootDir: string,
   dataDir: string,
   toolsets: ReadonlyMap<string, readonly string[]>,
+  projectTypeTools: ProjectTypeToolIndex,
 ): Promise<{
   entries: ModelToolNameCorpusEntry[];
   files: Set<string>;
@@ -406,7 +522,7 @@ async function generatedCatalogEntries(
   const entries: ModelToolNameCorpusEntry[] = [];
   const files = new Set<string>();
   const declaredTools = new Set<string>();
-  const roleProjectTools = await projectTypeToolsByGezelTemplate(dataDir);
+  const roleProjectTools = projectTypeTools.byGezelTemplate;
   const addMarkdown = async (
     path: string,
     declaredTools: readonly string[] = [],
@@ -475,11 +591,12 @@ async function generatedCatalogEntries(
             toolsets?: Array<{ toolsetId?: string }>;
           };
           const craftbookTools = Array.from(
-            new Set(
-              (craftbook.toolsets ?? []).flatMap((toolset) =>
+            new Set([
+              ...(craftbook.toolsets ?? []).flatMap((toolset) =>
                 toolset.toolsetId ? [...(toolsets.get(toolset.toolsetId) ?? [])] : [],
               ),
-            ),
+              ...(projectTypeTools.byCraftbook.get(id) ?? []),
+            ]),
           );
           entries.push(
             ...extractModelFacingJsonStrings({
@@ -653,10 +770,16 @@ export async function buildModelToolNameContract(args?: {
     declaredTools: [...LOCAL_PREVIEW_BROWSER_TOOLS],
   }));
   const files = new Set<string>();
-  const source = await sourceEntries(rootDir, catalogToolsets);
+  const projectTypeTools = await projectTypeToolIndex(dataDir);
+  const source = await sourceEntries(rootDir, catalogToolsets, projectTypeTools);
   entries.push(...source.entries);
   for (const file of source.files) files.add(file);
-  const generated = await generatedCatalogEntries(rootDir, dataDir, catalogToolsets);
+  const generated = await generatedCatalogEntries(
+    rootDir,
+    dataDir,
+    catalogToolsets,
+    projectTypeTools,
+  );
   entries.push(...generated.entries);
   for (const file of generated.files) files.add(file);
 

@@ -1,10 +1,8 @@
 /**
- * Maps a model's family to the MLX decode-time tool-call grammar hint
- * sent to the gezel MLX server (the `tool_grammar` request field). The
- * server builds an llguidance grammar that constrains the tool-call
- * function name, parameter names, and required-field presence against the
- * advertised tools — see
- * [providers/mlx/python/tool_grammar.py](../providers/mlx/python/tool_grammar.py).
+ * Maps a model's family to the textual tool-call format it writes on MLX,
+ * which `tool-call-idiom.ts` uses to show the model its own call syntax. (The
+ * name is historical: the previous MLX server also built a decode-time
+ * grammar from this hint. oMLX enforces none.)
  *
  * Keyed on `style.family`, NOT `style.toolCallFormat`: Qwen and Nemotron's
  * catalog `toolCallFormat` is the coarse `function-call`, but on the MLX
@@ -22,13 +20,10 @@
 import type { ModelStyle } from '../schemas/model-profile.js';
 
 /**
- * Tool-call wrapper formats the MLX server's grammar builder supports.
- * `hermes` (Qwen 3.5/3.6) and `glm` (GLM-4.5/4.6) are token-verified —
- * both split the same way: `<tool_call>`/`</tool_call>` are single special
- * tokens, the inner markup (`<function=` / `<arg_key>`) is ordinary bytes.
- * Gemma's special-token format is a fast-follow pending the same
- * verification against a Gemma tokenizer (see tool_grammar.py /
- * tool_grammar_modeltest.py).
+ * Textual tool-call wrapper formats. `hermes` (Qwen 3.5/3.6) and `glm`
+ * (GLM-4.5/4.6) split the same way: `<tool_call>`/`</tool_call>` are single
+ * special tokens, the inner markup (`<function=` / `<arg_key>`) is ordinary
+ * bytes. Gemma writes its own special-token format.
  */
 export type ToolGrammarFormat = 'hermes' | 'gemma' | 'glm';
 
@@ -56,7 +51,7 @@ export function familyToToolGrammarHint(
     case 'gemma':
       // Gemma 4 emits `<|tool_call>call:NAME{...}<tool_call|>`. Name-only
       // (tier 1) pins the function name to the known-tool enum — proven at the
-      // token level against the Gemma tokenizers (tool_grammar_modeltest.py).
+      // token level against the Gemma tokenizers.
       // The `parse.gemma-special-token` TS salvage layer stays on as the
       // post-hoc arg-repair safety net.
       return { format: 'gemma', mode: 'name-only' };

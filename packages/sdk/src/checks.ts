@@ -13,8 +13,8 @@
 export * from '@bendyline/gezel/checks';
 export { planTranslationChanges, translationSourceInventory } from './translation-changes.js';
 
-import type { GateScriptResult } from './types.js';
 import type { GezelSDK } from './portable.js';
+import type { GateScriptResult } from './types.js';
 export type { GateScriptResult };
 
 /** Enumerate the owner's chosen receipt folder without asking the model to copy paths. */

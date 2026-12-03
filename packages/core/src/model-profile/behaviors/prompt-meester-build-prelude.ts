@@ -165,7 +165,25 @@ const WISH_REQUEST_RE = new RegExp(
  * task` is excluded by leaving `task` off the noun list.
  */
 export function looksLikeNewBuildRequest(text: string): boolean {
-  return BUILD_REQUEST_RE.test(text) || PLAN_REQUEST_RE.test(text) || WISH_REQUEST_RE.test(text);
+  return [BUILD_REQUEST_RE, PLAN_REQUEST_RE, WISH_REQUEST_RE].some((pattern) =>
+    matchesUnnegated(pattern, text),
+  );
+}
+
+/**
+ * Some match of `pattern` that no negation rules out. "No need to build a
+ * website around it" narrows an image request; read as a build, it sent the
+ * picture to a Developer as a web page (tool-routing-image, 2026-12-02).
+ */
+function matchesUnnegated(pattern: RegExp, text: string): boolean {
+  const all = new RegExp(
+    pattern.source,
+    pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`,
+  );
+  for (const match of text.matchAll(all)) {
+    if (!negatedBefore(text, match.index)) return true;
+  }
+  return false;
 }
 
 /**
@@ -189,10 +207,11 @@ const NEGATION_RE =
 const NEGATION_WINDOW_WORDS = 6;
 
 /**
- * A negation governs the phrase it shares a clause with, so a comma or dash
- * ends its reach: "No, put it in a new project" still asks for one.
+ * Whether a negation rules out the phrase starting at `index`. A negation
+ * governs the phrase it shares a clause with, so a comma or dash ends its
+ * reach: "No, put it in a new project" still asks for one.
  */
-function negatedBefore(text: string, index: number): boolean {
+export function negatedBefore(text: string, index: number): boolean {
   const clause =
     text
       .slice(0, index)

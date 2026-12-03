@@ -82,46 +82,34 @@ async function exercise(first: Record<string, unknown>, firstValidatorFailure = 
   return { bodies, execute, feedback };
 }
 
-describe('MLX grammar fallback attribution', () => {
-  it('rejects an incomplete prose call without disabling drafting', async () => {
-    // The October 27 false alarms followed this shape: it is ordinary TEXT
-    // to the Hermes grammar, then promoted to a call by prose salvage.
-    const { bodies, execute, feedback } = await exercise({ content: 'lookup_record({})' });
-    expect(bodies[0]?.tool_grammar).toMatchObject({ format: 'hermes', mode: 'name-and-params' });
-    expect(feedback).toContain('query');
-    expect(feedback).not.toContain('sequential');
-    expect(bodies.every((body) => body.disable_speculation !== true)).toBe(true);
-    expect(execute).toHaveBeenCalledTimes(1);
-    expect(execute.mock.calls[0]).toEqual([
-      'lookup_record',
-      { query: 'invoice' },
-      expect.any(Object),
-    ]);
-  });
-
+describe('MLX required-field refusal', () => {
   it.each([
+    ['prose', { content: 'lookup_record({})' }],
     ['native', nativeCall({})],
     ['Hermes envelope', { content: '<tool_call><function=lookup_record></function></tool_call>' }],
-  ])('still rejects a %s grammar violation and retries sequentially', async (_label, first) => {
-    const { bodies, execute, feedback } = await exercise(first as Record<string, unknown>);
-    expect(feedback).toContain('sequential');
-    expect(bodies[0]?.disable_speculation).toBeUndefined();
-    expect(bodies.slice(1).every((body) => body.disable_speculation === true)).toBe(true);
-    expect(execute).toHaveBeenCalledTimes(1);
-    expect(execute.mock.calls[0]).toEqual([
-      'lookup_record',
-      { query: 'invoice' },
-      expect.any(Object),
-    ]);
-  });
+  ])(
+    'refuses a %s call missing a required field and lets the model retry',
+    async (_label, first) => {
+      const { bodies, execute, feedback } = await exercise(first as Record<string, unknown>);
+      expect(feedback).toContain('query');
+      // oMLX enforces no tool grammar, so nothing grammar-shaped goes out.
+      expect(bodies.every((body) => body.tool_grammar === undefined)).toBe(true);
+      expect(bodies.every((body) => body.disable_speculation === undefined)).toBe(true);
+      expect(execute).toHaveBeenCalledTimes(1);
+      expect(execute.mock.calls[0]).toEqual([
+        'lookup_record',
+        { query: 'invoice' },
+        expect.any(Object),
+      ]);
+    },
+  );
 
-  it('does not blame speculation when a prose call reaches a stricter MCP schema', async () => {
-    const { bodies, execute, feedback } = await exercise(
+  it('passes a stricter MCP schema refusal back to the model', async () => {
+    const { execute, feedback } = await exercise(
       { content: 'lookup_record({"query":"invoice"})' },
       true,
     );
     expect(feedback).toContain('Missing required fields: scope');
-    expect(bodies.every((body) => body.disable_speculation !== true)).toBe(true);
     expect(execute).toHaveBeenCalledTimes(2);
   });
 });

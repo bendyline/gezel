@@ -781,13 +781,7 @@
     "role": "general",
     "name": "Invoice Generator",
     "description": "Generate a clean, professional, print-ready invoice from billing details — sender/recipient, line items with quantity and rate, subtotal, tax, total, invoice number, dates, and payment instructions. Scopes the required fields and the tax/total math FIRST (a wrong total is the one unforgivable invoice bug), then builds a polished single-file HTML invoice with an itemized table and correctly computed totals. Use for freelancer/contractor billing, one-off invoices, and invoice templates.",
-    "tags": [
-      "invoice",
-      "billing",
-      "finance",
-      "document",
-      "html"
-    ],
+    "tags": ["invoice", "billing", "finance", "document", "html"],
     "triggers": [
       "generate an invoice",
       "make an invoice",

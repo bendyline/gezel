@@ -173,8 +173,8 @@ test('finds the Mach-Os inside a gzipped service tarball and enforces the floor'
   }
 });
 
-test('the declared product floor is macOS 14.0', async () => {
-  assert.equal(declaredMacFloor(await readFile(BUILDER_CONFIG, 'utf8')), '14.0');
+test('the declared product floor is macOS 15.0', async () => {
+  assert.equal(declaredMacFloor(await readFile(BUILDER_CONFIG, 'utf8')), '15.0');
   assert.equal(declaredMacFloor("mac:\n  minimumSystemVersion: '15.1'\nlinux:\n"), '15.1');
   assert.throws(() => declaredMacFloor('mac:\n  icon: x\n'), /no mac\.minimumSystemVersion/);
 });

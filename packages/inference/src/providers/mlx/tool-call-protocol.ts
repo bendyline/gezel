@@ -59,34 +59,11 @@ export function callableRequestToolNames(
 }
 
 /**
- * Narrow the engine's tool grammar to what the session may call while the
- * request keeps advertising every tool: `body.tools` is rendered into the
- * prompt, so narrowing it instead would rewrite the prompt and cost a full
- * re-prefill on an untrimmable cache. No-op without a restriction or a
- * grammar hint.
- */
-export function applyCallableToolGrammar(
-  body: Record<string, unknown>,
-  bridges: ToolExecutor,
-): void {
-  const hint = body.tool_grammar;
-  if (!bridges.hasCallableRestriction() || !hint || typeof hint !== 'object') return;
-  if (!Array.isArray(body.tools)) return;
-  body.tool_grammar = {
-    ...(hint as Record<string, unknown>),
-    allowed_names: callableRequestToolNames(body.tools as ChatCompletionTool[], bridges),
-  };
-}
-
-/**
  * Required top-level properties absent from one parsed tool call.
  *
- * This deliberately checks presence only. A present-but-wrongly-typed value
- * remains the MCP validator's job; the MLX Hermes grammar promises only that
- * every declared required key is emitted before a constrained call can close.
- * A missing key alone does not establish a decoder fault: calls salvaged from
- * ordinary prose were not subject to that grammar. The caller must preserve
- * their origin when deciding whether to disable speculative decoding.
+ * Presence only: a present-but-wrongly-typed value remains the MCP
+ * validator's job. A call the schema proves cannot pass is refused before it
+ * runs, with the missing fields named.
  */
 export function missingTopLevelRequiredToolArgs(
   schema: Record<string, unknown> | undefined,
@@ -105,19 +82,6 @@ export function missingTopLevelRequiredToolArgs(
     }
   }
   return missing;
-}
-
-export function hermesRequiredArgGrammarRequested(body: Record<string, unknown>): boolean {
-  const hint = body.tool_grammar;
-  if (!hint || typeof hint !== 'object' || Array.isArray(hint)) return false;
-  const record = hint as Record<string, unknown>;
-  return (
-    record.format === 'hermes' && (record.mode === undefined || record.mode === 'name-and-params')
-  );
-}
-
-export function validatorReportedMissingRequiredArgs(output: string): boolean {
-  return /rejected by validator[\s\S]*missing required fields?:/i.test(output);
 }
 
 /** OpenAI-compatible streaming tool-call accumulator used by the MLX provider. */

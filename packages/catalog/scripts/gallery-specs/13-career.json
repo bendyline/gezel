@@ -167,12 +167,7 @@
     "role": "general",
     "name": "Mock Interview",
     "description": "A realistic practice interview run live with the candidate — planned questions calibrated to the target role and round, a real-time interview with pressure follow-ups, and a kind, specific debrief: strengths in the candidate's own words, fixes with sketched stronger answers, one drill, and an honest readiness read. The debrief is the deliverable. Use before any real interview round.",
-    "tags": [
-      "career",
-      "interview",
-      "practice",
-      "debrief"
-    ],
+    "tags": ["career", "interview", "practice", "debrief"],
     "triggers": [
       "mock interview",
       "practice interview",
@@ -254,9 +249,7 @@
               "kind": "valuesSubsetOf",
               "file": "{{workPath}}/reports/interview-debrief.md",
               "artifact": true,
-              "sourceFiles": [
-                "{{workPath}}/interview-transcript.md"
-              ],
+              "sourceFiles": ["{{workPath}}/interview-transcript.md"],
               "pattern": "^[ \\t]*(?:[-*]\\s+)?(?:\\*\\*)?(?:Quote|Evidence)(?:\\*\\*)?\\s*:\\s*(?:\\*\\*)?[\"“]([^\"”\\n]{3,300})[\"”]",
               "flags": "im",
               "minMatches": 2,
@@ -311,9 +304,7 @@
             "kind": "valuesSubsetOf",
             "file": "{{workPath}}/reports/interview-debrief.md",
             "artifact": true,
-            "sourceFiles": [
-              "{{workPath}}/interview-transcript.md"
-            ],
+            "sourceFiles": ["{{workPath}}/interview-transcript.md"],
             "pattern": "^[ \\t]*(?:[-*]\\s+)?(?:\\*\\*)?(?:Quote|Evidence)(?:\\*\\*)?\\s*:\\s*(?:\\*\\*)?[\"“]([^\"”\\n]{3,300})[\"”]",
             "flags": "im",
             "minMatches": 2,

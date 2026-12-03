@@ -363,13 +363,15 @@ mac:
   # engines target the Accelerate ILP64 API from macOS 13.3 and the pinned
   # Node 24 runtime declares 13.5, but the service tree's sqlite-vec
   # (vec0.dylib) and ONNX Runtime prebuilds, which back memory and embeddings,
-  # declare 14.0. v1.26270.76 shipped 13.5 while those required 14.0.
+  # declare 14.0. v1.26270.76 shipped 13.5 while those required 14.0. The
+  # floor is now 15.0: the MLX engine is oMLX, whose wheels (the custom Metal
+  # kernels inside them) are built for macOS 15 (`macosx_15_0`).
   #
   # Also written into the PKG's allowed-os-versions (Installer refuses an older
   # macOS) and, by scripts/stamp-mac-update-floor.mjs, into latest-mac.yml so
   # an installed Gezel on an older macOS never downloads this release.
   # scripts/verify-macos-version-floor.mjs enforces the payload side.
-  minimumSystemVersion: '14.0'
+  minimumSystemVersion: '15.0'
   target:
     - target: pkg
       arch:

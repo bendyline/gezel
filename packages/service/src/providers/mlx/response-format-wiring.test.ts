@@ -1,11 +1,12 @@
 /**
- * Source-level guards for MLX structured output. The python sidecar has no
- * pytest harness in CI (see response_format_test.py for the token-level
- * proof against a real tokenizer), so these pin the wiring. Motivation: the
- * MLX map sent `output.jsonSchema` nowhere and the sidecar's request model
- * had no `response_format` field, so on gezel's default Apple-silicon engine
- * every structured-output request — a workflow's `complete({ jsonSchema })`,
- * an app's `response_format` — came back as unconstrained text, silently.
+ * Source-level guards for MLX structured output. Motivation: the MLX map once
+ * sent `output.jsonSchema` nowhere and the engine's request model had no
+ * `response_format` field, so on gezel's default Apple-silicon engine every
+ * structured-output request (a workflow's `complete({ jsonSchema })`, an
+ * app's `response_format`) came back as unconstrained text, silently. The
+ * engine now enforces the schema with oMLX's xgrammar path, deferred past the
+ * model's reasoning; the behavior itself is exercised against a live model by
+ * the MLX contract smoke, since CI has neither oMLX nor a model.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +27,6 @@ function source(name: string): string {
   );
 }
 const SERVER_SRC = source('gezel_mlx_server.py');
-const SPEC_SRC = source('spec_decode.py');
 
 describe('MLX structured-output wiring', () => {
   it('sends a JSON schema to the sidecar in the OpenAI shape', () => {
@@ -40,65 +40,29 @@ describe('MLX structured-output wiring', () => {
     expect(body.response_format).toEqual({ type: 'json_schema', json_schema: { schema } });
   });
 
-  it('declares the field, rejects what it cannot enforce, and constrains every path', () => {
+  it('declares the field and rejects what it cannot enforce', () => {
     expect(SERVER_SRC).toMatch(/response_format:\s*Optional\[Dict\[str, Any\]\]/);
-    // Compiled before generation; a bad schema is a 422, not free text.
-    expect(SERVER_SRC).toMatch(/compile_response_grammar\(/);
-    expect(SERVER_SRC).toMatch(/status_code=422, detail=str\(exc\)/);
-    // Text paths (batch + serial) and the vision path all add the processor.
+    // Compiled before generation; a schema the engine cannot enforce is a
+    // 422 whose detail names the response format (the daemon maps it to an
+    // unsupported-format error), never free text.
+    expect(SERVER_SRC).toMatch(/compile_response_format, engine, req\.response_format, prepared/);
     expect(SERVER_SRC).toMatch(
-      /tool_grammar_processor, think_budget_processor, response_processor/,
+      /except ResponseFormatError as exc:\s*\n\s*raise HTTPException\(status_code=422/,
     );
-    expect(SERVER_SRC).toMatch(
-      /_vision_stream\(request, http_request, images, prompt, response_grammar\)/,
-    );
-    // With tools, one grammar covers the answer and the calls; the tool
-    // grammar stands down on both the text and the vision path, or the two
-    // would leave only JSON and no call could get through.
-    expect(SERVER_SRC).toMatch(/tool_choice:\s*Optional\[Any\]/);
-    // The model is told the format (a grammar alone only masks, and a model
-    // that does not know the schema takes whatever the mask leaves), placed
-    // where its family reads it, and with thinking off it gets no reasoning
-    // block to escape into.
-    expect(SERVER_SRC).toMatch(
-      /request\.messages = response_format\.ground_messages\([\s\S]*?grounding_note\(request\.response_format\)[\s\S]*?note_placement\(request\.tool_grammar\)/,
-    );
-    expect(SERVER_SRC).toMatch(
-      /allow_think=\(request\.chat_template_kwargs or \{\}\)\.get\("enable_thinking", True\) is not False/,
-    );
-    expect(
-      SERVER_SRC.match(
-        /request\.tool_grammar and not response_format\.covers_tool_calls\(response_grammar\)/g,
-      ),
-    ).toHaveLength(2);
-    // Exact JSON over speed: no assisted speculation under a response format.
-    expect(SPEC_SRC).toMatch(/getattr\(request, "response_format", None\)/);
+    expect(SERVER_SRC).toContain("The response format's schema cannot be enforced");
+    expect(SERVER_SRC).toMatch(/kwargs\["compiled_grammar"\] = grammar/);
   });
 
-  it('holds the grammar back for whichever reasoning block the prompt opens', () => {
-    // Both paths hand over the rendered prompt; response_format.py finds the
-    // open block and its closer. Gated on a `<think>` tail alone, Gemma 4's
-    // thought channel (open after every tool response) was held to the
-    // answer and the reply streamed as reasoning (2026-10-14 audit).
-    expect(SERVER_SRC).toMatch(
-      /build_response_format_processor\(\s*tokenizer, response_grammar, prompt\)/,
-    );
-    expect(SERVER_SRC).toMatch(
-      /build_response_format_processor\(\s*getattr\(PROCESSOR, "tokenizer", None\) or PROCESSOR,\s*response_grammar,\s*prompt_text,\s*\)/,
-    );
+  it('holds the grammar back until the model closes its reasoning', () => {
+    // oMLX wraps the schema in xgrammar's structural tag for the model's
+    // reasoning format; without a parser the grammar would bind from the
+    // first token and a thinking model could only emit JSON inside <think>.
+    expect(SERVER_SRC).toMatch(/_compile_with_structural_tag\(\s*compiler, fmt, parser_name/);
+    expect(SERVER_SRC).toMatch(/protocol\.prompt_opens_reasoning\(prepared\.prompt\)/);
   });
 
-  it('never hands BatchGenerator an empty processor list', () => {
-    // mlx_lm's GenerationBatch.filter() trims logits_processors only
-    // `if any(...)`: after an unconstrained request finished, the next one's
-    // processors sat at the wrong index and never ran past the first token
-    // (2026-10-13: a schema request right after a plain one returned prose).
-    // Applies equally to tool grammars and think budgets. The behaviour
-    // itself is proven against mlx_lm's real BatchGenerator in
-    // batch_processors_test.py; this pins that the wave insertion uses it.
-    expect(SERVER_SRC).toMatch(
-      /lps\.append\(\s*batch_processors\.per_sequence_processors\(\s*self\._processors_for\(sub\.request, sub\.grammar\)\s*\)\s*\)/,
-    );
-    expect(SERVER_SRC).not.toMatch(/lps\.append\(self\._processors_for\([^)]*\)\)/);
+  it('tells the model the format, outside the cached system prompt', () => {
+    expect(SERVER_SRC).toContain('build_json_system_prompt(response_format)');
+    expect(SERVER_SRC).toMatch(/for role in \("user", "system"\):/);
   });
 });

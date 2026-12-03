@@ -40,7 +40,7 @@ async function verify() {
   const report = gezel.input.reportFile
     ? await gezel.artifacts.read(String(gezel.input.reportFile))
     : undefined;
-  const normalized = report === undefined ? undefined : ' ' + normalize(report) + ' ';
+  const normalized = report === undefined ? undefined : ` ${normalize(report)} `;
   for (const row of scores) {
     if (
       !row ||
@@ -53,12 +53,12 @@ async function verify() {
       row.visibleText.trim(),
     );
     if (row.decision === 'keep' && illegible)
-      return 'Move the unreadable photograph to review or reject: ' + row.file;
+      return `Move the unreadable photograph to review or reject: ${row.file}`;
     if (row.decision !== 'keep' || !normalized) continue;
     for (const line of row.visibleText.split(/\r?\n/)) {
       const words = normalize(line);
-      if (words && !normalized.includes(' ' + words + ' '))
-        return 'Include the readable wording for ' + row.file + ' in the handoff: ' + line;
+      if (words && !normalized.includes(` ${words} `))
+        return `Include the readable wording for ${row.file} in the handoff: ${line}`;
     }
   }
   return '';

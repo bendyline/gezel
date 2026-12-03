@@ -1,10 +1,33 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { consumeOpenKnowledge } from '../components/pending-open-knowledge.js';
-import { LEGAL_LINKS, PRIVACY_ARTICLE_ID, SettingsLegalSection } from './SettingsLegal.js';
+import {
+  LEGAL_LINKS,
+  MTPLX_URL,
+  PRIVACY_ARTICLE_ID,
+  SettingsLegalSection,
+} from './SettingsLegal.js';
 
 describe('SettingsLegalSection', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('credits MTPLX on a Mac, as its NOTICE asks', () => {
+    vi.stubGlobal('__GEZEL__', { platform: 'darwin' });
+    render(<SettingsLegalSection />);
+    const link = screen.getByRole('link', { name: 'MTPLX' });
+    expect(link).toHaveAttribute('href', MTPLX_URL);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link.closest('li')).toHaveTextContent('Powered by MTPLX');
+  });
+
+  it('does not credit MTPLX where the Mac engine does not run', () => {
+    vi.stubGlobal('__GEZEL__', { platform: 'win32' });
+    render(<SettingsLegalSection />);
+    expect(screen.queryByRole('link', { name: 'MTPLX' })).toBeNull();
+  });
 
   it('links the license, the third-party notices, and the EULA', () => {
     render(<SettingsLegalSection />);

@@ -179,7 +179,7 @@ export function auditWorkspaceWritePolicies(
   templates: CraftbookTemplateSummary[],
 ) {
   const byId = new Map(templates.map((template) => [template.id, template]));
-  return specs.flatMap(spec => {
+  return specs.flatMap((spec) => {
     const book = byId.get(spec.craftbookId);
     if (!book) return [];
     const paths = blockedWorkspaceDeliverables(spec, book);
