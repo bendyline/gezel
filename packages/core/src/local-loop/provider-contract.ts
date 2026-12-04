@@ -145,6 +145,14 @@ export interface SendAndWaitOpts {
    * is every other turn.
    */
   reducedThinking?: boolean;
+  /**
+   * Ties this turn's prompt cache to earlier turns of one conversation when
+   * the turn has no `queue.sessionId`. A turn run for an app is kept out of
+   * the queue's session bookkeeping on purpose, since the app owns it, yet
+   * its conversation still deserves the slot that holds its prefix.
+   * `queue.sessionId` wins when both are set.
+   */
+  cacheKey?: string;
   queue?: {
     lane: 'interactive' | 'background';
     /**

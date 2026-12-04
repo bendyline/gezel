@@ -894,6 +894,18 @@ export interface LLMProvider {
    */
   readonly supportsExternalTools?: boolean;
   /**
+   * True when a session built with {@link SessionOpts.toolExecutorFactory}
+   * runs the whole tool loop through that executor: every round of the
+   * model, each call handed to `callTool`, until the turn ends. This is what
+   * `/v1/turns` needs. A provider that leaves it unset would build a session
+   * that simply offers no tools, and answer a turn as if it had none, so the
+   * route refuses it with `tool_loop_not_supported` instead.
+   *
+   * Distinct from {@link supportsExternalTools}, where the session stops at
+   * the first call and the caller runs the loop.
+   */
+  readonly supportsToolExecutor?: boolean;
+  /**
    * True when sessions honor {@link SessionOpts.priorMessages} — i.e. a
    * fresh session seeded with explicit history actually replays that
    * history to the model. Stateless surfaces (`/v1/chat/completions`,

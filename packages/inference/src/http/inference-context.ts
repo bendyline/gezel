@@ -33,6 +33,11 @@ export interface InferenceContext {
       model: string | undefined,
       overrides?: Parameters<typeof resolveModelSessionDefaults>[4],
     ): ReturnType<typeof resolveModelSessionDefaults>;
+    /**
+     * The window a model runs with on this machine: a loaded engine's own
+     * answer, else what it would be granted alone. `undefined` when unknown.
+     */
+    launchContextWindow?(name: ProviderName, model: string): Promise<number | undefined>;
     providerForGezel?(id: string): Promise<ProviderName>;
     recordExternalUsage?(name: ProviderName, usage: TurnUsage): void;
     resolveExternalConversationId?(input: ResolveExternalConversationInput): Promise<string>;

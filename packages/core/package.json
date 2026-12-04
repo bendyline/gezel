@@ -37,6 +37,10 @@
       "types": "./dist/local-loop/index.d.ts",
       "import": "./dist/local-loop/index.js"
     },
+    "./tool-loop": {
+      "types": "./dist/tool-loop/index.d.ts",
+      "import": "./dist/tool-loop/index.js"
+    },
     "./poppetje": {
       "types": "./dist/poppetje/index.d.ts",
       "import": "./dist/poppetje/index.js"

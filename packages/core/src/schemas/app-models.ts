@@ -1,8 +1,10 @@
 export * from './app-knowledge.js';
 export * from './app-chat.js';
 export * from './app-images.js';
+export * from './app-turn.js';
 
 import { z } from 'zod';
+import { AppToolLoopSupportSchema } from './app-turn.js';
 
 const id = z.string().min(1).max(512);
 
@@ -104,6 +106,19 @@ export const AppModelSchema = z
       structuredChat: z.boolean().optional(),
     }).optional(),
     supported_options: z.array(z.string().max(64)).max(32).optional(),
+    /**
+     * Whether `/v1/turns` can run on this model. Top-level, not inside
+     * `capabilities`: a client built before a capability existed drops the
+     * keys it does not know there.
+     */
+    tool_loop: AppToolLoopSupportSchema.optional(),
+    /**
+     * The window the model runs with on this machine, in tokens, which can be
+     * far below `context_window` (what the model was trained with). Size
+     * prompts and tool rosters to this. Absent when the host cannot say
+     * before the model is loaded; `turn.started` always carries it.
+     */
+    launch_context_window: z.number().int().positive().optional(),
   })
   .passthrough();
 export const AppModelListSchema = z.object({

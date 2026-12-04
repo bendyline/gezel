@@ -32,6 +32,13 @@ export interface LocalToolOutputBudget {
   prepareOutputBudget?: (resultChars: number) => Promise<number>;
   onImages?: (images: Array<{ base64: string; mimeType: string }>) => void;
   onApprovalPending?: () => void;
+  /**
+   * The tool's result asks for the turn to end once it is recorded. With
+   * `text`, that text is the turn's reply; without, the reply is what the
+   * model had already said. A session that cannot end a turn early leaves
+   * this unset, and the executor's caller sees the turn continue.
+   */
+  onEndTurn?: (text?: string) => void;
 }
 
 /** Runs the model's tool calls; results come back as the text the model reads. */
@@ -45,6 +52,21 @@ export interface LocalToolExecutor {
     opts?: LocalToolOutputBudget,
   ): Promise<string>;
   stop(): Promise<void>;
+}
+
+/**
+ * The executor a provider's session is built with. Beyond running calls it
+ * answers the two questions a provider asks before offering a tool, and can
+ * report a failure as a value instead of the `ERROR:` text the loop reads.
+ */
+export interface HostToolExecutor extends LocalToolExecutor {
+  hasCallableRestriction(): boolean;
+  isRestrictedFromCalling(name: string): boolean;
+  callToolRich(
+    name: string,
+    args: Record<string, unknown>,
+    options?: LocalToolOutputBudget,
+  ): Promise<{ text: string; isError: boolean }>;
 }
 
 /** The stable system prompt split at the gezel/project boundary, for layered prefix caches. */
@@ -63,6 +85,15 @@ export interface LocalPromptCacheAdapter {
     layers?: SystemPromptLayers,
   ): Promise<void>;
   buildRequestExtras(sessionId: string): Record<string, unknown>;
+  /**
+   * Request fields that keep `key` on one slot for as long as the engine
+   * runs, with nothing restored from disk or saved to it under that key. For
+   * a conversation the engine does not own (a turn run for an app): it gets
+   * the slot that already holds its prefix, and its content never outlives
+   * the engine process. Optional; without it such a turn relies on the
+   * engine's own prefix matching.
+   */
+  pinInMemory?(key: string): Promise<Record<string, unknown>>;
 }
 
 /**

@@ -380,6 +380,73 @@ Notes worth knowing:
 
 Tools work the same against a hosted daemon and the user's own Gezel; `registerTools` is also available on a plain `authorize()` result via the exported `registerAppTools`.
 
+## Turns: your tools, Gezel's loop
+
+*Preview: the wire contract may change for one minor release.*
+
+`registerTools` gives your tools to a gezel in a project chat, which needs the product API. When all you want is a model that works on your app's own data, run a **turn** instead. It needs only the `openai` scope, works on the inference host an app embeds, and keeps nothing on Gezel's side.
+
+```ts
+const turn = await app.runTurn(
+  {
+    model: 'llama-cpp:gemma4-e4b-q4',
+    instructions: "You help with the person's notes. Read a note before you answer about it.",
+    messages: transcript, // what earlier turns returned; [] to start
+    input: 'What is left on my list?',
+    context: `Today is ${today}.`, // changes every turn, so it rides with the message
+    conversationId, // any stable id of yours: keeps the prompt cache warm
+    tools: [
+      {
+        name: 'read_note',
+        description: 'Read a note by its path. Long notes come back in parts.',
+        inputSchema: {
+          type: 'object',
+          properties: { path: { type: 'string' }, fromLine: { type: 'integer' } },
+          required: ['path'],
+        },
+        core: true,
+        handler: ({ path, fromLine }, { budgetChars }) =>
+          readNotePart(String(path), Number(fromLine ?? 1), budgetChars),
+      },
+    ],
+  },
+  { signal, onEvent: (event) => render(event) },
+);
+transcript.push(...turn.transcript);
+```
+
+The engine runs every round of the model. Each time the model calls a tool, the handler runs in your process and its return value is what the model reads. What you get for it:
+
+- **The loop Gezel uses itself.** Tool calls a small model wrote badly are repaired, repeats and failure loops are caught, earlier tool results are shortened as the window fills, and each model gets the behaviors its catalog entry names.
+- **Arguments checked before your handler runs.** A call missing a required field, or with a field of the wrong type, goes back to the model as an error it can fix. Arguments a model wrote as JSON text are turned back into objects and arrays.
+- **A budget for every result.** `context.budgetChars` is the room the window has for this result. A longer one is cut; a handler that can page should return a whole first part within it and say how to ask for more.
+- **Events to show progress.** `turn.started`, `progress`, `delta`, `tool.started` and `tool.finished` (with duration), `context` (tokens used of the window), then `done`. Ignore event types you do not know: more may be added.
+
+Notes worth knowing:
+
+- **Check the model first.** `app.models()` entries carry `tool_loop` (`supported`, `transcript`, `max_tools`, `reliability`) and `launch_context_window`, the window the model runs with on this machine. Size your instructions and roster to that, not to `context_window`. Other models answer `tool_loop_not_supported`.
+- **Nothing is stored for you.** `turn.transcript` is what to append to the conversation. Keep the entries as they are and send them back as `messages`: that is what lets the engine reuse its prompt cache. They may include entries the engine wrote itself (a note to the model after a failed call). A conversation that outgrows the window is cut for you, old tool results first; `turn.started.history` says what was kept.
+- **Keep `instructions` and the roster the same** across a conversation. They open every prompt, so a change re-reads everything after it. Put what changes in `context`.
+- **A small window shrinks the roster.** Descriptions are cut to a sentence, then only tools marked `core` are offered, then the turn is refused (`tool_surface_too_large`). `turn.started.toolListing` says which.
+- **A handler can end the turn.** Return `{ content, endTurn: true }`, or `endTurn: { text }` to give the reply yourself: useful after a tool that hands work to the person. A failure that is the tool's answer ("no such note") is `{ content, isError: true }`; a handler that throws is reported the same way.
+- **Stopping keeps the transcript true.** Aborting `signal` asks the engine to stop; the call still resolves, with `finishReason: 'cancelled'` and the entries for what had happened. A turn that fails throws `GezelTurnError`, whose `transcript` holds the same.
+- **Limits.** 32 tools; 24 tool calls a turn by default (`limits.maxToolCalls`, at most 96), after which the model is asked to answer; 60 s per call (`timeoutMs`, at most 300 s); results up to 80,000 characters; one turn at a time per `conversationId`.
+- **Tool names** are snake_case and may not match a built-in Gezel tool (`read_file`, `search`, `create_task`, ...): the loop gives those names a meaning of their own. A turn offers your tools and nothing else.
+- **Do not call the model from inside a handler** on the same engine. The turn holds the engine for its whole loop, so the call waits behind it until the tool's deadline.
+
+### Tools a small model can use
+
+A 4B model will run your tools, but it reads less into them than you wrote. What made the difference when the first app was built on this:
+
+- **Say what a tool is not for, in its result as well as its description.** Asked about "my todo list", a small model called the task-list tool, got nothing, and reported the list empty; the list was a note. The empty result now ends with where such a list lives and which tool reads it. The model reads a result at the moment it decides what to do next; it read the description once.
+- **Tell the turn what the message names.** If the message spells out the name of something you hold (a note, a customer, a file), put its exact id in `context`. Small models do not think to look a name up.
+- **Take the argument the model meant.** Accept a title for a path, a file name without its extension, a right name under a guessed folder. When several things match, return them and let the model choose; never pick one.
+- **An error is an instruction.** "No note matches X. Use search_notes or list_notes to find it" gets a correct next call. "Not found" gets the same call again.
+- **Return a page, not everything the budget allows.** `budgetChars` is the most a result may be, not a target. A first read of 24,000 characters with an outline of the rest left the model room to search; a read that filled the window did not.
+- **Stage, do not act, where a person should decide.** A tool that changes the person's data can record a proposal and say so in its result ("nothing is changed until the person accepts it"), which also stops the model from reporting it done.
+
+A tool definition is the one `registerTools` takes. Type its handler against `AppToolBaseContext` and the same definition serves a project chat and a turn. Under `createEmbedding()`, `embedding.runTurn()` is the same call bound to the embedding's lifecycle. On the wire it is `POST /v1/turns` (see the OpenAPI document); the reasoning is in [ADR 0036](https://github.com/bendyline/gezel/blob/main/docs/decisions/0036-app-turns.md).
+
 ## Headless / browser apps
 
 The Node entry reads `~/.gezel/runtime/` to discover the daemon. In a browser (or any context without filesystem access), use the browser entry and supply `baseUrl` + an `existingToken` explicitly:
@@ -407,6 +474,7 @@ Browser apps can't trust the loopback self-signed cert without OS-level interven
 | `authorizeLocal()` | Complete Node-native discovery + consent for typed product clients |
 | `authorizeLocalOwner()` | First-party same-user daemon connection without app consent |
 | `app.chat()` | OpenAI-compatible chat (streaming + non) |
+| `app.runTurn()` | One turn the engine runs to its end, calling your tool handlers (preview) |
 | `app.embeddings()` | OpenAI-compatible embeddings |
 | `app.models()` | List available models |
 | `app.ensureModel()` | Make sure a local model is downloaded |
@@ -473,6 +541,14 @@ Errors thrown by the SDK are `GezelSdkError` instances carrying both an HTTP `st
 - `context_length_exceeded` (HTTP 400) — the prompt is longer than the model's context window
 - `engine_unsupported` (HTTP 400) — the model names an engine this computer cannot run, such as `mlx` anywhere but an Apple-silicon Mac; pick a model from `app.models()`
 - `provider_error` — backend provider call failed for any other reason
+
+From `runTurn`:
+
+- `tool_loop_not_supported` — this model cannot run a turn with an app's tools; pick one whose `tool_loop.supported` is true
+- `tool_name_reserved` — a tool is named like a built-in Gezel tool
+- `tool_surface_too_large` — the tools do not fit the model's window even at their shortest; offer fewer, or mark the essential ones `core`
+- `turn_busy` (HTTP 409) — a turn is already running for this `conversationId`
+- `stream_ended` — the connection closed before the turn reported a result
 
 From the host entry:
 

@@ -171,6 +171,7 @@ import { workOptionRoutes } from './routes/work-options.js';
 import { v1ModelsRoutes } from '@bendyline/gezel-inference/internal/http/routes/v1-models';
 import { v1ModelsEnsureRoutes } from '@bendyline/gezel-inference/internal/http/routes/v1-models-ensure';
 import { v1ResponsesRoutes } from '@bendyline/gezel-inference/internal/http/routes/v1-responses';
+import { v1TurnsRoutes } from '@bendyline/gezel-inference/internal/http/routes/v1-turns';
 import {
   OFFICE_PANE_CSP,
   isOfficeListenerRequest,
@@ -855,6 +856,20 @@ export function buildApp(baseCtx: ServiceContext, options: BuildAppOptions = {})
   app.use('/v1/responses/*', bearerAuth(ctx.tokenStore));
   app.use('/v1/responses/*', requireScope('openai'));
   app.route('/v1/responses', v1ResponsesRoutes(ctx));
+
+  // `/v1/turns` — one chat turn this daemon runs to its end while the calling
+  // app runs the tools (core `schemas/app-turn.ts`). Inference only, like the
+  // routes above: the app supplies the conversation and keeps it, so nothing
+  // here reads or writes a project, a gezel or a session.
+  app.use('/v1/turns', openAiErrorEnvelope());
+  app.use('/v1/turns', openaiEndpointsGate);
+  app.use('/v1/turns', bearerAuth(ctx.tokenStore));
+  app.use('/v1/turns', requireScope('openai'));
+  app.use('/v1/turns/*', openAiErrorEnvelope());
+  app.use('/v1/turns/*', openaiEndpointsGate);
+  app.use('/v1/turns/*', bearerAuth(ctx.tokenStore));
+  app.use('/v1/turns/*', requireScope('openai'));
+  app.route('/v1/turns', v1TurnsRoutes(ctx));
 
   // `/v1/remote/*` — inference-only surface for paired client devices. Gated by
   // the `remote-inference` scope, so a remote token reaches ONLY inference and

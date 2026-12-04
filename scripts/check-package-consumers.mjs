@@ -114,6 +114,7 @@ const IMPORTABLE = [
   '@bendyline/gezel/checks',
   '@bendyline/gezel/grounding',
   '@bendyline/gezel/local-loop',
+  '@bendyline/gezel/tool-loop',
   '@bendyline/gezel-client',
   '@bendyline/gezel-client/node',
   '@bendyline/gezel-sdk',

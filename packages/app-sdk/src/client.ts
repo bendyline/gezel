@@ -9,6 +9,7 @@ import { type RequestScopesInput, requestScopes } from './grant-flow.js';
 import { ImagesClient } from './images-client.js';
 import { KnowledgeClient } from './knowledge-client.js';
 import { readSseDataChunks } from './sse.js';
+import { type RunTurnInput, type RunTurnOptions, type RunTurnResult, runTurn } from './turn.js';
 import type {
   ChatCompletionChunk,
   ChatRequest,
@@ -136,6 +137,36 @@ export class GezelApp<F extends ChatResponseFormat = 'openai'> {
     }
 
     return (await res.json()) as ChatResponseFor<F>;
+  }
+
+  /**
+   * One turn the engine runs to its end, with your tools.
+   *
+   *   const turn = await app.runTurn({
+   *     model: 'llama-cpp:gemma4-e4b-q4',
+   *     instructions: 'You help with the person's notes.',
+   *     messages: transcript,                       // what earlier turns returned
+   *     input: 'What is on my list?',
+   *     tools: [{
+   *       name: 'read_note',
+   *       description: 'Read a note by path.',
+   *       inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+   *       handler: ({ path }) => readNote(String(path)),
+   *     }],
+   *   }, { onEvent: (event) => render(event) });
+   *   transcript.push(...turn.transcript);
+   *
+   * The engine runs every round of the model and calls each handler here, in
+   * your process, when the model asks. Check `tool_loop.supported` on the
+   * model's `models()` entry first; other models answer
+   * `tool_loop_not_supported`. See {@link runTurn}.
+   */
+  runTurn(input: RunTurnInput, opts: RunTurnOptions = {}): Promise<RunTurnResult> {
+    return runTurn(
+      { baseUrl: this.baseUrl, token: () => this.token, fetch: this.fetchFn },
+      input,
+      opts,
+    );
   }
 
   /**

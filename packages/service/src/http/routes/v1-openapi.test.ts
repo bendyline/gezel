@@ -46,6 +46,8 @@ describe('GET /v1/openapi.json', () => {
     expect(typeof body.info.version).toBe('string');
     expect(body.paths['/v1/chat/completions']).toBeTruthy();
     expect(body.paths['/v1/responses']).toBeTruthy();
+    expect(body.paths['/v1/turns']).toBeTruthy();
+    expect(body.paths['/v1/turns/{turnId}/tool-results']).toBeTruthy();
     expect(body.paths['/v1/embeddings']).toBeTruthy();
     expect(body.paths['/v1/models']).toBeTruthy();
     expect(body.paths['/v1/models/ensure']).toBeTruthy();

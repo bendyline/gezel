@@ -213,6 +213,12 @@ export class LlamaCppCacheAdapter implements EngineCacheAdapter {
    */
   private readonly ephemeralSessions = new Set<string>();
   /**
+   * Keys pinned by `pinInMemory`: conversations this engine does not own.
+   * They hold a slot like any session, and nothing is restored from disk or
+   * saved to it under them.
+   */
+  private readonly memoryOnlySessions = new Set<string>();
+  /**
    * Latched off when this llama-server refuses slot save/restore (501
    * "This feature is not supported by multimodal" — fires for mmproj-
    * backed models like nemotron-nano-30b). Without the latch we'd POST
@@ -361,6 +367,15 @@ export class LlamaCppCacheAdapter implements EngineCacheAdapter {
     };
   }
 
+  async pinInMemory(key: string): Promise<Record<string, unknown>> {
+    this.memoryOnlySessions.add(key);
+    const slot = await this.withAllocationLock((generation) => {
+      this.assertEngineGeneration(generation);
+      return this.allocateSlotUnlocked(key, generation);
+    });
+    return { cache_prompt: true, id_slot: slot };
+  }
+
   async evict(sessionIds: readonly string[]): Promise<void> {
     return this.withAllocationLock((generation) => this.evictUnlocked(sessionIds, generation));
   }
@@ -383,6 +398,7 @@ export class LlamaCppCacheAdapter implements EngineCacheAdapter {
       this.sessionLayerPrefixes.delete(id);
       this.restoredSessions.delete(id);
       this.ephemeralSessions.delete(id);
+      this.memoryOnlySessions.delete(id);
     }
   }
 
@@ -548,6 +564,7 @@ export class LlamaCppCacheAdapter implements EngineCacheAdapter {
         this.sessionToSlot.delete(victimSession);
         this.slotToSession.delete(chosen);
         this.ephemeralSessions.delete(victimSession);
+        this.memoryOnlySessions.delete(victimSession);
       }
     }
 
@@ -555,7 +572,9 @@ export class LlamaCppCacheAdapter implements EngineCacheAdapter {
     // Try to restore: per-session file first, then gezel-prefix file.
     // Restore is best-effort; failure leaves the slot empty and the
     // next request just prefills from scratch.
-    const restored = await this.tryRestoreForSession(chosen, sessionId);
+    const restored = this.memoryOnlySessions.has(sessionId)
+      ? false
+      : await this.tryRestoreForSession(chosen, sessionId);
     this.assertEngineGeneration(generation);
     if (restored) this.restoredSessions.add(sessionId);
     log.debug(
@@ -676,6 +695,7 @@ export class LlamaCppCacheAdapter implements EngineCacheAdapter {
     if (generation !== this.engineGeneration) return false;
     const baseUrl = await this.resolveBaseUrl().catch(() => null);
     if (!baseUrl || generation !== this.engineGeneration) return false;
+    if (this.memoryOnlySessions.has(sessionId)) return false;
     if (this.ephemeralSessions.has(sessionId)) {
       return this.seedPrefixFromEphemeralSlot(baseUrl, slot, sessionId, generation);
     }

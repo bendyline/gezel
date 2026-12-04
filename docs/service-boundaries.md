@@ -60,7 +60,10 @@ immediate fields. Other nested values are replaced as a whole.
   native inference, model lifecycle, telemetry, device identity and pairing. Its `chat`
   property is the narrow `NativeInference` contract; it cannot resolve product sessions,
   run tools, or initiate product background work. ServiceContext extends it with the
-  capabilities owned by the product daemon.
+  capabilities owned by the product daemon. App turns (`/v1/turns`,
+  [ADR 0036](decisions/0036-app-turns.md)) keep to this: the engine runs the model's
+  rounds, hands every tool call back to the app that asked, and stores nothing, so the
+  same router serves the inference host and the product daemon.
 - [LocalEngineRuntime](../packages/inference/src/providers/native/local-engine-runtime.ts)
   owns shared native provider construction, admission, residency, queues and cache control.
   Both EngineInference and ChatManager use it. Product cache prefill and session affinity

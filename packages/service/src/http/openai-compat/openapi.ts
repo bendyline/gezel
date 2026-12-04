@@ -265,6 +265,140 @@ export function buildOpenApiDoc(version: string): OpenApiDoc {
           },
         },
       },
+      '/v1/turns': {
+        post: {
+          summary: 'Run one chat turn with tools the calling app runs.',
+          description:
+            'The engine runs every round of the model for one turn and streams events. ' +
+            'When the model calls one of the tools in the request, a `tool.started` event ' +
+            'carries the call and the turn waits for the app to post its result to ' +
+            '`/v1/turns/{turnId}/tool-results`. Stateless: `done` returns the transcript ' +
+            'entries to append, and the app sends them back as `messages` on its next turn. ' +
+            'The model must list `tool_loop.supported: true` in `GET /v1/models`. Tool names ' +
+            'must not match a built-in Gezel tool.',
+          security: [{ bearerAuth: ['openai'] }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['model', 'instructions', 'input'],
+                  properties: {
+                    model: { type: 'string', description: 'A `<provider>:<model>` id.' },
+                    instructions: { type: 'string', description: 'The system prompt.' },
+                    messages: {
+                      type: 'array',
+                      description: 'The conversation so far, as earlier turns returned it.',
+                      items: { type: 'object' },
+                    },
+                    input: { type: 'string', description: "The person's new message." },
+                    context: {
+                      type: 'string',
+                      description: 'Per-turn facts, sent with the message.',
+                    },
+                    tools: {
+                      type: 'array',
+                      maxItems: 32,
+                      items: {
+                        type: 'object',
+                        required: ['name', 'description', 'inputSchema'],
+                        properties: {
+                          name: { type: 'string' },
+                          description: { type: 'string' },
+                          inputSchema: { type: 'object' },
+                          timeoutMs: { type: 'integer' },
+                          core: { type: 'boolean' },
+                        },
+                      },
+                    },
+                    limits: {
+                      type: 'object',
+                      properties: {
+                        maxToolCalls: { type: 'integer', maximum: 96 },
+                        maxOutputTokens: { type: 'integer' },
+                      },
+                    },
+                    temperature: { type: 'number' },
+                    reasoningEffort: { type: 'string' },
+                    conversationId: {
+                      type: 'string',
+                      description: 'Ties consecutive turns to one prompt cache. Nothing is stored.',
+                    },
+                    toolGuidance: { type: 'string', enum: ['auto', 'none'] },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '200': {
+              description:
+                'An SSE stream of JSON events, each with a `type`: `turn.started`, `progress`, ' +
+                '`delta`, `notice`, `tool.started`, `tool.finished`, `context`, then `done` or ' +
+                '`error`. New event types may be added; ignore the ones you do not know.',
+              content: { 'text/event-stream': { schema: { type: 'string' } } },
+            },
+            '400': {
+              description:
+                'The turn cannot run as asked: `invalid_request`, `tool_name_reserved`, ' +
+                '`tool_surface_too_large`, or `tool_loop_not_supported`.',
+            },
+            '404': { description: 'Unknown or unavailable model.' },
+            '409': { description: '`turn_busy`: a turn is running for this conversation.' },
+          },
+        },
+      },
+      '/v1/turns/{turnId}/tool-results': {
+        post: {
+          summary: 'Answer one tool call of a running turn.',
+          security: [{ bearerAuth: ['openai'] }],
+          parameters: [{ name: 'turnId', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['callId', 'ok'],
+                  properties: {
+                    callId: { type: 'string' },
+                    ok: { type: 'boolean' },
+                    content: { type: 'string', maxLength: 80000 },
+                    isError: { type: 'boolean' },
+                    endTurn: {
+                      description: 'End the turn after this result; `{text}` gives its reply.',
+                    },
+                    error: {
+                      type: 'string',
+                      description: 'With `ok: false`: why the tool could not run.',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            '204': { description: 'Delivered to the model.' },
+            '404': { description: 'That call is not waiting: answered, timed out, or unknown.' },
+            '413': { description: 'The result was too large; the model is told so.' },
+          },
+        },
+      },
+      '/v1/turns/{turnId}': {
+        delete: {
+          summary: 'Stop a running turn.',
+          description:
+            'The event stream stays open and ends with `done`, `finishReason: "cancelled"`, ' +
+            'carrying the transcript of what the turn had done.',
+          security: [{ bearerAuth: ['openai'] }],
+          parameters: [{ name: 'turnId', in: 'path', required: true, schema: { type: 'string' } }],
+          responses: {
+            '202': { description: 'Stopping.' },
+            '404': { description: 'No such turn is running.' },
+          },
+        },
+      },
       '/v1/embeddings': {
         post: {
           summary:

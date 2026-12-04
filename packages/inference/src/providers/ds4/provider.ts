@@ -123,6 +123,10 @@ export class Ds4Provider implements LLMProvider {
     return this.inner.supportsExternalTools;
   }
 
+  get supportsToolExecutor(): LLMProvider['supportsToolExecutor'] {
+    return this.inner.supportsToolExecutor;
+  }
+
   get supportsPriorMessages(): LLMProvider['supportsPriorMessages'] {
     return this.inner.supportsPriorMessages;
   }

@@ -55,6 +55,20 @@ export { hostedGezelHome } from './host-home.js';
 export { registerAppTools } from './app-tools.js';
 export { GezelApp } from './client.js';
 export { GezelSdkError } from './errors.js';
+export {
+  GezelTurnError,
+  type AppTurnTool,
+  type RunTurnInput,
+  type RunTurnOptions,
+  type RunTurnResult,
+} from './turn.js';
+export type {
+  AppToolLoopSupport,
+  AppTurnEvent,
+  AppTurnFinishReason,
+  AppTurnMessage,
+  AppTurnUsage,
+} from '@bendyline/gezel-client/app-models';
 export type {
   ChatTurnEvent,
   ConnectOrHostInput,
@@ -73,7 +87,9 @@ export type {
 } from './host-types.js';
 export type {
   AppToolCallContext,
+  AppToolBaseContext,
   AppToolDefinition,
+  AppTurnToolContext,
   AppToolHandlerResult,
   AppToolsRegistration,
   RegisterAppToolsInput,

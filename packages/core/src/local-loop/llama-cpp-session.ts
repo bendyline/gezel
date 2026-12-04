@@ -149,6 +149,7 @@ import type {
   SendAndWaitOpts,
   TerminalToolPolicy,
   ToolSurfaceSize,
+  WireTranscriptEntry,
 } from './provider-contract.js';
 import { runOnLiveProvider } from './provider-disposal.js';
 import { buildRambleAbortMessage } from './ramble-abort-message.js';
@@ -193,6 +194,7 @@ import {
 import { ToolRepeatTracker } from './tool-repeat-tracker.js';
 import { TurnAbortError } from './turn-abort-error.js';
 import { buildTurnUsage } from './usage-builder.js';
+import { wireTranscriptOf } from './wire-transcript.js';
 
 const log = createLogger('llama-cpp');
 
@@ -1862,6 +1864,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     return this.toolSurface;
   }
 
+  getWireTranscript(): WireTranscriptEntry[] | undefined {
+    return wireTranscriptOf(this.messages);
+  }
+
   capturedToolCalls(): ExternalToolCall[] {
     return [...this.capturedCalls];
   }
@@ -3416,6 +3422,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             this.deps.systemPromptLayers,
           );
           Object.assign(body, adapter.buildRequestExtras(sessionId));
+        } else if (adapter?.pinInMemory && opts?.cacheKey) {
+          Object.assign(body, await adapter.pinInMemory(opts.cacheKey));
         } else {
           body.cache_prompt = true;
         }
@@ -5635,6 +5643,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         });
         let abortDueToFailureLoop: ToolFailureLoop | null = null;
         let terminalActionClosing: string | null = null;
+        // A tool result asked for the turn to end (`onEndTurn`). An object,
+        // because the executor sets it from inside the call.
+        const endTurn: { requested: boolean; text?: string } = { requested: false };
         const toolImages: ImageAttachment[] = [];
         const immediateFileWritePaths: string[] = [];
         const immediatePartialWritePaths: string[] = [];
@@ -5650,7 +5661,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         for (const call of toolCalls) {
           this.turnPolicy.checkpoint();
           this.turnPolicy.checkpoint();
-          if (terminalActionClosing) {
+          if (terminalActionClosing || endTurn.requested) {
             this.messages.push({
               role: 'tool',
               content: TERMINAL_ACTION_SKIPPED_OUTPUT,
@@ -5774,6 +5785,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 prepareOutputBudget: (chars) => this.prepareToolOutputBudget(chars),
                 onApprovalPending: () => {
                   askedQuestionThisTurn = true;
+                },
+                onEndTurn: (text) => {
+                  endTurn.requested = true;
+                  if (text) endTurn.text = text;
                 },
                 onImages: (images) => {
                   if (this.deps.visionEnabled)
@@ -6108,6 +6123,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             args,
             output,
           );
+          if (endTurn.text) terminalActionClosing ??= endTurn.text;
           const repeated = repeatTracker.recordCall(call.function.name, args, tracked.output);
           const paced = deliverableReadPaceTracker?.recordCall(call.function.name, repeated.output);
           const readyFooter = await deliverableReadySteer?.footerFor(
@@ -6203,9 +6219,14 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // unloaded, spinner stuck). Highest-priority terminal — a turn that
         // asked a question ends regardless of any other mode. Mirrors the
         // mutation-landed early-returns below.
-        if (askedQuestionThisTurn) {
+        // A tool result that ends the turn without a reply of its own ends it
+        // the same way: on what the model had already said.
+        const endedByToolResult = endTurn.requested && !terminalActionClosing;
+        if (askedQuestionThisTurn || endedByToolResult) {
           log.info(
-            '[llama-cpp] question or command approval posted; ending turn (answer arrives as the next message)',
+            askedQuestionThisTurn
+              ? '[llama-cpp] question or command approval posted; ending turn (answer arrives as the next message)'
+              : '[llama-cpp] a tool result ended the turn',
           );
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             const durationMs = Date.now() - start;

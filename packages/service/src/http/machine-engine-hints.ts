@@ -22,6 +22,7 @@ const HINT_MESSAGE =
 
 const HINTED_PATHS = [
   '/v1/responses',
+  '/v1/turns',
   '/v1/chat/completions',
   '/v1/completions',
   '/v1/models',

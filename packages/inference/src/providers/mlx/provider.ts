@@ -270,6 +270,7 @@ export class MlxProvider implements LLMProvider {
   readonly visionMode: MlxVisionMode;
   readonly queue: ProviderQueue;
   readonly supportsExternalTools = true;
+  readonly supportsToolExecutor = true;
   readonly supportsPriorMessages = true;
   private readonly supervisor?: NativeEngineSupervisor;
   private readonly externalBaseUrl?: string;
@@ -1644,7 +1645,9 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // with no adapter wired (tests, no controller) only the tag is lost.
         const adapter = this.deps.provider.getCacheAdapter();
         const durableCacheId = opts?.queue?.sessionId;
-        const cacheId = durableCacheId ?? this.fallbackCacheId;
+        // A turn run for an app has no session id; its conversation key still
+        // tags its requests, so the engine's own logs follow one conversation.
+        const cacheId = durableCacheId ?? opts?.cacheKey ?? this.fallbackCacheId;
         // The sidecar stamps per-sub prefill markers with the request's
         // `cache_id`, so this is the key the provider routes them by. With no
         // adapter the id never reaches the engine and its markers arrive
@@ -3178,6 +3181,9 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         let abortDueToFailureLoop: ToolFailureLoop | null = null;
         const asyncHandoffRecipients: (string | undefined)[] = [];
         let terminalActionClosing: string | null = null;
+        // A tool result asked for the turn to end (`onEndTurn`). An object,
+        // because the executor sets it from inside the call.
+        const endTurn: { requested: boolean; text?: string } = { requested: false };
         const toolImages: string[] = [];
         const immediateFileWritePaths: string[] = [];
         // Set when an immediate-write / continuation write this turn was
@@ -3186,7 +3192,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         let immediateWriteTruncated = false;
         for (const call of toolCalls) {
           this.turnPolicy.checkpoint();
-          if (terminalActionClosing) {
+          if (terminalActionClosing || endTurn.requested) {
             this.messages.push({
               role: 'tool',
               content: TERMINAL_ACTION_SKIPPED_OUTPUT,
@@ -3307,6 +3313,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
                   onApprovalPending: () => {
                     askedQuestionThisTurn = true;
                   },
+                  onEndTurn: (text) => {
+                    endTurn.requested = true;
+                    if (text) endTurn.text = text;
+                  },
                   onImages: (images) => {
                     if (this.supportsImageInput) toolImages.push(...images.map((i) => i.base64));
                     else unseenImages += images.length;
@@ -3386,6 +3396,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             args,
             output,
           );
+          if (endTurn.text) terminalActionClosing ??= endTurn.text;
           // Layer the same-args repeat tracker on top of the failure
           // tracker. The failure tracker catches "tool keeps erroring";
           // the repeat tracker catches "tool keeps succeeding with the
@@ -3557,7 +3568,9 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // turn (its answer arrives as the next user message). Without this the
         // loop issues another generation request and can wedge in-flight; see
         // the llama-cpp provider for the full "stuck session" rationale.
-        if (askedQuestionThisTurn) return fullText;
+        // A tool result that ends the turn with no reply of its own ends it
+        // the same way: on what the model had already said.
+        if (askedQuestionThisTurn || endTurn.requested) return fullText;
       }
       throw new Error(
         `[mlx] too many tool-call loops (>${MAX_TOOL_LOOP_TURNS}); aborting to prevent runaway`,

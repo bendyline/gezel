@@ -101,6 +101,24 @@ export const CAP_TOOL_OUTPUT_HARD_FLOOR = 500;
 const EXECUTION_FAILURE_MARKER = /✗[^\n]*(?:failed \(exit|timed out)/;
 
 /**
+ * The characters {@link capToolOutput} lets a result keep for a requested
+ * budget: the bounds described there, as a number. A tool that can page its
+ * output is told this up front, so it returns a whole first part instead of
+ * having an arbitrary one cut for it.
+ */
+export function toolOutputAllowance(
+  maxChars: number = MAX_TOOL_OUTPUT_CHARS,
+  opts?: { numCtxTokens?: number },
+): number {
+  const numCtxCeiling =
+    opts?.numCtxTokens !== undefined && opts.numCtxTokens > 0
+      ? Math.floor(opts.numCtxTokens * CONTEXT_WORKING_RATIO * 4)
+      : MAX_TOOL_OUTPUT_CHARS;
+  const ceiling = Math.min(MAX_TOOL_OUTPUT_CHARS, numCtxCeiling);
+  return Math.min(Math.max(maxChars, CAP_TOOL_OUTPUT_HARD_FLOOR), ceiling);
+}
+
+/**
  * Truncate a tool output and append a footer describing the drop.
  * Returns the input unchanged when it fits.
  *
@@ -132,12 +150,7 @@ export function capToolOutput(
   maxChars: number = MAX_TOOL_OUTPUT_CHARS,
   opts?: { numCtxTokens?: number },
 ): string {
-  const numCtxCeiling =
-    opts?.numCtxTokens !== undefined && opts.numCtxTokens > 0
-      ? Math.floor(opts.numCtxTokens * CONTEXT_WORKING_RATIO * 4)
-      : MAX_TOOL_OUTPUT_CHARS;
-  const ceiling = Math.min(MAX_TOOL_OUTPUT_CHARS, numCtxCeiling);
-  const clamped = Math.min(Math.max(maxChars, CAP_TOOL_OUTPUT_HARD_FLOOR), ceiling);
+  const clamped = toolOutputAllowance(maxChars, opts);
   if (text.length <= clamped) return text;
   // Execution failures (`✗ … failed (exit N)` / `… timed out`, stamped by
   // run_nodejs_script / run_npx / npm_install / extract_archive) put the

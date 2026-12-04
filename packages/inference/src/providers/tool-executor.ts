@@ -1,14 +1,7 @@
-import type { LocalToolExecutor, LocalToolOutputBudget } from '@bendyline/gezel/local-loop';
+import type { HostToolExecutor } from '@bendyline/gezel/local-loop';
 import type { SessionOpts } from './types.js';
-export interface ToolExecutor extends LocalToolExecutor {
-  hasCallableRestriction(): boolean;
-  isRestrictedFromCalling(name: string): boolean;
-  callToolRich(
-    name: string,
-    args: Record<string, unknown>,
-    options?: LocalToolOutputBudget,
-  ): Promise<{ text: string; isError: boolean }>;
-}
+/** The executor a provider's session runs tools through; the contract lives in core. */
+export type ToolExecutor = HostToolExecutor;
 export type ToolExecutorFactory = (
   options: SessionOpts,
   logPrefix: string,

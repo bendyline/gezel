@@ -38,6 +38,7 @@ export * from './tool-repeat-tracker.js';
 export * from './turn-abort-error.js';
 export * from './unresolved-tool-failure-ledger.js';
 export * from './usage-builder.js';
+export * from './wire-transcript.js';
 export type * from './provider-contract.js';
 export type * from './engine-host.js';
 export * from './gezel-mcp.js';

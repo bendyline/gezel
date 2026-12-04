@@ -73,6 +73,17 @@ inventory explicitly declares unsupported fail before inference. Events include
 `progress`, and `done` carries the final `model` and `usage`. Missing option
 metadata remains unknown rather than being guessed from the model's name.
 
+`runTurn` (Preview) is for a model that works on the app's own data: the app
+gives instructions, the conversation so far, the new message and a roster of
+tools, and Gezel runs every round of the model while each tool call runs in
+the app. It is the embedding's form of `GezelApp.runTurn`, bound to the same
+lifecycle as `streamText`: it connects on first use, and `suspend()` and
+`close()` stop it, after which it still resolves with what the turn had done.
+Offer it only for a model whose listing has `tool_loop.supported`, and size
+the roster to `launch_context_window`. The app keeps the transcript; nothing
+is stored on Gezel's side. See "Turns: your tools, Gezel's loop" in the App
+SDK README and [ADR 0036](decisions/0036-app-turns.md).
+
 ## Applications that already own their lifecycle
 
 `connectDesktopEmbedding(options, { interactive })` returns an owned connection
