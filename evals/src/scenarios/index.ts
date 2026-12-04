@@ -11,6 +11,17 @@ import { appParityScenarios } from './app-parity.ts';
 import { arcadeDeluxeScenario } from './arcade-deluxe.ts';
 import { bookstoreOpenapiScenario } from './bookstore-openapi.ts';
 import { codebaseEvolutionScenario } from './codebase-evolution.ts';
+import {
+  compactionRecallToolsScenario,
+  compactionRecallToolsUnnamedScenario,
+} from './compaction-recall-tools.ts';
+import {
+  compactionRecallControlScenario,
+  compactionRecallNeedlesScenario,
+  compactionRecallPressureScenario,
+  compactionRecallResummaryScenario,
+  compactionRecallSummaryScenario,
+} from './compaction-recall.ts';
 import { conflictSynthesisScenario } from './conflict-synthesis.ts';
 import { constrainedCommsScenario } from './constrained-comms.ts';
 import { dataWrangleScenario } from './data-wrangle.ts';
@@ -127,6 +138,18 @@ export const SCENARIOS: Record<string, EvalScenario> = {
   // Clock grounding: today's date and a relative weekday, graded against the
   // host clock. Guards the per-turn date line (core/prompt-clock.ts).
   [dateGroundingScenario.id]: dateGroundingScenario,
+  // Long-conversation continuity: four facts stated up front, asked for
+  // after the early turns were compacted. Five arms on one script (nothing
+  // compacted, a summary on demand, a summary of that summary, the window
+  // filled until the runtime compacts), so a miss can be laid at the model or at the compaction.
+  [compactionRecallControlScenario.id]: compactionRecallControlScenario,
+  [compactionRecallSummaryScenario.id]: compactionRecallSummaryScenario,
+  [compactionRecallResummaryScenario.id]: compactionRecallResummaryScenario,
+  [compactionRecallPressureScenario.id]: compactionRecallPressureScenario,
+  [compactionRecallNeedlesScenario.id]: compactionRecallNeedlesScenario,
+  // The same question inside one tool loop: eight long files read in a turn.
+  [compactionRecallToolsScenario.id]: compactionRecallToolsScenario,
+  [compactionRecallToolsUnnamedScenario.id]: compactionRecallToolsUnnamedScenario,
   // Office-shaped source work, hand-authored because each contract is
   // stronger than a generic craftbook `test.json` sidecar can express:
   //   - theme round-trip: cited values must equal what the DocBlocks tools

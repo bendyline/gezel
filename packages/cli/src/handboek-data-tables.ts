@@ -44,7 +44,8 @@ import { SCORECARD_TABLE_EVENT, SCORECARD_VIEW_EVENT } from './handboek-site-sco
  *   The column need not be one the page shows.
  * - `follow=scorecard` — the section moves under the model scorecard's
  *   pickers and narrows with them, so the table always shows the rounds,
- *   hardware, model, and class the reader picked. Needs `run_id`,
+ *   hardware, model, and class the reader picked; pickers, table, and charts
+ *   form one dashboard a key can maximize to the window. Needs `run_id`,
  *   `platform`, `model_id`, and `tier` among the file's columns. When the
  *   file also has the columns in `COMPARE_COLUMNS`, squisq bar charts under
  *   the table compare the models of one round in view, whenever it holds
@@ -86,8 +87,10 @@ export interface DataTablePayload {
 export interface ScorecardCompare {
   /**
    * Per row: model, task set id, pass rate, judge score, output speed,
-   * prefill speed, and `yes`/`no` for whether the pass rate may be quoted.
-   * The pass rate is blank where it may not: under three runs it is a count.
+   * prefill speed, `yes`/`no` for whether the pass rate may be quoted, the
+   * passes and the attempts behind it, and the pieces the judge scored. The
+   * pass rate and its counts are blank where the rate may not be quoted:
+   * under three runs it is a count.
    */
   rows: string[][];
   /** Every task set in print order: the chart's categories. */
@@ -112,7 +115,12 @@ export const COMPARE_COLUMNS = [
   'decode_tok_s',
   'prefill_tok_s',
   'rate_quotable',
+  'successes',
+  'attributable_trials',
+  'judge_artifacts',
 ] as const;
+
+type CompareColumn = (typeof COMPARE_COLUMNS)[number];
 
 /**
  * The models' colors, by slot. Every pair, not only neighbors, clears the
@@ -149,27 +157,40 @@ const COMPARE_THEME: Theme = {
 /** Each row's comparison values; null when the file lacks a column they need. */
 export function scorecardCompareRows(data: TableData): string[][] | null {
   const headers = data.headers ?? [];
-  const at = COMPARE_COLUMNS.map((name) => headers.indexOf(name));
-  if (!data.rows || at.some((index) => index < 0)) return null;
-  const [model, suite, pass, judge, decode, prefill, quotable] = at as number[] as [
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-  ];
+  const index = Object.fromEntries(
+    COMPARE_COLUMNS.map((name) => [name, headers.indexOf(name)]),
+  ) as Record<CompareColumn, number>;
+  if (!data.rows || Object.values(index).some((at) => at < 0)) return null;
+  const cell = (row: string[], name: CompareColumn): string => row[index[name]] ?? '';
+  // A round that ran one model on two engines lists it once per engine, and
+  // a chart keyed on the name alone drew only the first: the engine names
+  // each of them.
+  const round = headers.indexOf('run_id');
+  const engine = headers.indexOf('engine');
+  const runOf = (row: string[]): string => JSON.stringify([row[round] ?? '', cell(row, 'model')]);
+  const engines = new Map<string, Set<string>>();
+  if (engine >= 0) {
+    for (const row of data.rows) {
+      const seen = engines.get(runOf(row)) ?? new Set<string>();
+      seen.add(row[engine] ?? '');
+      engines.set(runOf(row), seen);
+    }
+  }
   return data.rows.map((row) => {
-    const quotes = (row[quotable] ?? '').trim().toLowerCase() === 'yes';
+    const quotes = cell(row, 'rate_quotable').trim().toLowerCase() === 'yes';
+    const model = cell(row, 'model');
+    const twice = (engines.get(runOf(row))?.size ?? 0) > 1;
     return [
-      row[model] ?? '',
-      row[suite] ?? '',
-      quotes ? (row[pass] ?? '') : '',
-      row[judge] ?? '',
-      row[decode] ?? '',
-      row[prefill] ?? '',
+      twice ? `${model} / ${row[engine] ?? ''}` : model,
+      cell(row, 'suite'),
+      quotes ? cell(row, 'pass_rate_pct') : '',
+      cell(row, 'judge_score'),
+      cell(row, 'decode_tok_s'),
+      cell(row, 'prefill_tok_s'),
       quotes ? 'yes' : 'no',
+      quotes ? cell(row, 'successes') : '',
+      quotes ? cell(row, 'attributable_trials') : '',
+      cell(row, 'judge_artifacts'),
     ];
   });
 }
@@ -347,8 +368,12 @@ const escapeHtml = (text: string): string =>
 /**
  * Place each mount right after the paragraph that links its file — the link
  * stays as the download — or after its heading when the link is missing.
- * A following table's section, heading through mount, is wrapped so the
- * page script can move it under the pickers in one piece.
+ *
+ * A following table becomes one section the page script moves under the
+ * pickers: the table first, then whatever sat between its heading and the
+ * mount (the download link), so nothing stands between the pickers and the
+ * rows they narrow. The heading itself is dropped; the pickers above say
+ * what the table holds, and the app, which has no pickers, keeps it.
  */
 export function insertDataTables(body: string, mounts: readonly DataTableMount[]): string {
   let html = body;
@@ -362,10 +387,12 @@ export function insertDataTables(body: string, mounts: readonly DataTableMount[]
     );
     const anchor = link ?? heading;
     const at = anchor ? anchor.index + anchor[0].length : html.length;
-    const end = at + 1 + mount.html.length;
-    html = `${html.slice(0, at)}\n${mount.html}${html.slice(at)}`;
     if (mount.follow && heading && heading.index < at) {
-      html = `${html.slice(0, heading.index)}<section class="hb-data-table-section" ${DATA_TABLE_FOLLOW_ATTR}="${mount.follow}">${html.slice(heading.index, end)}</section>${html.slice(end)}`;
+      const notes = html.slice(heading.index + heading[0].length, at).trim();
+      const foot = notes ? `\n<div class="hb-data-table-foot">${notes}</div>` : '';
+      html = `${html.slice(0, heading.index)}<section class="hb-data-table-section" ${DATA_TABLE_FOLLOW_ATTR}="${mount.follow}">${mount.html}${foot}</section>${html.slice(at)}`;
+    } else {
+      html = `${html.slice(0, at)}\n${mount.html}${html.slice(at)}`;
     }
   }
   return html;
@@ -447,24 +474,28 @@ export const DATA_TABLE_LOGIC_JS = `
    * Side by side, the task sets run down the chart and each holds one bar
    * per model, in that model's color. There are only as many colors as can
    * be told apart (COMPARE_COLORS); a view with more models lists them down
-   * the side instead, one task set at a time.
+   * the side instead, for every task set at once (COMPARE_ALL, where a view
+   * starts) or for one the reader picks.
    *
    * entries: [{ round, values }] for the rows in view, in the file's order,
    * values laid out as ScorecardCompare rows. suites: ScorecardCompare
    * suites. rosters: { round: [every model it measured, in the file's
    * order] }, so a model keeps its color while filters come and go. focus:
-   * the task set to chart when models run down the side. Each chart keeps
-   * the models and task sets it has a number for, and is left out unless
-   * two models remain. Every bar is a cell of the table: nothing is averaged
-   * or derived.
+   * the task set to chart when models run down the side, or COMPARE_ALL.
+   * Each chart keeps the models and task sets it has a number for, and is
+   * left out unless two models remain. Every bar is a cell of the table,
+   * except under COMPARE_ALL, where compareTotal combines a model's cells.
    */
   var COMPARE_COLORS = 6;
+  var COMPARE_ALL = 'all';
+  var COMPARE_ALL_LABEL = 'All task sets';
 
+  /* at: the value's place in a row; across: its caption under COMPARE_ALL. */
   var COMPARE_METRICS = [
-    { key: 'pass', at: 2, title: 'Tasks passed', caption: 'percent of attempts', unit: '%' },
-    { key: 'judge', at: 3, title: 'Quality', caption: 'AI reviewer, out of 10', unit: '' },
-    { key: 'decode', at: 4, title: 'Output speed', caption: 'tokens per second', unit: '' },
-    { key: 'prefill', at: 5, title: 'Prefill speed', caption: 'tokens per second', unit: '' }
+    { key: 'pass', at: 2, title: 'Tasks passed', caption: 'percent of attempts', across: 'percent of attempts in every task set', unit: '%' },
+    { key: 'judge', at: 3, title: 'Quality', caption: 'AI reviewer, out of 10', across: 'AI reviewer, out of 10, over every piece judged', unit: '' },
+    { key: 'decode', at: 4, title: 'Output speed', caption: 'tokens per second', across: 'tokens per second, mean of the task sets', unit: '' },
+    { key: 'prefill', at: 5, title: 'Prefill speed', caption: 'tokens per second', across: 'tokens per second, mean of the task sets', unit: '' }
   ];
 
   function compareCharts(entries, suites, rosters, focus) {
@@ -497,7 +528,8 @@ export const DATA_TABLE_LOGIC_JS = `
         }
       }
       var sideBySide = models.length <= COMPARE_COLORS;
-      var chosen = sideBySide ? '' : sets.indexOf(focus) !== -1 ? focus : sets[0];
+      var choices = sets.length > 1 ? [COMPARE_ALL].concat(sets) : sets;
+      var chosen = sideBySide ? '' : choices.indexOf(focus) !== -1 ? focus : choices[0];
       // The model's place in the whole round, while the round has a color
       // for each of them; past that, its place in view.
       var roster = (rosters && rosters[rounds[r]]) || models;
@@ -508,21 +540,33 @@ export const DATA_TABLE_LOGIC_JS = `
       });
       var charts = [];
       for (var k = 0; k < COMPARE_METRICS.length; k++) {
+        var metric = COMPARE_METRICS[k];
         var chart = sideBySide
-          ? compareSideBySide(COMPARE_METRICS[k], rows, models, slots, present)
-          : compareDownTheSide(COMPARE_METRICS[k], rows, models, present[sets.indexOf(chosen)]);
+          ? compareSideBySide(metric, rows, models, slots, present)
+          : chosen === COMPARE_ALL
+            ? compareAcross(metric, rows, models, present)
+            : compareDownTheSide(metric, rows, models, present[sets.indexOf(chosen)]);
         if (chart) charts.push(chart);
       }
+      // Results whose pass count stays out of the chart; under COMPARE_ALL,
+      // the models, since one short set keeps a model's whole total out.
       var withheld = 0;
+      var held = [];
       for (var w = 0; w < rows.length; w++) {
-        if (rows[w][6] === 'no' && (!chosen || rows[w][1] === chosen)) withheld++;
+        if (rows[w][6] !== 'no') continue;
+        if (chosen !== COMPARE_ALL) {
+          if (!chosen || rows[w][1] === chosen) withheld++;
+        } else if (held.indexOf(rows[w][0]) === -1) {
+          held.push(rows[w][0]);
+          withheld++;
+        }
       }
       return {
         round: rounds[r],
         rounds: rounds.length,
         models: models.length,
         sideBySide: sideBySide,
-        sets: sets,
+        sets: sideBySide ? sets : choices,
         focus: chosen,
         charts: charts,
         withheld: withheld
@@ -667,12 +711,63 @@ export const DATA_TABLE_LOGIC_JS = `
     };
   }
 
+  /*
+   * A model's figure over every task set in view, or '' without one: passes
+   * over attempts summed across the sets, the reviewer's scores weighted by
+   * the pieces each set had judged, and the speeds' mean over the sets. A
+   * model missing a set has no total, so no bar covers less work than its
+   * neighbors; nor does a pass rate with a set run too few times to quote.
+   */
+  function compareTotal(metric, rows, model, sets) {
+    var passes = 0;
+    var attempts = 0;
+    var sum = 0;
+    var weight = 0;
+    for (var s = 0; s < sets.length; s++) {
+      var row = null;
+      for (var i = 0; i < rows.length && !row; i++) {
+        if (rows[i][0] === model && rows[i][1] === sets[s].id) row = rows[i];
+      }
+      if (!row) return '';
+      if (metric.key === 'pass') {
+        var won = numeric(row[7]);
+        var tried = numeric(row[8]);
+        if (row[6] !== 'yes' || won === null || tried === null) return '';
+        passes += won;
+        attempts += tried;
+        continue;
+      }
+      var value = numeric(row[metric.at]);
+      if (value === null) continue;
+      var pieces = metric.key === 'judge' ? numeric(row[9]) : 1;
+      if (pieces === null || pieces <= 0) pieces = 1;
+      sum += value * pieces;
+      weight += pieces;
+    }
+    if (metric.key === 'pass') return attempts > 0 ? (passes * 100 / attempts).toFixed(1) : '';
+    if (weight === 0) return '';
+    return (sum / weight).toFixed(metric.key === 'judge' ? 2 : 1);
+  }
+
   /* One bar per model, for one task set, when there are too many to color. */
   function compareDownTheSide(metric, rows, models, set) {
+    return compareColumn(metric, models, function (model) {
+      return compareValue(rows, model, set.id, metric.at);
+    }, set.id, set.label, metric.caption);
+  }
+
+  /* One bar per model for every task set in view together. */
+  function compareAcross(metric, rows, models, sets) {
+    return compareColumn(metric, models, function (model) {
+      return compareTotal(metric, rows, model, sets);
+    }, COMPARE_ALL, COMPARE_ALL_LABEL, metric.across);
+  }
+
+  function compareColumn(metric, models, valueOf, only, label, caption) {
     var kept = [];
     var values = [];
     for (var m = 0; m < models.length; m++) {
-      var value = compareValue(rows, models[m], set.id, metric.at);
+      var value = valueOf(models[m]);
       if (value === '') continue;
       kept.push(models[m]);
       values.push(compareBar(value));
@@ -685,12 +780,12 @@ export const DATA_TABLE_LOGIC_JS = `
     return {
       key: metric.key,
       title: metric.title,
-      caption: metric.caption,
+      caption: caption,
       unit: metric.unit,
-      only: set.id,
+      only: only,
       ratio: ratio,
       series: [0],
-      headers: ['Model', set.label],
+      headers: ['Model', label],
       rows: body
     };
   }
@@ -713,15 +808,64 @@ export const DATA_TABLE_JS = `(function () {
   var VIEW_EVENT = ${JSON.stringify(SCORECARD_VIEW_EVENT)};
   var TABLE_EVENT = ${JSON.stringify(SCORECARD_TABLE_EVENT)};
   var HINT = 'Type to match text anywhere. Start with > < >= or <= to compare numbers, = or != for an exact value (alone: empty cells), !~ to leave a word out.';
+  var BOARD_MAX = 'hb-board-max';
+  var ICON_MAXIMIZE = '<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5"/></svg>';
+  var ICON_RESTORE = '<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M8 3v5H3M12 3v5h5M17 12h-5v5M3 12h5v5"/></svg>';
 ${DATA_TABLE_LOGIC_JS}
-  /* A following table's section moves under its scorecard's pickers. */
+  /*
+   * A following table's section moves under its scorecard's pickers, and the
+   * two become one dashboard, with a key that gives it the whole window.
+   */
   function place(host) {
     var section = host.closest ? host.closest('[' + FOLLOW + ']') : null;
     var root = section ? document.querySelector('[' + SCORECARD_ROOT + ']') : null;
     var controls = root ? root.querySelector('[' + SCORECARD_CONTROLS + ']') : null;
     if (!controls) return null;
-    controls.parentNode.insertBefore(section, controls.nextSibling);
+    var board = document.createElement('div');
+    board.className = 'hb-board';
+    controls.parentNode.insertBefore(board, controls);
+    board.appendChild(maximizer(board));
+    board.appendChild(controls);
+    board.appendChild(section);
     return root;
+  }
+
+  function maximizer(board) {
+    var tools = document.createElement('div');
+    tools.className = 'hb-board-tools';
+    var key = document.createElement('button');
+    key.type = 'button';
+    key.className = 'hb-board-toggle';
+    tools.appendChild(key);
+
+    function open() {
+      return board.classList.contains(BOARD_MAX);
+    }
+    function set(on) {
+      board.classList.toggle(BOARD_MAX, on);
+      // The page behind stays where it was and does not scroll under the board.
+      document.documentElement.classList.toggle('hb-board-open', on);
+      var label = on ? 'Restore' : 'Maximize';
+      key.setAttribute('aria-label', label);
+      key.title = on ? label + ' (Esc)' : label;
+      if (on) key.setAttribute('aria-keyshortcuts', 'Escape');
+      else key.removeAttribute('aria-keyshortcuts');
+      key.innerHTML = on ? ICON_RESTORE : ICON_MAXIMIZE;
+    }
+
+    key.addEventListener('click', function () {
+      set(!open());
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape' || !open()) return;
+      // Escape first empties a column filter that has text in it.
+      var target = event.target;
+      if (target && target.tagName === 'INPUT' && target.value) return;
+      set(false);
+      key.focus();
+    });
+    set(false);
+    return tools;
   }
 
   function whenTable(stage, done) {
@@ -976,7 +1120,8 @@ ${DATA_TABLE_LOGIC_JS}
     var mounted = [];
     var drawn = '';
     var latest = [];
-    // The task set the reader picked while models run down the side.
+    // The task set the reader picked while models run down the side; until
+    // they pick one, all of them together.
     var focus = '';
     // Every model each round measured, in the file's order: a model's color.
     var rosters = {};
@@ -993,11 +1138,12 @@ ${DATA_TABLE_LOGIC_JS}
       });
     }
 
-    function suite(id) {
+    function setLabel(id) {
+      if (id === COMPARE_ALL) return COMPARE_ALL_LABEL;
       for (var i = 0; i < compare.suites.length; i++) {
-        if (compare.suites[i].id === id) return compare.suites[i];
+        if (compare.suites[i].id === id) return compare.suites[i].label;
       }
-      return null;
+      return id;
     }
 
     function roundTitle(id) {
@@ -1064,8 +1210,7 @@ ${DATA_TABLE_LOGIC_JS}
       var select = document.createElement('select');
       select.className = 'hb-scorecard-select';
       for (var i = 0; i < result.sets.length; i++) {
-        var set = suite(result.sets[i]);
-        select.appendChild(new Option(set ? set.label : result.sets[i], result.sets[i]));
+        select.appendChild(new Option(setLabel(result.sets[i]), result.sets[i]));
       }
       select.value = result.focus;
       select.addEventListener('change', function () {
@@ -1083,9 +1228,9 @@ ${DATA_TABLE_LOGIC_JS}
       fig.className = 'hb-compare-chart';
       var caption = document.createElement('figcaption');
       caption.className = 'hb-compare-title';
-      // One task set draws no legend, so the caption names it.
-      var only = chart.only ? suite(chart.only) : null;
-      caption.textContent = chart.title + (only ? ' \\u00b7 ' + only.label : '');
+      // One column of bars draws no legend, so the caption names what it holds.
+      var only = chart.only ? setLabel(chart.only) : '';
+      caption.textContent = chart.title + (only ? ' \\u00b7 ' + only : '');
       var unit = document.createElement('span');
       unit.className = 'hb-compare-unit';
       unit.textContent = chart.caption;
@@ -1095,9 +1240,11 @@ ${DATA_TABLE_LOGIC_JS}
       canvas.setAttribute('role', 'img');
       canvas.setAttribute(
         'aria-label',
-        (only
-          ? chart.title + ' in ' + only.label + ', one bar per model'
-          : chart.title + ' in each task set, one bar per model') +
+        (chart.only === COMPARE_ALL
+          ? chart.title + ' across all task sets, one bar per model'
+          : only
+            ? chart.title + ' in ' + only + ', one bar per model'
+            : chart.title + ' in each task set, one bar per model') +
           '; the table above has every value.'
       );
       canvas.style.aspectRatio = '1 / ' + chart.ratio.toFixed(3);
@@ -1161,16 +1308,21 @@ ${DATA_TABLE_LOGIC_JS}
             : '') +
           (result.sideBySide
             ? ''
-            : ' Colors can tell ' + COMPARE_COLORS + ' models apart, so these run down the side, one task set at a time; narrow Model class or Model above to see them side by side.')
+            : ' Colors can tell ' + COMPARE_COLORS + ' models apart, so these run down the side' +
+              (result.sets.length > 1 ? ', all task sets together or one at a time' : '') +
+              '; narrow Model class or Model above to see them side by side.')
       );
       head.appendChild(lead);
       if (!result.sideBySide && result.sets.length > 1) head.appendChild(picker(result));
       for (var c = 0; c < result.charts.length; c++) figure(result.charts[c], dark);
-      if (result.withheld > 0) {
+      var held = result.withheld;
+      if (held > 0) {
         line(
           'hb-compare-note',
-          result.withheld + (result.withheld === 1 ? ' result' : ' results') +
-            ' ran fewer than three times, so ' + (result.withheld === 1 ? 'its pass count stays' : 'their pass counts stay') +
+          (result.focus === COMPARE_ALL
+            ? held + (held === 1 ? ' model' : ' models') + ' had jobs run fewer than three times, so '
+            : held + (held === 1 ? ' result' : ' results') + ' ran fewer than three times, so ') +
+            (held === 1 ? 'its pass count stays' : 'their pass counts stay') +
             ' in the table and out of the chart.'
         );
       }

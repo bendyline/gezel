@@ -20,9 +20,18 @@ import { pageScripts } from './handboek-export.js';
 import { SCORECARD_FILTER_JS, SCORECARD_VIEW_EVENT } from './handboek-site-scorecard.js';
 
 const CSV = [
-  'started_at,model,pass_rate_pct,notes,run_id,platform,model_id,tier,suite,judge_score,decode_tok_s,prefill_tok_s,rate_quotable',
-  '2026-10-30,Gemma,50.0,"a, b",r2,win32,gemma4-12b-q4,medium,core,6.1,40.2,900,yes',
-  '2026-10-28,Qwen,76.9,</x>,r1,darwin,qwen3.8-27b-q4,medium,productivity,7.4,,,no',
+  'started_at,model,pass_rate_pct,notes,run_id,platform,model_id,tier,suite,judge_score,decode_tok_s,prefill_tok_s,rate_quotable,successes,attributable_trials,judge_artifacts,engine',
+  '2026-10-30,Gemma,50.0,"a, b",r2,win32,gemma4-12b-q4,medium,core,6.1,40.2,900,yes,11,22,9,llama-cpp',
+  '2026-10-28,Qwen,76.9,</x>,r1,darwin,qwen3.8-27b-q4,medium,productivity,7.4,,,no,10,13,4,mlx',
+  '',
+].join('\n');
+
+/** One round ran a model on two engines; another ran it on one. */
+const ENGINES_CSV = [
+  'model,run_id,platform,model_id,tier,suite,pass_rate_pct,judge_score,decode_tok_s,prefill_tok_s,rate_quotable,successes,attributable_trials,judge_artifacts,engine',
+  'Qwen,r1,darwin,qwen3.8-27b-q4,medium,core,93.9,7.8,21.9,232,yes,31,33,17,llama-cpp',
+  'Qwen,r1,darwin,qwen3.8-27b-q4,medium,core,93.9,7.8,68.4,232,yes,31,33,17,mlx',
+  'Qwen,r2,darwin,qwen3.8-27b-q4,medium,core,90.9,7.0,20.0,200,yes,30,33,10,mlx',
   '',
 ].join('\n');
 
@@ -121,11 +130,19 @@ describe('insertDataTables', () => {
     );
   });
 
-  it('wraps a following table’s section, heading through mount, to move as one', () => {
+  it('makes a following table one section: rows first, its download under them, no heading', () => {
     const body =
       '<p>Before.</p>\n<h3>Every result</h3>\n<p><a href="all.csv">Download</a></p>\n<h2>After</h2>';
     expect(insertDataTables(body, [{ ...mount, follow: 'scorecard' }])).toBe(
-      `<p>Before.</p>\n<section class="hb-data-table-section" ${DATA_TABLE_FOLLOW_ATTR}="scorecard"><h3>Every result</h3>\n<p><a href="all.csv">Download</a></p>\n<div mount></div></section>\n<h2>After</h2>`,
+      `<p>Before.</p>\n<section class="hb-data-table-section" ${DATA_TABLE_FOLLOW_ATTR}="scorecard"><div mount></div>\n<div class="hb-data-table-foot"><p><a href="all.csv">Download</a></p></div></section>\n<h2>After</h2>`,
+    );
+  });
+
+  it('leaves no empty foot when a following table has no link', () => {
+    expect(
+      insertDataTables('<h3>Every result</h3>\n<p>Prose.</p>', [{ ...mount, follow: 'scorecard' }]),
+    ).toBe(
+      `<section class="hb-data-table-section" ${DATA_TABLE_FOLLOW_ATTR}="scorecard"><div mount></div></section>\n<p>Prose.</p>`,
     );
   });
 });
@@ -137,6 +154,7 @@ describe('dataTableMounts', () => {
     await mkdir(join(contentDir, 'assets', 'data'), { recursive: true });
     await writeFile(join(contentDir, 'assets', 'data', 'all.csv'), CSV);
     await writeFile(join(contentDir, 'assets', 'data', 'bare.csv'), BARE_CSV);
+    await writeFile(join(contentDir, 'assets', 'data', 'engines.csv'), ENGINES_CSV);
   });
   afterAll(async () => {
     await rm(contentDir, { recursive: true, force: true });
@@ -191,10 +209,11 @@ describe('dataTableMounts', () => {
   it('carries what the comparison charts draw, keeping counts out of the pass rates', async () => {
     const { mounts } = await mountsFor('follow=scorecard columns=model');
     const compare = payloadOf(mounts[0]?.html ?? '').compare;
-    // Qwen's row ran under three times: its 76.9 is a count, never a rate.
+    // Qwen's row ran under three times: its 76.9 is a count, never a rate,
+    // and its passes and attempts stay out of any total.
     expect(compare?.rows).toEqual([
-      ['Gemma', 'core', '50.0', '6.1', '40.2', '900', 'yes'],
-      ['Qwen', 'productivity', '', '7.4', '', '', 'no'],
+      ['Gemma', 'core', '50.0', '6.1', '40.2', '900', 'yes', '11', '22', '9'],
+      ['Qwen', 'productivity', '', '7.4', '', '', 'no', '', '', '4'],
     ]);
     expect(compare?.suites.map((suite) => [suite.id, suite.label])).toEqual([
       ['core', 'General capability'],
@@ -218,7 +237,22 @@ describe('dataTableMounts', () => {
     const [mount] = await dataTableMounts(doc, contentDir, (note) => notes.push(note));
     expect(payloadOf(mount?.html ?? '').compare).toBeUndefined();
     expect(notes).toEqual([
-      'data table ../assets/data/bare.csv: no model comparison charts without model, suite, pass_rate_pct, judge_score, decode_tok_s, prefill_tok_s, rate_quotable',
+      'data table ../assets/data/bare.csv: no model comparison charts without model, suite, pass_rate_pct, judge_score, decode_tok_s, prefill_tok_s, rate_quotable, successes, attributable_trials, judge_artifacts',
+    ]);
+  });
+
+  it('names a model by its engine where one round ran it on two', async () => {
+    const doc = markdownToDoc(
+      parseMarkdown(
+        '## Engines {[dataTable src=../assets/data/engines.csv follow=scorecard]}\n\n[csv](../assets/data/engines.csv)\n',
+      ),
+      { articleId: 'engines' },
+    );
+    const [mount] = await dataTableMounts(doc, contentDir);
+    expect(payloadOf(mount?.html ?? '').compare?.rows.map((row) => row[0])).toEqual([
+      'Qwen / llama-cpp',
+      'Qwen / mlx',
+      'Qwen',
     ]);
   });
 
@@ -442,19 +476,24 @@ describe('model comparison charts', () => {
     ]);
   });
 
-  it('runs models down the side, one task set at a time, past the colors', () => {
+  it('runs models down the side past the colors, one task set when one is picked', () => {
     const many = Array.from({ length: 7 }, (_, i) =>
       suites.map((set) =>
-        entry('big', `Model ${i}`, set.id, '50.0', '', '', '', set.id === 'core' ? 'no' : 'yes'),
+        set.id === 'core'
+          ? entry('big', `Model ${i}`, set.id, '', '', '', '', 'no', '', '', '')
+          : entry('big', `Model ${i}`, set.id, '50.0', '', '', '', 'yes', '5', '10', ''),
       ),
     ).flat();
+    // Every task set together comes first, and is where the view starts.
     const first = logic.compareCharts(many, suites);
     expect(first).toMatchObject({
       sideBySide: false,
-      focus: 'core',
-      sets: ['core', 'productivity', 'developer'],
+      focus: 'all',
+      sets: ['all', 'core', 'productivity', 'developer'],
     });
+    // One short set keeps each model's whole pass total out; counted by model.
     expect(first?.withheld).toBe(7);
+    expect(chart(first, 'pass')).toBeUndefined();
     expect(chart(first, 'judge')).toBeUndefined();
     const picked = logic.compareCharts(many, suites, undefined, 'developer');
     expect(picked?.focus).toBe('developer');
@@ -476,6 +515,52 @@ describe('model comparison charts', () => {
       'developer',
     );
     expect(chart(named, 'pass')?.rows.at(-1)?.[0]).toBe('Nemotron 3.5 Bolt\nE4B · Q4');
+  });
+
+  it('totals each model over every task set when all are charted together', () => {
+    // pass | judge | output | prefill | quotable | passes | attempts | pieces
+    const cells = (model: string, set: string, values: string) =>
+      entry('big', model, set, ...values.split('|'));
+    const many = Array.from({ length: 7 }, (_, i) => [
+      cells(`Model ${i}`, 'core', '50.0|6.0|40|800|yes|11|22|9'),
+      cells(`Model ${i}`, 'productivity', '75.0|8.0|20|400|yes|30|40|27'),
+    ]).flat();
+    // Model 1 ran a set too few times to quote; Model 2 had nothing judged in one.
+    many[3] = cells('Model 1', 'productivity', '|8.0|20|400|no|||27');
+    many[5] = cells('Model 2', 'productivity', '75.0||20|400|yes|30|40|0');
+    // Model 6 never ran the second set, so no total of its covers less work.
+    const result = logic.compareCharts(many.slice(0, -1), suites);
+    expect(result).toMatchObject({
+      focus: 'all',
+      sets: ['all', 'core', 'productivity'],
+      withheld: 1,
+    });
+    const pass = chart(result, 'pass');
+    expect(pass).toMatchObject({ only: 'all', series: [0], headers: ['Model', 'All task sets'] });
+    // Passes over attempts, summed: 41 of 62, not the mean of 50 and 75.
+    expect(pass?.rows).toEqual([
+      ['Model 0', '66.1'],
+      ['Model 2', '66.1'],
+      ['Model 3', '66.1'],
+      ['Model 4', '66.1'],
+      ['Model 5', '66.1'],
+    ]);
+    // Scores weighted by the pieces judged in each set: 7.5, not 7.0.
+    expect(chart(result, 'judge')?.rows.slice(0, 3)).toEqual([
+      ['Model 0', '7.50'],
+      ['Model 1', '7.50'],
+      ['Model 2', '6.00'],
+    ]);
+    expect(chart(result, 'decode')?.rows[0]).toEqual(['Model 0', '30.0']);
+    expect(chart(result, 'prefill')?.rows[0]).toEqual(['Model 0', '600.0']);
+    // A round that ran one task set has nothing to total.
+    const single = logic.compareCharts(
+      many.filter((item) => item.values[1] === 'core'),
+      suites,
+      undefined,
+      'all',
+    );
+    expect(single).toMatchObject({ focus: 'core', sets: ['core'] });
   });
 
   it('draws nothing while no round in view compares two models', () => {

@@ -1,7 +1,12 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type ChatMessage, nowIso, securityPolicyForLevel } from '@bendyline/gezel';
+import {
+  type ChatMessage,
+  nowIso,
+  securityPolicyForLevel,
+  turnStartCompactRatio,
+} from '@bendyline/gezel';
 import { CatalogService } from '@bendyline/gezel-catalog';
 import { resolveMlxEffectiveNumCtx } from '@bendyline/gezel-inference/internal/providers/mlx/build-provider';
 import {
@@ -5036,7 +5041,7 @@ describe('ChatManager — context-window pressure (Ollama)', () => {
     }
   });
 
-  it('runs in-flight compaction at ≥70%, replacing older messages with a synthesis', async () => {
+  it('runs in-flight compaction over the shared limit, summarizing older messages', async () => {
     let promptChars = 0;
     const { home, manager, events, mock, store } = await setupOllamaManager({
       numCtx: 1000,
@@ -5099,17 +5104,17 @@ describe('ChatManager — context-window pressure (Ollama)', () => {
         contextWindow: 1000,
         estimatedTokensBefore: Math.ceil((4500 + sentPrompt.length) / 4),
         compactionCount: 1,
-        autoCompactRatio: 0.7,
+        autoCompactRatio: turnStartCompactRatio(1000),
       });
       expect(rec?.contextWindow).toBe(1000);
-      expect(rec?.contextAutoCompactRatio).toBe(0.7);
+      expect(rec?.contextAutoCompactRatio).toBe(turnStartCompactRatio(1000));
       const timeline = await store.listTimeline({ projectId: 'default', limit: 50 });
       const compactionRow = timeline.messages.find(
         (message) => message.synthetic === 'compaction-summary',
       );
       expect(compactionRow).toMatchObject({
         sessionContextWindow: 1000,
-        sessionContextAutoCompactRatio: 0.7,
+        sessionContextAutoCompactRatio: turnStartCompactRatio(1000),
         sessionCompactionCount: 1,
         contextCompaction: synth?.contextCompaction,
       });

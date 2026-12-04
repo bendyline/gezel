@@ -513,6 +513,10 @@ On first send after process restart, `ChatManager.ensureState` tries to **resume
 
 The UI auto-opens the **most recent non-archived** session for the active (gezel, project).
 
+### Context compaction
+
+A thread is never shortened. When it outgrows the model's window, a summary is inserted after the turns it stands for (`synthetic: 'compaction-summary'`), and the model is shown that summary onward while the person keeps every message. Build a prompt from a saved thread only through `modelContextMessages` ([core chat-context.ts](packages/core/src/chat-context.ts)); never rewrite `record.messages` to save room, and never cut a saved message (a forced fit applies to what the model is sent). Every mechanism works to **one limit**, `contextCompactRatio()` in [core context-policy.ts](packages/core/src/context-policy.ts): the tool-output budget, the mid-turn fold, and the summary before a turn, which fires one tool result of room earlier so that it, not the fold, runs first (the fold needs no engine, the summary does, and between turns is the only time the engine is free). Prompt size is the engine's own token count plus what was added since (`estimatePromptTokens`); characters over four is only the fallback before the first reply. A summary's input must keep both ends of what it replaces (`renderCompactionTranscript`): an earlier summary and the opening request first, then an even share for every turn between, so a one-line decision is never crowded out by the pastes around it. A tool result shortened inside a turn keeps the passages that use the request's words (`condensePresentedToolOutput`): its head and tail alone left a turn that read eight files one decision of four. Notices for the person live in [core context-notices.ts](packages/core/src/context-notices.ts) and each says what the *model* was given. Measure a change with the `compaction-recall-*` evals. Contract in [docs/context-compaction.md](docs/context-compaction.md).
+
 ### Meester
 
 The currently-designated "guildmaster" gezel. Stored as `config.meesterGezelId`. On service boot, `Store.ensureDefaultMeester` enforces:

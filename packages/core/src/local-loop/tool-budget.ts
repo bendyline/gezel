@@ -1,12 +1,17 @@
+import {
+  ADDED_CHARS_PER_TOKEN,
+  TOOL_BUDGET_RESERVE_TOKENS,
+  contextLimitTokens,
+  unmeasuredToolOutputLimitTokens,
+} from '../context-policy.js';
 import { estimateTokens } from '../retrieval-budget.js';
 import type { ToolSurfaceSize } from './provider-contract.js';
 
 /**
- * Fraction of `numCtx` reserved for the running transcript + tool
- * outputs. The remaining 25% covers the assistant's response plus
- * a little slack for the next user message. Lower ratios risk
- * clipping mid-reply; higher ones feel fine until someone writes a
- * long answer and the provider returns a `finish_reason: length`.
+ * The most of `numCtx` a single tool result may take, whatever budget its
+ * caller passes: the ceiling in {@link capToolOutput}. How much room a turn
+ * has for tool output overall is {@link computeToolBudgetChars}, which works
+ * to the shared context limit.
  */
 export const CONTEXT_WORKING_RATIO = 0.75;
 
@@ -18,10 +23,16 @@ export const CONTEXT_WORKING_RATIO = 0.75;
  * is in chars, clamped by the bridge's own floor/ceiling before
  * slicing.
  *
- *   usableTokens   = numCtx × 0.75
- *   transcriptTok  = promptChars / 3.2              (dense-leaning)
+ *   usableTokens   = the shared context limit (`contextLimitTokens`), or
+ *                    0.88 of it for a session with only characters to count
+ *   transcriptTok  = promptTokens, when the session has its own token
+ *                    estimate; else promptChars / 3.2 (dense-leaning)
  *   remainingTok   = usableTokens − transcriptTok − 512 (reserve)
  *   budgetChars    = remainingTok × 2.8
+ *
+ * The usable share was its own 0.75 here, against a compaction threshold of
+ * 0.70 counted at four chars per token. On that scale this budget ran out
+ * near 0.55, so a tool-carrying thread compacted there and nowhere else.
  *
  * The two ratios are deliberately ASYMMETRIC and conservative. The old
  * symmetric `/4 … ×4` pair assumed 4 chars/token on both sides; dense
@@ -38,10 +49,17 @@ export const CONTEXT_WORKING_RATIO = 0.75;
  * identically. Copilot / OpenAI manage history server- or SDK-side;
  * they rely on the fixed `MAX_TOOL_OUTPUT_CHARS` ceiling instead.
  */
-export function computeToolBudgetChars(numCtx: number, promptChars: number): number {
-  const usableTokens = Math.floor(numCtx * CONTEXT_WORKING_RATIO);
-  const transcriptTokens = Math.ceil(promptChars / 3.2);
-  const remainingTokens = Math.max(0, usableTokens - transcriptTokens - 512);
+export function computeToolBudgetChars(
+  numCtx: number,
+  promptChars: number,
+  promptTokens?: number,
+): number {
+  const usableTokens =
+    promptTokens === undefined
+      ? unmeasuredToolOutputLimitTokens(numCtx)
+      : contextLimitTokens(numCtx);
+  const transcriptTokens = promptTokens ?? Math.ceil(promptChars / ADDED_CHARS_PER_TOKEN);
+  const remainingTokens = Math.max(0, usableTokens - transcriptTokens - TOOL_BUDGET_RESERVE_TOKENS);
   return Math.floor(remainingTokens * 2.8);
 }
 

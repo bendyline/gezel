@@ -498,6 +498,68 @@ th[aria-sort='descending'] .hb-data-table-sort::after { content: ' ↓'; opacity
 }
 .hb-compare-canvas { width: 100%; overflow: hidden; }
 .hb-article .hb-compare-note { font-size: 0.82rem; color: var(--hb-ink-muted); margin: 0; }
+/* The table's download link, under the table and its charts. */
+.hb-data-table-foot { margin: 1rem 0 0; }
+.hb-article .hb-data-table-foot p { font-size: 0.9rem; color: var(--hb-ink-muted); margin: 0; }
+
+/* The scorecard dashboard: pickers, the all-results table, and its charts,
+   gathered by assets/data-table.js under one square key that gives them the
+   whole window and gives it back (Esc does too). Maximized, the page behind
+   is held still, the table's scroll box takes most of the window's height,
+   and the charts sit two abreast once there is room. */
+.hb-board-tools {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 0.4rem;
+  pointer-events: none;
+}
+.hb-board-toggle {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--hb-border);
+  border-radius: var(--hb-radius-md);
+  background: var(--hb-panel);
+  color: var(--hb-ink-muted);
+  cursor: pointer;
+}
+.hb-board-toggle:hover { color: var(--hb-accent); border-color: var(--hb-accent); }
+.hb-board-toggle:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }
+.hb-board-toggle svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+html.hb-board-open { overflow: hidden; }
+.hb-board.hb-board-max {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.75rem 1.5rem 2rem;
+  background: var(--hb-reading);
+}
+/* Floats at the top while the charts scroll under it. */
+.hb-board-max .hb-board-tools { position: sticky; top: 0; z-index: 5; }
+.hb-article .hb-board-max .hb-data-table-scroll { max-height: calc(100vh - 11rem); }
+.hb-board-max .hb-compare:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.hb-board-max :is(.hb-compare-head, .hb-compare-note) { grid-column: 1 / -1; }
+.hb-board-max .hb-compare-head { margin: 0; }
+.hb-board-max .hb-compare-chart { margin: 0; }
 
 /* Model scorecard.
 
@@ -566,12 +628,6 @@ th[aria-sort='descending'] .hb-data-table-sort::after { content: ' ↓'; opacity
   font-size: 0.85rem;
   color: var(--hb-ink-muted);
   margin: 0.55rem 0 0;
-}
-.hb-article .hb-scorecard-help {
-  font-family: var(--hb-font-ui);
-  font-size: 0.82rem;
-  color: var(--hb-ink-quiet);
-  margin: 0.45rem 0 0;
 }
 /* On the site the round count sits on the list of rounds it counts. */
 .hb-article .hb-scorecard-runs-title + .hb-scorecard-status { margin: -0.2rem 0 0.35rem; }

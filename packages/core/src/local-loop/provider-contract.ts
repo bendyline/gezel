@@ -276,6 +276,12 @@ export interface LLMSession {
    */
   estimatePromptChars?(): number;
   /**
+   * The same prompt in tokens, from a session that has the engine's own
+   * count to anchor on. Absent from sessions that can only count characters;
+   * callers then divide {@link estimatePromptChars} by four.
+   */
+  estimatePromptTokens?(): number;
+  /**
    * The exact transcript this session would send after its system bands,
    * verbatim — real tool arguments, untruncated tool results, mid-turn steers.
    * Seeding a new session's `priorMessages` with it reproduces the same
@@ -527,9 +533,24 @@ export interface ToolArgsDeltaMeta {
 export type CompactionRequester = (params: {
   /** Messages BEFORE the current turn's user message. Excludes the system prompt. */
   priorMessages: Array<{ role: string; content: string }>;
-  /** Snapshot of the pressure that triggered the request — for telemetry only. */
+  /**
+   * The whole prompt as the session estimates it, in tokens: the engine's own
+   * count where the session has one, characters over four otherwise.
+   */
   estimatedTokens: number;
+  /**
+   * The same prompt in characters. With it the host converts between the two
+   * at the session's measured rate; without it, at four characters a token.
+   */
+  promptChars?: number;
   numCtx: number;
+  /**
+   * Characters in everything the result will replace, tool results included.
+   * With it the host can size what it keeps to the room the turn needs, and
+   * decline a fold that would free nothing. Absent from sessions that do not
+   * report it.
+   */
+  replacedChars?: number;
 }) => Promise<{ syntheticContent: string } | null>;
 
 /**

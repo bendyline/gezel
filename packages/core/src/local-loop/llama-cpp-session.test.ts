@@ -9580,6 +9580,40 @@ describe('LlamaCppSession graceful context-overflow handling', () => {
     expect(internal.messages[internal.currentTurnStartIdx]!.content).toBe('do the thing');
   });
 
+  it('a shortened result keeps the line the turn’s request was reading for', async () => {
+    // Eight files read in one turn, four with a decision mid-file: the head
+    // and tail alone left a 4B model one decision of four (2026-12-02).
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://llama.test', numCtx: 2_000 });
+    const session = await provider.createSession({ systemMessage: 'sys' });
+    const internal = session as unknown as {
+      currentTurnStartIdx: number;
+      messages: Array<{ role: string; content: string; tool_call_id?: string }>;
+      condenseInTurnToolResults: () => number;
+      submittedToolResults: WeakSet<object>;
+    };
+    internal.currentTurnStartIdx = internal.messages.length;
+    internal.messages.push({
+      role: 'user',
+      content: 'Read the four files. Some contain a line starting DECISION. List the decisions.',
+    });
+    for (let i = 0; i < 4; i++) {
+      internal.messages.push({ role: 'assistant', content: '' });
+      internal.messages.push({
+        role: 'tool',
+        content: `${'filler text. '.repeat(120)}\nDECISION: file ${i} settled on plan ${i}.\n${'more filler. '.repeat(120)}`,
+        tool_call_id: `call-${i}`,
+      });
+    }
+    for (const message of internal.messages) internal.submittedToolResults.add(message);
+
+    expect(internal.condenseInTurnToolResults()).toBeGreaterThan(0);
+
+    const toolMsgs = internal.messages.filter((m) => m.role === 'tool');
+    expect(toolMsgs[0]!.content.length).toBeLessThan(1_000);
+    expect(toolMsgs[0]!.content).toContain('DECISION: file 0 settled on plan 0.');
+    expect(toolMsgs[1]!.content).toContain('DECISION: file 1 settled on plan 1.');
+  });
+
   it('in-turn condensation reports 0 when there is nothing safely shrinkable', async () => {
     // Honest "this layer cannot help" signal: with only short results (or
     // only the protected newest ones), the caller must fall through to the

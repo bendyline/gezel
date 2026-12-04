@@ -1,3 +1,4 @@
+import { contextLimitTokens } from '@bendyline/gezel';
 import { describe, expect, it } from 'vitest';
 import {
   CAP_TOOL_OUTPUT_HARD_FLOOR,
@@ -96,15 +97,19 @@ describe('capToolOutput', () => {
 });
 
 describe('computeToolBudgetChars', () => {
-  it('reserves 25% of numCtx plus a fixed framing reserve, at dense-text char ratios', () => {
-    // Empty transcript, 32K ctx → (75% × 32_768 − 512 reserve) tokens
-    // × 2.8 chars/token. The ratios are deliberately conservative for
+  it('works to the shared context limit less a fixed framing reserve, at dense-text char ratios', () => {
+    // Empty transcript, 32K ctx → (the limit − 512 reserve) tokens × 2.8
+    // chars/token. A caller with only characters to count gets 88% of the
+    // shared limit; one that has the engine's count gets all of it. The ratios are deliberately conservative for
     // dense tool output (~2.6–3.0 chars/token) — the old symmetric ×4
     // budget overflowed n_ctx by a few hundred tokens on dense catalog
     // dumps (2026-07-24 craftbook matrix). The bridge still clamps to
     // MAX_TOOL_OUTPUT_CHARS (80_000) on slice.
     const budget = computeToolBudgetChars(32_768, 0);
-    expect(budget).toBe(Math.floor((Math.floor(32_768 * 0.75) - 512) * 2.8));
+    expect(budget).toBe(Math.floor((Math.floor(contextLimitTokens(32_768) * 0.88) - 512) * 2.8));
+    expect(computeToolBudgetChars(32_768, 0, 0)).toBe(
+      Math.floor((contextLimitTokens(32_768) - 512) * 2.8),
+    );
   });
 
   it('sizes the emitted budget so dense output fits the reserved tokens', () => {
@@ -115,7 +120,7 @@ describe('computeToolBudgetChars', () => {
     const numCtx = 65_536;
     const promptChars = 120_000; // ~37.5K dense-leaning tokens per /3.2
     const budget = computeToolBudgetChars(numCtx, promptChars);
-    const remainingTokens = Math.floor(numCtx * 0.75) - Math.ceil(promptChars / 3.2) - 512;
+    const remainingTokens = contextLimitTokens(numCtx) - Math.ceil(promptChars / 3.2) - 512;
     expect(remainingTokens).toBeGreaterThan(0);
     expect(Math.ceil(budget / 2.8)).toBeLessThanOrEqual(remainingTokens);
     // And a transcript past the working ceiling clamps to zero, never negative.
@@ -130,9 +135,9 @@ describe('computeToolBudgetChars', () => {
     expect(med).toBeGreaterThan(large);
   });
 
-  it('clamps at zero when the transcript is already over the working ratio', () => {
-    // 16K ctx × 0.75 = 12_288 usable tokens = 49_152 chars of head-
-    // room total. If the transcript alone is 200K chars (~50K
+  it('clamps at zero when the transcript is already over the shared limit', () => {
+    // 16K ctx at the shared limit is under 14K usable tokens. If the
+    // transcript alone is 200K chars (~50K
     // tokens), we're already over; return 0 rather than a negative
     // budget. `capToolOutput`'s floor rescues the actual slice.
     const budget = computeToolBudgetChars(16_384, 200_000);
@@ -152,7 +157,7 @@ describe('computeToolBudgetChars', () => {
     expect(budget).toBeGreaterThan(15_000);
     // …but the emitted chars, read at the dense ratio, must fit the
     // tokens actually remaining under the working ceiling.
-    const remainingTokens = Math.floor(32_768 * 0.75) - Math.ceil(preToolChars / 3.2) - 512;
+    const remainingTokens = contextLimitTokens(32_768) - Math.ceil(preToolChars / 3.2) - 512;
     expect(Math.ceil(budget / 2.8)).toBeLessThanOrEqual(remainingTokens);
     // capToolOutput enforces its own ceiling (MAX_TOOL_OUTPUT_CHARS),
     // so the slice returned to the model is bounded even when the

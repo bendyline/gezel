@@ -27,7 +27,8 @@ describe('MessageBubble automatic context compaction', () => {
     expect(
       screen.getByRole('complementary', { name: 'Automatic context compaction' }),
     ).toHaveTextContent('Context auto-compacted');
-    expect(screen.getByText(/14 earlier messages summarized/)).toHaveTextContent(
+    // The thread keeps those messages; the marker says who the summary is for.
+    expect(screen.getByText(/14 earlier messages summarized for the model/)).toHaveTextContent(
       '40K-token window · compaction #2',
     );
     expect(screen.getByText(/View continuity summary/)).toHaveTextContent('triggered around 70%');
@@ -49,5 +50,26 @@ describe('MessageBubble automatic context compaction', () => {
     expect(
       screen.getByText('Earlier messages were summarized so the conversation could continue.'),
     ).toBeInTheDocument();
+  });
+
+  it('draws a turn the runtime stopped as a marker, not as something the gezel said', () => {
+    render(
+      // biome-ignore lint/a11y/useValidAriaRole: MessageBubble's domain role selects the message author; it is not forwarded as an ARIA role.
+      <MessageBubble
+        role="assistant"
+        content="[Stopped: this turn triggered context compaction 2 times without making progress, which usually means I'm stuck repeating the same approach. Try giving me a more specific next step, or start a new session if the previous direction was a dead end.]"
+        authorLabel="Dina"
+        authorIcon={null}
+        synthetic="context-loop-halt"
+      />,
+    );
+
+    const marker = screen.getByRole('complementary', { name: 'Turn stopped' });
+    expect(marker).toHaveTextContent('Turn stopped');
+    expect(marker).toHaveTextContent(
+      'The context was compacted 2 times in one turn without the work moving forward.',
+    );
+    expect(marker).not.toHaveTextContent('[Stopped');
+    expect(screen.queryByText('Dina')).not.toBeInTheDocument();
   });
 });

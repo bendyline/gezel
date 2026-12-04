@@ -1,3 +1,4 @@
+import { modelContextStart } from '../chat-context.js';
 import type { ChatSession, ChatSessionSummary } from '../schemas/session.js';
 import { ChatSessionSummarySchema } from '../schemas/session.js';
 import { NEW_THREAD_TITLE, deriveThreadTitleFromMessages } from '../thread-title.js';
@@ -44,10 +45,14 @@ export function sessionSummary(session: ChatSession): ChatSessionSummary {
   let chars = 0;
   const involved = new Set([session.gezelId]);
   let lastHumanActivityAt: string | undefined;
-  for (const message of session.messages) {
-    chars += message.content.length;
+  // The meter counts what a model is shown, which after a compaction is the
+  // summary onward; the person's log before it stays in the thread.
+  const contextStart = modelContextStart(session.messages);
+  for (const [index, message] of session.messages.entries()) {
     if (message.role === 'user' && !message.from) lastHumanActivityAt = message.at;
     if (message.from) involved.add(message.from.gezelId);
+    if (index < contextStart) continue;
+    chars += message.content.length;
     for (const call of message.toolCalls ?? [])
       chars +=
         call.name.length +

@@ -3931,6 +3931,23 @@ showing a zero. The context meter's "in use" figure is the transcript tally
 until a turn measures the real prompt, and it says `at least` instead of `~`
 for exactly as long as that is true.
 
+**Context maintenance is a marker in the thread, never a deletion.** When the
+runtime compacts a thread, every message the person wrote and read stays where
+it was, and a small marker appears at the point the model's view now starts
+from: `Context auto-compacted`, how many earlier messages were summarized
+*for the model*, and the summary itself behind a disclosure. The thread used
+to lose those messages for good, which made a routine piece of housekeeping
+cost the person their own history. A turn the runtime had to stop gets the
+same kind of marker (`Turn stopped`, with its mark in the warning tone), not a
+bubble under the gezel's name: the gezel did not say it. Smaller adjustments
+(older tool output condensed, a long message shortened in what the model read,
+a tool result cut to fit, early turns left out on a phone) are one plain line
+under the reply they belong to, without the warning glyph, and each says what
+the *model* was given, because the thread itself is unchanged. The terminal
+shows the same lines as notes. The texts live in core
+[context-notices.ts](../packages/core/src/context-notices.ts) so no surface
+words them differently.
+
 **An unsent message is a row in the thread picker.** A prompt someone is
 still writing is a thing they own, not composer scratch, so it survives a
 restart and shows up where they would look for it. A draft addressed to a

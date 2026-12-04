@@ -267,9 +267,19 @@ export async function extractMemories(args: ExtractMemoriesArgs): Promise<void> 
   const { messages, oneShot, memory, gezelId, projectId, debug } = args;
 
   const cursor = Math.min(Math.max(0, args.extractedUpTo), messages.length);
-  const fresh = messages.slice(cursor);
+  // A compaction summary sits in the thread after the turns it stands for,
+  // and those turns were already read here: reading the summary as a new
+  // message would draw the same memories from them a second time. One that
+  // opens the thread is from a build that replaced its turns, and is all
+  // that is left of them.
+  const ownWords = (message: ChatMessage, index: number) =>
+    !(message.synthetic === 'compaction-summary' && index > 0);
+  const fresh = messages.slice(cursor).filter((m, offset) => ownWords(m, cursor + offset));
   if (messages.length < 2 || fresh.length === 0) return;
-  const context = messages.slice(Math.max(0, cursor - EXTRACT_CONTEXT_MESSAGES), cursor);
+  const contextStart = Math.max(0, cursor - EXTRACT_CONTEXT_MESSAGES);
+  const context = messages
+    .slice(contextStart, cursor)
+    .filter((m, offset) => ownWords(m, contextStart + offset));
 
   const freshText = renderMessages(fresh, EXTRACT_CHAR_BUDGET);
   const contextText =

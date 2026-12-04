@@ -17,6 +17,7 @@ import type {
 import type { PromptInclusion, TaskHandoffNote } from '@bendyline/gezel';
 import { plainRoleTitle, roleForMatching } from '@bendyline/gezel';
 import {
+  contextLoopHaltNotice,
   handoffContextLine,
   handoffHeadline,
   handoffKindLabel,
@@ -1159,7 +1160,7 @@ function MessageBubbleView({
             <strong>Context auto-compacted</strong>
             <span>
               {contextCompaction
-                ? `${contextCompaction.removedCount} earlier message${contextCompaction.removedCount === 1 ? '' : 's'} summarized · ${contextLabel}-token window · compaction #${contextCompaction.compactionCount}`
+                ? `${contextCompaction.removedCount} earlier message${contextCompaction.removedCount === 1 ? '' : 's'} summarized for the model · ${contextLabel}-token window · compaction #${contextCompaction.compactionCount}`
                 : 'Earlier messages were summarized so the conversation could continue.'}
             </span>
           </span>
@@ -1177,6 +1178,27 @@ function MessageBubbleView({
             />
           </div>
         </details>
+      </aside>
+    );
+  }
+
+  if (synthetic === 'context-loop-halt') {
+    // The runtime ended this turn; the gezel did not say this. Drawn as the
+    // same kind of marker as a compaction, not as a reply under their name.
+    return (
+      <aside
+        className={`msg msg-context-compaction msg-context-halt${extraClass ? ` ${extraClass}` : ''}`}
+        data-msg-id={dataMsgId}
+        data-session-id={dataSessionId}
+        aria-label="Turn stopped"
+      >
+        <div className="msg-context-compaction-summary">
+          <span className="msg-context-compaction-mark" aria-hidden="true" />
+          <span className="msg-context-compaction-copy">
+            <strong>Turn stopped</strong>
+            <span>{contextLoopHaltNotice(displayContent)}</span>
+          </span>
+        </div>
       </aside>
     );
   }

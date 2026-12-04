@@ -127,6 +127,9 @@ describe('OpenAI continuation state', () => {
     await resumed.sendAndWait('Wrap up');
     expect(requests[2]).toMatchObject({ previous_response_id: 'resp-next', input: 'Wrap up' });
     expect(execute).toHaveBeenCalledTimes(1);
+    // The chain lives server-side, so only the server can shorten it: every
+    // request asks it to drop the oldest items rather than fail the turn.
+    for (const request of requests) expect(request).toMatchObject({ truncation: 'auto' });
   });
 
   it.each([

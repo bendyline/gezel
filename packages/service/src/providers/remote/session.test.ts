@@ -876,7 +876,9 @@ describe('RemoteSession', () => {
       fetch: fetchImpl,
       queue: new ProviderQueue({ concurrency: 1 }),
       bridges,
-      systemMessage: 's'.repeat(24_000),
+      // Over the shared context limit of an 8,192-token window, counted at
+      // four characters a token.
+      systemMessage: 's'.repeat(29_000),
       model: 'm',
       priorMessages: [
         { role: 'user', content: 'old one' },

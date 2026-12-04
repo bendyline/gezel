@@ -14,6 +14,7 @@
 import {
   autoCompactedNotice,
   awakeNow,
+  contextLimitTokens,
   createLogger,
   isProjectStartingCall,
 } from '@bendyline/gezel';
@@ -84,7 +85,6 @@ const log = createLogger('remote-session');
 
 /** Hard bound on local tool-call loops so a runaway remote model can't hang. */
 const MAX_TOOL_LOOPS = 24;
-const MID_LOOP_COMPACT_RATIO = 0.7;
 const MID_LOOP_COMPACT_MIN_PRIOR = 2;
 
 type RemoteToolGrammarFallback = 'none' | 'simplified' | 'permissive';
@@ -514,7 +514,8 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
   ): Promise<number> {
     if (this.compactedThisTurn || !this.deps.requestCompaction) return currentTurnStartIdx;
     const estimatedTokens = Math.ceil(this.estimatePromptChars() / 4);
-    if (estimatedTokens / this.numCtx < MID_LOOP_COMPACT_RATIO) return currentTurnStartIdx;
+    // The limit every local turn shares (core context-policy.ts).
+    if (estimatedTokens < contextLimitTokens(this.numCtx)) return currentTurnStartIdx;
     const prior = priorMessages
       .slice(0, currentTurnStartIdx)
       .filter(

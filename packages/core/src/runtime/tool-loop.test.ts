@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { HISTORY_TRIMMED_NOTICE } from '../context-notices.js';
 import { nativeToolSpecs } from '../tools/native-tools.js';
 import type { HistoryMessage } from './conversation-history.js';
 import type { PortableInference } from './product-service.js';
@@ -741,6 +742,17 @@ describe('fitting the conversation history to a small model', () => {
     expect(final.at(-1)).toBe('Your move.');
     expect(final.at(-2)).toContain('Reply 39 rrrr');
     expect(final.some((content) => content.startsWith('Move 0:'))).toBe(false);
+    // The person is told too, under the reply, not only the model.
+    expect(result.warnings).toEqual([HISTORY_TRIMMED_NOTICE]);
+  });
+
+  it('says nothing about history when the whole conversation was sent', async () => {
+    const generate = vi.fn<PortableInference['generate']>(async () => ({
+      text: 'Done.',
+      stopReason: 'stop',
+    }));
+    const { result } = await runWithHistory(generate, history(4), {});
+    expect(result.warnings).toBeUndefined();
   });
 
   it('starts from where the conversation last fitted', async () => {
@@ -748,7 +760,10 @@ describe('fitting the conversation history to a small model', () => {
       text: 'Done.',
       stopReason: 'stop',
     }));
-    await runWithHistory(generate, history(10), { fit: { lean: true, keep: 2 } });
+    const { result } = await runWithHistory(generate, history(10), {
+      fit: { lean: true, keep: 2 },
+    });
+    expect(result.warnings).toEqual([HISTORY_TRIMMED_NOTICE]);
     expect(generate).toHaveBeenCalledTimes(1);
     const sent = generate.mock.calls[0]![0].messages.map((message) => message.content);
     expect(sent.filter((content) => content.startsWith('Move'))).toEqual([

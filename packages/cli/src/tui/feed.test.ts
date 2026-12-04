@@ -96,6 +96,123 @@ describe('reduceFeed task events', () => {
   });
 });
 
+describe('reduceFeed context maintenance', () => {
+  const envelope = (event: ChatEventEnvelope['event']): ChatEventEnvelope => ({
+    sessionId: 's1',
+    gezelId: 'g1',
+    projectId: 'default',
+    event,
+  });
+  const at = '2026-12-02T12:00:00.000Z';
+  const halt =
+    "[Stopped: this turn triggered context compaction 2 times without making progress, which usually means I'm stuck repeating the same approach. Try giving me a more specific next step, or start a new session if the previous direction was a dead end.]";
+
+  it('shows what the runtime did to the context, where it used to show nothing', () => {
+    let rows = reduceFeed(
+      [],
+      envelope({
+        type: 'warning',
+        message:
+          'Auto-compacted 9 earlier messages in this 32,768-token context window so the current turn could continue.',
+      }),
+    );
+    rows = reduceFeed(
+      rows,
+      envelope({
+        type: 'context_compacted',
+        removedCount: 14,
+        model: 'gemma4-12b-q4',
+        compactionCount: 2,
+        mode: 'between-turn',
+      }),
+    );
+    rows = reduceFeed(rows, envelope({ type: 'warning', message: 'The provider is busy.' }));
+
+    expect(rows.map((row) => [row.kind, row.text])).toEqual([
+      [
+        'note',
+        '· Auto-compacted 9 earlier messages in this 32,768-token context window so the current turn could continue.',
+      ],
+      [
+        'note',
+        '· Context compacted (compaction #2): 14 earlier messages summarized for the model. Your thread keeps them.',
+      ],
+      ['note', '⚠ The provider is busy.'],
+    ]);
+  });
+
+  it('does not announce a mid-turn fold twice', () => {
+    const rows = reduceFeed(
+      [],
+      envelope({
+        type: 'context_compacted',
+        removedCount: 9,
+        model: 'gemma4-12b-q4',
+        mode: 'mid-turn',
+      }),
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it('shows a stopped turn as a notice, not as the gezel speaking', () => {
+    const streaming = reduceFeed([], envelope({ type: 'delta', content: 'Working on' }));
+    const rows = reduceFeed(
+      streaming,
+      envelope({
+        type: 'complete',
+        message: { role: 'assistant', content: halt, at, synthetic: 'context-loop-halt' },
+      }),
+    );
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: 'note', open: false });
+    expect(rows[0]?.text).toBe(
+      '⚠ Turn stopped. The context was compacted 2 times in one turn without the work moving forward. Give a more specific next step, or start a new thread if this direction was a dead end.',
+    );
+  });
+
+  it('reloads a compacted thread with a marker line and the reply’s notices', () => {
+    const rows = sessionToFeedRows({
+      id: 's1',
+      gezelId: 'g1',
+      messages: [
+        { role: 'user', content: 'first question', at },
+        {
+          role: 'assistant',
+          content:
+            '[Earlier in this conversation, summarized to fit the model context:\n\n## Decisions made\n- many]',
+          at,
+          synthetic: 'compaction-summary',
+          contextCompaction: {
+            removedCount: 14,
+            contextWindow: 32_768,
+            estimatedTokensBefore: 25_000,
+            compactionCount: 1,
+            autoCompactRatio: 0.74,
+          },
+        },
+        {
+          role: 'assistant',
+          content: 'The answer.',
+          at,
+          warnings: [
+            'Shortened 1 long earlier message in what the model read, so this turn fits its context window. Your thread is unchanged.',
+          ],
+        },
+        { role: 'assistant', content: halt, at, synthetic: 'context-loop-halt' },
+      ],
+    });
+
+    expect(rows.map((row) => [row.kind, row.text.slice(0, 60)])).toEqual([
+      ['user', 'first question'],
+      ['note', '· Context compacted (compaction #1): 14 earlier messages sum'],
+      ['assistant', 'The answer.'],
+      ['note', '· Shortened 1 long earlier message in what the model read, s'],
+      ['note', '⚠ Turn stopped. The context was compacted 2 times in one tur'],
+    ]);
+  });
+});
+
 describe('reduceFeed thinking', () => {
   const envelope = (event: ChatEventEnvelope['event']): ChatEventEnvelope => ({
     sessionId: 's1',

@@ -927,10 +927,11 @@ const ChatMessageObject = z.object({
    * Marks the message as a system-generated synthesis rather than a real
    * model turn.
    *
-   * - `'compaction-summary'` — emitted by the in-flight compaction path
-   *   that replaces older messages with a single synthesized "[Earlier
-   *   in this conversation: …]" assistant message to keep the prompt
-   *   under Ollama's context window.
+   * - `'compaction-summary'` — a synthesized "[Earlier in this
+   *   conversation: …]" message the compaction path inserts after the
+   *   turns it summarized. It is the boundary of what the model is shown
+   *   (`modelContextStart`); the turns before it stay in the thread for
+   *   the person.
    * - `'context-loop-halt'` — runtime ended a runaway tool-loop turn
    *   gracefully and recorded a placeholder so the loop wouldn't keep
    *   re-entering.
@@ -1418,11 +1419,11 @@ const ChatEventVariants = [
     reason: z.literal('compaction_failed').optional(),
   }),
   /**
-   * Local-provider context policy: emitted right after in-flight compaction collapses
-   * older messages into a single synthesized "[Earlier in this
-   * conversation: …]" assistant bubble. The UI swaps the warning banner
-   * for a "compacted" variant and refreshes the visible timeline (older
-   * bubbles are now gone from disk).
+   * Context policy: emitted right after a compaction puts a synthesized
+   * "[Earlier in this conversation: …]" summary into the thread. Nothing is
+   * removed from the thread: `removedCount` is how many messages the summary
+   * now stands for in what the model is shown (`modelContextStart`). The UI
+   * refreshes the timeline so the marker appears.
    */
   z.object({
     type: z.literal('context_compacted'),
@@ -1440,7 +1441,8 @@ const ChatEventVariants = [
    * the same user-initiated send has already triggered N compactions, which
    * means the model is regenerating the same prompt → context-pressure →
    * compaction cycle without making progress. The pipeline halts the turn
-   * so the user can intervene; the UI surfaces a "looks stuck" banner.
+   * so the user can intervene, and leaves a `context-loop-halt` message in
+   * the thread, which the UI renders as a stopped-turn marker.
    */
   z.object({
     type: z.literal('context_loop'),

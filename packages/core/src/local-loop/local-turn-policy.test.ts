@@ -128,7 +128,7 @@ describe('shared compaction', () => {
         { role: 'tool', content: 'active result' },
       ],
       turnStart: 4,
-      estimatedTokens: 800,
+      estimatedTokens: 900,
       numCtx: 1000,
       request: vi.fn(async () => ({ syntheticContent: 'summary' })),
       replace: vi.fn(),
@@ -142,12 +142,41 @@ describe('shared compaction', () => {
     expect(await compactLocalTurn(policy, a)).toBe(true);
     expect(a.request).toHaveBeenCalledWith({
       priorMessages: a.messages.slice(2, 4),
-      estimatedTokens: 800,
+      estimatedTokens: 900,
       numCtx: 1000,
+      replacedChars: 'prior'.length + 'reply'.length,
     });
     expect(a.replace).toHaveBeenCalledWith(2, 2, 'summary');
     expect(await compactLocalTurn(policy, a, true)).toBe(false);
     expect(a.request).toHaveBeenCalledTimes(1);
+  });
+  it('counts the tool results it will drop in what a fold replaces', async () => {
+    const a = adapter();
+    a.messages.splice(4, 0, { role: 'tool', content: 'x'.repeat(500) });
+    a.turnStart = 5;
+    await compactLocalTurn(new LocalTurnPolicy(), a);
+    expect(a.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        priorMessages: a.messages.slice(2, 4),
+        replacedChars: 'prior'.length + 'reply'.length + 500,
+      }),
+    );
+  });
+  it('waits for the shared context limit, and for nothing below it', async () => {
+    const below = adapter();
+    below.estimatedTokens = 840;
+    expect(await compactLocalTurn(new LocalTurnPolicy(), below)).toBe(false);
+    expect(below.request).not.toHaveBeenCalled();
+    const at = adapter();
+    at.estimatedTokens = 850;
+    expect(await compactLocalTurn(new LocalTurnPolicy(), at)).toBe(true);
+  });
+  it('leaves history alone when the host declines the fold', async () => {
+    const a = adapter();
+    a.request.mockResolvedValue(null as unknown as { syntheticContent: string });
+    expect(await compactLocalTurn(new LocalTurnPolicy(), a)).toBe(false);
+    expect(a.replace).not.toHaveBeenCalled();
+    expect(a.completed).not.toHaveBeenCalled();
   });
   it('does not retry a failing compactor or replace history after cancellation', async () => {
     const a = adapter();

@@ -2619,6 +2619,11 @@ body.chat-rail-resizing webview {
   background: color-mix(in srgb, var(--accent) 28%, transparent);
   transform: rotate(45deg);
 }
+/* A turn the runtime stopped: the same marker, its mark in the warning tone. */
+.msg-context-halt .msg-context-compaction-mark {
+  border-color: color-mix(in srgb, var(--warning, var(--accent)) 74%, var(--border));
+  background: color-mix(in srgb, var(--warning, var(--accent)) 28%, transparent);
+}
 .msg-context-compaction-copy {
   display: flex;
   flex-wrap: wrap;

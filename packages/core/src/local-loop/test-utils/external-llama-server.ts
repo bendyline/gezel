@@ -51,6 +51,7 @@ export type ExternalLlamaSessionOptions = Partial<
     | 'activeCraftbookStep'
     | 'tuning'
     | 'terminalToolPolicy'
+    | 'bridges'
   >
 > & {
   systemMessage: string;
@@ -105,7 +106,7 @@ export class ExternalLlamaServer {
       ...(session.systemPromptLayers ? { systemPromptLayers: session.systemPromptLayers } : {}),
       ...(session.volatileContext ? { volatileContext: session.volatileContext } : {}),
       priorMessages: session.priorMessages ?? [],
-      bridges: NO_TOOLS,
+      bridges: session.bridges ?? NO_TOOLS,
       queue: this.host.queue,
       provider: this.host,
       streamingIdleMs: opts.streamingIdleMs ?? 300_000,
