@@ -27,19 +27,34 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/../../.." && pwd)"
 src="$here/.upstream"
-runtime_patch="$here/patches/muse-runtime.patch"
+# Applied in name order, the same list the mobile bridge applies
+# (native/mobile/build-llama.py), so both compile identical sources.
+patches=("$here"/patches/*.patch)
 
-# Undo only our exact compatibility patch left by an interrupted build before
-# fetching a newer pin. Never discard unrelated changes in the source checkout.
-if [[ -d "$src/.git" ]] && git -C "$src" apply --reverse --check "$runtime_patch" 2>/dev/null; then
-  git -C "$src" apply --reverse "$runtime_patch"
+# Undo only our exact patches left by an interrupted build before fetching a
+# newer pin, last first. Never discard unrelated changes in the source checkout.
+if [[ -d "$src/.git" ]]; then
+  for ((i = ${#patches[@]} - 1; i >= 0; i--)); do
+    if git -C "$src" apply --reverse --check "${patches[i]}" 2>/dev/null; then
+      git -C "$src" apply --reverse "${patches[i]}"
+    fi
+  done
 fi
 
 # ── 1. Ensure upstream is cloned + pinned ──────────────────────────
 "$repo_root/native/scripts/fetch-upstream.sh" llama-cpp
-git -C "$src" apply --check "$runtime_patch"
-git -C "$src" apply "$runtime_patch"
-trap 'git -C "$src" apply --reverse "$runtime_patch"' EXIT
+applied=()
+revert_patches() {
+  for ((i = ${#applied[@]} - 1; i >= 0; i--)); do
+    git -C "$src" apply --reverse "${applied[i]}"
+  done
+}
+trap revert_patches EXIT
+for patch in "${patches[@]}"; do
+  git -C "$src" apply --check "$patch"
+  git -C "$src" apply "$patch"
+  applied+=("$patch")
+done
 
 # ── 2. Resolve target platform ─────────────────────────────────────
 os="$(uname -s)"

@@ -10,8 +10,23 @@ Status: **integrated**. The pinned source is built by the native release
 matrix, selected by the desktop supervisor, and served through the local-model
 provider. `VERSION` is the source of truth for the upstream revision.
 
-The build applies `patches/muse-runtime.patch` to the pinned source and
-removes it on exit. v0.4.0 parses Muse's analysis channel but omits its thinking
+The build applies every file in `patches/` to the pinned source, in name order,
+and removes them on exit. The mobile bridge applies the same list
+(`native/mobile/build-llama.py`), so both hosts compile identical sources. A
+patch that no longer applies fails the build.
+
+`patches/flash-attn-bias-fallback.patch` restores a fallback v1.1.1 dropped.
+Inkling 2 adds a relative-position bias inside flash attention, and upstream's
+FA bias cleanup (#33178) stopped asking the layer's device whether it can run
+that. Metal cannot, so the scheduler moved all 48 attention calls per token to
+the CPU: 98 graph splits instead of 2, and on an M5 Max decode fell from 47 to
+18 tok/s. The patch folds the bias into the mask, as v1.1.0 did, whenever the
+device refuses the op, keeping flash attention on the GPU. CPU and CUDA run the
+indexed bias natively and are unaffected. Remove it when upstream restores the
+check (look for `ggml_backend_dev_supports_op` near
+`ggml_flash_attn_ext_set_bias` in `src/llama-graph.cpp`).
+
+`patches/muse-runtime.patch`: v0.4.0 parses Muse's analysis channel but omits its thinking
 delimiters from the reasoning-budget sampler configuration, so both launch and
 request budgets are silently dropped. The patch registers those delimiters and
 preserves the next recipient header at forced cutoffs. v0.9.0 (#31374) also
@@ -32,8 +47,9 @@ present and not lazy, so a return to a lazy grammar fails the build and sends
 you back to the forcing hunk. The `reasoning-budget.cpp` hunk was rebased onto
 the new `common_trie::symbol` matcher. Upstream's `test-chat`,
 `test-reasoning-budget` and `test-json-schema-to-grammar` pass with it at
-v1.1.0. It changes inference executables and does not require a desktop
-installer.
+v1.1.1, which left the Muse parser and the reasoning-budget sampler untouched,
+so the patch applies unchanged. It changes inference executables and does not
+require a desktop installer.
 
 ## Upstream versioning
 
@@ -239,7 +255,8 @@ uses this.
 
 ### What the script does
 
-1. Ensures `.upstream/` exists and is pinned to `VERSION`'s `commit`.
+1. Ensures `.upstream/` exists and is pinned to `VERSION`'s `commit`, then
+   applies `patches/*.patch` in name order (reverted when the script exits).
 2. Resolves the platform and accelerator.
 3. Runs `cmake` with `-DLLAMA_BUILD_SERVER=ON -DLLAMA_CURL=OFF
    -DGGML_<BACKEND>=ON`.
