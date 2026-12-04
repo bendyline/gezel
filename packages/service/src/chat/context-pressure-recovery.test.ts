@@ -20,6 +20,12 @@ const noopMemory = {
   getRecent: async () => '',
 } as unknown as MemoryManager;
 
+// Every session build starts a real gezel-mcp child (about 1 s, more on a
+// busy CI runner), and a forced fit rebuilds the session, so one test can
+// start three. This file runs in the parallel unit lane, whose 5 s default
+// left the two-turn test at 4 s on an ordinary CI run and over it on a slow one.
+const TURNS = { timeout: 30_000 };
+
 async function setupOllamaManager(
   context: { numCtx: number; promptChars: () => number },
   providerName: 'ollama' | 'anthropic' = 'ollama',
@@ -48,7 +54,7 @@ async function setupOllamaManager(
   return { home, store, events, manager, mock };
 }
 
-describe('ChatManager — when a summary cannot make room', () => {
+describe('ChatManager — when a summary cannot make room', TURNS, () => {
   it('cuts the largest message in what the model is sent, and leaves the saved thread whole', async () => {
     // Three messages are too few to summarize, so the deterministic fit is
     // the only thing between this thread and an overflow. It used to rewrite
@@ -103,7 +109,7 @@ describe('ChatManager — when a summary cannot make room', () => {
   });
 });
 
-describe('ChatManager — how much a forced fit takes', () => {
+describe('ChatManager — how much a forced fit takes', TURNS, () => {
   const at = new Date().toISOString();
   const creates = (mock: MockProvider) => mock.calls.filter((call) => call.kind === 'create');
 
@@ -230,7 +236,7 @@ describe('ChatManager — how much a forced fit takes', () => {
   });
 });
 
-describe('ChatManager — an Anthropic thread, which is replayed whole every turn', () => {
+describe('ChatManager — an Anthropic thread, which is replayed whole every turn', TURNS, () => {
   async function seededThread(context: { numCtx: number; promptChars: () => number }) {
     const setup = await setupOllamaManager(context, 'anthropic');
     const session = await setup.manager.createSession({ gezelId: 'ada' });
@@ -302,7 +308,7 @@ describe('ChatManager — an Anthropic thread, which is replayed whole every tur
   });
 });
 
-describe('ChatManager — when the engine refuses a prompt as too large', () => {
+describe('ChatManager — when the engine refuses a prompt as too large', TURNS, () => {
   it('compacts, rebuilds and retries the turn once', async () => {
     // The estimate said the thread fit; the engine's own count said it did
     // not. The refusal is the only signal that case ever produces.
