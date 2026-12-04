@@ -42,20 +42,20 @@
 import type { PinnedWheel } from '../../python/uv-runtime.js';
 
 /** Default mlx-vlm pin. Advanced users override via `config.mlxPackageSpec`
- * (Settings → This Mac → Advanced); oMLX 0.8.4 was built against 0.8.1.
+ * (Settings → This Mac → Advanced); oMLX 0.8.5 was built against 0.8.1.
  * Keep upgrades explicit and re-sweep the MLX catalog whenever a pin moves. */
 export const MLX_DEFAULT_PACKAGE_SPEC = 'mlx-vlm==0.8.1';
 
 /** The oMLX release the engine runs on. */
-export const OMLX_VERSION = '0.8.4';
+export const OMLX_VERSION = '0.8.5';
 
 /** One wheel per CPython minor, as published on the release (GitHub's
  * asset digests). The engine needs macOS 15+: the wheels are tagged
  * `macosx_15_0`. */
 const OMLX_WHEEL_DIGESTS: ReadonlyArray<{ python: string; sha256: string }> = [
-  { python: '3.11', sha256: '1c0c90b8d3120fe549c5d87dfa9813dce84b9a24741d0a16ffb3e109139e116a' },
-  { python: '3.12', sha256: '0f1e350de597ce0d9948003d95cd3cec1f3bc38e85c6ec7b9991ca4b51b96ae6' },
-  { python: '3.13', sha256: '42d5f45c21368d2d1edd5aa843407d545a4188f98dd601284dfe0edca768c230' },
+  { python: '3.11', sha256: '31e217f4b90f3902066298c1f9e03b3f7213b31051259c25a3061a5ed0477698' },
+  { python: '3.12', sha256: '97b89298d279ee1cad8b501cea2da539cce828d95f7faace339030a921a907cf' },
+  { python: '3.13', sha256: '435da683ba7d7ddefff139042b8efa8a1595be99dd5788527833b7f2010c8859' },
 ];
 
 /**
@@ -117,7 +117,8 @@ export function mlxVenvPackages(packageSpec?: string): string[] {
     'mlx==0.32.5',
     'mlx-lm==0.32.2',
     'mlx-audio==0.6.5',
-    'transformers==5.14.1',
+    // oMLX 0.8.5 requires >=5.25.0,<5.26.
+    'transformers==5.25.1',
     'xgrammar==0.2.9',
     'apache-tvm-ffi==0.1.11',
     'torch',

@@ -187,7 +187,7 @@ def template_kwargs(request_kwargs: Optional[dict], override: Optional[str]) -> 
 def restore_tool_call_types(messages: List[dict]) -> None:
     """Put back the `"type": "function"` oMLX's extractor drops from tool calls.
 
-    oMLX 0.8.4 reshapes an assistant turn's calls to `{id, function}`. Templates
+    oMLX (0.8.4 and 0.8.5) reshapes an assistant turn's calls to `{id, function}`. Templates
     that read `tool.type` (DeepSeek R1 distills) then fail to render any turn
     after a tool call: "'dict object' has no attribute 'type'".
     """
