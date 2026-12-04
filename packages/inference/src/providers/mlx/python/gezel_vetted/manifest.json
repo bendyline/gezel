@@ -1,0 +1,27 @@
+{
+  "bundles": [
+    {
+      "id": "qwen4",
+      "upstream": {
+        "repo": "Qwen/Qwen4-35B-A3B",
+        "revision": "849378c8db0d4537b7c6731738147378729d8920",
+        "license": "Apache-2.0"
+      },
+      "reviewed": "2026-12-04",
+      "files": {
+        "tokenization_qwen4.py": "ce4252e2cbc736892abbb28b20270c3aa72246c42699367d926de1128e6eaa18",
+        "encoding_qwen4.py": "65b904c1196040fce39387469b9c94a80d005a031eef441fdcdc282f2ee50ad7",
+        "processing_qwen4.py": "8dc71255f89c3011b1b5ff58fc273b924c758a7cc08b80655a319d41b582bef8",
+        "LICENSE": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a"
+      },
+      "requires": {
+        "tokenization_qwen4.py": ["encoding_qwen4.py"],
+        "processing_qwen4.py": ["encoding_qwen4.py", "tokenization_qwen4.py"]
+      },
+      "classes": {
+        "tokenizer": "tokenization_qwen4.Qwen4Tokenizer",
+        "processor": "processing_qwen4.Qwen4VLProcessor"
+      }
+    }
+  ]
+}

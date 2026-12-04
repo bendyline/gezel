@@ -328,7 +328,13 @@ ship inside the wheel. oMLX's Lightning MTP verify kernels are powered by
 **MTPLX** (Apache-2.0, © 2026 Youssof Altoukhi,
 https://github.com/youssofal/mtplx), whose NOTICE asks products built on it to
 show "Powered by MTPLX" with that link where users can see it; on a Mac, Gezel
-shows it under Settings → About → Legal and privacy. The `duckdb` CLI —
+shows it under Settings → About → Legal and privacy. Gezel itself ships
+unmodified copies of **Qwen4**'s tokenizer and processor code
+(`tokenization_qwen4.py`, `encoding_qwen4.py`, `processing_qwen4.py`;
+Apache-2.0, © 2026 Alibaba Cloud, https://huggingface.co/Qwen/Qwen4-35B-A3B)
+with their LICENSE, in the inference package's
+`providers/mlx/python/gezel_vetted/qwen4/`; the MLX engine uses them in place
+of the copies a Qwen4 checkpoint carries. The `duckdb` CLI —
 the query engine for observation corpora — is listed under **Bundled
 application runtimes** above rather than here: like Node.js and pnpm it is a
 precompiled binary we redistribute exactly as its upstream published it,

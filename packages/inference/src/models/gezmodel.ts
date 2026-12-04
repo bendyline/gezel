@@ -24,6 +24,7 @@ import * as yazl from 'yazl';
 import { safeJoin } from '../fs/safe-paths.js';
 import type { LlamaCppModelManager } from '../providers/llama-cpp/models.js';
 import type { MlxModelManager } from '../providers/mlx/models.js';
+import { reviewedModelCodeHashes } from '../providers/mlx/vetted-code.js';
 import { type ModelBundleSource, safeBundleModelPath } from './bundle-storage.js';
 import { MODEL_HASH_READ_BUFFER_BYTES } from './storage-roots.js';
 
@@ -626,7 +627,10 @@ function validateEntryTable(
   }
   for (const file of manifest.files) {
     if (!pathMatchesRole(file)) throw new Error(`bundle role/path mismatch: ${file.path}`);
-    if (BLOCKED_EXTENSIONS.has(extname(file.path).toLowerCase())) {
+    if (
+      BLOCKED_EXTENSIONS.has(extname(file.path).toLowerCase()) &&
+      !isReviewedModelCode(manifest, file)
+    ) {
       throw new Error(`executable or script content is not allowed: ${file.path}`);
     }
     const actual = entries.get(file.path)?.entry;
@@ -640,6 +644,20 @@ function validateEntryTable(
       throw new Error(`bundle contains an undeclared file: ${name}`);
     }
   }
+}
+
+/**
+ * A Qwen4-style MLX checkpoint carries its tokenizer as Python the engine
+ * never runs; it checks these files against the reviewed copies it uses
+ * instead. A declared hash that names one is still verified at extraction.
+ */
+function isReviewedModelCode(manifest: GezmodelBundleManifest, file: GezmodelFile): boolean {
+  return (
+    manifest.engine === 'mlx' &&
+    file.role === 'model' &&
+    extname(file.path).toLowerCase() === '.py' &&
+    reviewedModelCodeHashes().has(file.sha256)
+  );
 }
 
 function pathMatchesRole(file: GezmodelFile): boolean {

@@ -1,0 +1,4 @@
+# Upstream bytes, checked against the SHA-256 pins in manifest.json. Some
+# upstream files use CRLF; converting them would break the pins.
+*/*.py -text
+*/LICENSE -text

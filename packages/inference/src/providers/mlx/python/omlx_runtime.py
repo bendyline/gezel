@@ -335,6 +335,15 @@ class EngineHost:
         from omlx.engine_pool import EnginePool
         from omlx.model_settings import ModelSettings, ModelSettingsManager
 
+        import gezel_mlx_vetted_code as vetted
+
+        # Before anything reads the configs: a model that names reviewed
+        # tokenizer/processor code gets Gezel's copy, or is refused.
+        bundles = vetted.check_model_dir(self.model_dir)
+        if bundles:
+            classes = vetted.install(bundles)
+            print(f"[vetted] {self.model_id}: reviewed {', '.join(classes)}", flush=True)
+
         models = self.state_dir / "models"
         shutil.rmtree(models, ignore_errors=True)
         models.mkdir(parents=True)

@@ -201,6 +201,18 @@ describe('service bundled assets', () => {
     for (const f of ['gezel_mlx_server.py', ...siblings]) {
       expect(existsSync(resolve(pythonDir, f)), f).toBe(true);
     }
+    // omlx_runtime imports the vetted-code gate when a model loads; without
+    // it, or without a reviewed copy, models such as Qwen4 refuse to start.
+    expect(existsSync(resolve(pythonDir, 'gezel_mlx_vetted_code.py'))).toBe(true);
+    const manifest = JSON.parse(
+      readFileSync(resolve(pythonDir, 'gezel_vetted/manifest.json'), 'utf8'),
+    ) as { bundles: Array<{ id: string; files: Record<string, string> }> };
+    for (const bundle of manifest.bundles) {
+      for (const file of ['__init__.py', ...Object.keys(bundle.files)]) {
+        const path = resolve(pythonDir, 'gezel_vetted', bundle.id, file);
+        expect(existsSync(path), path).toBe(true);
+      }
+    }
   });
 });
 
