@@ -28,10 +28,13 @@ describe('engine model support tables', () => {
     expect(MLX_VLM_SUPPORT_VERSION).toBe(/'mlx-vlm==([^']+)'/.exec(venv)?.[1]);
   });
 
-  it('name unloadable revisions by a listed design and its own key', () => {
+  it('name unloadable revisions by a listed design and their own marker', () => {
     for (const entry of LLAMA_CPP_UNLOADABLE_REVISIONS) {
       expect(LLAMA_CPP_ARCHITECTURES).toContain(entry.architecture);
-      expect(entry.key.startsWith(`${entry.architecture}.`)).toBe(true);
+      expect(entry.key !== undefined || entry.tokenizerPre !== undefined).toBe(true);
+      if (entry.key !== undefined) {
+        expect(entry.key.startsWith(`${entry.architecture}.`)).toBe(true);
+      }
     }
   });
 

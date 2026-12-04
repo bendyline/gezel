@@ -40,6 +40,8 @@ export interface GgufHeaderFacts {
   chatTemplate?: string;
   /** `tokenizer.ggml.model` (`gpt2`, `llama`, …); absent means no tokenizer at all. */
   tokenizerModel?: string;
+  /** `tokenizer.ggml.pre`: the pre-tokenizer, which the engine refuses when it doesn't know it. */
+  tokenizerPre?: string;
   /** `<arch>.pooling_type` — set by embedding and reranker models. */
   poolingType?: number;
   /** `<arch>.expert_count` — above 1 for a Mixture-of-Experts model. */
@@ -89,10 +91,14 @@ export function unloadableGgufRevision(
   header: GgufHeaderFacts,
   revisions: readonly LlamaCppUnloadableRevision[] = LLAMA_CPP_UNLOADABLE_REVISIONS,
 ): LlamaCppUnloadableRevision | undefined {
-  if (!header.architecture || !header.metadataKeys?.length) return undefined;
-  const keys = new Set(header.metadataKeys);
+  if (!header.architecture) return undefined;
+  const keys = new Set(header.metadataKeys ?? []);
   return revisions.find(
-    (entry) => entry.architecture === header.architecture && keys.has(entry.key),
+    (entry) =>
+      entry.architecture === header.architecture &&
+      (entry.key !== undefined || entry.tokenizerPre !== undefined) &&
+      (entry.key === undefined || keys.has(entry.key)) &&
+      (entry.tokenizerPre === undefined || header.tokenizerPre === entry.tokenizerPre),
   );
 }
 

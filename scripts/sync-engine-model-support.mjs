@@ -31,13 +31,15 @@ const llamaOut = join(root, 'packages', 'core', 'src', 'native', 'llama-cpp-gguf
 const mlxOut = join(root, 'packages', 'core', 'src', 'native', 'mlx-model-support.ts');
 
 /**
- * Newer revisions of a design llama.cpp already lists, which its loader for
- * that design can't read yet. The file passes the design check but fails at
- * load (a missing tensor), after a download of tens of gigabytes. Each entry
- * names the metadata key that marks the revision and the `LLM_KV_*` constant
- * the design's loader reads once it supports it. An entry stays in the
- * generated table only while the pinned `source` does not mention `reads`,
- * so it drops out by itself on the native bump that brings support.
+ * Newer revisions of a design llama.cpp already lists, which the pinned
+ * engine can't load yet. The file passes the design check but fails at load
+ * (a missing tensor, an unknown pre-tokenizer), after a download of tens of
+ * gigabytes. Each entry names what marks the revision: a metadata `key` only
+ * it carries, or the `tokenizerPre` (`tokenizer.ggml.pre`) only it declares.
+ * `reads` is the word the pinned `source` mentions once it loads the
+ * revision (an `LLM_KV_*` constant, a pre-tokenizer name). An entry stays in
+ * the generated table only while `source` does not mention `reads`, so it
+ * drops out by itself on the native bump that brings support.
  */
 const LLAMA_REVISIONS = [
   {
@@ -47,6 +49,17 @@ const LLAMA_REVISIONS = [
     source: 'src/models/kolibri1.cpp',
     model: 'Kolibri 1.1',
     upstream: 'https://github.com/ggml-org/llama.cpp/pull/32891',
+  },
+  {
+    // Qwen4-35B-A3B is converted as `qwen4exp`, Flash Next's design, but its
+    // tiktoken vocabulary needs the `qwen4` pre-tokenizer, which older
+    // engines refuse at load.
+    architecture: 'qwen4exp',
+    tokenizerPre: 'qwen4',
+    reads: 'qwen4',
+    source: 'src/llama-vocab.cpp',
+    model: 'Qwen4',
+    upstream: 'https://github.com/ggml-org/llama.cpp/pull/33626',
   },
 ];
 
@@ -117,9 +130,10 @@ export function parseTensorTypes(header) {
 export function unloadableRevisions(revisions, sources) {
   return revisions
     .filter((entry) => !new RegExp(`\\b${entry.reads}\\b`).test(sources[entry.source] ?? ''))
-    .map(({ architecture, key, model, upstream }) => ({
+    .map(({ architecture, key, tokenizerPre, model, upstream }) => ({
       architecture,
-      key: `${architecture}.${key}`,
+      ...(key ? { key: `${architecture}.${key}` } : {}),
+      ...(tokenizerPre ? { tokenizerPre } : {}),
       model,
       upstream,
     }));
@@ -159,7 +173,11 @@ function renderLlama({ tag, commit, architectures, supported, removed, revisions
     ? `[\n${revisions
         .map(
           (entry) =>
-            `  {\n    architecture: '${entry.architecture}',\n    key: '${entry.key}',\n    model: '${entry.model}',\n    upstream: '${entry.upstream}',\n  },`,
+            `  {\n    architecture: '${entry.architecture}',\n${
+              entry.key ? `    key: '${entry.key}',\n` : ''
+            }${
+              entry.tokenizerPre ? `    tokenizerPre: '${entry.tokenizerPre}',\n` : ''
+            }    model: '${entry.model}',\n    upstream: '${entry.upstream}',\n  },`,
         )
         .join('\n')}\n]`
     : '[]';
@@ -194,8 +212,10 @@ ${entries(removed)}
 export interface LlamaCppUnloadableRevision {
   /** The \`general.architecture\` the file declares, one the engine lists. */
   architecture: string;
-  /** The metadata key only the newer revision carries. */
-  key: string;
+  /** The metadata key only the newer revision carries, when a key marks it. */
+  key?: string;
+  /** The \`tokenizer.ggml.pre\` only the newer revision declares, when its tokenizer marks it. */
+  tokenizerPre?: string;
   /** What people call the newer revision. */
   model: string;
   /** Where its support is landing upstream. */
@@ -203,9 +223,9 @@ export interface LlamaCppUnloadableRevision {
 }
 
 /**
- * Newer revisions of a listed design that the pinned engine's loader can't
- * read yet: the file passes the design check but fails at load. Each drops
- * out on the native bump whose loader reads its key (LLAMA_REVISIONS in
+ * Newer revisions of a listed design that the pinned engine can't load yet:
+ * the file passes the design check but fails at load. Each drops out on the
+ * native bump that brings support (LLAMA_REVISIONS in
  * scripts/sync-engine-model-support.mjs).
  */
 export const LLAMA_CPP_UNLOADABLE_REVISIONS: readonly LlamaCppUnloadableRevision[] = ${revisionList};

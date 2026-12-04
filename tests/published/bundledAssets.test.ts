@@ -36,7 +36,7 @@ import {
   type ServiceWorkerEntry,
   findServiceWorkerEntry,
 } from '../../packages/inference/src/utils/service-worker-entry';
-import { loadPublishedPackages } from './_packages';
+import { REPO_ROOT, loadPublishedPackages } from './_packages';
 
 const packages = loadPublishedPackages();
 const service = packages.find((p) => p.dir === 'service')!;
@@ -177,22 +177,27 @@ describe('service bundled assets', () => {
     expect(leaking).toEqual([]);
   });
 
-  it('stages the MLX sidecar python tree, including its hard imports', () => {
-    // gezel_mlx_server.py does `import spec_decode` (and cache_seed etc.)
+  it('stages the MLX engine python tree, including its hard imports', () => {
+    // gezel_mlx_server.py imports omlx_runtime and the gezel_mlx_* helpers
     // at module top, so a dropped sibling kills the whole MLX engine at
     // boot — but only for people who installed from npm, the same silent
     // failure mode as the handboek hook.
     // The list is read from the server itself, so a module added to its
     // sibling imports is covered without anyone remembering to list it here.
+    // An import is a sibling when the source tree has that module; the rest
+    // (uvicorn, fastapi) come from the engine's Python environment.
     const pythonDir = resolve(
       packages.find((pkg) => pkg.name === '@bendyline/gezel-inference')!.dist,
       'providers/mlx/python',
     );
+    const sourceDir = resolve(REPO_ROOT, 'packages/inference/src/providers/mlx/python');
     const server = readFileSync(resolve(pythonDir, 'gezel_mlx_server.py'), 'utf8');
-    const siblings = [...server.matchAll(/^import (\w+) {2}# noqa: E402$/gm)].map(
-      (m) => `${m[1]}.py`,
+    const siblings = [...server.matchAll(/^import (\w+)(?: as \w+)? {2}# noqa: E402$/gm)]
+      .map((m) => `${m[1]}.py`)
+      .filter((file) => existsSync(resolve(sourceDir, file)));
+    expect(siblings).toEqual(
+      expect.arrayContaining(['omlx_runtime.py', 'gezel_mlx_protocol.py', 'gezel_mlx_flights.py']),
     );
-    expect(siblings).toContain('spec_decode.py');
     for (const f of ['gezel_mlx_server.py', ...siblings]) {
       expect(existsSync(resolve(pythonDir, f)), f).toBe(true);
     }

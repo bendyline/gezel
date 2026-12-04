@@ -160,7 +160,10 @@ import {
   clientThinkingBudgetForRequest,
   estimateReasoningTokens,
 } from './reasoning-budget.js';
-import { downgradeReasoningDepthKwargs } from './reasoning-depth.js';
+import {
+  alignReasoningDepthWithThinkingSwitch,
+  downgradeReasoningDepthKwargs,
+} from './reasoning-depth.js';
 import {
   type RequiredInput,
   promptReadInputs,
@@ -1994,6 +1997,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           Object.assign(body, adapter.buildRequestExtras(opts.sessionId));
         }
       }
+      alignReasoningDepthWithThinkingSwitch(body);
       syncReasoningEffortRequest(body, this.deps.reasoningEffortRequestShape);
       const res = await this.deps.fetchImpl(`${baseUrl}/v1/chat/completions`, {
         method: 'POST',
@@ -3803,6 +3807,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           // Constrained-turn rewrites above can lower the nested effort. Sync
           // only at the final boundary so the top-level field cannot retain a
           // stale, more expensive value.
+          alignReasoningDepthWithThinkingSwitch(body);
           syncReasoningEffortRequest(body, this.deps.reasoningEffortRequestShape);
           clientThinkingBudget = clientThinkingBudgetForRequest(body, unenforcedThinkingBudget);
           const reasoningDiagnostic = llamaCppReasoningRequestDiagnostic(body);

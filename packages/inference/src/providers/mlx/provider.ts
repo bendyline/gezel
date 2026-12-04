@@ -86,7 +86,10 @@ import { ProviderDisposedError, runOnLiveProvider } from '../provider-disposal.j
 import { ProviderQueue, backgroundLaneCap, defaultAmbientQuietMs } from '../queue.js';
 import { buildRambleAbortMessage } from '../ramble-abort-message.js';
 import { RambleDetector, inertRambleDetector, outputIsConstrained } from '../ramble-detector.js';
-import { downgradeReasoningDepthKwargs } from '../reasoning-depth.js';
+import {
+  alignReasoningDepthWithThinkingSwitch,
+  downgradeReasoningDepthKwargs,
+} from '../reasoning-depth.js';
 import {
   type RequiredInput,
   promptReadInputs,
@@ -995,6 +998,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
       max_tokens: 1,
     };
     applyMlxRequestShape(body, this.deps);
+    alignReasoningDepthWithThinkingSwitch(body);
     // A warm must remain a one-token prefill even when catalog tuning carries
     // a wider output cap.
     body.max_tokens = 1;
@@ -1931,6 +1935,9 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               `bodyMsgs=${this.messages.length} tools=${tools?.length ?? 0}`,
           );
         }
+        // After every constrained-turn rewrite above, which can switch
+        // thinking off beside a depth the template refuses to pair with it.
+        alignReasoningDepthWithThinkingSwitch(body);
         let res: Response;
         try {
           res = await this.deps.fetchImpl(`${baseUrl}/v1/chat/completions`, {

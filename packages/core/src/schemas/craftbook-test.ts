@@ -319,23 +319,26 @@ export type MockService = z.infer<typeof MockServiceSchema>;
 
 // ── Setup / success shapes ───────────────────────────────────────────
 
-const fixtureFileFields = {
-  path: z.string().min(1),
+// Parsed output keeps these keys in declaration order, and Gilde's generated
+// test.json files are compared to it byte for byte (catalog
+// tactical-workflows.test.ts), so `modelInput` stays last.
+const modelInputField = {
   /** False still seeds the file for browsers and graders. */
   modelInput: z.boolean().optional(),
 };
 export const CraftbookTestFixtureFileSchema = z.union([
   z
     .object({
-      ...fixtureFileFields,
+      path: z.string().min(1),
       content: z.string(),
       /** Defaults to workspace. Harness files are private grader inputs. */
       surface: z.enum(['workspace', 'artifact', 'harness']).optional(),
+      ...modelInputField,
     })
     .strict(),
   z
     .object({
-      ...fixtureFileFields,
+      path: z.string().min(1),
       // Keep the text projection empty for consumers that enumerate fixture descriptions.
       content: z.literal('').default(''),
       contentBase64: z
@@ -344,6 +347,7 @@ export const CraftbookTestFixtureFileSchema = z.union([
         .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/),
       mimeType: z.string().min(1).optional(),
       surface: z.enum(['workspace', 'artifact']).optional(),
+      ...modelInputField,
     })
     .strict(),
 ]);

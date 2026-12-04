@@ -1884,6 +1884,105 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     });
   });
 
+  it('turns Qwen4 reasoning off with reasoning_effort=off on constrained turns', async () => {
+    // Qwen4's template raises "Conflicting thinking settings" for
+    // enable_thinking=false beside low, so the usual downgrade would fail the
+    // request inside llama-server's template instead of reaching write_file.
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return sseResponse([
+        {
+          choices: [
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_write',
+                    type: 'function',
+                    function: {
+                      name: 'write_file',
+                      arguments: '{"path":"index.html","content":"<!doctype html>"}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://qwen4.test' });
+    const session = await provider.createSession({
+      systemMessage: 'sys',
+      model: 'qwen4-35b-a3b-q4',
+      tuning: {
+        sampling: { maxTokens: 16384 },
+        reasoning: { enableThinking: true, templateKwargs: { reasoning_effort: 'xhigh' } },
+        output: {},
+        promptTags: {},
+        wasThinking: true,
+      },
+      externalTools: [
+        {
+          name: 'write_file',
+          description: 'Write a file.',
+          parameters: { type: 'object', additionalProperties: true },
+        },
+      ],
+    });
+
+    await session.sendAndWait(
+      'First move: create the workspace deliverable at workspace/index.html',
+    );
+
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.chat_template_kwargs).toEqual({
+      enable_thinking: false,
+      reasoning_effort: 'off',
+    });
+  });
+
+  it('sends Qwen4 reasoning_effort=off when a profile turned thinking off over a base effort', async () => {
+    // `instruct` declares only enableThinking: false, and the deep merge keeps
+    // the catalog base's reasoning_effort beside it.
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return sseResponse([
+        { choices: [{ index: 0, delta: { content: 'Hello.' } }] },
+        { choices: [{ index: 0, finish_reason: 'stop' }] },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://qwen4.test' });
+    const session = await provider.createSession({
+      systemMessage: 'sys',
+      model: 'qwen4-35b-a3b-q4',
+      tuning: {
+        sampling: { maxTokens: 4096 },
+        reasoning: { enableThinking: false, templateKwargs: { reasoning_effort: 'high' } },
+        output: {},
+        promptTags: {},
+        wasThinking: false,
+      },
+    });
+
+    await session.sendAndWait('Say hello.');
+
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.chat_template_kwargs).toEqual({
+      enable_thinking: false,
+      reasoning_effort: 'off',
+    });
+  });
+
   it.each([
     { model: 'lfm2.5-24b-a2b-q4', expected: 1024 },
     { model: 'inkling2-mini-26b-nvfp4', expected: 1024 },

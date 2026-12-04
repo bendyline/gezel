@@ -94,9 +94,12 @@ The engine tables come from the pinned upstream source.
 - [llama-cpp-gguf-support.ts](../packages/core/src/native/llama-cpp-gguf-support.ts),
   from llama.cpp's `LLM_ARCH_NAMES` and `enum ggml_type`. Its unloadable
   revisions come from `LLAMA_REVISIONS` in the script: a revision that keeps
-  its design's name (Kolibri 1.1 declares `kolibri1`) is marked by a metadata
-  key, and stays listed only while the pinned loader for that design never
-  reads the key, so the native bump that brings support drops it;
+  its design's name is marked by a metadata key (Kolibri 1.1 declares
+  `kolibri1` and adds `kolibri1.attention.indexer.top_k`) or by its
+  pre-tokenizer (Qwen4 declares Flash Next's `qwen4exp` with
+  `tokenizer.ggml.pre` `qwen4`). It stays listed only while the pinned source
+  never names what it needs (the key's constant, the pre-tokenizer), so the
+  native bump that brings support drops it;
 - [mlx-model-support.ts](../packages/core/src/native/mlx-model-support.ts),
   from mlx-vlm's model packages and `MODEL_REMAPPING`. Gezel's MLX engine
   (oMLX) loads a checkpoint with a vision tower through mlx-vlm and a text

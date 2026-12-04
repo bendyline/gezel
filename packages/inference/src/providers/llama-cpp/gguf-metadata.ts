@@ -300,6 +300,8 @@ export interface GgufSummary {
   baseModelUrls?: string[];
   /** `tokenizer.ggml.model`; absent means the file carries no tokenizer. */
   tokenizerModel?: string;
+  /** `tokenizer.ggml.pre`, the pre-tokenizer llama.cpp refuses at load when it doesn't know it. */
+  tokenizerPre?: string;
   /** `<arch>.pooling_type`, set by embedding and reranker heads. */
   poolingType?: number;
   /** `split.count` — files a split model spans. */
@@ -847,6 +849,8 @@ function parseGgufSummary(source: GgufByteSource, opts?: ReadGgufSummaryOptions)
       summary.baseModelUrls = urls;
     } else if (key === 'tokenizer.ggml.model' && type === GgufValueType.STRING) {
       summary.tokenizerModel = r.string();
+    } else if (key === 'tokenizer.ggml.pre' && type === GgufValueType.STRING) {
+      summary.tokenizerPre = r.string();
     } else if (key === 'split.count') {
       summary.splitCount = readUintScalar(r, type);
     } else if (key.endsWith('.pooling_type')) {

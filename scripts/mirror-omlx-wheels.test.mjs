@@ -19,7 +19,8 @@ test('reads every pinned oMLX wheel from venv.ts', async () => {
   );
   for (const wheel of wheels) {
     assert.match(wheel.sha256, /^[0-9a-f]{64}$/);
-    assert.ok(wheel.file.startsWith(`omlx-${version}-cp`));
+    assert.equal(wheel.file.split('-').slice(0, 2).join('-'), `omlx-${version}`);
+    assert.match(wheel.file, /-cp3\d+-cp3\d+-macosx_\d+_\d+_universal2\.whl$/);
   }
 });
 

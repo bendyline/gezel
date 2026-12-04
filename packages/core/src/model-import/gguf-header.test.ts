@@ -93,6 +93,43 @@ describe('unloadableGgufRevision', () => {
       undefined,
     );
   });
+
+  const preRevisions = [
+    {
+      architecture: 'qwen4exp',
+      tokenizerPre: 'qwen4',
+      model: 'Qwen4',
+      upstream: 'https://github.com/ggml-org/llama.cpp/pull/33626',
+    },
+  ];
+
+  it('names a revision marked by its pre-tokenizer, with or without a key list', () => {
+    expect(
+      unloadableGgufRevision(
+        { version: 3, architecture: 'qwen4exp', tokenizerPre: 'qwen4' },
+        preRevisions,
+      )?.model,
+    ).toBe('Qwen4');
+  });
+
+  it('passes the same design with the pre-tokenizer the engine knows', () => {
+    // Flash Next: same `qwen4exp` design, `qwen35` pre-tokenizer.
+    expect(
+      unloadableGgufRevision(
+        { version: 3, architecture: 'qwen4exp', tokenizerPre: 'qwen35' },
+        preRevisions,
+      ),
+    ).toBeUndefined();
+    expect(unloadableGgufRevision({ version: 3, architecture: 'qwen4exp' }, preRevisions)).toBe(
+      undefined,
+    );
+    expect(
+      unloadableGgufRevision(
+        { version: 3, architecture: 'qwen35moe', tokenizerPre: 'qwen4' },
+        preRevisions,
+      ),
+    ).toBeUndefined();
+  });
 });
 
 describe('chat template capabilities', () => {

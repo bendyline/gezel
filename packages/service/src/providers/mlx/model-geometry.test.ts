@@ -136,6 +136,34 @@ describe('readMlxModelGeometry', () => {
     expect(perSlot).toBe(qsa + linear);
   });
 
+  it('prices the released Qwen4 MoE config like Flash Next (real Qwen4-35B-A3B shape)', () => {
+    const layerTypes = Array.from({ length: 40 }, (_, i) =>
+      (i + 1) % 4 === 0 ? 'full_attention' : 'linear_attention',
+    );
+    const geometry = readMlxModelGeometry(
+      writeConfig({
+        model_type: 'qwen4_moe',
+        text_config: {
+          model_type: 'qwen4_moe_text',
+          num_hidden_layers: 40,
+          num_key_value_heads: 2,
+          head_dim: 256,
+          indexer_kv_heads: 1,
+          indexer_head_dim: 128,
+          indexer_compress_ratio: 4,
+          layer_types: layerTypes,
+        },
+      }),
+    );
+    expect(geometry).toMatchObject({
+      blockCount: 40,
+      headCountKv: 2,
+      keyLength: 342,
+      valueLength: 256,
+    });
+    expect(geometry?.slidingWindowPattern?.filter((bounded) => !bounded)).toHaveLength(10);
+  });
+
   it('reads a dense top-level config and derives head_dim from hidden/heads', () => {
     const geometry = readMlxModelGeometry(
       writeConfig({
