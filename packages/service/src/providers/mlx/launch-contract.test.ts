@@ -69,18 +69,25 @@ describe('MLX launcher ↔ engine server argv contract', () => {
 });
 
 describe('MLX venv spec', () => {
-  it('pins the oMLX wheel by URL and SHA-256 for each Python it publishes', () => {
+  it('pins the oMLX wheel by file and SHA-256 for each Python it publishes', () => {
     const spec = mlxVenvSpec();
-    expect(spec.noDepsPackages).toHaveLength(3);
-    for (const python of ['3.11', '3.12', '3.13']) {
-      const tag = `cp${python.replace('.', '')}`;
-      const entry = spec.noDepsPackages.find((p) => p.includes(`python_version == "${python}"`));
-      expect(entry, `no oMLX wheel for Python ${python}`).toBeDefined();
-      expect(entry).toMatch(
-        new RegExp(
-          `^omlx @ https://github\\.com/jundot/omlx/releases/download/v${OMLX_VERSION}/omlx-${OMLX_VERSION}-${tag}-${tag}-macosx_15_0_universal2\\.whl#sha256=[0-9a-f]{64} ; `,
-        ),
-      );
+    expect(spec.pinnedWheels.map((w) => w.python)).toEqual(['3.11', '3.12', '3.13']);
+    for (const wheel of spec.pinnedWheels) {
+      const tag = `cp${wheel.python?.replace('.', '')}`;
+      expect(wheel.name).toBe('omlx');
+      expect(wheel.file).toBe(`omlx-${OMLX_VERSION}-${tag}-${tag}-macosx_15_0_universal2.whl`);
+      expect(wheel.sha256).toMatch(/^[0-9a-f]{64}$/);
+    }
+  });
+
+  it("tries Gezel's copy of the wheels first and the publisher's release second", () => {
+    // A vanished upstream release must not strand new installs; the digest
+    // makes the two sources interchangeable.
+    for (const wheel of mlxVenvSpec().pinnedWheels) {
+      expect(wheel.sources).toEqual([
+        `https://github.com/bendyline/gezel/releases/download/omlx-v${OMLX_VERSION}`,
+        `https://github.com/jundot/omlx/releases/download/v${OMLX_VERSION}`,
+      ]);
     }
   });
 

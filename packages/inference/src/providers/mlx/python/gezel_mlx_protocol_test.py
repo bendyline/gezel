@@ -8,9 +8,7 @@ import json
 import os
 import struct
 import sys
-import tempfile
 import zlib
-from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -179,26 +177,6 @@ def test_text_of():
         pass
     else:
         raise AssertionError("an image part in content must be refused")
-
-
-def test_sweep_legacy_cache():
-    with tempfile.TemporaryDirectory() as root:
-        fp = Path(root) / "abc"
-        (fp / "omlx-cache").mkdir(parents=True)
-        (fp / "omlx-cache" / "block.safetensors").write_text("x")
-        (fp / "sess-1.safetensors").write_text("x")
-        (fp / "sess-1.json").write_text("{}")
-        (Path(root) / "abc-vision").mkdir()
-        (Path(root) / "abc-vision" / "s.safetensors").write_text("x")
-        (Path(root) / "other").mkdir()
-        (Path(root) / "other" / "keep.safetensors").write_text("x")
-        assert protocol.sweep_legacy_cache(root, "abc") == 3
-        assert (fp / "omlx-cache" / "block.safetensors").exists()
-        assert not (fp / "sess-1.safetensors").exists()
-        assert not (Path(root) / "abc-vision").exists()
-        assert (Path(root) / "other" / "keep.safetensors").exists()
-        assert protocol.sweep_legacy_cache(root, "abc") == 0
-    assert protocol.sweep_legacy_cache(None, "abc") == 0
 
 
 def test_image_parts():

@@ -13,9 +13,9 @@
  * The engine is oMLX (Apache-2.0, https://github.com/jundot/omlx): its
  * engine layer runs inside gezel_mlx_server.py. oMLX is not on PyPI; each
  * GitHub release publishes one wheel per CPython minor (with its custom
- * Metal kernels, which are ABI-coupled to its exact mlx pin), so the wheel
- * is pinned by URL and SHA-256 per Python version and selected by an
- * environment marker. It is installed with `--no-deps`: its metadata names
+ * Metal kernels, which are ABI-coupled to its exact mlx pin), so each wheel
+ * is pinned by file name and SHA-256 and only the one for the venv's Python
+ * is installed. It is installed with `--no-deps`: its metadata names
  * mlx-lm, mlx-vlm, mlx-audio and mlx-embeddings as git commits, and a git
  * dependency makes uv shell out to `git` (the developer-tools dialog on a
  * Mac without them). Its runtime dependencies are listed here instead,
@@ -39,6 +39,8 @@
  * 0.8.1 under the previous sidecar) are in this file's history.
  */
 
+import type { PinnedWheel } from '../../python/uv-runtime.js';
+
 /** Default mlx-vlm pin. Advanced users override via `config.mlxPackageSpec`
  * (Settings → This Mac → Advanced); oMLX 0.8.4 was built against 0.8.1.
  * Keep upgrades explicit and re-sweep the MLX catalog whenever a pin moves. */
@@ -50,18 +52,34 @@ export const OMLX_VERSION = '0.8.4';
 /** One wheel per CPython minor, as published on the release (GitHub's
  * asset digests). The engine needs macOS 15+: the wheels are tagged
  * `macosx_15_0`. */
-const OMLX_WHEELS: ReadonlyArray<{ python: string; sha256: string }> = [
+const OMLX_WHEEL_DIGESTS: ReadonlyArray<{ python: string; sha256: string }> = [
   { python: '3.11', sha256: '1c0c90b8d3120fe549c5d87dfa9813dce84b9a24741d0a16ffb3e109139e116a' },
   { python: '3.12', sha256: '0f1e350de597ce0d9948003d95cd3cec1f3bc38e85c6ec7b9991ca4b51b96ae6' },
   { python: '3.13', sha256: '42d5f45c21368d2d1edd5aa843407d545a4188f98dd601284dfe0edca768c230' },
 ];
 
-function omlxWheelSpecs(): string[] {
-  return OMLX_WHEELS.map(({ python, sha256 }) => {
+/**
+ * Where the wheels are fetched from, in order. Gezel's copy comes first, so
+ * new installs keep working if the publisher's release disappears; the
+ * publisher's release is the fallback. The digests make the two
+ * interchangeable. `node scripts/mirror-omlx-wheels.mjs` uploads the copy.
+ */
+export const OMLX_WHEEL_SOURCES: readonly string[] = [
+  `https://github.com/bendyline/gezel/releases/download/omlx-v${OMLX_VERSION}`,
+  `https://github.com/jundot/omlx/releases/download/v${OMLX_VERSION}`,
+];
+
+/** The oMLX wheels, one per CPython minor. */
+export function omlxWheels(): PinnedWheel[] {
+  return OMLX_WHEEL_DIGESTS.map(({ python, sha256 }) => {
     const tag = `cp${python.replace('.', '')}`;
-    const file = `omlx-${OMLX_VERSION}-${tag}-${tag}-macosx_15_0_universal2.whl`;
-    const url = `https://github.com/jundot/omlx/releases/download/v${OMLX_VERSION}/${file}`;
-    return `omlx @ ${url}#sha256=${sha256} ; python_version == "${python}"`;
+    return {
+      name: 'omlx',
+      file: `omlx-${OMLX_VERSION}-${tag}-${tag}-macosx_15_0_universal2.whl`,
+      sha256,
+      python,
+      sources: OMLX_WHEEL_SOURCES,
+    };
   });
 }
 
@@ -72,7 +90,7 @@ export const MLX_VENV_NAME = 'mlx';
 export interface MlxVenvSpec {
   name: string;
   packages: string[];
-  noDepsPackages: string[];
+  pinnedWheels: PinnedWheel[];
 }
 
 /**
@@ -83,7 +101,7 @@ export function mlxVenvSpec(packageSpec?: string): MlxVenvSpec {
   return {
     name: MLX_VENV_NAME,
     packages: mlxVenvPackages(packageSpec),
-    noDepsPackages: omlxWheelSpecs(),
+    pinnedWheels: omlxWheels(),
   };
 }
 

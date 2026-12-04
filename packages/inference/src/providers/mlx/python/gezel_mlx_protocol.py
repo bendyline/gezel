@@ -2,8 +2,8 @@
 
 gezel_mlx_server.py starts the engine at import, so the pieces a test needs
 to check without a model live here: images, the reasoning-open header, the
-framing-token scrub, per-chunk usage, tool-call deltas, and the sweep of the
-previous engine's disk cache. gezel_mlx_protocol_test.py covers them.
+framing-token scrub, per-chunk usage and tool-call deltas.
+gezel_mlx_protocol_test.py covers them.
 """
 
 from __future__ import annotations
@@ -12,10 +12,8 @@ import base64
 import io
 import json
 import re
-import shutil
 import time
 import uuid
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 # ───────── Images ─────────
@@ -366,31 +364,3 @@ def finish_reason(engine_reason: Optional[str], has_calls: bool) -> str:
     if engine_reason == "length":
         return "length"
     return "tool_calls" if has_calls else "stop"
-
-
-# ───────── Disk cache ─────────
-
-
-def sweep_legacy_cache(persist_dir: Optional[str], fingerprint: Optional[str]) -> int:
-    """Remove the previous sidecar's disk cache for one model; return entries removed.
-
-    It kept one safetensors file per session directly in the fingerprint
-    folder, and a `-vision` sibling folder; oMLX keeps its blocks under
-    `omlx-cache/`. Nothing reads the old files, and they would otherwise sit
-    against the disk budget. Folders inside the fingerprint folder are
-    oMLX's and are left alone.
-    """
-    if not persist_dir or not fingerprint:
-        return 0
-    removed = 0
-    root = Path(persist_dir) / fingerprint
-    if root.is_dir():
-        for entry in root.iterdir():
-            if entry.is_file() and entry.suffix in (".safetensors", ".json", ".tmp"):
-                entry.unlink(missing_ok=True)
-                removed += 1
-    vision = Path(persist_dir) / f"{fingerprint}-vision"
-    if vision.is_dir():
-        shutil.rmtree(vision, ignore_errors=True)
-        removed += 1
-    return removed

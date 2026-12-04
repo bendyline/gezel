@@ -793,14 +793,12 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
   private readonly messages: ChatMessage[];
   /**
    * Direct provider callers and ephemeral one-shot work do not always have a
-   * persisted chat-session id to put in `opts.queue.sessionId`. The wrapped
-   * MLX server treats a missing `cache_id` as an instruction to clear the KV
-   * cache after every request, which makes every tool-loop continuation pay a
-   * full re-prefill. Keep a stable id for this MlxSession as the fallback;
-   * normal chats still override it with their durable Gezel session id.
+   * persisted chat-session id to put in `opts.queue.sessionId`. The engine's
+   * per-request prefill markers are routed back by `cache_id`, so keep a
+   * stable id for this MlxSession as the fallback; normal chats override it
+   * with their durable Gezel session id.
    */
   private readonly fallbackCacheId = `mlx-session-${randomUUID()}`;
-  private fallbackCacheUsed = false;
   // Monotonic counter across `sendAndWait` calls on this session. Used as a
   // tag in diagnostic logs so the per-turn lifecycle (queue dispatch → fetch
   // → SSE start → SSE end) can be reassembled even when overlapping with
@@ -1637,15 +1635,9 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             body.tools = [...body.tools, APPEND_TO_FILE_CONTINUATION_TOOL];
           }
         }
-        // Cache reuse extras from the engine's adapter (Phase 2). Adds
-        // `cache_id: <sessionId>` so our wrapped `gezel_mlx_server.py`
-        // preserves and reuses the prompt cache across turns. Falls
-        // back to no-extras (= upstream behavior, full re-prefill per
-        // turn) when no adapter is wired (tests, no controller setup).
-        // Phase 3 also hands the system prompt to the adapter so it can
-        // register and warm a per-gezel prefix entry — first session
-        // for a new gezel pays cold prefill, sibling sessions inherit
-        // the warm prefix from disk on first turn.
+        // The adapter adds `cache_id: <sessionId>` and may warm the system
+        // prompt first. oMLX reuses cached tokens by content either way, so
+        // with no adapter wired (tests, no controller) only the tag is lost.
         const adapter = this.deps.provider.getCacheAdapter();
         const durableCacheId = opts?.queue?.sessionId;
         const cacheId = durableCacheId ?? this.fallbackCacheId;
@@ -1656,7 +1648,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // exactly as before.
         this.currentCacheId = cacheId;
         if (adapter) {
-          if (!durableCacheId) this.fallbackCacheUsed = true;
           await adapter.prepareForSend(
             cacheId,
             this.deps.systemMessage,
@@ -1669,29 +1660,16 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           );
           const extras = adapter.buildRequestExtras(cacheId);
           Object.assign(body, extras);
-          // Diagnostic: one line per request so the next "Stream
-          // finished, cleared cache" investigation is visible from
-          // the TS side without grepping Python stdout. The Python
-          // server prints `[cache] hit/miss cache_id=…` on its end;
-          // cross-referencing both confirms the round-trip works.
-          // Drop to `debug` once cache reuse is confirmed stable.
+          // One line per request; the engine prints `[cache] reuse
+          // cache_id=…` on its side, so the two can be matched up.
           if (turn === 0) {
             log.info(
-              `turn#${seq} cache extras attached: cache_id=${String(extras.cache_id ?? '')} prefix_cache_id=${String(extras.prefix_cache_id ?? 'none')}`,
+              `turn#${seq} cache extras attached: cache_id=${String(extras.cache_id ?? '')}`,
             );
           }
         } else if (turn === 0) {
-          // The OTHER side of the diagnostic: when cache extras are
-          // skipped, log WHY so we can tell from one line that the adapter
-          // is unwired. Missing queue.sessionId is safe: cacheId falls back
-          // to a stable id owned by this MlxSession. An unwired adapter means
-          // the Python server clears its cache on finish and the next turn
-          // pays full re-prefill — exactly
-          // the prefill-loop the user reported on gemma4-26b.
-          log.warn(
-            `turn#${seq} cache extras NOT attached (full re-prefill expected): ` +
-              `adapter=null cacheId=${cacheId}`,
-          );
+          // The other side of the diagnostic: say when the adapter is unwired.
+          log.warn(`turn#${seq} cache extras NOT attached: adapter=null cacheId=${cacheId}`);
         }
 
         const externalSignal = opts?.queue?.signal;
@@ -3622,10 +3600,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     } else {
       this.messages[0] = { role: 'system', content: text };
     }
-    // Keep the prefix-cache mapping in sync with the bytes actually sent
-    // (the next prepareForSend hashes deps.systemMessage / the layered
-    // `project` band). Without this a mid-session refresh would key the
-    // cache on the original prompt. The refresh only changes the tools
+    // Keep deps in sync with the bytes actually sent: the next prepareForSend
+    // warms from deps.systemMessage. The refresh only changes the tools
     // block (late `project` layer), so update `project`, keep `gezel`.
     this.deps.systemMessage = text;
     if (this.deps.systemPromptLayers) {
@@ -3638,17 +3614,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
 
   async disconnect(): Promise<void> {
     this.clearHandlers();
-    const adapter = this.deps.provider.getCacheAdapter();
-    if (adapter && this.fallbackCacheUsed) {
-      // Ephemeral/one-shot sessions only need their fallback cache while the
-      // MlxSession is alive (especially across tool-loop iterations). Do not
-      // leave one never-resumable disk entry per background completion.
-      await adapter.evict([this.fallbackCacheId]).catch((err) => {
-        log.warn(
-          `failed to evict ephemeral cache ${this.fallbackCacheId}: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      });
-    }
     try {
       await this.deps.bridges.stop();
     } catch {

@@ -13,9 +13,11 @@ This file keeps the contract the daemon relies on:
   GET  /health                   200 once the model is loaded
   POST /v1/chat/completions      SSE (or JSON when stream=false)
   POST /v1/cache/warm            prefill a prompt so the next turn starts warm
-  GET  /v1/cache/stats           [] (oMLX's cache is keyed by content, not id)
-  DELETE /v1/cache/{cache_id}    accepted; content-keyed blocks age out alone
   POST /admin/flush[?settle_ms]  wait for the engine to go idle
+
+oMLX keys its prompt cache by content and ages blocks out within its budgets,
+so there is no per-id cache to list or delete. The daemon sweeps the cache
+folders of models that are gone (prompt-cache-sweep.ts).
 
 Request extensions read here: `priority` ("background" waits behind
 interactive work), `cache_id` (tags this request's stdout lines),
@@ -202,9 +204,6 @@ HOST: Optional[omlx_runtime.EngineHost] = None
 async def lifespan(_app: FastAPI):
     global HOST
     print(f"Loading model from: {MODEL_DIR}", flush=True)
-    removed = protocol.sweep_legacy_cache(ARGS.persist_dir, ARGS.model_fingerprint)
-    if removed:
-        print(f"[cache] removed {removed} entries left by the previous MLX engine", flush=True)
     folder, mtp = _model_folder()
     ssd_dir = _ssd_cache_dir()
     if ssd_dir is not None:
@@ -285,7 +284,6 @@ class CacheWarmRequest(BaseModel):
     model: Optional[str] = None
     tools: Optional[List[Dict[str, Any]]] = None
     chat_template_kwargs: Optional[Dict[str, Any]] = None
-    persist: bool = True
 
 
 def omlx_messages(messages: List[ChatMessageReq], accepts_images: bool) -> list:
@@ -752,17 +750,7 @@ async def cache_warm(req: CacheWarmRequest):
     async for _ in run_generation(engine, prepared, kwargs, request_id, req.cache_id, True, usage):
         pass
     return {"warmed": True, "cache_id": req.cache_id, "token_count": len(prepared.ids),
-            "persisted": bool(req.persist and _ssd_cache_dir() is not None)}
-
-
-@app.get("/v1/cache/stats")
-async def cache_stats():
-    return []
-
-
-@app.delete("/v1/cache/{cache_id:path}")
-async def cache_delete(cache_id: str):
-    return {"evicted": False, "cache_id": cache_id}
+            "persisted": _ssd_cache_dir() is not None}
 
 
 @app.post("/admin/flush")

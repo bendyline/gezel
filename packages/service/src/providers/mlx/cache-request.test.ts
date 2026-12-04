@@ -235,7 +235,7 @@ describe('MlxProvider cache request wiring', () => {
     provider.setCacheAdapter(
       new MlxCacheAdapter({
         // Keep prefix warming out of this request-body test. The adapter
-        // still emits cache extras even when no live server is resolvable.
+        // still emits cache_id even when no live server is resolvable.
         resolveBaseUrl: async () => null,
       }),
     );
@@ -358,7 +358,8 @@ describe('MlxProvider cache request wiring', () => {
     await session.disconnect();
   });
 
-  it('evicts a never-resumable fallback cache when an ephemeral session disconnects', async () => {
+  it('sends nothing to the engine cache when an ephemeral session disconnects', async () => {
+    // oMLX ages content-keyed blocks out itself; there is no per-id entry to drop.
     let cacheId: string | undefined;
     const providerFetch = (async (_url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body ?? '{}')) as { cache_id?: string };
@@ -382,8 +383,7 @@ describe('MlxProvider cache request wiring', () => {
     );
     const session = await provider.createSession({
       systemMessage: 'system',
-      // Layered prep registers prefix ids without issuing a warm request,
-      // keeping this test focused on disconnect cleanup.
+      // A layered prompt is never warmed, so no warm request is expected.
       systemPromptLayers: { gezel: 'system', project: 'system' },
     });
 
@@ -391,9 +391,7 @@ describe('MlxProvider cache request wiring', () => {
     await session.disconnect();
 
     expect(cacheId).toMatch(/^mlx-session-/);
-    expect(adapterRequests).toEqual([
-      { url: `http://mlx.test/v1/cache/${cacheId}`, method: 'DELETE' },
-    ]);
+    expect(adapterRequests).toEqual([]);
   });
 });
 
