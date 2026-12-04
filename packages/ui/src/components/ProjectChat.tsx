@@ -1,5 +1,10 @@
 import type { GezelSummary, ProjectDetail, Task } from '@bendyline/gezel';
-import { displayName, isCodingProject, isTaskOrCraftbookSession } from '@bendyline/gezel';
+import {
+  displayName,
+  isCodingProject,
+  isTaskOrCraftbookSession,
+  projectShowsThreadsBar,
+} from '@bendyline/gezel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { refreshRead } from '../data/api-reads.js';
@@ -567,52 +572,61 @@ function ProjectChatBody({
       chatKey={`${project.id}:timeline`}
       onTaskChanged={handleTaskChanged}
       // The pill row is the status band for the whole conversation, not just
-      // the message column, so it spans the context pane as well.
-      banner={({ onTaskReference }) => (
-        <ChatPillRow
-          projectId={project.id}
-          gezels={recipientGezels}
-          activeSessionId={composeMode === 'chat' ? sessionId || undefined : undefined}
-          activeTaskRef={composeMode === 'chat' ? (activeTask?.ref ?? null) : null}
-          activeTerminalThreadId={composeMode === 'terminal' ? activeTerminalThreadId : null}
-          refreshKey={pillRefreshKey}
-          terminalRefreshKey={terminalRefreshKey}
-          onFocusThread={(pill) => {
-            focusThread(pill.sessionId, pill.gezelId, pill.taskRef ? { ref: pill.taskRef } : null);
-            requestSessionFocus(pill.sessionId);
-          }}
-          onFocusTask={(task) => {
-            onTaskReference(task.ref, { focus: true });
-            void focusTask(task);
-          }}
-          // Omitting the handler hides terminal pills entirely — a pill
-          // would drop the user into terminal mode with no switch to leave.
-          onFocusTerminal={
-            showComposeModeTabs
-              ? (thread) => {
-                  pickTerminalFolder(thread.workingDir);
-                  setActiveTerminalThreadId(thread.id);
-                  setComposeMode('terminal');
-                  setTerminalFocusRequest((current) => ({
-                    threadId: thread.id,
-                    requestKey: (current?.requestKey ?? 0) + 1,
-                  }));
-                  // The thread anchor identifies the persistent shell, while
-                  // its latest message records where that shell actually cd'd.
-                  void api
-                    .getTerminalThread(project.id, thread.id)
-                    .then((detail) => {
-                      const cwd = [...detail.messages]
-                        .reverse()
-                        .find((message) => message.cwd !== undefined)?.cwd;
-                      if (cwd !== undefined) setTerminalPickerDisplay(cwd);
-                    })
-                    .catch(() => {});
+      // the message column, so it spans the context pane as well. It is off
+      // unless the project turned it on in Project Settings.
+      banner={
+        !projectShowsThreadsBar(project)
+          ? undefined
+          : ({ onTaskReference }) => (
+              <ChatPillRow
+                projectId={project.id}
+                gezels={recipientGezels}
+                activeSessionId={composeMode === 'chat' ? sessionId || undefined : undefined}
+                activeTaskRef={composeMode === 'chat' ? (activeTask?.ref ?? null) : null}
+                activeTerminalThreadId={composeMode === 'terminal' ? activeTerminalThreadId : null}
+                refreshKey={pillRefreshKey}
+                terminalRefreshKey={terminalRefreshKey}
+                onFocusThread={(pill) => {
+                  focusThread(
+                    pill.sessionId,
+                    pill.gezelId,
+                    pill.taskRef ? { ref: pill.taskRef } : null,
+                  );
+                  requestSessionFocus(pill.sessionId);
+                }}
+                onFocusTask={(task) => {
+                  onTaskReference(task.ref, { focus: true });
+                  void focusTask(task);
+                }}
+                // Omitting the handler hides terminal pills entirely — a pill
+                // would drop the user into terminal mode with no switch to leave.
+                onFocusTerminal={
+                  showComposeModeTabs
+                    ? (thread) => {
+                        pickTerminalFolder(thread.workingDir);
+                        setActiveTerminalThreadId(thread.id);
+                        setComposeMode('terminal');
+                        setTerminalFocusRequest((current) => ({
+                          threadId: thread.id,
+                          requestKey: (current?.requestKey ?? 0) + 1,
+                        }));
+                        // The thread anchor identifies the persistent shell, while
+                        // its latest message records where that shell actually cd'd.
+                        void api
+                          .getTerminalThread(project.id, thread.id)
+                          .then((detail) => {
+                            const cwd = [...detail.messages]
+                              .reverse()
+                              .find((message) => message.cwd !== undefined)?.cwd;
+                            if (cwd !== undefined) setTerminalPickerDisplay(cwd);
+                          })
+                          .catch(() => {});
+                      }
+                    : undefined
                 }
-              : undefined
-          }
-        />
-      )}
+              />
+            )
+      }
     >
       {({
         onToolActivity,

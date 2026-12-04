@@ -243,8 +243,8 @@
   container-name: app-header;
 }
 
-/* On macOS the traffic lights live at x≈14px; reserve space so the brand
-   doesn't collide with them. On Windows/Linux the overlay sits at the
+/* On macOS the traffic lights live at x≈14px; reserve space so the history
+   keys don't collide with them. On Windows/Linux the overlay sits at the
    right, so we pad the right side instead. */
 :root[data-platform="darwin"] .app-header {
   padding-left: 83px;
@@ -282,7 +282,7 @@
 
 /* Windows' native titlebar controls sit a touch lower optically than the
    centered web content. Shift the whole centered line down 1px to match, so
-   brand, search and status cluster move together; macOS and Linux keep the
+   history keys, search and status cluster move together; macOS and Linux keep the
    true center. Padding rather than a transform: a transformed ancestor would
    capture the fixed-position header popovers. */
 :root[data-platform="win32"] .app-header {
@@ -294,39 +294,6 @@
 :root[data-platform="win32"] .app-header-right,
 :root[data-platform="linux"] .app-header-right {
   margin-right: 12px;
-}
-
-/* Home tab doubles as the brand: the gezel logotype replaces the text
-   label inside the .nav button so clicking the logo lands on Home.
-   Rendered as a CSS-masked span (image used as alpha mask, fill colour
-   from the theme) so the inactive state can sit cream on the sage
-   titlebar AND the active state can flip to a dark, contrasting brand
-   colour on the lifted-into-canvas tab. The `--gezel-logo-url` var is
-   set inline in App.tsx from the Vite-imported asset. */
-.app-nav-home-logotype {
-  display: inline-block;
-  vertical-align: middle;
-  height: 22px;
-  /* PNG is 163x93; preserve aspect ratio at 22px tall. */
-  width: 38.5px;
-  background-color: var(--titlebar-ink);
-  mask-image: var(--gezel-logo-url);
-  mask-size: contain;
-  mask-repeat: no-repeat;
-  mask-position: center;
-  -webkit-mask-image: var(--gezel-logo-url);
-  -webkit-mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  user-select: none;
-  pointer-events: none;
-}
-
-/* Active home tab: flip the logotype to the theme's `--logo-active-fill`.
-   In light mode that's a dark forest green on the cream tab; in dark
-   mode it stays cream (no flip needed). */
-.nav.active .app-nav-home-logotype {
-  background-color: var(--logo-active-fill);
 }
 
 .app-header h1 {
@@ -395,7 +362,7 @@
 
 /* ── Titlebar keys ───────────────────────────────────────────────────────
    One recipe for everything you press on the bar: Back and Forward, the
-   brand, the status keys, the quota meter and the icon keys (docs/ux.md,
+   status keys, the quota meter and the icon keys (docs/ux.md,
    "The titlebar: one line of keys"). A face a touch darker than the sage, a
    cream top highlight for lift, and an open, pressed or current key sunk
    1px with an inset shadow. The bar is the tray, so nothing on it sits in a
@@ -406,7 +373,6 @@
    is red). The compact header's 44px keys override size and face. */
 .app-header
   :is(
-    .app-header-brand,
     .activity-control,
     .engine-pill,
     .queue-meter-button,
@@ -430,7 +396,6 @@
    that is open stays pressed while the pointer rests on it. */
 .app-header
   :is(
-    .app-header-brand:not(.active),
     .activity-control,
     .engine-pill,
     .queue-meter-button,
@@ -446,7 +411,6 @@
 
 .app-header
   :is(
-    .app-header-brand,
     .activity-control,
     .engine-pill,
     .queue-meter-button,
@@ -459,7 +423,6 @@
   ):active,
 .app-header
   :is(
-    .app-header-brand.active,
     .activity-control[data-state="open"],
     .engine-pill[aria-expanded="true"],
     .queue-meter-button-open,
@@ -535,13 +498,12 @@
 }
 
 /* ── Back and forward ─────────────────────────────────────────────────────
-   Three keys joined into one beside the brand (docs/ux.md, "Back and
-   forward"): Back, Forward, and a narrow key that opens the trail of views
-   visited. They share their inner edges, so the three read as one control
-   with no tray around them. The group leads the bar, ahead of the brand, as
-   a browser's arrows do, and the brand tucks in closer to it than the bar's
-   usual gap so the pair reads as one group. Wide layouts only; the compact
-   bar has no room and the phone's Back walks the same stack. */
+   Three keys joined into one (docs/ux.md, "Back and forward"): Back,
+   Forward, and a narrow key that opens the trail of views visited. They
+   share their inner edges, so the three read as one control with no tray
+   around them. The group leads the bar, as a browser's arrows do. Wide
+   layouts only; the compact bar has no room and the phone's Back walks the
+   same stack. */
 .app-header-history {
   flex: 0 0 auto;
   display: inline-flex;
@@ -566,10 +528,6 @@
   .app-header-history
   > .app-history-key:is(:hover, :active, :focus-visible):not(:disabled) {
   z-index: 1;
-}
-
-.app-header-history + .app-header-brand {
-  margin-left: -0.75rem;
 }
 
 .app-header .app-header-history > .app-history-key {
@@ -669,9 +627,9 @@
 }
 
 /* ── Unified titlebar search ──────────────────────────────────────────────
-   An in-flow flex item anchored near the brand rather than centered in the
-   changing space between the brand and status pills. The header's 24px gap
-   plus this bounded margin leaves roughly 32–64px after the brand as the
+   An in-flow flex item anchored near the history keys rather than centered
+   in the changing space between them and the status pills. The header's 24px
+   gap plus this bounded margin leaves roughly 32–64px after them as the
    window narrows and grows; on macOS that places the normal search inset at
    about 170–200px from the window edge after the traffic-light reservation.
    Only `.app-header-right` keeps an auto margin, so queue and engine label
@@ -774,7 +732,7 @@
 }
 
 /* On phone-width windows, spend the scarce titlebar room on the search well
-   instead of the two layers of spacing between it and the brand (the header
+   instead of the two layers of spacing before it (the header
    gap plus the search's own left margin). This is intentionally a viewport
    query: changing the flex parent's gap from its own container query is not
    supported, and the header always spans the window. */
@@ -1102,21 +1060,7 @@ button.search-palette-group-more:hover {
   opacity: 0.85;
 }
 
-/* Brand mark in the status header — routes to the Meester home. */
-/* It is a key like every other control on the bar: face, height, hover and
-   press come from the titlebar key recipe above, and on Home it sits latched.
-   It used to be a borderless tile that turned the search well's color when
-   current, so "sunken" meant a field, a tray and "you are here" at once. */
-.app-header-brand {
-  align-self: center;
-  display: inline-flex;
-  align-items: center;
-  padding-inline: 8px;
-  font: inherit;
-  cursor: pointer;
-}
-
-/* Pending-questions toggle, parked just right of the brand. */
+/* Pending-questions toggle. */
 .app-header-questions {
   align-self: center;
 }

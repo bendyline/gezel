@@ -3425,6 +3425,8 @@ export class Store {
       outputPaneVisible?: boolean | null;
       /** Output-page expansion; `null` resets it. Also view state, without history. */
       outputPaneMaximized?: boolean | null;
+      /** The project chat's threads bar; missing = hidden. View state, without history. */
+      threadsBarVisible?: boolean;
       /** The Views tab's view; `null` resets it. View state, like the above. */
       selectedView?: string | null;
       /** Project shape — `solo` (a single-gezel job/game) vs `crew`. */
@@ -3599,6 +3601,9 @@ export class Store {
           : {}),
       ...(patch.outputPaneMaximized !== undefined
         ? { outputPaneMaximized: patch.outputPaneMaximized ?? undefined }
+        : {}),
+      ...(patch.threadsBarVisible !== undefined
+        ? { threadsBarVisible: patch.threadsBarVisible }
         : {}),
       ...(patch.selectedView !== undefined
         ? { selectedView: patch.selectedView ?? undefined }

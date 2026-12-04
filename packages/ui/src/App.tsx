@@ -25,7 +25,6 @@ import {
 import { api } from './api.js';
 import { ActivityControl } from './components/ActivityControl.js';
 import { AddFolderSheet, openAddFolder } from './components/AddFolderSheet.js';
-import { AppBrand } from './components/AppBrand.js';
 import { BackupRestoreDialog } from './components/BackupRestoreDialog.js';
 import { ClaudeCliPoolPill } from './components/ClaudeCliPoolPill.js';
 import { DeepLinkHost } from './components/DeepLinkHost.js';
@@ -882,10 +881,9 @@ function FullApp() {
           the person to act on, never the work itself. */}
         <DeepLinkHost onHome={goHome} />
         {/* The top bar remains the OS title bar (drag region + native
-          window-control reservations via CSS padding). The brand mark routes
-          to the Meester home. Compact layouts trade it for the navigation
-          button instead of spending a separate content row: the navigation
-          leads with Home, so the brand would be a second key for one place. */}
+          window-control reservations via CSS padding). It carries no brand
+          key: the navigation leads with Home, so a logotype that routed there
+          was a second key for one place. */}
         <HeaderDensityContext.Provider value={headerDensity}>
           <header ref={headerRef} className="app-header" data-testid="app-header">
             {/* Leads the bar, where a phone's menu button sits, and stays while
@@ -903,14 +901,11 @@ function FullApp() {
               </button>
             )}
             {/* Back, Forward and the trail of views visited, leading the bar
-              ahead of the brand as in a browser. Compact layouts leave them
-              out (the bar has no room); the phone's Back walks the same stack
-              through useBackNavigation. */}
+              as in a browser. Compact layouts leave them out (the bar has no
+              room); the phone's Back walks the same stack through
+              useBackNavigation. */}
             {!compact && <HistoryKeys />}
-            {!compact && (
-              <AppBrand active={selection === null} onClick={() => commitSelection(null)} />
-            )}
-            {/* Unified search is anchored near the brand so changing status-pill
+            {/* Unified search is anchored near the history keys so changing status-pill
             widths do not recenter it. It stays shrinkable in the flex row, so
             crowded titlebars still give the pills room without overlap — and
             because only its right edge moves when it shrinks, the results
@@ -922,7 +917,7 @@ function FullApp() {
                 <SearchResultsHost />
               </>
             )}
-            {/* The empty stretch between the brand and the status cluster is the
+            {/* The empty stretch between the search and the status cluster is the
             primary OS drag target — `.app-header-right`'s `margin-left: auto`
             pushes the pills right, leaving the remaining gap (and the
             reserved window-control padding) as draggable titlebar. */}

@@ -63,11 +63,11 @@ async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
   await page.waitForLoadState('domcontentloaded');
   await waitForAppReady(page);
   // Home is the default view and is where the Meester chat lives — click
-  // the brand mark anyway so the test works even if we later default
+  // the rail's Home row anyway so the test works even if we later default
   // elsewhere.
-  const brand = page.locator('.app-header-brand');
-  await expect(brand).toBeVisible({ timeout: 20_000 });
-  await brand.click();
+  const home = page.getByTestId('sidebar-meester');
+  await expect(home).toBeVisible({ timeout: 20_000 });
+  await home.click();
   await openGreetingTab(page);
   await page.getByRole('button', { name: 'Return to Meester chat', exact: true }).click();
   const conversation = page.getByRole('region', { name: 'Meester chat', exact: true });

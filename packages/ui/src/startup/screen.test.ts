@@ -182,7 +182,7 @@ describe('the frame it draws', () => {
     for (const key of header.querySelectorAll<HTMLButtonElement>('.app-history-key')) {
       expect(key.disabled).toBe(true);
     }
-    expect(header.querySelector('.app-header-brand')).not.toBeNull();
+    expect(header.querySelector('.app-header-brand')).toBeNull();
     expect(header.querySelector<HTMLInputElement>('.titlebar-search-input')?.disabled).toBe(true);
     const rail = document.querySelector('.startup-sidebar')!;
     expect(

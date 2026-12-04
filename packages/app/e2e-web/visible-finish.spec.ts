@@ -33,7 +33,7 @@ test('reopens and exports a saved task result from Home at desktop and phone wid
   await api.setTaskStatus(project.id, task.num, 'complete');
   await expect(card).toHaveClass(/deliverable-card--final/);
   await page.screenshot({ path: info.outputPath('task-result.png') });
-  await page.getByRole('button', { name: 'Meester home', exact: true }).click();
+  await page.getByTestId('sidebar-meester').click();
   await page.getByRole('tab', { name: 'Recent work' }).click();
   const result = page.locator('.home-recent-work .deliverable-card').filter({ hasText: title });
   await expect(result).toContainText('Saved in Friday science review');
@@ -154,7 +154,7 @@ test('the deck form reports the saved count and opens practice; quote exports ke
     'Version 2 · $175.00',
   );
   await page.screenshot({ path: info.outputPath('quote-versions.png') });
-  await page.getByRole('button', { name: 'Meester home', exact: true }).click();
+  await page.getByTestId('sidebar-meester').click();
   await page.getByRole('tab', { name: 'Recent work' }).click();
   await expect(page.locator('.home-recent-work')).toContainText('Café lighting · exported copy');
   await expect(page.locator('.home-recent-work')).toContainText('Weather flashcards');

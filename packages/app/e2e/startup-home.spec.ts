@@ -91,7 +91,7 @@ test('local Home matches the live chrome and preserves reading across service na
     const chrome = async () =>
       page.evaluate(() =>
         Object.fromEntries(
-          ['.app-header-brand', '.app-nav-home-logotype', '.app-sidebar-home'].map((selector) => {
+          ['.titlebar-search', '.app-sidebar-home'].map((selector) => {
             const element = document.querySelector(selector)!;
             const style = getComputedStyle(element);
             const box = element.getBoundingClientRect();

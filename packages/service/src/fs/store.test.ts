@@ -543,6 +543,24 @@ describe('projects', () => {
     expect(renamed.updatedAt).not.toBe(before);
   });
 
+  it('hides the threads bar until the person turns it on, as view state', async () => {
+    const history = new HistoryManager(home);
+    const wired = new Store({ home, history });
+    const created = await wired.createProject({ name: 'Threads' });
+    expect(created.threadsBarVisible).toBeUndefined();
+    const before = (await wired.getProject(created.id))!.updatedAt;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    const shown = await wired.updateProject(created.id, { threadsBarVisible: true });
+    expect(shown.threadsBarVisible).toBe(true);
+    expect((await new Store({ home }).getProject(created.id))?.threadsBarVisible).toBe(true);
+    expect(shown.updatedAt).toBe(before);
+
+    const hidden = await wired.updateProject(created.id, { threadsBarVisible: false });
+    expect(hidden.threadsBarVisible).toBe(false);
+    expect(await history.listEvents({ kinds: ['project.updated'] })).toHaveLength(0);
+  });
+
   it('serializes concurrent project patches without dropping unrelated fields', async () => {
     const created = await store.createProject({ name: 'Concurrent Patches' });
 

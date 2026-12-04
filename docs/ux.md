@@ -559,7 +559,7 @@ meant a field, a tray and "you are here" at once. It follows six rules now.
   the one place you type. The bar is the tray, so nothing on it sits in a
   tray of its own.
 - **One height.** Everything on the bar stands `--titlebar-control-h`
-  (28px): Back and Forward, the brand, the search well, every status key,
+  (28px): Back and Forward, the search well, every status key,
   the quota meter and the icon keys. The header centers one line (`align-items: center`). On
   Windows the whole line drops 1px to sit with the native caption buttons,
   which is done with header padding, never a transform: a transformed
@@ -577,8 +577,9 @@ meant a field, a tray and "you are here" at once. It follows six rules now.
   4.5:1. Something on the bar that cannot be pressed keeps the silhouette
   but not the lift. A new bar control
   joins the recipe's selector list rather than styling a face of its own.
-  The brand is a key too: "gezel" goes Home, and on Home it sits latched,
-  the way an open key does.
+- **No brand key.** The bar carries no logotype. A "gezel" key that went
+  Home was a second key for a place the rail already leads with, so it was
+  removed (2026-12-04); Home is the rail's first row.
 - **A status key keeps one width.** Activity and the engine key share
   `--titlebar-status-w`, and a crowded bar steps each down to a narrower
   fixed width, never to a width that follows its words. Sized to their
@@ -623,7 +624,7 @@ meant a field, a tray and "you are here" at once. It follows six rules now.
 Gezel keeps a trail of the views a person visits, the way a browser tab
 does: a parent task, then its child task, then the project, then the
 project's Chat tab. Back, Forward and the trail itself are one joined key at
-the left of the titlebar, ahead of the brand as in a browser
+the left of the titlebar, as in a browser
 ([HistoryKeys.tsx](../packages/ui/src/components/view-history/HistoryKeys.tsx)).
 
 - **Three keys, joined.** Back and Forward are titlebar keys that share
@@ -1163,8 +1164,7 @@ Automatic puts it away. The built-in mark stands in while art loads or
 cannot be read. Drawing is never automatic: it costs a model call, and a
 small on-device model draws poorly.
 
-**The rail sits on the left.** It is under the brand and the back and
-forward keys, so navigation reads in one direction: the rail, then an area's
+**The rail sits on the left.** It is under the back and forward keys, so navigation reads in one direction: the rail, then an area's
 own list (Settings' pages, Help's sections, a project's tabs), then the
 content. The right edge is left for what a click opens: a file, a document
 pane, a page's contents. The rail was on the right until 2026-11-11, to keep
@@ -1214,7 +1214,7 @@ in either view. A new project used to open over "Not scanned yet" and
 "Active", which told its owner nothing; with nothing to say, the bar is not
 drawn at all.
 
-The native shell shares the responsive frame, brand, navigation rows, project
+The native shell shares the responsive frame, navigation rows, project
 section tabs, character renderer, palette, typography, and controls. Its current
 portable runtime supports projects, crews, files, conversations, scripts and
 foreground tasks through the shared views. Host capability flags identify
@@ -1261,9 +1261,9 @@ tab, so every destination stays visible and every tab stays on the seam.
 The introduction reads from its
 top, because an empty timeline does not pin to the bottom. In compact, its
 figure sits beside the title only, so the openers get the full width. The compact title bar leads with the
-navigation button, left of the brand. The button stays while the navigation is
-open, pressed, and a second tap returns to the current view, so the brand never
-shifts. In the compact rail, the
+navigation button. The button stays while the navigation is
+open, pressed, and a second tap returns to the current view, so the keys beside
+it never shift. In the compact rail, the
 active row stands alone: a full border and `--radius-md` on all four corners,
 with equal side margins. It has no tab bridge, because no content pane sits
 beside it to merge into. A choice with one option shows no tray. For example,
@@ -1318,9 +1318,8 @@ actions such as Export stay reachable. Compact dialogs use the available phone
 width, and touch dropdown rows, dialog tabs, and dialog actions keep a 44px
 minimum height. Long paths and identifiers wrap within settings panels.
 
-The titlebar never wraps. The compact header shows the navigation button in
-place of the brand mark, because the navigation leads with Home and one
-place gets one key. Updates becomes a 44px bell key like the menu and search
+The titlebar never wraps. The compact header leads with the navigation
+button, and the navigation leads with Home. Updates becomes a 44px bell key like the menu and search
 keys beside it, with its count raised onto the key's top-right corner as a
 notification badge. The word stays in its accessible name. At the right end
 the bar keeps two status keys from the desktop cluster: the chat queue (a
@@ -1452,10 +1451,10 @@ Night shift reports. Saved reports carry their dates; live
 activity and report actions wait for the service. The Home Help introduction
 ships with this reader and works on a first launch too.
 
-The local screen uses the live app's logo, navigation tab, Home typography,
+The local screen uses the live app's navigation tab, Home typography,
 Meester figure, greeting, and tip components and styles. **It is the running
 window's frame, waiting** ([startup/Chrome.tsx](../packages/ui/src/startup/Chrome.tsx)):
-the title bar holds Back, Forward and the trail, the brand and the search well,
+the title bar holds Back, Forward and the trail and the search well,
 disabled; the rail holds Home and, inert, the same groups and rows the live
 rail will show; the Home tabs are the live set (Night shift only when there
 is a night to read about, Create disabled until the workshop opens). A home
@@ -1595,7 +1594,7 @@ and the meester's lines in the chat register (serif body). Rules:
   What shall we make?", or sends the request it was holding. The greeting
   band and the folder step stay away for the rest of that visit; they
   arrive on the next.
-- **The title bar is quiet during first run.** Brand and search only;
+- **The title bar is quiet during first run.** Back, Forward and search only;
   Activity, the engine, indexing, quota and tempo controls describe a
   running workshop and join once there is one.
 - **Static, never a model turn.** The welcome is written copy, so it is on
@@ -3224,6 +3223,15 @@ no thread owns yet (a welcome starter, say), the thread picker's trigger says
 **New thread**, where the message will go. It used to show the draft's row,
 "Plan a trip to Kyoto… · 1m ago", which read as a conversation already had.
 The draft keeps its row under *Not sent yet* in the menu.
+
+**The threads bar is off unless a project turns it on.** The band of task
+and thread cards above a project chat
+([ChatPillRow](../packages/ui/src/components/ChatPillRow.tsx)) is left out by
+default. For most projects it held a lone "New thread" card that took a row
+and said nothing. Project Settings → "Show the threads bar" turns it on for
+one project (`project.threadsBarVisible`, read through
+`projectShowsThreadsBar`). It is view state, so turning it on or off logs no
+history and counts as no activity.
 
 **A held composer says the same thing everywhere.** While the first model
 downloads, a crew member's chat reads the daemon's install list and says

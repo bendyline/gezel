@@ -295,7 +295,7 @@ export function mountStartup(bridge: StartupHomeBridge): (() => void) | undefine
   render();
   const goHome = () => buttons.get('greeting')?.click();
   flushSync(() => {
-    brandRoot.render(createElement(StartupTitlebar, { onHome: goHome }));
+    brandRoot.render(createElement(StartupTitlebar));
     homeRoot.render(createElement(StartupNavigation, { meesterName: name, onHome: goHome }));
     loadingRoot.render(
       welcome

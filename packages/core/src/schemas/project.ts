@@ -451,6 +451,14 @@ const ProjectObject = z.object({
   /** Restore this project's Output page expanded within the main workspace. */
   outputPaneMaximized: z.boolean().optional(),
   /**
+   * Whether the project chat shows its threads bar: the band of task and
+   * thread cards above the conversation. Missing = hidden, deliberately: for
+   * most projects it showed a lone "New thread" card that took a row and said
+   * nothing. Project Settings turns it on. Read through
+   * `projectShowsThreadsBar`.
+   */
+  threadsBarVisible: z.boolean().optional(),
+  /**
    * The view the Views tab last showed (`village`, `diagram`, …). Kept here
    * for the same reason as `outputPaneVisible`. Stored as a plain string so
    * an id from a newer build survives; `resolveProjectView` passes over one
@@ -702,6 +710,11 @@ export function projectAllowsNightlyFixes(project: {
   nightlyFixesEnabled?: boolean;
 }): boolean {
   return project.nightlyFixesEnabled !== false;
+}
+
+/** True when the project chat shows its threads bar. Missing = hidden. */
+export function projectShowsThreadsBar(project: { threadsBarVisible?: boolean }): boolean {
+  return project.threadsBarVisible === true;
 }
 
 /**

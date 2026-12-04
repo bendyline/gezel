@@ -24,7 +24,11 @@ test('first project visit has no recent-threads placeholder', async ({
     missionObjectives: 'Keep the first conversation clear and ready for a new message.',
   });
   await client.addGezelToProject(project.id, world!.gezelIds.ada);
-  await client.updateProject(project.id, { voormanGezelId: world!.gezelIds.ada });
+  // Turned on, so the check below is about an empty bar, not a hidden one.
+  await client.updateProject(project.id, {
+    voormanGezelId: world!.gezelIds.ada,
+    threadsBarVisible: true,
+  });
 
   await gotoHome(page);
   await openProject(page, project.id);

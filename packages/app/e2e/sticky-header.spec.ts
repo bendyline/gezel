@@ -34,9 +34,9 @@ let page: Page;
 
 async function openMeesterChat() {
   await waitForAppReady(page);
-  const brand = page.getByRole('button', { name: 'Meester home' });
-  await expect(brand).toBeVisible({ timeout: 20_000 });
-  await brand.click();
+  const home = page.getByTestId('sidebar-meester');
+  await expect(home).toBeVisible({ timeout: 20_000 });
+  await home.click();
   await expect(page.getByTestId('home-workshop')).toBeVisible({ timeout: 20_000 });
   await openGreetingTab(page);
   await page.getByRole('button', { name: 'Return to Meester chat', exact: true }).click();

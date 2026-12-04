@@ -210,12 +210,12 @@ describe('the title bar: one key and one well', () => {
   // keys, a borderless brand tile, a well with a keycap in it, raised pills
   // and a tray holding one key.
   it('draws no tray, tile or keycap of its own on the bar', () => {
-    for (const selector of ['.app-header-tray', '.app-header-history', '.app-header-brand']) {
+    for (const selector of ['.app-header-tray', '.app-header-history']) {
       expect(bodyOf(shell, selector), selector).not.toMatch(/background|box-shadow|border:/);
     }
     expect(bodyOf(shell, '.titlebar-search-shortcut')).not.toMatch(/background|border/);
-    // The brand takes its face from the shared key recipe.
-    expect(shell).toMatch(/\.app-header\s+:is\(\s+\.app-header-brand,\s+\.activity-control,/);
+    // The status keys take their face from the shared key recipe.
+    expect(shell).toMatch(/\.app-header\s+:is\(\s+\.activity-control,\s+\.engine-pill,/);
   });
 
   // Sized to their words, Activity and the engine key resized on every
