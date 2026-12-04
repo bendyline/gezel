@@ -822,6 +822,12 @@ export function ChatTimelineView({
       seedQueuedEntries(q);
     } catch {
       /* the stream stays connected; the rows on screen are the last good ones */
+    } finally {
+      // Hiding the view cancels a first load that has already kept its first
+      // page, and that load clears `loading` only when it finishes. Nothing
+      // else would, so an empty timeline (Home on first run, whose empty
+      // state holds model setup) stayed a blank busy box until a reload.
+      if (!isCancelled()) setLoading(false);
     }
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: scopeKey is the reset/reload trigger — body reads derived pieces but scope swap must re-fire.
