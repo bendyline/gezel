@@ -223,11 +223,10 @@
   background: var(--preview-frame-bg);
 }
 
-/* Thin "debug tools" strip pinned to the bottom of the pane. Controls are
-   right-aligned (spacer pushes them over) so they sit against the chat
-   that abuts the pane on the right — making "drop a debug frame into the
-   conversation" a short reach. It also hosts the debug-only script-error
-   copy action when a page invoke fails. */
+/* Thin strip pinned to the bottom of the pane, shown only when there is
+   something to report: a screenshot that failed, or (debug mode) a page
+   invoke's script error with its copy action. The screenshot button lives
+   in the toolbar with the other keys. */
 .project-output-debugbar {
   display: flex;
   align-items: center;

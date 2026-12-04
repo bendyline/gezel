@@ -235,6 +235,96 @@ describe('buildToolEvidenceReplay', () => {
     for (const c of calls) expect(() => JSON.parse(c.arguments)).not.toThrow();
   });
 
+  describe('names the arguments it cannot replay', () => {
+    const replayedArgs = (calls: ChatMessageToolCall[]) =>
+      buildToolEvidenceReplay([{ role: 'assistant', content: '', toolCalls: calls }])
+        .entries.flatMap((e) =>
+          'toolCalls' in e ? (e.toolCalls as Array<{ arguments: string }>) : [],
+        )
+        .map((c) => JSON.parse(c.arguments) as Record<string, unknown>);
+
+    it('does not replay an edit as if it took only a path (the 2026-12-04 record)', () => {
+      // Stored on 2026-11-28 before argKeys existed; after a restart it
+      // replayed as {"path":"index.html"} beside "Edited index.html (+0 −3)",
+      // and three of four later edits arrived without `find`.
+      const [args] = replayedArgs([
+        {
+          name: 'replace_in_file',
+          durationMs: 2200,
+          success: true,
+          path: 'index.html',
+          argsFull:
+            'path: index.html\n\nreplace:                     enemyBullets.push({\n\nfind:\n' +
+            '                    missileEnts.push({ // enemy bolt\n                    });\n\n' +
+            '                    // enemy bullets separate array\n                    enemyBullets.push({',
+          resultText: 'Edited index.html (+0 −3).',
+        },
+      ]);
+      expect(args).toEqual({ path: 'index.html', omittedArgs: ['replace', 'find'] });
+    });
+
+    it('prefers the recorded argKeys and leaves a path-only call as it was', () => {
+      const [edit, readCall] = replayedArgs([
+        {
+          name: 'replace_in_file',
+          durationMs: 1,
+          success: true,
+          path: 'a.ts',
+          argKeys: ['path', 'find', 'replace', 'occurrence'],
+          resultText: 'Edited a.ts (+1 −1).',
+        },
+        read('b.md', 'B', { argKeys: ['path'] }),
+      ]);
+      expect(edit).toEqual({ path: 'a.ts', omittedArgs: ['find', 'replace', 'occurrence'] });
+      expect(readCall).toEqual({ path: 'b.md' });
+    });
+
+    it('never writes `path` for an argument recorded under another name', () => {
+      const [args] = replayedArgs([
+        {
+          name: 'copy_artifact_to_workspace',
+          durationMs: 1,
+          success: true,
+          path: 'assets/logo.png',
+          argKeys: ['source', 'destination'],
+          resultText: 'Copied.',
+        },
+      ]);
+      expect(args).toEqual({ omittedArgs: ['source', 'destination'] });
+    });
+
+    it('finds an argument that follows a value ending in a newline', () => {
+      // The 2026-11-28 write_file: content first, ending "</html>\n", so the
+      // join left three newlines before `path:`.
+      const [args] = replayedArgs([
+        {
+          name: 'write_file',
+          durationMs: 1,
+          success: true,
+          path: 'index.html',
+          argsFull:
+            'content:\n<!DOCTYPE html>\n<html>\n\n<body></body>\n</html>\n\n\npath: index.html',
+          resultText: 'Wrote index.html',
+        },
+      ]);
+      expect(args).toEqual({ path: 'index.html', omittedArgs: ['content'] });
+    });
+
+    it('does not take a `word: text` line inside a multi-line value for an argument', () => {
+      const [args] = replayedArgs([
+        {
+          name: 'write_file',
+          durationMs: 1,
+          success: true,
+          path: 'config.yml',
+          argsFull: 'path: config.yml\n\ncontent:\nname: demo\nversion: 1\n\nowner: me\nteam: core',
+          resultText: 'Wrote config.yml',
+        },
+      ]);
+      expect(args).toEqual({ path: 'config.yml', omittedArgs: ['content'] });
+    });
+  });
+
   it('restores the full wild-caught batch inside the default budget', () => {
     // 25 records read three times over, ~2.3 KB each — the shape of the
     // koray/gezel-45 session. Deduplicates to 25 results.

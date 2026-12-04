@@ -25,6 +25,7 @@ import {
   MINIMAL_FOOTPRINT_MAX_WINDOW,
   PROMPT_FOOTPRINT_POLICY,
   type TaskDeliverable,
+  answerSeedPersonText,
   asksForFiction,
   buildToolReceipt,
   estimateTokens,
@@ -9181,11 +9182,11 @@ export class ChatManager extends LocalEngineRuntime {
       // project's files and library hits would only pull it elsewhere.
       // Saved copies of what the person named in this message (a web address
       // with a page saved here). Resolved first so indexed context does not
-      // spend its budget on excerpts of the same file.
-      const named =
-        craftbookFocus || opts?.nudge === true
-          ? null
-          : await this.resolveTurnNamedItems(state, userText, messageOrigin);
+      // spend its budget on excerpts of the same file. A nudge gets them too:
+      // the composer saves its pages before sending it, exactly as for Send.
+      const named = craftbookFocus
+        ? null
+        : await this.resolveTurnNamedItems(state, userText, messageOrigin);
       const projectRetrieval = craftbookFocus
         ? null
         : await this.resolveTurnProjectRetrieval(
@@ -15111,7 +15112,8 @@ export class ChatManager extends LocalEngineRuntime {
   /**
    * What connectors hold for the things a person's own message names: today
    * the saved copy of a web address. Local reads only; a failure here costs
-   * the turn nothing but the block.
+   * the turn nothing but the block. An answer to a question counts only its
+   * person's part: the header quotes the gezel's question.
    */
   private async resolveTurnNamedItems(
     state: LiveSessionState,
@@ -15119,7 +15121,14 @@ export class ChatManager extends LocalEngineRuntime {
     messageOrigin: TurnMessageOrigin,
   ): Promise<PromptConnectorTurnContext | null> {
     const connectors = this.promptConnectorsRef;
-    if (!connectors || messageOrigin !== 'direct-user') return null;
+    if (!connectors) return null;
+    const personText =
+      messageOrigin === 'direct-user'
+        ? userText
+        : messageOrigin === 'question-answer'
+          ? answerSeedPersonText(userText)
+          : '';
+    if (!personText) return null;
     // A visitor of a shared page reads nothing the owner saved.
     if (state.record.visitorAccess) return null;
     try {
@@ -15130,7 +15139,8 @@ export class ChatManager extends LocalEngineRuntime {
         state.session?.numCtx ??
         this.providers.get(state.record.providerName)?.getContextWindow?.();
       const evidenceLedger = this.evidenceLedgers.get(state.record.id);
-      return await connectors.turnContext(project, userText, {
+      return await connectors.turnContext(project, personText, {
+        query: userText,
         ...(contextWindow ? { contextWindow } : {}),
         toolNames: new Set(liveTurnToolNames(state.session)),
         ...(evidenceLedger

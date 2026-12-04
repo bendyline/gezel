@@ -1,6 +1,10 @@
 import type { Question } from '@bendyline/gezel';
 import { describe, expect, it } from 'vitest';
-import { formatAnswerSeed, outstandingSessionQuestion } from './question-format.js';
+import {
+  answerSeedPersonText,
+  formatAnswerSeed,
+  outstandingSessionQuestion,
+} from './question-format.js';
 
 function makeQuestion(over: Partial<Question> = {}): Question {
   return {
@@ -156,5 +160,28 @@ describe('outstandingSessionQuestion', () => {
     // …and a genuine question is still found alongside one.
     const plain = makeQuestion({ id: 'plain', sessionId: 'sess1' });
     expect(outstandingSessionQuestion([approval, plain], 'sess1')?.id).toBe('plain');
+  });
+});
+
+describe('answerSeedPersonText', () => {
+  it('keeps the person’s part and drops the quoted question', () => {
+    const q = makeQuestion({
+      prompt: 'Which source? See https://example.com/a',
+      answer: {
+        selectedChoices: [0],
+        writeIn: 'Use this:\nhttps://gezel.com/platform',
+        at: '2026-01-01T00:00:01Z',
+      },
+    });
+    expect(answerSeedPersonText(formatAnswerSeed(q))).toBe(
+      'Selected: Fox\nNotes: Use this:\nhttps://gezel.com/platform',
+    );
+  });
+
+  it('is empty for a seed with no words of the person’s', () => {
+    expect(answerSeedPersonText(formatAnswerSeed(makeQuestion()))).toBe('');
+    expect(
+      answerSeedPersonText('[command-approval follow-up: user approved running `npm test`.]'),
+    ).toBe('');
   });
 });

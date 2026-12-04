@@ -396,6 +396,7 @@ export class PortableToolExecutor implements LocalToolExecutor {
                 text,
                 this.context,
                 schema,
+                this.options.tools.find((tool) => tool.name === toolName)?.parameters,
               );
           } catch {
             // Fall back to the text so far, as on the desktop.

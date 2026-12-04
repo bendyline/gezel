@@ -34,6 +34,10 @@ export interface ProjectViewDefinition {
   id: ProjectViewId;
   /** The view's own name ("Village"); the tab reads "Village view". */
   label: string;
+  /** What the tab reads instead of "<label> view" ("Overview", not "Overview view"). */
+  tabLabel?: string;
+  /** False for a view about the project rather than its files: no file inspector beside it. */
+  inspector?: false;
   /** One line under the name in the view menu. */
   hint: string;
   icon: SectionIconName;

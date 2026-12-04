@@ -52,6 +52,7 @@ const DOM_TS_TESTS: readonly string[] = [
   'src/components/horizontal-wheel.test.ts',
   'src/components/indexing-live-sweep.test.ts',
   'src/components/monaco-base.test.ts',
+  'src/components/nav-actions.test.ts',
   'src/components/output-pane-maximize.test.ts',
   'src/components/useChatThreadPills.test.ts',
   'src/components/useCompactLayout.test.ts',

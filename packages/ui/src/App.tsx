@@ -905,7 +905,7 @@ function FullApp() {
               room); the phone's Back walks the same stack through
               useBackNavigation. */}
             {!compact && <HistoryKeys />}
-            {/* Unified search is anchored near the history keys so changing status-pill
+            {/* Unified search follows the history keys, 8px off them, so changing status-pill
             widths do not recenter it. It stays shrinkable in the flex row, so
             crowded titlebars still give the pills room without overlap — and
             because only its right edge moves when it shrinks, the results

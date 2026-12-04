@@ -2,8 +2,10 @@ import type { BoekwachterIssue, ProjectDetail, ProjectViewId } from '@bendyline/
 import { Suspense } from 'react';
 import { Select } from '../../primitives/index.js';
 import { ViewInspectorHost, type ViewSelection } from './ViewInspectorHost.js';
-import { lazyProjectView, projectViewDefinition } from './registry.js';
+import { lazyProjectView, projectViewDefinition, projectViewTabLabel } from './registry.js';
 import '../../styles/project-views.css';
+
+const noInspectorExtras = () => undefined;
 
 /**
  * The body of the project Views tab: the current view with the shared file
@@ -22,6 +24,7 @@ export function ProjectViewsPanel({
 }: {
   project: ProjectDetail;
   view: ProjectViewId;
+  /** The views the picker offers. */
   available: readonly ProjectViewId[];
   onChooseView: (view: ProjectViewId) => void;
   selection: ViewSelection | null;
@@ -32,7 +35,7 @@ export function ProjectViewsPanel({
   const definition = projectViewDefinition(view);
   const View = lazyProjectView(view);
   if (!definition || !View) return null;
-  const viewLabel = `${definition.label} view`;
+  const viewLabel = projectViewTabLabel(definition);
 
   return (
     <div className="project-views">
@@ -48,7 +51,7 @@ export function ProjectViewsPanel({
                 const def = projectViewDefinition(id);
                 return def ? (
                   <Select.Item key={id} value={id}>
-                    {def.label} view
+                    {projectViewTabLabel(def)}
                   </Select.Item>
                 ) : null;
               })}
@@ -57,28 +60,44 @@ export function ProjectViewsPanel({
         </div>
       )}
       <div className="project-views-body">
-        <ViewInspectorHost
-          projectId={project.id}
-          selection={selection}
-          onSelectPath={onSelectPath}
-          compact={compact}
-          backLabel={viewLabel}
-          onFixIssue={onFixIssue}
-        >
-          {({ setInspectorExtras }) => (
-            <Suspense fallback={null}>
-              <View
-                key={view}
-                projectId={project.id}
-                project={project}
-                compact={compact}
-                selectedPath={selection?.path ?? null}
-                onSelectPath={onSelectPath}
-                setInspectorExtras={setInspectorExtras}
-              />
-            </Suspense>
-          )}
-        </ViewInspectorHost>
+        {definition.inspector === false ? (
+          // The file selection is kept for the views that use it; this one
+          // shows no inspector, so a file chosen elsewhere waits for them.
+          <Suspense fallback={null}>
+            <View
+              key={view}
+              projectId={project.id}
+              project={project}
+              compact={compact}
+              selectedPath={null}
+              onSelectPath={onSelectPath}
+              setInspectorExtras={noInspectorExtras}
+            />
+          </Suspense>
+        ) : (
+          <ViewInspectorHost
+            projectId={project.id}
+            selection={selection}
+            onSelectPath={onSelectPath}
+            compact={compact}
+            backLabel={viewLabel}
+            onFixIssue={onFixIssue}
+          >
+            {({ setInspectorExtras }) => (
+              <Suspense fallback={null}>
+                <View
+                  key={view}
+                  projectId={project.id}
+                  project={project}
+                  compact={compact}
+                  selectedPath={selection?.path ?? null}
+                  onSelectPath={onSelectPath}
+                  setInspectorExtras={setInspectorExtras}
+                />
+              </Suspense>
+            )}
+          </ViewInspectorHost>
+        )}
       </div>
     </div>
   );

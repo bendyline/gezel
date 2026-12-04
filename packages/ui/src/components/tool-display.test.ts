@@ -3,10 +3,16 @@ import {
   TOOL_DISPLAY_NAMES,
   TOOL_ERROR_SUMMARY_MAX,
   isKnownTool,
+  toolActivityLabel,
+  toolActivityLine,
   toolActivityPhrase,
+  toolArgReader,
   toolArgsDisplaySummary,
   toolDisplayName,
   toolErrorSummary,
+  toolLabelText,
+  toolTarget,
+  toolTargetLabel,
 } from './tool-display.js';
 
 describe('toolDisplayName', () => {
@@ -228,9 +234,89 @@ describe('toolActivityPhrase', () => {
     expect([...seen].sort()).toEqual(PARTICIPLES);
   });
 
+  // A targeted label is its own template, so its verb is checked here too:
+  // every argument a template might read is answered, and the participle it
+  // opens with must already be in the frozen list.
+  it('opens every targeted label with a known participle', () => {
+    const answerAll = () => 'x';
+    for (const slug of Object.keys(TOOL_DISPLAY_NAMES)) {
+      const parts = toolActivityLabel(slug, answerAll);
+      if (!parts.target) continue;
+      expect(PARTICIPLES).toContain(parts.lead.split(' ')[0]);
+    }
+  });
+
   it('leaves an unmapped tool as its label, with no guessed verb', () => {
     expect(toolActivityPhrase('some_new_tool')).toBe('Some new tool');
     expect(toolActivityPhrase('browser_frobnicate')).toBe('Browser: frobnicate');
+  });
+});
+
+describe('labels that name their target', () => {
+  const args = (a: Record<string, unknown>) => toolArgReader(a);
+
+  it('names the file instead of the tool', () => {
+    const write = toolActivityLabel('write_file', args({ path: 'index.html', content: '<p>' }));
+    expect(toolLabelText(write)).toBe('Writing index.html');
+    expect(write).toEqual({ lead: 'Writing', target: 'index.html' });
+    expect(toolLabelText(toolActivityLabel('replace_in_file', args({ path: 'app.ts' })))).toBe(
+      'Editing app.ts',
+    );
+    expect(toolLabelText(toolTargetLabel('mcp__gezel__read_file', args({ path: 'a.md' })))).toBe(
+      'Read a.md',
+    );
+  });
+
+  it('keeps the words after the target', () => {
+    const check = toolActivityLabel('validate', args({ path: 'game.html' }));
+    expect(check).toEqual({ lead: 'Checking', target: 'game.html', trail: ' works' });
+    expect(toolLabelText(check)).toBe('Checking game.html works');
+  });
+
+  it('quotes a search and drops the scheme from an address', () => {
+    expect(toolLabelText(toolActivityLabel('web_search', args({ query: 'bakery permits' })))).toBe(
+      'Searching the web for “bakery permits”',
+    );
+    expect(
+      toolLabelText(toolActivityLabel('fetch_url', args({ url: 'https://www.example.com/a' }))),
+    ).toBe('Opening example.com/a');
+  });
+
+  it('reads a coding-agent built-in by its own argument name', () => {
+    expect(toolLabelText(toolActivityLabel('Write', args({ file_path: 'src/x.ts' })))).toBe(
+      'Writing src/x.ts',
+    );
+  });
+
+  it('keeps the file name when a long path is shortened', () => {
+    const target = toolTarget('write_file', args({ path: `${'deep/'.repeat(20)}index.html` }));
+    expect(target?.startsWith('…')).toBe(true);
+    expect(target?.endsWith('/index.html')).toBe(true);
+  });
+
+  it('falls back to the plain label until the target arrives', () => {
+    expect(toolLabelText(toolActivityLabel('write_file', args({ content: '<p>' })))).toBe(
+      'Writing file',
+    );
+    expect(toolLabelText(toolTargetLabel('write_file', args({})))).toBe('Write file');
+    expect(toolLabelText(toolActivityLabel('list_dir', args({ path: '  ' })))).toBe(
+      'Listing folder contents',
+    );
+  });
+
+  it('leaves tools without a target template alone', () => {
+    expect(toolTarget('advance_task_step', args({ path: 'a.md' }))).toBeUndefined();
+    expect(toolLabelText(toolActivityLabel('some_new_tool', args({ path: 'a.md' })))).toBe(
+      'Some new tool',
+    );
+  });
+
+  it('carries the target into the one-line activity, and never a slug', () => {
+    expect(toolActivityLine('write_artifact', args({ path: 'notes/plan.md' }))).toBe(
+      'Writing notes/plan.md…',
+    );
+    expect(toolActivityLine('write_file')).toBe('Writing file…');
+    expect(toolActivityLine('record_invoice', args({ path: 'a.md' }))).toBe('Working…');
   });
 });
 

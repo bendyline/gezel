@@ -124,6 +124,40 @@ describe('compact-tool-schemas checks-union slim', () => {
     expect(props.partial?.type).toBe('boolean');
   });
 
+  it("keeps replace_in_file's declared find/replace descriptions, and only that tool's", () => {
+    const params = (find: string, replace: string) => ({
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'File path relative to the project root.' },
+        find: { type: 'string', description: find },
+        replace: { type: 'string', description: replace },
+      },
+      required: ['path', 'find', 'replace'],
+    });
+    const edit = decorate({
+      type: 'function',
+      name: 'replace_in_file',
+      description: 'Make a surgical edit to an existing file. More prose follows here.',
+      parameters: params('Existing text to replace.', 'New text in its place.'),
+    }).parameters;
+    const props = edit.properties as Record<string, Record<string, unknown> | undefined>;
+    // Bare `find: {type: string}` read as optional: three of four edits
+    // arrived without it (Inkling 2 Mini, 2026-12-04).
+    expect(props.find?.description).toBe('Existing text to replace.');
+    expect(props.replace?.description).toBe('New text in its place.');
+    expect(props.path?.description).toBeUndefined();
+    expect(edit.required).toEqual(['path', 'find', 'replace']);
+
+    const other = decorate({
+      type: 'function',
+      name: 'some_other_tool',
+      description: 'Another tool.',
+      parameters: params('A search term.', 'A flag.'),
+    }).parameters.properties as Record<string, Record<string, unknown> | undefined>;
+    expect(other.find?.description).toBeUndefined();
+    expect(other.replace?.description).toBeUndefined();
+  });
+
   it('leaves tools without a `partial` property alone', () => {
     const out = decorate(delegateTool());
     expect(JSON.stringify(out)).not.toContain('intermediate edit');

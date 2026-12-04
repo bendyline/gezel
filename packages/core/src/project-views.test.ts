@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FOLDER_KIND_PROPERTY } from './folder-kind.js';
 import {
   KNOWN_PROJECT_VIEWS,
+  OVERVIEW_PROJECT_VIEW,
   type ProjectViewId,
   availableProjectViews,
   defaultProjectView,
@@ -32,6 +33,7 @@ describe('project views', () => {
       'reports',
       'gallery',
       'timeline',
+      'overview',
     ]);
     expect(availableProjectViews(kind('code'), ['gallery', 'village'])).toEqual([
       'gallery',
@@ -66,12 +68,25 @@ describe('project views', () => {
   });
 
   it('keeps the stored choice, and passes over one this build does not offer', () => {
+    const files = ALL.filter((v) => v !== OVERVIEW_PROJECT_VIEW);
     expect(resolveProjectView({ ...kind('code'), selectedView: 'diagram' }, ALL)).toBe('diagram');
-    expect(resolveProjectView({ ...kind('code'), selectedView: 'heatmap' }, ALL)).toBe('village');
+    expect(resolveProjectView({ ...kind('code'), selectedView: 'heatmap' }, files)).toBe('village');
     const pictures = { ...kind('pictures'), selectedView: 'diagram' };
-    expect(resolveProjectView(pictures, availableProjectViews(pictures, ALL))).toBe('gallery');
+    expect(resolveProjectView(pictures, availableProjectViews(pictures, files))).toBe('gallery');
     expect(resolveProjectView({ selectedView: 'gallery' }, ['village'])).toBe('village');
     expect(resolveProjectView({}, [])).toBeNull();
+  });
+
+  it('opens on the Overview until the person picks a view, wherever it is offered', () => {
+    expect(resolveProjectView(kind('code'), ALL)).toBe('overview');
+    expect(resolveProjectView({ ...kind('pictures'), selectedView: 'heatmap' }, ALL)).toBe(
+      'overview',
+    );
+    expect(availableProjectViews({ connectors: [{ type: 'website' }] }, ['overview'])).toEqual([
+      'overview',
+    ]);
+    // Without it, the folder decides as before.
+    expect(resolveProjectView(kind('pictures'), ['gallery', 'timeline'])).toBe('gallery');
   });
 
   it('shows the Views tab by default only when some view fits', () => {

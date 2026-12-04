@@ -17,7 +17,7 @@ import { DeliverableCover, hasTextCover } from './DeliverableCover.js';
 import { FileTypeIcon } from './FileTypeIcon.js';
 import { GezelIcon } from './GezelIcon.js';
 import { formatFileSize } from './file-view-modes.js';
-import { openSavedResult } from './nav-actions.js';
+import { type SavedResultOpenOptions, openSavedResult } from './nav-actions.js';
 import { noteResultOpened } from './result-opened.js';
 import { ResultStageContext } from './result-stage.js';
 
@@ -69,6 +69,8 @@ export interface DeliverableCardProps {
   /** A page action such as practicing the current deck. */
   openLabel?: string;
   project?: Project | undefined;
+  /** How the Edit key opens the file; Recent work hides the output pane. */
+  editOptions?: SavedResultOpenOptions;
 }
 
 /** The desktop shell's reveal / save-a-copy bridges share this shape. */
@@ -91,6 +93,7 @@ export function DeliverableCard({
   title,
   openLabel = 'Open',
   project,
+  editOptions,
 }: DeliverableCardProps) {
   const owner = deliverable.projectId ?? projectId;
   const savedIn = project?.name ?? projectName;
@@ -360,7 +363,7 @@ export function DeliverableCard({
             <button
               type="button"
               className="secondary deliverable-card-action"
-              onClick={() => openSavedResult(projectId, deliverable)}
+              onClick={() => openSavedResult(projectId, deliverable, editOptions)}
             >
               Edit
             </button>

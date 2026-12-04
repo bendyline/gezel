@@ -1,9 +1,57 @@
 import { describe, expect, it } from 'vitest';
 import {
   decodeJsonEscapes,
+  liveToolArgsReader,
+  readToolArgsStringField,
   renderToolArgsFragment,
   scanToolArgsObject,
 } from './tool-args-fragment.js';
+
+describe('readToolArgsStringField — one argument out of a streamed call', () => {
+  it('decodes the value, so a Windows path keeps its backslashes', () => {
+    expect(readToolArgsStringField('{"path":"src\\\\game.html","content":"x', 'path')).toBe(
+      'src\\game.html',
+    );
+  });
+
+  it('waits for the closing quote rather than showing half a name', () => {
+    expect(readToolArgsStringField('{"path":"index.h', 'path')).toBeUndefined();
+  });
+
+  it('never mistakes an escaped key inside the content for the argument', () => {
+    const fragment = '{"content":"{\\"path\\":\\"decoy.json\\"}","path":"real.json"}';
+    expect(readToolArgsStringField(fragment, 'path')).toBe('real.json');
+  });
+
+  it('finds the argument in a tail that starts mid-string', () => {
+    expect(readToolArgsStringField('border: 0; }\\n</style>","path":"game.html"}', 'path')).toBe(
+      'game.html',
+    );
+  });
+
+  it('takes the last match when asked, for a tail holding two calls', () => {
+    const tail = '{"path":"a.md","content":"x"}{"path":"b.md","content":"y"}';
+    expect(readToolArgsStringField(tail, 'path', 'last')).toBe('b.md');
+    expect(readToolArgsStringField(tail, 'path')).toBe('a.md');
+  });
+});
+
+describe('liveToolArgsReader', () => {
+  it('reads the path from the head when the call opens with it', () => {
+    const read = liveToolArgsReader('{"path":"index.html","content":"<!do', 'ctype html>');
+    expect(read('path')).toBe('index.html');
+  });
+
+  it('falls back to the tail when the content came first', () => {
+    const head = '{"content":"<!doctype html><style>';
+    const tail = 'border: 3px solid #e94560; }</style>","path":"game.html"}';
+    expect(liveToolArgsReader(head, tail)('path')).toBe('game.html');
+  });
+
+  it('has nothing while the path has not arrived', () => {
+    expect(liveToolArgsReader('{"content":"<!doctype', 'html>')('path')).toBeUndefined();
+  });
+});
 
 describe('decodeJsonEscapes — a fragment cut anywhere inside a string value', () => {
   it('turns wire escapes back into the characters they encode', () => {

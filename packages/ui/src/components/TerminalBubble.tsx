@@ -1,5 +1,7 @@
 import type { TerminalFileReference, TerminalTimelineEntry } from '@bendyline/gezel';
 import type { ReactNode } from 'react';
+import { formatAbsoluteTime } from '../relative-time.js';
+import { useRelativeTime } from '../use-relative-time.js';
 import { AnsiOutput } from './AnsiOutput.js';
 import { formatFolderLabel } from './terminal-folder-label.js';
 
@@ -17,7 +19,9 @@ const KEYBOARD_SCROLL_PROPS = { tabIndex: 0 } as const;
  *                   a small "from: …" hint below.
  *   - `output`   →  left-aligned, monospace, exit-code pill on the right,
  *                   truncation badge when output was clipped, error
- *                   message banner when the run failed to spawn.
+ *                   message banner when the run failed to spawn, and
+ *                   "completed 5 minutes ago" in the gutter to the card's
+ *                   right (in the header when the timeline is too narrow).
  *
  * Both variants render a folder pill so the user sees which working
  * directory the row belonged to — necessary because a single project
@@ -99,6 +103,7 @@ export function TerminalBubble({
             truncated
           </span>
         )}
+        <TerminalCompletedAt at={entry.at} />
       </div>
       {entry.errorMessage && entry.exitCode === -1 && (
         <div className="terminal-error-banner">{entry.errorMessage}</div>
@@ -119,6 +124,21 @@ export function TerminalBubble({
         </pre>
       </section>
     </div>
+  );
+}
+
+/**
+ * "completed 5 minutes ago", beside the card. An output row is written when
+ * its command settles, so the row's own `at` is the completion time. Its own
+ * component so the shared clock re-renders this label, not the ANSI body.
+ */
+function TerminalCompletedAt({ at }: { at: string }) {
+  const ago = useRelativeTime(at, { style: 'long' });
+  if (!ago) return null;
+  return (
+    <time className="terminal-completed-at" dateTime={at} title={formatAbsoluteTime(at)}>
+      completed <span className="terminal-completed-ago">{ago}</span>
+    </time>
   );
 }
 

@@ -25,6 +25,8 @@ interface SavedWork {
 }
 
 const pageSize = 6;
+/** A file opened from here gets its project's room: the output pane steps aside for the visit. */
+const RECENT_WORK_OPEN = { hideOutput: true } as const;
 const key = (item: SavedWork) => JSON.stringify([item.project.id, item.file.kind, item.file.path]);
 
 // A teacher can make a deck and an estimator can export a quote directly
@@ -258,7 +260,8 @@ export function RecentWork() {
           projectId={item.project.id}
           projectName={item.project.name}
           project={item.project}
-          onOpen={() => openSavedResult(item.project.id, item.file)}
+          onOpen={() => openSavedResult(item.project.id, item.file, RECENT_WORK_OPEN)}
+          editOptions={RECENT_WORK_OPEN}
         />
       ))}
       {items && items.length > limit && (

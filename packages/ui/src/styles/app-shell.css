@@ -627,11 +627,12 @@
 }
 
 /* ── Unified titlebar search ──────────────────────────────────────────────
-   An in-flow flex item anchored near the history keys rather than centered
-   in the changing space between them and the status pills. The header's 24px
-   gap plus this bounded margin leaves roughly 32–64px after them as the
-   window narrows and grows; on macOS that places the normal search inset at
-   about 170–200px from the window edge after the traffic-light reservation.
+   An in-flow flex item that follows the history keys rather than centering
+   in the changing space between them and the status pills. After Back and
+   Forward it stands 8px off them, so the arrows and the well read as one
+   group at the bar's start (the header's 24px gap pulled back by the sibling
+   rule below). Where no history keys precede it, the bounded margin keeps it
+   off whatever leads the bar.
    Only `.app-header-right` keeps an auto margin, so queue and engine label
    changes no longer move the search. The search remains the only shrinkable
    header child (`flex-shrink: 1; min-width: 0`), giving up width before it
@@ -649,6 +650,11 @@
      element's own `position: absolute` before it moved into flow). */
   position: relative;
   z-index: 2; /* above the header's background; the palette portals above all */
+}
+
+/* 8px after the arrows: the header's 1.5rem gap less 1rem. */
+.app-header-history + .titlebar-search {
+  margin-left: -1rem;
 }
 
 .titlebar-search-input {
@@ -741,7 +747,8 @@
     gap: 0.5rem;
   }
 
-  .titlebar-search {
+  .titlebar-search,
+  .app-header-history + .titlebar-search {
     margin-left: 0;
   }
 }
@@ -2942,6 +2949,7 @@ button.machine-memory-unload-button {
 .app-questions-overlay .pending-question > .pending-question-context,
 .app-questions-overlay .pending-question > .pending-question-choices,
 .app-questions-overlay .pending-question > .pending-question-write-in,
+.app-questions-overlay .pending-question > .chat-composer-connector-strip,
 .app-questions-overlay .pending-question > .pending-question-actions {
   flex-shrink: 0;
 }

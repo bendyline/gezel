@@ -670,6 +670,13 @@ export const ChatMessageToolCallSchema = z.object({
    * the toolset-config path), so this is not separately redacted.
    */
   argsFull: z.string().optional(),
+  /**
+   * Names of the arguments the call was made with, in the order given. A
+   * rebuilt transcript cannot replay the values, and without the names it
+   * shows the call as if it took only a path, which a model then copies.
+   * Absent on records written before this field existed.
+   */
+  argKeys: z.array(z.string()).optional(),
   /** Short full response, or a bounded beginning/end summary for a long response. */
   resultText: z.string().optional(),
   /** True when `resultText` is a bounded summary rather than the complete response. */

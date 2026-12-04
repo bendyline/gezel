@@ -636,6 +636,10 @@ the left of the titlebar, as in a browser
   group never changes shape. The
   narrowest bars drop the trail key first. Right-clicking either arrow
   opens the same trail, as in a browser.
+- **The search well follows them.** It starts 8px after the trail key, so
+  the arrows and the well read as one group at the bar's start, as a
+  browser's arrows sit beside its address bar. The status keys float right
+  on their own and never move it.
 - **Keys name where they lead.** The tooltip and accessible name say
   "Back to Invoices · Tasks", never just "Back", plus the shortcut:
   Alt+Left/Right, or ⌘[ / ⌘] on macOS. The mouse's side buttons work too.
@@ -2354,9 +2358,10 @@ minimum. It keeps the 44px height.
 **Developer tabs belong to code projects.** Tools and Workspace show by
 default only for a codebase (core's `projectHoldsCode`: a code folder, a
 code-category type, a coding type, or a linked repository) and in debug
-mode. The Views tab shows when a view fits a codebase, a watched folder, or
-debug mode. A bakery's invoice project showed `package.json` and a code-city
-map beside its board, neither of which it needed. Hiding is only a default:
+mode. The Views tab's Overview shows on every project; its other views show
+when one fits a codebase, a watched folder, a project that follows web
+sites, or debug mode. A bakery's invoice project showed `package.json` and a
+code-city map beside its board, neither of which it needed. Hiding is only a default:
 an explicit choice in Project Settings → Project tabs always wins (the boxes
 show the default), and the tab a person is on stays visible, so opening a
 file into a hidden tab never lands on a missing one.
@@ -2407,8 +2412,9 @@ setup is for everyone. Scripts joins the navigation with **Show advanced
 features** or in debug mode.
 
 **A tab can name its current choice and carry a menu.** The project
-**Views** tab holds several views of one project (Village, and the views that
-join it), so it reads as the view it last showed — "Village view" — with a
+**Views** tab holds several views of one project (the Overview, the Village,
+and the views that join them), so it reads as the view it last showed —
+"Village view", or plain "Overview" — with a
 small decorative chevron after the label. Clicking it while another tab is
 current only selects it, so it opens straight onto that view; clicking it
 again, or pressing Enter, Space or Down while it is current, opens a
@@ -2424,6 +2430,17 @@ the tab shows only its icon, the panel under it names the view in a
 (`selectedView`, like `outputPaneVisible`), never in localStorage; a view id
 this build doesn't know falls back to the project's default rather than being
 rewritten.
+
+**The Overview is the first view.** It was a tab of its own beside Views,
+which made two places to look at one project. Now the Views tab sits after
+Chat and opens on the Overview until the person picks another view (core's
+`resolveProjectView`), and a project with nothing else to draw, like the
+bakery's invoices, has a Views tab of the Overview alone, with no menu.
+Project Settings → Project tabs keeps one box for each part, **Overview** and
+**Other views** (`tabVisibility.overview` and `.map`), and the tab hides only
+when both are off. A link to a view the boxes hide still opens it for that
+visit. The Overview is about the project, not one file, so it takes the
+whole width with no inspector beside it.
 
 **Every view shares one inspector.** Selecting a file in any project view
 opens the same right-hand pane (`FileInspector`) beside it: the name and path
@@ -3613,8 +3630,13 @@ stay behind the live bubble's own **Details** key outside debug mode. Long
 local turns used to stream all of it into the conversation for minutes,
 which made the machine room the progress signal. What remains is the
 status line, the thinking dots, and one plain line for a call being
-written ("Writing file…"; a tool with no curated label reads "Working…",
-never its slug). The prompt's token count beside the progress bar ("33.7K")
+written. A tool that acts on something names it: "Writing index.html…",
+"Searching the web for “bakery permits”…", and "Writing file…" only until
+the path has arrived. A tool with no curated label reads "Working…", never
+its slug. The same targeted label heads the debug-mode block that shows the
+call being written. Which argument a tool's label names lives in one table,
+`TOOL_TARGET_LABELS` in
+[tool-display.ts](../packages/ui/src/components/tool-display.ts). The prompt's token count beside the progress bar ("33.7K")
 is machinery too: outside debug mode it appears only while the pointer is
 over the bubble's header row. The hammer's count stays, with its meaning in
 the tooltip ("The model has reported progress 104 times"). Cards, media and
@@ -4076,7 +4098,12 @@ terminal surface backed by a terminal emulator, not in every historical bubble.
 When directory-listing output names a workspace file the service has verified,
 render that filename as a subtle inline link into the References previewer;
 filename-looking arbitrary output stays plain text. The native `open <path>`
-command provides the keyboard-first version of the same action.
+command provides the keyboard-first version of the same action. A settled
+output card says when it finished ("completed just now", "completed 5 minutes
+ago") in muted `--text-xs` text in the gutter to its right, bottom-aligned, with
+the exact time in its tooltip; where the timeline is too narrow for that gutter
+it moves to the right end of the card's header. The label keeps itself current
+through `useRelativeTime`, one shared clock for every relative label on screen.
 
 **Errors.** Inline, close to the thing that failed, `.error` class. Don't
 use toasts for errors. If the operation is dismissable, show the error

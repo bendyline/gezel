@@ -174,15 +174,41 @@ const PRESERVED_PROPERTY_DESCRIPTIONS: Readonly<Record<string, string>> = {
     'True ONLY for an intermediate edit of a multi-edit build not meant to parse yet. Skips the syntax gate; you must finish with an edit that omits it or work cannot be declared done.',
 };
 
+/**
+ * Properties of one tool whose declared description stays on the wire.
+ *
+ * Neither name says it is the half that must match the file. With the
+ * compacted wire showing `find` as a bare required string, Inkling 2 Mini
+ * sent three of four `replace_in_file` calls with `path` and `replace`
+ * only (2026-12-04). Keyed by tool because `find` and `replace` mean other
+ * things elsewhere; the declared text is kept rather than restated so the
+ * two cannot drift.
+ */
+const DECLARED_PROPERTY_DESCRIPTIONS_KEPT: Readonly<Record<string, readonly string[]>> = {
+  replace_in_file: ['find', 'replace'],
+};
+
+function declaredDescription(declared: Record<string, unknown>, key: string): string | undefined {
+  const schema = propertiesFor(declared)?.[key];
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return undefined;
+  const description = (schema as Record<string, unknown>).description;
+  return typeof description === 'string' && description.trim() ? description : undefined;
+}
+
 function restorePreservedDescriptions(
   parameters: Record<string, unknown>,
+  toolName: string,
+  declared: Record<string, unknown>,
 ): Record<string, unknown> {
   const properties = propertiesFor(parameters);
   if (!properties) return parameters;
+  const keptDeclared = DECLARED_PROPERTY_DESCRIPTIONS_KEPT[canonicalToolName(toolName)] ?? [];
   let changed = false;
   const next: Record<string, unknown> = {};
   for (const [key, schema] of Object.entries(properties)) {
-    const preserved = PRESERVED_PROPERTY_DESCRIPTIONS[key];
+    const preserved =
+      PRESERVED_PROPERTY_DESCRIPTIONS[key] ??
+      (keptDeclared.includes(key) ? declaredDescription(declared, key) : undefined);
     if (preserved && schema && typeof schema === 'object' && !Array.isArray(schema)) {
       next[key] = { ...(schema as Record<string, unknown>), description: preserved };
       changed = true;
@@ -203,6 +229,8 @@ function compactTool(
     description: compactDescription(tool.description),
     parameters: restorePreservedDescriptions(
       compactSchema(tool.parameters) as Record<string, unknown>,
+      tool.name,
+      tool.parameters,
     ),
   };
 }

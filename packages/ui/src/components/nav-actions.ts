@@ -130,8 +130,21 @@ export function runNavActions(actions: NavAction[]): void {
   }
 }
 
+export interface SavedResultOpenOptions {
+  /**
+   * Hide the project's output pane for this visit, so the file does not open
+   * beside it (Home's Recent work). Ignored for an app page, which opens the
+   * pane full window.
+   */
+  hideOutput?: boolean;
+}
+
 /** Result cards open the saved file in its owning project, or its declared app page. */
-export function openSavedResult(projectId: string, file: TaskDeliverable): void {
+export function openSavedResult(
+  projectId: string,
+  file: TaskDeliverable,
+  options: SavedResultOpenOptions = {},
+): void {
   const owner = file.projectId ?? projectId;
   if (file.view === 'output-page') {
     requestOutputPaneFullWindow(owner);
@@ -143,6 +156,7 @@ export function openSavedResult(projectId: string, file: TaskDeliverable): void 
       projectId: owner,
       path: file.path,
       source: file.kind === 'artifact' ? 'artifacts' : 'workspace',
+      ...(options.hideOutput ? { hideOutput: true } : {}),
     }),
   );
 }

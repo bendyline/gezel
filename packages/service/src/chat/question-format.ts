@@ -1,1 +1,5 @@
-export { formatAnswerSeed, outstandingSessionQuestion } from '@bendyline/gezel';
+export {
+  answerSeedPersonText,
+  formatAnswerSeed,
+  outstandingSessionQuestion,
+} from '@bendyline/gezel';

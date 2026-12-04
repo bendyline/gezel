@@ -27,7 +27,7 @@ import { useDebugMode } from './useDebugMode.js';
 
 /**
  * Toolbar width (CSS pixels) below which the trailing action buttons
- * (reload / open / maximize / close) collapse into a single "⋯"
+ * (reload / open / screenshot / maximize / close) collapse into a single "⋯"
  * overflow menu, leaving the title + file picker room to breathe.
  * Below this the four 26px buttons + their gaps crowd the picker into
  * uselessness; above it they all fit inline comfortably. Independent
@@ -501,8 +501,22 @@ export function ProjectOutputPane({
   }, [projectId, selectedTarget, capturing, onDebugFrame]);
 
   // The trailing actions, declared as data so the same set renders both
-  // inline (wide) and as overflow-menu rows (narrow). Close is omitted
-  // while maximized — Esc/F5 restore instead.
+  // inline (wide) and as overflow-menu rows (narrow). The screenshot sits
+  // just before the window keys (maximize, close). Close is omitted while
+  // maximized — Esc/F5 restore instead.
+  const screenshotAction: OutputAction[] = onDebugFrame
+    ? [
+        {
+          key: 'screenshot',
+          label: 'Screenshot to chat',
+          icon: <CameraIcon />,
+          onClick: () => void captureDebugFrame(),
+          disabled: !selectedTarget || capturing,
+          title: 'Send a screenshot + browser state to the chat',
+          ariaLabel: 'Send a debug frame to the chat',
+        },
+      ]
+    : [];
   const actions: OutputAction[] = [
     {
       key: 'reload',
@@ -531,6 +545,7 @@ export function ProjectOutputPane({
       title: 'Save a copy of this page with its libraries',
       ariaLabel: 'Export this page',
     },
+    ...screenshotAction,
     {
       key: 'maximize',
       label: maximized ? 'Restore' : 'Maximize',
@@ -641,12 +656,11 @@ export function ProjectOutputPane({
     </div>
   );
 
-  // The bottom "debug tools" strip. Right-aligned so the controls sit
-  // against the chat that abuts the pane on the right, making it cheap to
-  // drop a debug frame in. It holds the screenshot-to-chat button plus
-  // debug-only script-error details when a page invoke fails.
+  // The bottom strip appears only when there is something to say: a
+  // screenshot that failed, or (debug mode) a page invoke's script error.
+  // The screenshot button itself lives in the toolbar with the other keys.
   const debugBar =
-    onDebugFrame || (debugMode && scriptError) ? (
+    captureError || (debugMode && scriptError) ? (
       <div className="project-output-debugbar">
         {captureError && (
           <span className="project-output-debugbar-error small" role="alert">
@@ -672,18 +686,6 @@ export function ProjectOutputPane({
               : scriptErrorCopyState === 'error'
                 ? 'Copy failed'
                 : 'Copy details'}
-          </button>
-        )}
-        {onDebugFrame && (
-          <button
-            type="button"
-            className="project-output-btn"
-            onClick={captureDebugFrame}
-            disabled={!selectedTarget || capturing}
-            title="Send a screenshot + browser state to the chat"
-            aria-label="Send a debug frame to the chat"
-          >
-            <CameraIcon />
           </button>
         )}
       </div>

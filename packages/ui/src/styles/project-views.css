@@ -14,6 +14,13 @@
   min-height: 0;
 }
 
+/* The Overview reads the project, not a file: no inspector beside it, so it
+   takes the body and scrolls on its own. */
+.project-views-overview {
+  height: 100%;
+  overflow-y: auto;
+}
+
 .project-views-picker {
   display: flex;
   flex: 0 0 auto;

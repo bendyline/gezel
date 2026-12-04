@@ -409,14 +409,169 @@ export function toolActivityPhrase(name: string): string {
 }
 
 /**
- * The one line a live turn shows outside debug mode while a call is being
- * written: "Writing file…". An unmapped tool reads "Working…" rather than
- * its slug, because that line stands in for the tool rows a person asked
- * not to see.
+ * Tools whose label can name the thing they act on. `{}` marks where the
+ * target goes, so `write_file({ path: 'index.html' })` reads "Write
+ * index.html" and, while it runs, "Writing index.html" — the file a person
+ * recognizes, not the generic noun and never the slug. `keys` are tried in
+ * order; the first string argument present is the target.
+ *
+ * Every template opens with the same verb as the tool's plain label, so
+ * {@link toolActivityPhrase}'s conjugation stays covered by the participle
+ * list in the tests. `path` targets keep their end when shortened (the file
+ * name is the part that matters), `url` targets drop the scheme and keep
+ * their start (the site is), and `text` targets are quoted search terms.
  */
-export function toolActivityLine(name: string | undefined): string | undefined {
+const TOOL_TARGET_LABELS: Record<
+  string,
+  { keys: readonly string[]; label: string; kind: 'path' | 'url' | 'text' }
+> = {
+  read_file: { keys: ['path'], label: 'Read {}', kind: 'path' },
+  write_file: { keys: ['path'], label: 'Write {}', kind: 'path' },
+  append_to_file: { keys: ['path'], label: 'Add to end of {}', kind: 'path' },
+  replace_in_file: { keys: ['path'], label: 'Edit {}', kind: 'path' },
+  replace_lines: { keys: ['path'], label: 'Edit lines in {}', kind: 'path' },
+  insert_at_marker: { keys: ['path'], label: 'Insert into {}', kind: 'path' },
+  delete_path: { keys: ['path'], label: 'Delete {}', kind: 'path' },
+  make_dir: { keys: ['path'], label: 'Create folder {}', kind: 'path' },
+  rename: { keys: ['fromPath'], label: 'Rename {}', kind: 'path' },
+  copy_path: { keys: ['fromPath'], label: 'Copy {}', kind: 'path' },
+  copy_artifact_to_workspace: {
+    keys: ['source'],
+    label: 'Copy {} into the workspace',
+    kind: 'path',
+  },
+  list_dir: { keys: ['path'], label: 'List {}', kind: 'path' },
+  validate: { keys: ['path'], label: 'Check {} works', kind: 'path' },
+  outline_file: { keys: ['path'], label: 'Outline {}', kind: 'path' },
+  read_artifact: { keys: ['path'], label: 'Read {}', kind: 'path' },
+  write_artifact: { keys: ['path'], label: 'Write {}', kind: 'path' },
+  read_document: { keys: ['path'], label: 'Read {}', kind: 'path' },
+  write_document: { keys: ['path'], label: 'Write {}', kind: 'path' },
+  delete_document: { keys: ['path'], label: 'Delete {}', kind: 'path' },
+  read_doc_as_markdown: { keys: ['path'], label: 'Read {} as text', kind: 'path' },
+  fetch_url: { keys: ['url'], label: 'Open {}', kind: 'url' },
+  browser_navigate: { keys: ['url'], label: 'Open {}', kind: 'url' },
+  search_memory: { keys: ['query'], label: 'Search memory for {}', kind: 'text' },
+  grep_files: { keys: ['pattern'], label: 'Search across files for {}', kind: 'text' },
+  search_code: { keys: ['query'], label: 'Search the code for {}', kind: 'text' },
+  search_docs: { keys: ['query'], label: 'Search documents for {}', kind: 'text' },
+  search_documents: { keys: ['q'], label: 'Search the library for {}', kind: 'text' },
+  web_search: { keys: ['query'], label: 'Search the web for {}', kind: 'text' },
+  wikipedia_search: { keys: ['query'], label: 'Search Wikipedia for {}', kind: 'text' },
+  // Coding-agent built-ins, matching their Gezel equivalents above.
+  Read: { keys: ['file_path', 'path'], label: 'Read {}', kind: 'path' },
+  Write: { keys: ['file_path', 'path'], label: 'Write {}', kind: 'path' },
+  Edit: { keys: ['file_path', 'path'], label: 'Edit {}', kind: 'path' },
+  Grep: { keys: ['pattern'], label: 'Search across files for {}', kind: 'text' },
+  WebFetch: { keys: ['url'], label: 'Open {}', kind: 'url' },
+  WebSearch: { keys: ['query'], label: 'Search the web for {}', kind: 'text' },
+};
+
+/** Longest target shown before it is shortened. */
+const TOOL_TARGET_MAX = 60;
+
+/**
+ * Reads one argument by key. Live calls arrive as a JSON fragment and
+ * committed ones as an object, so the target lookup takes a reader rather
+ * than either shape.
+ */
+export type ToolArgReader = (key: string) => string | undefined;
+
+/** A reader over a parsed argument object (or the pending-call param map). */
+export function toolArgReader(args: Readonly<Record<string, unknown>> | undefined): ToolArgReader {
+  return (key) => {
+    const value = args?.[key];
+    return typeof value === 'string' ? value : undefined;
+  };
+}
+
+/**
+ * What the call is about, shortened for a one-line label: the path or
+ * address for file and page tools, the quoted query for search tools.
+ * Undefined for a tool with no target template, or when its argument has
+ * not arrived (a streamed call may send `content` before `path`).
+ */
+export function toolTarget(name: string, read: ToolArgReader): string | undefined {
+  const spec = TOOL_TARGET_LABELS[bareToolSlug(name)];
+  if (!spec) return undefined;
+  for (const key of spec.keys) {
+    const raw = read(key)?.replace(/\s+/g, ' ').trim();
+    if (!raw) continue;
+    if (spec.kind === 'path') {
+      return raw.length > TOOL_TARGET_MAX ? `…${raw.slice(-(TOOL_TARGET_MAX - 1))}` : raw;
+    }
+    const text = spec.kind === 'url' ? raw.replace(/^[a-z]+:\/\/(?:www\.)?/i, '') : raw;
+    const cut = text.length > TOOL_TARGET_MAX ? `${text.slice(0, TOOL_TARGET_MAX - 1)}…` : text;
+    return spec.kind === 'text' ? `“${cut}”` : cut;
+  }
+  return undefined;
+}
+
+/**
+ * A tool label split around its target, so a caller can style the target
+ * (the live block sets it in code) without re-deriving the sentence.
+ * `target` is absent when there is nothing to name; `lead` then holds the
+ * whole label.
+ */
+export interface ToolLabelParts {
+  lead: string;
+  target?: string;
+  trail?: string;
+}
+
+function targetParts(name: string, target: string): ToolLabelParts | undefined {
+  const spec = TOOL_TARGET_LABELS[bareToolSlug(name)];
+  if (!spec) return undefined;
+  const at = spec.label.indexOf('{}');
+  const lead = spec.label.slice(0, at).trimEnd();
+  const trail = spec.label.slice(at + 2);
+  return { lead, target, ...(trail ? { trail } : {}) };
+}
+
+/** Join label parts into plain text: "Writing index.html". */
+export function toolLabelText(parts: ToolLabelParts): string {
+  return parts.target ? `${parts.lead} ${parts.target}${parts.trail ?? ''}` : parts.lead;
+}
+
+/**
+ * The label for a call, naming its target when there is one: "Write
+ * index.html" rather than "Write file". Falls back to
+ * {@link toolDisplayName}.
+ */
+export function toolTargetLabel(name: string, read: ToolArgReader): ToolLabelParts {
+  const target = toolTarget(name, read);
+  const parts = target ? targetParts(name, target) : undefined;
+  return parts ?? { lead: toolDisplayName(name) };
+}
+
+/**
+ * {@link toolTargetLabel} as something happening now: "Writing index.html",
+ * "Searching the web for “bakery permits”". Without a target it is
+ * {@link toolActivityPhrase} ("Writing file"); an unmapped tool keeps its
+ * plain label, as there.
+ */
+export function toolActivityLabel(name: string, read?: ToolArgReader): ToolLabelParts {
+  const target = read ? toolTarget(name, read) : undefined;
+  const parts = target ? targetParts(name, target) : undefined;
+  if (!parts) return { lead: toolActivityPhrase(name) };
+  const space = parts.lead.indexOf(' ');
+  const verb = space === -1 ? parts.lead : parts.lead.slice(0, space);
+  const rest = space === -1 ? '' : parts.lead.slice(space);
+  return { ...parts, lead: capitalizeFirst(gerund(verb)) + rest };
+}
+
+/**
+ * The one line a live turn shows outside debug mode while a call is being
+ * written: "Writing index.html…", or "Writing file…" before the path has
+ * arrived. An unmapped tool reads "Working…" rather than its slug, because
+ * that line stands in for the tool rows a person asked not to see.
+ */
+export function toolActivityLine(
+  name: string | undefined,
+  read?: ToolArgReader,
+): string | undefined {
   if (!name) return undefined;
-  return isKnownTool(name) ? `${toolActivityPhrase(name)}…` : 'Working…';
+  return isKnownTool(name) ? `${toolLabelText(toolActivityLabel(name, read))}…` : 'Working…';
 }
 
 /**

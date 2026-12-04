@@ -110,7 +110,8 @@ for (const profile of [
         'Mock reply: Portrait chat check',
       );
       await capture('chat-reply');
-      for (const tab of ['workspace', 'overview', 'packages', 'map']) {
+      // 'map' is the Views tab, which opens on the Overview.
+      for (const tab of ['workspace', 'packages', 'map']) {
         const trigger = page.getByTestId(`project-tab-${tab}`);
         if (await trigger.isVisible()) {
           await trigger.click();

@@ -13,7 +13,7 @@ the first user; its own contract is [website-connector.md](website-connector.md)
 | Rules | [core prompt-connectors/](../packages/core/src/prompt-connectors/index.ts) | What in the words a connector type serves. Pure, shared by the composer and the daemon. |
 | Resolvers | [service prompt-connectors/](../packages/service/src/prompt-connectors/) | Per rule: what is still open, how to take it, what a turn gets. |
 | Routes | [routes/prompt-connectors.ts](../packages/service/src/http/routes/prompt-connectors.ts) | `POST /api/projects/:id/prompt-connectors/offers` and `/accept`. First-party only. |
-| Strip | [ComposerConnectorStrip.tsx](../packages/ui/src/components/ComposerConnectorStrip.tsx) | One row per offer above the To line; takes open offers before any send. |
+| Strip | [ComposerConnectorStrip.tsx](../packages/ui/src/components/ComposerConnectorStrip.tsx) | One row per offer above the To line, and under a question card's note; takes open offers before any send. |
 | Turn block | `resolveTurnNamedItems` in [chat/manager.ts](../packages/service/src/chat/manager.ts) | Puts saved copies of what the message names in front of the person's words. |
 | Message rows | [MessageInclusions.tsx](../packages/ui/src/components/MessageInclusions.tsx) | Under the sent message: the saved copy, its synopsis, a link to the file. |
 
@@ -60,9 +60,11 @@ still asks with `request_web_page`.
 ## Send
 
 The composer calls `beforeSend(text)` on the strip from every path that sends
-the draft (Send, Nudge, Interrupt). It asks the daemon for offers again with
-the words as sent, because the strip's own list lags typing, then takes each
-open `include` offer the person did not dismiss and waits for all of them.
+the draft (Send, Nudge, Interrupt), and a question card calls it with the note
+on Submit ([PendingQuestionCard.tsx](../packages/ui/src/components/PendingQuestionCard.tsx)).
+It asks the daemon for offers again with the words as sent, because the
+strip's own list lags typing, then takes each open `include` offer the person
+did not dismiss and waits for all of them.
 
 - A dismissed offer (the × key) is not taken, for as long as that composer
   stays open on the project.
@@ -80,7 +82,11 @@ and carries the whole address in its tooltip.
 
 On a person's turn the daemon finds the same candidates in the message and
 asks each resolver for what it already holds (`turnContext`). Nothing is
-fetched here. For a saved page the model reads, in front of the person's
+fetched here. A nudge is a person's turn too. So is an answer to a question,
+which is searched only after its `[Answer to: "…"]` header, because the header
+quotes the gezel (`answerSeedPersonText`); a long page is still trimmed toward
+the whole answer, question included. Approval follow-ups carry no words of the
+person's and get nothing. For a saved page the model reads, in front of the person's
 words and nearer to them than indexed context:
 
 - the page's title and address, and the path of the saved copy in the

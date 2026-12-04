@@ -202,11 +202,55 @@ function nestedArgumentHints(args: Record<string, unknown>, issues: ZodIssue[]):
   );
 }
 
+/** Most missing fields a rejection explains, so one missing many stays readable. */
+const MAX_DESCRIBED_MISSING_FIELDS = 3;
+const MAX_FIELD_DESCRIPTION_CHARS = 200;
+
+function propertyDescription(
+  schema: Record<string, unknown> | undefined,
+  field: string,
+): string | undefined {
+  const properties = schema?.properties;
+  if (!properties || typeof properties !== 'object' || Array.isArray(properties)) return undefined;
+  const property = (properties as Record<string, unknown>)[field];
+  if (!property || typeof property !== 'object' || Array.isArray(property)) return undefined;
+  const description = (property as Record<string, unknown>).description;
+  if (typeof description !== 'string') return undefined;
+  const text = description.replace(/\s+/g, ' ').trim();
+  if (text.length <= MAX_FIELD_DESCRIPTION_CHARS) return text || undefined;
+  const firstSentence = text.match(/^[^.!?]*[.!?](?=\s|$)/)?.[0];
+  if (firstSentence && firstSentence.length <= MAX_FIELD_DESCRIPTION_CHARS) return firstSentence;
+  return `${text.slice(0, MAX_FIELD_DESCRIPTION_CHARS - 1).trimEnd()}…`;
+}
+
+/**
+ * What each missing top-level field is for, from the schema the model was
+ * shown or, when a wrapper trimmed that one, the schema the server
+ * declared. A bare "Missing required fields: `find`" left Inkling 2 Mini
+ * resending the same call, because its compacted wire said nothing about
+ * what `find` holds (2026-12-04).
+ */
+function missingFieldDescriptions(
+  missingFields: string[],
+  shown?: Record<string, unknown>,
+  declared?: Record<string, unknown>,
+): string[] {
+  const lines: string[] = [];
+  for (const field of missingFields) {
+    if (lines.length >= MAX_DESCRIBED_MISSING_FIELDS) break;
+    const description = propertyDescription(shown, field) ?? propertyDescription(declared, field);
+    if (!description) continue;
+    lines.push(`\`${field}\`: ${/[.!?…]$/.test(description) ? description : `${description}.`}`);
+  }
+  return lines;
+}
+
 function translateIssues(
   toolName: string,
   issues: ZodIssue[],
   args: Record<string, unknown>,
   schema?: Record<string, unknown>,
+  declaredSchema?: Record<string, unknown>,
 ): string {
   if (issues.some((issue) => isDraftStatusIssue(toolName, issue))) {
     return draftStatusGuidance();
@@ -223,6 +267,7 @@ function translateIssues(
   if (flattened.length > 0) return flattenedStructuralGuidance(toolName, flattened);
 
   const missing: string[] = [];
+  const missingTopLevel: string[] = [];
   const wrongType: string[] = [];
   const tooShort: string[] = [];
   const other: string[] = [];
@@ -235,6 +280,7 @@ function translateIssues(
     const label = pathLabel(issue.path);
     if (isMissingValueIssue(issue)) {
       missing.push(label);
+      if (issue.path?.length === 1) missingTopLevel.push(String(issue.path[0]));
     } else if (issue.code === 'invalid_type') {
       wrongType.push(
         `\`${label}\` (got ${issue.received ?? 'unknown'}, expected ${issue.expected ?? '?'})`,
@@ -263,6 +309,7 @@ function translateIssues(
   const parts: string[] = [`ERROR: \`${toolName}\` rejected by validator.`];
   if (missing.length > 0) {
     parts.push(`Missing required fields: ${missing.map((m) => `\`${m}\``).join(', ')}.`);
+    parts.push(...missingFieldDescriptions(missingTopLevel, schema, declaredSchema));
   }
   if (wrongType.length > 0) {
     parts.push(`Wrong type: ${wrongType.join(', ')}.`);
@@ -293,6 +340,7 @@ export const ZodErrorTranslator: McpToolWrapper = {
     errorText: string,
     _ctx,
     inputSchema?: Record<string, unknown>,
+    declaredSchema?: Record<string, unknown>,
   ): Promise<string> {
     const m = errorText.match(VALIDATION_PREFIX_RE);
     if (!m) return errorText;
@@ -301,6 +349,6 @@ export const ZodErrorTranslator: McpToolWrapper = {
     if (!upstreamToolName || !blob) return errorText;
     const issues = tryParseIssues(blob) ?? tryParseFormattedTypeIssues(blob);
     if (!issues || issues.length === 0) return errorText;
-    return translateIssues(upstreamToolName, issues, args, inputSchema);
+    return translateIssues(upstreamToolName, issues, args, inputSchema, declaredSchema);
   },
 };
