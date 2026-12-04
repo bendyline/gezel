@@ -156,6 +156,19 @@ jobs:
         with:
           path: native/mobile/.build/speech-deps
           key: speech-deps-${{ runner.os }}-${{ hashFiles('native/mobile/speech/pins.json') }}
+      # Without this, every run resolves the Android Gradle plugin's tree from
+      # Maven Central, which answers shared runner addresses with 429 Too Many
+      # Requests for longer than Gradle's own retries wait (three runs failed
+      # that way on 2026-12-03 and 12-04). A version in this cache is never
+      # fetched again; the key only decides when a new copy is saved.
+      - name: Cache Gradle's downloaded dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-${{ runner.os }}-app-${{ hashFiles('packages/mobile/android/**/*.gradle', 'packages/mobile/android/gradle/wrapper/gradle-wrapper.properties', 'packages/capacitor/android/build.gradle', 'native/runtime/android/*.gradle') }}
+          restore-keys: gradle-${{ runner.os }}-app-
       - name: Resolve the exact pinned upstream source
         run: |
           node --input-type=module <<'JS'
@@ -606,6 +619,17 @@ jobs:
               env: { ...process.env, ...leaseEnv, JAVA_HOME: process.env.JAVA_HOME_21_X64 },
             }), { command: 'Resolve external embedding consumer Android toolchains' });
           JS
+      # Same Maven Central 429s as android-build. The consumer's Gradle setup
+      # comes from the Capacitor template its script pins.
+      - name: Cache Gradle's downloaded dependencies
+        if: matrix.platform == 'android'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: gradle-${{ runner.os }}-consumer-${{ hashFiles('scripts/check-embedding-consumers.mjs', 'packages/capacitor/android/build.gradle') }}
+          restore-keys: gradle-${{ runner.os }}-consumer-
       - name: Build SDK packages and qualify the isolated consumer
         env:
           GEZEL_CONSUMER_PLATFORM: ${{ matrix.platform }}
