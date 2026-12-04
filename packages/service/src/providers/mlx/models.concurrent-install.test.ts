@@ -226,7 +226,9 @@ describe('MlxModelManager — concurrent multi-file install', () => {
 
   it("records a build's built-in MTP layer, which is what arms speculation for it", async () => {
     const files: Record<string, Buffer> = {
-      'config.json': Buffer.from(JSON.stringify({ architectures: ['Qwen4MoeForConditionalGeneration'] })),
+      'config.json': Buffer.from(
+        JSON.stringify({ architectures: ['Qwen4MoeForConditionalGeneration'] }),
+      ),
       'model.safetensors': Buffer.from('w'.repeat(64)),
     };
     const builtIn = makeHarness({ home, files, builtInMtp: true });
