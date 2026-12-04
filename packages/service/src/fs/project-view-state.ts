@@ -1,5 +1,9 @@
 /** Project fields that record how the person is looking at it, not what it is. */
-const PROJECT_VIEW_STATE_KEYS: ReadonlySet<string> = new Set(['selectedView', 'outputPaneVisible']);
+const PROJECT_VIEW_STATE_KEYS: ReadonlySet<string> = new Set([
+  'selectedView',
+  'outputPaneVisible',
+  'threadsBarVisible',
+]);
 
 /**
  * A project patch that changes nothing but view state (the Views tab's

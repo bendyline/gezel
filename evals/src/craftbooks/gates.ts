@@ -8,6 +8,7 @@ import { verifyBinaryDocumentBytes } from '@bendyline/gezel';
 import { type GateEvalDeps, evaluateGate } from '@bendyline/gezel-service';
 import {
   type WorkspaceLike,
+  compileGatePattern,
   containsPattern,
   cssMinBytes,
   csvShape,
@@ -16,17 +17,21 @@ import {
   extractInlineScripts,
   fileCountByExt,
   fileMinBytes,
+  htmlAsMarkdown,
   htmlCompleteSniff,
   htmlGameSniff,
   jsonPathEquals,
   jsonValid,
   notContainsPattern,
+  parseCsv,
+  parseMarkdownTable,
   totalMinBytes,
   unsupportedClaims,
   validateScriptSyntax,
 } from '@bendyline/gezel/checks';
 import { load as parseYaml } from 'js-yaml';
 import ts from 'typescript';
+import { checkNarratedSources } from './narrated-sources.ts';
 import type { CraftbookEvalGateCheck, PrometheusAlertsGateCheck } from './types.ts';
 
 const execFileAsync = promisify(execFile);
@@ -41,6 +46,7 @@ export type CraftbookEvalWorkspace = WorkspaceLike & {
   readArtifact?: (file: string) => Promise<string | null>;
   listArtifacts?: () => Promise<string[]>;
   readArtifactBytes?: (file: string) => Promise<Uint8Array | null>;
+  transcribeWav?: (bytes: Uint8Array, hash: string) => Promise<string>;
 };
 
 export interface CraftbookEvalGateResult {
@@ -50,11 +56,19 @@ export interface CraftbookEvalGateResult {
 
 /**
  * Check kinds that exist only in `test.json` (`CraftbookTestCheckSchema`)
- * and never in core's `GateCheckSchema`. Keep this in step with the
- * eval-only members of that union and with `successChecksForSpec`, which
- * routes the same set past `completionGate`.
+ * and never in core's `GateCheckSchema`.
  */
-const EVAL_ONLY_CHECK_KINDS = new Set(['prometheusAlerts', 'nodeScriptPasses', 'binaryDocument']);
+const EVAL_ONLY_CHECK_KINDS = new Set([
+  'prometheusAlerts',
+  'nodeScriptPasses',
+  'binaryDocument',
+  'markdownChecklist',
+  'jsonRowsMatch',
+  'csvRowsMatch',
+  'narratedSources',
+  'htmlBodyText',
+  'markdownTableCell',
+]);
 
 export function isEvalOnlyCheck(check: { kind: string }): boolean {
   return EVAL_ONLY_CHECK_KINDS.has(check.kind);
@@ -99,6 +113,149 @@ async function evaluateOne(
     return delegateToRuntimeEvaluator(check as GateCheck, ws, deps);
   }
   switch (check.kind) {
+    case 'narratedSources':
+      return checkNarratedSources(check, ws);
+    case 'markdownTableCell': {
+      const source = check.artifact
+        ? await ws.readArtifact?.(check.file)
+        : await ws.read(check.file);
+      if (source == null) return `${check.file} not found`;
+      const html = /\.html?$/i.test(check.file);
+      const text = html ? htmlAsMarkdown(source) : source;
+      const row = compileGatePattern(check.rowPattern, 'i');
+      const column = compileGatePattern(check.columnPattern, 'i');
+      const value = compileGatePattern(check.valuePattern, 'i');
+      if (!row.ok || !column.ok || !value.ok) return `Invalid table pattern for ${check.label}`;
+      const values: string[] = [];
+      for (const block of text.match(/^[^\n]*\|[^\n]*(?:\n[^\n]*\|[^\n]*)*/gm) ?? []) {
+        // Rendered HTML rows have cell boundaries but no Markdown delimiter.
+        const table = parseMarkdownTable(
+          html
+            ? block.replace(
+                /^([^\n]+)/,
+                (header) => `${header}\n${header.replace(/[^|]+/g, '---')}`,
+              )
+            : block,
+        );
+        if (!table) continue;
+        for (const [rowName, columnName] of [
+          [row.re, column.re],
+          [column.re, row.re],
+        ] as const) {
+          for (const [index, heading] of table.headers.entries()) {
+            if (index === 0 || !columnName.test(heading)) continue;
+            for (const cells of table.rows) {
+              if (rowName.test(cells[0] ?? '')) values.push(cells[index] ?? '');
+            }
+          }
+        }
+      }
+      if (!values.length && check.textAlternative) {
+        const alternate = compileGatePattern(check.textAlternative, 'im');
+        if (!alternate.ok) return `Invalid alternative pattern for ${check.label}`;
+        if (alternate.re.test(text)) return null;
+      }
+      if (!values.length || !values.every((cell) => value.re.test(cell))) {
+        return `${check.file} fails the table check: ${check.label}`;
+      }
+      return null;
+    }
+    case 'htmlBodyText': {
+      const html = check.artifact ? await ws.readArtifact?.(check.file) : await ws.read(check.file);
+      if (html == null) return `${check.file} not found`;
+      const pattern = compileGatePattern(check.pattern, check.flags);
+      if (!pattern.ok) return `${check.label}: ${pattern.error}`;
+      const found = pattern.re.test(htmlAsMarkdown(html));
+      if (check.forbid ? found : !found)
+        return `${check.file} fails the body text check: ${check.label}`;
+      return null;
+    }
+    case 'csvRowsMatch': {
+      const text = check.artifact ? await ws.readArtifact?.(check.file) : await ws.read(check.file);
+      if (text == null) return `${check.file} not found`;
+      if (
+        new Set(check.columns).size !== check.columns.length ||
+        check.rows.some((row) => row.length !== check.columns.length)
+      )
+        return `Invalid csvRowsMatch fixture for ${check.file}: use distinct columns and one cell per column.`;
+      const shape = csvShape(text, { exactColumns: check.columns });
+      if (!shape.ok) return `${check.file}: ${shape.detail}`;
+      const [headers, ...rows] = parseCsv(text);
+      if (JSON.stringify(headers) !== JSON.stringify(check.columns))
+        return `${check.file}: copy the column names exactly as requested.`;
+      const remaining = new Map<string, number>();
+      for (const row of check.rows) {
+        const key = JSON.stringify(row);
+        remaining.set(key, (remaining.get(key) ?? 0) + 1);
+      }
+      for (const row of rows) {
+        const key = JSON.stringify(row);
+        const count = remaining.get(key);
+        if (!count) return `${check.file}: unexpected or repeated CSV row ${key}.`;
+        if (count === 1) remaining.delete(key);
+        else remaining.set(key, count - 1);
+      }
+      if (remaining.size)
+        return `${check.file}: missing expected CSV row ${remaining.keys().next().value}.`;
+      return null;
+    }
+    case 'jsonRowsMatch': {
+      const text = check.artifact ? await ws.readArtifact?.(check.file) : await ws.read(check.file);
+      if (text == null) return `${check.file} not found`;
+      let rows: unknown;
+      try {
+        const document = JSON.parse(text);
+        rows = check.rowsProperty ? document?.[check.rowsProperty] : document;
+      } catch {
+        return `${check.file} is not valid JSON`;
+      }
+      if (!Array.isArray(rows)) {
+        const location = check.rowsProperty ? `${check.file}.${check.rowsProperty}` : check.file;
+        return `${location} needs an array of records`;
+      }
+      const missing = new Map<string, (typeof check.rows)[number]>();
+      for (const expected of check.rows) {
+        const id = expected[check.key];
+        if (typeof id !== 'string' || !id || missing.has(id))
+          return `Invalid jsonRowsMatch fixture for ${check.file}: expected distinct string ${check.key} values`;
+        missing.set(id, expected);
+      }
+      for (const row of rows) {
+        const id = row?.[check.key];
+        const expected = missing.get(id);
+        if (!expected)
+          return `${check.file}: unexpected or repeated ${check.key} ${JSON.stringify(id)}`;
+        for (const [field, value] of Object.entries(expected)) {
+          if (row[field] !== value)
+            return `${check.file}: ${id}.${field} should be ${JSON.stringify(value)}, received ${JSON.stringify(row[field])}`;
+        }
+        missing.delete(id);
+      }
+      return missing.size
+        ? `${check.file}: missing records ${[...missing.keys()].join(', ')}`
+        : null;
+    }
+    case 'markdownChecklist': {
+      const content = check.artifact
+        ? await ws.readArtifact?.(check.file)
+        : await ws.read(check.file);
+      if (content == null) return `${check.file} not found`;
+      const normalize = (label: string) =>
+        label.trim().replace(/[*_]/g, '').replace(/\s+/g, ' ').toLowerCase();
+      const remaining = check.items.map(normalize);
+      const unexpected: string[] = [];
+      for (const line of content.split(/\r?\n/)) {
+        const match = /^\s*(?:[-*+]|\d+[.)])\s+\[[ xX]\]\s+(.+?)\s*$/.exec(line);
+        if (!match) continue;
+        const label = normalize(match[1]!);
+        const index = remaining.indexOf(label);
+        if (index === -1) unexpected.push(label);
+        else remaining.splice(index, 1);
+      }
+      return remaining.length || unexpected.length
+        ? `${check.file} checklist mismatch. Missing: ${remaining.join(', ') || 'none'}. Extra or repeated: ${unexpected.join(', ') || 'none'}.`
+        : null;
+    }
     case 'minBytes': {
       const result = await fileMinBytes(ws, check.file, check.bytes);
       return result.ok ? null : result.detail;
@@ -619,8 +776,8 @@ async function evaluatePrometheusAlerts(
   check: PrometheusAlertsGateCheck,
   ws: CraftbookEvalWorkspace,
 ): Promise<string | null> {
-  const content = await ws.read(check.file);
-  if (content === null) return `${check.file} not found`;
+  const content = check.artifact ? await ws.readArtifact?.(check.file) : await ws.read(check.file);
+  if (content == null) return `${check.file} not found`;
 
   let parsed: unknown;
   try {

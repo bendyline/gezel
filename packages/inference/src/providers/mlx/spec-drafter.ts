@@ -3,9 +3,11 @@
  *
  * Speculative decoding is on by default, but "on" can only mean "on when a
  * drafter for this model is actually present": the drafter is a separate
- * ~0.8 GB artifact split out of an MTP-preserving source checkpoint, and no
- * MLX conversion carries the `mtp.*` tensors it is made of (mlx-lm's
- * `sanitize()` strips them). So the launcher looks beside the model tree
+ * ~0.8 GB artifact split out of an MTP-preserving source checkpoint, and
+ * mlx-lm conversions drop the `mtp.*` tensors it is made of (`sanitize()`
+ * strips them). The exception is a build that keeps them in its own shards
+ * (oMLX's oQ `-mtp` builds): its catalog entry sets `builtInMtp` and the
+ * launcher passes `--mtp-builtin` instead. So the launcher looks beside the model tree
  * instead of requiring configuration, and a model with no drafter simply
  * serves normally — the sidecar's probe logs one `[spec] off` line and the
  * turn takes the ordinary path.

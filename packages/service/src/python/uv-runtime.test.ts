@@ -547,6 +547,100 @@ describe('UvRuntime — ensureVenv', () => {
   });
 });
 
+describe('UvRuntime — pinned wheels', () => {
+  let home: string;
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), 'gezel-uv-wheels-'));
+    // An existing venv, so ensureVenv installs into it without creating one.
+    const venvRoot = join(home, 'engines', 'uv', 'venvs', 'mlx');
+    const binDir = process.platform === 'win32' ? join(venvRoot, 'Scripts') : join(venvRoot, 'bin');
+    await mkdir(binDir, { recursive: true });
+    await writeFile(join(binDir, process.platform === 'win32' ? 'python.exe' : 'python'), '');
+  });
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const MIRROR = 'https://github.com/bendyline/gezel/releases/download/omlx-v1';
+  const UPSTREAM = 'https://github.com/jundot/omlx/releases/download/v1';
+  const wheels = (sources = [MIRROR, UPSTREAM]) =>
+    ['3.11', '3.12'].map((python) => ({
+      name: 'omlx',
+      file: `omlx-1-cp${python.replace('.', '')}.whl`,
+      sha256: python === '3.11' ? 'a'.repeat(64) : 'b'.repeat(64),
+      python,
+      sources,
+    }));
+
+  function runtime(failing: (spec: string) => boolean) {
+    const fakes = makeFakes({
+      exec: (cmd) => {
+        if (cmd === 'uv --version') return { stdout: 'uv 0.5.12', stderr: '' };
+        if (cmd.includes('--version')) return { stdout: 'Python 3.12.4', stderr: '' };
+        return new Error('not found');
+      },
+      spawn: (_command, args) => {
+        const spec = args.find((a) => a.startsWith('omlx @ '));
+        return spec && failing(spec)
+          ? { exitCode: 1, stderr: 'error: HTTP status client error (404 Not Found)' }
+          : { exitCode: 0 };
+      },
+    });
+    const uv = new UvRuntime({
+      home,
+      bundledUvBin: null,
+      exec: fakes.exec,
+      spawn: fakes.spawn,
+      onLog: () => {},
+    });
+    const installs = () =>
+      fakes.spawnCalls
+        .filter((c) => c.args.includes('--no-deps'))
+        .map((c) => c.args.find((a) => a.startsWith('omlx @ ')));
+    return { uv, installs };
+  }
+
+  it("installs only the wheel for the venv's Python, from the first source", async () => {
+    const { uv, installs } = runtime(() => false);
+    await uv.ensureVenv({ name: 'mlx', packages: [], pinnedWheels: wheels() });
+    expect(installs()).toEqual([`omlx @ ${MIRROR}/omlx-1-cp312.whl#sha256=${'b'.repeat(64)}`]);
+  });
+
+  it('falls back to the next source, and keys the venv on the wheel, not the source', async () => {
+    const first = runtime((spec) => spec.includes(MIRROR));
+    await first.uv.ensureVenv({ name: 'mlx', packages: [], pinnedWheels: wheels() });
+    expect(first.installs()).toEqual([
+      `omlx @ ${MIRROR}/omlx-1-cp312.whl#sha256=${'b'.repeat(64)}`,
+      `omlx @ ${UPSTREAM}/omlx-1-cp312.whl#sha256=${'b'.repeat(64)}`,
+    ]);
+
+    const again = runtime(() => true);
+    await again.uv.ensureVenv({
+      name: 'mlx',
+      packages: [],
+      pinnedWheels: wheels([UPSTREAM, MIRROR]),
+    });
+    expect(again.installs()).toEqual([]);
+  });
+
+  it('names every source that failed when none installs', async () => {
+    const { uv } = runtime(() => true);
+    await expect(
+      uv.ensureVenv({ name: 'mlx', packages: [], pinnedWheels: wheels() }),
+    ).rejects.toThrow(
+      /Could not install omlx-1-cp312\.whl from any source\..*bendyline.*\|.*jundot/,
+    );
+  });
+
+  it('says which Pythons are supported when none matches the venv', async () => {
+    const { uv } = runtime(() => false);
+    const only311 = wheels().filter((w) => w.python === '3.11');
+    await expect(
+      uv.ensureVenv({ name: 'mlx', packages: [], pinnedWheels: only311 }),
+    ).rejects.toThrow('omlx has no wheel for Python 3.12; it is published for 3.11.');
+  });
+});
+
 describe('VenvHandle.binPath', () => {
   let home: string;
   beforeEach(async () => {

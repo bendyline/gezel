@@ -1,5 +1,13 @@
 # Gezel KV- & Prompt-Cache Strategy (and the turn machinery around it)
 
+> **MLX changed on 2026-12-02.** The MLX engine is now oMLX's engine layer embedded in
+> `gezel_mlx_server.py` (see CLAUDE.md, "The MLX engine embeds oMLX's engine layer"). oMLX
+> keeps a paged prompt cache keyed by content, on disk, with block snapshots for caches that
+> cannot be trimmed, and batches requests continuously. Everything below about the MLX
+> sidecar's own machinery (`cache_id`-keyed entries, prefix layers and bands, disk
+> persistence, static waves and parking, `runExclusive`) describes the engine it replaced and
+> is kept as history; the llama.cpp sections are unaffected.
+
 > **Status / provenance.** Snapshot of how Gezel caches prompts and KV state across its
 > two local inference engines — **llama.cpp** (via `llama-server`'s slot system) and **MLX**
 > (via our forked `gezel_mlx_server.py`) — and how the turn-management layer is shaped to keep
@@ -183,7 +191,8 @@ full caching-relevant argv:
   default-on prefix-reuse (KV shifting) applies only when slots resolve to 1 (evals, solo desktop);
   an explicit `config.llamaCppCacheReuse` is passed regardless (`engine-flags.ts`). At multi-slot
   the engine uses its default in-place context-shift; Gezel handles overflow at the application
-  layer via reactive compaction (§7) at `MID_LOOP_COMPACT_RATIO = 0.70` of the per-slot context.
+  layer via reactive compaction (§7) at the shared context limit of the per-slot context
+  ([context-compaction.md](context-compaction.md)).
 
 ### 2.2 MLX — our `gezel_mlx_server.py` fork
 
@@ -775,18 +784,18 @@ and leaves the engine's entries alone.
 
 | Event | Call site | Method |
 |---|---|---|
-| **Compaction** (`compactInFlight`) | `chat/manager.ts:5167` | `invalidate(record.id)` |
+| **Compaction** (`compactInFlight`) | `chat/context-compaction.ts` | `invalidate(record.id)` |
 | **Archive** (`archiveSession`) | `chat/manager.ts:2928` | `invalidate(sessionId)` |
 | **Delete** (`deleteSession`) | `chat/manager.ts:3146` | `invalidate(sessionId)` |
 | **Reset / credential rotation** (`resetClient`) | `chat/manager.ts` | `forgetProvider(name)` — bookkeeping only |
 | **Operator evict** `/api/cache/evict` | `chat/manager.ts:1187` | `invalidate(sessionId)` |
 | **Operator clear** `/api/cache/clear` | `chat/manager.ts:1196` | `invalidateProvider(...)` |
 
-**Why compaction *must* invalidate:** compaction rewrites the *middle* of the transcript
-(collapsing N old turns into one synthetic summary), so the cached KV — which encodes the old,
+**Why compaction *must* invalidate:** compaction changes what the model is sent (a summary where
+N old turns were; the saved thread keeps them), so the cached KV — which encodes the old,
 longer sequence — diverges from the new prompt at the first compacted message. The reused prefix
 would be wrong; dropping it forces a clean re-prefill against the shorter list
-(`chat/manager.ts:5163-5167`). Note this invalidates the per-*session* `cache_id`, not the gezel
+(`ContextCompactor.compactInFlight`). Note this invalidates the per-*session* `cache_id`, not the gezel
 *prefix* hash — compaction touches `record.messages`, never the system prefix.
 
 **Why a reset must NOT evict:** `resetClient` rebuilds the provider *object*, not the engine. An
@@ -802,10 +811,10 @@ naturally rotates the prefix hash so the adapter seeds a new prefix and orphans 
 explicit call needed. The disk cache is segmented by model fingerprint so stale KV can never load
 against new weights regardless.
 
-> **MLX nuance:** MLX uses a more conservative compaction threshold (`chat/manager.ts:5024`), with
-> a rationale comment rooted in *upstream* `mlx_vlm.server` behavior ("re-prefills from scratch").
-> Our fork *does* preserve KV across requests via `cache_id`, but full-prefix reuse can still fall
-> back to cold prefill on rotating-cache / mRoPE edge cases, so the conservative threshold is kept.
+> **MLX nuance:** MLX had its own pre-turn threshold (0.55 while upstream `mlx_vlm.server`
+> re-prefilled from scratch every turn, later 0.85) beside a mid-turn one at 0.70. Our fork preserves
+> KV across requests via `cache_id`, and every engine now shares one limit: see
+> [context-compaction.md](context-compaction.md).
 
 ---
 

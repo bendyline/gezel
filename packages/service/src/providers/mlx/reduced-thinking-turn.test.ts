@@ -101,19 +101,7 @@ describe('MLX reduced-thinking turn', () => {
 });
 
 describe('MLX task-session width', () => {
-  it('asks for one task session at a time when a speculative drafter is armed', () => {
-    const provider = new MlxProvider({
-      baseUrl: 'http://engine.test',
-      batchMaxConcurrency: 3,
-      speculativeDrafter: true,
-    });
-    expect(provider.batch).toEqual({ maxConcurrency: 3, taskConcurrency: 1 });
-    // Chats and a turn's own one-shots keep their lanes.
-    expect(provider.queue.interactiveConcurrency).toBe(3);
-    expect(provider.queue.backgroundConcurrency).toBe(2);
-  });
-
-  it('declares no task width without a drafter', () => {
+  it('declares no task width: oMLX batches MTP across task sessions', () => {
     const provider = new MlxProvider({ baseUrl: 'http://engine.test', batchMaxConcurrency: 3 });
     expect(provider.batch).toEqual({ maxConcurrency: 3 });
     expect(provider.queue.backgroundConcurrency).toBe(2);

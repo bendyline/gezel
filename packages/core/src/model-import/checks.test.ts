@@ -90,13 +90,18 @@ describe('buildModelImportChecks', () => {
   });
 
   // Uses the generated table, which empties as native bumps bring support.
-  it.skipIf(LLAMA_CPP_UNLOADABLE_REVISIONS.length === 0)(
+  const keyRevision = LLAMA_CPP_UNLOADABLE_REVISIONS.find((entry) => entry.key !== undefined);
+  const preRevision = LLAMA_CPP_UNLOADABLE_REVISIONS.find(
+    (entry) => entry.tokenizerPre !== undefined,
+  );
+
+  it.skipIf(!keyRevision)(
     'blocks a newer revision of a listed design the engine cannot load yet',
     () => {
-      const revision = LLAMA_CPP_UNLOADABLE_REVISIONS[0]!;
+      const revision = keyRevision!;
       const newer = header({
         architecture: revision.architecture,
-        metadataKeys: [`${revision.architecture}.block_count`, revision.key],
+        metadataKeys: [`${revision.architecture}.block_count`, revision.key!],
       });
       const arch = buildModelImportChecks(evidence({ header: newer })).find(
         (item) => item.id === 'architecture',
@@ -108,6 +113,27 @@ describe('buildModelImportChecks', () => {
         architecture: revision.architecture,
         metadataKeys: [`${revision.architecture}.block_count`],
       });
+      expect(statusOf(evidence({ header: original }), 'architecture')).toBe('pass');
+    },
+  );
+
+  // Also from the generated table: Qwen4 GGUFs declare Flash Next's design
+  // with a pre-tokenizer the pinned engine refuses at load.
+  it.skipIf(!preRevision)(
+    'blocks a revision marked by a pre-tokenizer the engine does not know yet',
+    () => {
+      const revision = preRevision!;
+      const newer = header({
+        architecture: revision.architecture,
+        tokenizerPre: revision.tokenizerPre,
+      });
+      const arch = buildModelImportChecks(evidence({ header: newer })).find(
+        (item) => item.id === 'architecture',
+      );
+      expect(arch?.status).toBe('fail');
+      expect(arch?.detail).toContain(revision.model);
+
+      const original = header({ architecture: revision.architecture, tokenizerPre: 'qwen35' });
       expect(statusOf(evidence({ header: original }), 'architecture')).toBe('pass');
     },
   );

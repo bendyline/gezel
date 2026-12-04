@@ -22,6 +22,9 @@ export default defineConfig({
     // the portable runtime share. Off the main entry so its classes have one
     // identity per consumer and the UI never bundles it.
     'src/local-loop/index.ts',
+    // `./tool-loop` — one turn with the caller's own tools: the contract the
+    // `/v1/turns` route, the phone transport and the SDK share. Browser-safe.
+    'src/tool-loop/index.ts',
     'src/kokoro/index.ts',
     'src/speech-models/index.ts',
     'src/poppetje/index.ts',

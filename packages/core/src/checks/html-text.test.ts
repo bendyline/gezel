@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { htmlAsMarkdown, isHtmlDocument } from './html-text.js';
+import { htmlAsMarkdown, htmlLinkDestinations, isHtmlDocument } from './html-text.js';
+
+it('extracts the real href separately from data attributes, quoted titles and comments', () => {
+  const html = `<!-- <a href="old">Old</a> --><a data-href="wrong" title='previous href="fake"' HREF="right?a=1&amp;b=2">Confirm</a><a data-href="other">Reply</a>`;
+  expect(htmlLinkDestinations(html)).toEqual(['right?a=1&b=2']);
+  expect(htmlAsMarkdown(html)).toContain('[Confirm](right?a=1&b=2)');
+  expect(htmlAsMarkdown(html)).not.toContain('other');
+});
 
 describe('htmlAsMarkdown', () => {
   it('drops the head, styles, scripts and comments', () => {

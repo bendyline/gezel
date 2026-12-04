@@ -44,6 +44,7 @@
 import {
   type ModelTier,
   type Task,
+  type TaskCraftbookStep,
   type TaskWaitReason,
   type TaskWaitState,
   createLogger,
@@ -731,6 +732,7 @@ export class TaskRunner {
         // project graph when storage failed partway through the scan.
         tasks.length = 0;
       }
+      const resumable: Array<{ task: Task; step: TaskCraftbookStep; assigneeId: string }> = [];
       for (const task of tasks) {
         if (taskEffectiveStatus(task) !== 'active') continue;
         // Cron/fanout records are schedule hosts, not worker tasks. Their
@@ -789,6 +791,12 @@ export class TaskRunner {
             continue;
           }
         }
+        resumable.push({ task, step, assigneeId });
+      }
+      for (const { task, step, assigneeId } of await this.inResumeOrder(
+        resumable,
+        opts.afterRestart === true,
+      )) {
         result.taskRefs.push(task.ref);
         if (task.nightShift?.enabled === true) result.nightShiftTaskRefs.push(task.ref);
         // No process-local turn survives a restart, but the persisted task
@@ -840,6 +848,37 @@ export class TaskRunner {
         queue.push({ num, parentRef: task.ref });
       }
     }
+  }
+
+  /**
+   * The order rehydration queues work in: after a restart, steps that were
+   * already running (a session holds their progress) go first; otherwise
+   * oldest task first, the order the runner queued them in originally. The
+   * store lists newest first, and queued that way a fanout's untouched shards
+   * took the admission window ahead of the shards the restart interrupted,
+   * which then waited 7 to 36 minutes on every engine (pull-request-review,
+   * 2026-12-02).
+   */
+  private async inResumeOrder<
+    T extends { task: Task; step: TaskCraftbookStep; assigneeId: string },
+  >(items: T[], afterRestart: boolean): Promise<T[]> {
+    const byAge = [...items].sort((a, b) => a.task.num - b.task.num);
+    if (!afterRestart) return byAge;
+    const interrupted: T[] = [];
+    const untouched: T[] = [];
+    for (const item of byAge) {
+      const sessions = await this.store
+        .listTaskSessions(item.task.ref, {
+          gezelId: item.assigneeId,
+          projectId: item.task.projectId,
+        })
+        .catch(() => []);
+      const started = sessions.some(
+        (session) => !session.archived && session.stepId === item.step.id,
+      );
+      (started ? interrupted : untouched).push(item);
+    }
+    return [...interrupted, ...untouched];
   }
 
   /**
@@ -1150,6 +1189,7 @@ export class TaskRunner {
           continue;
         }
       }
+      let admittedByBound = false;
       if (provider?.queue) {
         const inFlight = inTickDispatches.get(providerName) ?? 0;
         // Hold off when either the provider's total cap or its background
@@ -1157,10 +1197,9 @@ export class TaskRunner {
         // cancellation (paused/canceled tasks) drop work cleanly before a
         // session is ever created, and preserves any reserved foreground
         // capacity for typed chat.
-        if (
-          !provider.queue.hasCapacity(lane, inFlight) &&
-          !this.starvedPastBound(handoff, providerName, inFlight)
-        ) {
+        const full = !provider.queue.hasCapacity(lane, inFlight);
+        admittedByBound = full && this.starvedPastBound(handoff, providerName, inFlight);
+        if (full && !admittedByBound) {
           const snap = provider.queue.snapshot();
           this.holdProviderBusy(
             handoff,
@@ -1208,7 +1247,8 @@ export class TaskRunner {
         } else {
           atCapacity = activeForProvider.length + inFlight >= 1;
         }
-        if (atCapacity && !this.starvedPastBound(handoff, providerName, inFlight)) {
+        admittedByBound = atCapacity && this.starvedPastBound(handoff, providerName, inFlight);
+        if (atCapacity && !admittedByBound) {
           this.holdProviderBusy(handoff, providerName, occupancy);
           keep.push(handoff);
           continue;
@@ -1216,10 +1256,9 @@ export class TaskRunner {
       }
       if (handoff.providerBusySince !== undefined) {
         const heldMs = this.now() - handoff.providerBusySince;
-        const bound =
-          heldMs >= this.providerBusyStarvationMs
-            ? ' — starvation bound reached; it waits behind the provider queue instead'
-            : '';
+        const bound = admittedByBound
+          ? ' — starvation bound reached; it waits behind the provider queue instead'
+          : '';
         log.info(
           `[task-runner] ${handoff.taskRef}/${handoff.stepId} admitted after ${Math.round(heldMs / 1000)}s held for ${providerName}${bound}`,
         );

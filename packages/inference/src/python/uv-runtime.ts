@@ -82,6 +82,17 @@ export interface EnsureVenvOptions {
    */
   packages: string[];
   /**
+   * Wheels installed after {@link packages} with `--no-deps`: the caller
+   * names every dependency itself. For a wheel whose declared dependencies
+   * cannot be installed as published — oMLX pins git commits, and resolving
+   * a git dependency makes uv shell out to `git`, which on a Mac without the
+   * developer tools opens the install dialog. Only the wheel built for the
+   * venv's Python is installed, tried from each source in order. Part of the
+   * fast-path key by name, file and digest, never by source, so adding or
+   * reordering sources reinstalls nothing.
+   */
+  pinnedWheels?: PinnedWheel[];
+  /**
    * Minimum acceptable Python version as `major.minor`. Default `3.10`.
    * Checked against both system Python (for the system-python branch)
    * and the venv's Python (reported after creation).
@@ -109,6 +120,23 @@ export interface EnsureVenvOptions {
    * instead of silently reusing the wrong torch build.
    */
   extraIndexUrls?: string[];
+}
+
+/**
+ * One wheel pinned by its file name and SHA-256. The digest pins the bytes
+ * wherever they come from, so a copy Gezel hosts and the publisher's own
+ * release are interchangeable sources.
+ */
+export interface PinnedWheel {
+  /** Distribution name, e.g. `omlx`. */
+  name: string;
+  /** The wheel's file name, served at `<source>/<file>`. */
+  file: string;
+  sha256: string;
+  /** The CPython `major.minor` it was built for; omit for a pure wheel. */
+  python?: string;
+  /** Base URLs tried in order until one installs. */
+  sources: readonly string[];
 }
 
 export interface UvRuntimeOptions {
@@ -209,6 +237,8 @@ export class UvRuntime {
     const minPy = opts.minPythonVersion ?? DEFAULT_MIN_PY;
     const preferredPy = opts.preferredPythonVersion ?? DEFAULT_PREFERRED_PY;
     const packages = [...opts.packages].sort();
+    const pinnedWheels = [...(opts.pinnedWheels ?? [])];
+    const wheelKeys = pinnedWheels.map((w) => `${w.name} ${w.file} sha256=${w.sha256}`).sort();
     const indexConfig: IndexConfig = {
       ...(opts.indexUrl ? { indexUrl: opts.indexUrl } : {}),
       ...(opts.extraIndexUrls && opts.extraIndexUrls.length > 0
@@ -225,6 +255,7 @@ export class UvRuntime {
       existing &&
       existsSync(pythonPath) &&
       packageListsEqual(existing.packages, packages) &&
+      packageListsEqual(existing.pinnedWheels ?? [], wheelKeys) &&
       indexConfigEqual(existing, indexConfig)
     ) {
       return toHandle(existing, venvRoot);
@@ -239,8 +270,10 @@ export class UvRuntime {
     if (packages.length > 0) {
       await this.installPackages(probe, venvRoot, packages, indexConfig);
     }
-
     const pythonVersion = await this.readPythonVersion(venvPythonPath(venvRoot));
+    if (pinnedWheels.length > 0) {
+      await this.installPinnedWheels(probe, venvRoot, pinnedWheels, pythonVersion);
+    }
     const now = new Date().toISOString();
     const manifest: StoredManifest = {
       version: 1,
@@ -249,6 +282,7 @@ export class UvRuntime {
       pythonVersion,
       ...(probe.uvVersion ? { uvVersion: probe.uvVersion } : {}),
       packages,
+      ...(wheelKeys.length > 0 ? { pinnedWheels: wheelKeys } : {}),
       ...(indexConfig.indexUrl ? { indexUrl: indexConfig.indexUrl } : {}),
       ...(indexConfig.extraIndexUrls ? { extraIndexUrls: indexConfig.extraIndexUrls } : {}),
       installedAt: now,
@@ -428,9 +462,10 @@ export class UvRuntime {
     venvRoot: string,
     packages: string[],
     indexConfig: IndexConfig = {},
+    opts: { noDeps?: boolean } = {},
   ): Promise<void> {
     const pythonPath = venvPythonPath(venvRoot);
-    const indexArgs = indexInstallArgs(indexConfig);
+    const indexArgs = [...indexInstallArgs(indexConfig), ...(opts.noDeps ? ['--no-deps'] : [])];
     if (probe.source === 'system-python') {
       // Use the venv's own pip, pinned against its python.
       await this.run(pythonPath, [
@@ -451,6 +486,54 @@ export class UvRuntime {
       ...indexArgs,
       ...packages,
     ]);
+  }
+
+  /**
+   * Install each distribution's wheel for the venv's Python, from the first
+   * source that serves it. Any failure moves on to the next source: uv checks
+   * the digest, so a source can only ever supply the pinned bytes.
+   */
+  private async installPinnedWheels(
+    probe: ProbedInstaller,
+    venvRoot: string,
+    wheels: readonly PinnedWheel[],
+    pythonVersion: string,
+  ): Promise<void> {
+    const minor = pythonVersion.split('.').slice(0, 2).join('.');
+    for (const name of new Set(wheels.map((w) => w.name))) {
+      const builds = wheels.filter((w) => w.name === name);
+      const wheel = builds.find((w) => !w.python || w.python === minor);
+      if (!wheel) {
+        const pythons = builds.map((w) => w.python).join(', ');
+        throw new Error(
+          `${name} has no wheel for Python ${minor || '(unknown)'}; it is published for ${pythons}.`,
+        );
+      }
+      const failures: string[] = [];
+      let installed = false;
+      for (const source of wheel.sources) {
+        const url = `${source.replace(/\/+$/, '')}/${wheel.file}#sha256=${wheel.sha256}`;
+        try {
+          await this.installPackages(
+            probe,
+            venvRoot,
+            [`${wheel.name} @ ${url}`],
+            {},
+            {
+              noDeps: true,
+            },
+          );
+          installed = true;
+          break;
+        } catch (err) {
+          failures.push(`${source}: ${err instanceof Error ? err.message : String(err)}`);
+          this.onLog(`[uv-runtime] ${wheel.file} did not install from ${source}`);
+        }
+      }
+      if (!installed) {
+        throw new Error(`Could not install ${wheel.file} from any source. ${failures.join(' | ')}`);
+      }
+    }
   }
 
   private async readPythonVersion(pythonPath: string): Promise<string> {
@@ -587,6 +670,8 @@ interface StoredManifest {
   pythonVersion: string;
   uvVersion?: string;
   packages: string[];
+  /** `<name> <file> sha256=<digest>` per pinned wheel. */
+  pinnedWheels?: string[];
   indexUrl?: string;
   extraIndexUrls?: string[];
   installedAt: string;

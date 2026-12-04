@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,12 +7,13 @@ import { fileURLToPath } from 'node:url';
  * boilerplate exactly (mock provider on a fresh GEZEL_HOME so the Home
  * tab renders the workshop), but resizes the BrowserWindow to a tall
  * 1400x900 and captures a viewport-only (fullPage:false) PNG to
- * /tmp/gezel-home-workshop.png for CSS layout inspection of the chat
+ * screenshots/gezel-home-workshop.png for CSS layout inspection of the chat
  * column height. Also instruments the fill chain (getBoundingClientRect
  * + computed styles) and prints a JSON table for diagnosis.
  */
 import { type ElectronApplication, type Page, expect, test } from '@playwright/test';
 import { _electron as electron } from 'playwright';
+import { waitForAppReady } from './helpers/app-ready.js';
 import { closeApp } from './helpers/close-app.js';
 import { buildLaunchEnv } from './helpers/launch-env.js';
 import { LAYOUT_TOLERANCE_PX, expectNear } from './helpers/layout.js';
@@ -25,7 +26,12 @@ let app: ElectronApplication;
 let page: Page;
 
 test.beforeAll(async () => {
+  test.setTimeout(90_000);
   gezelHome = await mkdtemp(join(tmpdir(), 'gezel-home-shot-e2e-'));
+  await writeFile(
+    join(gezelHome, 'config.json'),
+    JSON.stringify({ nightShift: { enabled: false } }),
+  );
   app = await electron.launch({
     args: [appRoot],
     env: buildLaunchEnv({
@@ -35,8 +41,7 @@ test.beforeAll(async () => {
     }),
   });
   page = await app.firstWindow();
-  await page.waitForLoadState('domcontentloaded');
-  await page.waitForTimeout(2500);
+  await waitForAppReady(page);
 });
 
 test.afterAll(async () => {
@@ -139,7 +144,10 @@ test('captures the workshop home at a tall window', async () => {
     4 + LAYOUT_TOLERANCE_PX,
   );
 
-  await captureScreenshot(page, { path: '/tmp/gezel-home-workshop.png', fullPage: false });
+  await captureScreenshot(page, {
+    path: join(appRoot, 'screenshots', 'gezel-home-workshop.png'),
+    fullPage: false,
+  });
 });
 
 test('narrow window keeps the conversation visible without a side rail', async () => {
@@ -194,5 +202,8 @@ test('narrow window keeps the conversation visible without a side rail', async (
   expect(narrow.conversation!.right).toBeLessThanOrEqual(narrow.innerWidth + LAYOUT_TOLERANCE_PX);
   expectNear(narrow.main!.width, narrow.body!.width);
 
-  await captureScreenshot(page, { path: '/tmp/gezel-home-workshop-narrow.png', fullPage: false });
+  await captureScreenshot(page, {
+    path: join(appRoot, 'screenshots', 'gezel-home-workshop-narrow.png'),
+    fullPage: false,
+  });
 });

@@ -1,0 +1,29 @@
+{
+  "counts": {
+    "planned": 258,
+    "recorded": 258,
+    "passes": 196,
+    "modelFailures": 61,
+    "infrastructureExclusions": 1,
+    "judgeable": 114,
+    "judged": 112,
+    "noArtifact": 2,
+    "notApplicable": 144,
+    "excludedReviews": 0,
+    "speedSamples": 258
+  },
+  "cells": 86,
+  "trialsPerCell": 3,
+  "checks": [
+    "Every cell has exactly the three trials its summary lists, and no other directories.",
+    "Recounted cells match the ingested shard exactly.",
+    "Every engine launch was native 0.1.63, CUDA 12.8, llama.cpp build 12359 (b1b770d9), for the trial's own model.",
+    "Model weights and Bonsai's vision projector match the Gilde 58019bd1b entries and were installed before the model's first trial.",
+    "Every review matches the judge report and its deliverable hash; every unreviewed judgeable trial has no deliverable.",
+    "Every trial started under G-Helper Turbo; exactly one overlaps the eight-second battery blip.",
+    "Spark has a full-GPU offload plan in every trial; Bonsai has the same 35/65 FFN split in every trial."
+  ],
+  "evidenceFilesVerified": 1344,
+  "sourceEvidenceModified": false,
+  "newInferenceCalls": 0
+}

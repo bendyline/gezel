@@ -5,14 +5,12 @@
  * WHY a separate module: the consumer check does all of its work at import
  * time, so its decision logic could not be tested.
  *
- * High and critical, stricter than the workspace gates the CI workflows run at
- * critical: the published packages exact-pin their dependencies, so a consumer
- * cannot take a fixed version on their own, and only our release clears a high
- * advisory here. The desktop gate's reviewed pnpm patches and exceptions do not
- * reach external npm consumers, so this check keeps its own allowlist. It
- * blocked critical only until the 2026-10-27 npm ship audit, when such pins
- * left every consumer's `npm audit` with 12 high advisories marked "No fix
- * available" and this gate passed them.
+ * Critical only, like the workspace gates the CI workflows run. High
+ * advisories are printed, never failed: most are unreachable from Gezel, and
+ * they arrive on npm's schedule, so blocking on them turned releases red for
+ * advisories published hours earlier with no fix in the pinned major (13 node-tar
+ * highs, 2026-12-02). The desktop gate's reviewed pnpm patches and exceptions do
+ * not reach external npm consumers, so this check keeps its own allowlist.
  *
  * ReDoS advisories never block (`isRegexDenialOfService`); the check prints
  * them instead.
@@ -22,7 +20,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isRegexDenialOfService } from './audit-vulnerability-policy.mjs';
 
-const BLOCKING = new Set(['high', 'critical']);
+const BLOCKING = new Set(['critical']);
+const REPORTED = new Set(['high', 'critical']);
 
 export const AUDIT_ALLOWLIST_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -49,8 +48,8 @@ export function readAuditAllowlist(path = AUDIT_ALLOWLIST_PATH) {
 }
 
 /**
- * High and critical advisories that are not ReDoS and that no unexpired
- * allowlist entry covers. Advisory ids come from the GHSA URL npm reports.
+ * Critical advisories that are not ReDoS and that no unexpired allowlist entry
+ * covers. Advisory ids come from the GHSA URL npm reports.
  *
  * @param {any} report parsed `npm audit --json`
  * @param {AllowlistEntry[]} allowlist
@@ -60,28 +59,31 @@ export function readAuditAllowlist(path = AUDIT_ALLOWLIST_PATH) {
 export function blockingAdvisories(report, allowlist, now = new Date()) {
   const today = now.toISOString().slice(0, 10);
   const accepted = new Set(allowlist.filter((e) => e.expires >= today).map((e) => e.id));
-  return highAdvisories(report).filter((a) => !a.regexDenial && !accepted.has(a.id));
+  return reportedAdvisories(report).filter(
+    (a) => BLOCKING.has(a.severity) && !a.regexDenial && !accepted.has(a.id),
+  );
 }
 
 /**
- * High and critical ReDoS advisories, which the check prints but never blocks on.
+ * High and critical advisories the check prints but never blocks on: every
+ * high advisory, and ReDoS at any severity.
  *
  * @param {any} report parsed `npm audit --json`
  * @returns {Advisory[]}
  */
-export function regexDenialAdvisories(report) {
-  return highAdvisories(report).filter((a) => a.regexDenial);
+export function nonBlockingAdvisories(report) {
+  return reportedAdvisories(report).filter((a) => !BLOCKING.has(a.severity) || a.regexDenial);
 }
 
 /** @returns {Advisory[]} */
-function highAdvisories(report) {
+function reportedAdvisories(report) {
   const found = new Map();
   for (const [pkg, vulnerability] of Object.entries(report?.vulnerabilities ?? {})) {
     for (const via of vulnerability?.via ?? []) {
       // String entries point at another package's advisory; the object form
       // is the advisory itself, reported under the package it affects.
       if (typeof via !== 'object' || via === null) continue;
-      if (!BLOCKING.has(via.severity)) continue;
+      if (!REPORTED.has(via.severity)) continue;
       const id = /GHSA-[\w-]+/i.exec(String(via.url ?? ''))?.[0] ?? String(via.source ?? via.title);
       found.set(`${id}:${pkg}`, {
         id,

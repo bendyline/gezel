@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   NodePtyUnavailableError,
   PersistentShell,
+  diedMidCommandLogLine,
   loadNodePty,
   scanDeviceAttributeRequests,
+  timedOutLogLine,
 } from './persistent-shell.js';
 
 const bashAvailable = process.platform !== 'win32' && existsSync('/bin/bash');
@@ -14,6 +16,48 @@ const itWindows = process.platform === 'win32' ? it : it.skip;
 // Bash's job-control warnings precede an external command's redirections.
 // Isolate the geometry probe's stdout at the shell-group level instead.
 const ptySizeCommand = '{ stty size; } 2>/dev/null';
+
+// The service log is kept for a week and attached to bug reports. A command
+// prints whatever it prints, so its output stays out of it.
+describe('log lines for a failed run', () => {
+  const token = `ghp_${'a1B2c3D4e5'.repeat(3)}a1B2c3`;
+
+  it("keeps a timed-out command's output out of the log", () => {
+    const output = `$ gh auth token\n${token}\nDB_PASSWORD=hunter2\nwaiting...`;
+    const line = timedOutLogLine('command', 300_000, output);
+    expect(line).toBe(
+      `command timed out after 300000ms; killing shell. ${output.length} chars of command output left out of the log.`,
+    );
+    expect(line).not.toContain('hunter2');
+    expect(line).not.toContain(token);
+  });
+
+  it('logs a stuck startup raw and escaped, with credential shapes redacted', () => {
+    const banner = `\x1b[?9001h\x1b[?1004h${'x'.repeat(700)}`;
+    const line = timedOutLogLine('initialization', 30_000, `${banner}\nGH_TOKEN=${token}\n\x1b[c`);
+    expect(line).toMatch(/^shell initialization timed out after 30000ms; killing shell\./);
+    expect(line).toContain('First output: "\\u001b[?9001h\\u001b[?1004h');
+    expect(line).toContain('GH_TOKEN=[REDACTED]');
+    expect(line).toContain('\\u001b[c');
+    expect(line).not.toContain(token);
+  });
+
+  it('redacts before slicing, so a token across the tail boundary leaves no piece', () => {
+    // The token starts 10 characters before the last 400, so slicing first
+    // would log all of it but its prefix, which no pattern recognizes.
+    const output = `${'.'.repeat(800)}${token}${'.'.repeat(400 - token.length + 10)}`;
+    const line = timedOutLogLine('initialization', 30_000, output);
+    expect(line).not.toContain(token.slice(10));
+    expect(line).toContain(`Last output (${output.length} chars)`);
+  });
+
+  it('keeps the output a dead shell left out of the log, but says whether there was any', () => {
+    expect(diedMidCommandLogLine(`Error: login failed for ${token}`)).toBe(
+      `shell died mid-command after ${`Error: login failed for ${token}`.length} chars of output (left out of the log)`,
+    );
+    expect(diedMidCommandLogLine('')).toMatch(/NO output captured/);
+  });
+});
 
 describe('optional node-pty runtime', () => {
   it('wraps an absent or unloadable native addon in a stable terminal error', async () => {

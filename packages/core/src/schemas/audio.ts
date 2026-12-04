@@ -43,6 +43,8 @@ export const AudioTranscribeRequestSchema = z.object({
   model: z.string().optional(),
   /** BCP-47 language hint. Whisper auto-detects when omitted. */
   language: z.string().optional(),
+  /** Request the time ranges supplied by the recognition engine. */
+  timestamps: z.boolean().optional(),
   /** Recent transcript used to contextually decode this audio window. */
   prompt: z.string().trim().min(1).max(AUDIO_TRANSCRIBE_PROMPT_MAX_CHARS).optional(),
   /** Project the audio belongs to. Defaults to 'default'. */

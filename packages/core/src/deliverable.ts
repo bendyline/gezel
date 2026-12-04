@@ -417,11 +417,16 @@ export function deliverableStep(opts: {
   };
   const gate = completionGate(produces, opts.selfId, opts.maxAttempts ?? 3);
   if (opts.artifact) {
-    // Only minBytes / sniff / contains checks can read the artifacts
-    // drawer; the rest (and the stdlib gate scripts) read the workspace
-    // and would judge the wrong tree — keep the honest subset.
+    // Redirect the standard file checks to the drawer and retain every
+    // author-supplied check that already declares that surface.
     gate.checks = (gate.checks ?? [])
-      .filter((c) => c.kind === 'minBytes' || c.kind === 'sniff' || c.kind === 'contains')
+      .filter(
+        (c) =>
+          c.kind === 'minBytes' ||
+          c.kind === 'sniff' ||
+          c.kind === 'contains' ||
+          ('artifact' in c && c.artifact === true),
+      )
       .map((c) => ({ ...c, artifact: true }) as GateCheck);
     delete gate.scripts;
   }

@@ -119,6 +119,9 @@ import run_2026_11_13_spark_speculative_decoding from './runs/2026-11-13-spark-s
 import run_2026_11_27_spark_inkling_qwen from './runs/2026-11-27-spark-inkling-qwen.json' with {
   type: 'json',
 };
+import run_2026_11_27_windows_spark_bonsai_native_0_1_63 from './runs/2026-11-27-windows-spark-bonsai-native-0-1-63.json' with {
+  type: 'json',
+};
 import run_docbench_fixes_0_2_2_2026_11_11 from './runs/docbench-fixes-0.2.2-2026-11-11.json' with {
   type: 'json',
 };
@@ -168,6 +171,7 @@ export const RUN_SHARDS: ScorecardDataset[] = [
   run_2026_11_11_windows_small_outcome_bare as unknown as ScorecardDataset,
   run_2026_11_13_spark_speculative_decoding as unknown as ScorecardDataset,
   run_2026_11_27_spark_inkling_qwen as unknown as ScorecardDataset,
+  run_2026_11_27_windows_spark_bonsai_native_0_1_63 as unknown as ScorecardDataset,
   run_docbench_fixes_0_2_2_2026_11_11 as unknown as ScorecardDataset,
   run_docbench_sweep_0_2_1_2026_11_10 as unknown as ScorecardDataset,
 ];

@@ -17,7 +17,7 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import * as tar from 'tar';
+import { unpackArchive } from './unpack-archive.js';
 
 /**
  * Sentinel filename — sha256 of the tarball that produced the install.
@@ -40,12 +40,13 @@ const STAGING_SUFFIX =
   /^\.staging-([1-9][0-9]{0,9})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * Read size for the tarball stream. Matches node-tar's own `maxReadSize`
- * default, which is what `tar.extract({ file })` would have used had we let
- * it open the file itself. Node's 64 KiB default would put ~10k extra loop
- * turns between us and a ~700 MB bundle for no benefit.
+ * Read size for the tarball stream. Each chunk is hashed and inflated on this
+ * thread in one go, and on a per-user first launch this thread is Electron's
+ * main one: 16 MB, node-tar's own default, held it for a quarter of a second
+ * at a time and cost a fresh 16 MB buffer each (see CLAUDE.md on big read
+ * streams there). Node's 64 KiB default is thousands of extra loop turns.
  */
-const TARBALL_READ_SIZE = 16 * 1024 * 1024;
+const TARBALL_READ_SIZE = 1024 * 1024;
 
 /**
  * Log a progress line once the completed share has advanced this far. Five
@@ -69,9 +70,10 @@ const PROGRESS_LOG_STEP = 5;
  *   - The .deb/.rpm/.pkg payloads benefit too — fewer inodes to install.
  *
  * The trade-off is a one-time extraction either at install time (system
- * service) or on first user launch (per-user spawn / embedded): about 20s in
- * a warm-cache Windows benchmark, but potentially several minutes under a
- * cold Defender scan. The startup splash makes that work explicit.
+ * service) or on first user launch (per-user spawn / embedded): 17 s for
+ * 34,579 files on Windows on ARM with Defender on, and 87-116 s while node-tar
+ * wrote them (see unpack-archive.ts). The startup splash makes that work
+ * explicit.
  *
  * On platforms with a machine service, the install-time extraction and the
  * first-launch one used to be the *same* work done twice — see
@@ -416,38 +418,39 @@ async function installTarball(
   let loggedPercent = 0;
   try {
     if (sharedReadOnly && process.platform === 'darwin') {
-      // Remove inherited ACLs once, before any descendants exist. node-tar
+      // Remove inherited ACLs once, before any descendants exist. Unpacking
       // writes modes, not ACLs; no per-file ACL repair is needed afterward.
       await promisify(execFile)('/bin/chmod', ['-N', staging]);
     }
-    const extractor = tar.extract({
-      cwd: staging,
-      strict: true,
-      preservePaths: false,
-      // node-tar preserves archive owners by default when running as root.
-      // Release archives used to record the CI runner's uid, so a root install
-      // chowned tens of thousands of daemon-code entries to whichever local
-      // account held that uid. The tree belongs to whoever extracts it.
-      preserveOwner: false,
-      ...(sharedReadOnly ? { noMtime: true, dmode: 0o755 } : {}),
-      onentry: (entry) => {
-        if (sharedReadOnly) {
-          // Do not restore CI uid/gid, writable/special bits, or private
-          // archive modes. Keep the staging root private until verification.
-          entry.mode =
-            resolve(staging, entry.path) === staging
-              ? 0o700
-              : entry.type === 'Directory' || ((entry.mode ?? 0) & 0o111) !== 0
-                ? 0o755
-                : 0o644;
-        }
+    const source = createReadStream(tarballPath, { highWaterMark: TARBALL_READ_SIZE });
+    source.on('data', (chunk: string | Buffer) => {
+      hash.update(chunk);
+      bytesRead += chunk.length;
+    });
+    // Entries belong to whoever extracts them: the unpacker never restores an
+    // owner. Release archives used to record the CI runner's uid, and node-tar
+    // restores owners by default as root, so a root install chowned tens of
+    // thousands of daemon-code entries to whichever account held that uid.
+    await unpackArchive({
+      source,
+      root: staging,
+      // Nor, for shared code, writable/special bits or private archive modes.
+      // The staging root itself stays private until verification.
+      ...(sharedReadOnly
+        ? {
+            modes: {
+              directory: 0o755,
+              file: (archived: number) => ((archived & 0o111) !== 0 ? 0o755 : 0o644),
+            },
+          }
+        : {}),
+      onEntry: (entry) => {
         // Directories are the one entry kind that leaves nothing countable
         // behind — the same rule `inventoryBundleArchivePaths` applies when
         // the release build computes `meta.fileCount`, so the two agree by
-        // construction. Hardlinks (`Link`) and symlinks both materialize as
-        // filesystem entries and count, which is what the old readdir walk
-        // did too; pnpm deploy trees contain both.
-        if (entry.type === 'Directory') return;
+        // construction. Hardlinks and symlinks both materialize as filesystem
+        // entries and count, which is what the old readdir walk did too.
+        if (entry.type === 'directory') return;
         extractedFileCount += 1;
         if (meta.fileCount <= 0) return;
         const percent = Math.floor((extractedFileCount / meta.fileCount) * 100);
@@ -459,31 +462,6 @@ async function installTarball(
           );
         }
       },
-    });
-    const source = createReadStream(tarballPath, { highWaterMark: TARBALL_READ_SIZE });
-    source.on('data', (chunk: string | Buffer) => {
-      hash.update(chunk);
-      bytesRead += chunk.length;
-    });
-    await new Promise<void>((resolveDone, reject) => {
-      let settled = false;
-      const fail = (err: unknown) => {
-        if (settled) return;
-        settled = true;
-        source.destroy();
-        reject(err instanceof Error ? err : new Error(String(err)));
-      };
-      // `close` is what node-tar's own file-mode extract resolves on: Unpack
-      // emits `end` only once every pending file write has landed, and the
-      // parser turns that into `close` on the next microtask.
-      extractor.on('close', () => {
-        if (settled) return;
-        settled = true;
-        resolveDone();
-      });
-      extractor.on('error', fail);
-      source.on('error', fail);
-      source.pipe(extractor);
     });
     logger?.info?.(
       `[supervisor] service bundle archive unpacked (${extractedFileCount}/${meta.fileCount} files); verifying`,

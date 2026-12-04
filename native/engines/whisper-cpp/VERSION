@@ -14,5 +14,5 @@
 #
 # License: MIT (https://github.com/ggml-org/whisper.cpp)
 upstream=https://github.com/ggml-org/whisper.cpp.git
-tag=v1.9.1
-commit=f049fff95a089aa9969deb009cdd4892b3e74916
+tag=v1.9.6
+commit=96ec4d9823e9d0211944172da35f9f29134af990

@@ -14,6 +14,21 @@ import type { LoopbackCert } from './http/cert.js';
 
 const log = createLogger('service');
 
+/** Withdraw the launch credentials and endpoints while still holding the home lock. */
+export async function clearRuntimeDiscovery(runtimeDir: string): Promise<void> {
+  for (const name of [
+    'pid',
+    'port',
+    'auth-token',
+    'service-role',
+    'cert.pem',
+    'cert-fingerprint',
+    'web-ui-token',
+  ]) {
+    await rm(join(runtimeDir, name), { force: true });
+  }
+}
+
 export async function writeRuntime(args: {
   paths: ReturnType<typeof gezelPaths>;
   port: number;

@@ -38,7 +38,7 @@ export interface ScriptedToolCall {
   arguments: Record<string, unknown>;
 }
 
-type Named = 'copilot' | 'openai' | 'ollama' | 'llama-cpp' | 'mlx' | 'ds4';
+type Named = 'copilot' | 'openai' | 'anthropic' | 'ollama' | 'llama-cpp' | 'mlx' | 'ds4';
 
 export interface MockCall {
   kind: 'create' | 'resume' | 'send' | 'disconnect';

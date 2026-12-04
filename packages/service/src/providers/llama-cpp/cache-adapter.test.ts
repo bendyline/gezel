@@ -757,6 +757,34 @@ describe('LlamaCppCacheAdapter — slot persistence + prefix sharing', () => {
     const subsequent = calls.filter((c) => c.action === 'save' || c.action === 'restore').length;
     expect(subsequent).toBe(0);
   });
+
+  it('pins a conversation it does not own to a slot and keeps it off disk', async () => {
+    const { calls, fetchImpl } = makeFetchSpy();
+    const a = new LlamaCppCacheAdapter({
+      resolveBaseUrl: async () => 'http://127.0.0.1:0',
+      slotCount: 1,
+      slotSavePath: tmp,
+      fetchImpl,
+    });
+    const slotActions = () => calls.filter((c) => c.url.includes('action='));
+
+    const pinned = await a.pinInMemory('host:chat-1');
+    expect(pinned).toEqual({ cache_prompt: true, id_slot: 0 });
+    expect(await a.pinInMemory('host:chat-1')).toEqual(pinned);
+    // Nothing was restored for it, and shutdown saves nothing under it.
+    expect(await a.flushAll()).toBe(0);
+    expect(slotActions()).toEqual([]);
+
+    // A stored session takes the slot: the conversation it displaces is not written out.
+    await a.prepareForSend('sess-1');
+    expect(slotActions().filter((c) => c.url.includes('action=save'))).toEqual([]);
+
+    // The reverse still holds: a pin saves the stored session it displaces.
+    calls.length = 0;
+    await a.pinInMemory('host:chat-2');
+    expect(slotActions().some((c) => c.url.includes('action=save'))).toBe(true);
+    expect(slotActions().some((c) => c.url.includes('action=restore'))).toBe(false);
+  });
 });
 
 describe('LlamaCppCacheAdapter — one-shot sessions', () => {

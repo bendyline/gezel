@@ -312,37 +312,74 @@
         "name": "Scope the rules",
         "role": "planner",
         "summary": "category taxonomy + matching rules + precedence",
-        "prompt": "Define the taxonomy and rules before categorizing. Step 1: load the transactions (date, description/merchant, amount, sign) and list the columns. Step 2: define the closed category set (the chart of accounts, e.g. Income, Office, Software, Travel, Meals, Utilities, Transfers, Uncategorized) — every transaction must land in exactly one. Step 3: define matching rules with precedence: explicit merchant→category patterns first, then heuristics (sign for income vs expense, amount bands, recurring-amount detection), and an Uncategorized fallback. Step 4: define the confidence rule and the review threshold (below which a row goes to a review queue rather than being force-categorized). Step 5: write an acceptance-criteria checklist ('every transaction categorized into exactly one in-set category', 'rule precedence applied deterministically', 'low-confidence rows queued for review', 'per-category totals reconcile to the input sum', 'no category invented outside the taxonomy'). Call write_task_note with taxonomy + rules + checklist and write notes/rules-scope.md. No categorizing yet.",
+        "prompt": "Open the statement and every accompanying import guide, household note or category map the user supplied. List the input filenames and what each contributes. Copy the required output shape, field names, units, sign convention, category labels and merchant rules into the scope. Where a household supplied no rules, propose categories from its actual transactions. An unfamiliar merchant code alone cannot establish a purchase category. List unresolved merchants for review. Record the transaction count and signed net from the statement as reconciliation targets. Write {{workPath}}/rules-scope.md and put the source paths, import contract and reconciliation targets in the task notes for the next gezel. Write two standalone labels in the scope: \"Source statement: <relative file>\" and \"Import instructions: <relative file>\". Use inline for pasted information or none for an absent guide. Transcribe field names verbatim from the statement headers and guide. A word describing the sign or the unit is not part of a field name unless it is in that header.",
         "produces": {
-          "path": "notes/rules-scope.md",
-          "kind": "markdown-notes"
-        }
+          "path": "{{workPath}}/rules-scope.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "extraChecks": [
+            {
+              "kind": "contains",
+              "file": "{{workPath}}/rules-scope.md",
+              "artifact": true,
+              "flags": "im",
+              "pattern": "^[ \\t#>*-]*Source statement[* \\t]*:[* `\\t]*\\S",
+              "label": "Source statement file or inline"
+            },
+            {
+              "kind": "contains",
+              "file": "{{workPath}}/rules-scope.md",
+              "artifact": true,
+              "flags": "im",
+              "pattern": "^[ \\t#>*-]*Import instructions[* \\t]*:[* `\\t]*\\S",
+              "label": "Import instructions file or inline"
+            }
+          ]
+        },
+        "gateScripts": [
+          {
+            "name": "checkExpenseLedger",
+            "scope": "standard",
+            "inputs": { "scopeFile": "{{workPath}}/rules-scope.md" }
+          }
+        ]
       },
       {
         "id": "categorize",
         "name": "Categorize transactions",
         "role": "developer",
         "summary": "apply rules, assign category + confidence, queue doubts",
-        "prompt": "Categorize every transaction to the locked taxonomy. Step 1: for each transaction, apply the rules in precedence order — explicit merchant match first, then heuristics, then Uncategorized. Step 2: assign exactly one in-set category plus a confidence and a short reason (which rule fired). Step 3: route rows below the review threshold to a review queue flag rather than forcing a category. Step 4: produce the categorized ledger (the input columns plus category, confidence, reason, needs_review) in the chosen format. Step 5: compute per-category totals and a grand total and confirm the grand total equals the sum of the input amounts. Call write_task_note with the output path, the per-category totals, and the count of rows queued for review.",
+        "prompt": "Read the original statement and its accompanying household rules yourself, including the import guide if supplied. Write ledger.json in the requested import shape. Preserve source IDs, merchant text and signed amounts at the original precision. Return refunds to the category of their matched purchase when the household uses that convention. Apply explicit merchant rules first. For an unidentified charge, use the household fallback and set the review flag. Document uncertainty without assigning the merchant a business type. Include the signed net and other fields promised to the importing app. Count the ledger entries and sum the signed amounts before saving. If an earlier review requested a correction, use it. For JSON imports preserve the literal key spelling and nesting in the guide and statement. An amount can be signed without changing the source column name. Put a total at the level requested by the importer. Correct the file when the import check reports a mismatch.",
         "produces": {
           "path": "ledger.json",
           "kind": "json"
-        }
+        },
+        "gateScripts": [
+          {
+            "name": "checkExpenseLedger",
+            "scope": "standard",
+            "inputs": {
+              "file": "ledger.json",
+              "scopeFile": "{{workPath}}/rules-scope.md"
+            }
+          }
+        ]
       },
       {
         "id": "review",
         "name": "Review the ledger",
         "role": "reviewer",
         "summary": "closed taxonomy, reconciliation, review queue",
-        "prompt": "Review the categorized ledger against the rules scope. Step 1: confirm the file parses and every transaction has exactly one category drawn only from the closed taxonomy — no invented categories. Step 2: confirm rule precedence was applied — spot-check that explicit merchant matches beat heuristics. Step 3: confirm low-confidence rows are flagged needs_review rather than force-fit, and that the queue is non-empty if genuinely ambiguous rows exist. Step 4: confirm reconciliation — per-category totals sum to the grand total and the grand total equals the input sum (flag any penny drift). Step 5: spot-check 5 categorizations for correctness. Write PASS/FAIL per criterion to notes/review.md and task notes; on failure, name the rows and loop back to categorize.",
+        "prompt": "Reopen the source statement, the household rules and ledger.json. Verify the importer can read the actual top-level structure and field types. Match every source transaction by ID and check the sign, category, and review flag, including refunds and unidentified charges. Compare the reported net to the signed sum. Write {{workPath}}/review.md with any corrections by ID and preserve the evidence in the task notes.",
         "produces": {
-          "path": "notes/review.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/review.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       }
     ],
     "evaluate": {
-      "prompt": "Open ledger.json and verify every criterion from notes/rules-scope.md. Confirm it parses, every transaction has exactly one category from the closed taxonomy (none invented), rule precedence held (explicit merchant matches beat heuristics — spot-check), low-confidence rows are flagged for review rather than force-fit, and totals reconcile (per-category sums equal the grand total which equals the input sum). Write PASS/FAIL per criterion; on any failure, name the rows and loop back to categorize.",
+      "prompt": "Compare ledger.json to the source statement and the original import guide. Check all input IDs appear once, the requested schema and labels are used, refunds preserve their sign and category, unsupported merchant matches go to review, and the declared total reconciles. Identify each mismatch by field or ID so the categorizing gezel can repair it.",
       "loopBackTo": "categorize",
       "deliverable": {
         "path": "ledger.json",
@@ -350,9 +387,21 @@
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.9",
+      "releasedAt": "2026-12-01T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
+    },
+    "minGezelVersion": "1.26336"
   },
   {
     "id": "doc-intake-pipeline",
@@ -728,10 +777,32 @@
         "name": "Scope the ledger",
         "role": "planner",
         "summary": "per-receipt schema, categories, reconciliation rules",
-        "prompt": "Define the ledger contract before reading receipts. Step 1: identify the receipts folder and the file types (jpg, png, pdf). Step 2: define the per-receipt schema (file, vendor, date, currency, line items[{desc, amount}], subtotal, tax, total, category, confidence, needs_review). Step 3: define the closed expense-category set (e.g. Meals, Travel, Supplies, Software, Other) — every receipt gets exactly one. Step 4: define the math/reconciliation rule — sum(line items) + tax should equal total within a small tolerance; a mismatch sets needs_review. Step 5: define normalization (dates → ISO, amounts numeric to two decimals, a single output currency or a currency column) and the confidence threshold below which a row is flagged. Step 6: write an acceptance-criteria checklist ('every receipt file produces a row', 'amounts numeric and dates ISO', 'total reconciles to line items + tax within tolerance else flagged', 'category is in-set', 'low-confidence reads flagged for review', 'a grand total across receipts is reported'). Call write_task_note with schema + categories + rules + checklist and write notes/scope.md. No OCR yet.",
+        "prompt": "Read the owner’s import guide and save {{workPath}}/inventory.json with `write_artifact`. Set importInstructions to the guide’s exact surface and path. If the owner supplied rules directly, set importInstructions to null and copy those rules into rules. Whole-folder selection: {{scanSurface}} / {{scanFolder}}. When a folder was selected in the form, Gezel lists and fills its sources for you. With no folder selection, list the location named by the owner using list_artifacts or list_dir and set sources to the individual receipts, each with its exact surface and path. For a folder requested in full without the form, also list it under folders. Use the actual filenames and leave all original scans intact.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/inventory.json",
+          "kind": "json",
+          "artifact": true,
+          "minBytes": 15
+        },
+        "gateScripts": [
+          {
+            "name": "checkReceiptInventory",
+            "scope": "standard",
+            "inputs": {
+              "scopeFile": "{{workPath}}/inventory.json",
+              "selectedFolder": "{{scanFolder}}",
+              "selectedSurface": "{{scanSurface}}"
+            }
+          }
+        ],
+        "onExit": {
+          "name": "finalizeReceiptInventory",
+          "scope": "standard",
+          "inputs": {
+            "scopeFile": "{{workPath}}/inventory.json",
+            "selectedFolder": "{{scanFolder}}",
+            "selectedSurface": "{{scanSurface}}"
+          }
         }
       },
       {
@@ -739,26 +810,37 @@
         "name": "OCR and extract",
         "role": "developer",
         "summary": "read each receipt, extract fields, categorize, reconcile",
-        "prompt": "Process every receipt into a ledger row to the locked schema. Step 1: list the folder and, for each receipt, use the available OCR/vision capability to read the text. Step 2: extract vendor, date, line items, subtotal, tax, and total; normalize dates to ISO and amounts to numbers. Step 3: assign exactly one in-set category from the vendor/items. Step 4: reconcile — check sum(line items)+tax ≈ total within tolerance; on mismatch or low OCR confidence, set needs_review with a note rather than silently trusting it. Step 5: write all rows to the output file (JSON), confirm it parses, and compute a grand total across receipts. Do not skip any receipt; if one is unreadable, still emit a row flagged needs_review. Call write_task_note with the output path, the receipt count, and how many are flagged.",
+        "prompt": "Open {{workPath}}/inventory.json and the original import guide at importInstructions. Use the complete sources saved in the inventory. Pass each path exactly as shown. For a drawer image use describe_image with mode ocr or read_image_as_base64 with artifact true. For a workspace image use read_image_as_base64 with artifact false. For PDFs read the document on its listed surface. If a tool says file missing, list the original folder and correct the path. Read the pixels or document for every selected receipt. Write ledger.json in the workspace using the exact import keys and requested categories. Record printed items, costs and totals. Retain and flag any conflicting printed figures with a note. An unreadable amount is null with a review flag; zero requires a printed zero. Sum the readable printed totals by currency following the guide.",
         "produces": {
           "path": "ledger.json",
           "kind": "json"
-        }
+        },
+        "gateScripts": [
+          {
+            "scope": "standard",
+            "name": "checkReceiptInventory",
+            "inputs": {
+              "scopeFile": "{{workPath}}/inventory.json",
+              "file": "ledger.json"
+            }
+          }
+        ]
       },
       {
         "id": "verify",
         "name": "Verify the ledger",
         "role": "reviewer",
         "summary": "coverage, reconciliation, normalization, review flags",
-        "prompt": "Verify the ledger against scope. Step 1: confirm the file parses and there is one row per receipt file in the folder — none skipped. Step 2: confirm amounts are numeric to two decimals and dates are ISO. Step 3: confirm reconciliation ran — rows where line items + tax do not match the total within tolerance are flagged needs_review, and clean rows actually balance (re-check 3 by hand). Step 4: confirm categories are all in-set and low-confidence/unreadable receipts are flagged rather than silently accepted. Step 5: confirm the grand total equals the sum of the row totals. Write PASS/FAIL per criterion to notes/verify.md and task notes; on failure, name the receipts and loop back to extract.",
+        "prompt": "Open {{workPath}}/inventory.json, the original guide, ledger.json, and each source using the inventory paths. Confirm each receipt appears once with the requested key names. Compare printed values, currency, arithmetic, flags and explanations. Record your findings and any exact correction in {{workPath}}/verify.md.",
         "produces": {
-          "path": "notes/verify.md",
+          "path": "{{workPath}}/verify.md",
+          "artifact": true,
           "kind": "markdown-notes"
         }
       }
     ],
     "evaluate": {
-      "prompt": "Open ledger.json and verify every criterion from notes/scope.md: one row per receipt file (none skipped, unreadable ones flagged), amounts numeric to two decimals and dates ISO, reconciliation flags rows where line items + tax do not match the total within tolerance while clean rows balance (re-check 3 by hand), categories all in-set, low-confidence reads flagged, and the grand total equals the sum of row totals. Write PASS/FAIL per criterion; on any failure, name the receipts and loop back to extract.",
+      "prompt": "Read ledger.json and {{workPath}}/verify.md. Check that the household can import the rows, find each original receipt, reconcile the totals, and see which entries need attention and why. A scan with conflicting figures should retain the printed values and an open review flag. Send back a missing row or unsupported amount with its filename.",
       "loopBackTo": "extract",
       "deliverable": {
         "path": "ledger.json",
@@ -766,9 +848,40 @@
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.9",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "minGezelVersion": "1.26336",
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        },
+        "scanFolder": {
+          "type": "string",
+          "title": "Use every scan in this folder",
+          "description": "Optional exact project-relative folder. Enter a folder only when every scan directly in it should be included. Leave empty for individually selected files.",
+          "default": ""
+        },
+        "scanSurface": {
+          "type": "string",
+          "title": "Where the folder is stored",
+          "description": "Choose the project drawer for attachments or the workspace for files you keep with the project.",
+          "enum": ["artifact", "workspace"],
+          "default": "artifact"
+        }
+      }
+    },
+    "toolsets": [
+      {
+        "toolsetId": "builtin.images",
+        "reason": "Read the visible amounts from receipt scans."
+      }
+    ]
   },
   {
     "id": "subscription-audit",
@@ -789,10 +902,11 @@
         "name": "Scope the audit",
         "role": "data-analyst",
         "summary": "recurrence rule, monthly normalization, recommendation criteria",
-        "prompt": "Define the audit method before analyzing. Step 1: identify the input (a transactions file, or a list of services with amount + cadence) and its columns. Step 2: define the recurrence-detection rule — what makes a charge a subscription (same/near merchant recurring at a regular interval: monthly/quarterly/annual, within an amount tolerance). Step 3: define normalization to a comparable monthly cost (annual ÷ 12, quarterly ÷ 3) so everything is apples-to-apples, and the total monthly and annual run-rate. Step 4: define the flags and recommendation criteria — duplicate/overlapping services, a price increase vs the prior occurrence, and 'zombie' candidates (high cost and/or low apparent usage) — and how to rank cancel candidates (e.g. by annual cost × redundancy). Step 5: write an acceptance-criteria checklist ('every recurring charge detected and listed', 'each normalized to monthly correctly', 'duplicates and price hikes flagged with evidence', 'a ranked cancel/keep recommendation per subscription', 'monthly and annual totals reported', 'no recommendation without supporting data'). Call write_task_note with the rule + normalization + criteria + checklist and write notes/scope.md. No analysis yet.",
+        "prompt": "List and read the supplied statements and accompanying notes about billing and usage. In {{workPath}}/scope.md identify the sources and record the cadence and use explicitly reported for each named service. Include a documented annual renewal even if only one charge appears in the statement. A single charge by itself can be unresolved or a one-off. Distinguish those cases. Set the normalization rule for monthly, quarterly and annual costs, the period and currency used, and the basis for any keep or cancel recommendation. Pass the source paths and the documented exceptions to the next gezel via task notes.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -800,35 +914,72 @@
         "name": "Detect and analyze",
         "role": "data-analyst",
         "summary": "find recurring charges, normalize, flag, rank",
-        "prompt": "Analyze the input to the locked rule. Step 1: group transactions by normalized merchant and detect recurring series matching the cadence + amount-tolerance rule. Step 2: for each detected subscription, record name, cadence, last amount, normalized monthly cost, and first/last seen. Step 3: compute flags from the evidence — duplicates/overlaps (two services in the same category), price increases (this amount > prior occurrence), and zombie candidates per the criteria. Step 4: rank cancel candidates by the agreed scoring and compute the total monthly and annual run-rate plus the potential savings if the cancel candidates are dropped. Step 5: write the structured findings (the per-subscription table + totals + flags) to a notes file so the report phase has clean inputs. Call write_task_note with the subscription count, the monthly/annual totals, and the top cancel candidates.",
+        "prompt": "Read the statement and household billing notes. Reconcile each service across both. In {{workPath}}/analyze.md make a recurring-bills table with the columns Service | Currency | Charge | Bills per year | Decision. Use the source currency code and a numeric charge per bill. Write 12 for monthly, 4 for quarterly, 1 for annual, or the documented number of bills per year. Use Keep, Cancel, or Review, and add columns for the monthly equivalent, annual cost, evidence and reason. Count a plan only once even when several monthly charges appear. Explain one-off purchases and uncertain prices or cadences separately. If no recurring cost is confirmed, write “No confirmed recurring charges” on its own line and explain why. Use a cost summary table with the columns Currency | Monthly total | Annual total | Monthly savings | Annual savings. Keep currencies separate. Include every confirmed plan in current spending. Savings are the costs of plans proposed for cancellation. Give the per-service savings alongside the recommendation. The workflow checks the arithmetic against the recurring-bills table. If it returns a corrected summary, copy the values after checking the charges and decisions. Write the analysis before handing off.",
         "produces": {
-          "path": "notes/analyze.md",
-          "kind": "markdown-notes"
-        }
+          "path": "{{workPath}}/analyze.md",
+          "kind": "markdown-notes",
+          "artifact": true
+        },
+        "gateScripts": [
+          {
+            "name": "checkSubscriptionTotals",
+            "scope": "standard",
+            "inputs": {
+              "analysisFile": "{{workPath}}/analyze.md",
+              "file": "{{workPath}}/analyze.md"
+            }
+          }
+        ]
       },
       {
         "id": "report",
         "name": "Write the report",
         "role": "copywriter",
         "summary": "evidence-backed cancel/keep recommendation report",
-        "prompt": "Write the subscription audit report from the analysis. Step 1: open with a headline summary — total monthly spend, annual run-rate, and the potential savings. Step 2: include a clear table of every detected subscription: name, cadence, monthly-normalized cost, annual cost, and any flags (duplicate, price hike, zombie). Step 3: give a prioritized recommendations section — cancel/keep/review per subscription, ordered by impact, each with a one-line rationale tied to the evidence (cost, redundancy, price change). Step 4: ensure every recommendation traces to a fact in the analysis — no unsupported claims. Step 5: close with the total savings if the recommended cancels are actioned. Write the report as a markdown report with section headers. Call write_task_note with the report path and the headline savings figure.",
+        "prompt": "Read {{workPath}}/analyze.md from the artifacts drawer and the supplied renewal notes. Write {{workPath}}/report.md for the household. Copy the checked cost summary from the analysis. Use a cost summary table with the columns Currency | Monthly total | Annual total | Monthly savings | Annual savings. Keep currencies separate. Include every confirmed plan in current spending. Savings are the costs of plans proposed for cancellation. Give the per-service savings alongside the recommendation. List each service with cadence, monthly equivalent, annual cost, usage and a reason to keep, cancel or review. Explain excluded one-off purchases and unresolved charges. Describe suggested cancellations as choices the person can make. If the analysis found no confirmed recurring charges, carry that conclusion into the report.",
         "produces": {
-          "path": "report.md",
-          "kind": "markdown-report"
-        }
+          "path": "{{workPath}}/report.md",
+          "kind": "markdown-report",
+          "artifact": true,
+          "minBytes": 200
+        },
+        "gateScripts": [
+          {
+            "name": "checkSubscriptionTotals",
+            "scope": "standard",
+            "inputs": {
+              "analysisFile": "{{workPath}}/analyze.md",
+              "file": "{{workPath}}/report.md"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "Open report.md (and notes/analyze.md) and verify every criterion from notes/scope.md: every recurring charge is detected and listed, each is normalized to a monthly cost correctly (re-check 2 conversions), duplicates and price hikes are flagged with evidence, every cancel/keep recommendation is ranked by impact and backed by a fact in the data, and monthly + annual totals plus potential savings are reported. Confirm no recommendation lacks supporting evidence. Write PASS/FAIL per criterion; on any failure, name the gap and loop back to report.",
+      "prompt": "Check the final report against the original statement and household notes. Confirm explicitly documented renewals are included, one-off purchases are excluded, and the recommendations reflect actual use. Recalculate the monthly and annual totals and the savings from the proposed changes. Name any missing service or incorrect amount in your review.",
       "loopBackTo": "report",
       "deliverable": {
-        "path": "report.md",
-        "kind": "markdown-report"
+        "path": "{{workPath}}/report.md",
+        "kind": "markdown-report",
+        "artifact": true,
+        "minBytes": 200
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.8",
+      "releasedAt": "2026-12-01T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
+    },
+    "minGezelVersion": "1.26336"
   }
 ]

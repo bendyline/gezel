@@ -1,4 +1,5 @@
 /** Pure task intent and tool-surface policy shared by local inference backends. */
+import { isExpectedImageDeliverablePath } from '../deliverable-paths.js';
 import type { FileTurnIntent } from '../schemas/file-turn-intent.js';
 import { downgradeReasoningDepthKwargs } from './reasoning-depth.js';
 
@@ -145,10 +146,14 @@ export function isDirectCreateSourceWritePrompt(prompt: string): boolean {
  * Qwen 3.8 wrote from memory and the factual-writing check refused it,
  * Inkling 2 Mini declined to invent the brief (2026-11-27). Read on the raw
  * prompt, since the name sits in backticks. A writing tool named first
- * ("Your next tool call must be `write_file`") is still a write.
+ * ("Your next tool call must be `write_file`") is still a write. The handoff
+ * deliverable line's "Your first assistant action should be the tool call
+ * `generate_image(...)`" names its first call the same way.
  */
 const CALL_FIRST_RE =
-  /\b(?:first,?\s+(?:call|use|run)|(?:start|begin)\s+(?:by\s+)?(?:calling|using|running|with)|(?:first|next)\s+tool\s+call\s+(?:must|should)\s+be)\s+`([A-Za-z_][\w.-]*)|\b(?:call|use|run)\s+`([A-Za-z_][\w.-]*)`\s+first\b/gi;
+  /\b(?:first,?\s+(?:call|use|run)|(?:start|begin)\s+(?:by\s+)?(?:calling|using|running|with)|(?:first|next)\s+tool\s+call\s+(?:must|should)\s+be|(?:first|next)\s+(?:assistant\s+)?action\s+(?:must|should)\s+be\s+(?:the\s+)?(?:tool\s+)?call)\s+`([A-Za-z_][\w.-]*)|\b(?:call|use|run)\s+`([A-Za-z_][\w.-]*)`\s+first\b/gi;
+/** The handoff line `formatExpectedDeliverableAnnotation` writes for a raster deliverable. */
+const IMAGE_DELIVERABLE_RE = /\[Deliverable expected as an IMAGE FILE at\b/i;
 const WRITING_TOOL_RE =
   /^(?:write|append|replace|insert|create|save|apply|copy|rename|delete|make)_/i;
 
@@ -246,11 +251,21 @@ export function isImmediateFileWritePrompt(
   );
 }
 
+/**
+ * A raster image is made by the image tool, never by `write_file`, so a turn
+ * that creates one is never narrowed to `write_file` alone. Illustrator
+ * handoffs for `sunset.png` were, because their "do NOT call `write_file`" and
+ * "Do NOT build a website" read as a create request: with no other tool on
+ * offer, qwen3.8-27b wrote "placeholder" into the PNG until the turn aborted
+ * (tool-routing-image, 3 of 5 handoffs, 2026-12-02).
+ */
 export function isImmediateFileWriteTurn(
   prompt: string,
   tools: LocalChatCompletionTool[] | undefined,
   intent?: FileTurnIntent,
 ): boolean {
+  if (intent?.kind === 'create-file' && isExpectedImageDeliverablePath(intent.path)) return false;
+  if (!intent && IMAGE_DELIVERABLE_RE.test(prompt)) return false;
   return (
     hasWriteFileTool(tools) &&
     !isFileRepairPrompt(prompt, intent) &&

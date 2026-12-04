@@ -1884,6 +1884,105 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     });
   });
 
+  it('turns Qwen4 reasoning off with reasoning_effort=off on constrained turns', async () => {
+    // Qwen4's template raises "Conflicting thinking settings" for
+    // enable_thinking=false beside low, so the usual downgrade would fail the
+    // request inside llama-server's template instead of reaching write_file.
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return sseResponse([
+        {
+          choices: [
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_write',
+                    type: 'function',
+                    function: {
+                      name: 'write_file',
+                      arguments: '{"path":"index.html","content":"<!doctype html>"}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://qwen4.test' });
+    const session = await provider.createSession({
+      systemMessage: 'sys',
+      model: 'qwen4-35b-a3b-q4',
+      tuning: {
+        sampling: { maxTokens: 16384 },
+        reasoning: { enableThinking: true, templateKwargs: { reasoning_effort: 'xhigh' } },
+        output: {},
+        promptTags: {},
+        wasThinking: true,
+      },
+      externalTools: [
+        {
+          name: 'write_file',
+          description: 'Write a file.',
+          parameters: { type: 'object', additionalProperties: true },
+        },
+      ],
+    });
+
+    await session.sendAndWait(
+      'First move: create the workspace deliverable at workspace/index.html',
+    );
+
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.chat_template_kwargs).toEqual({
+      enable_thinking: false,
+      reasoning_effort: 'off',
+    });
+  });
+
+  it('sends Qwen4 reasoning_effort=off when a profile turned thinking off over a base effort', async () => {
+    // `instruct` declares only enableThinking: false, and the deep merge keeps
+    // the catalog base's reasoning_effort beside it.
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return sseResponse([
+        { choices: [{ index: 0, delta: { content: 'Hello.' } }] },
+        { choices: [{ index: 0, finish_reason: 'stop' }] },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://qwen4.test' });
+    const session = await provider.createSession({
+      systemMessage: 'sys',
+      model: 'qwen4-35b-a3b-q4',
+      tuning: {
+        sampling: { maxTokens: 4096 },
+        reasoning: { enableThinking: false, templateKwargs: { reasoning_effort: 'high' } },
+        output: {},
+        promptTags: {},
+        wasThinking: false,
+      },
+    });
+
+    await session.sendAndWait('Say hello.');
+
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]?.chat_template_kwargs).toEqual({
+      enable_thinking: false,
+      reasoning_effort: 'off',
+    });
+  });
+
   it.each([
     { model: 'lfm2.5-24b-a2b-q4', expected: 1024 },
     { model: 'inkling2-mini-26b-nvfp4', expected: 1024 },
@@ -9479,6 +9578,40 @@ describe('LlamaCppSession graceful context-overflow handling', () => {
     expect(toolMsgs[3]!.content).toContain('x'.repeat(3_000));
     // The user message that opened the turn is never touched.
     expect(internal.messages[internal.currentTurnStartIdx]!.content).toBe('do the thing');
+  });
+
+  it('a shortened result keeps the line the turn’s request was reading for', async () => {
+    // Eight files read in one turn, four with a decision mid-file: the head
+    // and tail alone left a 4B model one decision of four (2026-12-02).
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://llama.test', numCtx: 2_000 });
+    const session = await provider.createSession({ systemMessage: 'sys' });
+    const internal = session as unknown as {
+      currentTurnStartIdx: number;
+      messages: Array<{ role: string; content: string; tool_call_id?: string }>;
+      condenseInTurnToolResults: () => number;
+      submittedToolResults: WeakSet<object>;
+    };
+    internal.currentTurnStartIdx = internal.messages.length;
+    internal.messages.push({
+      role: 'user',
+      content: 'Read the four files. Some contain a line starting DECISION. List the decisions.',
+    });
+    for (let i = 0; i < 4; i++) {
+      internal.messages.push({ role: 'assistant', content: '' });
+      internal.messages.push({
+        role: 'tool',
+        content: `${'filler text. '.repeat(120)}\nDECISION: file ${i} settled on plan ${i}.\n${'more filler. '.repeat(120)}`,
+        tool_call_id: `call-${i}`,
+      });
+    }
+    for (const message of internal.messages) internal.submittedToolResults.add(message);
+
+    expect(internal.condenseInTurnToolResults()).toBeGreaterThan(0);
+
+    const toolMsgs = internal.messages.filter((m) => m.role === 'tool');
+    expect(toolMsgs[0]!.content.length).toBeLessThan(1_000);
+    expect(toolMsgs[0]!.content).toContain('DECISION: file 0 settled on plan 0.');
+    expect(toolMsgs[1]!.content).toContain('DECISION: file 1 settled on plan 1.');
   });
 
   it('in-turn condensation reports 0 when there is nothing safely shrinkable', async () => {

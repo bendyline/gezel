@@ -1,5 +1,6 @@
 import {
   autoCompactedNotice,
+  contextLimitTokens,
   createLogger,
   isOllamaReasoningModel,
   isProjectStartingCall,
@@ -457,8 +458,6 @@ interface OllamaSessionDeps {
   terminalToolPolicy?: NonNullable<SessionOpts['terminalToolPolicy']>;
 }
 
-/** See `MID_LOOP_COMPACT_RATIO` in llama-cpp/provider.ts. */
-const MID_LOOP_COMPACT_RATIO = 0.7;
 const MID_LOOP_COMPACT_MIN_PRIOR = 4;
 
 /**
@@ -610,8 +609,8 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
     if (this.compactedThisTurn) return;
     if (!this.deps.requestCompaction) return;
     const estimatedTokens = Math.ceil(this.estimatePromptChars() / 4);
-    const ratio = estimatedTokens / this.deps.numCtx;
-    if (ratio < MID_LOOP_COMPACT_RATIO) return;
+    // The limit every local turn shares (core context-policy.ts).
+    if (estimatedTokens < contextLimitTokens(this.deps.numCtx)) return;
     const prior: Array<{ role: string; content: string }> = [];
     for (let i = 1; i < this.currentTurnStartIdx; i++) {
       const m = this.messages[i]!;

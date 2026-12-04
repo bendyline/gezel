@@ -248,9 +248,9 @@ import {
   buildKickoffStepDescription,
   buildKickoffTaskDescription,
   buildTypedKickoffStep,
-  defaultDeliverableForBrief,
   documentProducerRole,
   inferSourceDeliverablePath,
+  kickoffDeliverable,
   kickoffTaskTitle,
   shouldPromoteStartJobToProject,
   typedKickoffWatch,
@@ -324,6 +324,7 @@ import {
   distributionWithheldTools,
   resolveToolNameSpelling,
 } from './tool-inventory.js';
+import { transcriptionResult } from './transcription-result.js';
 import {
   type FileContent,
   formatValidateResult,
@@ -8002,9 +8003,9 @@ async function runPromotedStartJobAsProject(input: {
     // petshop promotes here and got no gate). Same crew
     // treatment as start_project: roles intact, gate on the real
     // deliverable. Best-effort: no match → ad-hoc task, as before.
-    const deliverable = defaultDeliverableForBrief({
+    const deliverable = kickoffDeliverable({
       ...brief,
-      taskDescription: effectiveTaskDescription,
+      ...(input.kickoffMessage ? { kickoffNote: input.kickoffMessage } : {}),
     });
     // No file to gate on (unnamed code work) → the ad-hoc task below.
     const craftbookPick = deliverable ? await pickCraftbookForBrief(project.id, brief) : null;
@@ -8432,9 +8433,9 @@ async function runStartProject(
     // deliverables (wild-caught: interface-contract / tool-routing
     // pinned but auto-advanced 0×). Best-effort: no match (or build-loop
     // unavailable) → an ad-hoc plan-and-execute task, exactly as before.
-    const deliverable = defaultDeliverableForBrief({
+    const deliverable = kickoffDeliverable({
       ...brief,
-      taskDescription: effectiveTaskDescription,
+      ...(kickoffMessage ? { kickoffNote: kickoffMessage } : {}),
     });
     const briefText = `${brief.name} ${brief.about} ${brief.taskDescription ?? ''} ${effectiveTaskDescription}`;
     // A document nobody named still gets the loop's gates and one writer:
@@ -8951,9 +8952,9 @@ async function runFlatProject(
     // book would try to recruit (step-role resolution is server-side),
     // which contradicts solo; collapsing keeps phase + gate discipline for
     // one worker. No confident match (or build-loop unavailable) → ad-hoc.
-    const deliverable = defaultDeliverableForBrief({
+    const deliverable = kickoffDeliverable({
       ...brief,
-      taskDescription: effectiveTaskDescription,
+      ...(kickoffMessage ? { kickoffNote: kickoffMessage } : {}),
     });
     const sourceDeliverablePath =
       deliverable && !deliverable.document ? deliverable.path : undefined;
@@ -11116,6 +11117,10 @@ server.tool(
       .string()
       .optional()
       .describe('Manifest id of the STT model. Defaults to the first installed.'),
+    timestamps: z
+      .boolean()
+      .optional()
+      .describe('Include the recorded start and end times of recognized speech segments.'),
     language: z
       .string()
       .optional()
@@ -11127,11 +11132,11 @@ server.tool(
         audio: args.audio,
         ...(args.model ? { model: args.model } : {}),
         ...(args.language ? { language: args.language } : {}),
+        ...(args.timestamps ? { timestamps: true } : {}),
         projectId,
       });
-      const head = `Transcribed in ${(res.durationMs / 1000).toFixed(1)}s${res.language ? ` (${res.language})` : ''}.`;
       return {
-        content: [{ type: 'text' as const, text: `${head}\n\n${res.text}` }],
+        content: [{ type: 'text' as const, text: transcriptionResult(res, args.timestamps) }],
       };
     } catch (err) {
       let msg = err instanceof Error ? err.message : String(err);

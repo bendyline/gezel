@@ -10,6 +10,17 @@ subcategory:
 ---
 # Model scorecard
 
+## Results by test round
+
+### Every result in one table {[dataTable src=../assets/scorecards/all-results.csv previewRows=5000 follow=scorecard group=run_id columns=model,suite,pass_rate_pct,judge_score,decode_tok_s,prefill_tok_s,device,started_at,run_id,successes,attributable_trials,rate_quotable,engine,perf_source,scope]}
+
+[Download every result as CSV](../assets/scorecards/all-results.csv); the file
+adds per-rubric judge scores, memory, context, and build details.
+
+::handboek-model-scorecard{suites=core,productivity,developer,complex-work}
+
+## About these results
+
 These are measured task outcomes. Each pass count records attempts that met
 the automatic checks on a real machine. Artifact reviews can reveal missing
 requirements or defects that those checks missed.
@@ -19,8 +30,6 @@ what these numbers do not tell you. Each round states its repeat count; jobs
 run fewer than three times show counts rather than percentages. A job passes
 when its automatic checks pass, and runs lost to
 machine trouble are set aside rather than blamed on the model.
-
-## Results by test round
 
 Focused reruns are labeled as subsets and retain their own round. They can
 verify a fix, but do not replace a full-suite comparison. Round notes explain
@@ -45,14 +54,6 @@ What is in each set, test by test:
 - [Office and knowledge work](how-we-test-models.md#productivity-13-tests) — 13 tests
 - [Engineering work](how-we-test-models.md#engineering-10-tests) — 10 tests
 - [Complex workflows](how-we-test-models.md#complex-workflows-9-tests) — 9 tests
-
-### Every result in one table {[dataTable src=../assets/scorecards/all-results.csv previewRows=5000 follow=scorecard group=run_id columns=model,suite,pass_rate_pct,judge_score,decode_tok_s,prefill_tok_s,device,started_at,run_id,successes,attributable_trials,rate_quotable,engine,perf_source,scope]}
-
-Every round laid end to end, one row per round, task set, and model, grouped
-by round, newest first. [Download every result as CSV](../assets/scorecards/all-results.csv);
-the file adds per-rubric judge scores, memory, context, and build details.
-
-::handboek-model-scorecard{suites=core,productivity,developer,complex-work}
 
 ::handboek-scorecard-notes
 
@@ -115,10 +116,12 @@ without any model changing.
 not always better: on office work in particular, some smaller models beat
 larger ones, and a model family's habits matter more than its size.
 
-**Every result in one table** sets every round's rows side by side, under the
-column names the download uses. `pass_rate_pct` counts only the attempts the
-model was responsible for, and `rate_quotable` is `no` where a job ran fewer
-than three times, so read that figure as a count. `judge_score` is the one
+**The results table** has one row per round, task set, and model, grouped by
+round with the newest first, under the column names the download uses. On
+gezel.com it sits under the pickers, and the key above them gives the pickers,
+the table, and its charts the whole window. `pass_rate_pct` counts only the
+attempts the model was responsible for, and `rate_quotable` is `no` where a
+job ran fewer than three times, so read that figure as a count. `judge_score` is the one
 place task rubrics are averaged: a summary across a round's rubrics, weighted
 by how many pieces each covered, and fair to compare only within one judge;
 the download keeps each rubric's own score. Speeds are the median of each
@@ -126,6 +129,17 @@ attempt's engine log where a round recorded them and the older probe
 otherwise, as `perf_source` says, and a round measured across separate
 hardware periods has no single speed, so those cells stay empty. Focused
 reruns show `subset` under `scope`.
+
+On gezel.com, when the rows in view hold two or more models from one round,
+bar charts under the table compare them on tasks passed, quality, output
+speed, and prefill speed: each task set holds one bar per model, in that
+model's color, and each bar is a cell of the table. Past six models, too many
+to tell apart by color, the models run down the side, starting with **All
+task sets**: passes over attempts summed across every set, quality weighted
+by the pieces judged in each, and the mean of the sets' speeds. A model that
+did not run every set has no total there; **Task set** shows one set at a
+time. A chart never mixes rounds, and a pass count from fewer than three runs
+stays out of it.
 
 Where `perf_source` says **observed chat-event prefill**, the prefill figure
 summarizes partial rate observations within each trial. These recovered

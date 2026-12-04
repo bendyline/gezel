@@ -473,14 +473,27 @@ export function SessionSwitcher({
             }
             if (envelope.projectId !== projectId || envelope.gezelId !== gezelId) continue;
             const { event } = envelope;
-            // A compaction rewrites the transcript on disk, so the summary's
-            // token tally is stale until the list is re-read.
+            // A compaction moves the boundary of what the model is shown, so
+            // the summary's token tally is stale until the list is re-read.
             if (
               event.type === 'user_message' ||
               event.type === 'done' ||
               event.type === 'context_compacted'
             ) {
               scheduleRefresh();
+            }
+            // A turn stopped for compacting in a loop is the meter's
+            // exceptional state: the ring recolors, and its popover says
+            // compaction could not reduce the thread.
+            if (envelope.sessionId && event.type === 'context_loop') {
+              const id = envelope.sessionId;
+              setLiveContext((prev) => {
+                const prior = prev.get(id);
+                if (!prior) return prev;
+                const next = new Map(prev);
+                next.set(id, { ...prior, compactionFailed: true });
+                return next;
+              });
             }
             if (
               envelope.sessionId &&

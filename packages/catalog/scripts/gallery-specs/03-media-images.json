@@ -717,10 +717,12 @@
         "name": "Scoring criteria",
         "role": "planner",
         "summary": "lock the quality rubric, weights, and keep threshold",
-        "prompt": "1) Understand the set (portraits, landscapes, product, event) and list the photos. 2) Lock the scoring RUBRIC: the dimensions (sharpness/focus, exposure, composition/framing, subject expression & eyes-open for people, noise) and a WEIGHT per dimension appropriate to the set. 3) Define the score scale (e.g. 1-5 per dimension) and the KEEP threshold (and how many keepers are wanted, if capped). 4) Decide near-duplicate handling: among similar shots, keep only the best-scoring one. 5) Write an acceptance-criteria checklist: 'every photo gets a score on every dimension', 'weights are stated and applied', 'keep/reject follows the threshold consistently', 'each reject has a concrete reason', 'among near-dupes only the best is kept'. 6) Record rubric + weights + checklist via write_task_note AND to notes/criteria.md.",
+        "prompt": "Read the request and locate the original photos in the named folder or attachments. In {{workPath}}/criteria.md list the exact project-relative paths and their surface (workspace or drawer), the keeper target and the owner’s priorities. Set the scoring dimensions, weights and scale for this selection. Decide how to compare duplicates. A request for legible signs, for instance, prioritizes readable lettering. This is a selection only. Leave the originals as supplied. On its own line enter “Read lettering: yes” when the owner needs written information from the images, or “Read lettering: no” otherwise.",
         "produces": {
-          "path": "notes/criteria.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/criteria.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 10
         }
       },
       {
@@ -728,36 +730,112 @@
         "name": "Score the photos",
         "role": "developer",
         "summary": "evaluate every photo against the rubric",
-        "prompt": "1) Read criteria.md. 2) For each photo, actually LOOK at it via the vision capability (and use a sharpness/blur metric if a tool is available) and assign a 1-5 on each rubric dimension with a one-line justification grounded in what's visible (e.g. 'soft focus on eyes', 'blown highlights sky'). 3) Compute the weighted total per photo. 4) Group near-duplicates and mark the best of each group. 5) Apply the keep threshold (respecting any keeper cap) to set keep/reject. 6) Stage a table of filename → per-dimension scores → total → keep/reject → reason. write_task_note the keep/reject counts. Good looks like: defensible scores a photographer would mostly agree with.",
+        "prompt": "Open {{workPath}}/criteria.md. When Read lettering is yes, make the first inspection of EACH drawer image with describe_image using mode \"ocr\" and its exact path. Read every returned line, including titles and directions. Describe mode is useful for composition after that. If OCR reports illegible, record that and leave the subject unknown. For other selections use describe mode directly. For workspace originals use read_image_as_base64 with artifact false. Compare similar frames and save {{workPath}}/score.json as one ranked row per original with file, surface, decision (keep, reject or review), reason and rubric scores. For a lettering selection also record visibleText on every row: copy the returned lines separated by newlines or use \"illegible\". Preserve all originals.",
         "produces": {
-          "path": "notes/score.md",
-          "kind": "markdown-notes"
-        }
+          "path": "{{workPath}}/score.json",
+          "kind": "json",
+          "artifact": true,
+          "minBytes": 2,
+          "extraChecks": [
+            {
+              "kind": "recordSchema",
+              "file": "{{workPath}}/score.json",
+              "format": "json",
+              "minRows": 1,
+              "allowExtraFields": true,
+              "fields": [
+                {
+                  "name": "file",
+                  "type": "string",
+                  "required": true
+                },
+                {
+                  "name": "surface",
+                  "type": "string",
+                  "required": true
+                },
+                {
+                  "name": "decision",
+                  "type": "string",
+                  "required": true
+                },
+                {
+                  "name": "reason",
+                  "type": "string",
+                  "required": true
+                }
+              ]
+            }
+          ]
+        },
+        "gateScripts": [
+          {
+            "scope": "standard",
+            "name": "checkPhotoLettering",
+            "inputs": {
+              "criteriaFile": "{{workPath}}/criteria.md",
+              "scoresFile": "{{workPath}}/score.json"
+            }
+          }
+        ]
       },
       {
         "id": "report",
         "name": "Write the cull report",
         "role": "developer",
         "summary": "produce the ranked keep/reject report",
-        "prompt": "1) Read the scored table. 2) Write report.md: a summary (N photos, K keepers, the rubric + weights used), a ranked KEEPERS section (best first, with their scores and a one-line strength), and a REJECTS section grouped by reason (out of focus, underexposed, weaker duplicate, etc.) each with the photo and the concrete reason. 3) Call out near-duplicate groups, showing the kept shot vs the rejected siblings. 4) Make the cull reversible — list filenames so a human can act on it. 5) On a loop-back, fix only the named issues (a misjudged score, an inconsistent threshold). 6) write_task_note the report path. The gated deliverable is report.md.",
+        "prompt": "Read {{workPath}}/criteria.md and {{workPath}}/score.json. Save {{workPath}}/report.md for the owner. Lead with the recommended filenames and what each photo shows. For a sign, give the readable message. Explain each rejected duplicate, how it differs from the chosen frame, and any photo still needing review. Respect the requested keeper count or explain why the available images cannot meet it. Do not move, edit or delete any original. When lettering matters, include the title and all readable wording with its filename. For an illegible shot explain the legibility problem. Avoid guessing its subject.",
         "produces": {
-          "path": "report.md",
-          "kind": "markdown-report"
-        }
+          "path": "{{workPath}}/report.md",
+          "kind": "markdown-report",
+          "artifact": true,
+          "minBytes": 1
+        },
+        "gateScripts": [
+          {
+            "scope": "standard",
+            "name": "checkPhotoLettering",
+            "inputs": {
+              "criteriaFile": "{{workPath}}/criteria.md",
+              "scoresFile": "{{workPath}}/score.json",
+              "reportFile": "{{workPath}}/report.md"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "1) Open report.md and confirm it states the rubric + weights and a keeper/reject summary (PASS/FAIL). 2) Verify every photo is scored on every dimension and keep/reject follows the threshold consistently (PASS/FAIL). 3) Open 3-4 photos and sanity-check their scores against what you see — are obviously soft/blown shots rejected and crisp ones kept (PASS/FAIL)? 4) Confirm each reject has a concrete reason and near-dupe groups keep only the best. 5) Write PASS/FAIL per criterion. Misjudged or inconsistent culls → loop back to report (or score if the scoring is wrong).",
-      "loopBackTo": "report",
+      "prompt": "Read {{workPath}}/criteria.md, {{workPath}}/score.json and {{workPath}}/report.md. Inspect the originals again when comparing disputed picks. Use describe_image for a drawer photograph or read_image_as_base64 for a workspace photograph. Ensure every original has one decision, ranked keepers reflect the owner’s priorities and the reasons follow from the photos. Check reported wording against readable signs and keep undetermined details open. Return incorrect choices to the scoring step. For text selections check the title and message for each kept filename against its OCR reading. If a frame was illegible leave its subject unknown.",
+      "loopBackTo": "score",
       "deliverable": {
-        "path": "report.md",
-        "kind": "markdown-report"
+        "path": "{{workPath}}/report.md",
+        "kind": "markdown-report",
+        "artifact": true,
+        "minBytes": 1
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.7",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "minGezelVersion": "1.26336",
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
+    },
+    "toolsets": [
+      {
+        "toolsetId": "builtin.images",
+        "reason": "Open the actual photographs to compare focus, readability and the subjects shown."
+      }
+    ]
   },
   {
     "id": "image-seo-rename",

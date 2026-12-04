@@ -68,7 +68,7 @@ import {
 } from '../../tasks/session-recipe-guard.js';
 import { askTaskTeammate } from '../../tasks/teammates.js';
 import type { ServiceContext } from '../context.js';
-import { keptLocalFileRefusal, rememberKeptLocalWrite } from '../kept-local-gate.js';
+import { keptLocalRead, rememberKeptLocalWrite } from '../kept-local-gate.js';
 
 const taskDocLog = createLogger('craftbooks');
 
@@ -652,13 +652,13 @@ export function projectTaskRoutes(ctx: ServiceContext): Hono {
     const num = parseNum(c.req.param('num'));
     if (num == null) return c.json({ error: 'invalid num' }, 400);
     const step = c.req.query('step') || undefined;
-    const refused = await keptLocalFileRefusal(ctx, c, projectId, taskArtifactFolder(num));
-    if (refused) return c.json({ error: refused }, 403);
-    const notes = await ctx.tasks.listNotes(projectId, num, step);
-    // Opt-in: the UI links the paths a note names; the MCP reader passes
-    // notes to a model, which has no use for them.
-    if (c.req.query('refs') !== '1') return c.json({ notes });
-    return c.json({ notes: await withNoteFileReferences(ctx, projectId, notes) });
+    return keptLocalRead(ctx, c, projectId, taskArtifactFolder(num), async () => {
+      const notes = await ctx.tasks.listNotes(projectId, num, step);
+      // Opt-in: the UI links the paths a note names; the MCP reader passes
+      // notes to a model, which has no use for them.
+      if (c.req.query('refs') !== '1') return c.json({ notes });
+      return c.json({ notes: await withNoteFileReferences(ctx, projectId, notes) });
+    });
   });
 
   // What the task has made so far — its deliverable and every other output.
@@ -667,16 +667,16 @@ export function projectTaskRoutes(ctx: ServiceContext): Hono {
     const projectId = c.req.param('projectId');
     const num = parseNum(c.req.param('num'));
     if (num == null) return c.json({ error: 'invalid num' }, 400);
-    const refused = await keptLocalFileRefusal(ctx, c, projectId, taskArtifactFolder(num));
-    if (refused) return c.json({ error: refused }, 403);
-    const task = await ctx.tasks.get(projectId, num);
-    if (!task) return c.json({ error: 'not found' }, 404);
-    const result = await loadTaskResult(ctx.store, task);
-    return c.json({
-      ...result,
-      deliverable: result.deliverable
-        ? await placeTaskDeliverable(ctx.store, ctx.catalog, task, result.deliverable)
-        : null,
+    return keptLocalRead(ctx, c, projectId, taskArtifactFolder(num), async () => {
+      const task = await ctx.tasks.get(projectId, num);
+      if (!task) return c.json({ error: 'not found' }, 404);
+      const result = await loadTaskResult(ctx.store, task);
+      return c.json({
+        ...result,
+        deliverable: result.deliverable
+          ? await placeTaskDeliverable(ctx.store, ctx.catalog, task, result.deliverable)
+          : null,
+      });
     });
   });
 
@@ -686,14 +686,13 @@ export function projectTaskRoutes(ctx: ServiceContext): Hono {
     if (num == null) return c.json({ error: 'invalid num' }, 400);
     const body = AppendTaskNoteRequestSchema.parse(await c.req.json());
     const author = await resolveActor(ctx, c.req.header('x-gezel-actor'));
+    // Note reads are gated by the task folder. Fence it before publishing the note.
+    await rememberKeptLocalWrite(ctx, c, projectId, [taskArtifactFolder(num)]);
     const note = await ctx.tasks.appendNote(projectId, num, {
       text: body.text,
       author,
       ...(body.stepId ? { stepId: body.stepId } : {}),
     });
-    // Notes are judged by their task's folder, so a conversation that read
-    // kept-local data fences the task it writes to, whichever task it serves.
-    await rememberKeptLocalWrite(ctx, c, projectId, [taskArtifactFolder(num)]);
     return c.json({ note }, 201);
   });
 
@@ -715,6 +714,7 @@ export function projectTaskRoutes(ctx: ServiceContext): Hono {
     const noteId = c.req.param('noteId');
     const body = UpdateTaskNoteRequestSchema.parse(await c.req.json());
     const actor = await resolveActor(ctx, c.req.header('x-gezel-actor'));
+    await rememberKeptLocalWrite(ctx, c, projectId, [taskArtifactFolder(num)]);
     const note = await ctx.tasks.updateNote(projectId, num, noteId, body.text, actor);
     if (!note) return c.json({ error: 'not found' }, 404);
     return c.json({ note });

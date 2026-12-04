@@ -7,7 +7,7 @@ import { classifyMlxFatalErrorLine } from '@bendyline/gezel-inference/internal/p
  * The stdout classifier reads any `SomeError: <message>` leaf line as proof
  * the engine is dead, and the provider answers by tearing the process down.
  * That is right during startup, which is what it was written for — and wrong
- * once the engine is serving, where the sidecar prints the same line shape
+ * once the engine is serving, where the engine server prints the same line shape
  * from handlers that already CAUGHT the failure and answered the one request
  * it belonged to.
  *
@@ -73,12 +73,14 @@ describe('MLX engine error scoping', () => {
     expect(p.takeRuntimeError()).toBeNull();
   });
 
-  it('never classifies the sidecar’s tagged traceback lines', () => {
-    // Second line of defence, from the Python side: the contained handler
-    // tags every traceback line so it cannot match the leaf-line shape even
-    // if this scoping regresses.
-    expect(classifyMlxFatalErrorLine(`[spec] | ${OOM_LINE}`)).toBeNull();
-    expect(classifyMlxFatalErrorLine('[spec] |   File "spec_decode.py", line 553')).toBeNull();
+  it('never classifies the engine server’s indented traceback lines', () => {
+    // Second line of defence, from the Python side: the server's log
+    // formatter prefixes every traceback line oMLX logs with `  | `, so a
+    // contained error cannot match the leaf-line shape even if this scoping
+    // regresses.
+    expect(classifyMlxFatalErrorLine(`  | ${OOM_LINE}`)).toBeNull();
+    expect(classifyMlxFatalErrorLine(`[mlx]   | ${OOM_LINE}`)).toBeNull();
+    expect(classifyMlxFatalErrorLine('  |   File "scheduler.py", line 553')).toBeNull();
     // The bare line still classifies — the tag is what defuses it.
     expect(classifyMlxFatalErrorLine(OOM_LINE)?.message).toContain('metal::malloc');
   });

@@ -47,9 +47,9 @@ async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
   await waitForAppReady(page);
-  const brand = page.locator('.app-header-brand');
-  await expect(brand).toBeVisible({ timeout: 20_000 });
-  await brand.click();
+  const home = page.getByTestId('sidebar-meester');
+  await expect(home).toBeVisible({ timeout: 20_000 });
+  await home.click();
   await openGreetingTab(page);
   await page.getByRole('button', { name: 'Return to Meester chat', exact: true }).click();
   const conversation = page.getByRole('region', { name: 'Meester chat', exact: true });

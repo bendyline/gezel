@@ -271,7 +271,7 @@ test('11 - dark mode variants of the key surfaces', async () => {
   test.setTimeout(90_000);
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
 
-  await page.locator('.app-header-brand').click();
+  await page.getByTestId('sidebar-meester').click();
   await expect(page.getByTestId('home-workshop')).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(700);
   await shot('40-dark-home.png');

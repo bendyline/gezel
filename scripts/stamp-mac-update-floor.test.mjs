@@ -61,8 +61,8 @@ test('stamps the declared product floor into a feed file', async () => {
     const feedPath = join(work, 'latest-mac.yml');
     await writeFile(feedPath, FEED.replace(/\n/g, '\r\n'));
     const floor = declaredMacFloor(await readFile(BUILDER_CONFIG, 'utf8'));
-    assert.equal(await stampMacUpdateFloor(feedPath, floor), '23.0.0');
-    assert.equal(feedMinimumSystemVersion(await readFile(feedPath, 'utf8')), '23.0.0');
+    assert.equal(await stampMacUpdateFloor(feedPath, floor), '24.0.0');
+    assert.equal(feedMinimumSystemVersion(await readFile(feedPath, 'utf8')), '24.0.0');
   } finally {
     await rm(work, { recursive: true, force: true });
   }

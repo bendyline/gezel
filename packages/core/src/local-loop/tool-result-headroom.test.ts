@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LocalToolOutputBudget } from './engine-host.js';
 import { ExternalLlamaServer } from './test-utils/external-llama-server.js';
-import { capToolOutput, computeToolBudgetChars } from './tool-budget.js';
+import { capToolOutput } from './tool-budget.js';
 
 /**
  * Build an SSE Response body out of an array of events. Pass `'[DONE]'`
@@ -34,27 +34,28 @@ describe('LlamaCppSession tool-result headroom', () => {
       currentTurnStartIdx: number;
       messages: Array<{ role: string; content: string; tool_call_id?: string }>;
       estimatePromptChars: () => number;
+      toolBudgetChars: () => number;
       makeRoomForToolResults: () => Promise<void>;
       submittedToolResults: WeakSet<object>;
     };
     internal.currentTurnStartIdx = internal.messages.length;
     internal.messages.push({ role: 'user', content: 'Compare the supplied evidence.' });
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 7; i++) {
       internal.messages.push({ role: 'assistant', content: `Read ${i}` });
       internal.messages.push({
         role: 'tool',
-        content: `${i}:${'x'.repeat(15_500)}`,
+        content: `${i}:${'x'.repeat(16_000)}`,
         tool_call_id: `call-${i}`,
       });
     }
     const before = structuredClone(internal.messages);
     for (const message of internal.messages) internal.submittedToolResults.add(message);
-    expect(internal.estimatePromptChars()).toBeLessThan(numCtx * 0.8 * 4);
-    expect(computeToolBudgetChars(numCtx, internal.estimatePromptChars())).toBeLessThan(500);
+    // Still inside the window, by the session's own count, with no room left
+    // under the limit for another result.
+    expect(internal.estimatePromptChars()).toBeLessThan(numCtx * 4);
+    expect(internal.toolBudgetChars()).toBeLessThan(500);
     await internal.makeRoomForToolResults();
-    expect(computeToolBudgetChars(numCtx, internal.estimatePromptChars())).toBeGreaterThanOrEqual(
-      16_000,
-    );
+    expect(internal.toolBudgetChars()).toBeGreaterThanOrEqual(16_000);
     expect(internal.messages.map((m) => [m.role, m.tool_call_id])).toEqual(
       before.map((m) => [m.role, m.tool_call_id]),
     );
@@ -192,7 +193,7 @@ describe('LlamaCppSession tool-result headroom', () => {
       messages: Array<{ role: string; content: string }>;
       prepareToolOutputBudget: (chars: number) => Promise<number>;
     };
-    for (let i = 0; i < 5; i++)
+    for (let i = 0; i < 7; i++)
       internal.messages.push({ role: 'tool', content: 'x'.repeat(16_000) });
     const before = structuredClone(internal.messages);
     const budget = await internal.prepareToolOutputBudget(16_000);

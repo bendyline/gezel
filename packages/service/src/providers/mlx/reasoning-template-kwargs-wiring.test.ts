@@ -21,9 +21,8 @@
  * The blast radius was wider than the constrained turn: no catalog-declared
  * reasoning setting could reach an MLX template at all.
  *
- * These are source-level assertions for the same reason as
- * think-budget-wiring.test.ts — the sidecar's behavioral suites need mlx_vlm
- * installed, which CI does not have.
+ * These are source-level assertions because the engine server's behavior
+ * needs oMLX and a model installed, which CI does not have.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +34,6 @@ import {
   resolveTuning,
 } from '@bendyline/gezel-inference/internal/model-profile/tuning';
 import { applyConstrainedTurnShape } from '@bendyline/gezel-inference/internal/providers/constrained-turn';
-import { REASONING_DEPTH_TEMPLATE_KWARGS } from '@bendyline/gezel-inference/internal/providers/reasoning-depth';
 
 const SERVER_SRC = readFileSync(
   fileURLToPath(
@@ -71,42 +69,26 @@ describe('MLX chat_template_kwargs wiring', () => {
     expect(SERVER_SRC).toMatch(/chat_template_kwargs:\s*Optional\[Dict\[str, Any\]\]/);
   });
 
-  it('threads the field from the request into the prompt builder', () => {
-    expect(SERVER_SRC).toMatch(/request\.chat_template_kwargs/);
+  it('threads the field from the request into the prompt render', () => {
     expect(SERVER_SRC).toMatch(
-      /def _build_prompt\([^)]*chat_template_kwargs: Optional\[Dict\[str, Any\]\]/s,
+      /protocol\.template_kwargs\(req\.chat_template_kwargs, req\.chat_template_override\)/,
     );
+    expect(SERVER_SRC).toMatch(/prepare, engine, messages, req\.tools, template_kwargs/);
   });
 
-  it('never hardcodes enable_thinking into apply_chat_template', () => {
-    // The literal kwarg is what made every caller-supplied value unreachable.
-    // A default living in a dict the caller can override is fine; a default
-    // spelled at the call site is not.
-    expect(SERVER_SRC).not.toMatch(/apply_chat_template\([^)]*enable_thinking\s*=/s);
-    expect(SERVER_SRC).toMatch(/template_vars\.update\(chat_template_kwargs\)/);
+  it('never hardcodes enable_thinking into the prompt render', () => {
+    // A literal default at the call site is what once made every
+    // caller-supplied value unreachable. The template's own default applies
+    // when the daemon says nothing. The one literal allowed is the grammar's:
+    // when the rendered prompt already opened a reasoning block, the
+    // structured-output grammar must let the model close it.
+    const literals = [...SERVER_SRC.matchAll(/"enable_thinking"\s*:/g)];
+    expect(literals).toHaveLength(1);
+    const grammar = SERVER_SRC.slice(SERVER_SRC.indexOf('def compile_response_format'));
+    expect(grammar.slice(0, grammar.indexOf('\ndef ', 10))).toMatch(/"enable_thinking": True/);
   });
 
-  it('keeps the depth-kwarg set in sync with the TS side', () => {
-    const declared = SERVER_SRC.match(/_REASONING_DEPTH_KWARGS = frozenset\(\{([^}]*)\}\)/s);
-    const body = declared?.[1];
-    expect(body, 'sidecar must declare the depth-kwarg set').toBeTruthy();
-    const pythonKeys = [...(body ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
-    expect(pythonKeys).toEqual([...REASONING_DEPTH_TEMPLATE_KWARGS].sort());
-  });
-
-  it('degrades depth before the switch, and survives a raising template', () => {
-    // Qwen 3.8's jinja raises on an unsupported effort. A depth value must
-    // never cost us enable_thinking, and no template error may kill the turn.
-    expect(SERVER_SRC).toMatch(/without_depth/);
-    expect(SERVER_SRC).not.toMatch(/except \(TypeError, ValueError\) as exc_vars/);
-    expect(SERVER_SRC).toMatch(/except Exception as exc_vars/);
-  });
-
-  it('keeps reasoning ON by default when the caller says nothing', () => {
-    // Flipping this default would disable reasoning for ordinary turns,
-    // which is a different regression in the opposite direction.
-    expect(SERVER_SRC).toMatch(
-      /template_vars:\s*Dict\[str, Any\]\s*=\s*\{"enable_thinking": True\}/,
-    );
+  it('answers a template that raises with a 400, not a crashed engine', () => {
+    expect(SERVER_SRC).toMatch(/status_code=400, detail=f"Chat template error: \{exc\}"/);
   });
 });

@@ -5,6 +5,23 @@ import { loadCraftbookTestSpecsSync } from './test-spec-loader.ts';
 
 const loaded = loadCraftbookTestSpecsSync().find((spec) => spec.craftbookId === 'codemod-sweep')!;
 
+it('lets the installed app repair workflow failures and expires evidence across test versions', () => {
+  const current = structuredClone(loaded);
+  current.hasSpawn = false;
+  current.spec.mode = 'workflow';
+  current.spec.setup.projectType = { typeId: 'sample-app' };
+  expect(evalSpecFromTestSpec(current).repairPolicy).toBe('runtime');
+  delete current.spec.setup.projectType;
+  expect(evalSpecFromTestSpec(current).repairPolicy).toBe('runtime');
+  delete current.spec.mode;
+  const old = evalSpecFromTestSpec(current, {
+    validatedSpecVersion: '9.9.9',
+    coverage: { status: 'validated', notes: 'Different book version.' },
+  });
+  expect(old.coverage.status).toBe('implemented');
+  expect(old.repairPolicy).toBeUndefined();
+});
+
 describe('pinned fixture input correction', () => {
   it('keeps the unchanged helper seeded and graded without requiring it to be opened', () => {
     const original = structuredClone(loaded);

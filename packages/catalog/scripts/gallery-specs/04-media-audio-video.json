@@ -18,10 +18,12 @@
         "name": "Scope the synthesis run",
         "role": "planner",
         "summary": "voice, file mapping, chunking, output manifest",
-        "prompt": "Plan the batch BEFORE synthesizing anything. Step 1: list the source folder and record every text file (path, byte size). Step 2: pick ONE voice/engine (record the exact voice id and language) so all outputs sound consistent. Step 3: decide the input->output mapping (e.g. `article-01.md` -> `audio/article-01.mp3`) and the audio format/sample rate. Step 4: decide a chunking rule for long files (split on paragraph/sentence boundaries under the engine's character limit, then concatenate) so nothing is truncated. Step 5: decide pronunciation/normalization rules (expand numbers, abbreviations, URLs spoken-or-skipped). Write an acceptance-criteria checklist (one audio file per source file, all use the same voice, none is silent/zero-length, a manifest maps source->output->duration, long files are fully spoken not truncated) and the decisions to `notes/scope.md` via write_task_note AND to the produces path.",
+        "prompt": "Open the source folder and the owner’s instructions. For a full selected folder {{sourceFolder}}, list the directly contained text and Markdown files. For an individual or nested selection, list the paths the owner requested. Open each original and identify any pronunciation or formatting choices. In {{workPath}}/scope.json record sources as an array of exact workspace file paths in listening order and voice as one installed voice ID. Use the chosen voice {{voice}} or af_heart by default. Include the intended treatment of headings, links and long chapters.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/scope.json",
+          "kind": "json",
+          "artifact": true,
+          "minBytes": 12
         }
       },
       {
@@ -29,26 +31,69 @@
         "name": "Synthesize the audio",
         "role": "developer",
         "summary": "render one audio file per source file with the locked voice",
-        "prompt": "Render the audio to satisfy the scope. Step 1: for each source file, read its text and apply the normalization rules from scope. Step 2: split into chunks under the engine's limit on sentence boundaries, synthesize each chunk with the locked voice, and concatenate into the single mapped output file under `audio/`. Step 3: write outputs incrementally (one finished file at a time) so progress is observable and a crash is resumable. Step 4: as you go, append a row to `audio/manifest.json` or a manifest table: source path, output path, voice id, approximate duration, byte size. Do not skip files; do not change voice mid-batch. On a loop-back, re-render only the files the reviewer flagged (missing, silent, truncated) and leave passing files untouched. write_task_note the audio directory path and a coverage count (rendered vs source files).",
+        "prompt": "Open {{workPath}}/scope.json. For each listed workspace source, read the complete text. Call synthesize_speech with its spoken text and the selected voice. The tool returns the actual WAV path in the drawer, the voice and the duration. Record those values. Save progress in the workspace at audio/manifest.json as {\"tracks\":[{\"source\":\"exact input path\",\"audio\":\"actual drawer WAV path\",\"voice\":\"used voice ID\",\"durationSeconds\":4.8}]} in listening order. Each source gets one complete track. For text beyond the tool’s 10,000-character limit, use the project’s installed audio pipeline if available to synthesize all sections and assemble one WAV. If the full file cannot be rendered, identify the affected source and request a split or an appropriate pipeline before marking it complete. Keep earlier successful recordings when retrying a failed source. Never pass off an excerpt or a placeholder file as a recording.",
         "produces": {
-          "path": "audio",
-          "kind": "image-set",
-          "extraChecks": []
-        }
+          "path": "audio/manifest.json",
+          "kind": "json",
+          "minBytes": 12
+        },
+        "gateScripts": [
+          {
+            "scope": "standard",
+            "name": "checkNarrationManifest",
+            "inputs": {
+              "scopeFile": "{{workPath}}/scope.json",
+              "file": "audio/manifest.json",
+              "sourceFolder": "{{sourceFolder}}",
+              "voice": "{{voice}}"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "Verify the batch is complete and audible. Step 1: count audio files in `audio/` vs source text files — every source must have an output (PASS/FAIL coverage). Step 2: confirm none is zero-length/silent (check byte size > a sane floor; sample-listen if an audio capability exists). Step 3: confirm the manifest maps each source->output with a plausible duration. Step 4: spot-check that the LONGEST source produced audio whose duration is consistent with its length (not truncated). Step 5: confirm all files share the locked voice/format. Write PASS/FAIL per criterion.",
+      "prompt": "Open {{workPath}}/scope.json, audio/manifest.json and the original source list. Use list_artifacts to verify each drawer WAV exists. Check one complete track per requested text, listening order, voice, duration and boundaries. Spot-check first and last words with transcribe_audio on the generated drawer path when local recognition is available. Mark a missing, silent, cut-off or mislabelled recording for another pass. Hand the owner the manifest and the playable file paths.",
       "loopBackTo": "synthesize",
       "deliverable": {
-        "path": "audio",
-        "kind": "image-set"
+        "path": "audio/manifest.json",
+        "kind": "json",
+        "minBytes": 12
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.6",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "minGezelVersion": "1.26336",
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        },
+        "sourceFolder": {
+          "type": "string",
+          "title": "Folder of source texts",
+          "description": "Optional. Narrate all directly contained .txt, .md and .markdown files in this workspace folder. Leave empty for a selection or a nested collection.",
+          "default": ""
+        },
+        "voice": {
+          "type": "string",
+          "title": "Voice",
+          "description": "Optional installed voice ID. The crew uses one voice throughout.",
+          "default": ""
+        }
+      }
+    },
+    "toolsets": [
+      {
+        "toolsetId": "builtin.audio",
+        "reason": "Render the selected texts as playable WAV recordings with local speech synthesis."
+      }
+    ]
   },
   {
     "id": "transcribe-audio",
@@ -69,26 +114,70 @@
         "name": "Scope the transcript",
         "role": "planner",
         "summary": "format, speaker labels, timestamp cadence, glossary",
-        "prompt": "Define what a good transcript looks like BEFORE transcribing. Step 1: record the source file (path, format, duration in seconds). Step 2: pick the output format (plain markdown, or timestamped blocks like `[00:01:23] Speaker 1: ...`) and the timestamp cadence (per-utterance, every N seconds, or per-paragraph). Step 3: decide speaker handling (diarize into Speaker 1/2…, or single-speaker) and how to label them. Step 4: build a small glossary of names/terms/acronyms likely in the audio so they transcribe correctly. Step 5: decide cleanup level (verbatim with ums, or lightly edited for readability). Write an acceptance-criteria checklist (transcript spans the full duration with a final timestamp near the end, every block is timestamped, speakers are labeled consistently, glossary terms spelled correctly, output parses as the chosen format) and decisions to `notes/scope.md` via write_task_note AND to the produces path.",
+        "prompt": "List the drawer folder and copy the exact recording path. Open any supplied glossary and read the owner’s request. In {{workPath}}/scope.md record the source path and requested format. An ordinary request to type up a memo means plain paragraphs. Use timestamps or speaker labels only if requested or necessary to distinguish speakers. Keep the scope brief.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 10
         }
+      },
+      {
+        "id": "recognize",
+        "name": "Capture the recorded words",
+        "role": "developer",
+        "summary": "save the speech recognition result for the transcriber and reviewer",
+        "prompt": "Read {{workPath}}/scope.md, then call transcribe_audio with audio.artifactPath set to the exact drawer path. Set timestamps true when timed blocks are requested. Save the actual returned words to {{workPath}}/speech.json with one text string; copy all of the text, from the first word through the last. If the tool returns time segments for a timed transcript, also copy their text, start and end. Keep timing metadata outside the text field. Save only words returned by the engine. For missing audio, silence or a tool error, explain the issue to the owner and ask for a usable recording.",
+        "produces": {
+          "path": "{{workPath}}/speech.json",
+          "kind": "json",
+          "artifact": true,
+          "minBytes": 10
+        },
+        "gateScripts": [
+          {
+            "name": "checkTranscriptWording",
+            "scope": "standard",
+            "inputs": {
+              "speechFile": "{{workPath}}/speech.json"
+            }
+          }
+        ]
       },
       {
         "id": "transcribe",
         "name": "Transcribe the recording",
         "role": "developer",
         "summary": "run STT over the full file, label speakers, timestamp",
-        "prompt": "Produce the transcript to the locked format. Step 1: run the speech-to-text capability over the WHOLE file (chunk long files on silence boundaries and stitch, keeping running timestamps so they stay monotonic across chunks). Step 2: apply speaker labels and the chosen timestamp cadence. Step 3: apply the glossary — correct names/terms the recognizer got wrong. Step 4: apply the chosen cleanup level. Step 5: write the result to `transcript.md` in the locked format and confirm it parses. write_task_note the transcript path, its final timestamp, and the recording duration so coverage is checkable. On a loop-back, fix only the flagged gaps (missing tail, mislabeled speakers, glossary misspellings).",
+        "prompt": "Read {{workPath}}/scope.md and the full text in {{workPath}}/speech.json. Copy the recorded speech into transcript.md in the workspace with a heading. Keep the greeting, first-person language, every instruction and the farewell. Correct punctuation, paragraph breaks and names supported by a glossary. For timestamps requested by the owner, use the recorded segment times. For a single voice memo use plain paragraphs unless the owner asked for labels. Omit assumed dates, explanations, and advice that the speaker never said.",
         "produces": {
           "path": "transcript.md",
-          "kind": "markdown-doc"
-        }
+          "kind": "markdown-doc",
+          "minBytes": 8,
+          "extraChecks": [
+            {
+              "kind": "contains",
+              "file": "transcript.md",
+              "pattern": "^(?![ \\t]*#)[ \\t]*\\S",
+              "flags": "m",
+              "label": "transcript body beneath its heading"
+            }
+          ]
+        },
+        "gateScripts": [
+          {
+            "name": "checkTranscriptWording",
+            "scope": "standard",
+            "inputs": {
+              "speechFile": "{{workPath}}/speech.json",
+              "file": "transcript.md"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "Check accuracy and coverage. Step 1: confirm the LAST timestamp is within a small margin of the recording's duration (no dropped tail) — PASS/FAIL coverage. Step 2: confirm every block is timestamped and speakers are labeled consistently throughout. Step 3: spot-check 3 timestamps against the audio (if an audio capability exists) — does the text match what is said there? Step 4: confirm glossary terms/names are spelled correctly. Step 5: confirm the file parses as the chosen format. Write PASS/FAIL per criterion.",
+      "prompt": "Read transcript.md beside the original text in {{workPath}}/speech.json and the owner’s request. Check the speaker’s actual first and last words and the meaning of the statements between them. Return any missing passage, invented reason, or unsourced instruction to the transcriber for correction. A plain, single-voice memo is complete in readable paragraphs. Assess timecodes only for a timed transcript and speaker labels only where the request or conversation calls for them.",
       "loopBackTo": "transcribe",
       "deliverable": {
         "path": "transcript.md",
@@ -96,9 +185,27 @@
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.7",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "minGezelVersion": "1.26336",
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
+    },
+    "toolsets": [
+      {
+        "toolsetId": "builtin.audio",
+        "reason": "Transcribe the supplied recording using local speech recognition."
+      }
+    ]
   },
   {
     "id": "subtitle-generator",

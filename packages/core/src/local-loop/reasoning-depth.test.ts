@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CONSTRAINED_TURN_REASONING_DEPTH,
   REASONING_DEPTH_TEMPLATE_KWARGS,
+  alignReasoningDepthWithThinkingSwitch,
   constrainedTurnReasoningDepth,
   downgradeReasoningDepthKwargs,
 } from './reasoning-depth.js';
@@ -68,9 +69,23 @@ describe('downgradeReasoningDepthKwargs', () => {
 
   it('keeps every other model at low', () => {
     expect(constrainedTurnReasoningDepth('qwen3.8-27b-q4')).toBe('low');
+    expect(constrainedTurnReasoningDepth('qwen3.8-flash-next-iq4')).toBe('low');
     expect(constrainedTurnReasoningDepth('muse-glimmer-30b-q4')).toBe('low');
     expect(constrainedTurnReasoningDepth(undefined)).toBe('low');
     expect(constrainedTurnReasoningDepth('inkling2-mini-26b-nvfp4')).toBe('none');
+    expect(constrainedTurnReasoningDepth('qwen4-35b-a3b-q4')).toBe('off');
+  });
+
+  it('pins Qwen4 to off, the only effort its template renders with thinking off', () => {
+    // Qwen4's template raises "Conflicting thinking settings" for
+    // enable_thinking=false beside low, and rejects any level outside
+    // xhigh/high/low/off.
+    const body: Record<string, unknown> = {
+      model: 'qwen4-35b-a3b-q4',
+      chat_template_kwargs: { enable_thinking: false, reasoning_effort: 'xhigh' },
+    };
+    expect(downgradeReasoningDepthKwargs(body)).toEqual(['reasoning_effort']);
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: false, reasoning_effort: 'off' });
   });
 
   it('tolerates a body with no chat_template_kwargs at all', () => {
@@ -95,5 +110,66 @@ describe('downgradeReasoningDepthKwargs', () => {
       'reasoning_effort',
       'reasoning_strength',
     ]);
+  });
+});
+
+describe('alignReasoningDepthWithThinkingSwitch', () => {
+  it('turns a Qwen4 depth off when a profile merged thinking off over the base effort', () => {
+    // `instruct` declares only enableThinking: false; the catalog base's
+    // reasoning_effort survives the deep merge.
+    const body: Record<string, unknown> = {
+      model: 'qwen4-35b-a3b-q4',
+      chat_template_kwargs: { enable_thinking: false, reasoning_effort: 'high' },
+    };
+    expect(alignReasoningDepthWithThinkingSwitch(body)).toEqual(['reasoning_effort']);
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: false, reasoning_effort: 'off' });
+  });
+
+  it('corrects the low that a constrained turn or the OpenAI facade wrote', () => {
+    const body: Record<string, unknown> = {
+      model: 'qwen4-35b-a3b-q8',
+      chat_template_kwargs: { enable_thinking: false, reasoning_effort: 'low' },
+    };
+    expect(alignReasoningDepthWithThinkingSwitch(body)).toEqual(['reasoning_effort']);
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: false, reasoning_effort: 'off' });
+  });
+
+  it('leaves a Qwen4 request that is thinking untouched', () => {
+    const body: Record<string, unknown> = {
+      model: 'qwen4-35b-a3b-q4',
+      chat_template_kwargs: { enable_thinking: true, reasoning_effort: 'xhigh' },
+    };
+    expect(alignReasoningDepthWithThinkingSwitch(body)).toEqual([]);
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: true, reasoning_effort: 'xhigh' });
+  });
+
+  it('never invents a depth the request did not carry', () => {
+    const body: Record<string, unknown> = {
+      model: 'qwen4-35b-a3b-q4',
+      chat_template_kwargs: { enable_thinking: false },
+    };
+    expect(alignReasoningDepthWithThinkingSwitch(body)).toEqual([]);
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: false });
+  });
+
+  it('leaves models whose templates accept the pairing exactly as written', () => {
+    // Qwen 3.8 ignores reasoning_effort when thinking is off, and tuned
+    // profiles there rely on the body staying as the layers wrote it.
+    for (const model of ['qwen3.8-27b-q4', 'qwen3.8-flash-next-iq4', 'inkling2-mini-26b-nvfp4']) {
+      const body: Record<string, unknown> = {
+        model,
+        chat_template_kwargs: { enable_thinking: false, reasoning_effort: 'xhigh' },
+      };
+      expect(alignReasoningDepthWithThinkingSwitch(body)).toEqual([]);
+      expect(body.chat_template_kwargs).toEqual({
+        enable_thinking: false,
+        reasoning_effort: 'xhigh',
+      });
+    }
+  });
+
+  it('tolerates a body with no model or no kwargs', () => {
+    expect(alignReasoningDepthWithThinkingSwitch({ max_tokens: 1 })).toEqual([]);
+    expect(alignReasoningDepthWithThinkingSwitch({ model: 'qwen4-35b-a3b-q4' })).toEqual([]);
   });
 });

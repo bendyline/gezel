@@ -1,7 +1,9 @@
-/** Normalize the shared composer's WAV takes for both native STT backends.
- * File input is deliberately bounded; unsupported codecs fail before a system
- * API could accidentally treat a failed file descriptor as microphone input. */
-export function speechPcm16(wav: Uint8Array): Uint8Array {
+/** Validate a complete 16-bit PCM container and locate its interleaved audio frames. */
+export function readPcm16Wav(wav: Uint8Array): {
+  data: Uint8Array;
+  rate: number;
+  channels: number;
+} {
   const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   const tag = (at: number) => String.fromCharCode(...wav.subarray(at, at + 4));
   if (
@@ -40,6 +42,12 @@ export function speechPcm16(wav: Uint8Array): Uint8Array {
   }
   if (!rate || !data?.length || data.length % (channels * 2) !== 0)
     throw new Error('The recording contains no complete audio samples.');
+  return { data, rate, channels };
+}
+
+/** Normalize and bound the shared composer's input for both native STT backends. */
+export function speechPcm16(wav: Uint8Array): Uint8Array {
+  const { data, rate, channels } = readPcm16Wav(wav);
   const frames = data.length / (channels * 2);
   if (frames > rate * 120)
     throw new Error('Transcribe up to two minutes at a time on this device.');

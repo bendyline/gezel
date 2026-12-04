@@ -1,6 +1,21 @@
 import { type WriteStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { REDACTED, redactCredentials } from '@bendyline/gezel';
+
+/** `?token=` / `&token=` values, which redactCredentials does not cover. */
+const QUERY_TOKEN = /([?&]token=)[^\s&#]+/gi;
+
+/**
+ * What a line becomes on disk. A service log is what people attach to bug
+ * reports, so credential shapes are scrubbed here, the same as the daemon's
+ * own log file (daemon-log-file.ts) and the engine logs. This is the one
+ * writer every desktop path shares: a spawned daemon's output, an embedded
+ * service's tee, and supervisor diagnostics.
+ */
+export function redactLogLine(line: string): string {
+  return redactCredentials(line).replace(QUERY_TOKEN, `$1${REDACTED}`);
+}
 
 export interface LogRotatorOptions {
   dir: string;
@@ -83,10 +98,11 @@ export class LogRotator {
   }
 
   async write(line: string): Promise<void> {
+    const safe = redactLogLine(line);
     await this.readyPromise;
     await this.rollIfNeeded();
     if (!this.stream) return;
-    const buf = Buffer.from(line.endsWith('\n') ? line : `${line}\n`, 'utf8');
+    const buf = Buffer.from(safe.endsWith('\n') ? safe : `${safe}\n`, 'utf8');
     await new Promise<void>((resolve) => {
       this.stream!.write(buf, () => resolve());
     });

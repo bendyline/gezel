@@ -54,9 +54,16 @@ Additive through 1.x. Specifically:
   `.role`, which surface a Gezel concept inside an otherwise OpenAI-shaped
   payload. The `ChatTurnEvent` `other` payload, which exists so that a new
   daemon event is not a breaking change.
+- **Preview.** `runTurn` (`GezelApp.runTurn`, `embedding.runTurn`, the exported
+  `runTurn`), `GezelTurnError`, the `AppTurn*` types, and the `tool_loop` and
+  `launch_context_window` fields of a model entry. The shape may change for one
+  minor release while its first outside consumer is built against it; it
+  becomes Stable when this line is removed. See
+  [ADR 0036](decisions/0036-app-turns.md).
 
 Reserved for extension, so do not switch exhaustively on them: `EnsureModelEvent.type`,
-`ChatTurnEvent.type`, and the `code` on `GezelSdkError`.
+`ChatTurnEvent.type`, `AppTurnEvent.type`, `AppTurnFinishReason`, and the `code`
+on `GezelSdkError`.
 
 `EnsureModelEngine` is the exception that proves the rule. It is a **closed**
 union of the daemon's own provider names, because the value is used to pin the

@@ -108,11 +108,13 @@ vi.mock('./ChatComposer.js', () => ({
 const { ProjectChat } = await import('./ProjectChat.js');
 const { api } = await import('../api.js');
 
+// Task focus starts from the threads bar, which is off unless turned on.
 const PROJECT = {
   id: 'p1',
   name: 'Helicopter game',
   voormanGezelId: 'g1',
   gezelIds: ['g1', 'g2'],
+  threadsBarVisible: true,
 } as unknown as ProjectDetail;
 
 const GEZELS = [

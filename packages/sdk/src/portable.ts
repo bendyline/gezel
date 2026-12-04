@@ -294,6 +294,8 @@ export interface GezelSDK<TInput = Record<string, unknown>> {
      * @param content - UTF-8 text to write.
      */
     write(path: string, content: string): Promise<void>;
+    /** Publish reviewed text. A null expectation creates a new file exclusively. */
+    writeIfUnchanged(path: string, expected: string | null, content: string): Promise<void>;
     /**
      * List the immediate children of a directory (non-recursive).
      * @param path - Workspace-relative directory; defaults to the root.
@@ -694,6 +696,8 @@ export function createGezelSDK(rpc: ScriptTransport, options: GezelSDKOptions = 
     fs: {
       read: (path) => rpc.call<string>('fs.read', { path }),
       write: (path, content) => rpc.call<void>('fs.write', { path, content }),
+      writeIfUnchanged: (path, expected, content) =>
+        rpc.call<void>('fs.writeIfUnchanged', { path, expected, content }),
       list: (path) => rpc.call<FsEntry[]>('fs.list', { path }),
       listAll: () => rpc.call<string[]>('fs.listAll'),
       stat: (path) => rpc.call<FsStat>('fs.stat', { path }),

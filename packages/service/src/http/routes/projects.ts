@@ -133,6 +133,7 @@ import {
   carryKeptLocal,
   keptLocalFileRefusal,
   keptLocalGate,
+  keptLocalRead,
   rememberKeptLocalWrite,
 } from '../kept-local-gate.js';
 import { mutationActor } from '../mutation-actor.js';
@@ -1407,13 +1408,13 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     // `hidden=1` is the file panel's "show hidden files" toggle: Office lock
     // files, dotfiles, plus the reserved shadow/ cache.
     const includeHidden = c.req.query('hidden') === '1';
-    const gate = await keptLocalGate(ctx, c, id);
     if (recursive) {
       const detailed = await ctx.store.listProjectArtifactsRecursiveDetailed(id, {
         ...(withStats ? { withStats: true } : {}),
         ...(includeHidden ? { includeHidden: true } : {}),
         ...(subpath ? { subpath } : {}),
       });
+      const gate = await keptLocalGate(ctx, c, id);
       const files = gate
         ? detailed.entries.filter((e) => !gate.hidesPath(e.path))
         : detailed.entries;
@@ -1421,6 +1422,7 @@ export function projectRoutes(ctx: ServiceContext): Hono {
       return c.json({ files, truncated: detailed.truncated });
     }
     const files = await ctx.store.listProjectArtifacts(id, subpath, { includeHidden });
+    const gate = await keptLocalGate(ctx, c, id);
     const shown = gate ? files.filter((e) => !gate.hidesPath(e.path)) : files;
     await gate?.settle();
     return c.json({ files: shown });
@@ -1430,24 +1432,26 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     const id = c.req.param('id');
     const filePath = c.req.query('path');
     if (!filePath) return c.json({ error: 'missing ?path=' }, 400);
-    const refused = await keptLocalFileRefusal(
+    return keptLocalRead(
       ctx,
       c,
       id,
       filePath,
+      async () => {
+        if (c.req.query('raw') === '1') {
+          return serveRawFile(
+            c,
+            ctx.store.projectArtifactsDir(id),
+            normalizeArtifactPath(filePath),
+          );
+        }
+        const content = await ctx.store.readProjectArtifact(id, filePath);
+        if (content === null) return c.json({ error: 'not found' }, 404);
+        const size = await ctx.store.projectArtifactSize(id, filePath);
+        return c.json({ path: filePath, content, ...(size === null ? {} : { size }) });
+      },
       await artifactReadFile(id, filePath),
     );
-    if (refused) return c.json({ error: refused }, 403);
-    if (c.req.query('raw') === '1') {
-      return serveRawFile(c, ctx.store.projectArtifactsDir(id), normalizeArtifactPath(filePath));
-    }
-    const content = await ctx.store.readProjectArtifact(id, filePath);
-    if (content === null) return c.json({ error: 'not found' }, 404);
-    // Byte size rides along so a viewer that cannot preview the content
-    // (binaries) can still say how big the file is. The decoded string's
-    // length does not answer that — UTF-8 replacement chars destroy it.
-    const size = await ctx.store.projectArtifactSize(id, filePath);
-    return c.json({ path: filePath, content, ...(size === null ? {} : { size }) });
   });
 
   app.get('/:id/artifacts/resolve', async (c) => {
@@ -1551,11 +1555,11 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     try {
       await ctx.store.writeProjectArtifact(id, body.path, body.content, {
         initiatedByGezel: initiatedByGezel(c, body),
+        classify: (paths, temporary) => rememberKeptLocalWrite(ctx, c, id, paths, temporary),
       });
       // An album a gezel just wrote links workspace photos; store copies with it.
       if (isPhotoAlbumPath(body.path))
         scheduleAlbumPhotos(albumMediaDeps(ctx.store), id, body.path);
-      await rememberKeptLocalWrite(ctx, c, id, [body.path]);
       return c.json({ ok: true, path: body.path });
     } catch (err) {
       if (err instanceof ArtifactPathDeniedError) {
@@ -1578,8 +1582,8 @@ export function projectRoutes(ctx: ServiceContext): Hono {
       const written = await ctx.store.writeProjectArtifactBinary(id, filePath, buf, {
         createOnly: c.req.query('create') === '1',
         initiatedByGezel: initiatedByGezel(c),
+        classify: (paths, temporary) => rememberKeptLocalWrite(ctx, c, id, paths, temporary),
       });
-      await rememberKeptLocalWrite(ctx, c, id, [written]);
       return c.json({ ok: true, path: written });
     } catch (err) {
       if (err instanceof ArtifactPathDeniedError) {

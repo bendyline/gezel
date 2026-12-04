@@ -18,8 +18,9 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function mergeOutput(target: Map<string, OutputContract>, candidate: OutputContract): void {
-  const current = target.get(candidate.path);
-  target.set(candidate.path, {
+  const key = JSON.stringify([candidate.path, candidate.artifact]);
+  const current = target.get(key);
+  target.set(key, {
     path: candidate.path,
     artifact: current?.artifact === true || candidate.artifact,
     ...(Math.max(current?.minBytes ?? 0, candidate.minBytes ?? 0) > 0
@@ -184,13 +185,47 @@ export function rebuildWorkflowTestSpec(
   original: CraftbookTestSpec,
 ): RebuiltWorkflowSpec {
   const outputs = declaredWorkflowOutputs(doc, original);
-  const staticOutputs: CraftbookTestDeliverable[] = outputs.map((output) => ({
-    path: output.path,
-    kind: deliverableKind(output.path),
-    ...(output.artifact ? { artifact: true } : {}),
-    minBytes: Math.max(1, output.minBytes ?? 1),
-  }));
-  const deliverables = staticOutputs.length > 0 ? staticOutputs : original.success.deliverables;
+  const params = parameterValues(doc, original);
+  const staticOutputs: CraftbookTestDeliverable[] = outputs.map((output) => {
+    const existing = original.success.deliverables?.find(
+      (item) =>
+        resolveParameters(item.path, params) === output.path &&
+        (item.artifact === true) === output.artifact,
+    );
+    return {
+      ...existing,
+      path: output.path,
+      kind: existing?.kind ?? deliverableKind(output.path),
+      ...(output.artifact ? { artifact: true } : {}),
+      minBytes: Math.max(1, output.minBytes ?? 1, existing?.minBytes ?? 1),
+    };
+  });
+  // Independently checked outputs can be observable app state even when a
+  // craftbook itself has no gate on that file.
+  const independent =
+    original.success.deliverables?.filter(
+      (item) =>
+        item.checks?.length &&
+        !outputs.some(
+          (output) =>
+            output.path === resolveParameters(item.path, params) &&
+            output.artifact === !!item.artifact,
+        ),
+    ) ?? [];
+  const deliverables =
+    staticOutputs.length > 0 ? [...staticOutputs, ...independent] : original.success.deliverables;
+  const workflowSuccess = {
+    ...original.success,
+    ...(deliverables?.length ? { deliverables } : {}),
+    taskGraph: {
+      ...original.success.taskGraph,
+      requireCraftbookTask: true,
+      requireTerminalStep: true,
+    },
+  };
+  if (original.mode === 'workflow' && original.setup.projectType) {
+    return { spec: { ...original, success: workflowSuccess }, outputs };
+  }
   const primary = deliverables?.[0];
   const briefPath = 'source/craftbook-eval-brief.md';
   const existingFiles = original.setup.files.filter((file) => file.path !== briefPath);
@@ -219,29 +254,20 @@ export function rebuildWorkflowTestSpec(
       missionObjectives: `Run the ${doc.name} craftbook end to end, use the local evaluation brief and fixtures as truth, produce its declared outputs, and reach a terminal step without fabricating external effects.`,
       managedWorkspaceWritePolicy: 'allow',
       files: [{ path: briefPath, content: localEvalBrief(doc, outputs) }, ...existingFiles],
-      worker: {
-        name: 'Craftbook Runner',
-        role: 'Workflow Operator',
-        about:
-          'Execute the assigned craftbook exactly. Read local fixtures, satisfy each runtime gate, record honest dry-run evidence for unavailable dependencies, and continue until a terminal step is active or the task is complete.',
-      },
+      ...(original.setup.projectType || original.setup.worker
+        ? {}
+        : {
+            worker: {
+              name: 'Craftbook Runner',
+              role: 'Workflow Operator',
+              about:
+                'Execute the assigned craftbook exactly. Read local fixtures, satisfy each runtime gate, record honest dry-run evidence for unavailable dependencies, and continue until a terminal step is active or the task is complete.',
+            },
+          }),
     },
     success: {
+      ...workflowSuccess,
       summary: `The attributed ${doc.id} task satisfied its own gates, produced its declared outputs, and reached a terminal step without using external services.`,
-      ...(deliverables && deliverables.length > 0 ? { deliverables } : {}),
-      taskGraph: {
-        requireCraftbookTask: true,
-        requireTerminalStep: true,
-      },
-      // Hook-backed/generic books may have no static file contract. Retain
-      // their auditable runtime expectations and sentinel invariants.
-      ...(outputs.length === 0 && original.success.history
-        ? { history: original.success.history }
-        : {}),
-      ...(outputs.length === 0 && original.success.unchangedFixtures
-        ? { unchangedFixtures: original.success.unchangedFixtures }
-        : {}),
-      ...(outputs.length === 0 && original.success.mocks ? { mocks: original.success.mocks } : {}),
     },
     rubric: primary
       ? {

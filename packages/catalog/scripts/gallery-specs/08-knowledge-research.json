@@ -523,21 +523,34 @@
         "name": "Scope the explainer",
         "role": "planner",
         "summary": "audience, assumed knowledge, and concept dependency order",
-        "prompt": "1. Pin the target audience and their assumed prior knowledge in one sentence (e.g. 'curious non-technical adult, no math'), and the target length. 2. List the concepts that MUST be understood, then order them by dependency (what must be taught before what) — this is the explainer's spine. 3. Decide the structure: a one-line 'what it is', then fundamentals, then the mechanism, then implications/examples, then a recap; flag where an analogy or a worked example is needed. 4. Write an acceptance-criteria checklist (e.g. 'no concept is used before it is introduced', 'jargon is defined on first use', 'at least 2 concrete examples or analogies', 'a reader at the assumed level could follow it', 'every factual claim is accurate and cited where non-obvious'). 5. Record decisions. Call write_task_note with the audience, concept order, structure, and checklist; write the same to notes/scope.md.",
+        "prompt": "Read the request and any materials supplied. In {{workPath}}/scope.md record the audience, what they already know, the question to answer and the concepts in teaching order. Include one line “Word limit: N” for a requested maximum, or “Word limit: none” when there is no maximum.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
-        }
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 12
+        },
+        "gateScripts": [
+          {
+            "scope": "standard",
+            "name": "checkScopedWordLimit",
+            "inputs": {
+              "scopeFile": "{{workPath}}/scope.md"
+            }
+          }
+        ]
       },
       {
         "id": "research",
         "name": "Gather facts & analogies",
         "role": "researcher",
         "summary": "accurate facts, examples, and analogies with sources",
-        "prompt": "1. For each concept in the dependency order, gather accurate facts into notes/facts.md with sources [n] for any non-obvious or quantitative claim, prioritizing authoritative explanations. 2. Find or craft at least two concrete examples and one strong analogy per hard concept, and sanity-check that each analogy does not mislead (note where it breaks down). 3. Note common misconceptions about the topic so the explainer can pre-empt them. 4. Verify any figure or mechanism against a reliable source; mark uncertain points UNVERIFIED. Good looks like a fact file where every concept has accurate grounding plus a teaching device. Do not write the explainer yet.",
+        "prompt": "Read the scope and any supplied sources. When the owner has not supplied the material, gather reliable sources for the concepts in scope. In {{workPath}}/facts.md record what each source establishes and develop concrete examples. Check figures and units where the topic uses them. Note the limits of the evidence and where a teaching analogy breaks down.",
         "produces": {
-          "path": "notes/facts.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/facts.md",
+          "artifact": true,
+          "kind": "markdown-notes",
+          "minBytes": 10
         }
       },
       {
@@ -545,24 +558,50 @@
         "name": "Write the explainer",
         "role": "copywriter",
         "summary": "progressive explainer from fundamentals to full picture",
-        "prompt": "1. Write explainer.md following the locked concept order: a crisp one-line 'what it is', then build up concept by concept so nothing is referenced before it is introduced. 2. Define every term on first use, and use the gathered examples/analogies to make hard concepts concrete (note where an analogy breaks down). 3. Pre-empt the common misconceptions. 4. Match the assumed-knowledge level exactly — neither condescend nor assume away prerequisites. 5. Cite non-obvious facts [n] and end with a short recap of the key takeaways. 6. On a loop-back, fix only the named gaps. 7. Call write_task_note with the explainer path and which criteria now pass.",
+        "prompt": "Read {{workPath}}/scope.md, {{workPath}}/facts.md and the source material. Save explainer.md in the workspace. Lead with the answer in the reader’s language, then introduce concepts in the order the reader needs them. Use a concrete example or analogy and explain its limits. Work through any supplied measurements with their units. Name the sources for claims a reader might want to check. Keep the entire piece, including headings and sources, within the agreed maximum. For cumulative counts, describe the interval the source establishes. Leave the starting point unspecified unless the source gives it. Do not attribute use to a person unless the readings establish who used it.",
         "produces": {
           "path": "explainer.md",
-          "kind": "markdown-doc"
-        }
+          "artifact": false,
+          "kind": "markdown-doc",
+          "minBytes": 1
+        },
+        "gateScripts": [
+          {
+            "scope": "standard",
+            "name": "checkScopedWordLimit",
+            "inputs": {
+              "scopeFile": "{{workPath}}/scope.md",
+              "workspaceFile": "explainer.md"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "Open explainer.md and check EACH criterion PASS/FAIL: (1) no concept is used before it is introduced (trace the dependency order from notes/scope.md); (2) every jargon term is defined on first use; (3) at least two concrete examples or analogies appear and any analogy notes where it breaks down; (4) it matches the assumed-knowledge level — readable by the target audience without condescension; (5) non-obvious facts are cited and accurate (spot-check 2 against notes/facts.md); (6) a recap of takeaways closes it. An explainer that drops a prerequisite, leaves jargon undefined, or misstates a fact FAILS.",
+      "prompt": "Check explainer.md against the original request, {{workPath}}/scope.md, the supplied sources, and {{workPath}}/facts.md. Work through the example independently and verify all units and conclusions. Check that an unfamiliar reader can follow the explanation within their requested length, and flag a conclusion the source cannot support. Check any claim about when a counter started, reset, or changed hands against the original source.",
       "loopBackTo": "write",
       "deliverable": {
         "path": "explainer.md",
-        "kind": "markdown-doc"
+        "artifact": false,
+        "kind": "markdown-doc",
+        "minBytes": 1
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
+      "version": "1.0.7",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "minGezelVersion": "1.26336",
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
     }
   },
   {

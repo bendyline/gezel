@@ -78,6 +78,7 @@ function stableJson(value: unknown): string {
 export class AppleFoundationModelsProvider implements LLMProvider {
   readonly name = 'apple-foundation-models' as const;
   readonly nativeTools = true;
+  readonly supportsToolExecutor = true;
   readonly supportsPriorMessages = true;
   readonly queue = new ProviderQueue({ concurrency: 1 });
   private readonly helper: AppleFmHelper | null;

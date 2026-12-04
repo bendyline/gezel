@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveSecurityPolicy } from '@bendyline/gezel';
@@ -21,16 +21,31 @@ let baseUrl: string;
 let httpFetch: typeof fetch;
 const tokens = { person: '', cloud: '', local: '' };
 const sessions = { cloud: '', local: '' };
+const gezelIds = { cloud: '', local: '' };
 const priorMock = process.env.GEZEL_MOCK_PROVIDER;
 
-beforeAll(async () => {
-  process.env.GEZEL_MOCK_PROVIDER = '1';
-  home = await mkdtemp(join(tmpdir(), 'gezel-kept-live-'));
+async function boot() {
   svc = await startService({ home });
   baseUrl = `${svc.cert ? 'https' : 'http'}://127.0.0.1:${svc.port}`;
   tokens.person = svc.context.token;
   httpFetch = svc.cert ? createTrustingFetch({ cert: svc.cert.certPem }) : fetch;
-  const { store, chat, tokenStore } = svc.context;
+  for (const who of ['cloud', 'local'] as const) if (sessions[who]) issueToken(who);
+}
+
+function issueToken(who: 'local' | 'cloud') {
+  tokens[who] = svc.context.tokenStore.issueSession({
+    appId: `session:${sessions[who]}`,
+    projectId: PROJECT,
+    gezelId: gezelIds[who],
+    team: false,
+  }).token;
+}
+
+beforeAll(async () => {
+  process.env.GEZEL_MOCK_PROVIDER = '1';
+  home = await mkdtemp(join(tmpdir(), 'gezel-kept-live-'));
+  await boot();
+  const { store, chat } = svc.context;
   await store.updateProject(PROJECT, {
     connectors: [
       {
@@ -58,12 +73,8 @@ beforeAll(async () => {
     await store.updateGezelSettings(gezel.id, { provider });
     const session = await chat.createSession({ gezelId: gezel.id, projectId: PROJECT });
     sessions[who] = session.id;
-    tokens[who] = tokenStore.issueSession({
-      appId: `session:${session.id}`,
-      projectId: PROJECT,
-      gezelId: gezel.id,
-      team: false,
-    }).token;
+    gezelIds[who] = gezel.id;
+    issueToken(who);
   }
 }, 60_000);
 
@@ -150,4 +161,47 @@ for (const look of [() => readFileSync(root + '/${EVENT}', 'utf8'), () => readdi
       expect((await ask(who, 'PATCH', path, { allowCloudModels: true })).status).toBe(403);
     }
   });
+
+  it('keeps non-owner artifact reads unavailable until an unreadable ledger is restored', async () => {
+    const file = join(home, 'projects', PROJECT, 'kept-local.json');
+    const original = await readFile(file, 'utf8').catch((err: NodeJS.ErrnoException) => {
+      if (err.code === 'ENOENT') return JSON.stringify({ version: 1, entries: [] });
+      throw err;
+    });
+    const path = '/artifacts/read?path=reports/open.md';
+    await writeFile(file, '{damaged');
+    try {
+      for (const role of ['cloud', 'local'] as const) {
+        const result = await ask(role, 'GET', path);
+        expect(result.status).toBe(503);
+        expect(result.text).not.toContain('nothing private');
+      }
+      expect((await ask('person', 'GET', path)).status).toBe(200);
+    } finally {
+      await writeFile(file, original);
+    }
+    expect((await ask('cloud', 'GET', path)).status).toBe(200);
+  });
+
+  it('recovers the restrictions on a derived report after a daemon restart', async () => {
+    expect((await read('local')).status).toBe(200);
+    const report = 'reports/restart.md';
+    const path = `/artifacts/read?path=${report}`;
+    const saved = await ask('local', 'PUT', '/artifacts/write', { path: report, content: SECRET });
+    expect(saved.status).toBe(200);
+    const ledger = join(home, 'projects', PROJECT, 'kept-local.json');
+    const good = await readFile(ledger);
+    await svc.stop();
+    await rm(ledger);
+    await boot();
+    const missing = await ask('cloud', 'GET', path);
+    expect(missing.status).toBe(503);
+    expect(missing.text).not.toContain(SECRET);
+    expect((await ask('person', 'GET', path)).text).toContain(SECRET);
+    await writeFile(ledger, good);
+    const restored = await ask('cloud', 'GET', path);
+    expect(restored.status).toBe(403);
+    expect(restored.text).not.toContain(SECRET);
+    expect((await ask('cloud', 'GET', '/artifacts/read?path=reports/open.md')).status).toBe(200);
+  }, 60_000);
 });

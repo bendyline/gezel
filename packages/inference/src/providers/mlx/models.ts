@@ -84,6 +84,8 @@ export interface InstalledMlxModel {
   approxSizeBytes: number;
   /** Cataloged fixed working set with KV excluded; measured values beat the fallback formula. */
   residentBytes?: number;
+  /** The model's own shards carry its MTP layer (catalog `mlx.builtInMtp`); no drafter needed. */
+  builtInMtp?: boolean;
   installedAt: string;
   /** Absolute path to the model directory the supervisor passes to `mlx_lm.server --model`. */
   modelDir: string;
@@ -201,6 +203,7 @@ interface InstalledManifest {
   name: string;
   approxSizeBytes: number;
   residentBytes?: number;
+  builtInMtp?: boolean;
   installedAt: string;
   catalogId: string;
   catalogVersion: string;
@@ -949,6 +952,7 @@ export class MlxModelManager {
         name: manifest.name,
         approxSizeBytes: src.approxSizeBytes,
         ...(src.residentBytes ? { residentBytes: src.residentBytes } : {}),
+        ...(src.builtInMtp ? { builtInMtp: true } : {}),
         installedAt: new Date().toISOString(),
         catalogId,
         catalogVersion: manifest.version,
@@ -1319,6 +1323,7 @@ export class MlxModelManager {
       name: parsed.name,
       approxSizeBytes: parsed.approxSizeBytes ?? 0,
       ...(parsed.residentBytes ? { residentBytes: parsed.residentBytes } : {}),
+      ...(parsed.builtInMtp ? { builtInMtp: true } : {}),
       installedAt: parsed.installedAt,
       modelDir: join(root, id),
       ...(parsed.contextWindow ? { contextWindow: parsed.contextWindow } : {}),

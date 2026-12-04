@@ -13,10 +13,12 @@ protected application directory. NSIS runs it elevated:
     gezel-acl reset-tree-acl -Root <dir> [-KeepSealedChild <name> -SealedSha <sha256>]
                              [-SeparateZones <name,name>] [-OpenZones <name,name>]
     gezel-acl grant-service-sid -Path <dir> -Service <name> -Grant <specs>
+    gezel-acl remove-tree -Root <dir> -Child <name>
 
-Exit 0 on success, 1 when the operation was refused, 2 on a usage error. Any
-nonzero exit, or a helper Windows refused to start, fails the machine-engine
-installation closed.
+Exit 0 on success, 1 when the operation was refused or left something behind,
+2 on a usage error. Any nonzero exit from a repair or a grant, or a helper
+Windows refused to start, fails the machine-engine installation closed. Removal
+is the uninstaller's and best effort.
 
 It replaced two PowerShell scripts that compiled the same C# with `Add-Type`
 during the install. A Group Policy `AllSigned` execution policy refuses an
@@ -30,6 +32,7 @@ Gezel supports, which the scripts already ran on.
 - `GezelAcl.cs`: the command line.
 - `ResetTreeAcl.cs`: the handle-based tree repair.
 - `GrantServiceSid.cs`: the service SID grants.
+- `RemoveTree.cs`: the handle-based removal of the service tree on uninstall.
 - `test-reset-tree-acl.ps1`: the syscall and race suite. It is a test, not
   part of the install.
 
@@ -47,6 +50,11 @@ The replacement has these invariants:
 - Retain each ancestor handle during traversal, with neither write nor delete
   sharing. An already-open mutable object fails repair. A directory cannot be
   replaced or converted to a junction after its handle was checked.
+- Pin a file with `DELETE`, not with a data right (see below). Deny-sharing only
+  binds an open that asks to read, write, execute or delete, so one of them is
+  required. The listing is only a hint for which to ask: a file that refuses
+  `DELETE`, or an entry that turns out to be a directory, is opened the old way,
+  and every decision is made on the handle that open returned.
 - Repair a hard-linked file only when every one of its names lies in one zone
   of the tree (`-SeparateZones` names the root's children that are zones of
   their own). A link is another name for the same descriptor, so a name outside
@@ -83,10 +91,35 @@ grants, and runs `test-reset-tree-acl.ps1`, which drives the real Windows APIs
 against disposable fixtures: deterministic swaps before/after opening, hard
 links within and across zones, held writers, root/ancestor links, cycles,
 normal inheritance, and outside-target ACL preservation. It also proves that
-the low-level mutation does not silently walk children. On an elevated runner
+the low-level mutation does not silently walk children, and drives `remove-tree`
+over planted links, swaps, hard links and files in use. On an elevated runner
 it executes the compiled helper as the installer does, with Administrators
 ownership and a locked-down child. Other hosts skip the syscall tests
 explicitly. The Windows release workflow runs them before packaging.
+
+## Why files are not opened for reading
+
+`FILE_LIST_DIRECTORY` and `FILE_READ_DATA` are the same bit. Asking for it on
+every entry, which pinned files and directories alike, also asked to read every
+file, and Defender scans a file before such an open returns. Measured on Windows
+on ARM over files it had not scanned yet:
+
+| Access asked for, beside the security rights | Per file | Pins the file |
+| --- | --- | --- |
+| `FILE_READ_DATA` | 9-27 ms | yes |
+| `FILE_EXECUTE` | 17 ms | yes |
+| none | 0.1 ms | no: later writers get in, an existing one goes unnoticed |
+| `DELETE` | 0.1 ms | yes |
+
+Re-securing a leftover service tree took 11.6 of an install's 15 minutes that
+way (1.26326.113). The same 43,685 entries take 7 seconds with the `DELETE` pin.
+Nothing is deleted through it.
+
+`DELETE` is refused where a reader does not share delete. llama.cpp holds a
+loaded model that way, and an account-local engine can be reading one from the
+shared store during an upgrade, so that file falls back to the read-data pin,
+which such a reader allows. `test-reset-tree-acl.ps1` holds the pin to both
+properties: it binds, and it is not a read.
 
 ## Keeping a sealed service tree
 
@@ -102,8 +135,23 @@ sentinel relative to it without following links; a link, hard link, missing or
 different sentinel, or any looser DACL gets the full repair. The extractor
 commits every tree as a fresh object under the private root, so a tree in that
 state can only have been changed by an administrator. Re-securing its ~48k
-entries was six of an upgrade's nine minutes on Windows on ARM, spent just
-before extraction replaced the tree.
+entries was six of an upgrade's nine minutes on Windows on ARM (while each file
+was still opened for reading), spent just before extraction replaced the tree.
+
+## Removing the service tree
+
+A real uninstall removes `service\` and an interrupted install's
+`service.previous\`: 35,000 files and 660 MB of program code that nothing runs
+once the app is gone. Models, shared projects, logs and config stay. An upgrade,
+which runs the old uninstaller with `--updated`, removes neither.
+
+`remove-tree` uses the repair's handles rather than `RMDir /r`: the root must be
+a real directory with no link in its path, every entry is opened relative to its
+parent's pinned handle, a link is deleted as a link, and what is deleted is the
+object that was inspected. The bundle sentinel goes first, and a tree that keeps
+it keeps everything, so leftovers never pass for a complete extraction. A file
+in use, such as a native addon of a daemon another account still runs, is left
+and reported, and the uninstall goes on.
 
 ## Service SID grants
 

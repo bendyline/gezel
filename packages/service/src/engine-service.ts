@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { join } from 'node:path';
 import {
@@ -53,7 +53,7 @@ import { createLanAdvertiser, lanDiscoveryEnabled } from './remotes/lan-discover
 import { createPairingCodes } from './remotes/pairing-code.js';
 import { createRemoteServingController } from './remotes/serving.js';
 import { createTenantLimiter } from './remotes/tenant-limits.js';
-import { writeRuntime } from './runtime-discovery.js';
+import { clearRuntimeDiscovery, writeRuntime } from './runtime-discovery.js';
 import { DEFAULT_PORT, type RunningService, type StartServiceOptions } from './service-options.js';
 import { reapOrphanedGezelEngineProcesses } from './system/gezel-process-cleanup.js';
 import { probeChildProcessSpawn } from './system/spawn-capability.js';
@@ -310,18 +310,7 @@ export async function startEngineService(
     });
     cleanup.push(() => closeLoopbackListener(bound.server));
     const paths = gezelPaths(home);
-    cleanup.push(async () => {
-      for (const name of [
-        'pid',
-        'port',
-        'auth-token',
-        'service-role',
-        'cert.pem',
-        'cert-fingerprint',
-        'web-ui-token',
-      ])
-        await rm(join(runtimeDir, name), { force: true });
-    });
+    cleanup.push(() => clearRuntimeDiscovery(runtimeDir));
     await writeRuntime({
       paths,
       port: bound.port,

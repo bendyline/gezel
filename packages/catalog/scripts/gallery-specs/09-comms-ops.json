@@ -18,10 +18,11 @@
         "name": "Rules scope",
         "role": "planner",
         "summary": "lock the bucket taxonomy + triage rules + reply policy",
-        "prompt": "Define the triage system BEFORE touching any message. (1) Lock a small bucket taxonomy — exactly four: Urgent (needs action today), Needs-reply (a response is expected but not urgent), FYI (read-and-keep, no reply), Archive (no action). (2) Write 1-2 plain-language rules per bucket so classification is reproducible (e.g. 'Urgent = sender is a customer AND message contains a deadline within 48h OR the word \"blocked\"'). (3) Set a reply policy: which buckets get drafted (Urgent + Needs-reply), the target length (2-4 sentences), the voice, and any auto-close phrasing. (4) Decide the output schema: a markdown table with columns sender, subject, bucket, one-line reason, reply-needed (Y/N). Good looks like rules a different person could apply and reach the same buckets. Write an acceptance-criteria checklist ('every message lands in exactly one bucket', 'every Urgent/Needs-reply item has a drafted reply', 'no message is dropped', 'each classification cites the rule that fired') and the rules/schema to notes/rules-scope.md via write_task_note AND to the produces path.",
+        "prompt": "Read the inbox export and the owner’s accompanying instructions. In {{workPath}}/rules-scope.md record the four buckets (Urgent, Needs-reply, FYI, Archive), how deadlines and the owner’s preferences determine them, which need replies, and the owner’s requested voice and sign-off. Record the paths of the original messages and supporting notes, and any decisions or names the owner has supplied for the replies.",
         "produces": {
-          "path": "notes/rules-scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/rules-scope.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -29,10 +30,11 @@
         "name": "Triage",
         "role": "developer",
         "summary": "classify every message against the locked rules",
-        "prompt": "Read the message corpus (inbox export, pasted threads, or the connected mail tool). For EACH message, apply the locked rules and record: sender, subject/snippet, the assigned bucket, a one-line reason that names the rule that fired, and reply-needed Y/N. Process every message — do not sample or skip. Keep classification mechanical: when two rules could fire, the highest-severity bucket wins (Urgent > Needs-reply > FYI > Archive). Write the full classification table to notes/triage.md via write_task_note. Stage it incrementally so progress is observable, and end with a count line (N messages, M urgent, K needs-reply).",
+        "prompt": "Read {{workPath}}/rules-scope.md and the original messages. Write one row per original message to {{workPath}}/triage.md. Carry its original ID verbatim when present, sender and subject, one full bucket name, why it applies, and whether a reply is owed. Distinguish a deadline today from a routine response. Check every source message has exactly one row.",
         "produces": {
-          "path": "notes/triage.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/triage.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -40,25 +42,41 @@
         "name": "Draft replies",
         "role": "copywriter",
         "summary": "write on-voice replies for the flagged messages",
-        "prompt": "Write a reply for EVERY message flagged reply-needed=Y in the triage table — and only those. Each draft: a clear subject (Re: …), a greeting, 2-4 sentences that directly answer or acknowledge the message and state the next step, and an on-voice sign-off matching the locked reply policy. Do not invent facts, commitments, or dates not present in the source thread; where information is missing, write a placeholder in [brackets] the user can fill. Assemble all drafts into a single drafts.md, one section per message keyed by sender + subject, with the original snippet quoted above each draft for context. On a loop-back, fix only the replies the reviewer flagged. Write the path and a count (drafts written vs replies needed) to notes via write_task_note.",
+        "prompt": "Open {{workPath}}/triage.md and {{workPath}}/rules-scope.md with `read_artifact`. Read the original messages AND the owner’s instructions from the workspace. For each row marked for reply, write one ready-to-send reply with the original subject or ID as its heading. Answer the sender’s actual question with the owner’s names, availability and decisions. If an answer is genuinely missing, list a question for the owner separately. Leave informational or archived items out of the replies. Use `write_file` to save the complete set to `drafts.md` in the project workspace. If no replies are owed, save a short note there saying so. Leave sending to the owner.",
         "produces": {
           "path": "drafts.md",
-          "kind": "markdown-doc"
+          "kind": "markdown-doc",
+          "artifact": false,
+          "minBytes": 12
         }
       }
     ],
     "evaluate": {
-      "prompt": "QA the triage and drafts against the locked criteria. (1) Open notes/triage.md and confirm every message in the corpus appears exactly once — count rows vs source messages; FAIL on any drop or duplicate. (2) Spot-check 3-4 classifications against the rules: does the cited rule actually fire for that message? (3) Open drafts.md and confirm there is a draft for every reply-needed=Y row and none for the others. (4) Read 2-3 drafts: do they answer the actual message, stay on-voice, invent no facts/dates, and bracket missing info rather than fabricating it? (5) Confirm bucket precedence was applied (no message double-bucketed). Write PASS/FAIL with the specific failing items per criterion.",
+      "prompt": "Open {{workPath}}/triage.md, {{workPath}}/rules-scope.md, the original messages, the owner’s notes and drafts.md. Match each message by its original ID when supplied and by sender/subject otherwise. Check there is exactly one classification per message. Check each owed reply against the named recipient, the question asked and the owner’s actual decision. Flag a missing draft, placeholder for a known fact, reversed decision, invented promise or reply to an informational item. Return each correction with its message identifier.",
       "loopBackTo": "draft",
       "deliverable": {
         "path": "drafts.md",
-        "kind": "markdown-doc"
+        "kind": "markdown-doc",
+        "artifact": false,
+        "minBytes": 12
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.7",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
+    },
+    "minGezelVersion": "1.26233"
   },
   {
     "id": "status-report",

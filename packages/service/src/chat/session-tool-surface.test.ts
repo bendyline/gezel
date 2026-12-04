@@ -846,6 +846,31 @@ describe('resolveSessionToolSurface — step-scoped sessions', () => {
     expect(allowlist!.has('write_task_note')).toBe(false);
   });
 
+  it('keeps the declared writers for a user-selected destination subject to workspace policy', async () => {
+    const options = {
+      ...baseOpts,
+      role: 'Writer',
+      session: baseSession({ taskRef: 'p1/9', stepId: 'draft' }),
+      tier: 'medium' as const,
+      activeStep: {
+        id: 'draft',
+        name: 'Draft',
+        prompt: 'Prepare the requested notice and record where it was saved.',
+        toolPolicy: {
+          outputMedium: 'task-note' as const,
+          additionalOutputMedia: ['workspace', 'artifact'] as ('workspace' | 'artifact')[],
+        },
+      },
+    };
+    const result = await resolveSessionToolSurface({ ...options, workspaceWritable: true });
+    expect(result.allowlist!.has('write_artifact')).toBe(true);
+    expect(result.allowlist!.has('write_file')).toBe(true);
+    expect(result.allowlist!.has('write_task_note')).toBe(true);
+    const restricted = await resolveSessionToolSurface({ ...options, workspaceWritable: false });
+    expect(restricted.allowlist!.has('write_file')).toBe(false);
+    expect(restricted.allowlist!.has('write_artifact')).toBe(true);
+  });
+
   it('keeps task-note writes required by a gate on a legacy artifact-only policy', async () => {
     const { allowlist } = await resolveSessionToolSurface({
       ...baseOpts,

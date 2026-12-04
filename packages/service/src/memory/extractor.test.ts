@@ -155,6 +155,52 @@ describe('extractMemories routing', () => {
     ]);
   });
 
+  it('does not read a compaction summary as a new message', async () => {
+    // The summary sits in the thread after the turns it stands for, and those
+    // turns were already read: the same memories would be drawn twice.
+    const { memory } = recordingMemory();
+    const summary: ChatMessage = {
+      ...msg('assistant', '[Earlier in this conversation, summarized: SUMMARY-TEXT]'),
+      synthetic: 'compaction-summary',
+    };
+    const prompts: string[] = [];
+    const oneShot = async (prompt: string) => {
+      prompts.push(prompt);
+      return 'NONE';
+    };
+
+    await extractMemories({
+      messages: [...messages, summary, msg('user', 'And add a rollback step.')],
+      extractedUpTo: 2,
+      oneShot,
+      memory,
+      gezelId: 'ada',
+      projectId: 'proj-1',
+    });
+    await extractMemories({
+      messages: [...messages, summary],
+      extractedUpTo: 2,
+      oneShot,
+      memory,
+      gezelId: 'ada',
+      projectId: 'proj-1',
+    });
+    // One that opens the thread replaced its turns, and is all there is of them.
+    await extractMemories({
+      messages: [summary, msg('user', 'Carry on from there.')],
+      extractedUpTo: 0,
+      oneShot,
+      memory,
+      gezelId: 'ada',
+      projectId: 'proj-1',
+    });
+
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain('And add a rollback step.');
+    expect(prompts[0]).not.toContain('SUMMARY-TEXT');
+    expect(prompts[1]).toContain('SUMMARY-TEXT');
+  });
+
   it('keeps lines about the person with the gezel unless person memory is allowed', async () => {
     // Person memory reaches every gezel's prompt in every project, so a
     // transcript that is not the person's own conversation (a task step, a

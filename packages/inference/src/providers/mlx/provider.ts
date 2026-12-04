@@ -86,7 +86,10 @@ import { ProviderDisposedError, runOnLiveProvider } from '../provider-disposal.j
 import { ProviderQueue, backgroundLaneCap, defaultAmbientQuietMs } from '../queue.js';
 import { buildRambleAbortMessage } from '../ramble-abort-message.js';
 import { RambleDetector, inertRambleDetector, outputIsConstrained } from '../ramble-detector.js';
-import { downgradeReasoningDepthKwargs } from '../reasoning-depth.js';
+import {
+  alignReasoningDepthWithThinkingSwitch,
+  downgradeReasoningDepthKwargs,
+} from '../reasoning-depth.js';
 import {
   type RequiredInput,
   promptReadInputs,
@@ -167,14 +170,11 @@ import {
   APPEND_TO_FILE_CONTINUATION_TOOL,
   type ChatCompletionTool,
   MlxToolCallAccumulator,
-  applyCallableToolGrammar,
   callableRequestToolNames,
   chatCompletionToolName,
   externalToolsAsChatCompletions,
-  hermesRequiredArgGrammarRequested,
   missingTopLevelRequiredToolArgs,
   toChatCompletionsTools,
-  validatorReportedMissingRequiredArgs,
 } from './tool-call-protocol.js';
 import { LeakyToolCallStripper } from './tool-call-stripper.js';
 import { TOOL_IMAGES_MESSAGE, retireInspectedToolImages } from './tool-image-retention.js';
@@ -270,6 +270,7 @@ export class MlxProvider implements LLMProvider {
   readonly visionMode: MlxVisionMode;
   readonly queue: ProviderQueue;
   readonly supportsExternalTools = true;
+  readonly supportsToolExecutor = true;
   readonly supportsPriorMessages = true;
   private readonly supervisor?: NativeEngineSupervisor;
   private readonly externalBaseUrl?: string;
@@ -370,8 +371,6 @@ export class MlxProvider implements LLMProvider {
   /** Width-N gate over physical engine requests; see {@link MlxEngineGate}. */
   private readonly engineGate: MlxEngineGate;
   private readonly batchMaxConcurrency: number;
-  /** See the `speculativeDrafter` constructor option. */
-  private readonly speculativeDrafter: boolean;
   private readonly turnProtection = new AsyncLocalStorage<boolean>();
 
   constructor(opts: {
@@ -397,16 +396,6 @@ export class MlxProvider implements LLMProvider {
      * adaptive interactive policy.
      */
     batchMaxConcurrency?: number;
-    /**
-     * The engine was launched with a speculative drafter. The sidecar starts a
-     * wave only once the last has drained, and runs a request speculatively
-     * only when it is alone in its wave, so two task sessions take turns one
-     * generation at a time: each `[batch] admitted … waited=195s` of a
-     * 15-shard review was one shard waiting out the other. Task admission
-     * drops to one session; interactive turns and the queue's lanes are
-     * unchanged, so a chat still starts and parks a background wave.
-     */
-    speculativeDrafter?: boolean;
     affinity?: boolean;
     fetchImpl?: typeof fetch;
     modelManager?: import('./models.js').MlxModelManager;
@@ -445,7 +434,6 @@ export class MlxProvider implements LLMProvider {
     if (opts.inklingMessages) this.inklingMessages = true;
     const batchMax = Math.max(1, opts.batchMaxConcurrency ?? 1);
     this.batchMaxConcurrency = batchMax;
-    this.speculativeDrafter = opts.speculativeDrafter === true;
     this.engineGate = new MlxEngineGate(batchMax);
     this.visionMode = opts.vision ?? MlxVisionMode.fixed(opts.visionEnabled === true);
     this.visionMode.bindEngine(this.supervisor, this.engineGate, () => this.disposed);
@@ -487,10 +475,7 @@ export class MlxProvider implements LLMProvider {
    * See {@link LLMProvider.batch}.
    */
   get batch(): BatchCapability {
-    return {
-      maxConcurrency: this.batchMaxConcurrency,
-      ...(this.speculativeDrafter ? { taskConcurrency: 1 } : {}),
-    };
+    return { maxConcurrency: this.batchMaxConcurrency };
   }
 
   /** Can see images now, or after one reload into the vision tower. */
@@ -812,14 +797,12 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
   private readonly messages: ChatMessage[];
   /**
    * Direct provider callers and ephemeral one-shot work do not always have a
-   * persisted chat-session id to put in `opts.queue.sessionId`. The wrapped
-   * MLX server treats a missing `cache_id` as an instruction to clear the KV
-   * cache after every request, which makes every tool-loop continuation pay a
-   * full re-prefill. Keep a stable id for this MlxSession as the fallback;
-   * normal chats still override it with their durable Gezel session id.
+   * persisted chat-session id to put in `opts.queue.sessionId`. The engine's
+   * per-request prefill markers are routed back by `cache_id`, so keep a
+   * stable id for this MlxSession as the fallback; normal chats override it
+   * with their durable Gezel session id.
    */
   private readonly fallbackCacheId = `mlx-session-${randomUUID()}`;
-  private fallbackCacheUsed = false;
   // Monotonic counter across `sendAndWait` calls on this session. Used as a
   // tag in diagnostic logs so the per-turn lifecycle (queue dispatch → fetch
   // → SSE start → SSE end) can be reassembled even when overlapping with
@@ -887,15 +870,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
   private readonly externalToolNames: Set<string>;
   private capturedCalls: ExternalToolCall[] = [];
   private toolSurface: ToolSurfaceSize | undefined;
-  /**
-   * Session-scoped quarantine for the assisted MTP route. Once an emitted
-   * Hermes call proves that decode-time required-field enforcement diverged,
-   * every later grammar-armed request from this live session uses ordinary
-   * sequential BatchGenerator decoding. The latch preserves speculation for
-   * healthy sessions while ensuring one bad call cannot become a five-retry
-   * validator loop.
-   */
-  private forceSequentialToolGrammar = false;
 
   constructor(private readonly deps: MlxSessionDeps) {
     super();
@@ -1024,7 +998,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
       stream: false,
       max_tokens: 1,
     };
-    applyMlxRequestShape(body, this.deps, { hasTools: tools.length > 0 });
+    applyMlxRequestShape(body, this.deps);
+    alignReasoningDepthWithThinkingSwitch(body);
     // A warm must remain a one-token prefill even when catalog tuning carries
     // a wider output cap.
     body.max_tokens = 1;
@@ -1507,7 +1482,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           // catalog `tuning.sampling.maxTokens`.
           max_tokens: 16_384,
         };
-        applyMlxRequestShape(body, this.deps, { hasTools: Boolean(tools?.length) });
+        applyMlxRequestShape(body, this.deps);
         if (opts?.reducedThinking) {
           const reduced = applyReducedThinkingBudget(body, 'max_thinking_tokens');
           if (reduced && turn === 0) {
@@ -1537,9 +1512,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             `turn#${seq}.${turn} cap-truncation retry: max_tokens ${body.max_tokens} -> ${capRetryCap}`,
           );
           body.max_tokens = capRetryCap;
-        }
-        if (this.forceSequentialToolGrammar && hermesRequiredArgGrammarRequested(body)) {
-          body.disable_speculation = true;
         }
         // Tool surface actually sent this turn. Defaults to the full roster;
         // constrained turns narrow it below.
@@ -1668,19 +1640,14 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             body.tools = [...body.tools, APPEND_TO_FILE_CONTINUATION_TOOL];
           }
         }
-        applyCallableToolGrammar(body, this.deps.bridges);
-        // Cache reuse extras from the engine's adapter (Phase 2). Adds
-        // `cache_id: <sessionId>` so our wrapped `gezel_mlx_server.py`
-        // preserves and reuses the prompt cache across turns. Falls
-        // back to no-extras (= upstream behavior, full re-prefill per
-        // turn) when no adapter is wired (tests, no controller setup).
-        // Phase 3 also hands the system prompt to the adapter so it can
-        // register and warm a per-gezel prefix entry — first session
-        // for a new gezel pays cold prefill, sibling sessions inherit
-        // the warm prefix from disk on first turn.
+        // The adapter adds `cache_id: <sessionId>` and may warm the system
+        // prompt first. oMLX reuses cached tokens by content either way, so
+        // with no adapter wired (tests, no controller) only the tag is lost.
         const adapter = this.deps.provider.getCacheAdapter();
         const durableCacheId = opts?.queue?.sessionId;
-        const cacheId = durableCacheId ?? this.fallbackCacheId;
+        // A turn run for an app has no session id; its conversation key still
+        // tags its requests, so the engine's own logs follow one conversation.
+        const cacheId = durableCacheId ?? opts?.cacheKey ?? this.fallbackCacheId;
         // The sidecar stamps per-sub prefill markers with the request's
         // `cache_id`, so this is the key the provider routes them by. With no
         // adapter the id never reaches the engine and its markers arrive
@@ -1688,7 +1655,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // exactly as before.
         this.currentCacheId = cacheId;
         if (adapter) {
-          if (!durableCacheId) this.fallbackCacheUsed = true;
           await adapter.prepareForSend(
             cacheId,
             this.deps.systemMessage,
@@ -1701,29 +1667,16 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           );
           const extras = adapter.buildRequestExtras(cacheId);
           Object.assign(body, extras);
-          // Diagnostic: one line per request so the next "Stream
-          // finished, cleared cache" investigation is visible from
-          // the TS side without grepping Python stdout. The Python
-          // server prints `[cache] hit/miss cache_id=…` on its end;
-          // cross-referencing both confirms the round-trip works.
-          // Drop to `debug` once cache reuse is confirmed stable.
+          // One line per request; the engine prints `[cache] reuse
+          // cache_id=…` on its side, so the two can be matched up.
           if (turn === 0) {
             log.info(
-              `turn#${seq} cache extras attached: cache_id=${String(extras.cache_id ?? '')} prefix_cache_id=${String(extras.prefix_cache_id ?? 'none')}`,
+              `turn#${seq} cache extras attached: cache_id=${String(extras.cache_id ?? '')}`,
             );
           }
         } else if (turn === 0) {
-          // The OTHER side of the diagnostic: when cache extras are
-          // skipped, log WHY so we can tell from one line that the adapter
-          // is unwired. Missing queue.sessionId is safe: cacheId falls back
-          // to a stable id owned by this MlxSession. An unwired adapter means
-          // the Python server clears its cache on finish and the next turn
-          // pays full re-prefill — exactly
-          // the prefill-loop the user reported on gemma4-26b.
-          log.warn(
-            `turn#${seq} cache extras NOT attached (full re-prefill expected): ` +
-              `adapter=null cacheId=${cacheId}`,
-          );
+          // The other side of the diagnostic: say when the adapter is unwired.
+          log.warn(`turn#${seq} cache extras NOT attached: adapter=null cacheId=${cacheId}`);
         }
 
         const externalSignal = opts?.queue?.signal;
@@ -1985,6 +1938,9 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               `bodyMsgs=${this.messages.length} tools=${tools?.length ?? 0}`,
           );
         }
+        // After every constrained-turn rewrite above, which can switch
+        // thinking off beside a depth the template refuses to pair with it.
+        alignReasoningDepthWithThinkingSwitch(body);
         let res: Response;
         try {
           res = await this.deps.fetchImpl(`${baseUrl}/v1/chat/completions`, {
@@ -2191,6 +2147,15 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               break;
             }
             const chunk = event as ChatCompletionChunk;
+            // The engine reports a failure mid-stream as `{"error": "..."}`
+            // and ends the stream. Read as an ordinary chunk it carried no
+            // choices, so the turn used to end quietly with whatever text
+            // had arrived.
+            const engineError = (event as { error?: unknown }).error;
+            if (typeof engineError === 'string' && engineError) {
+              sseExitReason = 'error';
+              throw new Error(`[Mac AI] the engine failed mid-reply: ${engineError}`);
+            }
             const choice = chunk.choices?.[0];
             const delta = choice?.delta;
             const hasContent = Boolean(delta?.content);
@@ -2675,11 +2640,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           truncatedSalvage,
           bareInvokeRepaired,
         } = salvaged;
-        // A prose-shaped call such as lookup_record({}) was ordinary TEXT
-        // to the Hermes grammar, not a constrained tool envelope. Missing
-        // arguments in that salvage cannot establish a decoding violation.
-        // Keep provenance by id through coercion and duplicate collapse.
-        const proseCallIds = new Set(proseRepaired.map((call) => call.id));
         const rawTurnContentBeforeReasoning = turnContent;
 
         // Reasoning-tag extraction applies regardless of which (if any)
@@ -3221,6 +3181,9 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         let abortDueToFailureLoop: ToolFailureLoop | null = null;
         const asyncHandoffRecipients: (string | undefined)[] = [];
         let terminalActionClosing: string | null = null;
+        // A tool result asked for the turn to end (`onEndTurn`). An object,
+        // because the executor sets it from inside the call.
+        const endTurn: { requested: boolean; text?: string } = { requested: false };
         const toolImages: string[] = [];
         const immediateFileWritePaths: string[] = [];
         // Set when an immediate-write / continuation write this turn was
@@ -3229,7 +3192,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         let immediateWriteTruncated = false;
         for (const call of toolCalls) {
           this.turnPolicy.checkpoint();
-          if (terminalActionClosing) {
+          if (terminalActionClosing || endTurn.requested) {
             this.messages.push({
               role: 'tool',
               content: TERMINAL_ACTION_SKIPPED_OUTPUT,
@@ -3333,25 +3296,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               toolArgSchemas.get(call.function.name),
               args,
             );
-            const grammarContractViolation =
-              missingRequired.length > 0 &&
-              !proseCallIds.has(call.id) &&
-              hermesRequiredArgGrammarRequested(body) &&
-              !this.forceSequentialToolGrammar;
             if (missingRequired.length > 0) {
-              if (grammarContractViolation) {
-                this.forceSequentialToolGrammar = true;
-                log.warn(
-                  `turn#${seq}.${turn} required-argument grammar contract violation tool=${call.function.name} missing=${missingRequired.join(',')} — latching this session to sequential decode`,
-                );
-              }
               // Do not send a call that the advertised schema proves cannot
-              // pass validation, regardless of how it was parsed. A rejected
-              // prose salvage gets ordinary corrective feedback and retains
-              // speculation; native grammar violations keep the circuit breaker.
-              output = grammarContractViolation
-                ? `ERROR: ${call.function.name} was not executed because the constrained decoder omitted required fields: ${missingRequired.join(', ')}. The runtime switched this session to sequential decoding; retry the call once.`
-                : `ERROR: ${call.function.name} was not executed because its arguments are missing required fields: ${missingRequired.join(', ')}. Retry the call with all declared required fields.`;
+              // pass validation, however it was parsed.
+              output = `ERROR: ${call.function.name} was not executed because its arguments are missing required fields: ${missingRequired.join(', ')}. Retry the call with all declared required fields.`;
             } else {
               try {
                 const budgetChars = computeToolBudgetChars(
@@ -3365,6 +3313,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
                   onApprovalPending: () => {
                     askedQuestionThisTurn = true;
                   },
+                  onEndTurn: (text) => {
+                    endTurn.requested = true;
+                    if (text) endTurn.text = text;
+                  },
                   onImages: (images) => {
                     if (this.supportsImageInput) toolImages.push(...images.map((i) => i.base64));
                     else unseenImages += images.length;
@@ -3373,23 +3325,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
                 output += unseenToolImagesNote(unseenImages);
               } catch (err) {
                 output = `ERROR: ${err instanceof Error ? err.message : String(err)}`;
-              }
-              // Defense in depth for a schema skew between the model-facing
-              // roster and the authoritative MCP validator. The local presence
-              // check above catches the normal case before execution; this arm
-              // catches a validator that knows about a required key absent from
-              // the advertised schema. Sequential decode may still recover on
-              // the next iteration, and the log now makes the skew explicit.
-              if (
-                validatorReportedMissingRequiredArgs(output) &&
-                !proseCallIds.has(call.id) &&
-                hermesRequiredArgGrammarRequested(body) &&
-                !this.forceSequentialToolGrammar
-              ) {
-                this.forceSequentialToolGrammar = true;
-                log.warn(
-                  `turn#${seq}.${turn} MCP validator reported a required-argument violation not visible in the emitted call for tool=${call.function.name} — latching this session to sequential decode`,
-                );
               }
             }
             // Successful ask_user_question (output not an ERROR
@@ -3461,6 +3396,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             args,
             output,
           );
+          if (endTurn.text) terminalActionClosing ??= endTurn.text;
           // Layer the same-args repeat tracker on top of the failure
           // tracker. The failure tracker catches "tool keeps erroring";
           // the repeat tracker catches "tool keeps succeeding with the
@@ -3632,7 +3568,9 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // turn (its answer arrives as the next user message). Without this the
         // loop issues another generation request and can wedge in-flight; see
         // the llama-cpp provider for the full "stuck session" rationale.
-        if (askedQuestionThisTurn) return fullText;
+        // A tool result that ends the turn with no reply of its own ends it
+        // the same way: on what the model had already said.
+        if (askedQuestionThisTurn || endTurn.requested) return fullText;
       }
       throw new Error(
         `[mlx] too many tool-call loops (>${MAX_TOOL_LOOP_TURNS}); aborting to prevent runaway`,
@@ -3682,10 +3620,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     } else {
       this.messages[0] = { role: 'system', content: text };
     }
-    // Keep the prefix-cache mapping in sync with the bytes actually sent
-    // (the next prepareForSend hashes deps.systemMessage / the layered
-    // `project` band). Without this a mid-session refresh would key the
-    // cache on the original prompt. The refresh only changes the tools
+    // Keep deps in sync with the bytes actually sent: the next prepareForSend
+    // warms from deps.systemMessage. The refresh only changes the tools
     // block (late `project` layer), so update `project`, keep `gezel`.
     this.deps.systemMessage = text;
     if (this.deps.systemPromptLayers) {
@@ -3698,17 +3634,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
 
   async disconnect(): Promise<void> {
     this.clearHandlers();
-    const adapter = this.deps.provider.getCacheAdapter();
-    if (adapter && this.fallbackCacheUsed) {
-      // Ephemeral/one-shot sessions only need their fallback cache while the
-      // MlxSession is alive (especially across tool-loop iterations). Do not
-      // leave one never-resumable disk entry per background completion.
-      await adapter.evict([this.fallbackCacheId]).catch((err) => {
-        log.warn(
-          `failed to evict ephemeral cache ${this.fallbackCacheId}: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      });
-    }
     try {
       await this.deps.bridges.stop();
     } catch {

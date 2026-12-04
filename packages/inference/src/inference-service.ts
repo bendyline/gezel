@@ -15,6 +15,7 @@ import {
   stopSuspendMonitor,
 } from '@bendyline/gezel';
 import { BundledSource, CatalogService } from '@bendyline/gezel-catalog';
+import { APP_TURN_FEATURE } from '@bendyline/gezel/app-models';
 import { disableOnnxRuntimeTelemetry, discoverNativeBinaries } from '@bendyline/gezel/native';
 import { gezelHome } from '@bendyline/gezel/paths';
 import { Hono } from 'hono';
@@ -32,6 +33,7 @@ import { v1KnowledgeRoutes } from './http/routes/v1-knowledge.js';
 import { v1ModelsEnsureRoutes } from './http/routes/v1-models-ensure.js';
 import { v1ModelsRoutes } from './http/routes/v1-models.js';
 import { v1ResponsesRoutes } from './http/routes/v1-responses.js';
+import { v1TurnsRoutes } from './http/routes/v1-turns.js';
 import { InFlightRequests } from './in-flight-requests.js';
 import { KnowledgeManager } from './knowledge/manager.js';
 import { createWorkerCatalogHost } from './knowledge/worker-host.js';
@@ -184,6 +186,14 @@ export async function startService(
       ) {
         return resolveModelSessionDefaults(store, catalog, name, model, overrides);
       }
+      async launchContextWindow(name: ProviderName, model: string): Promise<number | undefined> {
+        for (const resident of this.peekResidentLocalProviders(name, model)) {
+          const window = resident.getContextWindow?.();
+          if (window) return window;
+        }
+        if (name !== 'llama-cpp' && name !== 'mlx' && name !== 'ds4') return undefined;
+        return this.previewContextWindowForModel(name, model, { standalone: true });
+      }
       override async shutdown() {
         const results = await Promise.allSettled([
           super.shutdown(),
@@ -262,6 +272,7 @@ export async function startService(
         platform: process.platform,
         embeddings: embeddingsHealth(),
         images: { available: images.available() },
+        features: [APP_TURN_FEATURE],
       }),
     );
     app.use('*', async (c, next) => {
@@ -275,6 +286,9 @@ export async function startService(
     app.use('/v1/chat/*', bodyLimit({ maxSize: 4 * 1024 * 1024 }));
     app.route('/v1/chat', v1ChatRoutes(context, { allowedProviders }));
     app.route('/v1/responses', v1ResponsesRoutes(context, { allowedProviders }));
+    app.use('/v1/turns', bodyLimit({ maxSize: 4 * 1024 * 1024 }));
+    app.use('/v1/turns/*', bodyLimit({ maxSize: 4 * 1024 * 1024 }));
+    app.route('/v1/turns', v1TurnsRoutes(context, { allowedProviders }));
     app.route('/v1/embeddings', v1EmbeddingsRoutes(context));
     app.route('/v1/models/ensure', v1ModelsEnsureRoutes(context));
     app.route('/v1/models', v1ModelsRoutes(context, { localOnly: true }));

@@ -7,8 +7,8 @@
       "files": ["LICENSE-ds4-MIT.txt", "LICENSE-ds4-rax-BSD-3-Clause.txt", "LICENSE-yarn-MIT.txt"]
     },
     "llama-cpp": {
-      "tag": "v1.1.0",
-      "commit": "171527522610996f5f0acf12334e185156ca8f44",
+      "tag": "v1.1.1",
+      "commit": "1579b02545274244eb159d204218d8dfab37baf0",
       "files": [
         "LICENSE-ggml-MIT.txt",
         "LICENSE-yarn-MIT.txt",
@@ -64,13 +64,13 @@
       "files": ["LICENSE-sqlite-vec-APACHE.txt", "LICENSE-sqlite-vec-MIT.txt"]
     },
     "uv": {
-      "tag": "0.11.32",
-      "commit": "3010295ae7ff572de459987ad70db315a62ecd61",
+      "tag": "0.13.12",
+      "commit": "093e301bd35d6fa65f4d3498389c8b13478cdd72",
       "files": ["LICENSE-uv-APACHE.txt", "LICENSE-uv-MIT.txt"]
     },
     "whisper-cpp": {
-      "tag": "v1.9.1",
-      "commit": "f049fff95a089aa9969deb009cdd4892b3e74916",
+      "tag": "v1.9.6",
+      "commit": "96ec4d9823e9d0211944172da35f9f29134af990",
       "files": [
         "LICENSE-ggml-MIT.txt",
         "LICENSE-yarn-MIT.txt",

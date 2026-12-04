@@ -89,19 +89,27 @@ function Import-VsDevEnv {
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot = Resolve-Path (Join-Path $here '..\..\..') | Select-Object -ExpandProperty Path
 $src = Join-Path $here '.upstream'
-$runtimePatch = Join-Path $here 'patches\muse-runtime.patch'
-# Recover only our exact patch after an interrupted build, preserving other edits.
+# Applied in ordinal name order, the same list the mobile bridge applies
+# (native/mobile/build-llama.py), so both compile identical sources.
+$patchNames = [string[]]@(Get-ChildItem -Path (Join-Path $here 'patches') -Filter '*.patch' | ForEach-Object { $_.Name })
+[Array]::Sort($patchNames, [StringComparer]::Ordinal)
+$patches = @($patchNames | ForEach-Object { Join-Path $here "patches\$_" })
+# Recover only our exact patches after an interrupted build, last first,
+# preserving other edits.
 if (Test-Path (Join-Path $src '.git')) {
-  $patchApplied = & {
-    # Windows PowerShell turns native stderr into a terminating error under
-    # Stop, even when redirected. A clean checkout is an expected probe miss.
-    $ErrorActionPreference = 'Continue'
-    & git -C $src apply --reverse --check $runtimePatch 2>$null
-    $LASTEXITCODE -eq 0
-  }
-  if ($patchApplied) {
-    & git -C $src apply --reverse $runtimePatch
-    if ($LASTEXITCODE -ne 0) { throw 'Could not recover Muse runtime patch' }
+  for ($i = $patches.Count - 1; $i -ge 0; $i--) {
+    $patch = $patches[$i]
+    $patchApplied = & {
+      # Windows PowerShell turns native stderr into a terminating error under
+      # Stop, even when redirected. A clean checkout is an expected probe miss.
+      $ErrorActionPreference = 'Continue'
+      & git -C $src apply --reverse --check $patch 2>$null
+      $LASTEXITCODE -eq 0
+    }
+    if ($patchApplied) {
+      & git -C $src apply --reverse $patch
+      if ($LASTEXITCODE -ne 0) { throw "Could not recover $(Split-Path -Leaf $patch)" }
+    }
   }
 }
 
@@ -131,11 +139,16 @@ if ($null -ne $bash) {
 }
 
 $src = Join-Path $here '.upstream'
-& git -C $src apply --check $runtimePatch
-if ($LASTEXITCODE -ne 0) { throw 'Muse runtime patch does not match the upstream pin' }
-& git -C $src apply $runtimePatch
-if ($LASTEXITCODE -ne 0) { throw 'Could not apply Muse runtime patch' }
+$appliedPatches = [System.Collections.Generic.List[string]]::new()
 try {
+foreach ($patch in $patches) {
+  $patchName = Split-Path -Leaf $patch
+  & git -C $src apply --check $patch
+  if ($LASTEXITCODE -ne 0) { throw "$patchName does not match the upstream pin" }
+  & git -C $src apply $patch
+  if ($LASTEXITCODE -ne 0) { throw "Could not apply $patchName" }
+  $appliedPatches.Add($patch)
+}
 
 # -- 1b. Resolve target architecture -------------------------------
 # Windows ships on x64 and arm64 (Snapdragon X / WoA). The two legs differ
@@ -682,6 +695,8 @@ $hash = (Get-FileHash -Algorithm SHA256 (Join-Path $outDir $serverName)).Hash
 Write-Host "[build] installed: $(Join-Path $outDir $serverName)"
 Write-Host "[build] sha256: $hash"
 } finally {
-  & git -C $src apply --reverse $runtimePatch
-  if ($LASTEXITCODE -ne 0) { throw 'Could not clean up Muse runtime patch' }
+  for ($i = $appliedPatches.Count - 1; $i -ge 0; $i--) {
+    & git -C $src apply --reverse $appliedPatches[$i]
+    if ($LASTEXITCODE -ne 0) { throw "Could not clean up $(Split-Path -Leaf $appliedPatches[$i])" }
+  }
 }

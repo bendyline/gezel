@@ -1,7 +1,12 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type ChatMessage, nowIso, securityPolicyForLevel } from '@bendyline/gezel';
+import {
+  type ChatMessage,
+  nowIso,
+  securityPolicyForLevel,
+  turnStartCompactRatio,
+} from '@bendyline/gezel';
 import { CatalogService } from '@bendyline/gezel-catalog';
 import { resolveMlxEffectiveNumCtx } from '@bendyline/gezel-inference/internal/providers/mlx/build-provider';
 import {
@@ -1881,6 +1886,136 @@ describe('ChatManager — parked handoff durability', () => {
     expect(delivered!.messages.some((m) => m.content.includes('please review the draft'))).toBe(
       true,
     );
+  }, 20_000);
+
+  it('keeps a failed handoff across retries and preserves messages parked during replay', async () => {
+    const sender = await manager.createSession({ gezelId: 'ada' });
+    const first = {
+      id: 'one',
+      at: new Date().toISOString(),
+      fromGezelId: 'ada',
+      fromSessionId: sender.id,
+      toGezelIdOrName: 'bo',
+      text: 'original request',
+      suppressReply: true,
+    };
+    const later = { ...first, id: 'two', text: 'arrived during replay' };
+    await store.writePendingHandoffs([first]);
+    const readConfig = store.readConfig.bind(store);
+    vi.spyOn(store, 'readConfig').mockImplementationOnce(async () => {
+      await store.writePendingHandoffs([first, later]);
+      return readConfig();
+    });
+    expect(await manager.replayPendingHandoffs()).toEqual({ replayed: 0 });
+    expect(await store.readPendingHandoffs()).toEqual([first, later]);
+
+    await store.createGezel({ name: 'Bo', role: 'Reviewer' });
+    mock.script('first reply');
+    mock.script('second reply');
+    expect(await manager.replayPendingHandoffs()).toEqual({ replayed: 2 });
+    await manager.drainBackground();
+    expect(await store.readPendingHandoffs()).toEqual([]);
+    const [bo] = await store.listSessions({ gezelId: 'bo' });
+    const session = await store.getSession('bo', bo!.id);
+    expect(session!.messages.filter((m) => m.role === 'user').map((m) => m.id)).toEqual([
+      'one',
+      'two',
+    ]);
+
+    expect(
+      session!.messages.filter((m) => m.role === 'user').map((m) => m.from?.sessionId),
+    ).toEqual([sender.id, sender.id]);
+    const callsBeforeRecovery = mock.calls.length;
+    // Crash window: the transcript write made it to disk but its queue acknowledgement did not.
+    await store.writePendingHandoffs([{ ...first, targetSessionId: bo!.id }]);
+    expect(await manager.replayPendingHandoffs()).toEqual({ replayed: 0 });
+    expect(await store.readPendingHandoffs()).toEqual([]);
+    await manager.drainBackground();
+    expect(mock.calls).toHaveLength(callsBeforeRecovery);
+  }, 20_000);
+
+  it('retries a handoff after a transcript write fails before any provider work', async () => {
+    await store.createGezel({ name: 'Bo', role: 'Reviewer' });
+    const entry = {
+      id: 'write-failure',
+      at: new Date().toISOString(),
+      fromGezelId: 'ada',
+      toGezelIdOrName: 'bo',
+      text: 'review this',
+      suppressReply: true,
+    };
+    await store.writePendingHandoffs([entry]);
+    const write = store.writeSession.bind(store);
+    const fault = vi.spyOn(store, 'writeSession').mockImplementation(async (record) => {
+      if (record.messages.some((message) => message.id === entry.id)) throw new Error('disk busy');
+      await write(record);
+    });
+    await manager.replayPendingHandoffs();
+    await manager.drainBackground();
+    expect(mock.calls.filter((c) => c.kind === 'send')).toHaveLength(0);
+    const [pending] = await store.readPendingHandoffs();
+    expect(pending).toMatchObject({ id: entry.id, targetSessionId: expect.any(String) });
+    fault.mockRestore();
+
+    mock.script('I finished reviewing it.');
+    await manager.replayPendingHandoffs();
+    await manager.drainBackground();
+    expect(await store.readPendingHandoffs()).toEqual([]);
+    const record = await store.getSession('bo', pending!.targetSessionId!);
+    expect(record?.messages.filter((m) => m.id === entry.id)).toHaveLength(1);
+  }, 20_000);
+
+  it('acknowledges distinct parked requests for a file that already exists', async () => {
+    await store.createGezel({ name: 'Bo', role: 'Developer' });
+    await store.writeProjectWorkspaceFile(
+      'default',
+      'index.html',
+      `<html><script>${'let existing = true;'.repeat(40)}</script></html>`,
+    );
+    const entry = {
+      id: 'file-1',
+      at: new Date().toISOString(),
+      fromGezelId: 'ada',
+      toGezelIdOrName: 'bo',
+      text: 'Create workspace/index.html',
+      suppressReply: true,
+    };
+    await store.writePendingHandoffs([entry, { ...entry, id: 'file-2' }]);
+    expect(await manager.replayPendingHandoffs()).toEqual({ replayed: 2 });
+    await manager.drainBackground();
+    expect(await store.readPendingHandoffs()).toEqual([]);
+    expect(mock.calls.filter((c) => c.kind === 'send')).toHaveLength(0);
+    const [bo] = await store.listSessions({ gezelId: 'bo' });
+    const record = await store.getSession('bo', bo!.id);
+    expect(record?.messages.filter((m) => m.role === 'user').map((m) => m.id)).toEqual([
+      'file-1',
+      'file-2',
+    ]);
+    expect(record?.messages.filter((m) => m.content.includes('request is stale'))).toHaveLength(2);
+  });
+
+  it('retains each handoff when replay stops before the recipient accepts it', async () => {
+    await store.createGezel({ name: 'Bo', role: 'Reviewer' });
+    const first = {
+      id: 'first',
+      at: new Date().toISOString(),
+      fromGezelId: 'ada',
+      toGezelIdOrName: 'bo',
+      text: 'please review',
+      suppressReply: true,
+    };
+    const second = { ...first, id: 'second' };
+    await store.writePendingHandoffs([first, second]);
+    vi.spyOn(manager, 'send').mockRejectedValueOnce(new Error('interrupted before acceptance'));
+    const dispatch = manager.messageGezel.bind(manager);
+    vi.spyOn(manager, 'messageGezel').mockImplementationOnce(async (...args) => {
+      const result = await dispatch(...args);
+      await manager.beginShutdown();
+      return result;
+    });
+    expect(await manager.replayPendingHandoffs()).toEqual({ replayed: 1 });
+    await manager.drainBackground();
+    expect((await store.readPendingHandoffs()).map((m) => m.id)).toEqual(['first', 'second']);
   }, 20_000);
 
   it('holds parked handoffs while engagement is reactive', async () => {
@@ -4906,7 +5041,7 @@ describe('ChatManager — context-window pressure (Ollama)', () => {
     }
   });
 
-  it('runs in-flight compaction at ≥70%, replacing older messages with a synthesis', async () => {
+  it('runs in-flight compaction over the shared limit, summarizing older messages', async () => {
     let promptChars = 0;
     const { home, manager, events, mock, store } = await setupOllamaManager({
       numCtx: 1000,
@@ -4969,17 +5104,17 @@ describe('ChatManager — context-window pressure (Ollama)', () => {
         contextWindow: 1000,
         estimatedTokensBefore: Math.ceil((4500 + sentPrompt.length) / 4),
         compactionCount: 1,
-        autoCompactRatio: 0.7,
+        autoCompactRatio: turnStartCompactRatio(1000),
       });
       expect(rec?.contextWindow).toBe(1000);
-      expect(rec?.contextAutoCompactRatio).toBe(0.7);
+      expect(rec?.contextAutoCompactRatio).toBe(turnStartCompactRatio(1000));
       const timeline = await store.listTimeline({ projectId: 'default', limit: 50 });
       const compactionRow = timeline.messages.find(
         (message) => message.synthetic === 'compaction-summary',
       );
       expect(compactionRow).toMatchObject({
         sessionContextWindow: 1000,
-        sessionContextAutoCompactRatio: 0.7,
+        sessionContextAutoCompactRatio: turnStartCompactRatio(1000),
         sessionCompactionCount: 1,
         contextCompaction: synth?.contextCompaction,
       });

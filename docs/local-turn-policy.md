@@ -49,9 +49,25 @@ an executable empty argument object.
 
 Compaction has one shared adapter contract: select conversational history after
 all leading system bands, preserve the active turn and its tool results, and
-attempt one synthesis at 70% context pressure (or on a backend-reported context
-failure). Failed or empty synthesis spends the attempt. A late result after
-cancellation cannot replace the transcript.
+attempt one synthesis when the prompt reaches the shared context limit (or on a
+backend-reported context failure). Failed or empty synthesis spends the attempt.
+A late result after cancellation cannot replace the transcript. The limit, the
+token estimate it is measured in, and the point each mechanism acts at are in
+[context-compaction.md](context-compaction.md).
+
+The synthesis is deterministic: the host cannot run a second model call while
+the turn holds the engine, so it keeps the earlier turns' text and drops their
+tool results. How much text it keeps is sized from what the turn needs: enough
+comes out to leave the prompt well under the limit, and never more than a
+quarter of the window stays. An earlier compaction summary is kept first (or,
+when there is none, the opening request), then the newest turns; what does not
+fit is left out of the middle. The session reports how many characters the fold
+would replace, and the host declines a fold that would free less than 5% of the
+window: it would cost the cached prefix, announce a compaction, and run again on
+the next turn. A tool call cut off by `finish_reason: "length"` asks
+for the fold only when the window ran out. A reply that reached its own
+`max_tokens` with the window mostly empty is not helped by a shorter prompt, and
+is handled by the cap-truncation recovery instead.
 
 The adapters retain engine controls: request serialization, tool grammar, native
 thinking switches, stream/watchdog handling, cache framing, and engine error

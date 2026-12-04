@@ -1,3 +1,5 @@
+import { interpolateContext, taskInterpolationContext } from '../craftbook-params.js';
+import { stepOnEnterProducesAdvanceFile } from '../schemas/craftbook.js';
 import { normalizeStepGate } from '../schemas/gate.js';
 import type { Task, TaskCraftbookStep } from '../schemas/task.js';
 
@@ -42,6 +44,8 @@ export interface StepDispatchSeedInput {
 
 export interface StepDispatchSeed {
   seed: string;
+  /** Concrete file and surface to repeat on recovery, when the step owns one. */
+  outputInstruction: string;
   dispatchStep: TaskCraftbookStep | undefined;
   /** The step ends on one exact durable action the runtime then evaluates. */
   requiresExactOutcome: boolean;
@@ -93,13 +97,28 @@ export function buildStepDispatchSeed(input: StepDispatchSeedInput): StepDispatc
       : '';
   const dispatchStep = taskRecord?.craftbook.steps.find((step) => step.id === dispatchStepId);
   const explicitOutputMedium = dispatchStep?.toolPolicy?.outputMedium;
+  const checkpoint = dispatchStep?.advanceWhen;
+  const checkpointSurface = checkpoint?.artifact ? 'artifact' : 'workspace';
+  const path =
+    taskRecord &&
+    dispatchStep &&
+    checkpoint?.file &&
+    (!explicitOutputMedium || checkpointSurface === explicitOutputMedium) &&
+    !stepOnEnterProducesAdvanceFile(dispatchStep)
+      ? interpolateContext(checkpoint.file, taskInterpolationContext(taskRecord))
+      : '';
+  const outputInstruction =
+    path && !path.includes('{{')
+      ? ` Save the result to ${JSON.stringify(path)} in the ${checkpointSurface === 'artifact' ? 'artifacts drawer' : 'project workspace'}.`
+      : '';
   const additionalOutputMedia = dispatchStep?.toolPolicy?.additionalOutputMedia ?? [];
   const secondaryClause =
     additionalOutputMedia.length > 0
       ? ` The procedure also authorizes secondary output in: ${additionalOutputMedia.join(', ')}; those writes do not substitute for the primary result.`
       : '';
-  const progressClause =
-    explicitOutputMedium === 'workspace'
+  const progressClause = outputInstruction
+    ? outputInstruction + secondaryClause
+    : explicitOutputMedium === 'workspace'
       ? ` Persist the primary result to the workspace path named by the procedure.${secondaryClause}`
       : explicitOutputMedium === 'artifact'
         ? ` Persist the primary result to the artifacts-drawer path named by the procedure.${secondaryClause}`
@@ -156,7 +175,7 @@ export function buildStepDispatchSeed(input: StepDispatchSeedInput): StepDispatc
     : '';
   const seed =
     input.kind === 'retry'
-      ? retrySeed
+      ? retrySeed + (exactStepAutoAdvances ? '' : outputInstruction)
       : input.resumedExisting
         ? `The service restarted while task ${taskRef} was still active on step \`${dispatchStepId}\`. Your earlier tool results are still above (any rebuilt from saved history are marked \`[recovered from an earlier turn]\`) — treat them as already read and do NOT read them again. Some may be missing or marked TRUNCATED: if a source is larger than what can be restored, do NOT keep re-reading everything hoping it all lands at once — work through the remainder in small groups, writing what you conclude after each group so progress survives the next restart.${persistedWork}${progressClause}${completionClause}`
         : input.kind === 'entry'
@@ -168,5 +187,5 @@ export function buildStepDispatchSeed(input: StepDispatchSeedInput): StepDispatc
                   ? `${fromGezelDisplayName} has`
                   : 'The previous step has been completed and'
               } handed step \`${dispatchStepId}\` of task ${taskRef} to you. Follow the step instructions already in your prompt — start with the first tool call they name, then keep working through the procedure.${progressClause}${completionClause}`;
-  return { seed, dispatchStep, requiresExactOutcome, artifactCheckpointOutcome };
+  return { seed, outputInstruction, dispatchStep, requiresExactOutcome, artifactCheckpointOutcome };
 }

@@ -48,6 +48,18 @@ every connection that covers what it opens, so allowing one releases only its
 own. A renamed artifact or folder takes its entries with it. The list folds
 files into folders past 2,000 entries, per connection: wider, never narrower.
 
+The first protected write also records `kept-local.json.required`. Existing
+v1 ledgers gain this marker when the service first reads the file. If the marked
+ledger goes missing, a read fails, or any part of the ledger is invalid,
+non-owner requests that depend on it are withheld until the ledger is
+restored. The owner can still open artifacts in the app during recovery.
+Restore the valid ledger from backup to retain each file's original protections.
+
+Protected artifact writes record the destination and its temporary file
+before writing content. After publication the temporary name can be removed
+from the ledger. Interrupted writes retain their restrictions across restart.
+Adding or editing a protected task note records the task folder first.
+
 ## Reads
 
 A route that opens, lists or searches artifacts for a caller asks

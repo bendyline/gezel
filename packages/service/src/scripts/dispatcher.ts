@@ -198,6 +198,22 @@ export function buildDispatcher(deps: DispatcherDeps): {
   dispatch: (ctx: DispatcherContext, method: string, params: unknown) => Promise<unknown>;
 } {
   const { store, oneShot } = deps;
+  const writeWorkspace = async (
+    ctx: DispatcherContext,
+    params: unknown,
+    expected?: string | null,
+  ) => {
+    const path = requireParam<string>(params, 'path');
+    const content = requireParam<string>(params, 'content');
+    if (ctx.initiatedByGezel)
+      await store.assertGezelPackageScriptEdit(ctx.projectId, path, content);
+    if (expected === undefined) {
+      await store.writeProjectWorkspaceFile(ctx.projectId, path, content);
+    } else {
+      const options = expected === null ? { createOnly: true } : { expectedContent: expected };
+      await store.writeProjectWorkspaceFile(ctx.projectId, path, content, undefined, options);
+    }
+  };
 
   const handlers: Record<
     string,
@@ -214,13 +230,17 @@ export function buildDispatcher(deps: DispatcherDeps): {
     },
     'fs.write': {
       capability: 'workspace.write',
+      handler: (ctx, params) => writeWorkspace(ctx, params),
+    },
+    'fs.writeIfUnchanged': {
+      capability: 'workspace.write',
       handler: async (ctx, params) => {
-        const path = requireParam<string>(params, 'path');
-        const content = requireParam<string>(params, 'content');
-        if (ctx.initiatedByGezel) {
-          await store.assertGezelPackageScriptEdit(ctx.projectId, path, content);
-        }
-        await store.writeProjectWorkspaceFile(ctx.projectId, path, content);
+        const expected = requireParam<unknown>(params, 'expected');
+        if (expected !== null && typeof expected !== 'string')
+          throw new Error('expected must be reviewed text or null');
+        if (expected !== null)
+          assertScriptMethodAllowed('fs.read', ctx.allowedCapabilities, ctx.strippedCapabilities);
+        await writeWorkspace(ctx, params, expected);
       },
     },
     'fs.list': {
@@ -285,13 +305,18 @@ export function buildDispatcher(deps: DispatcherDeps): {
       capability: 'artifacts.write',
       handler: async (ctx, params) => {
         const path = requireParam<string>(params, 'path');
+        const privacy = deps.keptLocal;
         await store.writeProjectArtifact(
           ctx.projectId,
           path,
           requireParam<string>(params, 'content'),
-          { initiatedByGezel: ctx.initiatedByGezel === true },
+          {
+            initiatedByGezel: ctx.initiatedByGezel === true,
+            ...(privacy && ctx.sessionId
+              ? { classify: (paths, temporary) => privacy.protectWrite(ctx, paths, temporary) }
+              : {}),
+          },
         );
-        await deps.keptLocal?.wrote(ctx, path);
       },
     },
     'artifact.list': {

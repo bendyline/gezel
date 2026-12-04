@@ -813,10 +813,12 @@
         "name": "Email design",
         "role": "visual-designer",
         "summary": "table layout, palette, client-safe constraints",
-        "prompt": "Design the email within email's constraints. (1) Pick a palette (hex) and a single web-safe font stack with fallbacks. (2) Lay out the structure as nested tables: a centered container (max ~600px), header/logo, hero, body sections, a bulletproof CTA button, and footer with unsubscribe. (3) State the hard rules: table-based layout, ALL CSS inline on elements, no external stylesheets, no flexbox/grid, images with width/alt and a text fallback. (4) Define the mobile behavior (single column, scalable text). (5) Write an acceptance-criteria checklist of 6-8 items, e.g. 'layout uses tables not divs', 'all styles are inline', 'container is max ~600px and centered', 'a bulletproof CTA button is present', 'a footer with unsubscribe exists', 'images have alt text', 'no external CSS or web fonts'. Write to notes/design.md and via write_task_note. No markup yet.",
+        "prompt": "Read the sender’s latest brief and any earlier draft. Identify the audience and whether this is a service notice or a marketing send. Record the requested purpose, sender, visible facts and layout in {{workPath}}/design.md. Record each required destination on its own line as Required link: followed by the exact URL. The sender’s supplied destinations are {{requiredLinks}}. Use the sender-approved footer and preference links when supplied.",
         "produces": {
-          "path": "notes/design.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/design.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 12
         }
       },
       {
@@ -824,10 +826,12 @@
         "name": "Copywriting",
         "role": "copywriter",
         "summary": "subject, preheader, body copy, CTA label",
-        "prompt": "Write the email copy. (1) A subject line and a preheader (the preview snippet). (2) A headline and the body sections' copy, tight and scannable. (3) The CTA button label (action verb). (4) Footer text including an unsubscribe line and sender info. Match the send's purpose (newsletter, transactional, promo). Write the copy keyed by slot to notes/copy.md and via write_task_note.",
+        "prompt": "Read {{workPath}}/design.md and the latest source brief. Write the subject, preheader, scannable body, action labels and sender information to {{workPath}}/copy.md. Use the latest confirmed time, place and contact. Do not carry superseded instructions into the send or invent a deadline, address or discount.",
         "produces": {
-          "path": "notes/copy.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/copy.md",
+          "kind": "markdown-notes",
+          "artifact": true,
+          "minBytes": 12
         }
       },
       {
@@ -835,16 +839,27 @@
         "name": "Build",
         "role": "developer",
         "summary": "implement email.html with table layout + inline CSS",
-        "prompt": "Implement email.html as a client-safe HTML email to the design and copy. (1) Use nested <table> layout with a centered max-600px container; NO divs-for-layout, NO external CSS, NO flexbox/grid. (2) Put every style inline on the element via style attributes. (3) Include the preheader as hidden preview text near the top. (4) Build a bulletproof CTA button (a styled table-cell anchor that survives Outlook). (5) Add alt text to images and a footer with an unsubscribe link. (6) Ensure it degrades to a single column on narrow widths. On a loop-back, fix only the named gaps without regressing passing criteria. write_task_note the path and passing criteria.",
+        "prompt": "Read {{workPath}}/copy.md, {{workPath}}/design.md and the approved source. Build the final email.html with a centered, responsive table layout, inline styles, a preheader and descriptive link labels. Put the exact destination for each action or reply in its href. Preserve query parameters and mailto addresses. Include the requested footer and keep earlier drafts and designer notes out of the message. Read the finished HTML and verify its destinations before completing the build.",
         "produces": {
           "path": "email.html",
           "kind": "html-page",
           "minBytes": 1200
-        }
+        },
+        "gateScripts": [
+          {
+            "name": "checkEmailDestinations",
+            "scope": "standard",
+            "inputs": {
+              "file": "email.html",
+              "designFile": "{{workPath}}/design.md",
+              "requiredLinks": "{{requiredLinks}}"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "Evaluate the email for client-safety. Open/render email.html and inspect the source. Check EACH criterion from notes/design.md and write PASS/FAIL with a reason: is the layout table-based (grep for layout <div> — should be none), are ALL styles inline (no <style> block doing layout, no external <link>), is the container ~600px and centered, is there a bulletproof CTA button, a footer with unsubscribe, image alt text, and zero web fonts/external CSS? Any external CSS or div-based layout is a FAIL — loop back to build.",
+      "prompt": "Open email.html, {{workPath}}/copy.md, {{workPath}}/design.md and the latest approved source. Check that a recipient sees the right facts without loading images. Inspect the actual href of the main action and reply contact, and verify the sender’s footer, preheader, inline styles and narrow-screen layout.",
       "loopBackTo": "build",
       "deliverable": {
         "path": "email.html",
@@ -853,9 +868,27 @@
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
-    }
+      "version": "1.0.6",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        },
+        "requiredLinks": {
+          "type": "string",
+          "title": "Required destinations",
+          "description": "Optional. Enter one exact web or email link per line, including any query parameters that the recipient needs.",
+          "default": ""
+        }
+      }
+    },
+    "minGezelVersion": "1.26336"
   },
   {
     "id": "chrome-extension",

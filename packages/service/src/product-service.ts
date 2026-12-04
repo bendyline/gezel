@@ -15,21 +15,17 @@ import {
   type GezelConfig,
   containerPublicBase,
   createLogger,
-  formatSuspension,
   isOwnerLaunchedCompletion,
   isSharedLibraryProject,
   isTaskWorkAllowed,
   lastNightShiftWindow,
   nowIso,
-  onSuspension,
   parseTaskRef,
   projectAllowsAmbientWork,
   projectAllowsUnattendedWork,
   projectNightWorkEnabled,
   resolveSecurityPolicy,
   resolveSocialMode,
-  startSuspendMonitor,
-  stopSuspendMonitor,
   taskEffectiveStatus,
   taskPausedCardText,
 } from '@bendyline/gezel';
@@ -49,10 +45,7 @@ import { AppToolRelayRegistry } from './app-tools/relay-registry.js';
 
 import { createEngineComponents } from '@bendyline/gezel-inference/internal/engine-components';
 import { createImportedChatModelReader } from '@bendyline/gezel-inference/internal/models/imports/entry-store';
-import {
-  startResponsivenessMonitor,
-  syncPerfProfiling,
-} from '@bendyline/gezel-inference/internal/perf/responsiveness';
+import { syncPerfProfiling } from '@bendyline/gezel-inference/internal/perf/responsiveness';
 import { ChannelManager } from './channels/manager.js';
 import { ChatEventBus } from './chat/events.js';
 import { ChatManager, resolveCatalogReasoningBudget } from './chat/manager.js';
@@ -95,7 +88,6 @@ import { PageCaptureService } from './page-capture/service.js';
 import { startMemoryDiagnostics } from './perf/memory-diagnostics.js';
 import { resolveCraftbookOwner, startCraftbookRun } from './tasks/craftbook-run.js';
 
-import { ensurePrivateUserHome } from '@bendyline/gezel-inference/internal/fs/home-permissions';
 import { KnowledgeManager } from '@bendyline/gezel-inference/internal/knowledge/manager';
 import { createWorkerCatalogHost } from '@bendyline/gezel-inference/internal/knowledge/worker-host';
 import { openAccounts } from './accounts/boot.js';
@@ -211,10 +203,6 @@ import {
 } from '@bendyline/gezel-inference/internal/remotes/identity';
 import { closePairedRemoteFetches } from '@bendyline/gezel-inference/internal/remotes/pinned-fetch';
 import {
-  type RuntimeLock,
-  acquireSingleInstanceLock,
-} from '@bendyline/gezel-inference/internal/runtime-lock';
-import {
   detectMemoryProfile,
   detectMemoryProfileCached,
 } from '@bendyline/gezel-inference/internal/system/memory';
@@ -224,6 +212,7 @@ import {
 } from '@bendyline/gezel-inference/internal/transformers-cache';
 import { MediaSearchManager, backgroundDownloadsAllowed } from './media-search/manager.js';
 import { createOfficeIntegrations } from './office-host/integrations.js';
+import { startProductMonitors, withProductHome } from './product-startup.js';
 import { resolveCopilotAvailability } from './providers/copilot-availability.js';
 import { resolveDefaultProviderName } from './providers/default-provider.js';
 import { RecognitionManager } from './providers/recognition/manager.js';
@@ -242,7 +231,7 @@ import { createRemoteServingController } from './remotes/serving.js';
 import { createTenantLimiter } from './remotes/tenant-limits.js';
 import { ImageRenderer } from './rendering/image-renderer.js';
 import { ReportActionManager } from './report-actions/report-action-manager.js';
-import { writeRuntime } from './runtime-discovery.js';
+import { clearRuntimeDiscovery, writeRuntime } from './runtime-discovery.js';
 import {
   startWindowsScriptSandbox,
   windowsScriptSandboxStatus,
@@ -288,7 +277,6 @@ import { WorkspaceIndexManager } from './workspace/index-manager.js';
 import { WorkspaceWatchManager } from './workspace/watch-manager.js';
 
 const log = createLogger('service');
-const powerLog = createLogger('power');
 
 /**
  * Collapses an editor autosave burst (or a gezel writing several documents in
@@ -308,27 +296,27 @@ export async function startProductService(
   opts: StartServiceOptions & { role: 'user' | 'legacy-full' },
 ): Promise<RunningService> {
   const home = opts.home ?? gezelHome();
+  return withProductHome(home, (privateUserHome, rollback) =>
+    bootProductService(opts, home, privateUserHome, rollback),
+  );
+}
+
+async function bootProductService(
+  opts: StartServiceOptions & { role: 'user' | 'legacy-full' },
+  home: string,
+  privateUserHome: boolean,
+  rollback: Array<() => void | Promise<void>>,
+): Promise<RunningService> {
   // A previous service in this process (an embedded host restarting) closed
   // the shared model workers on its way out.
   openModelWorkers();
-  // Sleep-aware clock, started before anything can arm a deadline. Every
-  // long-running budget in the daemon — engine turns, one-shots, MCP tool
-  // calls, engine idle eviction — is measured in awake time, and a budget
-  // built before the monitor runs would silently keep the old wall-clock
-  // semantics for its whole life.
-  startSuspendMonitor();
-  const suspendLogOff = onSuspension((event) => {
-    powerLog.warn(
-      `host resumed after ${formatSuspension(event.suspendedMs)} suspended — in-flight deadlines were credited that time rather than charged for it`,
-    );
-  });
-  // Started as early as the suspend clock so a block during boot is caught
-  // too. The CPU profile that explains a block follows debug mode, read live.
+  rollback.push(shutdownModelWorkers);
   let perfDebug: DebugFlag | null = null;
-  const stopResponsivenessMonitor = startResponsivenessMonitor({
-    logsDir: gezelPaths(home).logs,
-    profileWhen: () => process.env.GEZEL_PERF_PROFILE === '1' || perfDebug?.isEnabled() === true,
-  });
+  const stopMonitors = startProductMonitors(
+    home,
+    rollback,
+    () => process.env.GEZEL_PERF_PROFILE === '1' || perfDebug?.isEnabled() === true,
+  );
   discoverManagedScriptRuntimes(home);
   // Publish the accelerator probe as early as possible. `computeCapacityBudget()`
   // with no arguments is a synchronous read of a module-level figure that stays
@@ -367,27 +355,12 @@ export async function startProductService(
   if (distribution.profile !== 'standard') {
     log.info(`[service] distribution=${distribution.profile}`);
   }
-  const privateUserHome = process.env.GEZEL_SYSTEM_SCOPE !== '1';
-  // Secure the home before the runtime lock or config probe creates/reads any
-  // per-user state. Store.ensureLayout repeats this idempotently so direct
-  // Store consumers receive the same invariant.
-  if (privateUserHome) await ensurePrivateUserHome(home);
   log.info(`[service] role=${serviceRole}`);
   // Publish the writable transformers.js cache dir so every on-device model
   // consumer pins the same managed location — including the memory embed
   // worker thread, which inherits `process.env` but has no other view of the
   // home. Respect an external override if one is already set.
   process.env[HF_CACHE_DIR_ENV] ??= transformersCacheDir(home);
-  // Single-instance lock: refuse to boot a second daemon on the same home,
-  // which would race the shared on-disk state (config/sessions/tasks/runtime
-  // files). Acquired before any expensive setup so a refused start does
-  // minimal work; released in stop(). A hard crash leaves a stale lock the
-  // next start reclaims via a pid-liveness check.
-  const runtimeDir = join(home, 'runtime');
-  const runtimeLock: RuntimeLock = await acquireSingleInstanceLock({
-    runtimeDir,
-    lockPath: join(runtimeDir, 'lock'),
-  });
   // The per-engine supervisor only reaps its own engine family before a
   // launch. Sweep every clearly-Gezel owner-less engine once at service boot
   // so starting a DS4 chat also clears an abandoned MLX/Python server (and
@@ -732,6 +705,10 @@ export async function startProductService(
     scheduleInstallProbe,
   });
 
+  rollback.push(() => {
+    cacheController.stop();
+    engineBinaries.clear();
+  });
   // User-triggered installs of `onDemand` system toolsets (the Copilot SDK).
   // Separate from the boot bootstrap below, which only handles eager entries.
   const systemToolsetInstalls = new SystemToolsetInstallRegistry({ home });
@@ -806,6 +783,7 @@ export async function startProductService(
     engineBinaries,
   });
 
+  rollback.push(() => chat.shutdown());
   // Fitness probes (the proeve). Constructed after `chat` because the
   // probe rides the chat layer's pool-admitted provider resolution;
   // the model managers' install hooks reach it via `modelFitnessRef`.
@@ -846,6 +824,7 @@ export async function startProductService(
     currentMemory: detectMemoryProfile,
   });
   modelFitnessRef = modelFitness;
+  rollback.push(() => modelFitness.stop());
   chat.setModelFitness(modelFitness);
   // D3 tier-collapse at handoff dispatch (the setTaskAdvancer circular-dep pattern).
   chat.setTierCollapser((projectId, num, opts) =>
@@ -1284,6 +1263,7 @@ export async function startProductService(
         })
       : undefined;
 
+  if (machineEngine) rollback.push(() => machineEngine.stop());
   // Wire the phase-activation hook: when a phase advances and the new
   // step has a gezel assignee (or suggestedGezelId), auto-start a session
   // for them so the handoff actually kicks off instead of just flipping
@@ -1301,6 +1281,7 @@ export async function startProductService(
     onRefreshed: (gezelId, xp) =>
       chatEvents.publishGlobalEvent({ type: 'growth_updated', gezelId, xp }),
   });
+  rollback.push(() => xpRefresher.dispose());
   const runtimeActivation = { store, tasks, scriptRunner, history };
   tasks.setStepActivatedHook(async ({ projectId, task, newStep, completedStep, kind }) => {
     // Steps of keyed automation launches (bulk workflows) are left to the
@@ -1798,6 +1779,7 @@ export async function startProductService(
   });
   optionalDownloadsRef.value = optionalDownloads;
   if (knowledge) {
+    rollback.push(() => knowledge.stop());
     await knowledge.start();
     search.setKnowledgeSearch({
       search: (query, opts) => knowledge.searchUnified(query, opts),
@@ -2133,6 +2115,7 @@ export async function startProductService(
     sync: connectorSync,
   });
 
+  rollback.push(stopConnectorHousekeeping);
   // Device connectors (cameras) and lookouts. A camera binding is a
   // long-running capture the live host keeps going — never a sync pass — and
   // what it sees reaches the person's lookouts, which act on it. See
@@ -2372,6 +2355,7 @@ export async function startProductService(
   if (childProcessSpawn === 'denied') log.error(`[spawn] ${SPAWN_DENIED_MESSAGE}`);
   else if (process.platform === 'win32') {
     stopWindowsScriptSandbox = await startWindowsScriptSandbox(store, home);
+    if (stopWindowsScriptSandbox) rollback.push(stopWindowsScriptSandbox);
   }
 
   // App-serve sites — per-site visitor listeners for shared AI App
@@ -2541,14 +2525,19 @@ export async function startProductService(
   localHarnesses.bindApps(context);
   officeIntegrations.bindFetch(app.fetch.bind(app));
 
+  let previewServer: ServerType | null = null;
+  let containerServer: ServerType | null = null;
+  const stopMaintenance: Array<() => void> = [];
   const { server, port } = await bindMainListener(app.fetch, cert, { ...opts, home });
+  // From the first live listener onward, rollback follows normal shutdown
+  // ordering, including any workers whose start was only partially completed.
+  rollback.splice(0, rollback.length, stop);
 
   // Plain-HTTP preview sidecar. It always gets a dedicated loopback origin,
   // even when the main transport is already HTTP: local-preview-only browser
   // sessions use this listener as a deliberately non-forwarding Chromium
   // proxy, keeping every request away from both the public web and the
   // daemon's bearer-gated API surface.
-  let previewServer: ServerType | null = null;
   {
     const previewApp = buildPreviewApp(context, previewCapabilities, {
       onUnexpectedHttpError: opts.onUnexpectedHttpError,
@@ -2590,7 +2579,6 @@ export async function startProductService(
   // The container listener: the UI and API on the container's interface,
   // signed-in accounts only. A container that cannot serve its published
   // port has nothing to offer, so a failed bind stops the boot.
-  let containerServer: ServerType | null = null;
   let containerBoundPort: number | null = null;
   if (containerListener.enabled) {
     const containerApp = buildApp(context, {
@@ -2610,6 +2598,7 @@ export async function startProductService(
   if (accountsRequired && !accounts.hasAccounts() && process.env.GEZEL_SETUP_LINK !== '0') {
     announceSetupLink();
   }
+  rollback.push(() => clearRuntimeDiscovery(join(home, 'runtime')));
   await writeRuntime({
     paths,
     port,
@@ -2778,6 +2767,7 @@ export async function startProductService(
   // self-heals any indexes left empty by the previously-broken vector
   // wrapper. No-op if embeddings are disabled.
   const memoryHealth = new MemoryHealthMonitor({ memory, store });
+  stopMaintenance.push(() => memoryHealth.stop());
   memoryHealth.start();
 
   // Periodic Klerk-driven memory compaction — dedups/merges aged daily
@@ -2791,6 +2781,7 @@ export async function startProductService(
     growth,
     oneShot: (prompt, timeoutMs, opts) => chat.oneShotCompletion(prompt, timeoutMs, opts),
   });
+  stopMaintenance.push(() => memoryCompactor.stop());
   memoryCompactor.start();
 
   // Weekly "what changed" digests per project — commits + history + sessions
@@ -2811,8 +2802,10 @@ export async function startProductService(
     },
   });
   const promptDraftSweeper = new PromptDraftSweeper({ store, drafts: promptDrafts });
+  stopMaintenance.push(() => promptDraftSweeper.stop());
   promptDraftSweeper.start();
   inputStaging.startSweeping(store);
+  stopMaintenance.push(() => digestGenerator.stop());
   digestGenerator.start();
   gildeUpdates.startScheduler();
   activityTracker.start();
@@ -2829,6 +2822,7 @@ export async function startProductService(
     home,
     oneShot: (prompt, timeoutMs, opts) => chat.oneShotCompletion(prompt, timeoutMs, opts),
   });
+  stopMaintenance.push(() => keurmeesterDigest.stop());
   keurmeesterDigest.start();
   workspaceIndex.start();
   workspaceWatch.start();
@@ -2845,9 +2839,11 @@ export async function startProductService(
   void lookouts
     .load()
     .catch((err) => log.warn('[lookouts] load failed:', err instanceof Error ? err.message : err))
-    .finally(() => liveConnectors.start());
+    .finally(() => {
+      if (!stopping) return liveConnectors.start();
+    });
 
-  const stopMemoryDiagnostics = startMemoryDiagnostics();
+  stopMaintenance.push(startMemoryDiagnostics());
   const bootMaintenance = startBootMaintenance({
     store,
     chat,
@@ -2858,6 +2854,7 @@ export async function startProductService(
     optionalDownloads,
     isStopping: () => stopping,
   });
+  stopMaintenance.push(() => bootMaintenance.stop());
 
   return {
     context,
@@ -2868,127 +2865,121 @@ export async function startProductService(
     webUiToken,
     containerPort: containerBoundPort,
     profile: 'full',
-    async stop() {
-      stopping = true;
-      bootMaintenance.stop();
-      optionalDownloads.stop();
-      stopConnectorHousekeeping();
-      // Model workers refuse new work from here and drain while the rest
-      // shuts down; each is terminated once idle, never mid-run, because
-      // process.exit tearing one down inside onnxruntime aborts the process.
-      const modelWorkersStopped = shutdownModelWorkers();
-      const shutdownStep = <T>(name: string, action: () => T | Promise<T>) =>
-        observeShutdownStep(name, action, { warn: (message) => log.warn(message) });
-      log.info('[service] shutdown started');
-      suspendLogOff();
-      stopSuspendMonitor();
-      void stopResponsivenessMonitor();
-      scheduler.stop();
-      nightShift.stop();
-      // Issued first: an owning supervisor force-stops this process a few
-      // seconds into shutdown, and a first-run Chromium download must not
-      // outlive it as an orphan.
-      const systemBootstrapsStopped = stopSystemBootstraps();
-      const windowsScriptSandboxStopped = stopWindowsScriptSandbox?.();
-      // Quiesce chat before tearing down any callback dependencies. In
-      // particular, keep the HTTP listener alive while MCP subprocesses and
-      // active provider turns unwind; otherwise their service callbacks fail
-      // as the misleading transport error "fetch failed".
-      await shutdownStep('chat begin', () => chat.beginShutdown());
-      await shutdownStep('task runner', () => taskRunner.stop());
-      memoryHealth.stop();
-      memoryCompactor.stop();
-      xpRefresher.dispose();
-      digestGenerator.stop();
-      promptDraftSweeper.stop();
-      projectTypeUpgrader.stop();
-      inputStaging.stopSweeping();
-      gildeUpdates.stop();
-      await shutdownStep('knowledge workers', async () => knowledge?.stop());
-      keurmeesterDigest.stop();
-      meesterStatus.stop();
-      ambientDashboard.stop();
-      await shutdownStep('activity tracker', () => activityTracker.stop());
-      if (libraryRefreshTimer) {
-        clearTimeout(libraryRefreshTimer);
-        libraryRefreshTimer = null;
-      }
-      // First: a running eval harness owns a trial daemon and its engines.
-      await shutdownStep('eval jobs', () => evals.shutdown());
-      await shutdownStep('workspace index', () => workspaceIndex.stop());
-      workspaceWatch.stop();
-      await shutdownStep('index enrichment', () => indexEnrichment.stop());
-      globalIndexManager.stop();
-      // An open document-edit window would otherwise lose its audit event.
-      await shutdownStep('document audit flush', () => store.flushDocumentAudit().catch(() => {}));
-      connectorSync.stop();
-      connectors.cancelPasses({}, 'Gezel is shutting down');
-      websites.closeAll();
-      await shutdownStep('cameras', async () => {
-        await liveConnectors.stop();
-        await cameras.stop();
-        soundPlayer.stopAll();
-      });
-      cacheController.stop();
-      imagePulls.clear();
-      imageLoraPulls.clear();
-      chatInstalls.llamaCpp.clear();
-      chatInstalls.ds4.clear();
-      chatInstalls.mlx.clear();
-      // Clearing a registry only unwinds its generators; this also stops the
-      // transfers, including /v1/models/ensure jobs no registry tracks.
-      llamaCppModels.abortInstalls();
-      ds4Models.abortInstalls();
-      mlxModels.abortInstalls();
-      videoPulls.clear();
-      engineBinaries.clear();
-      systemToolsetInstalls.clear();
-      await shutdownStep('system toolsets', () => systemBootstrapsStopped);
-      await shutdownStep('Windows script sandbox', () => windowsScriptSandboxStopped);
-      await shutdownStep('image provider', () => imageProvider.shutdown());
-      await shutdownStep('video provider', () => videoProvider.shutdown());
-      // After cameras and index enrichment, its last background callers. The
-      // vision engine is its own process and outlives the daemon unless stopped.
-      await shutdownStep('image recognition', () => recognition.shutdown());
-      await shutdownStep('speech recognition', () => stt.shutdown());
-      await shutdownStep('speech synthesis', () => tts.shutdown());
-      stopMemoryDiagnostics();
-      await shutdownStep('channels', () => channels.stop());
-      await shutdownStep('app serve', async () => appServe?.stopAll());
-      await shutdownStep('remote serving', () => remoteServing.stop());
-      await shutdownStep('Ollama emulation', () => ollamaEmulation.stop());
-      await shutdownStep('Codex setup', () => codexSetup.stop());
-      await shutdownStep('OpenCode setup', () => opencodeSetup.stop());
-      await shutdownStep('pi setup', () => piSetup.stop());
-      await shutdownStep('VS Code setup', () => vscodeSetup.stop());
-      await shutdownStep('Office host', () => officeIntegrations.stop());
-      const container = containerServer;
-      if (container) await shutdownStep('container listener', () => closeListener(container));
-      await shutdownStep('account sessions', () => accounts.flush().catch(() => {}));
-      const preview = previewServer;
-      if (preview) await shutdownStep('preview server', () => closeListener(preview));
-      // ChatManager.shutdown owns the one bounded background drain. Calling
-      // drainBackground separately here used to spend the same 15-second
-      // budget twice when one fire-and-forget task never settled, consuming
-      // Electron's complete 30-second graceful-quit window.
-      await shutdownStep('chat manager', () => chat.shutdown().catch(() => {}));
-      await shutdownStep('HTTP server', () => closeListener(server));
-      // After the listener: a streamed reply the bridge proxies to the UI
-      // (Settings → About holds some open) ends only when its client hangs
-      // up, and chat's background drain above may still be talking to the
-      // broker or a paired server. Closing these connections first stalled
-      // shutdown on those streams until the supervisor killed the daemon.
-      await shutdownStep('machine engine', async () => machineEngine?.stop());
-      await shutdownStep('paired remote fetches', () => closePairedRemoteFetches(remotes));
-      // Kill all persistent terminal shells. Without this, the bash
-      // (or PowerShell) children spawned by the per-thread pool stay
-      // resident past the daemon's exit until their idle timers
-      // fire — same orphan pattern as the chat MlxProvider above.
-      await shutdownStep('terminal sessions', () => terminals.shutdown().catch(() => {}));
-      await shutdownStep('image renderer', () => renderer.stop());
-      await shutdownStep('model workers', () => modelWorkersStopped);
-      await shutdownStep('runtime lock', () => runtimeLock.release());
-      log.info('[service] shutdown complete');
-    },
+    stop,
   };
+
+  async function stop() {
+    stopping = true;
+    for (const close of stopMaintenance.reverse()) close();
+    optionalDownloads.stop();
+    stopConnectorHousekeeping();
+    // Model workers refuse new work from here and drain while the rest
+    // shuts down; each is terminated once idle, never mid-run, because
+    // process.exit tearing one down inside onnxruntime aborts the process.
+    const modelWorkersStopped = shutdownModelWorkers();
+    const shutdownStep = <T>(name: string, action: () => T | Promise<T>) =>
+      observeShutdownStep(name, action, { warn: (message) => log.warn(message) });
+    log.info('[service] shutdown started');
+    await shutdownStep('host monitors', stopMonitors);
+    modelFitness.stop();
+    scheduler.stop();
+    nightShift.stop();
+    // Issued first: an owning supervisor force-stops this process a few
+    // seconds into shutdown, and a first-run Chromium download must not
+    // outlive it as an orphan.
+    const systemBootstrapsStopped = stopSystemBootstraps();
+    const windowsScriptSandboxStopped = stopWindowsScriptSandbox?.();
+    // Quiesce chat before tearing down any callback dependencies. In
+    // particular, keep the HTTP listener alive while MCP subprocesses and
+    // active provider turns unwind; otherwise their service callbacks fail
+    // as the misleading transport error "fetch failed".
+    await shutdownStep('chat begin', () => chat.beginShutdown());
+    await shutdownStep('task runner', () => taskRunner.stop());
+    xpRefresher.dispose();
+    projectTypeUpgrader.stop();
+    inputStaging.stopSweeping();
+    gildeUpdates.stop();
+    await shutdownStep('knowledge workers', async () => knowledge?.stop());
+    meesterStatus.stop();
+    ambientDashboard.stop();
+    await shutdownStep('activity tracker', () => activityTracker.stop());
+    if (libraryRefreshTimer) {
+      clearTimeout(libraryRefreshTimer);
+      libraryRefreshTimer = null;
+    }
+    // First: a running eval harness owns a trial daemon and its engines.
+    await shutdownStep('eval jobs', () => evals.shutdown());
+    await shutdownStep('workspace index', () => workspaceIndex.stop());
+    workspaceWatch.stop();
+    await shutdownStep('index enrichment', () => indexEnrichment.stop());
+    globalIndexManager.stop();
+    // An open document-edit window would otherwise lose its audit event.
+    await shutdownStep('document audit flush', () => store.flushDocumentAudit().catch(() => {}));
+    connectorSync.stop();
+    connectors.cancelPasses({}, 'Gezel is shutting down');
+    websites.closeAll();
+    await shutdownStep('cameras', async () => {
+      await liveConnectors.stop();
+      await cameras.stop();
+      soundPlayer.stopAll();
+    });
+    cacheController.stop();
+    imagePulls.clear();
+    imageLoraPulls.clear();
+    chatInstalls.llamaCpp.clear();
+    chatInstalls.ds4.clear();
+    chatInstalls.mlx.clear();
+    // Clearing a registry only unwinds its generators; this also stops the
+    // transfers, including /v1/models/ensure jobs no registry tracks.
+    llamaCppModels.abortInstalls();
+    ds4Models.abortInstalls();
+    mlxModels.abortInstalls();
+    videoPulls.clear();
+    engineBinaries.clear();
+    systemToolsetInstalls.clear();
+    await shutdownStep('system toolsets', () => systemBootstrapsStopped);
+    await shutdownStep('Windows script sandbox', () => windowsScriptSandboxStopped);
+    await shutdownStep('image provider', () => imageProvider.shutdown());
+    await shutdownStep('video provider', () => videoProvider.shutdown());
+    // After cameras and index enrichment, its last background callers. The
+    // vision engine is its own process and outlives the daemon unless stopped.
+    await shutdownStep('image recognition', () => recognition.shutdown());
+    await shutdownStep('speech recognition', () => stt.shutdown());
+    await shutdownStep('speech synthesis', () => tts.shutdown());
+    await shutdownStep('channels', () => channels.stop());
+    await shutdownStep('app serve', async () => appServe?.stopAll());
+    await shutdownStep('remote serving', () => remoteServing.stop());
+    await shutdownStep('Ollama emulation', () => ollamaEmulation.stop());
+    await shutdownStep('Codex setup', () => codexSetup.stop());
+    await shutdownStep('OpenCode setup', () => opencodeSetup.stop());
+    await shutdownStep('pi setup', () => piSetup.stop());
+    await shutdownStep('VS Code setup', () => vscodeSetup.stop());
+    await shutdownStep('Office host', () => officeIntegrations.stop());
+    const container = containerServer;
+    if (container) await shutdownStep('container listener', () => closeListener(container));
+    await shutdownStep('account sessions', () => accounts.flush().catch(() => {}));
+    const preview = previewServer;
+    if (preview) await shutdownStep('preview server', () => closeListener(preview));
+    // ChatManager.shutdown owns the one bounded background drain. Calling
+    // drainBackground separately here used to spend the same 15-second
+    // budget twice when one fire-and-forget task never settled, consuming
+    // Electron's complete 30-second graceful-quit window.
+    await shutdownStep('chat manager', () => chat.shutdown().catch(() => {}));
+    await shutdownStep('HTTP server', () => closeListener(server));
+    // After the listener: a streamed reply the bridge proxies to the UI
+    // (Settings → About holds some open) ends only when its client hangs
+    // up, and chat's background drain above may still be talking to the
+    // broker or a paired server. Closing these connections first stalled
+    // shutdown on those streams until the supervisor killed the daemon.
+    await shutdownStep('machine engine', async () => machineEngine?.stop());
+    await shutdownStep('paired remote fetches', () => closePairedRemoteFetches(remotes));
+    // Kill all persistent terminal shells. Without this, the bash
+    // (or PowerShell) children spawned by the per-thread pool stay
+    // resident past the daemon's exit until their idle timers
+    // fire — same orphan pattern as the chat MlxProvider above.
+    await shutdownStep('terminal sessions', () => terminals.shutdown().catch(() => {}));
+    await shutdownStep('image renderer', () => renderer.stop());
+    await shutdownStep('model workers', () => modelWorkersStopped);
+    log.info('[service] shutdown complete');
+  }
 }

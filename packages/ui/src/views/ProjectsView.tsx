@@ -28,6 +28,7 @@ import {
   projectFollowsWebsites,
   projectHoldsCode,
   projectManagedWorkspaceWritable,
+  projectShowsThreadsBar,
   projectViewsTabDefault,
   resolveProjectTypeId,
 } from '@bendyline/gezel';
@@ -1742,6 +1743,19 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     [selected],
   );
 
+  const saveThreadsBarVisible = useCallback(
+    async (next: boolean) => {
+      if (!selected) return;
+      try {
+        setSelected(await api.updateProject(selected.id, { threadsBarVisible: next }));
+        setError(null);
+      } catch (err) {
+        setError((err as Error).message);
+      }
+    },
+    [selected],
+  );
+
   const saveTabVisibility = useCallback(
     async (key: ConfigurableProjectTab, visible: boolean) => {
       if (!selected) return;
@@ -3335,6 +3349,13 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                               ))}
                             </div>
                           </SettingField>
+
+                          <SettingCheck
+                            label="Show the threads bar"
+                            hint="A row of cards above the chat for this project’s active tasks and recent threads, so you can switch between them."
+                            checked={projectShowsThreadsBar(selected)}
+                            onChange={(checked) => void saveThreadsBarVisible(checked)}
+                          />
                         </SettingsSection>
 
                         {runtimeCapabilities().background && (

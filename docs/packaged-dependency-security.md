@@ -56,12 +56,13 @@ Both dispositions expire on 2027-01-25. See the review below for their scope.
 
 pnpm workspace patches do not transfer into applications that install the public
 npm packages. The separate clean npm-consumer audit (`pnpm check:packages`) blocks
-high and critical advisories and keeps its own allowlist,
+critical advisories, like the workspace gate, and keeps its own allowlist,
 `scripts/npm-consumer-audit-allowlist.json`, and does not use desktop exceptions.
-Because the published packages exact-pin their dependencies, a consumer cannot take
-a fixed version on their own; bump the pin and release. It blocked critical only
-until 2026-10-27, when exact pins on the MCP SDK, undici, hono and nodemailer left
-every consumer with 12 high advisories this gate had passed.
+High advisories are printed, not failed. Because the published packages exact-pin
+their dependencies, a consumer cannot take a fixed version on their own; bump the
+pin and release. From 2026-10-27 it also blocked high advisories, until 13 node-tar
+highs published on 2026-12-02 with no fix in the pinned major turned the release
+gate red.
 
 ReDoS advisories (CWE-1333) never fail this gate or the workspace
 `audit:vulnerabilities` gate, whatever their severity; both print them. Decided

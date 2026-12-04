@@ -39,6 +39,8 @@ export interface TranscribeInput {
    * cold-start but free-form.
    */
   language?: string;
+  /** Include segment time ranges when supported by the engine. */
+  timestamps?: boolean;
   /**
    * Recent transcript supplied as Whisper's initial prompt. This biases the
    * current audio window toward the established wording and sequence while

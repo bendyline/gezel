@@ -29,12 +29,12 @@ export function evalSpecFromTestSpec(
       : (override?.mode ?? spec.mode ?? 'artifact-task');
   const recordedCoverage = override?.coverage;
   const coverage =
-    spec.mode !== undefined &&
+    (spec.mode !== undefined || override?.validatedSpecVersion !== undefined) &&
     recordedCoverage?.status === 'validated' &&
     override?.validatedSpecVersion !== loaded.version
       ? {
           status: 'implemented' as const,
-          notes: `The explicit ${spec.mode} sidecar changed at ${craftbookId}@${loaded.version}; prior validation evidence does not identify this test version and must be rerun.`,
+          notes: `The ${mode} sidecar changed at ${craftbookId}@${loaded.version}; prior validation evidence does not identify this test version and must be rerun.`,
         }
       : (recordedCoverage ?? {
           status: 'implemented' as const,
@@ -43,8 +43,14 @@ export function evalSpecFromTestSpec(
   return {
     craftbookId,
     ...(loaded.hasImageStep ? { needsImageEngine: true } : {}),
+    ...(loaded.requiredMediaToolsets?.length
+      ? { requiredMediaToolsets: loaded.requiredMediaToolsets }
+      : {}),
     ...(loaded.runsPackageCommands ? { needsPackageScripts: true } : {}),
     mode,
+    // Grade the handoff the workflow actually finishes. A grader nudge can
+    // otherwise disclose the fixture's answers after the crew has signed off.
+    ...(mode === 'workflow' ? { repairPolicy: 'runtime' as const } : {}),
     scenarioId: override?.scenarioId ?? `craftbook-${craftbookId}`,
     title: spec.title,
     objective: spec.objective,
@@ -53,6 +59,7 @@ export function evalSpecFromTestSpec(
     prompt: spec.prompt,
     setup: {
       projectName: spec.setup.projectName,
+      projectType: spec.setup.projectType,
       ...(spec.setup.about ? { about: spec.setup.about } : {}),
       ...(spec.setup.missionObjectives ? { missionObjectives: spec.setup.missionObjectives } : {}),
       ...(spec.setup.managedWorkspaceWritePolicy
@@ -103,6 +110,9 @@ export function evalSpecFromTestSpec(
       ...(spec.success.history ? { history: spec.success.history } : {}),
       ...(spec.success.unchangedFixtures
         ? { unchangedFixtures: spec.success.unchangedFixtures }
+        : {}),
+      ...(spec.success.unchangedArtifacts
+        ? { unchangedArtifacts: spec.success.unchangedArtifacts }
         : {}),
     },
     coverage,

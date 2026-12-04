@@ -5,15 +5,102 @@ import type { EvalContext } from '../types.ts';
 import {
   CRAFTBOOK_STEP_MILESTONE_CAP,
   RUNNING_WORKFLOW_GRACE_POLLS,
+  craftbookEvalProjectAbout,
+  craftbookMissingDeliverableRepairDirective,
   craftbookScenarioFromSpec,
   craftbookStepMilestones,
   evaluateHistoryExpectations,
+  evaluateUnchangedFixtures,
   outsideToolProjectAbout,
   prioritizeRepairFailures,
   repairDeliverableForFailures,
   staleNoWriteTargetIsFailing,
 } from './scenario.ts';
 import type { CraftbookEvalSpec } from './types.ts';
+
+it('requires both a working local voice and independent recognition for a narrated deliverable', () => {
+  const spec = directWorkerSpec();
+  spec.success.deliverables = [
+    {
+      path: 'playlist.json',
+      kind: 'json',
+      checks: [
+        {
+          kind: 'narratedSources',
+          file: 'playlist.json',
+          voice: 'af_heart',
+          sources: [{ path: 'welcome.md', phrases: ['welcome back'] }],
+        },
+      ],
+    },
+  ];
+  expect(craftbookScenarioFromSpec(spec)).toMatchObject({
+    requiresSpeechRecognition: true,
+    requiresSpeechSynthesis: true,
+  });
+});
+
+it('offers the local OCR model for supplied drawer images and skips hidden grader images', () => {
+  const spec = directWorkerSpec();
+  spec.requiredMediaToolsets = ['builtin.images'];
+  const image = {
+    path: 'scans/one.png',
+    surface: 'artifact' as const,
+    mimeType: 'image/png',
+    contentBase64: 'AQ==',
+    content: '',
+  };
+  spec.setup!.files = [image];
+  expect(craftbookScenarioFromSpec(spec).usesImageRecognition).toBe(true);
+  spec.setup!.files = [{ ...image, modelInput: false }];
+  expect(craftbookScenarioFromSpec(spec).usesImageRecognition).toBeUndefined();
+  spec.setup!.files = [{ ...image, surface: 'harness' }];
+  expect(craftbookScenarioFromSpec(spec).usesImageRecognition).toBeUndefined();
+});
+
+it('opens supplied photos and documents on the declared surface during setup and repair', () => {
+  const spec = directWorkerSpec();
+  spec.setup!.files = [
+    { path: 'source/brief.md', content: 'instructions' },
+    { path: 'source/scan.png', content: '', contentBase64: 'AP8B', surface: 'artifact' },
+    { path: 'source/letter.pdf', content: '', contentBase64: 'AP8C' },
+    { path: 'grader.png', content: '', contentBase64: 'AP8C', modelInput: false },
+  ];
+  for (const message of [
+    craftbookEvalProjectAbout(spec),
+    craftbookMissingDeliverableRepairDirective(spec),
+  ]) {
+    expect(message).toContain('read_file({ path: "source/brief.md" })');
+    expect(message).toContain('read_image_as_base64({ path: "source/scan.png", artifact: true })');
+    expect(message).toContain('read_doc_as_markdown({ path: "source/letter.pdf" })');
+    expect(message).not.toContain('grader.png');
+  }
+});
+
+it('compares protected uploads byte for byte on their original surface', async () => {
+  const spec = directWorkerSpec();
+  spec.setup!.files = [
+    { path: 'source.bin', content: '', contentBase64: 'AP8B' },
+    { path: 'source.bin', content: '', contentBase64: 'AP8C', surface: 'artifact' },
+  ];
+  spec.success.unchangedFixtures = ['source.bin'];
+  spec.success.unchangedArtifacts = ['source.bin'];
+  const ws = {
+    read: async () => '',
+    readBytes: async () => Uint8Array.of(0, 255, 1),
+    readArtifactBytes: async () => Uint8Array.of(0, 255, 2),
+    list: async () => [],
+  };
+  const grade = (workspace: Parameters<typeof evaluateUnchangedFixtures>[0]) =>
+    evaluateUnchangedFixtures(workspace, spec, (value) => value);
+  expect(await grade(ws)).toEqual([]);
+  expect(await grade({ ...ws, readArtifactBytes: ws.readBytes })).toEqual([
+    expect.stringContaining('unchanged artifact source.bin differs'),
+  ]);
+  expect(await grade({ ...ws, readBytes: undefined })).toEqual([
+    expect.stringContaining('unchanged fixture source.bin was deleted or could not be read'),
+  ]);
+});
 
 function directWorkerSpec(): CraftbookEvalSpec {
   return {
@@ -41,6 +128,28 @@ function directWorkerSpec(): CraftbookEvalSpec {
 }
 
 describe('craftbook generic scenario adapter', () => {
+  it('keeps the installed project context when a typed fixture adds household details', async () => {
+    const client = {
+      listProjects: vi.fn().mockResolvedValue({ projects: [] }),
+      createTypedProject: vi
+        .fn()
+        .mockResolvedValue({ project: { id: 'kitchen', about: 'Kitchen defaults.' } }),
+      updateProject: vi.fn(),
+    };
+    const scenario = craftbookScenarioFromSpec({
+      ...directWorkerSpec(),
+      setup: {
+        projectName: 'Our kitchen',
+        projectType: { typeId: 'meal-planner' },
+        about: 'Two vegetarians.',
+      },
+    });
+    await scenario.setup?.({ client, log: vi.fn() } as unknown as EvalContext);
+    expect(client.updateProject).toHaveBeenCalledWith('kitchen', {
+      about: 'Kitchen defaults.\n\nTwo vegetarians.',
+    });
+  });
+
   it('can kick off a configured worker directly in the seeded project', async () => {
     const client = {
       listProjects: vi.fn().mockResolvedValue({ projects: [] }),
@@ -512,6 +621,26 @@ describe('craftbook generic scenario adapter', () => {
     expect(client.installToolset).toHaveBeenCalledWith('builtin.images', {
       scope: { kind: 'gezel', gezelId: 'gezel-1' },
     });
+    expect(scenario.defaultImageModelId).toBeDefined();
+  });
+
+  it('can read a receipt image without provisioning an image generation engine', () => {
+    const spec = directWorkerSpec();
+    const scenario = craftbookScenarioFromSpec({
+      ...spec,
+      setup: {
+        ...spec.setup!,
+        files: [
+          { path: 'scans/receipt.png', surface: 'artifact', content: '', contentBase64: 'AA==' },
+        ],
+      },
+      success: {
+        summary: 'The ledger contains the printed total.',
+        deliverables: [{ path: 'ledger.json', kind: 'json' }],
+      },
+    });
+    expect(scenario.defaultImageModelId).toBeUndefined();
+    expect(scenario.prompt).toContain('read_image_as_base64');
   });
 
   it('does not install the images toolset when no raster deliverable is required', async () => {
@@ -728,6 +857,31 @@ describe('craftbook generic scenario adapter', () => {
       done: true,
       success: true,
       reason: 'craftbook-sample-book passed 2 deterministic craftbook checks',
+    });
+    const context = {
+      client: { ...client, listHistory: vi.fn() },
+      meesterId: 'meester',
+      log: vi.fn(),
+      logChanged: vi.fn(),
+      recordSniff: vi.fn(),
+    };
+    client.getChatSession.mockRejectedValue(new Error('session unavailable'));
+    context.client.listHistory.mockRejectedValue(new Error('history unavailable'));
+    await expect(scenario.successCheck(context as unknown as EvalContext)).resolves.toEqual({
+      done: false,
+    });
+    context.client.listHistory.mockResolvedValue({
+      entries: [
+        {
+          entryType: 'event',
+          kind: 'tool.called',
+          details: { name: 'read_file', success: true, path: 'source/input.md' },
+        },
+      ],
+    });
+    await expect(scenario.successCheck(context as unknown as EvalContext)).resolves.toMatchObject({
+      done: true,
+      success: true,
     });
   });
 
@@ -1706,6 +1860,15 @@ describe('craftbook generic scenario adapter', () => {
         .mockResolvedValue({ projects: [{ id: 'project-1', name: 'Sample Project' }] }),
       fetchProjectWorkspaceBlob: vi.fn().mockResolvedValue(new Blob(['changed bytes'])),
       listChatSessions: vi.fn().mockResolvedValue({ sessions: [] }),
+      listHistory: vi.fn().mockResolvedValue({
+        entries: [
+          {
+            entryType: 'event',
+            kind: 'tool.called',
+            details: { name: 'read_file', success: true, path: 'source/original.md' },
+          },
+        ],
+      }),
       listInflightTurns: vi.fn().mockResolvedValue({ inflight: [] }),
     };
     const scenario = craftbookScenarioFromSpec({

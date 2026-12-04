@@ -34,6 +34,7 @@ describe('published surface', () => {
       [
         'GezelApp',
         'GezelSdkError',
+        'GezelTurnError',
         'ImagesClient',
         'KnowledgeClient',
         'authorize',
@@ -46,6 +47,7 @@ describe('published surface', () => {
         'detectGezel',
         'registerAppTools',
         'requestScopes',
+        'runTurn',
         'scopeNeedsVerificationCode',
         ...shared,
       ].sort(),
@@ -60,9 +62,11 @@ describe('published surface', () => {
       [
         'GezelApp',
         'GezelSdkError',
+        'GezelTurnError',
         'ImagesClient',
         'KnowledgeClient',
         'registerAppTools',
+        'runTurn',
         ...shared,
       ].sort(),
     );
@@ -76,6 +80,7 @@ describe('published surface', () => {
         'GezelChat',
         'GezelProject',
         'GezelSdkError',
+        'GezelTurnError',
         'connectOrHost',
         'hostedGezelHome',
         'registerAppTools',

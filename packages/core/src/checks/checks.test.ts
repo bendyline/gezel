@@ -644,6 +644,12 @@ describe('record + table checks', () => {
     ]);
   });
 
+  it('keeps a final quoted empty value and ignores a trailing line terminator', () => {
+    expect(parseCsv('name\r\n""')).toEqual([['name'], ['']]);
+    expect(parseCsv('name\r\n""\r\n')).toEqual([['name'], ['']]);
+    expect(parseCsv('name\r\n')).toEqual([['name']]);
+  });
+
   it('parseMarkdownTable extracts headers and rows', () => {
     const md = 'intro\n\n| Item | Owner |\n|---|---|\n| Fix | Ana |\n| Ship | Bo |\n\nmore';
     const t = parseMarkdownTable(md);

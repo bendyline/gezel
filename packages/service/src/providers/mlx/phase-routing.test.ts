@@ -109,26 +109,31 @@ describe('MLX engine-phase fanout', () => {
   });
 });
 
-describe('the sidecar/parser format contract', () => {
-  it('the emitter stamps each marker with its own sub and total', () => {
-    // Nothing type-checks across the two languages: the sidecar's print and
-    // the parser's regex have to agree by hand. Per-sub totals matter as much
-    // as the tag — the old marker summed the whole wave, so even correctly
-    // routed it would have shown one session the other's token count.
-    const sidecar = readFileSync(
-      join(
-        import.meta.dirname,
-        '../../../../inference/src/providers/mlx/python/gezel_mlx_server.py',
-      ),
-      'utf8',
+describe('the engine server/parser format contract', () => {
+  const server = readFileSync(
+    join(import.meta.dirname, '../../../../inference/src/providers/mlx/python/gezel_mlx_server.py'),
+    'utf8',
+  );
+
+  it('the server stamps each prefill and queue marker with its own cache id', () => {
+    // Nothing type-checks across the two languages: the server's print and
+    // the parser's regex agree by hand. A marker without its owner would
+    // re-arm every session's watchdog, or none.
+    const watcher = server.slice(server.indexOf('async def watch_queue'));
+    expect(watcher).toContain('f"[batched] cache={cache_id}"');
+    expect(watcher).toContain('print(f"[batch] waiting cache={cache_id} ahead={ahead}"');
+    expect(watcher).toContain('print(f"[batch] admitted cache={cache_id} waited=');
+  });
+
+  it('routes the prefill line the server prints to its owner', () => {
+    const owner = session('sess-a');
+    const other = session('sess-b');
+    const p = providerWith(owner, other);
+    p.onStdoutLine(
+      '[mlx] Prefill: 38%|          | 4096/10562 [00:00, 831.0tok/s] [batched] cache=sess-a',
     );
-    const emitter = sidecar.slice(sidecar.indexOf('def _emit_prefill_liveness'));
-    expect(emitter).toContain('[batched]{tag}');
-    expect(emitter).toMatch(/tag = f" cache=\{cache_id\}" if cache_id else ""/);
-    expect(emitter).toContain('self._prefill_meta.items()');
-    // The untagged aggregate stays as the fallback, so a sidecar that cannot
-    // name the owner still feeds the watchdog.
-    expect(emitter).toContain('if not self._prefill_meta:');
+    expect(owner.seen).toHaveLength(1);
+    expect(other.seen).toHaveLength(0);
   });
 });
 
@@ -165,9 +170,7 @@ describe('engine wave-scheduling markers', () => {
     expect(p.prefillForOtherSessionSince('sess-other', since)).toBeNull();
   });
 
-  it('parses the exact lines wave_policy.py prints', () => {
-    // Pinned on the python side by wave_policy_test.py; the two languages
-    // only agree because both suites hold the same literal lines.
+  it('parses the queue lines the engine server prints, and the older paused form', () => {
     const held = session('s1');
     const parked = session('bg');
     const p = providerWith(held, parked);

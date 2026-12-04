@@ -30,6 +30,17 @@ const claudeRead = (absPath: string) => ({
 const ROOT = '/private/var/folders/wp/T/gezel-eval-x/projects/p/workspace';
 
 describe('seeded source reads', () => {
+  it('distinguishes an original image from a similarly named backup', () => {
+    const session = (path: string) => ({
+      messages: [
+        { toolCalls: [{ name: 'read_image_as_base64', success: true, argsFull: `path: ${path}` }] },
+      ],
+    });
+    const sources = ['receipts/one.png'];
+    expect([...sessionReadPaths(session('receipts/one.png.bak'), sources)]).toEqual([]);
+    expect([...sessionReadPaths(session('older/receipts/one.png'), sources)]).toEqual([]);
+    expect([...sessionReadPaths(session('receipts/one.png'), sources)]).toEqual(sources);
+  });
   it('counts gezel-mcp read_file with a workspace-relative path', () => {
     const session = {
       id: 's1',

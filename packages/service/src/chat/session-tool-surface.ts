@@ -447,6 +447,14 @@ export async function resolveSessionToolSurface(
       conditionallyReferencedStepTools.add(name);
     }
   }
+  // A review can return either a workspace file or a drawer artifact and
+  // record its location in task notes. Its secondary writer must survive the
+  // primary task-note kit even when the prompt leaves the filename to the user.
+  if (opts.session.taskRef && opts.session.stepId && !hasToolsetOverride) {
+    const secondary = opts.activeStep?.toolPolicy?.additionalOutputMedia ?? [];
+    if (secondary.includes('artifact')) mandatedStepTools.add('write_artifact');
+    if (secondary.includes('workspace')) mandatedStepTools.add('write_file');
+  }
   if (surfaceSteps.length > 0) {
     for (const input of opts.taskInputs ?? []) {
       for (const name of taskInputReadTools(input)) mandatedStepTools.add(name);

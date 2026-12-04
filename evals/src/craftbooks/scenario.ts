@@ -1,10 +1,5 @@
 import { join } from 'node:path';
-import {
-  type GateCheck,
-  type Task,
-  completionGate,
-  composeCraftbookTaskDescription,
-} from '@bendyline/gezel';
+import { type Task, completionGate, composeCraftbookTaskDescription } from '@bendyline/gezel';
 import { type GezelClient, createTrustingFetch } from '@bendyline/gezel-client/node';
 import { isBinaryDocumentDeliverablePath } from '../handoff.ts';
 import {
@@ -33,11 +28,7 @@ import {
 } from '../task-step-routing.ts';
 import { bareToolName } from '../tool-names.ts';
 import type { EvalContext, EvalScenario, SuccessCheckResult } from '../types.ts';
-import {
-  type CraftbookEvalWorkspace,
-  evaluateCraftbookGateChecks,
-  isEvalOnlyCheck,
-} from './gates.ts';
+import { type CraftbookEvalWorkspace, evaluateCraftbookGateChecks } from './gates.ts';
 import {
   findProjectIdByName as findProjectId,
   stepActivations,
@@ -199,6 +190,40 @@ function directWorkerNeedsWorkspaceToolsets(spec: CraftbookEvalSpec): boolean {
 const RASTER_IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp']);
 const RASTER_IMAGE_EXT_RE = /\.(png|jpe?g|webp)$/i;
 
+/** Name the reader and storage surface the model will actually have to use. */
+function inputReadCalls(spec: CraftbookEvalSpec): string[] {
+  const workspace = new Set(sourceWorkspaceFixturePaths(spec));
+  return (spec.setup?.files ?? []).flatMap((file) => {
+    const artifact = file.surface === 'artifact';
+    if (
+      file.modelInput === false ||
+      file.surface === 'harness' ||
+      (!artifact && !workspace.has(file.path))
+    ) {
+      return [];
+    }
+    let reader = artifact ? 'read_artifact' : 'read_file';
+    if (
+      artifact &&
+      file.contentBase64 &&
+      /\.(?:mp3|m4a|wav|flac|ogg|aac|webm)$/i.test(file.path) &&
+      spec.requiredMediaToolsets?.includes('builtin.audio')
+    ) {
+      return [`\`transcribe_audio({ audio: { artifactPath: ${JSON.stringify(file.path)} } })\``];
+    }
+    if (RASTER_IMAGE_EXT_RE.test(file.path)) reader = 'read_image_as_base64';
+    else if (isBinaryDocumentDeliverablePath(file.path) && !/\.(?:gif|mp4)$/i.test(file.path))
+      reader = 'read_doc_as_markdown';
+    else if (file.contentBase64) {
+      return [
+        `the appropriate file viewer for \`${file.path}\` in ${artifact ? 'the artifacts drawer' : 'the workspace'}`,
+      ];
+    }
+    const surface = artifact && reader !== 'read_artifact' ? ', artifact: true' : '';
+    return [`\`${reader}({ path: ${JSON.stringify(file.path)}${surface} })\``];
+  });
+}
+
 /**
  * A book whose deterministic success needs raster image files can only pass
  * when the worker can call `render_image` / `generate_image`. The workspace
@@ -210,7 +235,7 @@ const RASTER_IMAGE_EXT_RE = /\.(png|jpe?g|webp)$/i;
  * reached the model's function schema. Same precedent as the
  * `code-execution` entry in the workspace set above.
  */
-function directWorkerNeedsImageToolset(spec: CraftbookEvalSpec): boolean {
+function needsRasterOutput(spec: CraftbookEvalSpec): boolean {
   const checks: CraftbookEvalGateCheck[] = [
     ...(spec.success.checks ?? []),
     ...(spec.success.deliverables ?? []).flatMap((deliverable) => deliverable.checks ?? []),
@@ -224,6 +249,18 @@ function directWorkerNeedsImageToolset(spec: CraftbookEvalSpec): boolean {
     RASTER_IMAGE_EXT_RE.test(deliverable.path),
   );
   return fileCountNeedsRaster || deliverableIsRaster;
+}
+
+function directWorkerNeedsImageToolset(spec: CraftbookEvalSpec): boolean {
+  return (
+    needsRasterOutput(spec) ||
+    (spec.setup?.files ?? []).some(
+      (file) =>
+        file.modelInput !== false &&
+        file.surface !== 'harness' &&
+        RASTER_IMAGE_EXT_RE.test(file.path),
+    )
+  );
 }
 
 /**
@@ -267,15 +304,13 @@ interface ChatSessionLike {
 }
 
 export function craftbookEvalProjectAbout(spec: CraftbookEvalSpec): string {
-  const seededPaths = sourceWorkspaceFixturePaths(spec);
+  const reads = inputReadCalls(spec);
   const workspaceOutputs = workspaceDeliverablePaths(spec);
   const artifactOutputs = artifactDeliverablePaths(spec);
   const lines = [
     '### Eval harness rules',
     'This is a self-contained craftbook eval project. Source paths are project workspace paths; declared artifact outputs live in the project artifacts drawer.',
-    seededPaths.length > 0
-      ? `Seeded workspace inputs: ${seededPaths.map((path) => `\`${path}\``).join(', ')}. Read them with the workspace \`read_file\` tool, not artifact/document/library tools.`
-      : null,
+    reads.length > 0 ? `Open the supplied project inputs with ${reads.join(', ')}.` : null,
     workspaceOutputs.length > 0
       ? `Required workspace deliverable${workspaceOutputs.length === 1 ? '' : 's'}: ${workspaceOutputs.map((path) => `\`${path}\``).join(', ')}. Chat summaries, artifacts, plans, and task notes do not satisfy workspace file deliverables.`
       : null,
@@ -359,14 +394,13 @@ export function craftbookEvalMissionObjectives(spec: CraftbookEvalSpec): string 
 }
 
 function craftbookEvalKickoffPrompt(spec: CraftbookEvalSpec): string {
-  const seededPaths = sourceWorkspaceFixturePaths(spec);
   const splitOutputs = splitDeliverablePaths(spec);
-  const readCalls = seededPaths.map((path) => `read_file({ path: "${path}" })`);
+  const readCalls = inputReadCalls(spec);
   const harnessLines = [
     '[craftbook eval harness]',
-    'This project is self-contained; all referenced source paths are workspace-root-relative.',
-    seededPaths.length > 0
-      ? `Before writing any deliverable, read every seeded input with workspace file tools: ${readCalls.map((call) => `\`${call}\``).join(', ')}. Do not use \`read_artifact\`, \`read_document\`, or library tools for these workspace files.`
+    'This project is self-contained. Use workspace file tools for workspace paths and drawer tools for artifact paths.',
+    readCalls.length > 0
+      ? `Before writing the deliverable, open the supplied inputs with ${readCalls.join(', ')}.`
       : 'Use workspace file tools for any project files you need to inspect.',
     splitOutputs.workspace.text.length > 0
       ? `Write the text workspace deliverable${splitOutputs.workspace.text.length === 1 ? '' : 's'} with \`write_file\` at the exact path${splitOutputs.workspace.text.length === 1 ? '' : 's'}: ${splitOutputs.workspace.text.map((path) => `\`${path}\``).join(', ')} (not \`workspace/<path>\`).`
@@ -426,15 +460,15 @@ export function craftbookMissingDeliverableRepairDirective(
   spec: CraftbookEvalSpec,
   failures: readonly string[] = [],
 ): string {
-  const seededPaths = sourceWorkspaceFixturePaths(spec);
+  const reads = inputReadCalls(spec);
   const outputs = splitDeliverablePaths(spec);
   const workspaceText = partitionRepairPaths(outputs.workspace.text, failures);
   const artifactsText = partitionRepairPaths(outputs.artifacts.text, failures);
   const passingText = [...workspaceText.passing, ...artifactsText.passing];
   const lines = [
     '[craftbook eval repair]',
-    seededPaths.length > 0
-      ? `The source fixture is already in this project workspace: ${seededPaths.map((path) => `\`${path}\``).join(', ')}. If you need source content, call workspace \`read_file\` on that exact path; do not ask the user for it and do not read it with artifact/document/library tools.`
+    reads.length > 0
+      ? `If you need to revisit the original project files, use ${reads.join(', ')}.`
       : null,
     passingText.length > 0
       ? `Already passing — do NOT rewrite, shorten, or re-create: ${passingText.map((path) => `\`${path}\``).join(', ')}. Those files are complete; touching them regresses checks that already pass.`
@@ -504,17 +538,31 @@ function craftbookSourceReadRepairDirective(missingPaths: readonly string[]): st
 }
 
 function toolCallReferencesPath(call: ToolCallLike, path: string): boolean {
-  if (call.path === path) return true;
-  const argText = [call.argsFull, call.argsSummary].filter(Boolean).join('\n');
-  if (!argText) return false;
-  const quoted = JSON.stringify(path);
-  return (
-    argText.includes(`path: ${path}`) ||
-    argText.includes(`path: ${quoted}`) ||
-    argText.includes(`"path":${quoted}`) ||
-    argText.includes(`"path": ${quoted}`) ||
-    argText.includes(path)
-  );
+  const matches = (candidate: string) => {
+    const normalized = candidate.replaceAll('\\', '/');
+    return (
+      normalized === path ||
+      (/^(?:\/|[A-Za-z]:\/)/.test(normalized) && normalized.endsWith(`/${path}`))
+    );
+  };
+  if (call.path && matches(call.path)) return true;
+  for (const args of [call.argsFull, call.argsSummary]) {
+    if (!args) continue;
+    // MCP renders scalar arguments on their own line; a batch or a JSON
+    // argument quotes each path. Compare complete values, including CLI
+    // absolute paths. A read of "statement.csv.bak" cannot prove "statement.csv".
+    for (const quoted of args.matchAll(/"(?:[^"\\]|\\.)*"/g)) {
+      try {
+        if (matches(JSON.parse(quoted[0]))) return true;
+      } catch {
+        if (matches(quoted[0].slice(1, -1))) return true;
+      }
+    }
+    for (const line of args.split(/\r?\n/)) {
+      if (matches(line.trim().replace(/^(?:path|file_path):\s*/i, ''))) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -555,6 +603,7 @@ const SEEDED_READ_TOOL_NAMES = new Set([
   'read_file',
   'read_files',
   'read_doc_as_markdown',
+  'read_image_as_base64',
   'read',
   'view',
   // The artifact readers fall through to the workspace file when the path
@@ -660,38 +709,61 @@ async function missingSeededReads(
     }>;
     getChatSession?: (sessionId: string) => Promise<ChatSessionLike>;
   };
-  if (
-    typeof maybeClient.listChatSessions !== 'function' ||
-    typeof maybeClient.getChatSession !== 'function'
-  ) {
-    return [];
+  const read = new Set<string>();
+  const listedSessions = await maybeClient.listChatSessions?.({ projectId }).catch(() => undefined);
+  for (const listed of listedSessions?.sessions ?? []) {
+    const session = listed.messages
+      ? listed
+      : await maybeClient.getChatSession?.(listed.id).catch(() => undefined);
+    if (session) for (const path of sessionReadPaths(session, seededPaths)) read.add(path);
   }
-  try {
-    const { sessions } = await maybeClient.listChatSessions({ projectId });
-    const read = new Set<string>();
-    for (const listed of sessions ?? []) {
-      const session = listed.messages ? listed : await maybeClient.getChatSession(listed.id);
-      for (const path of sessionReadPaths(session, seededPaths)) read.add(path);
-    }
-    if (seededPaths.some((path) => !read.has(path)) && typeof client.listHistory === 'function') {
-      // A history failure must not turn "unread" into "read": keep the
-      // session verdict when the fallback cannot answer.
-      const entries = await client
-        .listHistory({ projectId, kind: 'tool.called', limit: 1_000 })
-        .then((res) => res.entries)
-        .catch(() => []);
-      for (const path of historyReadPaths(entries, seededPaths)) read.add(path);
-    }
-    return seededPaths.filter((path) => !read.has(path));
-  } catch {
-    return [];
+  if (seededPaths.some((path) => !read.has(path)) && typeof client.listHistory === 'function') {
+    // History can still prove a read after a failed session fetch. A transport
+    // failure on either evidence source must never create a successful read.
+    const entries = await client
+      .listHistory({ projectId, kind: 'tool.called', limit: 1_000 })
+      .then((res) => res.entries)
+      .catch(() => []);
+    for (const path of historyReadPaths(entries, seededPaths)) read.add(path);
   }
+  return seededPaths.filter((path) => !read.has(path));
 }
 
 async function ensureProject(ctx: EvalContext, spec: CraftbookEvalSpec): Promise<string | null> {
   if (!spec.setup) return null;
   const existing = await findProjectId(ctx.client, spec.setup.projectName);
-  if (existing) return existing;
+  if (existing) {
+    if (spec.setup.projectType) {
+      const project = await ctx.client.getProject(existing);
+      if (project.projectTypeId !== spec.setup.projectType.typeId) {
+        throw new Error(
+          `Expected ${spec.setup.projectName} to use ${spec.setup.projectType.typeId}, found ${project.projectTypeId ?? 'an untyped project'}`,
+        );
+      }
+    }
+    return existing;
+  }
+  if (spec.setup.projectType) {
+    const { project } = await ctx.client.createTypedProject({
+      name: spec.setup.projectName,
+      projectType: spec.setup.projectType,
+    });
+    const { about, missionObjectives } = spec.setup;
+    if (about || missionObjectives) {
+      await ctx.client.updateProject(project.id, {
+        ...(about && { about: [project.about, about].filter(Boolean).join('\n\n') }),
+        ...(missionObjectives && {
+          missionObjectives: [project.missionObjectives, missionObjectives]
+            .filter(Boolean)
+            .join('\n\n'),
+        }),
+      });
+    }
+    ctx.log(
+      `[craftbook:${spec.craftbookId}] applied ${spec.setup.projectType.typeId} to ${project.id}`,
+    );
+    return project.id;
+  }
   const created = await ctx.client.createProject({
     name: spec.setup.projectName,
     about: craftbookEvalProjectAbout(spec),
@@ -1626,48 +1698,29 @@ export function knownCitationPathsForSpec(spec: CraftbookEvalSpec): string[] {
 export function successChecksForSpec(spec: CraftbookEvalSpec) {
   const checks = [...(spec.success.checks ?? [])];
   for (const deliverable of spec.success.deliverables ?? []) {
-    // completionGate only understands core GateChecks; eval-only checks
-    // (e.g. prometheusAlerts) are appended directly after the gate runs.
-    const coreChecks: GateCheck[] = [];
-    const evalChecks: CraftbookEvalGateCheck[] = [];
-    for (const check of deliverable.checks ?? []) {
-      if (isEvalOnlyCheck(check)) {
-        evalChecks.push(check);
-      } else {
-        coreChecks.push(check as GateCheck);
-      }
-    }
     const gate = completionGate(
       {
         path: deliverable.path,
         kind: deliverable.kind,
         ...(deliverable.minBytes !== undefined ? { minBytes: deliverable.minBytes } : {}),
-        ...(coreChecks.length > 0 ? { extraChecks: coreChecks } : {}),
       },
       'eval',
       1,
     );
-    const gateChecks = deliverable.artifact
-      ? (gate.checks ?? [])
-          .filter((check) =>
-            [
-              'minBytes',
-              'sniff',
-              'contains',
-              'notContains',
-              'tableShape',
-              'recordSchema',
-              'citationsResolve',
-              'valueGrounding',
-              'valuesSubsetOf',
-              'judge',
-              'planStructure',
-            ].includes(check.kind),
-          )
-          .map((check) => ({ ...check, artifact: true }) as GateCheck)
-      : (gate.checks ?? []);
-    checks.push(...gateChecks);
-    checks.push(...evalChecks);
+    for (const check of [...(gate.checks ?? []), ...(deliverable.checks ?? [])]) {
+      // The verifier script lives in the harness workspace. File checks default
+      // to the deliverable's surface and can explicitly select the other one.
+      if (
+        deliverable.artifact &&
+        check.kind !== 'nodeScriptPasses' &&
+        check.kind !== 'nodeRuns' &&
+        !('artifact' in check)
+      ) {
+        checks.push({ ...check, artifact: true } as CraftbookEvalGateCheck);
+      } else {
+        checks.push(check);
+      }
+    }
   }
   if (spec.success.taskNotes) {
     checks.push({
@@ -1733,37 +1786,52 @@ export async function evaluateHistoryExpectations(
   return failures;
 }
 
-async function evaluateUnchangedFixtures(
+export async function evaluateUnchangedFixtures(
   workspace: CraftbookEvalWorkspace,
   spec: CraftbookEvalSpec,
   substitute: (value: string) => string,
 ): Promise<string[]> {
   const failures: string[] = [];
-  const fixtures = new Map(
-    (spec.setup?.files ?? [])
-      .filter((file) => file.surface === undefined || file.surface === 'workspace')
-      .map((file) => [file.path, substitute(file.content)]),
-  );
-  for (const path of spec.success.unchangedFixtures ?? []) {
-    const expected = fixtures.get(path);
-    const actual = await workspace.read(path);
-    if (expected === undefined) {
-      // An authoring error, not a model one — no remedy to offer the model.
-      failures.push(`unchanged fixture ${path} is not defined in setup.files`);
-    } else if (actual === null) {
-      failures.push(
-        `unchanged fixture ${path} was deleted — restore it byte-for-byte. This scenario grades a REVIEW: the seeded sources must end exactly as they started.`,
-      );
-    } else if (actual !== expected) {
-      // Name the remedy, not just the breach. `large-pr-review` has said
-      // "restore all seeded source files byte-for-byte" all along and its
-      // models do not trip this; the craftbook members said only that the
-      // file "differs", and qwen3.8-27b-q4 failed craftbook-code-review twice
-      // by editing src/payment.js — then spent the rest of the trial being
-      // told a fact it already knew, with no instruction to undo it.
-      failures.push(
-        `unchanged fixture ${path} differs from its seeded content — revert it byte-for-byte. This scenario grades a REVIEW: report the defect in your findings, do not fix it in the source.`,
-      );
+  for (const [surface, paths] of [
+    ['workspace', spec.success.unchangedFixtures],
+    ['artifact', spec.success.unchangedArtifacts],
+  ] as const) {
+    if (!paths?.length) continue;
+    const fixtures = new Map(
+      (spec.setup?.files ?? [])
+        .filter((file) => (file.surface ?? 'workspace') === surface)
+        .map((file) => [file.path, file]),
+    );
+    for (const path of paths) {
+      const label = `unchanged ${surface === 'workspace' ? 'fixture' : 'artifact'} ${path}`;
+      const fixture = fixtures.get(path);
+      if (!fixture) {
+        failures.push(`${label} is not defined in setup.files`);
+        continue;
+      }
+      let actual: Uint8Array | string | null | undefined;
+      let matches: boolean;
+      if (fixture.contentBase64 !== undefined) {
+        actual =
+          surface === 'artifact'
+            ? await workspace.readArtifactBytes?.(path)
+            : await workspace.readBytes?.(path);
+        matches = actual != null && Buffer.from(fixture.contentBase64, 'base64').equals(actual);
+      } else {
+        actual =
+          surface === 'artifact'
+            ? await workspace.readArtifact?.(path)
+            : await workspace.read(path);
+        matches = actual === substitute(fixture.content);
+      }
+      if (actual == null)
+        failures.push(
+          `${label} was deleted or could not be read — restore it byte-for-byte. This workflow must preserve the original file.`,
+        );
+      else if (!matches)
+        failures.push(
+          `${label} differs from its seeded content — revert it byte-for-byte. This workflow must preserve the original file.`,
+        );
     }
   }
   return failures;
@@ -2325,6 +2393,14 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
     throw new Error(`craftbook eval ${spec.scenarioId} needs a prompt`);
   }
   const prompt = craftbookEvalKickoffPrompt(spec);
+  const verifiesNarration = [
+    ...(spec.success.checks ?? []),
+    ...(spec.success.deliverables ?? []).flatMap((d) => d.checks ?? []),
+  ].some((c) => c.kind === 'narratedSources');
+  const transcripts = new Map<string, string>();
+  const suppliedMedia = (spec.setup?.files ?? []).filter(
+    (file) => file.surface !== 'harness' && file.modelInput !== false && file.contentBase64,
+  );
   let noWriteRepairState: NoWriteRepairState | null = null;
   /**
    * How many consecutive polls the virtual repair target has held the channel
@@ -2354,6 +2430,16 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
     suggestedTrials: 1,
     repairPolicy: spec.repairPolicy,
     ...(spec.requiresDocblocks ? { requiresDocblocks: true } : {}),
+    ...(verifiesNarration ||
+    (spec.requiredMediaToolsets?.includes('builtin.audio') &&
+      suppliedMedia.some((file) => file.mimeType?.startsWith('audio/')))
+      ? { requiresSpeechRecognition: true }
+      : {}),
+    ...(verifiesNarration ? { requiresSpeechSynthesis: true } : {}),
+    ...(spec.requiredMediaToolsets?.includes('builtin.images') &&
+    suppliedMedia.some((file) => file.surface === 'artifact' && file.mimeType?.startsWith('image/'))
+      ? { usesImageRecognition: true }
+      : {}),
     ...(spec.timeoutMs !== undefined ? { timeoutMs: spec.timeoutMs } : {}),
     ...(spec.progressTimeoutMs !== undefined ? { progressTimeoutMs: spec.progressTimeoutMs } : {}),
     ...(judge ? { judge } : {}),
@@ -2369,7 +2455,7 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
     // A book with an image-generator step needs the engine even when its
     // checks accept SVGs: logo-set passed on hand-drawn marks after its only
     // render failed with "sd-server unreachable" (2026-10-19).
-    ...(directWorkerNeedsImageToolset(spec) || spec.needsImageEngine
+    ...(needsRasterOutput(spec) || spec.needsImageEngine
       ? { defaultImageModelId: 'sdxl-lightning-4step' }
       : {}),
     skipInitialPrompt: !!spec.setup?.worker || spec.mode === 'workflow',
@@ -2378,7 +2464,21 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
       if (projectId) await writeFixtureFiles(ctx, projectId, spec);
       if (projectId && ctx.mocks) await setupMockServices(ctx, projectId, spec);
       if (projectId && ctx.mocks) await installMockMcpToolsets(ctx, spec, projectId);
+      if (projectId && spec.mode === 'workflow') {
+        for (const id of spec.requiredMediaToolsets ?? []) {
+          await ctx.client.installToolset(id, { scope: { kind: 'project', projectId } });
+          ctx.log(
+            `[craftbook:${spec.craftbookId}] installed required ${id} for project ${projectId}`,
+          );
+        }
+      }
       if (projectId) await applyProjectWritePolicy(ctx, projectId, spec);
+      if (projectId && spec.setup?.projectType && spec.mode === 'workflow' && !spec.setup.worker) {
+        const leadId = (await ctx.client.getProject(projectId)).voormanGezelId;
+        if (!leadId) throw new Error(`${spec.setup.projectType.typeId} has no installed crew lead`);
+        await dispatchCraftbookTask(ctx, spec, projectId, leadId);
+        return;
+      }
       if (projectId && (spec.setup?.worker || spec.mode === 'workflow')) {
         const workerId = await ensureWorker(ctx, spec);
         if (!workerId) return;
@@ -2541,7 +2641,7 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
       const resolvedSpec: CraftbookEvalSpec = taskTokens
         ? { ...spec, success: interpolateTaskTokens(spec.success, taskTokens) }
         : spec;
-      const workspace = workspaceFromClient(ctx.client, projectId);
+      const workspace = workspaceFromClient(ctx.client, projectId, transcripts);
       const primaryDeliverable = resolvedSpec.success.deliverables?.[0];
       const primaryText = primaryDeliverable
         ? await readDeliverable(workspace, primaryDeliverable)
@@ -2672,6 +2772,7 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
         checks.length +
         (spec.success.history?.length ?? 0) +
         (spec.success.unchangedFixtures?.length ?? 0) +
+        (spec.success.unchangedArtifacts?.length ?? 0) +
         Number(spec.success.taskNotes?.requireCraftbookTask === true) +
         taskGraphRequirementCount;
       const passed = Math.max(0, checkCount - failures.length);

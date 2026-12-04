@@ -131,7 +131,7 @@ describe('portable script SDK', () => {
     const gezel = createGezelSDK(rpc) as unknown as Record<string, Record<string, unknown>>;
 
     expect(() => gezel.fs!.readFile).toThrow(
-      'gezel.fs.readFile does not exist; gezel.fs has read, write, list, listAll, stat, rm, mkdir, rename',
+      'gezel.fs.readFile does not exist; gezel.fs has read, write, writeIfUnchanged, list, listAll, stat, rm, mkdir, rename',
     );
     expect(() => gezel.workspace).toThrow(/^gezel\.workspace does not exist; gezel has input, /);
     // Probes a runtime makes on any object still read as absent.

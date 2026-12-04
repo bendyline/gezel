@@ -1,138 +1,17 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MAX_RESTART_RESUMES, type TaskCraftbook, type TaskCraftbookStep } from '@bendyline/gezel';
+import { MAX_RESTART_RESUMES, type TaskCraftbookStep } from '@bendyline/gezel';
 import { ProviderQueue } from '@bendyline/gezel-inference/internal/providers/queue';
-import type {
-  LLMProvider,
-  ProviderName,
-} from '@bendyline/gezel-inference/internal/providers/types';
+import type { ProviderName } from '@bendyline/gezel-inference/internal/providers/types';
 import { MACHINE_SHARED_MARKER } from '@bendyline/gezel/paths';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../fs/store.js';
+import { FakeDispatcher, fixtureCraftbook } from '../test-support/task-runner-fakes.js';
 import { TaskManager } from './manager.js';
 import type { QuotaReserveHold } from './night-quota-gate.js';
 import { retryPausedTask } from './retry.js';
-import { TaskRunner, type TaskRunnerDispatcher } from './runner.js';
-
-/** Build a fixture craftbook from inline step records — keeps tests terse. */
-function fixtureCraftbook(steps: TaskCraftbookStep[]): TaskCraftbook {
-  const now = new Date().toISOString();
-  return {
-    id: 'cb-test',
-    name: 'test',
-    steps,
-    entryStepId: steps[0]!.id,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-/**
- * Minimal stand-in for ChatManager + provider registry that
- * TaskRunner depends on. Records dispatches for assertion.
- */
-class FakeDispatcher {
-  readonly dispatches: Array<{
-    gezelId: string;
-    projectId: string;
-    taskRef: string;
-    stepId: string;
-    lane?: 'interactive' | 'background';
-    nightShift?: boolean;
-    kind?: 'handoff' | 'entry' | 'retry';
-    roleBasedNameOnlyMode?: boolean;
-    capabilityFloor?: string;
-    lightWork?: boolean;
-    bookCatalogId?: string;
-    resumeExisting?: boolean;
-  }> = [];
-  readonly providers = new Map<ProviderName, LLMProvider>();
-  readonly activeSessionIds = new Set<string>();
-  readonly cancelledSessionIds: string[] = [];
-  ensureProvider?: (name: ProviderName) => Promise<LLMProvider>;
-  getPooledProviderQueueSummary?: TaskRunnerDispatcher['getPooledProviderQueueSummary'];
-
-  constructor(
-    private readonly gezelProvider: Map<string, ProviderName>,
-    private readonly beforeDispatch?: () => Promise<void>,
-  ) {}
-
-  async startHandoffSession(args: {
-    gezelId: string;
-    projectId: string;
-    taskRef: string;
-    stepId: string;
-    fromGezelName?: string;
-    lane?: 'interactive' | 'background';
-    nightShift?: boolean;
-    kind?: 'handoff' | 'entry' | 'retry';
-    roleBasedNameOnlyMode?: boolean;
-    capabilityFloor?: string;
-    lightWork?: boolean;
-    bookCatalogId?: string;
-    resumeExisting?: boolean;
-  }): Promise<{ sessionId: string }> {
-    await this.beforeDispatch?.();
-    this.dispatches.push({
-      gezelId: args.gezelId,
-      projectId: args.projectId,
-      taskRef: args.taskRef,
-      stepId: args.stepId,
-      ...(args.lane ? { lane: args.lane } : {}),
-      ...(args.nightShift ? { nightShift: true } : {}),
-      ...(args.kind ? { kind: args.kind } : {}),
-      ...(args.roleBasedNameOnlyMode !== undefined
-        ? { roleBasedNameOnlyMode: args.roleBasedNameOnlyMode }
-        : {}),
-      ...(args.capabilityFloor ? { capabilityFloor: args.capabilityFloor } : {}),
-      ...(args.lightWork ? { lightWork: true } : {}),
-      ...(args.bookCatalogId ? { bookCatalogId: args.bookCatalogId } : {}),
-      ...(args.resumeExisting ? { resumeExisting: true } : {}),
-    });
-    // In production, startHandoffSession returns before the async
-    // send actually acquires a queue slot. Mirror that — don't
-    // acquire here. Tests simulate slot pressure manually via
-    // queue.acquire() on the setup path.
-    const sessionId = `session-${this.dispatches.length}`;
-    this.activeSessionIds.add(sessionId);
-    return { sessionId };
-  }
-
-  async cancelHandoffSession(sessionId: string): Promise<{ cancelled: boolean }> {
-    const cancelled = this.activeSessionIds.delete(sessionId);
-    if (cancelled) this.cancelledSessionIds.push(sessionId);
-    return { cancelled };
-  }
-
-  isHandoffSessionActive(sessionId: string): boolean {
-    return this.activeSessionIds.has(sessionId);
-  }
-
-  async resolveProviderName(
-    gezelId: string,
-    _opts?: { nightShift?: boolean },
-  ): Promise<ProviderName> {
-    return this.gezelProvider.get(gezelId) ?? 'copilot';
-  }
-
-  getProvider(name: ProviderName): LLMProvider | null {
-    return this.providers.get(name) ?? null;
-  }
-
-  setProvider(name: ProviderName, queue: ProviderQueue): void {
-    this.providers.set(name, {
-      name,
-      initialize: async () => {},
-      shutdown: async () => {},
-      createSession: async () => {
-        throw new Error('not used in runner tests');
-      },
-      listModels: async () => [],
-      queue,
-    });
-  }
-}
+import { TaskRunner } from './runner.js';
 
 let home: string;
 let store: Store;
@@ -1854,6 +1733,86 @@ describe('TaskRunner — startup rehydration', () => {
         resumeExisting: true,
       }),
     ]);
+  });
+
+  describe('resume order', () => {
+    // Four shards of one fanout, two wide. The store lists newest first; a
+    // boot that queued in that order sent untouched shards ahead of the ones
+    // the restart interrupted (pull-request-review, 2026-12-02).
+    async function seedShards(interrupted: number[]): Promise<FakeDispatcher> {
+      await store.createProject({ name: 'p1' });
+      await store.createGezel({ name: 'Bea' });
+      const now = new Date().toISOString();
+      for (let num = 1; num <= 4; num++) {
+        await store.writeTask({
+          projectId: 'p1',
+          num,
+          ref: `p1/${num}`,
+          title: `shard ${num}`,
+          status: 'active',
+          parentTaskRef: 'p1/99',
+          assignee: { kind: 'gezel', gezelId: 'bea' },
+          craftbook: fixtureCraftbook([
+            {
+              id: 'review',
+              name: 'review',
+              assignee: { kind: 'gezel', gezelId: 'bea' },
+              createdAt: now,
+            },
+          ]),
+          activeStepId: 'review',
+          createdAt: now,
+          updatedAt: now,
+          createdBy: { kind: 'user' },
+        });
+      }
+      for (const num of interrupted) {
+        await store.writeSession({
+          version: 1,
+          id: `shard-${num}-session`,
+          gezelId: 'bea',
+          projectId: 'p1',
+          providerName: 'copilot',
+          messages: [],
+          title: `shard ${num}`,
+          createdAt: now,
+          lastActivityAt: now,
+          archived: false,
+          taskRef: `p1/${num}`,
+          stepId: 'review',
+          providerState: {},
+        });
+      }
+      const dispatcher = new FakeDispatcher(new Map([['bea', 'copilot']]));
+      dispatcher.setProvider(
+        'copilot',
+        new ProviderQueue({ concurrency: 4, backgroundConcurrency: 2 }),
+      );
+      return dispatcher;
+    }
+
+    it('resumes interrupted steps first after a restart, then oldest first', async () => {
+      const dispatcher = await seedShards([2, 4]);
+      const runner = new TaskRunner({ store, dispatcher });
+      const result = await runner.rehydrateFromStore({ projectId: 'p1', afterRestart: true });
+      expect(result.taskRefs).toEqual(['p1/2', 'p1/4', 'p1/1', 'p1/3']);
+
+      await runner.tick();
+      expect(dispatcher.dispatches.map((d) => d.taskRef)).toEqual(['p1/2', 'p1/4']);
+
+      await store.writeTask({ ...(await store.readTask('p1', 2))!, status: 'complete' });
+      await runner.tick();
+      expect(dispatcher.dispatches.map((d) => d.taskRef)).toEqual(['p1/2', 'p1/4', 'p1/1']);
+    });
+
+    it('queues oldest first when nothing was interrupted', async () => {
+      const dispatcher = await seedShards([]);
+      const runner = new TaskRunner({ store, dispatcher });
+      const result = await runner.rehydrateFromStore({ projectId: 'p1' });
+      expect(result.taskRefs).toEqual(['p1/1', 'p1/2', 'p1/3', 'p1/4']);
+      await runner.tick();
+      expect(dispatcher.dispatches.map((d) => d.taskRef)).toEqual(['p1/1', 'p1/2']);
+    });
   });
 
   it('does not bypass a fanout barrier while active children remain', async () => {

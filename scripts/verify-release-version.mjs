@@ -51,6 +51,10 @@ assertVersion(
   expected,
 );
 
+const METAINFO = 'packages/app/assets/com.bendyline.gezel.metainfo.xml';
+const metainfo = await readFile(resolve(repoRoot, METAINFO), 'utf8');
+assertVersion(`${METAINFO} <release>`, /<release version="([^"]*)"/.exec(metainfo)?.[1], expected);
+
 const builtCorePath = coreEntryPath(repoRoot);
 if (existsSync(builtCorePath)) {
   const builtCore = readCoreBuiltEntry(builtCorePath);

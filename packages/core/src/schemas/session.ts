@@ -502,6 +502,9 @@ export type ChatSession = z.infer<typeof ChatSessionSchema>;
  */
 export const PendingGezelMessageSchema = z.object({
   id: z.string(),
+  /** Recipient transcript containing the durable message with this entry’s id. */
+  targetSessionId: z.string().optional(),
+  fileTurnIntent: FileTurnIntentSchema.optional(),
   /** When the message was accepted — not when it was parked. */
   at: z.string(),
   fromGezelId: z.string(),

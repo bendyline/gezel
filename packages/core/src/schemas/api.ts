@@ -4656,6 +4656,8 @@ export const UpdateProjectRequestSchema = z.object({
   outputPaneVisible: z.boolean().nullable().optional(),
   /** Remember the expanded Output page; `null` returns to the split-pane default. */
   outputPaneMaximized: z.boolean().nullable().optional(),
+  /** Show or hide the project chat's threads bar. Missing on the project = hidden. */
+  threadsBarVisible: z.boolean().optional(),
   /**
    * The view the Views tab shows for this project. `null` clears the choice
    * and returns the tab to the project's default view.

@@ -1,5 +1,11 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import { AwakeBudget, createLogger } from '@bendyline/gezel';
+import {
+  AwakeBudget,
+  type PromptTokenAnchor,
+  createLogger,
+  estimatePromptTokens,
+  promptTokenAnchor,
+} from '@bendyline/gezel';
 import type { ResolvedTuning as InferenceResolvedTuning } from '@bendyline/gezel-inference/internal/model-profile/index';
 import { ProviderQueue, runInQueue } from '@bendyline/gezel-inference/internal/providers/queue';
 import { StreamingSessionBase } from '@bendyline/gezel-inference/internal/providers/streaming-session';
@@ -19,6 +25,7 @@ import type {
   SessionOpts,
 } from '@bendyline/gezel-inference/internal/providers/types';
 import { buildTurnUsage } from '@bendyline/gezel-inference/internal/providers/usage-builder';
+import { computeToolBudgetChars } from '@bendyline/gezel/local-loop';
 import {
   anthropicDefaultReasoningEffort,
   anthropicReasoningEfforts,
@@ -45,8 +52,69 @@ const log = createLogger('anthropic');
 
 const DEFAULT_MODEL = HOSTED_PROVIDER_DEFAULT_MODELS.anthropic;
 
+/**
+ * The window assumed for a model the Models API could not describe: the
+ * smallest any current Claude model has, so a wrong guess compacts early
+ * rather than overflowing.
+ */
+const FALLBACK_CONTEXT_WINDOW = 200_000;
+/** How long a new session waits to learn its model's window. */
+const CONTEXT_WINDOW_LOOKUP_TIMEOUT_MS = 5_000;
+/** How long a failed lookup stands before the model is asked about again. */
+const CONTEXT_WINDOW_LOOKUP_RETRY_MS = 10 * 60_000;
+
 function isReasoningModel(id: string): boolean {
   return anthropicReasoningEfforts(id) !== undefined;
+}
+
+/**
+ * The Messages API's refusal of a prompt over the model's window: a 400
+ * `invalid_request_error` whose message starts "prompt is too long". No
+ * typed error class is narrower than the 400, so the message decides.
+ *
+ * This thread replays its whole transcript on every turn, and until this was
+ * recognized the same request failed again on the next turn, and the next:
+ * the thread was stuck for good. Marked `context-overflow`, ChatManager
+ * compacts the thread and retries the turn once.
+ */
+export function anthropicContextOverflow(err: unknown): Error | null {
+  const status = (err as { status?: number } | null)?.status;
+  const message = err instanceof Error ? err.message : String(err);
+  if (status !== 400 || !/prompt is too long/i.test(message)) return null;
+  const overflow = new Error(
+    `This conversation no longer fits the model's context window (${message.replace(/^400\s*/, '').slice(0, 200)}).`,
+  );
+  (overflow as Error & { code: string }).code = 'context-overflow';
+  (overflow as Error & { isActionable: boolean }).isActionable = true;
+  return overflow;
+}
+
+/**
+ * The token count in a "prompt is too long: 213462 tokens > 200000 maximum"
+ * refusal: the one moment the API says exactly how large the prompt was.
+ */
+export function anthropicOverflowPromptTokens(err: unknown): number | null {
+  const message = err instanceof Error ? err.message : String(err);
+  const match = /prompt is too long:\s*([\d,]+)\s*tokens/i.exec(message);
+  if (!match) return null;
+  const tokens = Number(match[1]!.replace(/,/g, ''));
+  return Number.isFinite(tokens) && tokens > 0 ? tokens : null;
+}
+
+async function* markingContextOverflow<T>(
+  stream: AsyncIterable<T>,
+  onRefusedTokens?: (tokens: number) => void,
+): AsyncIterable<T> {
+  try {
+    yield* stream;
+  } catch (err) {
+    const overflow = anthropicContextOverflow(err);
+    if (overflow) {
+      const tokens = anthropicOverflowPromptTokens(err);
+      if (tokens !== null) onRefusedTokens?.(tokens);
+    }
+    throw overflow ?? err;
+  }
 }
 
 interface AnthropicMessage {
@@ -115,9 +183,11 @@ export class AnthropicProvider implements LLMProvider {
     if (!this.anthropic) throw new Error('[anthropic] client not initialized');
 
     const bridges = await McpBridgePool.fromSessionOpts(opts, '[anthropic]');
+    const model = opts.model ?? this.defaultModel;
     return new AnthropicSession({
       anthropic: this.anthropic,
-      model: opts.model ?? this.defaultModel,
+      model,
+      contextWindow: await this.contextWindowFor(model),
       observationContext: opts.observationContext,
       terminalToolPolicy: opts.terminalToolPolicy,
       reasoningEffort: opts.reasoningEffort,
@@ -133,6 +203,60 @@ export class AnthropicProvider implements LLMProvider {
         ? { externalTools: opts.externalTools }
         : {}),
     });
+  }
+
+  private readonly contextWindows = new Map<string, number>();
+  private readonly contextWindowLookupFailedAt = new Map<string, number>();
+
+  /**
+   * The model's context window, from the Models API (`max_input_tokens`),
+   * asked once per model. A failed lookup answers the smallest current
+   * window. Every new session waits on this, so the wait is bounded and a
+   * model the API does not know is asked about again only after a while,
+   * not at the start of every session.
+   */
+  private async contextWindowFor(model: string): Promise<number> {
+    const known = this.contextWindows.get(model);
+    if (known) return known;
+    const failedAt = this.contextWindowLookupFailedAt.get(model);
+    if (failedAt !== undefined && Date.now() - failedAt < CONTEXT_WINDOW_LOOKUP_RETRY_MS) {
+      return FALLBACK_CONTEXT_WINDOW;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const lookup = (
+        this.anthropic as unknown as {
+          models: { retrieve: (id: string) => Promise<{ max_input_tokens?: number }> };
+        }
+      ).models.retrieve(model);
+      // A lookup that outlives the wait still lands in the cache.
+      void lookup.then(
+        (late) => {
+          if (typeof late.max_input_tokens === 'number' && late.max_input_tokens > 0) {
+            this.contextWindows.set(model, late.max_input_tokens);
+          }
+        },
+        () => {},
+      );
+      const info = await Promise.race([
+        lookup,
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), CONTEXT_WINDOW_LOOKUP_TIMEOUT_MS);
+        }),
+      ]);
+      if (info && typeof info.max_input_tokens === 'number' && info.max_input_tokens > 0) {
+        this.contextWindows.set(model, info.max_input_tokens);
+        return info.max_input_tokens;
+      }
+    } catch (err) {
+      log.debug(
+        `[anthropic] context window lookup for ${model} failed: ${err instanceof Error ? err.message : err}`,
+      );
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    this.contextWindowLookupFailedAt.set(model, Date.now());
+    return FALLBACK_CONTEXT_WINDOW;
   }
 
   async listModels(): Promise<ModelInfo[]> {
@@ -165,6 +289,12 @@ export interface AnthropicSessionDeps {
   observationContext?: ApiObservationContext;
   anthropic: Anthropic;
   model: string;
+  /**
+   * The model's context window in tokens. With it the session reports its
+   * prompt size and ChatManager compacts the thread as it does a local one;
+   * without it the session does neither, as before.
+   */
+  contextWindow?: number;
   reasoningEffort?: string;
   systemMessage: string;
   bridges: McpBridgePool;
@@ -271,6 +401,63 @@ export class AnthropicSession extends StreamingSessionBase implements LLMSession
     return [...new Set([...bridgeNames, ...this.externalToolNames])];
   }
 
+  get numCtx(): number | undefined {
+    return this.deps.contextWindow;
+  }
+
+  /** The API's last count of this session's prompt; see `estimatePromptTokens`. */
+  private tokenAnchor: PromptTokenAnchor | null = null;
+
+  /** Characters in the next request: system prompt, tool definitions and every message. */
+  estimatePromptChars(): number {
+    let total = this.deps.systemMessage.length;
+    const tools = [
+      ...(this.deps.bridges.isEmpty() ? [] : this.deps.bridges.getAnthropicTools()),
+      ...(this.deps.externalTools ?? []),
+    ];
+    for (const tool of tools) total += JSON.stringify(tool).length;
+    for (const message of this.messages) {
+      if (typeof message.content === 'string') {
+        total += message.content.length;
+        continue;
+      }
+      for (const block of message.content) total += blockChars(block);
+    }
+    return total;
+  }
+
+  /**
+   * Tokens in the next request: the input the API last billed for this
+   * session (uncached, cache-read and cache-written together) plus what has
+   * been added since.
+   */
+  estimatePromptTokens(): number {
+    return estimatePromptTokens(this.estimatePromptChars(), this.tokenAnchor);
+  }
+
+  /** Room for one tool result under the shared context limit; unset without a window. */
+  /**
+   * Room for the next tool result. `roundChars` is what this round's earlier
+   * results already hold: they join the transcript together, after the last
+   * of them, so the transcript alone would hand every call of a parallel
+   * round the same room.
+   */
+  private toolOutputBudget(
+    roundChars = 0,
+  ): { budgetChars: number; numCtxTokens: number } | undefined {
+    const numCtx = this.deps.contextWindow;
+    if (!numCtx) return undefined;
+    const chars = this.estimatePromptChars() + roundChars;
+    return {
+      budgetChars: computeToolBudgetChars(
+        numCtx,
+        chars,
+        this.tokenAnchor ? estimatePromptTokens(chars, this.tokenAnchor) : undefined,
+      ),
+      numCtxTokens: numCtx,
+    };
+  }
+
   capturedToolCalls(): ExternalToolCall[] {
     return [...this.capturedCalls];
   }
@@ -348,14 +535,27 @@ export class AnthropicSession extends StreamingSessionBase implements LLMSession
       if (tools && tools.length > 0) request.tools = tools;
 
       this.toolSurface = apiToolSurface(tools ?? []);
-      const stream = observeApiStream(
-        () =>
-          (
-            this.deps.anthropic as unknown as {
-              messages: { create: (r: unknown) => Promise<AsyncIterable<AnthropicStreamEvent>> };
-            }
-          ).messages.create(request),
-        { provider: 'anthropic', request, round: turn + 1, context: this.deps.observationContext },
+      const requestPromptChars = this.estimatePromptChars();
+      const stream = markingContextOverflow(
+        observeApiStream(
+          () =>
+            (
+              this.deps.anthropic as unknown as {
+                messages: { create: (r: unknown) => Promise<AsyncIterable<AnthropicStreamEvent>> };
+              }
+            ).messages.create(request),
+          {
+            provider: 'anthropic',
+            request,
+            round: turn + 1,
+            context: this.deps.observationContext,
+          },
+        ),
+        // The refusal carries the real size of this prompt. Without it the
+        // recovery that follows trusts the estimate the API just disproved.
+        (tokens) => {
+          this.tokenAnchor = promptTokenAnchor(requestPromptChars, tokens) ?? this.tokenAnchor;
+        },
       );
 
       const turnTextParts: string[] = [];
@@ -373,6 +573,15 @@ export class AnthropicSession extends StreamingSessionBase implements LLMSession
             totalInputTokens += usage.input_tokens ?? 0;
             totalCacheReadTokens += usage.cache_read_input_tokens ?? 0;
             totalCacheCreationTokens += usage.cache_creation_input_tokens ?? 0;
+            // This request's whole prompt, cached or not: the anchor for
+            // every later estimate.
+            this.tokenAnchor =
+              promptTokenAnchor(
+                requestPromptChars,
+                (usage.input_tokens ?? 0) +
+                  (usage.cache_read_input_tokens ?? 0) +
+                  (usage.cache_creation_input_tokens ?? 0),
+              ) ?? this.tokenAnchor;
           }
         } else if (event.type === 'content_block_start') {
           const block = event.content_block;
@@ -508,6 +717,7 @@ export class AnthropicSession extends StreamingSessionBase implements LLMSession
       // with one `tool_result` content block per call.
       const resultBlocks: AnthropicContentBlock[] = [];
       let terminalActionClosing: string | null = null;
+      let roundChars = 0;
       for (const call of toolUses) {
         if (terminalActionClosing) {
           resultBlocks.push({
@@ -521,9 +731,16 @@ export class AnthropicSession extends StreamingSessionBase implements LLMSession
         let isError = false;
         if (this.deps.bridges.hasTool(call.name)) {
           try {
-            const rich = await this.deps.bridges.callToolRich(call.name, call.input);
+            // A result is sized to the room left under the context limit;
+            // without that, 24 rounds of 80,000-character results could
+            // outgrow a 200K window inside one turn.
+            const budget = this.toolOutputBudget(roundChars);
+            const rich = budget
+              ? await this.deps.bridges.callToolRich(call.name, call.input, budget)
+              : await this.deps.bridges.callToolRich(call.name, call.input);
             text = rich.text;
             isError = rich.isError;
+            roundChars += text.length;
           } catch (err) {
             text = `ERROR: ${err instanceof Error ? err.message : String(err)}`;
             isError = true;
@@ -597,6 +814,31 @@ function buildSystem(message: string): Array<{
   cache_control?: { type: 'ephemeral' };
 }> {
   return [{ type: 'text', text: message, cache_control: { type: 'ephemeral' } }];
+}
+
+/** An image costs about 1,500 tokens whatever its bytes; counted as that many characters. */
+const IMAGE_BLOCK_CHARS = 6_000;
+
+/** Characters a content block adds to the prompt, for {@link AnthropicSession.estimatePromptChars}. */
+function blockChars(block: AnthropicContentBlock): number {
+  switch (block.type) {
+    case 'text':
+      return block.text.length;
+    case 'thinking':
+      return block.thinking.length;
+    case 'redacted_thinking':
+      return block.data.length;
+    case 'image':
+      return IMAGE_BLOCK_CHARS;
+    case 'tool_use':
+      return block.name.length + JSON.stringify(block.input).length;
+    case 'tool_result':
+      if (typeof block.content === 'string') return block.content.length;
+      return block.content.reduce(
+        (total, part) => total + (part.type === 'text' ? part.text.length : IMAGE_BLOCK_CHARS),
+        0,
+      );
+  }
 }
 
 function buildUserMessage(prompt: string, attachments?: ImageAttachment[]): AnthropicMessage {

@@ -2,6 +2,7 @@ import { TOOL_REGISTRY } from '@bendyline/gezel-mcp';
 import { describe, expect, it } from 'vitest';
 import {
   type ModelToolNameCorpusEntry,
+  craftbookSpecEntries,
   extractModelFacingStringCorpus,
   lintModelToolNameEntries,
   normalizeModelToolCorpusSource,
@@ -239,6 +240,45 @@ describe('model-facing tool-name contract', () => {
 
     expect(findings).toEqual([
       expect.objectContaining({ source: 'unrelated-craftbook.md', tool: 'convert_document' }),
+    ]);
+  });
+
+  it('lets a gallery craftbook spec name the tools of the project types that bundle it', () => {
+    const source = 'packages/catalog/scripts/gallery-specs/example.json';
+    const sourceText = `${JSON.stringify(
+      [
+        { id: 'weekly-menu-plan', prompt: 'Call grocery_list once the menu is final [{ ok }].' },
+        { id: 'house-sweep', prompt: 'Call grocery_list too.' },
+      ],
+      null,
+      2,
+    )}\n`;
+    const entries = craftbookSpecEntries({
+      source,
+      sourceText,
+      category: 'craftbook-authoring',
+      declaredTools: [],
+      toolsForCraftbook: new Map([['weekly-menu-plan', ['grocery_list']]]),
+    });
+
+    expect(entries.map((entry) => entry.line)).toEqual([2, 6]);
+    expect(lintModelToolNameEntries({ entries, allowedTools: [] })).toEqual([
+      expect.objectContaining({ source, line: 8, tool: 'grocery_list' }),
+    ]);
+  });
+
+  it('lints a gallery file that is not a spec array as one entry', () => {
+    const entries = craftbookSpecEntries({
+      source: 'packages/catalog/scripts/gallery-specs/broken.json',
+      sourceText: '{ "prompt": "Call grocery_list once the menu is final." }',
+      category: 'craftbook-authoring',
+      declaredTools: [],
+      toolsForCraftbook: new Map([['weekly-menu-plan', ['grocery_list']]]),
+    });
+
+    expect(entries).toHaveLength(1);
+    expect(lintModelToolNameEntries({ entries, allowedTools: [] })).toEqual([
+      expect.objectContaining({ tool: 'grocery_list' }),
     ]);
   });
 });

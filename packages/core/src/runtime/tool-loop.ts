@@ -1,3 +1,4 @@
+import { HISTORY_TRIMMED_NOTICE } from '../context-notices.js';
 import { isEngagementAllowed } from '../engagement.js';
 import type { TerminalToolPolicy } from '../local-loop/provider-contract.js';
 import { terminalToolClosingText } from '../local-loop/terminal-tool-policy.js';
@@ -200,6 +201,8 @@ type LoopResult = {
   /** Private reasoning the model streamed this turn, as the desktop keeps it. */
   reasoning?: string;
   reasoningDurationMs?: number;
+  /** Notices for the person about this reply, shown beneath it. */
+  warnings?: string[];
 };
 
 /**
@@ -438,6 +441,16 @@ export async function runPortableToolLoop(options: {
     const count = fit.keep ?? exchanges;
     return count > 0 ? { lean: true, keep: Math.floor(count / 2) } : undefined;
   };
+  /**
+   * The model is told when the conversation starts partway through; so is the
+   * person. A reply written without the early turns used to look like any
+   * other, and the first sign was the model not knowing something it had
+   * been told.
+   */
+  const trimmedNotice = (): { warnings?: string[] } =>
+    history && fit.keep !== undefined && fit.keep < exchanges
+      ? { warnings: [HISTORY_TRIMMED_NOTICE] }
+      : {};
   let actionCount = 0;
   // Greedy decoding re-emits the same rejected call; Apple's model repeated one
   // invalid run_installed_script seven times, spending the whole action budget.
@@ -722,7 +735,7 @@ export async function runPortableToolLoop(options: {
         if (iteration === 0) tools.narrowed?.(listing);
       }
     }
-    if (ended) return { ...ended, message, streamed: prose };
+    if (ended) return { ...ended, message, streamed: prose, ...trimmedNotice() };
     if (options.cancelled() || result.stopReason === 'cancelled')
       return { ...result, stopReason: 'cancelled', message, streamed: prose };
     const visibleText = extractReasoning(result.text).visible;
@@ -747,10 +760,16 @@ export async function runPortableToolLoop(options: {
     }
     // A call that did not run is never the reply a person reads.
     if (!envelope)
-      return { ...result, text: withoutToolCallText(visibleText), message, streamed: prose };
+      return {
+        ...result,
+        text: withoutToolCallText(visibleText),
+        message,
+        streamed: prose,
+        ...trimmedNotice(),
+      };
     if (++actionCount > PORTABLE_TURN_ACTION_LIMIT) break;
     const outcome = await perform(envelope.name, envelope.arguments);
-    if ('end' in outcome) return { ...outcome.end, message };
+    if ('end' in outcome) return { ...outcome.end, message, ...trimmedNotice() };
     messages.push(
       { role: 'assistant', content: visibleText.trim() },
       { role: 'user', content: outcome.output },

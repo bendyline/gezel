@@ -16,6 +16,7 @@ import {
   type KeptLocalSource,
   type ProjectConnectorBinding,
   connectionKeepsLocal,
+  createLogger,
 } from '@bendyline/gezel';
 import { isPathInside } from '@bendyline/gezel-inference/internal/fs/safe-paths';
 import type { Store } from '../fs/store.js';
@@ -41,6 +42,7 @@ type KeptLocalStore = Pick<
 
 /** Past this many entries a project's oldest file entries fold into their folders. */
 const MAX_LEDGER_ENTRIES = 2000;
+const log = createLogger('kept-local');
 
 export class KeptLocalData {
   constructor(private readonly store: KeptLocalStore) {}
@@ -48,8 +50,8 @@ export class KeptLocalData {
   /** Everything in this project's artifacts that stays here. Empty for most projects. */
   async areas(projectId: string): Promise<KeptLocalArea[]> {
     const [project, ledger] = await Promise.all([
-      this.store.getProject(projectId).catch(() => null),
-      this.store.readKeptLocal(projectId).catch(() => [] as KeptLocalEntry[]),
+      this.store.getProject(projectId),
+      this.store.readKeptLocal(projectId),
     ]);
     const bindings = project?.connectors ?? [];
     const judge = this.judge();
@@ -103,7 +105,7 @@ export class KeptLocalData {
    * paths, so a project boundary means nothing to them.
    */
   async everywhere(): Promise<string[]> {
-    const projects = await this.store.listProjects().catch(() => []);
+    const projects = await this.store.listProjects();
     const paths: string[] = [];
     for (const project of projects) {
       const areas = await this.areas(project.id);
@@ -161,6 +163,30 @@ export class KeptLocalData {
     });
   }
 
+  /** Protect both names of an atomic write. A crash conservatively keeps both. */
+  async protectWrite(
+    projectId: string,
+    paths: readonly string[],
+    temporaryPaths: readonly string[],
+    sources: readonly KeptLocalSource[],
+  ): Promise<void | (() => Promise<void>)> {
+    if (sources.length === 0) return;
+    await this.remember(projectId, [...paths, ...temporaryPaths], sources);
+    if (temporaryPaths.length === 0) return;
+    const temporary = new Set(temporaryPaths.map(artifactKey));
+    return async () => {
+      try {
+        await this.store.updateKeptLocal(projectId, (entries) => {
+          const retained = entries.filter((e) => !temporary.has(artifactKey(e.path)));
+          return retained.length === entries.length ? entries : retained;
+        });
+      } catch {
+        // Publishing succeeded. A stale restriction only covers a former temporary name.
+        log.warn(`[kept-local] retained temporary write protection in ${projectId}`);
+      }
+    };
+  }
+
   /**
    * Every connection that keeps an artifact path here, judged by the path
    * alone. Empty when none does. A path can sit under more than one: a task
@@ -169,11 +195,14 @@ export class KeptLocalData {
   sourcesForPath(areas: readonly KeptLocalArea[], artifactPath: string): KeptLocalSource[] {
     if (areas.length === 0) return [];
     const path = artifactKey(artifactPath);
+    // A listing or buffered read can finish after writeFileAtomic renames
+    // this sibling and removes its ledger entry. The destination still holds.
+    const destination = path.replace(/\.tmp-\d+-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/, '');
     return uniqueSources(
       areas
         .filter((area) => {
           const key = artifactKey(area.path);
-          return path === key || path.startsWith(`${key}/`);
+          return path === key || destination === key || path.startsWith(`${key}/`);
         })
         .map((area) => area.source),
     );

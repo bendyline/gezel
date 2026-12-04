@@ -1,152 +1,152 @@
 /**
- * Single source of truth for the MLX Python venv spec — the venv name
- * and the package list `UvRuntime.ensureVenv` provisions.
+ * Single source of truth for the MLX Python venv spec: the venv name and
+ * the package lists `UvRuntime.ensureVenv` provisions.
  *
- * Two code paths provision this venv and they MUST request the
- * identical (name, packages):
+ * Two code paths provision this venv and they MUST request the identical
+ * spec: the lazy first-chat path (`buildMlxProvider` awaits `ensureVenv`
+ * before spawning the engine) and the parallel warm `MlxModelManager` starts
+ * at install time, so the multi-minute install overlaps the weight download.
+ * `ensureVenv` keys its fast path on the sorted package sets, so any
+ * divergence makes the second caller reinstall. Funnel both through
+ * {@link mlxVenvSpec}.
  *
- *   1. The lazy first-chat path — `buildMlxProvider` awaits
- *      `ensureVenv` before spawning the engine.
- *   2. The parallel warm kicked off by `MlxModelManager` at install time,
- *      which
- *      overlaps the multi-minute uv/torch install with the model-
- *      weight download instead of paying it serially on the first turn.
+ * The engine is oMLX (Apache-2.0, https://github.com/jundot/omlx): its
+ * engine layer runs inside gezel_mlx_server.py. oMLX is not on PyPI; each
+ * GitHub release publishes one wheel per CPython minor (with its custom
+ * Metal kernels, which are ABI-coupled to its exact mlx pin), so each wheel
+ * is pinned by file name and SHA-256 and only the one for the venv's Python
+ * is installed. It is installed with `--no-deps`: its metadata names
+ * mlx-lm, mlx-vlm, mlx-audio and mlx-embeddings as git commits, and a git
+ * dependency makes uv shell out to `git` (the developer-tools dialog on a
+ * Mac without them). Its runtime dependencies are listed here instead,
+ * from PyPI, leaving out what only its admin UI uses (ddgs, markitdown,
+ * mlx-embeddings, socksio).
  *
- * `ensureVenv` keys its idempotent fast-path on the (sorted) package
- * set, so any divergence between the two callers makes the second one
- * reinstall from scratch instead of hitting the warmed venv — which
- * defeats the entire point of warming. Funnel both through here.
+ * mlx-lm stays at the 0.32.2 release rather than oMLX's git pin (eight
+ * commits later: model fixes, a [THINK] token fix, Mistral 3 Medium). The
+ * engine was verified against this exact set on an M5 Max (2026-12-02):
+ * gemma4-e4b and qwen3.8-27b with its MTP drafter merged, through the real
+ * server: plain and tool-call turns, tool results, thinking budget, JSON
+ * schema (xgrammar), images, cancel, prompt-cache reuse and priority.
  *
- * `torch` + `torchvision` are pinned on by default even though we never
- * compute in torch — `mlx-vlm` does inference in MLX directly. But many
- * catalog models (Qwen 3.5/3.6, future Gemma vision variants) ship a
- * `video_preprocessor_config.json`, which drives
- * `transformers.AutoProcessor.from_pretrained` to construct the model's
- * `*VideoProcessor` class — and those classes have hard
- * `requires_backends('torch', 'torchvision')` guards even when no video
- * is ever fed in. Without these two packages `mlx_vlm.utils.load()`
- * dies with `ImportError: <Class> requires the PyTorch library...`
- * before the engine reports ready. The Apple Silicon wheels are small
- * (~500 MB combined), so paying the disk cost universally is cheaper
- * than per-model gating.
+ * `torch` + `torchvision` stay even though nothing computes in torch: many
+ * catalog models (Qwen 3.5/3.6, Gemma vision variants) ship a
+ * `video_preprocessor_config.json`, and transformers builds their
+ * `*VideoProcessor` class behind hard `requires_backends('torch',
+ * 'torchvision')` guards even when no video is ever fed in.
+ *
+ * Earlier pins and the measurements behind them (mlx-vlm 0.6.6 through
+ * 0.8.1 under the previous sidecar) are in this file's history.
  */
 
-/** Default pin for the MLX backend. Advanced users override via
- * `config.mlxPackageSpec` (Settings → This Mac → Advanced).
- *
- * PINNED, not a floor. A floating `>=` spec previously pulled mlx-vlm 0.6.4
- * onto fresh machines and exposed a byte-fallback detokenizer regression in
- * ordinary Qwen output, killing the engine mid-turn and breaking tool calls.
- * The 0.6.6 line that replaced it carried the Laguna text architecture and was
- * compatibility-checked against Gezel's wrapper imports, Laguna tool
- * templating, Qwen byte-BPE streaming, and a real Gemma 4 generation.
- *
- * 0.6.14 was TRIED and REVERTED on 2026-08-18. The theory was that its
- * rewritten `BatchKVCache` would restore prompt-cache reuse — MLX was
- * re-prefilling every turn (23.5% hit rate, median 0 cached tokens). That
- * theory was wrong twice over: 0.6.6's `mlx_vlm.models.cache.BatchKVCache`
- * already implements `is_trimmable()`/`trim()` (an earlier check misread the
- * `mlx_lm` copy), and on 0.6.14 the cache did not improve — 20.8% hit rate,
- * still median 0 cached. Meanwhile a paired A/B on qwen3.8-27b-q4 measured a
- * large slowdown at unchanged 10/10 task success:
- *
- *     tictactoe   8.4 min -> 15.9 min      tankcombat  12.7 min -> 23.3 min
- *     probe throughput 55.8 -> 40.7 gen tok/s
- *
- * The re-prefill cause that bump chased was later found and fixed
- * gezel-side (roster-shaped cache identity + the §12b snapshot machinery
- * — docs/kv-prompt-caching-strategy.md).
- *
- * 0.6.17 (2026-08-28): bumped for MTP speculative decoding, and the bump
- * is correctness-forced — 0.6.6's MTP verify is measured-INEXACT (greedy
- * spec diverged from greedy no-spec; reports/mlx-mtp-rig-20260828.md),
- * and spec_decode.py refuses to arm speculation below 0.6.17. The line
- * also carries 0.6.15's batch-row isolation fix and 0.6.16's ArraysCache
- * per-token Metal buffer leak fix (measured: that leak fix does NOT cure
- * the vlm-tower decode slope under mlx_lm's BatchGenerator — 1.01 → 0.83
- * ms/tok per 10k ctx — so the text-tower split stays). Exactness and the
- * ~1.4x speedup are verified on-device for this list's resolved set
- * (mlx-lm 0.31.3 with mlx 0.32.0; the rig also verified mlx 0.32.2).
- *
- * 0.7.1 (2026-09-14): bumped for Qwen3.8 Flash Next (`qwen4_exp`). Its
- * Qwen4 implementation carries the sparse-attention cache/batch fixes and
- * the Qwen3.8 Conv3d layout correction that the checkpoint needs. Gezel's
- * exact wrapper combination was verified on an M5 Max with mlx-lm 0.31.3
- * and the resolved mlx 0.32.2: real sidecar generation + prompt-cache reuse,
- * plus a two-row Qwen4-Exp continuous-batch prefill/decode smoke. The full
- * 112 GB Flash checkpoint is separately catalog-qualified through 0.7.1's
- * external-PLE view: its 32,000,153,600-byte n-gram table stays disk-backed
- * instead of consuming the Metal working set. Do not treat the library pin
- * alone as proof that every community conversion is correct or fits.
- *
- * 0.7.12 (2026-11-05): the project moved to Neywa-Labs/mlx-vlm; same PyPI
- * name. It resolves mlx 0.32.4 (mlx-audio pins it exactly) and transformers
- * 5.22. Every private `speculative.mtp` helper the assisted round loop calls
- * is unchanged for Qwen 3.5; Gemma 4 targets now rebuild the drafter's shared
- * KV from committed caches, which `shared_kv_after_round` follows. Its
- * qwen3_coder parser keeps "null" as text in a string parameter, which
- * `tool_args_json.py` now mirrors. Verified on an M5 Max against 0.7.1
- * through the real sidecar: gemma4-e4b and qwen3.8-27b + MTP drafter render
- * identical prompt token counts and identical tool-call, JSON and vision
- * output; 0.7.1-written disk caches load and extend (Gemma 4 rotating,
- * Qwen 3.5 hybrid). Greedy MTP matches greedy no-spec on code at 0-30k
- * tokens; on prose both versions flip bf16 one-step ties (top-2 gap 0.125
- * nats), which two non-speculative decode paths also disagree on, so prose
- * is not an exactness probe. Clean A/B/B/A decode on qwen3.8-27b-q4: MTP on
- * the vlm tower at parity to 10k and +19% at 50k; vlm tower without MTP 2.0x
- * at 50k (7.3 -> 14.8 tok/s), now level with the mlx_lm tower; mlx_lm tower
- * 0.94x at 0-10k, within run-to-run noise.
- *
- * 0.8.1 (2026-11-26): adds only httpx (0.28.1 already present), so an
- * existing venv swaps one wheel. Every private `speculative` helper
- * spec_decode.py imports keeps its signature. Two upstream changes reach the
- * sidecar. Generation steps and upstream `_mtp_rounds` now run on one shared
- * per-thread stream, while `assisted_rounds` still drafts on the caller's.
- * And mlx_vlm's `apply_chat_template` no longer forces `enable_thinking`
- * off, so the vlm tower's no-kwargs render (the text-only fallback in
- * `_build_prompt`) now follows the template default like the mlx_lm tower:
- * on Qwen 3.5 that is thinking on (35 -> 71 prompt tokens); on Gemma 4 nothing
- * changes. Verified on an M5 Max against 0.7.12 with identical other packages:
- * gemma4-e4b, gemma4-12b, qwen3.8-27b (both towers, with and without the MTP
- * drafter, with and without vision) and ornith1.5-9b produce byte-identical
- * greedy output, prompt token counts, tool calls, JSON and vision answers,
- * two-row waves included. The only difference is the Qwen no-kwargs render
- * above. 0.7.12-written disk caches load and extend. Decode A/B/B/A plus
- * B/A/A/B: every config within -0.2% to +2.6%; Qwen 27B + MTP at 12k goes
- * 33.2 -> 33.6 tok/s once each pass's first launch is dropped (it reads
- * 10-20% fast whichever version it is).
- *
- * Keep upgrades explicit and re-sweep the MLX catalog whenever this pin
- * moves. */
+import type { PinnedWheel } from '../../python/uv-runtime.js';
+
+/** Default mlx-vlm pin. Advanced users override via `config.mlxPackageSpec`
+ * (Settings → This Mac → Advanced); oMLX 0.8.5 was built against 0.8.1.
+ * Keep upgrades explicit and re-sweep the MLX catalog whenever a pin moves. */
 export const MLX_DEFAULT_PACKAGE_SPEC = 'mlx-vlm==0.8.1';
+
+/** The oMLX release the engine runs on. */
+export const OMLX_VERSION = '0.8.5';
+
+/** One wheel per CPython minor, as published on the release (GitHub's
+ * asset digests). The engine needs macOS 15+: the wheels are tagged
+ * `macosx_15_0`. */
+const OMLX_WHEEL_DIGESTS: ReadonlyArray<{ python: string; sha256: string }> = [
+  { python: '3.11', sha256: '31e217f4b90f3902066298c1f9e03b3f7213b31051259c25a3061a5ed0477698' },
+  { python: '3.12', sha256: '97b89298d279ee1cad8b501cea2da539cce828d95f7faace339030a921a907cf' },
+  { python: '3.13', sha256: '435da683ba7d7ddefff139042b8efa8a1595be99dd5788527833b7f2010c8859' },
+];
+
+/**
+ * Where the wheels are fetched from, in order. Gezel's copy comes first, so
+ * new installs keep working if the publisher's release disappears; the
+ * publisher's release is the fallback. The digests make the two
+ * interchangeable. `node scripts/mirror-omlx-wheels.mjs` uploads the copy.
+ */
+export const OMLX_WHEEL_SOURCES: readonly string[] = [
+  `https://github.com/bendyline/gezel/releases/download/omlx-v${OMLX_VERSION}`,
+  `https://github.com/jundot/omlx/releases/download/v${OMLX_VERSION}`,
+];
+
+/** The oMLX wheels, one per CPython minor. */
+export function omlxWheels(): PinnedWheel[] {
+  return OMLX_WHEEL_DIGESTS.map(({ python, sha256 }) => {
+    const tag = `cp${python.replace('.', '')}`;
+    return {
+      name: 'omlx',
+      file: `omlx-${OMLX_VERSION}-${tag}-${tag}-macosx_15_0_universal2.whl`,
+      sha256,
+      python,
+      sources: OMLX_WHEEL_SOURCES,
+    };
+  });
+}
 
 /** Venv name passed to `UvRuntime.ensureVenv` (and its dir basename). */
 export const MLX_VENV_NAME = 'mlx';
 
+/** The MLX venv as `UvRuntime.ensureVenv` options (name and package lists). */
+export interface MlxVenvSpec {
+  name: string;
+  packages: string[];
+  pinnedWheels: PinnedWheel[];
+}
+
 /**
- * The package list to install into the MLX venv. `packageSpec` is the
- * user's optional `config.mlxPackageSpec` override; when unset we pin
- * {@link MLX_DEFAULT_PACKAGE_SPEC}.
+ * The MLX venv spec. `packageSpec` is the user's optional
+ * `config.mlxPackageSpec` override of the mlx-vlm pin.
+ */
+export function mlxVenvSpec(packageSpec?: string): MlxVenvSpec {
+  return {
+    name: MLX_VENV_NAME,
+    packages: mlxVenvPackages(packageSpec),
+    pinnedWheels: omlxWheels(),
+  };
+}
+
+/**
+ * oMLX's runtime dependencies for text and vision chat, from PyPI. `mlx`
+ * is exact: the wheel's custom kernels are built against it. xgrammar and
+ * apache-tvm-ffi are oMLX's `grammar` extra (structured output), pinned as
+ * it pins them.
  */
 export function mlxVenvPackages(packageSpec?: string): string[] {
-  // `llguidance` backs decode-time tool-call grammars (see
-  // providers/mlx/python/tool_grammar.py). It ships today as a transitive
-  // mlx-vlm dependency, but pin it explicitly so the grammar safety net
-  // can't silently vanish under a future mlx-vlm that drops it.
-  //
-  // `mlx-lm` is load-bearing twice over — the sidecar's batch engine
-  // (`from mlx_lm.generate import BatchGenerator`) and the qwen3_5 text
-  // tower both live there — and modern mlx-vlm no longer declares it as
-  // a dependency (0.6.6 did, which is the only reason the old list
-  // worked). Dropping this pin kills the batch engine at import time.
-  // 0.31.3 is also the combination used for the 0.7.1 Qwen4-Exp batch
-  // compatibility check and the 0.7.12 and 0.8.1 verifications above; keep it
-  // independent of mlx-vlm's deps.
   return [
     packageSpec ?? MLX_DEFAULT_PACKAGE_SPEC,
-    'mlx-lm==0.31.3',
+    'mlx==0.32.5',
+    'mlx-lm==0.32.2',
+    'mlx-audio==0.6.5',
+    // oMLX 0.8.5 requires >=5.25.0,<5.26.
+    'transformers==5.25.1',
+    'xgrammar==0.2.9',
+    'apache-tvm-ffi==0.1.11',
     'torch',
     'torchvision',
-    'llguidance',
+    'regex',
+    'mistral-common>=1.10',
+    'tokenizers>=0.19.0',
+    'huggingface-hub>=1.19.0',
+    'numpy>=1.24.0,<2.4',
+    'tqdm',
+    'pyyaml',
+    'itsdangerous',
+    'jinja2>=3.1.6',
+    'rich',
+    'sentencepiece',
+    'tiktoken',
+    'protobuf',
+    'requests',
+    'httpx>=0.27.0,<1',
+    'tabulate',
+    'psutil',
+    'setproctitle',
+    'fastapi',
+    'uvicorn',
+    'python-multipart',
+    'jsonschema',
+    'openai-harmony',
+    'cohere-melody>=0.9.0',
+    'Pillow',
   ];
 }

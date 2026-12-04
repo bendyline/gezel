@@ -9,6 +9,7 @@ export const SCRIPT_METHOD_CAPABILITIES: Readonly<Record<string, ScriptCapabilit
   'fs.listAll': 'workspace.read',
   'fs.stat': 'workspace.read',
   'fs.write': 'workspace.write',
+  'fs.writeIfUnchanged': 'workspace.write',
   'fs.rm': 'workspace.write',
   'fs.mkdir': 'workspace.write',
   'fs.rename': 'workspace.write',

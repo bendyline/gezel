@@ -1,9 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import {
   CRAFTBOOK_TEST_SCHEMA_VERSION,
+  CraftbookTestFixtureFileSchema,
   type CraftbookTestSpec,
   parseCraftbookTestSpec,
 } from './craftbook-test.js';
+
+it('accepts binary uploads and rejects ambiguous, malformed or grader-only binary fixtures', () => {
+  const upload = {
+    path: 'receipts/one.png',
+    surface: 'artifact',
+    contentBase64: 'AP8B',
+    mimeType: 'image/png',
+  };
+  expect(CraftbookTestFixtureFileSchema.parse(upload)).toMatchObject({ ...upload, content: '' });
+  for (const fields of [
+    { content: 'not the image' },
+    { contentBase64: 'oops!' },
+    { contentBase64: 'A===' },
+    { surface: 'harness' },
+  ]) {
+    expect(CraftbookTestFixtureFileSchema.safeParse({ ...upload, ...fields }).success).toBe(false);
+  }
+  const spec = minimalSpec();
+  (spec.setup as Record<string, unknown>).files = [upload];
+  (spec.success as Record<string, unknown>).unchangedArtifacts = [upload.path];
+  expect(parseCraftbookTestSpec(spec).ok).toBe(true);
+  (spec.success as Record<string, unknown>).unchangedFixtures = [upload.path];
+  expect(parseCraftbookTestSpec(spec).ok).toBe(false);
+});
 
 function minimalSpec(): Record<string, unknown> {
   return {

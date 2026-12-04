@@ -1,5 +1,6 @@
 import { createLogger } from '@bendyline/gezel';
 import type { CatalogService } from '@bendyline/gezel-catalog';
+import { ModelPullStarts } from '@bendyline/gezel-inference/internal/models/pull-starts';
 import type { VideoProviderManager } from './manager.js';
 import type { VideoModelPullEvent } from './types.js';
 
@@ -29,6 +30,7 @@ export interface ActiveVideoPull {
 type Listener = (event: VideoModelPullEvent) => void;
 
 interface Entry {
+  controller: AbortController;
   snapshot: ActiveVideoPull;
   listeners: Set<Listener>;
 }
@@ -37,7 +39,7 @@ const FINISHED_TTL_MS = 8_000;
 
 export class VideoModelPullRegistry {
   private readonly entries = new Map<string, Entry>();
-  private readonly controllers = new Map<string, AbortController>();
+  private readonly starting = new ModelPullStarts<ActiveVideoPull>();
   private readonly videoProvider: VideoProviderManager;
   private readonly catalog: CatalogService;
 
@@ -57,7 +59,12 @@ export class VideoModelPullRegistry {
       return { snapshot: { ...existing.snapshot }, alreadyRunning: true };
     }
 
+    return this.starting.start(id, (controller) => this.startPull(id, controller));
+  }
+
+  private async startPull(id: string, controller: AbortController): Promise<ActiveVideoPull> {
     const item = await this.catalog.get('video-model', id);
+    controller.signal.throwIfAborted();
     if (!item || item.manifest.kind !== 'video-model') {
       throw new UnknownVideoModelError(id);
     }
@@ -70,14 +77,12 @@ export class VideoModelPullRegistry {
       totalBytes: manifest.source.approxSizeBytes,
       finished: false,
     };
-    const entry: Entry = { snapshot, listeners: new Set() };
+    const entry: Entry = { snapshot, listeners: new Set(), controller };
     this.entries.set(id, entry);
 
-    const controller = new AbortController();
-    this.controllers.set(id, controller);
-    void this.consume(id, controller.signal);
+    void this.consume(id, entry.controller.signal);
 
-    return { snapshot: { ...snapshot }, alreadyRunning: false };
+    return { ...snapshot };
   }
 
   list(): ActiveVideoPull[] {
@@ -100,17 +105,16 @@ export class VideoModelPullRegistry {
   }
 
   cancel(id: string): boolean {
-    const controller = this.controllers.get(id);
     const entry = this.entries.get(id);
-    if (!controller || !entry || entry.snapshot.finished) return false;
-    controller.abort();
+    if (!entry || entry.snapshot.finished) return this.starting.cancel(id);
+    entry.controller.abort();
     return true;
   }
 
   /** Test-only: drop everything. */
   clear(): void {
-    for (const controller of this.controllers.values()) controller.abort();
-    this.controllers.clear();
+    this.starting.clear();
+    for (const entry of this.entries.values()) entry.controller.abort();
     this.entries.clear();
   }
 
@@ -150,7 +154,6 @@ export class VideoModelPullRegistry {
       log.warn(`[pull-registry] ${id} crashed: ${message}`);
     } finally {
       entry.snapshot.finished = true;
-      this.controllers.delete(id);
       const timer = setTimeout(() => {
         if (this.entries.get(id) === entry) this.entries.delete(id);
       }, FINISHED_TTL_MS);
@@ -160,6 +163,7 @@ export class VideoModelPullRegistry {
 
   private applyEvent(entry: Entry, event: VideoModelPullEvent): void {
     const s = entry.snapshot;
+    if (event.type === 'done' || event.type === 'error') s.finished = true;
     if (event.type === 'progress') {
       s.bytesWritten = event.bytesWrittenAll;
       if (event.totalBytesAll > 0) s.totalBytes = event.totalBytesAll;

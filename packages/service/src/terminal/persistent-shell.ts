@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { createLogger } from '@bendyline/gezel';
+import { createLogger, redactCredentials } from '@bendyline/gezel';
 import type { IPty } from 'node-pty';
 import { OutputRingBuffer } from '../fs/ring.js';
 import { ensureNodePtyExecutable } from '../node-pty-permissions.js';
@@ -75,6 +75,43 @@ export function scanDeviceAttributeRequests(
   const requests = text.match(DA1_REQUEST_RE)?.length ?? 0;
   const partial = DA1_PARTIAL_TAIL_RE.exec(text);
   return { requests, carry: partial ? partial[0] : '' };
+}
+
+/**
+ * The log line for a run that ran out of time. The service log is kept for a
+ * week and attached to bug reports, so a command's output never goes in it:
+ * it is whatever the command printed, which can be a token or a password, and
+ * the person already watched it stream into the terminal. Only startup output
+ * is logged, because a stuck startup shows nothing else to go on: it is the
+ * shell and terminal talking (escape sequences and our init lines), raw and
+ * escaped. The head holds what the terminal sent before our input, the tail
+ * where the shell stopped. Credential shapes are redacted before slicing, so
+ * no slice can keep half of one.
+ */
+export function timedOutLogLine(
+  phase: 'initialization' | 'command',
+  timeoutMs: number,
+  output: string,
+): string {
+  const lead = `${phase === 'initialization' ? 'shell initialization' : 'command'} timed out after ${timeoutMs}ms; killing shell.`;
+  if (phase === 'command') {
+    return `${lead} ${output.length} chars of command output left out of the log.`;
+  }
+  const text = redactCredentials(output);
+  const head = text.length > 600 ? ` First output: ${JSON.stringify(text.slice(0, 200))}.` : '';
+  return `${lead}${head} Last output (${output.length} chars): ${JSON.stringify(text.slice(-400))}`;
+}
+
+/**
+ * The log line for a shell that died while a command ran. The output tail
+ * goes back to the person with the error, not into the log, for the same
+ * reason as timedOutLogLine. Whether there was any output is the part a log
+ * reader needs: none points at the shell or PTY, not the command.
+ */
+export function diedMidCommandLogLine(output: string): string {
+  return output
+    ? `shell died mid-command after ${output.length} chars of output (left out of the log)`
+    : 'shell died mid-command with NO output captured — likely a shell/PTY-level failure, not the command';
 }
 
 type NodePtyRuntime = Pick<typeof import('node-pty'), 'spawn'>;
@@ -358,11 +395,7 @@ export class PersistentShell {
         // level failure (env, ConPTY, AV) rather than the command itself.
         const { text } = run.ring.value();
         const tail = stripAnsi(text).trimEnd().slice(-600);
-        log.warn(
-          tail
-            ? `shell died mid-command; last output before exit:\n${tail}`
-            : 'shell died mid-command with NO output captured — likely a shell/PTY-level failure, not the command',
-        );
+        log.warn(diedMidCommandLogLine(tail));
         run.reject(
           new Error(
             `Shell exited unexpectedly mid-command (exit=${info.exitCode}, signal=${info.signal ?? 'none'}).${
@@ -704,18 +737,8 @@ export class PersistentShell {
         if (this.currentRun?.sentinel !== sentinel) return;
         const { text } = this.currentRun.ring.value();
         this.currentRun = null;
-        // Raw and escaped, so a stuck terminal handshake shows its escape
-        // sequences. An init timeout prints nothing else to go on. The head
-        // holds what the terminal sent before our input; the tail, where the
-        // shell stopped.
-        const head =
-          text.length > 600 ? ` First output: ${JSON.stringify(text.slice(0, 200))}.` : '';
         log.warn(
-          `${opts.discardOutput ? 'shell initialization' : 'command'} timed out after ${
-            timeoutMs
-          }ms; killing shell.${head} Last output (${text.length} chars): ${JSON.stringify(
-            text.slice(-400),
-          )}`,
+          timedOutLogLine(opts.discardOutput ? 'initialization' : 'command', timeoutMs, text),
         );
         this.kill();
         reject(

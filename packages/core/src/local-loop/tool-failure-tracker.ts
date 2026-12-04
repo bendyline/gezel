@@ -63,12 +63,23 @@ const ARTIFACT_COLLISION_ABORT_AT = 3;
  */
 const FRAGMENT_REPEAT_ABORT_AT = 3;
 
+/**
+ * The write tools refuse text aimed at a raster image path (`sunset.png`), and
+ * the refusal names the tool that can make one. No retry of the write can
+ * succeed, so this is the non-retryable shape: one chance to follow the named
+ * tool, then stop. A qwen3.8-27b Illustrator wrote "placeholder" into
+ * `sunset.png` five times and was told at the third to edit the file by line
+ * number (tool-routing-image, 2026-12-02).
+ */
+const RASTER_IMAGE_ABORT_AT = 2;
+
 /** Why a source write failed, which picks the next corrective. */
 export type SourceWriteFailureKind =
   | 'truncated'
   | 'not-persisted'
   | 'grounding-required'
-  | 'fragment';
+  | 'fragment'
+  | 'raster-image';
 
 export interface ToolFailureTrackerOpts {
   softWarningAt?: number;
@@ -225,6 +236,21 @@ export class ToolFailureTracker {
         count: fails,
       };
     }
+    if (isRasterImageWriteRefusal(output)) {
+      const sourceFailureKind = 'raster-image' as const;
+      if (fails >= RASTER_IMAGE_ABORT_AT) {
+        return { output, shouldAbort: true, count: fails, sourceFailureKind };
+      }
+      const next = /`generate_image\(/.test(output)
+        ? ' Your next call must be `generate_image` with `saveAs` set to this path.'
+        : ' Use the tool named above, or say in your reply that no tool on your roster can make the image.';
+      return {
+        output: `${output}\n\n[runtime] Nothing was written. No text, placeholder or base64 becomes an image, so \`${toolName}\` can never make this file. Do not call \`${toolName}\` for this path again.${next}`,
+        shouldAbort: false,
+        count: fails,
+        sourceFailureKind,
+      };
+    }
     if (isDraftPlanGateFailure(toolName, output)) {
       if (fails >= this.hardAbortAt) {
         return { output, shouldAbort: true, count: fails };
@@ -346,6 +372,9 @@ export class ToolFailureTracker {
     if (opts.missingPath) {
       return `[${opts.providerLabel}] aborting — \`${opts.toolName}\` answered "not found" ${opts.count} times in a row this turn. The path does not exist and reading it again cannot create it. ${missingPathRemedy(opts.artifactWriterAvailable ?? false, opts.workspaceWriterAvailable ?? false, opts.listerAvailable ?? false)}`;
     }
+    if (opts.sourceFailureKind === 'raster-image') {
+      return `[${opts.providerLabel}] aborting — \`${opts.toolName}\` was refused ${opts.count} times: text written to an image path is not an image, and nothing was written. Do not write text to that path again. Make the image with the tool the refusal named, or say in your reply that no tool on your roster can make one.`;
+    }
     if (opts.transportFailure) {
       return `[${opts.providerLabel}] aborting — Gezel's internal tool connection failed ${opts.count} times in this turn. The calls were not rejected by their schemas; the local service backchannel was unavailable, so changing tools or arguments cannot recover this turn.`;
     }
@@ -394,6 +423,9 @@ export class ToolFailureTracker {
   }): string {
     if (opts.missingPath) {
       return 'The model kept reading a file that does not exist, so the turn was stopped. Try sending your message again.';
+    }
+    if (opts.sourceFailureKind === 'raster-image') {
+      return 'The model kept writing text into an image file, so the turn was stopped. Nothing was written. Try sending your message again.';
     }
     if (opts.transportFailure) {
       return `Gezel lost its internal tool connection, so the turn was stopped after ${opts.count} failed calls. Your chat and completed tool history were preserved; retry after the service reconnects.`;
@@ -559,6 +591,11 @@ function isTruncatedSourceWriteFailure(output: string): boolean {
   return /content looks truncated|final HTML tag is incomplete|<script>`? tag is opened but not closed|starts as full HTML but ends before|complete file contents in one tool call/i.test(
     output,
   );
+}
+
+/** The write tools' refusal of text aimed at a .png/.jpg/.webp path (mcp `rasterImageWriteRefusal`). */
+function isRasterImageWriteRefusal(output: string): boolean {
+  return /is a raster image, and text written to it is not an image/i.test(output);
 }
 
 /** The write guard's refusal of a write far shorter than the file it replaces. */

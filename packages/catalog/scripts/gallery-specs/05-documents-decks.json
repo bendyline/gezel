@@ -251,7 +251,7 @@
     "id": "resume-cv",
     "role": "general",
     "name": "Résumé / CV",
-    "description": "Build a clean, ATS-friendly résumé or CV from a person's background, tailored to a target role. Scopes the target role and the highlight reel of achievements FIRST (so the résumé is targeted, not a life history), then designs a single-column, parser-safe layout, then writes impact-led bullets with metrics that fit one to two pages. Use for job applications, LinkedIn-to-résumé conversions, and role-targeted CV rewrites.",
+    "description": "Build a clear, single-column résumé from a person’s background and tailor it to the target role. Present their actual responsibilities, achievements and qualifications. Use numbers when the person supplied them. Deliver a self-contained HTML document with a print layout.",
     "tags": ["resume", "cv", "career", "document", "job"],
     "triggers": [
       "write my resume",
@@ -267,21 +267,32 @@
         "name": "Scope the résumé",
         "role": "planner",
         "summary": "target role, must-hit keywords, and the achievement highlight reel",
-        "prompt": "Target before drafting. Step 1: identify the target role/title and, if a job description is provided, extract the must-hit skills and keywords. Step 2: from the person's background, select the experiences that matter for THIS role and set aside the rest — a résumé is a targeted highlight reel, not a complete history. Step 3: choose the section set and order (summary, experience, skills, education, plus optional projects/certs) and decide the length cap (1 page for <10 yrs experience, 2 max). Step 4: for each kept role, note the 2-4 strongest achievements and where a metric exists (numbers, %, scale). Step 5: write an acceptance-criteria checklist ('targeted to the stated role', 'reverse-chronological experience', 'every role has impact bullets, most with a metric', 'must-hit keywords appear naturally', 'fits within the page cap', 'no objective-statement filler'). Write the scope + highlight reel + checklist via write_task_note AND to notes/scope.md. No layout or final bullets yet.",
+        "prompt": "Open the candidate’s background and, when available, the target job posting. Record which facts come from each. In {{workPath}}/scope.md list the candidate’s exact titles, employers, dates, qualifications and achievements that fit the role. For any numerical achievement, copy its source phrase with its unit and time period. For work described without numbers, save the actual responsibility. Use the posting to select and order relevant material. Identify the section order and practical page target, then record a task note. In the scope, copy the applicant’s identity and chosen public contacts from the supplied background onto three separate lines: Name to publish: …, Email to publish: …, Phone to publish: …. Use omit for a missing or withheld value. Respect any request for an anonymous copy.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
-        }
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true
+        },
+        "gateScripts": [
+          {
+            "name": "checkResumeIdentity",
+            "scope": "standard",
+            "inputs": {
+              "scopeFile": "{{workPath}}/scope.md"
+            }
+          }
+        ]
       },
       {
         "id": "design",
         "name": "Design the layout",
         "role": "designer",
         "summary": "single-column ATS-safe template with clean hierarchy",
-        "prompt": "Design a layout that BOTH a recruiter and an ATS parser can read. Step 1: choose a single-column layout (multi-column and tables confuse parsers) with a clear header (name, title, contact line) and standard section headings (Experience, Skills, Education) in plain text. Step 2: pick a conservative type scale and a restrained palette (mostly ink-on-white, at most one subtle accent) with strong contrast; no graphics, no icons that carry meaning, web-safe fonts only. Step 3: define the entry format for experience (Company | Title | Dates on one line, bullets beneath) and a compact skills format. Step 4: set print rules (@page, Letter/A4) and a height constraint matching the page cap. Step 5: write a visual-criteria checklist ('single column, no tables for layout', 'standard parser-friendly section headings', 'consistent date alignment', 'fits the page cap in print'). Write the layout spec + checklist via write_task_note AND to notes/design.md. No copy yet.",
+        "prompt": "Design a layout that BOTH a recruiter and an ATS parser can read. Step 1: choose a single-column layout (multi-column and tables confuse parsers) with a clear header (name, title, contact line) and standard section headings (Experience, Skills, Education) in plain text. Step 2: pick a conservative type scale and a restrained palette (mostly ink-on-white, at most one subtle accent) with strong contrast; no graphics, no icons that carry meaning, web-safe fonts only. Step 3: define the entry format for experience (Company | Title | Dates on one line, bullets beneath) and a compact skills format. Step 4: set print rules (@page, Letter/A4) and a height constraint matching the page cap. Step 5: write a visual-criteria checklist ('single column, no tables for layout', 'standard parser-friendly section headings', 'consistent date alignment', 'fits the page cap in print'). Write the layout spec + checklist via write_task_note AND to {{workPath}}/design.md. No copy yet.",
         "produces": {
-          "path": "notes/design.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/design.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -289,15 +300,25 @@
         "name": "Write the résumé",
         "role": "copywriter",
         "summary": "write impact bullets into index.html, tailored and within the cap",
-        "prompt": "Write the résumé and assemble it into the layout as a single self-contained index.html (inline CSS with print rules). Step 1: write a 1-2 line professional summary tailored to the target role, weaving in must-hit keywords naturally. Step 2: write experience entries in reverse-chronological order with impact-led bullets — each starts with a strong verb and, wherever the highlight reel supplied one, includes a metric (scale, %, $, time saved). Step 3: write a scannable skills section using the role's keywords, and a compact education section. Step 4: cut ruthlessly to fit the page cap; remove dated or irrelevant roles before adding pages. Step 5: ensure no objective-statement filler and no first-person pronouns in bullets. On a loop-back, fix ONLY the named gaps. Write the path + a note confirming page count and that keywords are covered via write_task_note.",
+        "prompt": "Use {{workPath}}/scope.md and {{workPath}}/design.md to write index.html with inline CSS and print rules. Lead with a short summary for the target role. List the actual jobs most recent first and use active verbs to describe the person’s contributions. Preserve the original meaning and precision of each achievement, including quantities, dates, units, and time periods. Only the candidate’s background can support a number, title or credential. Use a qualitative bullet when that is what the candidate provided. Reopen the background to check each claim in the finished page. Put the approved name and contact details in the visible header. Leave missing contact fields off the page. Remove all template names, example emails and phone numbers before saving.",
         "produces": {
           "path": "index.html",
           "kind": "html-page"
-        }
+        },
+        "gateScripts": [
+          {
+            "name": "checkResumeIdentity",
+            "scope": "standard",
+            "inputs": {
+              "scopeFile": "{{workPath}}/scope.md",
+              "file": "index.html"
+            }
+          }
+        ]
       }
     ],
     "evaluate": {
-      "prompt": "QA the résumé. Step 1: open/render index.html and, if print-preview is available, confirm it is within the page cap. Step 2: check EACH acceptance criterion: targeted to the stated role, single-column parser-safe layout with standard section headings, reverse-chronological experience, every role has impact bullets and most carry a metric, must-hit keywords appear naturally, no objective-statement filler, dates aligned consistently. Step 3: read it as a recruiter for the target role and confirm the fit is obvious in the top third. Write PASS/FAIL per criterion; if it exceeds the page cap, FAIL and loop back to trim.",
+      "prompt": "Read the visible résumé in index.html alongside the original candidate background and job posting. Trace each quantified claim, title and qualification to the candidate’s background, including units, ranges and cadence. Flag any inflated figure, extra count or invented credential and name the specific text to revise. Accept a qualitative responsibility when the source has no measure. Check reverse chronology, relevant emphasis, consistent dates and readable single-column print layout. A correction must name its source or identify the unsupported claim. Record the decision on every criterion using PASS or FAIL. Compare the visible header and any contact links with the applicant’s original details and their publication preferences.",
       "loopBackTo": "write",
       "deliverable": {
         "path": "index.html",
@@ -305,8 +326,20 @@
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
+      "version": "1.0.8",
+      "releasedAt": "2026-12-01T00:00:00Z"
+    },
+    "minGezelVersion": "1.26336",
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
     }
   },
   {
@@ -763,10 +796,11 @@
         "name": "Scope the invoice",
         "role": "planner",
         "summary": "required fields, line items, and the tax/total math rules",
-        "prompt": "Nail down the data and the math before formatting. Step 1: list the required fields — sender (name, address, contact), recipient (bill-to), invoice number, issue date, due date, and payment terms. Step 2: enumerate the line items, each with description, quantity, unit rate, and line amount (quantity x rate). Step 3: define the money math EXACTLY: subtotal = sum of line amounts; tax = subtotal x tax rate (or none); discount if any; total = subtotal - discount + tax. State the currency and rounding (2 decimals). Step 4: capture payment instructions (bank/transfer/links) and any notes. Step 5: write an acceptance-criteria checklist ('all required header fields present', 'every line item has qty, rate, and qty x rate amount', 'subtotal equals the sum of line amounts', 'tax computed from the stated rate', 'total = subtotal - discount + tax and is arithmetically correct', 'currency + dates + invoice number shown', 'payment instructions present'). Write the field list + math rules + checklist via write_task_note AND to notes/scope.md. No HTML yet.",
+        "prompt": "Read the billing details, work records and receipts the owner supplied. In {{workPath}}/scope.md record the seller, bill-to party, invoice reference, dates and payment instructions as supplied. For each billable item record the quantity, rate, currency and extended amount. Show the subtotal and any stated discounts or taxes. Record deposits or credits already received separately, with the balance still owed. Flag missing facts that affect the amount instead of guessing.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -774,7 +808,7 @@
         "name": "Build the invoice",
         "role": "developer",
         "summary": "render invoice.html with an itemized table and correct totals",
-        "prompt": "Build the invoice as a single self-contained invoice.html (inline CSS with print @page rules). Step 1: render a header with the sender block, a bill-to block, and an invoice-meta block (invoice number, issue date, due date, terms). Step 2: render the line items as a bordered table with columns Description | Qty | Rate | Amount, computing each Amount as qty x rate. Step 3: render a totals block beneath the table: Subtotal (sum of amounts), Discount (if any), Tax (subtotal x rate, with the rate shown), and a visually emphasized Total = subtotal - discount + tax. COMPUTE the arithmetic correctly and format all money to 2 decimals in the stated currency. Step 4: add a payment-instructions section and any notes, plus a clean, professional visual style that prints to one page. Step 5: double-check the totals add up before finishing. On a loop-back, fix ONLY the named gaps (most commonly an arithmetic error). Write the path + the computed total via write_task_note.",
+        "prompt": "Open {{workPath}}/scope.md with `read_artifact` and cross-check the supporting records. Write invoice.html with `write_file` as a self-contained printable invoice with inline CSS. Label the seller, client, invoice number, issue and due dates. Itemize each description, quantity, rate and amount. Show the subtotal, confirmed adjustments, invoice total, any payments already received and the outstanding balance in the supplied currency. Apply a deposit exactly once. Use the payment instructions the owner supplied and never invent bank details or tax. Keep the page readable in print.",
         "produces": {
           "path": "invoice.html",
           "kind": "html-page"
@@ -782,7 +816,7 @@
       }
     ],
     "evaluate": {
-      "prompt": "QA the invoice against the locked criteria — and RE-DO THE MATH yourself. Step 1: open/render invoice.html. Step 2: independently recompute each line Amount (qty x rate), the Subtotal (sum of amounts), the Tax (subtotal x stated rate), and the Total (subtotal - discount + tax); compare to what the invoice shows — any mismatch is an automatic FAIL. Step 3: check EACH remaining criterion: all header fields present (sender, bill-to, invoice number, issue + due dates, terms), itemized table with qty/rate/amount columns, currency and 2-decimal formatting, payment instructions present, prints cleanly to one page. Step 4: write PASS/FAIL per criterion; on any arithmetic mismatch, state the correct figure and loop back to fix.",
+      "prompt": "Read {{workPath}}/scope.md, the source records and invoice.html. Check the printed invoice number, parties, due date and payment instructions. Recalculate each line and reconcile the total, discounts, taxes and already-received payments to the outstanding balance. Verify labels make it clear what the client still owes. Name each correction with the amount that belongs there.",
       "loopBackTo": "build",
       "deliverable": {
         "path": "invoice.html",
@@ -790,8 +824,20 @@
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
+      "version": "1.0.6",
+      "releasedAt": "2026-12-02T00:00:00Z"
+    },
+    "minGezelVersion": "1.26233",
+    "paramSchema": {
+      "type": "object",
+      "properties": {
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
     }
   },
   {
@@ -922,7 +968,7 @@
     "id": "meeting-minutes",
     "role": "general",
     "name": "Meeting Minutes & Actions",
-    "description": "Turn a meeting transcript, recording notes, or rough scratch into clean, distributable meeting minutes — attendees, agenda topics discussed, decisions made, and (most importantly) action items with owners and due dates. Scopes the minutes structure and what counts as a decision vs an action FIRST, then writes accurate, neutral minutes where every decision is recorded and every action has an owner and a date — the action table is the part people actually use. Use for board/team meeting minutes, project status meetings, and decision logs.",
+    "description": "Turn rough meeting notes or a transcript into minutes people can act on. Record who attended, distinguish decisions from proposals and deferred topics, and list each commitment with its owner and due date as stated. Keep open assignments and dates visible for follow-up.",
     "tags": ["minutes", "meeting", "actions", "notes", "document"],
     "triggers": [
       "meeting minutes",
@@ -938,10 +984,11 @@
         "name": "Scope the minutes",
         "role": "planner",
         "summary": "structure, what counts as a decision vs action, owner/date rule",
-        "prompt": "Decide the structure and the rules before writing. Step 1: capture the meeting metadata to record — title, date/time, attendees (present + absent), and the agenda/topics. Step 2: define the crucial distinction the minutes must enforce: a DECISION is a settled outcome (record what was decided and by whom), whereas an ACTION is a future task that MUST have an owner and a due date. Step 3: decide the section order: header/metadata, agenda, discussion-by-topic, decisions log, and an action-items table (Action | Owner | Due | Status). Step 4: set the neutrality rule — minutes record what happened factually, not opinion or editorializing. Step 5: write an acceptance-criteria checklist ('header with date + attendees', 'each agenda topic summarized neutrally', 'a decisions section listing every decision', 'an action table where EVERY action has an owner and a due date', 'no editorializing'). Write the structure + rules + checklist via write_task_note AND to notes/scope.md. No minutes prose yet.",
+        "prompt": "Read the meeting notes or transcript at {{source}} in full. Identify the recorded meeting details and attendance, topics, and the difference between a decision, a rejected proposal, a deferred question, and an action somebody agreed to take. Plan a decisions log and an Action | Owner | Due | Status table. Record the source for each commitment. When the meeting did not assign an owner or date, record that the field is open for follow-up. Capture these rules via write_task_note and in {{workPath}}/scope.md.",
         "produces": {
-          "path": "notes/scope.md",
-          "kind": "markdown-notes"
+          "path": "{{workPath}}/scope.md",
+          "kind": "markdown-notes",
+          "artifact": true
         }
       },
       {
@@ -949,7 +996,7 @@
         "name": "Write the minutes",
         "role": "copywriter",
         "summary": "neutral minutes with a decisions log and an owner/date action table",
-        "prompt": "Write the minutes as minutes.md from the source material. Step 1: open with the header block — meeting title, date/time, attendees present and absent. Step 2: list the agenda, then write a neutral, concise summary per topic discussed (what was raised and the gist of the discussion) without editorializing or attributing motives. Step 3: write a Decisions section that records every decision reached, each as a clear statement of what was decided. Step 4: write the Action Items as a markdown TABLE with columns Action | Owner | Due Date | Status, and ensure EVERY action row has a named owner and a concrete due date — flag any item missing an owner/date as [OWNER?]/[DATE?] rather than leaving it blank. Step 5: note the next meeting / follow-up if mentioned. Pull only from the source; do not invent decisions or actions that were not discussed. On a loop-back, fix ONLY the named gaps. Write the path + counts of decisions and actions via write_task_note.",
+        "prompt": "Read {{source}} and open {{workPath}}/scope.md with read_artifact. Write minutes.md with the meeting details and attendance the notes establish, a neutral account of the discussion, and a decisions log that distinguishes approved, rejected, and deferred items. In an Action | Owner | Due | Status table, keep who agreed to do what and when. Mark a missing assignment as Unassigned or a missing deadline as No deadline set. Preserve dates and amounts from the meeting. Read the minutes back, then record the path and counts in a task note.",
         "produces": {
           "path": "minutes.md",
           "kind": "markdown-doc"
@@ -957,7 +1004,7 @@
       }
     ],
     "evaluate": {
-      "prompt": "QA the minutes against the locked criteria. Step 1: read minutes.md alongside the source. Step 2: check EACH acceptance criterion: header includes date + attendees, each agenda topic has a neutral summary, a decisions section captures every decision from the source, and an action-items TABLE exists where EVERY row has a named owner and a concrete due date (any [OWNER?]/[DATE?] placeholder or blank is a FAIL on that criterion). Step 3: confirm the tone is factual with no editorializing and that no decision or action was invented beyond the source. Write PASS/FAIL per criterion; on a missing owner/date, name the offending action row and loop back.",
+      "prompt": "Open minutes.md and the original meeting notes or transcript at {{source}}. Check each stated decision, proposal, amount, and commitment against that source. Verify the minutes distinguish a deferred question from an approval and preserve each agreed owner and date. When the source leaves an owner or deadline open, an explicit Unassigned or No deadline set (or equivalent) passes. An invented assignment or deadline, a blank, or a missing detail that the source supplies needs a correction. For each requested change, quote the source line and name the affected row. Accept a neutral, accurate handoff with clearly marked unknowns.",
       "loopBackTo": "write",
       "deliverable": {
         "path": "minutes.md",
@@ -965,8 +1012,30 @@
       }
     },
     "release": {
-      "version": "1.0.1",
-      "releasedAt": "2026-08-14T00:00:00Z"
+      "version": "1.1.4",
+      "releasedAt": "2026-12-01T00:00:00Z"
+    },
+    "minGezelVersion": "1.26267",
+    "paramSchema": {
+      "type": "object",
+      "required": ["source"],
+      "properties": {
+        "source": {
+          "type": "string",
+          "title": "Meeting notes or transcript",
+          "description": "The raw notes or transcript of the meeting. A file in this project, or one you pick from your computer.",
+          "input": {
+            "kind": "file",
+            "accept": [".md", ".markdown", ".txt", ".html", ".htm", ".docx", ".pdf", ".vtt", ".srt"]
+          }
+        },
+        "workPath": {
+          "type": "string",
+          "title": "Working folder",
+          "description": "Per-task working folder in the artifacts drawer. Defaults to this task's own folder so runs never collide; override with a stable name when you deliberately want runs to share files.",
+          "default": "{{task.dir}}"
+        }
+      }
     }
   }
 ]

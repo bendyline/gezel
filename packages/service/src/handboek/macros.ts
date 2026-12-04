@@ -1052,7 +1052,7 @@ export function renderScorecardFilterHtml(
   if (opts.roundLinks) {
     parts.push(
       '<h3 class="hb-scorecard-runs-title">Test rounds</h3>',
-      '<ul class="hb-scorecard-runs">',
+      `<ul class="hb-scorecard-runs" ${attr.runs}="1">`,
     );
   }
 

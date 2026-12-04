@@ -70,6 +70,32 @@ describe.skipIf(process.platform !== 'win32')('gezel-acl.exe', () => {
     return run('grant-service-sid', '-Path', path, '-Service', service, '-Grant', grant);
   }
 
+  // Release v1.26335.115 shipped it as 0.0.0.0, which tells an App Control
+  // log or a support conversation nothing about which build ran.
+  it("carries the app's version and copyright in its version resource", () => {
+    const appVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+      .version as string;
+    const result = spawnSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$v = (Get-Item -LiteralPath '${helper}').VersionInfo; "$($v.FileVersion)|$($v.ProductVersion)|$($v.ProductName)|$($v.CompanyName)|$($v.LegalCopyright)"`,
+      ],
+      { encoding: 'utf8', timeout: 60_000, windowsHide: true },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const [fileVersion, productVersion, product, company, copyright] = result.stdout
+      .trim()
+      .split('|');
+    expect(fileVersion).toBe(`${appVersion}.0`);
+    expect(productVersion).toBe(appVersion);
+    expect(product).toBe('Gezel');
+    expect(company).toBe('Bendyline LLC');
+    expect(copyright).toMatch(/^Copyright .+ Bendyline LLC$/);
+  });
+
   describe('command line', () => {
     // NSIS treats any nonzero exit as a refusal; 2 tells a malformed hook
     // invocation apart from a refused repair in the installer log.
@@ -83,6 +109,8 @@ describe.skipIf(process.platform !== 'win32')('gezel-acl.exe', () => {
       [['reset-tree-acl', '-Root', 'C:\\a', '-Recurse', 'yes']],
       [['grant-service-sid', '-Path', 'C:\\a', '-Service', 'GezelService']],
       [['grant-service-sid', '-Path', 'C:\\a', '-Service', 'GezelService', '-Grant', '']],
+      [['remove-tree', '-Root', 'C:\\Gezel']],
+      [['remove-tree', '-Root', 'C:\\Gezel', '-Child', '']],
     ])(
       'exits 2 with usage for %j',
       (args) => {
@@ -188,6 +216,7 @@ describe.skipIf(process.platform !== 'win32')('gezel-acl.exe', () => {
             'Elevated sealed-tree launcher passed',
             'Elevated attestation launcher passed',
             'Elevated zone launcher passed',
+            'Elevated removal launcher passed',
           ]) {
             expect(result.stdout).toContain(passed);
           }

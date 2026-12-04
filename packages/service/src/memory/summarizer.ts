@@ -180,16 +180,18 @@ export function markSessionSummarized(record: ChatSession): void {
  * Render a sequence of chat messages as a `User: …` / `Gezel: …`
  * transcript that fits within {@link TRANSCRIPT_BUDGET} chars. Walks
  * newest-first so the tail (more recent = more signal) survives any
- * truncation. Exported so the in-flight compaction path
- * ({@link import('../chat/manager.js').ChatManager.compactInFlight})
- * can reuse the same shape — both feed an LLM that needs the same
- * "transcript in, distilled summary out" framing.
+ * truncation. Dropping the oldest turns is right here, where nothing is
+ * deleted afterwards. Context compaction replaces what it renders, so it
+ * has its own renderer (`renderCompactionTranscript`) that keeps both ends.
  */
 export function renderTranscript(messages: readonly ChatMessage[]): string {
   const lines: string[] = [];
   let chars = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
+    // The turns a compaction summary stands for are still in the thread
+    // before it; only one that opens the thread has replaced its turns.
+    if (m.synthetic === 'compaction-summary' && i > 0) continue;
     const who = m.role === 'user' ? 'User' : 'Gezel';
     const line = `${who}: ${m.content}`;
     if (chars + line.length > TRANSCRIPT_BUDGET) {

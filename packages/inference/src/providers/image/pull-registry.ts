@@ -1,5 +1,6 @@
 import { type ImageModelPullEvent, createLogger } from '@bendyline/gezel';
 import type { CatalogService } from '@bendyline/gezel-catalog';
+import { ModelPullStarts } from '../../models/pull-starts.js';
 import type { ImageLoraPullSpec, ImageModelPullSpec, ImageProvider } from './types.js';
 
 const log = createLogger('image-pulls');
@@ -36,6 +37,7 @@ export interface ImageProviderSource {
 }
 
 interface Entry {
+  controller: AbortController;
   snapshot: ActiveImagePull;
   listeners: Set<Listener>;
 }
@@ -74,7 +76,7 @@ const FINISHED_TTL_MS = 8_000;
  */
 export class ImageModelPullRegistry {
   private readonly entries = new Map<string, Entry>();
-  private readonly controllers = new Map<string, AbortController>();
+  private readonly starting = new ModelPullStarts<ActiveImagePull>();
   private readonly resolve: ImagePullResolver;
   private readonly kind: string;
 
@@ -111,9 +113,14 @@ export class ImageModelPullRegistry {
       return { snapshot: { ...existing.snapshot }, alreadyRunning: true };
     }
 
+    return this.starting.start(id, (controller) => this.startPull(id, controller));
+  }
+
+  private async startPull(id: string, controller: AbortController): Promise<ActiveImagePull> {
     // Resolve the catalog entry up-front so we can fail fast with a
     // proper 404 rather than emitting a 200 + error SSE for "unknown id".
     const job = await this.resolve(id);
+    controller.signal.throwIfAborted();
     if (!job) throw new UnknownImageModelError(id, this.kind);
 
     const snapshot: ActiveImagePull = {
@@ -123,15 +130,12 @@ export class ImageModelPullRegistry {
       totalBytes: job.totalBytes,
       finished: false,
     };
-    const entry: Entry = { snapshot, listeners: new Set() };
+    const entry: Entry = { snapshot, listeners: new Set(), controller };
     this.entries.set(id, entry);
 
-    const controller = new AbortController();
-    this.controllers.set(id, controller);
+    void this.consume(id, job, entry.controller.signal);
 
-    void this.consume(id, job, controller.signal);
-
-    return { snapshot: { ...snapshot }, alreadyRunning: false };
+    return { ...snapshot };
   }
 
   list(): ActiveImagePull[] {
@@ -172,17 +176,16 @@ export class ImageModelPullRegistry {
    * Returns true when a live entry was aborted.
    */
   cancel(id: string): boolean {
-    const controller = this.controllers.get(id);
     const entry = this.entries.get(id);
-    if (!controller || !entry || entry.snapshot.finished) return false;
-    controller.abort();
+    if (!entry || entry.snapshot.finished) return this.starting.cancel(id);
+    entry.controller.abort();
     return true;
   }
 
   /** Test-only: drop everything so a fresh test starts clean. */
   clear(): void {
-    for (const controller of this.controllers.values()) controller.abort();
-    this.controllers.clear();
+    this.starting.clear();
+    for (const entry of this.entries.values()) entry.controller.abort();
     this.entries.clear();
   }
 
@@ -216,8 +219,6 @@ export class ImageModelPullRegistry {
       log.warn(`[pull-registry] ${id} crashed: ${message}`);
     } finally {
       entry.snapshot.finished = true;
-      // Drop the controller — cancel() should be a no-op once finished.
-      if (this.entries.get(id) === entry) this.controllers.delete(id);
       // Keep the snapshot around briefly so a client mid-reconnect still
       // sees the terminal state on `list()` / `subscribe()`. Then garbage
       // collect.

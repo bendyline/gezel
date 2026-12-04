@@ -1,5 +1,4 @@
 import type { StartupHomeSnapshot } from '@bendyline/gezel';
-import { AppBrand } from '../components/AppBrand.js';
 import { WorkshopIcon } from '../components/AreaIcon.js';
 import {
   NAVIGATION_MORE_LABEL,
@@ -77,8 +76,8 @@ function SearchGlyph() {
 
 const isMac = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
-/** Back, Forward and the trail; the brand; the search well. */
-export function StartupTitlebar({ onHome }: { onHome: () => void }) {
+/** Back, Forward and the trail; the search well. */
+export function StartupTitlebar() {
   return (
     <>
       <div className="app-header-history" role="toolbar" aria-label="Back and forward">
@@ -97,7 +96,6 @@ export function StartupTitlebar({ onHome }: { onHome: () => void }) {
           <Chevron />
         </button>
       </div>
-      <AppBrand active onClick={onHome} />
       <div className="titlebar-search startup-titlebar-search" aria-hidden="true">
         <SearchGlyph />
         <input

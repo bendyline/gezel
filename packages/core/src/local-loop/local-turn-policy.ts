@@ -1,3 +1,4 @@
+import { contextLimitTokens } from '../context-policy.js';
 import type { FileTurnIntent } from '../schemas/file-turn-intent.js';
 import { turnCancelledMessage } from '../turn-cancel.js';
 import {
@@ -16,11 +17,16 @@ export const LOCAL_TURN_LIMITS = {
   malformed: 2,
   writeContinuations: 6,
   capTruncation: 2,
-  compactRatio: 0.7,
+  overflowShrink: 2,
   compactMinPrior: 2,
 } as const;
 
-type RecoveryKind = 'noProgress' | 'malformed' | 'writeContinuations' | 'capTruncation';
+type RecoveryKind =
+  | 'noProgress'
+  | 'malformed'
+  | 'writeContinuations'
+  | 'capTruncation'
+  | 'overflowShrink';
 
 /**
  * True for the error a local file turn ends with when the model made no
@@ -166,11 +172,15 @@ export interface CompactionAdapter {
   messages: readonly CompactMessage[];
   turnStart: number;
   estimatedTokens: number;
+  /** The prompt `estimatedTokens` counts, in characters, when the session has it. */
+  promptChars?: number;
   numCtx: number;
   request?: (args: {
     priorMessages: Array<{ role: string; content: string }>;
     estimatedTokens: number;
+    promptChars?: number;
     numCtx: number;
+    replacedChars?: number;
   }) => Promise<{ syntheticContent: string } | null>;
   replace(start: number, count: number, content: string): void;
   warn(error: unknown): void;
@@ -184,10 +194,7 @@ export async function compactLocalTurn(
   force = false,
 ): Promise<boolean> {
   policy.checkpoint();
-  if (
-    !adapter.request ||
-    (!force && adapter.estimatedTokens / adapter.numCtx < LOCAL_TURN_LIMITS.compactRatio)
-  )
+  if (!adapter.request || (!force && adapter.estimatedTokens < contextLimitTokens(adapter.numCtx)))
     return false;
   let start = 0;
   while (start < adapter.turnStart && adapter.messages[start]?.role === 'system') start++;
@@ -199,12 +206,17 @@ export async function compactLocalTurn(
         : [],
     );
   if (prior.length < LOCAL_TURN_LIMITS.compactMinPrior || !policy.reserveCompaction()) return false;
+  const replacedChars = adapter.messages
+    .slice(start, adapter.turnStart)
+    .reduce((total, message) => total + (message.content?.length ?? 0), 0);
   let result: { syntheticContent: string } | null;
   try {
     result = await adapter.request({
       priorMessages: prior,
       estimatedTokens: adapter.estimatedTokens,
+      ...(adapter.promptChars !== undefined ? { promptChars: adapter.promptChars } : {}),
       numCtx: adapter.numCtx,
+      replacedChars,
     });
   } catch (error) {
     policy.checkpoint();

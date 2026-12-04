@@ -39,7 +39,7 @@ afterEach(async () => {
 });
 
 describe('MLX callable tool restriction', () => {
-  it('narrows only the grammar and refuses a salvaged call outside it', async () => {
+  it('refuses a call outside the callable set without running it', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body)));
@@ -68,10 +68,8 @@ describe('MLX callable tool restriction', () => {
     expect(
       (first.tools as Array<{ function: { name: string } }>).map((t) => t.function.name),
     ).toEqual(['start_project', 'write_artifact']);
-    expect(first.tool_grammar).toMatchObject({
-      format: 'hermes',
-      allowed_names: ['start_project'],
-    });
+    // oMLX enforces no tool grammar; the refusal below is the guard.
+    expect(first.tool_grammar).toBeUndefined();
     expect(callTool).not.toHaveBeenCalled();
     const toolResult = (bodies[1]!.messages as Array<{ role: string; content: string }>).find(
       (m) => m.role === 'tool',

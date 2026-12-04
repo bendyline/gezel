@@ -10,7 +10,7 @@ import {
   rateModelsForDevice,
   resolveDistributionProfile,
 } from '@bendyline/gezel';
-import type { AppModel } from '@bendyline/gezel/app-models';
+import { APP_TURN_MAX_TOOLS, type AppModel } from '@bendyline/gezel/app-models';
 
 /**
  * A manifest's docbench result for the engine an entry runs on, in the shape
@@ -155,6 +155,43 @@ function catalogCapabilities(
   };
 }
 
+/** Engines whose sessions run a whole tool loop for `/v1/turns`. */
+function runsToolLoop(provider: string): boolean {
+  return provider === 'llama-cpp' || provider === 'mlx' || provider === 'ds4';
+}
+
+/**
+ * What `/v1/turns` can do on one of those engines. `unverified` because this
+ * host measures no tool round trip; the daemon reports what it measured.
+ */
+const LOCAL_TOOL_LOOP: NonNullable<AppModel['tool_loop']> = {
+  supported: true,
+  transcript: 'wire',
+  max_tools: APP_TURN_MAX_TOOLS,
+  reliability: 'unverified',
+};
+
+const LAUNCH_WINDOW_TTL_MS = 30_000;
+const launchWindows = new Map<string, { at: number; window: number | undefined }>();
+
+/**
+ * The window a model runs with here. Asked per listed model, and apps list
+ * models before most requests, so an answer is kept for a short while.
+ */
+async function launchWindow(
+  ctx: ServiceContext,
+  provider: ProviderName,
+  model: string,
+): Promise<number | undefined> {
+  if (!ctx.chat.launchContextWindow) return undefined;
+  const key = `${provider}:${model}`;
+  const known = launchWindows.get(key);
+  if (known && Date.now() - known.at < LAUNCH_WINDOW_TTL_MS) return known.window;
+  const window = await ctx.chat.launchContextWindow(provider, model).catch(() => undefined);
+  launchWindows.set(key, { at: Date.now(), window });
+  return window;
+}
+
 function catalogBackend(manifest: ChatModelManifest): CatalogBackend | null {
   // ds4 has no portable fallback: `discoverNativeBinaries` stamps its binary
   // only where a build for this host is on disk, which is the gate the
@@ -283,6 +320,7 @@ async function downloadableCatalogEntries(
           download_bytes: manifest.approxSizeBytes,
           ...(manifest.contextWindow ? { context_window: manifest.contextWindow } : {}),
           capabilities: catalogCapabilities(manifest, provider),
+          tool_loop: LOCAL_TOOL_LOOP,
           ...withDocbench(manifest, provider),
         },
       },
@@ -408,7 +446,10 @@ async function buildModelEntries(
     providers.map(async (provider) => {
       try {
         const models = await ctx.chat.listModelsForProvider(provider);
-        return models.map<OpenAIModelEntry>((m) => ({
+        const windows = runsToolLoop(provider)
+          ? await Promise.all(models.map((m) => launchWindow(ctx, provider, m.id)))
+          : [];
+        return models.map<OpenAIModelEntry>((m, index) => ({
           id: `${provider}:${m.id}`,
           object: 'model' as const,
           created,
@@ -426,6 +467,8 @@ async function buildModelEntries(
               }
             : {}),
           ...(m.contextWindow ? { context_window: m.contextWindow } : {}),
+          ...(windows[index] ? { launch_context_window: windows[index] } : {}),
+          ...(runsToolLoop(provider) ? { tool_loop: LOCAL_TOOL_LOOP } : {}),
           ...(m.supportsReasoning ? { supports_reasoning: true } : {}),
           ...(enforcesResponseFormat(provider) && manifests.has(m.id)
             ? { capabilities: catalogCapabilities(manifests.get(m.id)!, provider) }

@@ -19,8 +19,16 @@ export const LEGAL_LINKS: ReadonlyArray<{ label: string; href: string }> = [
   { label: 'End user license agreement', href: `${REPO_BLOB}/packages/app/EULA.txt` },
 ];
 
+/**
+ * The Mac engine (oMLX) drafts with MTPLX's kernels, and MTPLX's NOTICE asks
+ * products built on it to show "Powered by MTPLX" with this link where people
+ * can see it. The kernels ship only in the Mac engine, so only a Mac shows it.
+ */
+export const MTPLX_URL = 'https://github.com/youssofal/mtplx';
+
 /** Settings → About → Legal and privacy. */
 export function SettingsLegalSection() {
+  const onMac = window.__GEZEL__?.platform === 'darwin';
   return (
     <SettingsSection
       id="settings-legal"
@@ -49,6 +57,14 @@ export function SettingsLegalSection() {
             </a>
           </li>
         ))}
+        {onMac && (
+          <li>
+            Powered by{' '}
+            <a href={MTPLX_URL} target="_blank" rel="noreferrer">
+              MTPLX
+            </a>
+          </li>
+        )}
       </ul>
       <p className="gz-setting-hint">The license, notices, and agreement open on GitHub.</p>
     </SettingsSection>

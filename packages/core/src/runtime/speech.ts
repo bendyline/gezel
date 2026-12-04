@@ -10,6 +10,7 @@ export interface PortableSpeechInput {
   audio: Uint8Array;
   mimeType: string;
   language?: string;
+  timestamps?: boolean;
   prompt?: string;
   model?: string;
 }

@@ -301,18 +301,15 @@ export const SCORECARD_FILTER_JS = `(function () {
     status.className = 'hb-scorecard-status';
     status.setAttribute('role', 'status');
 
-    // Written by the script rather than into the article, because it is only
-    // true where the controls exist: the same prose is read in the app, where
-    // this page is a fixed stack of rounds with no address bar behind it.
-    var help = document.createElement('p');
-    help.className = 'hb-scorecard-help';
-    help.textContent =
-      'Pick a machine, a model, or a round. Your choice goes into the address bar, so a link you copy opens the same view.';
-
+    // Nothing else sits under the bar: the all-results table moves in right
+    // below it, and a line between the two pushed the rows down the page.
     mount.appendChild(bar);
-    mount.appendChild(status);
-    mount.appendChild(help);
     bar.appendChild(reset);
+    // The count names the rounds listed, so it sits on that list; a count
+    // above the table read as a count of the table's rows.
+    var runs = root.querySelector('[' + ATTR.runs + ']');
+    if (runs) runs.parentNode.insertBefore(status, runs);
+    else mount.appendChild(status);
 
     var state = readState();
     // Rounds the all-results table still shows rows for while its column

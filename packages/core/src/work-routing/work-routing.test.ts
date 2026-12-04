@@ -65,6 +65,7 @@ describe('looksLikeQuestionOrAdvice', () => {
     'Heads up: Onno is executing the maintenance runbook. You do not need to do anything — just confirm you have seen this note.',
     'Just letting you know the launch moved to Friday.',
     'The migration is underway, no action needed.',
+    'No need to start a project, just tell me which charting library you would pick.',
   ])('reads %j as a question', (text) => {
     expect(looksLikeQuestionOrAdvice(text)).toBe(true);
   });
@@ -84,6 +85,8 @@ describe('looksLikeQuestionOrAdvice', () => {
     "Can you help me get better at French conversation? I'm a beginner.",
     'Heads up: the deploy is broken, can you fix it?',
     'FYI the build is failing on main. Can you get someone to look at it?',
+    // "No need to build …" narrows the deliverable here; it does not call off the work.
+    'Render a single image: a stylized sunset over mountains, PNG format. Save it inside a project (any name) under the workspace as `sunset.png`. Use whichever image-generation capability the team has available; no need to build a website around it.',
   ])('reads %j as a request for work', (text) => {
     expect(looksLikeQuestionOrAdvice(text)).toBe(false);
   });

@@ -187,6 +187,7 @@ export class PortableSpeechRoutes {
             model: req.model ?? (await this.store.readConfig()).defaultSttModel,
             language: req.language,
             prompt: req.prompt,
+            ...(req.timestamps ? { timestamps: true } : {}),
           },
           operation.signal,
         );

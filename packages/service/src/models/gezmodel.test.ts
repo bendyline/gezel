@@ -274,4 +274,28 @@ describe('.gezmodel bundles', () => {
       /executable or script content is not allowed/,
     );
   });
+
+  it("accepts an MLX checkpoint's tokenizer code only when it is the reviewed copy", async () => {
+    const reviewed = await readFile(
+      new URL(
+        '../../../inference/src/providers/mlx/python/gezel_vetted/qwen4/encoding_qwen4.py',
+        import.meta.url,
+      ),
+    );
+    const accepted = await makeMlxBundle({
+      extra: { path: 'model/encoding_qwen4.py', content: reviewed, role: 'model' },
+    });
+    await expect(manager(fakeOwner()).scanUpload(Readable.from(accepted))).resolves.toBeTruthy();
+
+    const altered = await makeMlxBundle({
+      extra: {
+        path: 'model/encoding_qwen4.py',
+        content: Buffer.concat([reviewed, Buffer.from('\nimport os\n')]),
+        role: 'model',
+      },
+    });
+    await expect(manager(fakeOwner()).scanUpload(Readable.from(altered))).rejects.toThrow(
+      /executable or script content is not allowed/,
+    );
+  });
 });

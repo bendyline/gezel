@@ -71,8 +71,8 @@ attribution file is taken from the exact Electron distribution being packaged.
 
 | Component | Pinned version | License | Source |
 |---|---|---|---|
-| **Electron** | `43.8.3` | MIT, with bundled Chromium notices | [electron/electron](https://github.com/electron/electron) |
-| **Node.js** | `24.22.1` | MIT, with bundled third-party notices | [nodejs/node](https://github.com/nodejs/node) |
+| **Electron** | `43.8.13` | MIT, with bundled Chromium notices | [electron/electron](https://github.com/electron/electron) |
+| **Node.js** | `24.22.3` | MIT, with bundled third-party notices | [nodejs/node](https://github.com/nodejs/node) |
 | **pnpm** | `11.28.9` | MIT | [pnpm/pnpm](https://github.com/pnpm/pnpm) |
 | **DuckDB** | `1.5.5` | MIT | [duckdb/duckdb](https://github.com/duckdb/duckdb) |
 | **MXC launcher** | `1.0.0` | MIT | [microsoft/mxc](https://github.com/microsoft/mxc) — Microsoft eXecution Containers' `wxc-exec.exe`, taken unmodified from the [`@microsoft/mxc-sdk`](https://www.npmjs.com/package/@microsoft/mxc-sdk) npm package; Windows installers only |
@@ -291,13 +291,13 @@ copies and their engine- and helper-aware manifest live in
 
 | Component | Pinned version | License | Source |
 |---|---|---|---|
-| **llama.cpp** (`llama-server`, `libllama*`, `libmtmd*`) | tag `v1.1.0` | MIT | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) |
+| **llama.cpp** (`llama-server`, `libllama*`, `libmtmd*`) | tag `v1.1.1` | MIT | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) |
 | **ggml** (`libggml*` — CPU, Metal and BLAS on macOS, CUDA, Vulkan backends) | bundled with llama.cpp, whisper.cpp, and stable-diffusion.cpp | MIT | [ggml-org/ggml](https://github.com/ggml-org/ggml) |
 | **AMD ROCm runtime** (`-rocm` variants of `llama-server` only, x64: HIP runtime, Code Object Manager, rocm-kpack, hipBLAS, rocBLAS and its per-GPU kernels, rocSOLVER, hipBLASLt, origami; on Linux also ROCr, rocprofiler-register, roctracer, rocRoller, LLVM, and TheRock's private copies of libdrm, numactl, elfutils' libelf, zlib, zstd, xz's liblzma and bzip2), redistributed unmodified apart from rocBLAS's kernel packs, trimmed to rocBLAS's own kernels | ROCm SDK `10.0.0` (TheRock wheels, pinned in `native/scripts/rocm-sdk-requirements.txt`) | MIT (AMD components); Apache-2.0 WITH LLVM-exception (LLVM, Code Object Manager); libdrm MIT; numactl LGPL-2.1; libelf LGPL-3.0-or-later OR GPL-2.0-or-later; zlib; zstd BSD-3-Clause; liblzma 0BSD; bzip2 — texts ship in each `-rocm` archive's `THIRD_PARTY_LICENSES/AMD-ROCm/` | [ROCm/TheRock](https://github.com/ROCm/TheRock) |
 | **ds4 / DwarfStar** (`ds4-server` + `metal/*.metal` shaders) | commit `b3f50180` (`main-2026-11-03`) | MIT | [antirez/ds4](https://github.com/antirez/ds4) |
 | **stable-diffusion.cpp** (`sd-server`) | tag `master-1050-58bb3c1` | MIT | [leejet/stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) |
-| **whisper.cpp** (`whisper-server`) | tag `v1.9.1` | MIT | [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) |
-| **uv** (precompiled binary, not built from source) | tag `0.11.32` | Apache-2.0 OR MIT | [astral-sh/uv](https://github.com/astral-sh/uv) |
+| **whisper.cpp** (`whisper-server`) | tag `v1.9.6` | MIT | [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) |
+| **uv** (precompiled binary, not built from source) | tag `0.13.12` | Apache-2.0 OR MIT | [astral-sh/uv](https://github.com/astral-sh/uv) |
 | **sqlite-vec** (`vec0.dll`, Windows ARM64 only, built from the release amalgamation against SQLite's public-domain headers; every other platform loads the npm prebuild listed above) | tag `v0.1.9` | MIT OR Apache-2.0 | [asg017/sqlite-vec](https://github.com/asg017/sqlite-vec) |
 | **Vulkan loader** (`libvulkan.so.1`, bundled beside stable-diffusion.cpp on `linux-x64` and llama.cpp on `linux-x64-vulkan`) | build-platform version | Apache-2.0 | [KhronosGroup/Vulkan-Loader](https://github.com/KhronosGroup/Vulkan-Loader) |
 | **AMD Display Library (ADL) SDK headers** (ABI definitions compiled into Windows `gezel-device-health.exe`; no AMD binary redistributed) | `18.0` | MIT | [GPUOpen-LibrariesAndSDKs/display-library](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) |
@@ -317,8 +317,24 @@ Khronos **Vulkan-Headers** (Apache-2.0 OR MIT). The bundled Vulkan loader
 compiles in **cJSON** (MIT, © 2009 Dave Gamble, with Khronos, Valve and LunarG
 notices on the loader's copy). The license texts these notices
 require ship in `native/licenses/` with every native artifact. `uv` is used only to bootstrap the managed Python venv for
-the MLX provider — the MLX framework and `mlx-vlm` are installed into
-that venv at runtime (Apache-2.0/MIT) and are not bundled. The `duckdb` CLI —
+the MLX provider. The MLX engine is **oMLX** (Apache-2.0, © 2025 oMLX
+contributors, https://github.com/jundot/omlx), whose engine layer Gezel's
+`gezel_mlx_server.py` embeds; it is installed into that venv at runtime from
+oMLX's own release wheels, together with the MLX framework, `mlx-lm` and
+`mlx-vlm` (MIT) from PyPI, and none of them is bundled. oMLX's README credits
+code adapted from vllm-mlx, MLX and mlx-lm (MIT), MTPLX, mlx-serve (MIT),
+TensorFold, Splash and dflash-mlx (Apache-2.0); its license and those notices
+ship inside the wheel. oMLX's Lightning MTP verify kernels are powered by
+**MTPLX** (Apache-2.0, © 2026 Youssof Altoukhi,
+https://github.com/youssofal/mtplx), whose NOTICE asks products built on it to
+show "Powered by MTPLX" with that link where users can see it; on a Mac, Gezel
+shows it under Settings → About → Legal and privacy. Gezel itself ships
+unmodified copies of **Qwen4**'s tokenizer and processor code
+(`tokenization_qwen4.py`, `encoding_qwen4.py`, `processing_qwen4.py`;
+Apache-2.0, © 2026 Alibaba Cloud, https://huggingface.co/Qwen/Qwen4-35B-A3B)
+with their LICENSE, in the inference package's
+`providers/mlx/python/gezel_vetted/qwen4/`; the MLX engine uses them in place
+of the copies a Qwen4 checkpoint carries. The `duckdb` CLI —
 the query engine for observation corpora — is listed under **Bundled
 application runtimes** above rather than here: like Node.js and pnpm it is a
 precompiled binary we redistribute exactly as its upstream published it,

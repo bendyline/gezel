@@ -78,6 +78,21 @@ InaccessiblePaths=/var/lib/gezel/shared
 # its contents out of this account's reach; the read-only mount also stops it
 # renaming the tree aside inside its own writable home.
 ReadOnlyPaths=/var/lib/gezel/service
+# Kernel and process settings a loopback service running inference engines
+# never changes. Left out on purpose: PrivateDevices and ProtectClock turn /dev
+# into an allowlist that hides the GPU (/dev/nvidia*, /dev/dri, /dev/kfd);
+# MemoryDenyWriteExecute breaks V8's JIT and the engines'; RestrictNamespaces
+# and an empty CapabilityBoundingSet= can break Chromium's user-namespace
+# sandbox, which NoNewPrivileges already leaves as its only option.
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectHostname=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target

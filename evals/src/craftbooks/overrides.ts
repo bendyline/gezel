@@ -108,6 +108,16 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     },
     gaps: ['Add Playwright behavior checks for the class-specific controls.'],
   },
+  'annual-document-review': {
+    validatedSpecVersion: '1.0.5',
+    coverage: {
+      status: 'validated',
+      validatedMode: 'workflow',
+      localModels: ['gemma4-e4b-q4'],
+      notes:
+        'Windows trial craftbook-annual-document-review-gemma4-e4b-q4-2026-12-02T03-56-05-133Z-w2js passed 12 checks. The saved binder and report distinguish the located title from the missing flood policy and name the next action.',
+    },
+  },
   'annotated-bibliography': {
     // Recipe mode: 0 of 280 scorecard runs ever drove this book, so every
     // pass measured freehand output (2026-10-06 eval review). Switched before
@@ -121,14 +131,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
         'Validated locally with gemma4-e4b-q8. The direct-worker run read the seeded source cards, wrote a six-entry bibliography in one pass, and passed all source coverage, structure, and anti-invention gates. Needs a citation-style linter for stronger formatting validation.',
     },
     gaps: ['Add an APA/MLA citation-style checker and ordering assertion.'],
-  },
-  'annual-document-review': {
-    coverage: {
-      status: 'implemented',
-      notes:
-        'Generated generic corpus smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
-    },
-    gaps: ['Add citation-resolution and word-band gates for this prose class.'],
   },
   'anomaly-scan': {
     coverage: {
@@ -475,6 +477,16 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     },
     gaps: ['Add Playwright/screenshot checks for result band and quote callout visibility.'],
   },
+  'celebration-day-plan': {
+    validatedSpecVersion: '1.0.0',
+    coverage: {
+      status: 'validated',
+      validatedMode: 'workflow',
+      localModels: ['gemma4-e4b-q4'],
+      notes:
+        'Windows trial craftbook-celebration-day-plan-gemma4-e4b-q4-2026-12-02T04-14-10-549Z-qp1q passed 13 checks. The schedule included three confirmed guests, both timed commitments, and the unassigned cleanup. The guest roster and budget were preserved.',
+    },
+  },
   'changelog-cut': {
     coverage: {
       status: 'validated',
@@ -776,17 +788,6 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     },
     gaps: ['Add Playwright checks for rendered chart marks and tooltip behavior.'],
   },
-  'dataset-clean': {
-    scenarioId: 'data-wrangle',
-    existingScenarioId: 'data-wrangle',
-    coverage: {
-      status: 'validated',
-      localModels: ['gemma4-e4b-q4'],
-      notes:
-        'Validated locally with gemma4-e4b-q8. The hand-authored data-wrangle scenario passed all 11 JSON/normalization/golden-record checks against seeded messy CSV fixtures. It still should record craftbook invocation attribution.',
-    },
-    gaps: ['Either force dataset-clean in the prompt or record the craftbook actually invoked.'],
-  },
   'db-index-tuning': {
     coverage: {
       status: 'validated',
@@ -1015,15 +1016,15 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     gaps: ['Run the task-attributed workflow across local model tiers.'],
   },
   'expense-categorize': {
+    validatedSpecVersion: '1.0.9',
     coverage: {
       status: 'validated',
-      localModels: ['gemma4-e4b-q4'],
+      validatedMode: 'workflow',
+      localModels: ['gemma4-e4b-q4', 'gemma4-12b-q4'],
       notes:
-        'Validated locally with gemma4-e4b-q8; generated data smoke spec passed 6 deterministic checks.',
+        'Windows trials 2026-12-02T05-43-41-072Z-nehw (E4B) and 2026-12-02T06-41-51-684Z-lq4f (12B) each passed 10 checks. Both reconciled the signed refund, unknown merchant and $57 net in the requested import format.',
     },
-    gaps: [
-      'MISMATCH: the craftbook builds an interactive index.html spreadsheet, but this eval grades a prose analysis.md the book never mentions. The artifact-task prompt drives the run, so it grades the prompt, but a model that invokes the book will build the wrong artifact. Realigning changes what this measures from office analysis to HTML app building — a suite-composition decision.',
-    ],
+    gaps: ['Exercise other statement and ledger formats.'],
   },
   'fact-check': {
     coverage: {
@@ -1080,13 +1081,16 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     gaps: ['Add Playwright behavior checks for the class-specific controls.'],
   },
   'folder-to-audio': {
+    validatedSpecVersion: '1.0.6',
     coverage: {
       status: 'validated',
       localModels: ['gemma4-e4b-q4'],
       notes:
-        'Validated locally with gemma4-e4b-q8; generated media smoke spec passed 5 deterministic checks.',
+        'Gemma 4 E4B Q4 completed the workflow and passed all 10 checks. Kokoro rendered two different announcements and Whisper verified the words of each linked recording.',
     },
-    gaps: ['Add active binary/media fixture assertions for deeper media-pipeline coverage.'],
+    gaps: [
+      'Exercise a chapter longer than the single speech-call limit with an installed assembly pipeline.',
+    ],
   },
   'forecast-model': {
     coverage: {
@@ -1479,22 +1483,24 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     ],
   },
   'meeting-minutes': {
+    validatedSpecVersion: '1.1.4',
     coverage: {
       status: 'validated',
+      validatedMode: 'workflow',
       localModels: ['gemma4-e4b-q4'],
       notes:
-        'Validated locally with gemma4-e4b-q8; generated corpus smoke spec passed 8 deterministic checks.',
+        'Windows trial 2026-12-02T06-08-26-884Z-om9i passed 10 checks in 83 seconds. The minutes distinguish the approved and rejected budgets, give the agreed printer deadline and leave the unspecified design deadline open.',
     },
-    gaps: ['Add citation-resolution and word-band gates for this prose class.'],
   },
   'meeting-notes-to-actions': {
+    validatedSpecVersion: '1.1.4',
     coverage: {
       status: 'validated',
+      validatedMode: 'workflow',
       localModels: ['gemma4-e4b-q4'],
       notes:
-        'Validated locally with gemma4-e4b-q8; generated corpus smoke spec passed 8 deterministic checks.',
+        'Windows trial 2026-12-02T04-46-16-185Z-sy49 passed 9 checks. The action list kept both owners and deadlines with their commitments and left the snack sign-up unassigned and undated.',
     },
-    gaps: ['Add citation-resolution and word-band gates for this prose class.'],
   },
   'meeting-summary-audio': {
     coverage: {
@@ -1606,12 +1612,14 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     gaps: ['Add active binary/media fixture assertions for deeper media-pipeline coverage.'],
   },
   'offer-compare': {
+    validatedSpecVersion: '1.0.6',
     coverage: {
-      status: 'implemented',
+      status: 'validated',
+      validatedMode: 'workflow',
+      localModels: ['gemma4-e4b-q4'],
       notes:
-        'Generated generic corpus smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
+        'Windows trial 2026-12-02T06-07-02-570Z-yxev passed 14 checks. The comparison preserved each salary and guaranteed remote schedule, treated the unknown bonus as open and recommended the offer that meets the caregiving requirement.',
     },
-    gaps: ['Add citation-resolution and word-band gates for this prose class.'],
   },
   'office-hours': {
     coverage: {
@@ -1704,7 +1712,7 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     coverage: {
       status: 'implemented',
       notes:
-        'The test.json sidecar can seed only text, so it proves the honest empty pass. photo-albums-real-photos (scenarios/photo-albums.ts) seeds JPEGs with EXIF capture dates and checks the look-back window; neither has run on a local model yet.',
+        'The catalog sidecar covers an empty album. photo-albums-real-photos (scenarios/photo-albums.ts) seeds JPEGs with EXIF capture dates and checks the look-back window. Both scenarios still need a local-model run.',
     },
     gaps: ['Run photo-albums-real-photos on a local model and record the result.'],
   },
@@ -1774,12 +1782,14 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     gaps: ['Add citation-resolution and word-band gates for this prose class.'],
   },
   'pre-departure-countdown': {
+    validatedSpecVersion: '1.0.7',
     coverage: {
-      status: 'implemented',
+      status: 'validated',
+      validatedMode: 'workflow',
+      localModels: ['gemma4-e4b-q4'],
       notes:
-        'Generated generic html-page smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
+        'Windows trial 2026-12-02T04-52-27-129Z-k7pr passed 13 checks. The countdown preserved the December 5 departure, correct weekdays and 10:40 sailing from Pier 4. An earlier trial got the date right but omitted the booking details, prompting the itinerary handoff change.',
     },
-    gaps: ['Add Playwright behavior checks for the class-specific controls.'],
   },
   'press-release': {
     coverage: {
@@ -1869,13 +1879,14 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     ],
   },
   'reading-list': {
+    validatedSpecVersion: '1.0.6',
     coverage: {
       status: 'validated',
+      validatedMode: 'workflow',
       localModels: ['gemma4-e4b-q4'],
       notes:
-        'Validated locally with gemma4-e4b-q8; generated corpus smoke spec passed 8 deterministic checks.',
+        'Windows trial 2026-12-02T05-54-21-060Z-g21c passed 11 checks. Both available library books appear in the requested learning order with their correct shelf locators.',
     },
-    gaps: ['Add citation-resolution and word-band gates for this prose class.'],
   },
   'receipt-ocr-ledger': {
     coverage: {
@@ -1995,13 +2006,15 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     gaps: ['Add repeated-seed and second-model validation for broader confidence.'],
   },
   'resume-cv': {
+    validatedSpecVersion: '1.0.8',
     coverage: {
       status: 'validated',
+      validatedMode: 'workflow',
       localModels: ['gemma4-e4b-q4'],
       notes:
-        'Validated locally with gemma4-e4b-q8; generated HTML smoke spec passed 6 deterministic checks.',
+        'Gemma 4 E4B Q4 completed the résumé workflow on Windows in trial 2026-12-02T08-33-55-695Z-8ahz. All 18 checks passed, including the supplied candidate identity, contact details and supported achievements in the final HTML.',
     },
-    gaps: ['Add Playwright behavior checks for the class-specific controls.'],
+    gaps: ['Repeat with another model and a candidate whose background omits contact details.'],
   },
   'reviewer-loop': {
     coverage: {
@@ -2091,12 +2104,14 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     gaps: ['Connect the fictional-sdk simulator to a direct sdk-wrapper craftbook run.'],
   },
   'seasonal-maintenance-sweep': {
+    validatedSpecVersion: '1.0.7',
     coverage: {
-      status: 'implemented',
+      status: 'validated',
+      validatedMode: 'workflow',
+      localModels: ['gemma4-e4b-q4'],
       notes:
-        'Generated generic external smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
+        'Windows trial 2026-12-02T06-05-27-603Z-zgwg passed 13 checks. The calendar check ran in the workflow, and the report preserved the weekend task, open plumbing call and recent service.',
     },
-    gaps: ['Add active fake CLI/HTTP execution modes for deeper integration coverage.'],
   },
   'security-architecture-review': {
     mode: 'workflow',
@@ -2237,15 +2252,14 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     gaps: ['Add citation-resolution and word-band gates for this prose class.'],
   },
   'subscription-audit': {
+    validatedSpecVersion: '1.0.8',
     coverage: {
       status: 'validated',
+      validatedMode: 'workflow',
       localModels: ['gemma4-e4b-q4'],
       notes:
-        'Validated locally with gemma4-e4b-q8; generated data smoke spec passed 6 deterministic checks.',
+        'Windows trial 2026-12-02T07-55-02-918Z-a1jp passed 15 checks, including workflow completion. The spending and savings reconcile to the listed subscriptions and the one-off repair is excluded.',
     },
-    gaps: [
-      'MISMATCH: the craftbook builds an interactive index.html spreadsheet, but this eval grades a prose analysis.md the book never mentions. The artifact-task prompt drives the run, so it grades the prompt, but a model that invokes the book will build the wrong artifact. Realigning changes what this measures from office analysis to HTML app building — a suite-composition decision.',
-    ],
   },
   'subtitle-generator': {
     coverage: {
@@ -2410,12 +2424,14 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     gaps: ['Add active binary/media fixture assertions for deeper media-pipeline coverage.'],
   },
   'visit-prep': {
+    validatedSpecVersion: '1.0.7',
     coverage: {
-      status: 'implemented',
+      status: 'validated',
+      validatedMode: 'workflow',
+      localModels: ['gemma4-e4b-q4'],
       notes:
-        'Generated generic html-page smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
+        'Windows trial 2026-12-02T04-47-42-728Z-g43q passed 16 checks. The report dated the selected follow-up December 9, 2026, carried the household question forward and kept the active and stopped items separate. The saved source records were unchanged.',
     },
-    gaps: ['Add Playwright behavior checks for the class-specific controls.'],
   },
   'voiceover-script': {
     coverage: {
@@ -2454,12 +2470,15 @@ export const CRAFTBOOK_EVAL_OVERRIDES: Record<string, CraftbookEvalOverride> = {
     gaps: ['Add active fake CLI/HTTP execution modes for deeper integration coverage.'],
   },
   'weekly-menu-plan': {
+    validatedSpecVersion: '1.1.0',
     coverage: {
-      status: 'implemented',
+      status: 'validated',
+      validatedMode: 'workflow',
+      localModels: ['gemma4-e4b-q4'],
       notes:
-        'Generated generic html-page smoke spec. Needs local-model validation and, where listed, richer simulator/runtime gates before full confidence.',
+        'Meal Planner 1.2.0, Windows trial craftbook-weekly-menu-plan-gemma4-e4b-q4-2026-12-02T04-16-21-105Z-5xxa. The workflow passed all 17 checks with seven saved dinners, individual ingredients, the three expected groceries and the original pantry. The installed llama.cpp revision was b1b770d9.',
     },
-    gaps: ['Add Playwright behavior checks for the class-specific controls.'],
+    gaps: ['Repeat on additional model tiers and with a kitchen that needs no purchases.'],
   },
   'weekly-pipeline-review': {
     coverage: {

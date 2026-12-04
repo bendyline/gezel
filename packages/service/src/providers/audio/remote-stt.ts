@@ -52,6 +52,7 @@ export class RemoteSttProvider implements SpeechToTextProvider {
         ...(model ? { model } : {}),
         ...(input.language ? { language: input.language } : {}),
         ...(input.prompt ? { prompt: input.prompt } : {}),
+        ...(input.timestamps ? { timestamps: true } : {}),
       }),
     });
     if (!res.ok) {

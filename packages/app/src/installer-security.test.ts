@@ -113,7 +113,7 @@ describe('Windows machine-service installer security', () => {
     const pop = hook.slice(popStart, hook.indexOf('!macroend', popStart));
     expect(pop).toContain('Pop $0');
     expect(pop).toContain('${If} $0 == "error"');
-    expect(hook.match(/!insertmacro PopAclToolExit/g)).toHaveLength(2);
+    expect(hook.match(/!insertmacro PopAclToolExit/g)).toHaveLength(3);
     expect(
       hook.match(/!insertmacro GrantServiceSid [^\n]*\r?\n\s*\$\{If\} \$0 != 0\r?\n/g),
     ).toHaveLength(4);
@@ -380,8 +380,8 @@ describe('Windows machine-service installer security', () => {
   it("removes only Gezel's own Office registrations, and never on upgrade", () => {
     const uninstallStart = position('!macro customUnInstall');
     const uninstall = hook.slice(uninstallStart, hook.indexOf('!macroend', uninstallStart));
-    const guard = uninstall.indexOf('${ifNot} ${isUpdated}');
     const office = uninstall.indexOf("'HKCU:\\Software\\Microsoft\\Office\\16.0\\WEF\\Developer'");
+    const guard = uninstall.lastIndexOf('${ifNot} ${isUpdated}', office);
     expect(guard).toBeGreaterThanOrEqual(0);
     expect(office).toBeGreaterThan(guard);
     const block = uninstall.slice(guard, uninstall.indexOf('${EndIf}\n  ${EndIf}', guard));
@@ -397,6 +397,95 @@ describe('Windows machine-service installer security', () => {
     expect(block).not.toContain('LocalMachine');
     // NSIS needs `$$` for a literal PowerShell `$`.
     expect(block).not.toMatch(/[^$]\$k\b/);
+  });
+
+  // An uninstall left the 35,000-file service tree behind and deleted the
+  // attestation that lets an install skip it, so reinstalling secured every one
+  // of those files again (11 minutes of 15) before replacing them all.
+  it('removes the service tree on a real uninstall, never on upgrade', () => {
+    const uninstallStart = position('!macro customUnInstall');
+    const uninstall = hook.slice(uninstallStart, hook.indexOf('!macroend', uninstallStart));
+    const removals = uninstall.match(/!insertmacro RemoveCodeTree "[^"]*"/g);
+    expect(removals).toEqual([
+      '!insertmacro RemoveCodeTree "service"',
+      '!insertmacro RemoveCodeTree "service.previous"',
+    ]);
+
+    // Code only: the models, shared projects, logs and config beside it stay.
+    const first = uninstall.indexOf('!insertmacro RemoveCodeTree');
+    const guard = uninstall.lastIndexOf('${ifNot} ${isUpdated}', first);
+    expect(guard).toBeGreaterThanOrEqual(0);
+    expect(uninstall.slice(guard, first)).not.toContain('${EndIf}');
+    expect(uninstall.lastIndexOf('!insertmacro RemoveCodeTree')).toBeLessThan(
+      uninstall.indexOf('${EndIf}', guard),
+    );
+
+    // Only once the service is gone and the root checked, and before the
+    // attestation is withdrawn with the rest of the state key.
+    const stillRegistered = uninstall.indexOf('Goto SkipUninstallRuntimeCleanup');
+    expect(uninstall.indexOf('!insertmacro RemoveGezelService')).toBeLessThan(stillRegistered);
+    expect(stillRegistered).toBeLessThan(first);
+    expect(uninstall.indexOf('!insertmacro RejectReparsePoint "${GEZEL_DATA_DIR}" ')).toBeLessThan(
+      first,
+    );
+    expect(first).toBeLessThan(uninstall.indexOf('DeleteRegKey SHELL_CONTEXT'));
+
+    // Through the handle-based helper, below the data root only, and best
+    // effort: a daemon another account still runs holds its native addons.
+    const macroStart = position('!macro RemoveCodeTree CHILD');
+    const macro = hook.slice(macroStart, hook.indexOf('!macroend', macroStart));
+    expect(macro).toContain(
+      `nsExec::ExecToLog '"\${GEZEL_ACL_TOOL}" remove-tree -Root "\${GEZEL_DATA_DIR}" -Child "\${CHILD}"'`,
+    );
+    expect(macro).not.toContain('Goto');
+    expect(macro).not.toContain('MessageBox');
+    const code = hook.split(/\r?\n/).filter((line) => !line.trim().startsWith(';'));
+    expect(code.filter((line) => /\bRMDir\b/.test(line))).toEqual([]);
+    expect(hook.match(/!insertmacro RemoveCodeTree/g)).toHaveLength(2);
+  });
+
+  // electron-builder hides the details list and runs an interactive install
+  // under SetDetailsPrint none, so nothing in customInstall reached the person:
+  // an install that spent 11 minutes securing folders looked hung.
+  it('names each long step on the line above the progress bar, in plain words', () => {
+    const macroStart = position('!macro GezelStatus TEXT');
+    const macro = hook.slice(macroStart, hook.indexOf('!macroend', macroStart));
+    const textOnly = macro.indexOf('SetDetailsPrint textonly');
+    const print = macro.indexOf('DetailPrint "${TEXT}"');
+    expect(textOnly).toBeGreaterThanOrEqual(0);
+    expect(print).toBeGreaterThan(textOnly);
+    expect(macro.indexOf('SetDetailsPrint lastused')).toBeGreaterThan(print);
+    // Nothing else may change the mode and leave it changed.
+    expect(hook.match(/^\s*SetDetailsPrint\s/gm)).toHaveLength(2);
+
+    const statuses = [...hook.matchAll(/!insertmacro GezelStatus "([^"]*)"/g)];
+    for (const [, text = ''] of statuses) {
+      expect(text).toMatch(/\.\.\.$/);
+      expect(text).not.toMatch(/[\\$]|GezelService|ACL|reparse|bundle/i);
+    }
+
+    // The step each one announces follows it, with no other status between.
+    const customInstallStart = position('!macro customInstall');
+    const customInstall = hook.slice(
+      customInstallStart,
+      hook.indexOf('!macroend', customInstallStart),
+    );
+    for (const step of [
+      '!insertmacro RemoveGezelService',
+      dataRootSweep,
+      '--dest="${GEZEL_SERVICE_TREE}" --force',
+      '!insertmacro PublishServiceTree',
+      'sc.exe" start ${GEZEL_SERVICE_NAME}',
+    ]) {
+      const at = customInstall.indexOf(step);
+      expect(at, `customInstall is missing: ${step}`).toBeGreaterThanOrEqual(0);
+      const status = customInstall.lastIndexOf('!insertmacro GezelStatus', at);
+      expect(status, `no status before: ${step}`).toBeGreaterThanOrEqual(0);
+      expect(
+        customInstall.slice(status, at).split('\n').length,
+        `the status before ${step} belongs to an earlier step`,
+      ).toBeLessThanOrEqual(3);
+    }
   });
 
   it('re-publishes preserved shared models for standalone use during uninstall', () => {

@@ -1,6 +1,7 @@
 // gezel-acl.exe: the Windows installer's permission helper. NSIS runs it
-// elevated to repair the machine data tree (ResetTreeAcl.cs) and to grant the
-// service SID its directories (GrantServiceSid.cs).
+// elevated to repair the machine data tree (ResetTreeAcl.cs), to grant the
+// service SID its directories (GrantServiceSid.cs), and to remove the service
+// code when the app is uninstalled (RemoveTree.cs).
 //
 // It is compiled at build time and Authenticode-signed with the rest of the
 // payload, replacing two PowerShell scripts that compiled the same C# with
@@ -11,8 +12,10 @@
 //   gezel-acl reset-tree-acl -Root <dir> [-KeepSealedChild <name> -SealedSha <sha256>]
 //                            [-SeparateZones <name,name>] [-OpenZones <name,name>]
 //   gezel-acl grant-service-sid -Path <dir> -Service <name> -Grant <specs>
+//   gezel-acl remove-tree -Root <dir> -Child <name>
 //
-// Exit 0 on success, 1 when the operation was refused, 2 on a usage error.
+// Exit 0 on success, 1 when the operation was refused or left something
+// behind, 2 on a usage error.
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -47,6 +50,12 @@ namespace Gezel.Installer
                         new[] { "Path", "Service", "Grant" }, new[] { "Path", "Service", "Grant" });
                     return options == null ? 2 : GrantSid(options);
                 }
+                case "remove-tree":
+                {
+                    Dictionary<string, string> options = Options(args,
+                        new[] { "Root", "Child" }, new[] { "Root", "Child" });
+                    return options == null ? 2 : Remove(options);
+                }
                 default:
                     return Usage("unknown command " + args[0]);
             }
@@ -59,6 +68,7 @@ namespace Gezel.Installer
                 "usage: gezel-acl reset-tree-acl -Root <dir> [-KeepSealedChild <name> -SealedSha <sha256>] [-SeparateZones <names>] [-OpenZones <names>]");
             Console.Error.WriteLine(
                 "       gezel-acl grant-service-sid -Path <dir> -Service <name> -Grant <specs>");
+            Console.Error.WriteLine("       gezel-acl remove-tree -Root <dir> -Child <name>");
             return 2;
         }
 
@@ -163,6 +173,27 @@ namespace Gezel.Installer
             catch (Exception error)
             {
                 Console.Error.WriteLine("[grant-service-sid] " + path + " : " + error.Message);
+                return 1;
+            }
+        }
+
+        static int Remove(Dictionary<string, string> options)
+        {
+            string path = options["Root"] + "\\" + options["Child"];
+            try
+            {
+                ResetTreeAcl.EnablePrivileges();
+                RemoveTree.Result result = RemoveTree.Run(options["Root"], options["Child"], null);
+                Console.WriteLine("[remove-tree] Removed " + result.Removed + " entries of " + path + ".");
+                if (result.Left.Count == 0) return 0;
+                Console.Error.WriteLine("[remove-tree] Left " + result.Left.Count + " entries of " + path + ":");
+                for (int i = 0; i < result.Left.Count && i < 5; i++)
+                    Console.Error.WriteLine("[remove-tree]   " + result.Left[i]);
+                return 1;
+            }
+            catch (Exception error)
+            {
+                Console.Error.WriteLine("[remove-tree] " + path + " : " + error.Message);
                 return 1;
             }
         }

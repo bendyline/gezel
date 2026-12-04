@@ -287,5 +287,8 @@ test('checkers: create from gallery, move on the board, the reaction summons the
   await expect(board.locator('[data-square="g7"] .piece.red')).toBeVisible({ timeout: 10_000 });
   await expect(board.getByText('Red c3xg7')).toBeVisible();
   await expect(completedAssistantTurns).toHaveCount(2, { timeout: 30_000 });
-  await captureScreenshot(page, { path: '/tmp/gezel-checkers-board.png', fullPage: false });
+  await captureScreenshot(page, {
+    path: join(appRoot, 'screenshots', 'gezel-checkers-board.png'),
+    fullPage: false,
+  });
 });

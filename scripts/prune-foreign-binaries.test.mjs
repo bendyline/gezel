@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-import { pruneForeignBinaries, pruneReason } from './prune-foreign-binaries.mjs';
+import { filePruneReason, pruneForeignBinaries, pruneReason } from './prune-foreign-binaries.mjs';
 
 const target = { platform: 'darwin', arch: 'arm64' };
 
@@ -39,6 +39,47 @@ describe('pruneReason', () => {
     assert.equal(pruneReason('linux-extras', 'x', target), null);
     assert.equal(pruneReason('node_modules', 'x', target), null);
     assert.equal(pruneReason('docs-darwin-x64', 'ordinary-parent', target), null);
+    assert.equal(pruneReason('win10', 'x', target), null);
+    assert.equal(pruneReason('win10-extras', 'x', target), null);
+  });
+
+  it("reads node-pty's win10-<arch> ConPTY folders as Windows", () => {
+    const windowsArm = { platform: 'win32', arch: 'arm64' };
+    assert.match(pruneReason('win10-x64', '1.23.251008001', target), /foreign platform \(win32\)/);
+    assert.match(pruneReason('win10-x64', '1.23.251008001', windowsArm), /foreign arch \(x64\)/);
+    assert.equal(pruneReason('win10-arm64', '1.23.251008001', windowsArm), null);
+  });
+});
+
+describe('filePruneReason', () => {
+  it("drops pnpm's Windows fastlist helpers everywhere but Windows", () => {
+    for (const name of ['fastlist-0.3.0-x64.exe', 'fastlist-0.3.0-x86.exe']) {
+      assert.match(filePruneReason(name, 'vendor', target), /foreign platform \(win32\)/);
+      assert.match(filePruneReason(name, 'vendor', { platform: 'linux', arch: 'x64' }), /win32/);
+      assert.equal(filePruneReason(name, 'vendor', { platform: 'win32', arch: 'arm64' }), null);
+    }
+  });
+
+  it('matches only the listed folder and names', () => {
+    assert.equal(filePruneReason('fastlist-0.3.0-x64.exe', 'bin', target), null);
+    assert.equal(filePruneReason('helper.exe', 'vendor', target), null);
+    assert.equal(filePruneReason('fastlist.js', 'vendor', target), null);
+  });
+
+  it('removes the helpers in a staged pnpm tree', async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'gezel-prune-files-'));
+    try {
+      await mkdir(join(scratch, 'dist/vendor'), { recursive: true });
+      await writeFile(join(scratch, 'dist/vendor/fastlist-0.3.0-x64.exe'), Buffer.alloc(512));
+      await writeFile(join(scratch, 'dist/pnpm.mjs'), 'export {};');
+      const { removed, bytes } = await pruneForeignBinaries(scratch, target);
+      assert.equal(removed.length, 1);
+      assert.equal(bytes, 512);
+      assert.equal(existsSync(join(scratch, 'dist/vendor/fastlist-0.3.0-x64.exe')), false);
+      assert.equal(existsSync(join(scratch, 'dist/pnpm.mjs')), true);
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
   });
 });
 

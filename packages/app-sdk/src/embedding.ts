@@ -3,6 +3,7 @@ import { type TextOptions, type TextRequest, streamEmbeddingText } from './embed
 import { GezelSdkError } from './errors.js';
 import type { KnowledgeClient } from './knowledge-client.js';
 import { type ModelManager, type PrepareModelOptions, notify, sdkError } from './model-manager.js';
+import type { RunTurnInput, RunTurnOptions, RunTurnResult } from './turn.js';
 import type { RequestOptions } from './types.js';
 export type { TextRequest, TextOptions, TextEvent } from './embedding-text.js';
 
@@ -198,6 +199,14 @@ export function createEmbedding(options: EmbeddingOptions) {
     },
     streamText(request: TextRequest, opts: TextOptions = {}) {
       return streamEmbeddingText(run, request, opts);
+    },
+    /**
+     * `GezelApp.runTurn` under this embedding's lifecycle: it connects on
+     * first use, and disabling, suspending or closing the embedding stops
+     * the turn.
+     */
+    runTurn(input: RunTurnInput, opts: RunTurnOptions = {}): Promise<RunTurnResult> {
+      return run(opts.signal, (value, signal) => value.app.runTurn(input, { ...opts, signal }));
     },
   };
 }

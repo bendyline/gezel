@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir, totalmem } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import {
   ChatModelTuningSchema,
@@ -12,7 +12,7 @@ import {
   type Task,
   ds4FitsFullResidency,
 } from '@bendyline/gezel';
-import type { GezelClient } from '@bendyline/gezel-client/node';
+import { type GezelClient, systemSharedAssetsDir } from '@bendyline/gezel-client/node';
 import { startAutoAnswerer } from './auto-answer.ts';
 import { modelLlamaCppUbatchSize } from './chat-model-manifest.ts';
 import { keepCodexRollouts } from './codex-rollouts.ts';
@@ -47,7 +47,13 @@ import { loadModelEvalHints } from './model-eval-hints.ts';
 import { chatModelDs4RuntimeHints } from './model-sources.ts';
 import { classifyEvalModelTier, modelBillionsForEval } from './model-tier.ts';
 import type { ResolvedBinary } from './native-bin.ts';
-import { repoRoot, resolveDs4Binary, resolveLlamaBinary, resolveSdBinary } from './native-bin.ts';
+import {
+  repoRoot,
+  resolveDs4Binary,
+  resolveLlamaBinary,
+  resolveSdBinary,
+  resolveWhisperBinary,
+} from './native-bin.ts';
 import {
   PerfCollector,
   type TrialMetrics,
@@ -596,6 +602,7 @@ export async function runTrial(
 
   let llamaBin: string | undefined;
   let sdBin: string | undefined;
+  let whisperBin: string | undefined;
   let resolvedLlama: ResolvedBinary | undefined;
   try {
     if (engine === 'llama-cpp') {
@@ -622,6 +629,10 @@ export async function runTrial(
         );
       }
       log(`[trial] sd-server=${sdBin}`);
+    }
+    if (scenario.requiresSpeechRecognition) {
+      whisperBin = resolveWhisperBinary();
+      log(`[trial] whisper-server=${whisperBin}`);
     }
   } catch (err) {
     return finalize({
@@ -939,6 +950,22 @@ export async function runTrial(
     ...(opts.retrieval ? { relevanceModel: opts.retrieval.relevanceModel ?? null } : {}),
     ...(opts.taskStrategy ? { taskStrategy: opts.taskStrategy } : {}),
   });
+  if (whisperBin) {
+    mergedExtraEnv.GEZEL_WHISPER_SERVER_BIN = whisperBin;
+    mergedExtraEnv.GEZEL_WHISPER_SERVER_URL = '';
+  }
+  if (scenario.usesImageRecognition) mergedExtraEnv.GEZEL_RECOGNITION_SERVER_URL = '';
+  if (whisperBin || scenario.usesImageRecognition || scenario.requiresSpeechSynthesis) {
+    const assets = process.env.GEZEL_SHARED_ASSETS_DIR ?? systemSharedAssetsDir();
+    if (assets) mergedExtraEnv.GEZEL_SHARED_ASSETS_DIR = assets;
+    mergedExtraEnv.GEZEL_READONLY_MODEL_HOMES = [
+      process.env.GEZEL_READONLY_MODEL_HOMES,
+      opts.modelSourceHome,
+      cacheRoot,
+    ]
+      .filter(Boolean)
+      .join(delimiter);
+  }
   if (opts.qualification) {
     mergedExtraEnv.GEZEL_EVAL_OBSERVE = '1';
     mergedExtraEnv.GEZEL_EVAL_API_PROVIDER = engine;
@@ -1438,6 +1465,23 @@ export async function runTrial(
         }
       : {};
     if (scenario.setup) {
+      if (scenario.usesImageRecognition) {
+        const recognition = await client.getRecognitionHealth();
+        log(
+          `[trial] image recognition=${recognition.state} ${recognition.modelId ?? recognition.detail ?? ''}`.trim(),
+        );
+      }
+      if (scenario.requiresSpeechRecognition || scenario.requiresSpeechSynthesis) {
+        const { stt, tts } = await client.getAudioEngineStatus();
+        if (scenario.requiresSpeechSynthesis && tts.status !== 'ok')
+          throw new Error(
+            `Local speech synthesis is unavailable (${tts.status}). ${tts.error ?? 'Install Kokoro in Settings → Audio.'}`,
+          );
+        if (scenario.requiresSpeechRecognition && stt.status !== 'ok')
+          throw new Error(
+            `Local speech recognition is unavailable (${stt.status}). ${stt.error ?? 'Install a Whisper model in Settings → Audio.'}`,
+          );
+      }
       log('[trial] running scenario setup hook');
       const setupTimeoutMs = scenario.setupTimeoutMs ?? DEFAULT_SETUP_TIMEOUT_MS;
       await runScenarioSetupWithTimeout(
@@ -1620,7 +1664,7 @@ export async function runTrial(
       failureMode = 'setup-timeout';
       log(`[trial] setup timeout: ${reason}`);
     } else {
-      reason = `runner crashed: ${err instanceof Error ? err.message : String(err)}`;
+      reason = `runner crashed: ${describeSendFailure(err)}`;
       failureMode = 'crash';
       log(`[trial] crash: ${reason}`);
     }

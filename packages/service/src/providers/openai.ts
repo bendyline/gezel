@@ -323,6 +323,12 @@ export class OpenAISession extends StreamingSessionBase implements LLMSession {
           input,
           stream: true,
           store: true,
+          // The conversation lives server-side behind `previous_response_id`,
+          // so nothing here can shorten it. Left at the API's default
+          // (`disabled`), a thread that outgrew the window failed with a 400
+          // on that turn and on every turn after it. `auto` has the server
+          // drop the oldest items instead.
+          truncation: 'auto',
         };
         // `previous_response_id` carries conversation items server-side but
         // NOT `instructions` — the Responses API docs: instructions "will not

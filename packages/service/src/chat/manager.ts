@@ -63,6 +63,13 @@ import {
   parseImageSettingsFromText,
   withoutImageSizeKeys,
 } from '@bendyline/gezel';
+import {
+  ADDED_CHARS_PER_TOKEN,
+  UNMEASURED_CHARS_PER_TOKEN,
+  turnRoomTokens,
+  turnStartCompactRatio,
+  turnStartCompactTokens,
+} from '@bendyline/gezel';
 import type {
   FileTurnIntent,
   MapRepoResponse,
@@ -100,6 +107,7 @@ import {
   type ModelTier,
   NEW_THREAD_TITLE,
   type NewProjectMode,
+  type PendingGezelMessage,
   type ProjectFileEntry,
   type Question,
   type ScriptMeta,
@@ -135,6 +143,7 @@ import {
   isTaskWorkAllowed,
   launchFitsNow,
   leaksUntaggedReasoning,
+  modelContextMessages,
   modelRunsOnThisComputer,
   normalizeCodexPermissionMode,
   nowIso,
@@ -156,6 +165,7 @@ import {
   resolveSecurityPolicy,
   roleDeliverableScripts,
   sameSessionSubject,
+  shortenedForFitNotice,
   stepTurnSteering,
   taskContractMode,
   taskEffectiveStatus,
@@ -196,7 +206,11 @@ import {
 import { SCRIPT_DENY_NET_BOUNDARY_ENV, SCRIPT_NETWORK_ALLOWED_ENV } from '@bendyline/gezel-mcp';
 import { gezelPaths } from '@bendyline/gezel/paths';
 import type { SessionQueueState } from '@bendyline/gezel/queue-status';
-import { SessionSendQueue, isProviderRateLimitError } from '@bendyline/gezel/runtime';
+import {
+  HttpStatusError,
+  SessionSendQueue,
+  isProviderRateLimitError,
+} from '@bendyline/gezel/runtime';
 import { createAppToolRelayTransport } from '../app-tools/relay-mcp-transport.js';
 import {
   type AppToolBinding,
@@ -218,11 +232,7 @@ import {
 } from '../memory/extractor.js';
 import type { MemoryManager } from '../memory/manager.js';
 import { renderRecallBlock, runAutoRecall } from '../memory/recall.js';
-import {
-  markSessionSummarized,
-  renderTranscript,
-  summarizeSessionForMemory,
-} from '../memory/summarizer.js';
+import { markSessionSummarized, summarizeSessionForMemory } from '../memory/summarizer.js';
 import { reconcileDefaultModel } from '../models/default-model-fallback.js';
 import { hasObservationTables } from '../observations/query.js';
 import { type PreviewLogBuffer, formatPreviewLogPrelude } from '../preview-log/buffer.js';
@@ -467,16 +477,11 @@ import {
   describeDelegateFailureForAsker,
 } from './consultation.js';
 import {
-  CONTEXT_COMPACT_RATIO,
   type CompactSessionNowResult,
   ContextCompactor,
+  condenseEarlierTurns,
 } from './context-compaction.js';
-import {
-  CONTEXT_FORCEFIT_RATIO,
-  FORCEFIT_CHARS_PER_TOKEN,
-  FORCEFIT_MARKER,
-  fitMessagesToBudget,
-} from './context-forcefit.js';
+import { fitMessagesToBudget } from './context-forcefit.js';
 import { CraftbookOfferCache } from './craftbook-offer-cache.js';
 import { triggerCandidatesFromListing, triggerPhrasePlan } from './craftbook-trigger-route.js';
 import { crewHireText, crewIntroductionText } from './crew-introduction.js';
@@ -884,6 +889,7 @@ function buildUserTurnMessage(
   userText: string,
   opts:
     | (Parameters<typeof resolveTurnMessageOrigin>[0] & {
+        handoffId?: string;
         hidden?: boolean;
         draftId?: string;
         relayedImages?: NonNullable<ChatMessage['relayedImages']>;
@@ -891,7 +897,7 @@ function buildUserTurnMessage(
     | undefined,
 ): ChatMessage {
   return {
-    id: randomUUID(),
+    id: opts?.handoffId ?? randomUUID(),
     role: 'user',
     content: userText,
     at: nowIso(),
@@ -978,6 +984,13 @@ interface LiveSessionState {
   retrievalProbeHashes?: Set<string>;
   /** Live LLM session. May be rebuilt on provider reset or resume failure. */
   session: LLMSession | null;
+  /**
+   * Set while the live session was built from a forced fit: how many
+   * characters that fit took out of what the saved thread holds. The next fit
+   * on the same session has to take out that much and more; any other
+   * rebuild replays the thread uncut and starts from nothing.
+   */
+  contextFit?: { session: LLMSession; savedChars: number } | undefined;
   /** Model shared by provider binding, prompt construction, and live telemetry. */
   effectiveModel?: string;
   /** Snapshot of the gezel's about at the moment the live session was built. */
@@ -1644,6 +1657,7 @@ export class ChatManager extends LocalEngineRuntime {
   private readonly afterSessionIdle = new Map<string, Array<() => void>>();
   /** Serializes read-modify-write on the whole-file parked-handoff queue. */
   private readonly pendingHandoffLock = new KeyedLock();
+  private readonly activeHandoffs = new Set<string>();
   /**
    * One live async file handoff per sender/target/project/path/intent. Models can
    * emit the same `message_gezel` call several times while the sender turn
@@ -3199,8 +3213,9 @@ export class ChatManager extends LocalEngineRuntime {
     if (!adapter || typeof adapter.warm !== 'function') return;
     // Build the warm-message list from the session's persisted history.
     // Same shape the engine sees on a real send — just minus the
-    // user's next message (which doesn't exist yet).
-    const messages = record.messages
+    // user's next message (which doesn't exist yet). The thread keeps the
+    // turns a summary replaced; a real send starts from the summary.
+    const messages = modelContextMessages(record.messages)
       .filter((m) => m.role === 'user' || m.role === 'assistant')
       .map((m) => ({
         role: m.role as 'user' | 'assistant',
@@ -3492,8 +3507,17 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   /** The connections this conversation read that still keep their data here. */
-  async keptLocalSources(sessionId: string): Promise<KeptLocalSource[]> {
-    const record = await this.getSessionRecord(sessionId).catch(() => null);
+  async keptLocalSources(
+    sessionId: string,
+    options?: { requireSession: boolean },
+  ): Promise<KeptLocalSource[]> {
+    const record = await this.getSessionRecord(sessionId);
+    if (!record && options?.requireSession) {
+      throw new HttpStatusError(
+        'Gezel cannot verify this conversation’s local-only protections.',
+        503,
+      );
+    }
     return this.keptLocal.active(record?.keptLocal);
   }
 
@@ -3568,7 +3592,7 @@ export class ChatManager extends LocalEngineRuntime {
    */
   private async keptLocalFingerprint(record: ChatSession): Promise<string> {
     if (await this.recordRunsHere(record)) return '';
-    const areas = await this.keptLocal.areas(record.projectId).catch(() => []);
+    const areas = await this.keptLocal.areas(record.projectId);
     return areas.map((area) => area.path).join('\n');
   }
 
@@ -3576,7 +3600,7 @@ export class ChatManager extends LocalEngineRuntime {
   private async withholdTurnImages(
     record: ChatSession,
   ): Promise<{ withholdImage?: (ref: string) => Promise<string | null> }> {
-    const areas = await this.keptLocal.areas(record.projectId).catch(() => []);
+    const areas = await this.keptLocal.areas(record.projectId);
     if (areas.length === 0) return {};
     const runsHere = await this.recordRunsHere(record);
     return {
@@ -5166,17 +5190,22 @@ export class ChatManager extends LocalEngineRuntime {
           .then((entries) => entries.filter((e) => !e.isDirectory).map((e) => e.path));
       }
     }
-    const { seed, dispatchStep, requiresExactOutcome, artifactCheckpointOutcome } =
-      buildStepDispatchSeed({
-        ...(args.kind ? { kind: args.kind } : {}),
-        task: taskRecord,
-        taskRef: args.taskRef,
-        stepId: dispatchStepId,
-        selfHandoff,
-        ...(fromGezelDisplayName ? { fromGezelDisplayName } : {}),
-        resumedExisting,
-        persistedArtifacts,
-      });
+    const {
+      seed,
+      outputInstruction,
+      dispatchStep,
+      requiresExactOutcome,
+      artifactCheckpointOutcome,
+    } = buildStepDispatchSeed({
+      ...(args.kind ? { kind: args.kind } : {}),
+      task: taskRecord,
+      taskRef: args.taskRef,
+      stepId: dispatchStepId,
+      selfHandoff,
+      ...(fromGezelDisplayName ? { fromGezelDisplayName } : {}),
+      resumedExisting,
+      persistedArtifacts,
+    });
     // Fire-and-forget: the voorman's MCP tool call doesn't need to wait for
     // Maya's first turn to return. `send` already publishes error + done
     // events on its own bus, so a failure just surfaces in Maya's session
@@ -5308,7 +5337,7 @@ export class ChatManager extends LocalEngineRuntime {
                       attempt: attempt - 1,
                       of: maxHandoffSendAttempts - 1,
                     })
-                  : `The automatic handoff turn failed before this active step completed. Retry step \`${dispatchStepId}\` now (bounded recovery ${attempt - 1}/${maxHandoffSendAttempts - 1}). Follow the exact step procedure already in your prompt, use its required tools, and persist only its declared output.`;
+                  : `The automatic handoff turn failed before this active step completed. Retry step \`${dispatchStepId}\` now (bounded recovery ${attempt - 1}/${maxHandoffSendAttempts - 1}). Follow the exact step procedure already in your prompt and use its required tools.${outputInstruction || ' Persist only its declared output.'}`;
           shardLeftStepOpen = false;
           rateLimitRetryPending = false;
           const sendStartedAt = nowIso();
@@ -5570,15 +5599,19 @@ export class ChatManager extends LocalEngineRuntime {
    * return promptly. Failures surface in the target's session (via its
    * own error/done events), not as a tool-call error in the sender's chat.
    */
-  async messageGezel(args: MessageGezelArgs): Promise<{
+  async messageGezel(
+    args: MessageGezelArgs,
+    recovery?: PendingGezelMessage,
+  ): Promise<{
     sessionId: string;
     toGezelName: string;
     toGezelId: string;
     deliveryState: 'parked' | 'dispatched';
     deduplicated?: boolean;
   }> {
-    const fromRec = args.fromSessionId
-      ? await this.getSessionRecord(args.fromSessionId).catch(() => null)
+    const sourceSessionId = args.fromSessionId ?? recovery?.fromSessionId;
+    const fromRec = sourceSessionId
+      ? await this.getSessionRecord(sourceSessionId).catch(() => null)
       : null;
     let projectId = args.projectId;
     if (!projectId) projectId = fromRec?.projectId;
@@ -5661,16 +5694,18 @@ export class ChatManager extends LocalEngineRuntime {
       );
     }
 
-    const fileHandoffKey = requestedFilePath
-      ? [
-          args.fromSessionId ?? args.fromGezelId,
-          target.id,
-          projectId,
-          normalizeExpectedDeliverablePath(requestedFilePath),
-          fileHandoffIntentKey(args.text),
-          JSON.stringify(args.fileTurnIntent ?? null),
-        ].join('\u0000')
-      : null;
+    // Each parked record was accepted independently. Recovery deduplicates by its durable id.
+    const fileHandoffKey =
+      requestedFilePath && !recovery
+        ? [
+            args.fromSessionId ?? args.fromGezelId,
+            target.id,
+            projectId,
+            normalizeExpectedDeliverablePath(requestedFilePath),
+            fileHandoffIntentKey(args.text),
+            JSON.stringify(args.fileTurnIntent ?? null),
+          ].join('\u0000')
+        : null;
     const pendingHandoff = fileHandoffKey
       ? this.inflightFileHandoffs.get(fileHandoffKey)
       : undefined;
@@ -5682,19 +5717,41 @@ export class ChatManager extends LocalEngineRuntime {
     const delegationParent: SessionParent | undefined = fromRec
       ? { sessionId: fromRec.id, gezelId: fromRec.gezelId, kind: 'delegation' }
       : undefined;
-    const session = args.taskRef
-      ? await this.ensureOrCreateTaskSession({
-          gezelId: target.id,
+    const boundSession = recovery?.targetSessionId
+      ? await this.store.getSession(target.id, recovery.targetSessionId)
+      : null;
+    if (recovery?.targetSessionId && !boundSession) {
+      throw new Error(`pending handoff recipient session ${recovery.targetSessionId} unavailable`);
+    }
+    const session =
+      boundSession ??
+      (args.taskRef
+        ? await this.ensureOrCreateTaskSession({
+            gezelId: target.id,
+            projectId,
+            taskRef: args.taskRef,
+            ...(args.stepId ? { stepId: args.stepId } : {}),
+            ...(delegationParent ? { parentSession: delegationParent } : {}),
+          })
+        : await this.ensureOrCreateSession({
+            gezelId: target.id,
+            projectId,
+            ...(delegationParent ? { parentSession: delegationParent } : {}),
+          }));
+    if (recovery && !recovery.targetSessionId) {
+      // Bind old queue records before sending so a restart checks the same transcript.
+      await this.pendingHandoffLock.run('queue', async () => {
+        const queue = await this.store.readPendingHandoffs();
+        const entry = queue.find((item) => item.id === recovery.id);
+        if (!entry) throw new Error('pending handoff already removed');
+        Object.assign(entry, {
+          targetSessionId: session.id,
+          toGezelIdOrName: target.id,
           projectId,
-          taskRef: args.taskRef,
-          ...(args.stepId ? { stepId: args.stepId } : {}),
-          ...(delegationParent ? { parentSession: delegationParent } : {}),
-        })
-      : await this.ensureOrCreateSession({
-          gezelId: target.id,
-          projectId,
-          ...(delegationParent ? { parentSession: delegationParent } : {}),
         });
+        await this.store.writePendingHandoffs(queue);
+      });
+    }
     if (passedOn.length > 0) await this.markKeptLocal(session.id, passedOn);
 
     const fromGezel = await this.store.getGezel(args.fromGezelId);
@@ -5760,6 +5817,7 @@ export class ChatManager extends LocalEngineRuntime {
     // reply back into the same session would loop).
     const resolvedFromSessionId =
       args.fromSessionId ??
+      fromRec?.id ??
       (args.suppressReply || target.id === args.fromGezelId
         ? null
         : await this.ensureOrCreateSession({ gezelId: args.fromGezelId, projectId })
@@ -5832,17 +5890,14 @@ export class ChatManager extends LocalEngineRuntime {
           : '—'
       })`;
     let dispatched = false;
-    // Set only when this handoff parks (below). Cleared here rather than at
-    // the park callback because the watchdog dispatches too, and a record
-    // that outlives its dispatch is a message the next boot sends twice.
-    let parkedHandoffId: string | null = null;
+    let parkedHandoffId = recovery?.id;
     const dispatchTargetSend = () => {
       if (dispatched) return; // once-guard: park-flush AND watchdog can both call this
       dispatched = true;
       result.deliveryState = 'dispatched';
-      if (parkedHandoffId) void this.clearPendingHandoff(parkedHandoffId);
       log.info(`[chat] ${htag}: dispatching — recipient turn entering the provider queue`);
       const targetSend = this.sendWithBusyRetry(session.id, seed, {
+        handoffId: parkedHandoffId,
         ...(args.fileTurnIntent ? { fileTurnIntent: args.fileTurnIntent } : {}),
         // sessionId/kind are the durable per-edge delegation record — see
         // SessionParentSchema's lineage contract in core.
@@ -5911,6 +5966,7 @@ export class ChatManager extends LocalEngineRuntime {
           },
         )
         .finally(() => {
+          if (parkedHandoffId) this.activeHandoffs.delete(parkedHandoffId);
           if (fileHandoffKey && this.inflightFileHandoffs.get(fileHandoffKey) === result) {
             this.inflightFileHandoffs.delete(fileHandoffKey);
           }
@@ -5925,7 +5981,10 @@ export class ChatManager extends LocalEngineRuntime {
       // seed is a persisted user message on the recipient's session, which
       // boot recovery can finish. Record the intent so a restart can
       // re-issue this exact call.
-      parkedHandoffId = await this.recordPendingHandoff(args);
+      parkedHandoffId = await this.recordPendingHandoff(
+        { ...args, projectId, toGezelIdOrName: target.id },
+        session.id,
+      );
       this.runAfterSessionIdle(args.fromSessionId, dispatchTargetSend);
       // Watchdog for the parked-callback hop — the one place a handoff
       // can strand silently (sender's idle-flush missed → recipient
@@ -7134,6 +7193,7 @@ export class ChatManager extends LocalEngineRuntime {
     sessionId: string,
     userText: string,
     opts?: {
+      handoffId?: string;
       from?: NonNullable<ChatMessage['from']>;
       coalescable?: boolean;
       lane?: Lane;
@@ -7612,7 +7672,7 @@ export class ChatManager extends LocalEngineRuntime {
       } else {
         const record = await this.store.findSessionById(sessionId);
         if (!record) return;
-        await this.store.mutateSession(record.gezelId, record.id, apply);
+        if (!(await this.store.mutateSession(record.gezelId, record.id, apply))) return;
       }
     } catch (writeErr) {
       log.warn(
@@ -7620,7 +7680,44 @@ export class ChatManager extends LocalEngineRuntime {
       );
       return;
     }
+    if (opts?.handoffId) await this.clearPendingHandoff(opts.handoffId);
     this.events.publish(scope, { type: 'user_message', message: userMessage });
+  }
+
+  /** Persist the seed before a handoff can cause model or tool side effects. */
+  private async persistUserTurn(
+    record: ChatSession,
+    message: ChatMessage,
+    opts: { handoffId?: string; markStarted?: boolean; response?: ChatMessage },
+  ): Promise<void> {
+    const previousTitle = record.title;
+    const previousStart = record.turnStartedAt;
+    if (!record.title || record.title === NEW_THREAD_TITLE) {
+      record.title =
+        (await this.taskThreadTitle(record, message)) ??
+        deriveThreadTitleFromMessages(record.messages, { requireCompletedTurn: true }) ??
+        deriveThreadTitleFromMessages([message]) ??
+        'Untitled';
+    }
+    const title = record.title;
+    record.messages.push(message);
+    if (opts.response) record.messages.push(opts.response);
+    if (opts.markStarted) record.turnStartedAt = message.at;
+    try {
+      await this.store.writeSession(record);
+    } catch (err) {
+      if (opts.handoffId) {
+        record.messages = record.messages.filter((m) => m !== message && m !== opts.response);
+        if (record.title === title) record.title = previousTitle;
+        if (opts.markStarted && record.turnStartedAt === message.at)
+          record.turnStartedAt = previousStart;
+        throw err;
+      }
+      // Ordinary composer sends can continue from the live copy if the disk write fails.
+      log.warn('failed to persist user message before send:', String(err));
+      return;
+    }
+    if (opts.handoffId) await this.clearPendingHandoff(opts.handoffId);
   }
 
   /**
@@ -7628,12 +7725,17 @@ export class ChatManager extends LocalEngineRuntime {
    * idle. Serialized through one lock because several gezels can park at the
    * same instant and this is a read-modify-write of a whole-file queue.
    */
-  private async recordPendingHandoff(args: MessageGezelArgs): Promise<string> {
+  private async recordPendingHandoff(
+    args: MessageGezelArgs,
+    targetSessionId: string,
+  ): Promise<string> {
     const id = randomUUID();
     await this.pendingHandoffLock.run('queue', async () => {
       const queue = await this.store.readPendingHandoffs();
       queue.push({
         id,
+        targetSessionId,
+        fileTurnIntent: args.fileTurnIntent,
         at: nowIso(),
         fromGezelId: args.fromGezelId,
         ...(args.fromSessionId ? { fromSessionId: args.fromSessionId } : {}),
@@ -7649,6 +7751,7 @@ export class ChatManager extends LocalEngineRuntime {
         ...(args.expectedDeliverable ? { expectedDeliverable: args.expectedDeliverable } : {}),
       });
       await this.store.writePendingHandoffs(queue);
+      this.activeHandoffs.add(id);
     });
     return id;
   }
@@ -7661,8 +7764,6 @@ export class ChatManager extends LocalEngineRuntime {
         if (remaining.length !== queue.length) await this.store.writePendingHandoffs(remaining);
       })
       .catch((err) => {
-        // A stale record re-sends one message after the next boot. Noisy,
-        // not harmful — and far better than failing the dispatch it belongs to.
         log.warn(
           `[chat] could not clear pending handoff ${id.slice(0, 8)}: ${err instanceof Error ? err.message : err}`,
         );
@@ -7671,43 +7772,48 @@ export class ChatManager extends LocalEngineRuntime {
 
   /**
    * Boot recovery: re-issue gezel-to-gezel messages that were accepted but
-   * never dispatched. The queue is drained BEFORE any is re-issued — each
-   * re-issued `messageGezel` can park again and write its own fresh record,
-   * and a drain afterwards would delete those too.
+   * never reached the recipient transcript. Its message id is the durable receipt.
    */
   async replayPendingHandoffs(): Promise<{ replayed: number }> {
     const queued = await this.store.readPendingHandoffs();
     if (queued.length === 0) return { replayed: 0 };
-    const config = await this.store.readConfig().catch(() => ({}));
+    const config = await this.store.readConfig();
     if (!isTaskWorkAllowed(config)) {
       log.info(
         `[chat] ${queued.length} parked handoff(s) held — engagement mode does not allow starting them`,
       );
       return { replayed: 0 };
     }
-    await this.pendingHandoffLock.run('queue', () => this.store.writePendingHandoffs([]));
     let replayed = 0;
     for (const entry of queued) {
       if (this.shuttingDown) break;
       // The sender's own turn died with the process, so there is nothing
       // left to wait for: dropping `fromSessionId` sends now instead of
       // parking against a session that will never go idle again. It stays
-      // in the record for provenance, not for routing.
-      const { id, at, fromSessionId, ...rest } = entry;
-      const delivered = await this.messageGezel({
-        ...rest,
-        ...(fromSessionId ? { callerSessionId: fromSessionId } : {}),
-      })
-        .then(() => true)
-        .catch((err) => {
-          log.warn(
-            `[chat] parked handoff ${id.slice(0, 8)} (${entry.fromGezelId}→${entry.toGezelIdOrName}) could not be re-sent: ${
-              err instanceof Error ? err.message : err
-            }`,
-          );
-          return false;
-        });
-      if (delivered) replayed++;
+      // available for sender provenance and reply routing when its transcript survives.
+      const { id, fromSessionId } = entry;
+      if (this.activeHandoffs.has(id)) continue;
+      this.activeHandoffs.add(id);
+      let dispatched = false;
+      try {
+        if (entry.targetSessionId) {
+          const target = await this.store.getSession(entry.toGezelIdOrName, entry.targetSessionId);
+          if (target?.messages.some((message) => message.role === 'user' && message.id === id)) {
+            await this.clearPendingHandoff(id);
+            continue;
+          }
+        }
+        const result = await this.messageGezel(
+          { ...entry, fromSessionId: undefined, callerSessionId: fromSessionId },
+          entry,
+        );
+        dispatched = !result.deduplicated;
+        if (dispatched) replayed++;
+      } catch (err) {
+        log.warn(`[chat] parked handoff ${id} could not be re-sent: ${String(err)}`);
+      } finally {
+        if (!dispatched) this.activeHandoffs.delete(id);
+      }
     }
     if (replayed > 0) {
       log.info(`[chat] re-sent ${replayed} handoff(s) that were parked when the process stopped`);
@@ -8064,6 +8170,7 @@ export class ChatManager extends LocalEngineRuntime {
     sessionId: string,
     userText: string,
     opts?: {
+      handoffId?: string;
       from?: NonNullable<ChatMessage['from']>;
       /**
        * When true, merge this send into the tail of the session's
@@ -8199,6 +8306,7 @@ export class ChatManager extends LocalEngineRuntime {
     sessionId: string,
     userText: string,
     opts?: {
+      handoffId?: string;
       from?: NonNullable<ChatMessage['from']>;
       lane?: Lane;
       ambient?: boolean;
@@ -8325,6 +8433,7 @@ export class ChatManager extends LocalEngineRuntime {
     userText: string,
     inflightTurn: InflightTurn,
     opts?: {
+      handoffId?: string;
       from?: NonNullable<ChatMessage['from']>;
       lane?: Lane;
       ambient?: boolean;
@@ -8444,6 +8553,19 @@ export class ChatManager extends LocalEngineRuntime {
         log.debug(
           `runSend#${sessionId.slice(0, 8)} skipping stale file request for ${staleMissingPath}`,
         );
+        if (opts?.handoffId) {
+          const record = this.states.get(sessionId)?.record ?? ffRecord;
+          try {
+            const seed = buildUserTurnMessage(userText, opts);
+            await this.persistUserTurn(record, seed, {
+              handoffId: opts.handoffId,
+              response: message,
+            });
+            this.events.publish(scope, { type: 'user_message', message: seed });
+          } catch (err) {
+            return fail(err);
+          }
+        }
         this.events.publish(scope, { type: 'complete', message });
         this.events.publish(scope, { type: 'done' });
         return message;
@@ -8542,6 +8664,15 @@ export class ChatManager extends LocalEngineRuntime {
       ...(state.record.parentSession ? { parentSession: state.record.parentSession } : {}),
       ...(state.record.handoffFrom ? { handoffFrom: state.record.handoffFrom } : {}),
     };
+    const userMessage = buildUserTurnMessage(userText, opts);
+    try {
+      await this.persistUserTurn(state.record, userMessage, {
+        handoffId: opts?.handoffId,
+        markStarted: true,
+      });
+    } catch (err) {
+      return fail(err);
+    }
     // Reset the tool-call accumulator for this turn. The `onToolCall`
     // bridge handler (built in buildSessionOpts) pushes here; we drain
     // into the final assistant message below.
@@ -8576,37 +8707,6 @@ export class ChatManager extends LocalEngineRuntime {
         buf?.push(message);
       }
       state.routeNotices = undefined;
-    }
-    const userMessage = buildUserTurnMessage(userText, opts);
-    state.record.messages.push(userMessage);
-    // Stamped here rather than at cancel time: this write already happens,
-    // and a process that dies without unwinding never reaches a cancel path
-    // at all. Whatever still carries a stamp at boot is a turn nobody
-    // finished. Cleared on every terminal write below.
-    state.record.turnStartedAt = nowIso();
-    if (!state.record.title || state.record.title === NEW_THREAD_TITLE) {
-      state.record.title =
-        (await this.taskThreadTitle(state.record, userMessage)) ??
-        deriveThreadTitleFromMessages(state.record.messages.slice(0, -1), {
-          requireCompletedTurn: true,
-        }) ??
-        deriveThreadTitleFromMessages([userMessage]) ??
-        'Untitled';
-    }
-    // Persist the user turn immediately. Writing the session only after
-    // the assistant reply means that a provider timeout — e.g. Copilot's
-    // `session.idle` after 180s — loses the user's message on disk, and
-    // the UI "forgets the chat" the moment they switch tabs. Writing
-    // here keeps the user turn durable regardless of what happens with
-    // the model. Best-effort — if it fails we still proceed with the
-    // send (the in-memory state is authoritative for this turn).
-    try {
-      await this.store.writeSession(state.record);
-    } catch (err) {
-      log.warn(
-        'failed to persist user message before send:',
-        err instanceof Error ? err.message : err,
-      );
     }
     if (userMessage.draftId && this.promptDrafts) {
       void this.promptDrafts
@@ -9317,6 +9417,7 @@ export class ChatManager extends LocalEngineRuntime {
           state,
           liveSession,
           providerPrompt(),
+          { pendingPersisted: continuations === 0 },
         );
         log.debug(
           `runSend#${tag} pressure-check END rebuilt=${pressureResult.rebuilt} ` +
@@ -9596,6 +9697,7 @@ export class ChatManager extends LocalEngineRuntime {
               providerPrompt(),
               {
                 force: true,
+                pendingPersisted: continuations === 0,
               },
             );
             if (!forced.rebuilt) throw err;
@@ -11173,6 +11275,7 @@ export class ChatManager extends LocalEngineRuntime {
     sessionId: string,
     userText: string,
     opts?: {
+      handoffId?: string;
       from?: NonNullable<ChatMessage['from']>;
       hidden?: boolean;
       draftId?: string;
@@ -11232,33 +11335,12 @@ export class ChatManager extends LocalEngineRuntime {
     // Persist the user message before the tool runs so the on-disk
     // record stays useful even if the tool throws or hangs. Same
     // contract the LLM path follows in {@link runSend}.
-    const userMessage: ChatMessage = {
-      id: randomUUID(),
-      role: 'user',
-      content: userText,
-      at: nowIso(),
-      ...(opts?.from ? { from: opts.from } : {}),
-      ...(opts?.hidden ? { hidden: true } : {}),
-      ...(opts?.draftId ? { draftId: opts.draftId } : {}),
-      ...(resolveTurnMessageOrigin(opts) === 'system' ? { origin: 'system' as const } : {}),
-    };
-    record.messages.push(userMessage);
-    if (!record.title || record.title === NEW_THREAD_TITLE) {
-      record.title =
-        (await this.taskThreadTitle(record, userMessage)) ??
-        deriveThreadTitleFromMessages(record.messages.slice(0, -1), {
-          requireCompletedTurn: true,
-        }) ??
-        deriveThreadTitleFromMessages([userMessage]) ??
-        'Untitled';
-    }
+    const userMessage = buildUserTurnMessage(userText, opts);
     try {
-      await this.store.writeSession(record);
+      await this.persistUserTurn(record, userMessage, { handoffId: opts?.handoffId });
     } catch (err) {
-      log.warn(
-        'failed to persist user message before fixed-function send:',
-        err instanceof Error ? err.message : err,
-      );
+      this.currentTurnTools.delete(sessionId);
+      return fail(err);
     }
     this.events.publish(scope, { type: 'user_message', message: userMessage });
 
@@ -11806,6 +11888,8 @@ export class ChatManager extends LocalEngineRuntime {
     runtime?: {
       pendingUserText?: string;
       omitLastUserFromPriorMessages?: boolean;
+      /** Stand-in for the thread's model context; see `buildSessionOpts`. */
+      contextMessages?: readonly ChatMessage[];
       bind?: LocalEngineBindOpts;
     },
     retryEvictedProvider = true,
@@ -11838,6 +11922,7 @@ export class ChatManager extends LocalEngineRuntime {
         ...(effectiveContextWindow !== undefined ? { effectiveContextWindow } : {}),
         ...(effectiveModel !== undefined ? { effectiveModel } : {}),
         ...(runtime?.omitLastUserFromPriorMessages ? { omitLastUserFromPriorMessages: true } : {}),
+        ...(runtime?.contextMessages ? { contextMessages: runtime.contextMessages } : {}),
       },
     );
     try {
@@ -11967,12 +12052,12 @@ export class ChatManager extends LocalEngineRuntime {
    * Copilot/OpenAI/CLI providers remain no-ops because they manage history
    * outside this process. RemoteGezelProvider is included: its transport is
    * remote, but B is stateless and the A-side session owns the transcript.
+   * So is the Anthropic Messages API, which is sent the whole transcript
+   * from here on every turn.
    *
-   * Char-based prompt-size estimate (~4 chars/token); coarse but
-   * fine for threshold gating. The post-hoc check in
-   * `OllamaSession.sendAndWait` (`prompt_eval_count` vs `num_ctx`)
-   * is the empirical signal we use to calibrate these thresholds
-   * after the fact.
+   * The prompt is measured in tokens the engine counted wherever the session
+   * has them (`estimatePromptTokens`), and at four characters a token
+   * otherwise. The policy itself is core's context-policy.ts.
    */
   private async checkContextPressure(
     scope: PublishScope,
@@ -11988,22 +12073,38 @@ export class ChatManager extends LocalEngineRuntime {
        * by ~10%) must not veto the recovery.
        */
       force?: boolean;
+      /**
+       * Whether `pendingPrompt` is already the thread's last message, as the
+       * person's own message is on a send's first pass. False for a
+       * continuation's nudge, which is never saved: dropping "the pending
+       * message" from the replay there dropped the gezel's last reply.
+       */
+      pendingPersisted?: boolean;
     },
   ): Promise<{ rebuilt: false } | { rebuilt: true; fresh: LLMSession }> {
     const record = state.record;
-    // Local providers build the outgoing prompt from our locally-held
-    // message list and have no server-side compaction — they're the
-    // providers that can genuinely overflow. Copilot and OpenAI manage
-    // history server-/SDK-side, so we have nothing to do for them here.
-    if (!isLocalProvider(record.providerName) && record.providerName !== 'remote') {
+    // Providers whose prompt is built from our locally-held message list
+    // have no server-side compaction — they're the ones that can genuinely
+    // overflow. Copilot and OpenAI manage history server-/SDK-side, so we
+    // have nothing to do for them here.
+    if (
+      !isLocalProvider(record.providerName) &&
+      record.providerName !== 'remote' &&
+      record.providerName !== 'anthropic'
+    ) {
       return { rebuilt: false };
     }
     const numCtx = liveSession.numCtx;
     const estimator = liveSession.estimatePromptChars;
     const model = liveSession.model ?? record.model ?? record.providerName;
     if (!numCtx || !estimator) return { rebuilt: false };
-    const chars = estimator.call(liveSession) + pendingPrompt.length;
-    const estimatedTokens = Math.ceil(chars / 4);
+    const sessionChars = estimator.call(liveSession);
+    const chars = sessionChars + pendingPrompt.length;
+    // A session that has the engine's own count of its prompt answers in
+    // real tokens; the message about to be sent is added at the dense rate.
+    const estimatedTokens = liveSession.estimatePromptTokens
+      ? liveSession.estimatePromptTokens() + Math.ceil(pendingPrompt.length / ADDED_CHARS_PER_TOKEN)
+      : Math.ceil(chars / UNMEASURED_CHARS_PER_TOKEN);
     const ratio = estimatedTokens / numCtx;
     const tag = record.id.slice(0, 8);
     // The current user message is persisted before this check. More than one
@@ -12013,16 +12114,12 @@ export class ChatManager extends LocalEngineRuntime {
     // "start fresh" is both noisy and unactionable (the exact qwen3.6/MLX
     // 152%-on-hello regression).
     const hasPriorConversation = record.messages.length > 1;
-    // MLX trips the compaction threshold earlier than other locals
-    // because mlx_vlm.server doesn't preserve the KV cache across
-    // requests — every turn re-prefills from scratch. Capping context
-    // earlier keeps the per-turn prefill bounded. Other engines stay
-    // on the looser shared default since their cache reuse means
-    // long contexts don't cost a fresh prefill every turn.
-    const compactRatio =
-      record.providerName === 'mlx' || liveSession.model?.startsWith('mlx:')
-        ? MLX_CONTEXT_COMPACT_RATIO
-        : CONTEXT_COMPACT_RATIO;
+    // One policy for every provider (core context-policy.ts). A turn compacts
+    // before it starts when it would begin with less than one tool result of
+    // room under the shared limit: the point the session's own mid-turn rule
+    // would reach on its first step. Checking here first is what lets the
+    // summary, which needs a free engine, run at all.
+    const compactRatio = turnStartCompactRatio(numCtx);
     const contextPolicyChanged =
       record.contextWindow !== numCtx || record.contextAutoCompactRatio !== compactRatio;
     record.contextWindow = numCtx;
@@ -12044,11 +12141,27 @@ export class ChatManager extends LocalEngineRuntime {
       autoCompactRatio: compactRatio,
       estimatedTokens,
     });
-    if (!opts?.force && ratio < compactRatio) return { rebuilt: false };
+    if (!opts?.force && estimatedTokens < turnStartCompactTokens(numCtx)) {
+      return { rebuilt: false };
+    }
     log.info(
       `pressure#${tag} COMPACT-START tokens=${estimatedTokens}/${numCtx} ratio=${ratio.toFixed(2)} ` +
         `msgs=${record.messages.length}`,
     );
+
+    // The message about to be sent is the thread's last one only on a send's
+    // first pass; a continuation's nudge is never saved.
+    const pendingPersisted = opts?.pendingPersisted !== false;
+    const charsPerToken = chars / Math.max(1, estimatedTokens);
+    const thresholdTokens = turnStartCompactTokens(numCtx);
+    const rebuild = (contextMessages?: ChatMessage[]) =>
+      this.createFreshSessionForRecord(record, {
+        pendingUserText: pendingPrompt,
+        // The rebuilt stateless session must receive a saved pending message
+        // only as the live prompt.
+        ...(pendingPersisted ? { omitLastUserFromPriorMessages: true } : {}),
+        ...(contextMessages ? { contextMessages } : {}),
+      });
 
     // Compact band: try to collapse older messages. If the
     // compaction one-shot fails, surface the warning so the UI at
@@ -12093,56 +12206,97 @@ export class ChatManager extends LocalEngineRuntime {
     // for ds4 (LLM compaction can't get an engine) and a floor for everyone
     // when summary-compaction had too little to remove. Structure is untouched
     // (only `content` strings), so tool-call pairing stays valid.
-    const fitBudgetChars = Math.max(
-      0,
-      Math.floor(numCtx * CONTEXT_FORCEFIT_RATIO) * FORCEFIT_CHARS_PER_TOKEN - pendingPrompt.length,
-    );
-    const fit = fitMessagesToBudget(record.messages, fitBudgetChars);
-    if (fit.truncatedCount > 0) {
-      record.messages = fit.messages;
+    //
+    // The fit removes what a prompt is OVER by, measured on a real session,
+    // from the earlier messages a rebuild replays. It used to work to a
+    // budget: the threshold less an "overhead" read off the live session
+    // before the summary ran. That overhead held every tool result the
+    // session carried, so a summary that had just removed them was followed
+    // by a needless cut of the summary itself; it shrank after a first fit,
+    // so the next one cut too little; and the message about to be sent was
+    // counted, "cut", then sent whole.
+    //
+    // The cut is made on what the model is sent, never on the saved thread:
+    // this used to rewrite the person's own long messages on disk, for good.
+    const view = modelContextMessages(record.messages);
+    const prior = pendingPersisted ? view.slice(0, -1) : view;
+    const priorChars = prior.reduce((total, message) => total + message.content.length, 0);
+    const withPending = (messages: ChatMessage[]) =>
+      pendingPersisted && view.length > 0 ? [...messages, view[view.length - 1]!] : messages;
+    // A fit that lands exactly on the threshold is over it again one message
+    // later, and every fit costs a rebuild: leave a turn's room as well.
+    const fitFor = (excessTokens: number, alreadySavedChars: number) =>
+      fitMessagesToBudget(
+        prior,
+        Math.max(
+          0,
+          priorChars -
+            alreadySavedChars -
+            Math.ceil((excessTokens + turnRoomTokens(numCtx)) * charsPerToken),
+        ),
+      );
+    const teardown = async (session: LLMSession) => {
+      try {
+        await session.disconnect();
+      } catch {
+        /* ignore — we're tearing this down anyway */
+      }
+    };
+
+    // If `createFreshSessionForRecord` throws, the error propagates up to the
+    // runSend turn loop — genuinely fatal (the old session is already gone).
+    let fresh: LLMSession;
+    let fit: ReturnType<typeof fitMessagesToBudget> | null = null;
+    if (compacted) {
+      // The summary changed what a rebuild replays, so rebuild and measure
+      // that: ordinarily it fits and nothing more is cut.
+      await teardown(liveSession);
+      state.session = null;
+      fresh = await rebuild();
+      const freshChars = fresh.estimatePromptChars?.call(fresh);
+      const excessTokens =
+        freshChars === undefined
+          ? 0
+          : Math.ceil((freshChars + pendingPrompt.length) / charsPerToken) - thresholdTokens;
+      const candidate = excessTokens > 0 ? fitFor(excessTokens, 0) : null;
+      if (candidate && candidate.truncatedCount > 0) {
+        await teardown(fresh);
+        fresh = await rebuild(withPending(candidate.messages));
+        fit = candidate;
+      }
+    } else {
+      // No summary: the live session is the prompt. One built from an earlier
+      // fit already holds that much less than the saved thread does.
+      const earlier = state.contextFit?.session === liveSession ? state.contextFit.savedChars : 0;
+      // A prompt the engine refused is over the window whatever the estimate
+      // says; with no better number, take a tenth of the window off.
+      const excessTokens = Math.max(
+        estimatedTokens - thresholdTokens,
+        opts?.force ? Math.ceil(numCtx * 0.1) : 0,
+      );
+      const candidate = fitFor(excessTokens, earlier);
+      if (candidate.truncatedCount === 0 || candidate.savedChars <= earlier) {
+        // Nothing reducible (the overflow is entirely in the pending prompt, or
+        // every message is already minimal) — let the engine surface its limit.
+        // Rare once numCtx is engine-appropriate (ds4 is RAM-tiered to 128K+).
+        return { rebuilt: false };
+      }
+      await teardown(liveSession);
+      state.session = null;
+      fresh = await rebuild(withPending(candidate.messages));
+      fit = candidate;
+    }
+    state.session = fresh;
+    state.contextFit = fit ? { session: fresh, savedChars: fit.savedChars } : undefined;
+    if (fit) {
       this.cacheController?.invalidate(record.id);
-      if (typeof record.summarizedUpTo === 'number') {
-        record.summarizedUpTo = Math.min(record.summarizedUpTo, record.messages.length);
-      }
-      if (typeof record.extractedUpTo === 'number') {
-        record.extractedUpTo = Math.min(record.extractedUpTo, record.messages.length);
-      }
-      await this.store.writeSession(record).catch((err) => {
-        log.warn(
-          `force-fit writeSession failed for ${tag}: ${err instanceof Error ? err.message : err}`,
-        );
-      });
+      const notice = shortenedForFitNotice(fit.truncatedCount);
+      this.events.publish(scope, { type: 'warning', message: notice });
+      this.currentTurnWarnings.get(record.id)?.push(notice);
       log.info(
-        `pressure#${tag} FORCE-FIT truncated=${fit.truncatedCount} savedChars=${fit.savedChars} (deterministic, no LLM)`,
+        `pressure#${tag} FORCE-FIT truncated=${fit.truncatedCount} savedChars=${fit.savedChars} (deterministic, no LLM; saved thread unchanged)`,
       );
     }
-
-    if (!compacted && fit.truncatedCount === 0) {
-      // Nothing reducible (the overflow is entirely in the pending prompt, or
-      // every message is already minimal) — let the engine surface its limit.
-      // Rare once numCtx is engine-appropriate (ds4 is RAM-tiered to 128K+).
-      return { rebuilt: false };
-    }
-
-    // Tear down the live session so the next sendAndWait rebuilds from the
-    // reduced (compacted and/or force-fit) message list. Ollama, llama-cpp and
-    // ds4 are stateless server-side — `createFreshSessionForRecord` reseeds
-    // `record.messages`, which is now the reduced version.
-    try {
-      await liveSession.disconnect();
-    } catch {
-      /* ignore — we're tearing this down anyway */
-    }
-    state.session = null;
-    // If `createFreshSessionForRecord` throws, the error propagates up to the
-    // runSend turn loop — genuinely fatal (we already disconnected the old one).
-    const fresh = await this.createFreshSessionForRecord(record, {
-      pendingUserText: pendingPrompt,
-      // runSend persisted this user message before pressure was checked. The
-      // rebuilt stateless session must receive it only as the live prompt.
-      omitLastUserFromPriorMessages: true,
-    });
-    state.session = fresh;
     if (compacted) {
       this.events.publish(scope, {
         type: 'context_compacted',
@@ -12161,7 +12315,9 @@ export class ChatManager extends LocalEngineRuntime {
     // moment it would be wrong.
     const reducedEstimator = fresh.estimatePromptChars;
     if (reducedEstimator) {
-      const reducedTokens = Math.ceil((reducedEstimator.call(fresh) + pendingPrompt.length) / 4);
+      const reducedTokens = Math.ceil(
+        (reducedEstimator.call(fresh) + pendingPrompt.length) / charsPerToken,
+      );
       record.contextEstimatedTokens = reducedTokens;
       this.events.publish(scope, {
         type: 'context_window',
@@ -16046,6 +16202,12 @@ export class ChatManager extends LocalEngineRuntime {
       effectiveModel?: string;
       /** Current user message will be supplied by sendAndWait; don't replay it. */
       omitLastUserFromPriorMessages?: boolean;
+      /**
+       * What to replay in place of the thread's own model context: the same
+       * messages with the largest ones cut to fit. The saved thread is never
+       * cut, so the fit is redone whenever a rebuild finds it over the line.
+       */
+      contextMessages?: readonly ChatMessage[];
     },
   ): Promise<BuiltSessionOpts> {
     // The prompt surface and the gezel-mcp env below both read the Windows
@@ -17420,7 +17582,10 @@ export class ChatManager extends LocalEngineRuntime {
     // where the rebuild from saved history cannot. See
     // wire-transcript-checkpoint.ts.
     const wireRestore =
-      isLocalProvider(record.providerName) && record.messages.length > 0
+      isLocalProvider(record.providerName) &&
+      record.messages.length > 0 &&
+      // A fitted context is a different conversation from the checkpointed one.
+      !runtime?.contextMessages
         ? restoreFromWireTranscript(
             await this.store.readSessionWireTranscript(record.gezelId, record.id).catch(() => null),
             record,
@@ -17438,9 +17603,12 @@ export class ChatManager extends LocalEngineRuntime {
           `session ${record.id}: wire transcript not used (${wireRestore.reason}); rebuilding from saved history`,
         );
       }
+      // The thread keeps every message; the model is shown the last
+      // compaction summary and what follows it.
+      const contextMessages = runtime?.contextMessages ?? modelContextMessages(record.messages);
       const replayMessages = runtime?.omitLastUserFromPriorMessages
-        ? record.messages.slice(0, -1)
-        : record.messages;
+        ? contextMessages.slice(0, -1)
+        : contextMessages;
       const replaySources = replayMessages
         .filter((m) => m.role === 'user' || m.role === 'assistant')
         .map((m) => ({
@@ -18592,32 +18760,42 @@ export class ChatManager extends LocalEngineRuntime {
     // so it needs the same compaction callback as an in-process local.
     if (isLocalProvider(record.providerName) || record.providerName === 'remote') {
       const sessionRef = record;
-      opts.requestCompaction = async ({ priorMessages, estimatedTokens, numCtx }) => {
-        const transcript = renderTranscript(
-          priorMessages.map((m) => ({
+      opts.requestCompaction = async ({
+        priorMessages,
+        estimatedTokens,
+        promptChars,
+        numCtx,
+        replacedChars,
+      }) => {
+        // This callback runs while the foreground turn still owns the local
+        // engine slot. Starting a second LLM summary on the same provider can
+        // only queue behind the turn that is waiting for the summary: a
+        // self-deadlock that previously ended as a 60s timeout. So the
+        // earlier turns are kept as text, deterministically, for every local
+        // provider. Between-turn compaction (slot free) still gets the richer
+        // LLM synthesis path.
+        //
+        // How much is kept follows the window and the room this turn needs.
+        // It was a flat 20,000 characters whatever the window: 61% of an 8K
+        // window, so the turn was still over the line afterwards, and under
+        // 4% of a 142K one, which threw away most of a conversation that had
+        // room to stay.
+        const condensed = condenseEarlierTurns({
+          priorMessages: priorMessages.map((m) => ({
             role: m.role === 'user' ? 'user' : 'assistant',
             // A tool result has no role of its own once the transcript is
             // flattened; label it rather than let the condenser attribute
             // tool output to the model as something it said.
             content: m.role === 'tool' ? `[tool result] ${m.content}` : m.content,
-            at: '',
-          })) as ChatMessage[],
-        );
-        if (!transcript.trim()) return null;
-        // This callback runs while the foreground turn still owns the local
-        // engine slot. Starting a second LLM summary on the same provider can
-        // only queue behind the turn that is waiting for the summary: a
-        // self-deadlock that previously ended as a 60s timeout. Use bounded,
-        // deterministic head+tail condensation for every local provider.
-        // Between-turn compaction (slot free) still gets the richer LLM
-        // synthesis path.
-        const capChars = Math.floor(numCtx * 0.4) * FORCEFIT_CHARS_PER_TOKEN;
-        const condensed =
-          transcript.length <= capChars
-            ? transcript
-            : `${transcript.slice(0, Math.ceil(capChars * 0.6))}${FORCEFIT_MARKER}${transcript.slice(
-                -Math.floor(capChars * 0.4),
-              )}`;
+          })),
+          estimatedTokens,
+          ...(promptChars !== undefined ? { promptChars } : {}),
+          numCtx,
+          ...(replacedChars !== undefined ? { replacedChars } : {}),
+        });
+        // Nothing worth freeing: no fold, no notice, and the engine keeps
+        // its cached prefix.
+        if (!condensed) return null;
         log.info(
           `[chat] deterministic mid-loop compaction for session ${sessionRef.id.slice(0, 8)} (${estimatedTokens}/${numCtx} estimated tokens)`,
         );
@@ -18636,7 +18814,7 @@ export class ChatManager extends LocalEngineRuntime {
             model: sessionRef.model ?? sessionRef.providerName,
             numCtx,
             estimatedTokensBefore: estimatedTokens,
-            autoCompactRatio: CONTEXT_COMPACT_RATIO,
+            autoCompactRatio: turnStartCompactRatio(numCtx),
             mode: 'mid-turn',
           },
         );
@@ -18974,32 +19152,6 @@ const READ_ONLY_PROGRESS_NUDGE =
  * working. Either advance the work this turn, or surface the blocker to
  * the user — narrating "I'll do X later" stalls the whole project.
  */
-/**
- * Pre-turn automatic-compaction threshold for local context-window
- * management (`checkContextPressure`). Older messages collapse into a
- * synthesized "[Earlier in this conversation: …]" assistant bubble before
- * the next turn is sent. Ordinary pressure is maintenance, not a warning;
- * `context_warning` is reserved for a compaction attempt that failed.
- *
- * The matrix #3 petshop run hit `On-device model ran out of
- * working memory: 67,924/49,152` at iteration depth: compaction at
- * 0.80 was still too late once cumulative tool outputs from
- * read_artifact + list_artifacts + message_gezel handoffs piled up.
- * 0.70 fires compaction with ~30% headroom remaining, which is enough
- * to absorb 1-2 more tool round-trips while the in-flight compaction
- * one-shot synthesizes older history.
- */
-/**
- * MLX-specific compaction trigger. Phase 0 set this to 0.55 to cap
- * per-turn re-prefill cost (mlx_vlm.server cleared its KV cache after
- * every stream, forcing full prefill per turn). Phase 2 ships our
- * wrapped `gezel_mlx_server.py` which preserves cache across requests,
- * so the per-engine override no longer earns its keep — compaction
- * goes back to being about quality and memory, matching the shared
- * default. Kept the constant (not deleted) so a tuning regression on
- * the wrapper falls back to a known-safe number with a one-line edit.
- */
-const MLX_CONTEXT_COMPACT_RATIO = 0.85;
 
 /**
  * Cadence floor for post-turn memory extraction on locally-hosted

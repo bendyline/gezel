@@ -41,6 +41,7 @@ import {
   writeModelBundleResponse,
 } from '@bendyline/gezel-client/node';
 import { gezelPaths } from '@bendyline/gezel/paths';
+import { devDependencies } from '../package.json';
 import {
   registerAmbientDisplayIpc,
   setAmbientApplyEnabled,
@@ -70,6 +71,7 @@ import { createLoopbackCertificatePin } from './loopback-certificate-pin.js';
 import { mainProcessIssueUrl } from './main-process-errors.js';
 import { publishExportedBundle, verifyUnlessSkipped } from './model-bundle-export.js';
 import { findGezmodelArguments } from './model-bundle-files.js';
+import { ELECTRON_NODE_VERSION, NODE_VERSION } from './node-version.js';
 import {
   createOfficeVerifyScheduler,
   registerOfficeIntegrationIpc,
@@ -3499,6 +3501,24 @@ app.whenReady().then(async () => {
       }
       if (!process.env.GEZEL_NODE_PATH) {
         throw new Error('bundled Node runtime did not pass integrity verification and install');
+      }
+      const { stdout } = await execFileAsync(process.env.GEZEL_NODE_PATH, ['--version'], {
+        timeout: 10_000,
+        windowsHide: true,
+      });
+      const standaloneNode = stdout.trim();
+      const { electron, node: embeddedNode } = process.versions;
+      console.log(
+        `[packaged-smoke] electron=${electron} embeddedNode=${embeddedNode} standaloneNode=${standaloneNode}`,
+      );
+      if (
+        electron !== devDependencies.electron ||
+        embeddedNode !== ELECTRON_NODE_VERSION ||
+        standaloneNode !== `v${NODE_VERSION}`
+      ) {
+        throw new Error(
+          `expected Electron ${devDependencies.electron}, embedded Node ${ELECTRON_NODE_VERSION}, standalone Node ${NODE_VERSION}`,
+        );
       }
       if (!process.env.GEZEL_PNPM_PATH) {
         throw new Error('bundled pnpm runtime did not pass integrity verification and install');

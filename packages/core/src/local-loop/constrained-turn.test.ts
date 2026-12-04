@@ -137,6 +137,43 @@ describe('isImmediateFileWriteTurn', () => {
     ).toBe(false);
   });
 
+  it('never narrows a raster image handoff to write_file', () => {
+    // tool-routing-image (2026-12-02): "do NOT call `write_file`", "Do NOT build
+    // a website" and "at `sunset.png`" read as a create request, and the
+    // Illustrator, offered write_file alone, wrote "placeholder" into the PNG.
+    const handoff =
+      '[Message from Ulrike]: Render a single stylized sunset over mountains and save it as a PNG file.\n\n' +
+      '- This is the ONLY deliverable. Do NOT build a website, hero section, or any surrounding page — just the one image file.\n\n' +
+      '[Deliverable expected as an IMAGE FILE at `sunset.png`. Your first assistant action should be the tool call ' +
+      '`generate_image({ prompt, saveAs: "sunset.png" })`; the image tool writes the PNG/JPG/WebP bytes to disk. ' +
+      'Reply in chat with the path + a 2-sentence precis — do NOT call `write_file({ path, content })` for binary ' +
+      'image bytes and do NOT paste base64 or prose as the deliverable.]';
+    const roster = [...ROSTER, tool('generate_image')];
+    const context = { toolSurfaceIsWriteFileOnly: false };
+    expect(isImmediateFileWritePrompt(handoff, context)).toBe(false);
+    expect(isImmediateFileWriteTurn(handoff, roster)).toBe(false);
+    expect(
+      isImmediateFileWriteTurn('Write it now.', roster, {
+        kind: 'create-file',
+        path: 'art/hero.webp',
+      }),
+    ).toBe(false);
+    expect(
+      isImmediateFileWriteTurn('Write it now.', roster, {
+        kind: 'create-file',
+        path: 'index.html',
+      }),
+    ).toBe(true);
+  });
+
+  it('keeps the file deliverable line a write-now instruction', () => {
+    const handoff =
+      '[Message from Ulrike]: Build the landing page.\n\n[Deliverable expected as a FILE at `index.html`. ' +
+      'Your first assistant action should be the tool call `write_file({ path, content })`; draft inside the tool ' +
+      'argument, not in chat. Reply in chat with the path + a 2-sentence precis — do NOT paste the full deliverable into chat.]';
+    expect(isImmediateFileWriteTurn(handoff, ROSTER)).toBe(true);
+  });
+
   it('keeps a writing tool named first as a write-now instruction', () => {
     const context = { toolSurfaceIsWriteFileOnly: false };
     expect(

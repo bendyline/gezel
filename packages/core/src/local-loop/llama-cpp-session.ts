@@ -8,7 +8,18 @@
  * and the engine host; nothing else differs between them.
  */
 
-import { CONDENSED_TOOL_OUTPUT_NOTICE, autoCompactedNotice } from '../context-notices.js';
+import {
+  CONDENSED_TOOL_OUTPUT_NOTICE,
+  TRIMMED_TOOL_RESULT_NOTICE,
+  autoCompactedNotice,
+} from '../context-notices.js';
+import {
+  type PromptTokenAnchor,
+  contextLimitTokens,
+  estimatePromptTokens as estimateTokensFromAnchor,
+  promptTokenAnchor,
+  turnRoomTokens,
+} from '../context-policy.js';
 import { createLogger } from '../log.js';
 import {
   type StartupCrashVerdict,
@@ -28,7 +39,7 @@ import type { ResolvedTuning } from '../tuning-resolve.js';
 import { turnCancelledMessage } from '../turn-cancel.js';
 import { isProjectStartingCall } from '../work-routing/project-macro.js';
 import { prepareSalvagedCodeBlocks } from './code-block-salvage.js';
-import { condensePresentedToolOutput } from './condense-presented-output.js';
+import { condensePresentedToolOutput, requestTermsOf } from './condense-presented-output.js';
 import {
   FILE_REPAIR_MUTATION_TOOLS as SCENARIO_FILE_REPAIR_MUTATION_TOOL_NAMES,
   FILE_REPAIR_READ_TOOLS as SCENARIO_FILE_REPAIR_READ_ONLY_TOOL_NAMES,
@@ -149,6 +160,7 @@ import type {
   SendAndWaitOpts,
   TerminalToolPolicy,
   ToolSurfaceSize,
+  WireTranscriptEntry,
 } from './provider-contract.js';
 import { runOnLiveProvider } from './provider-disposal.js';
 import { buildRambleAbortMessage } from './ramble-abort-message.js';
@@ -160,7 +172,10 @@ import {
   clientThinkingBudgetForRequest,
   estimateReasoningTokens,
 } from './reasoning-budget.js';
-import { downgradeReasoningDepthKwargs } from './reasoning-depth.js';
+import {
+  alignReasoningDepthWithThinkingSwitch,
+  downgradeReasoningDepthKwargs,
+} from './reasoning-depth.js';
 import {
   type RequiredInput,
   promptReadInputs,
@@ -177,7 +192,7 @@ import {
   terminalToolClosingText,
 } from './terminal-tool-policy.js';
 import { coerceToolCallArgs } from './tool-arg-schema-coercion.js';
-import { computeToolBudgetChars, toolSurfaceSize } from './tool-budget.js';
+import { capToolOutput, computeToolBudgetChars, toolSurfaceSize } from './tool-budget.js';
 import { type ToolFailureLoop, ToolFailureTracker } from './tool-failure-tracker.js';
 import {
   isLlamaCppForcedToolChoiceError,
@@ -190,6 +205,7 @@ import {
 import { ToolRepeatTracker } from './tool-repeat-tracker.js';
 import { TurnAbortError } from './turn-abort-error.js';
 import { buildTurnUsage } from './usage-builder.js';
+import { wireTranscriptOf } from './wire-transcript.js';
 
 const log = createLogger('llama-cpp');
 
@@ -1596,9 +1612,9 @@ export interface LlamaCppSessionDeps {
   provider: LocalEngineHost;
   /**
    * Mid-tool-loop compaction hook — see {@link SessionOpts.requestCompaction}.
-   * Threaded straight through from createSession opts; the session
-   * calls it between tool-loop iterations when the in-memory transcript
-   * crosses {@link MID_LOOP_COMPACT_RATIO} of `numCtx`.
+   * Asked for when the prompt reaches the shared context limit
+   * (`contextLimitTokens`), or when the next tool result would not fit under it.
+   * Threaded straight through from createSession opts.
    */
   requestCompaction?: CompactionRequester;
   /** Manager-owned direct file-work clamp state for this session surface. */
@@ -1631,16 +1647,6 @@ export interface LlamaCppSessionDeps {
 }
 
 /**
- * Trigger compaction mid-tool-loop when the in-memory transcript
- * exceeds this fraction of `numCtx`. 0.7 is tighter than the manager
- * boundary check (0.9) on purpose: a tool result we just appended
- * could double on the next iteration, so we want headroom. Tighter
- * than 0.7 starts compacting healthy turns; looser misses the cases
- * where the next tool result tips us over the slot ctx mid-args
- * serialization (the parse-error 500 failure mode).
- */
-const MID_LOOP_COMPACT_RATIO = LOCAL_TURN_LIMITS.compactRatio;
-/**
  * Tool-output headroom one in-turn condensation buys, as a share of the
  * context window. Reclaiming only what the next result needed made every read
  * in a long loop condense again, and each condensation rewrites an older
@@ -1652,6 +1658,8 @@ const MID_LOOP_COMPACT_RATIO = LOCAL_TURN_LIMITS.compactRatio;
  * for several more results at once.
  */
 const IN_TURN_CONDENSE_HEADROOM_RATIO = 0.3;
+/** The least of a refused tool result that is still worth delivering. */
+const MIN_REFUSED_RESULT_CHARS = 1_000;
 /**
  * Minimum prior-message count required to bother running a one-shot
  * compaction. Below this the synthesis cost (a full LLM call on the
@@ -1859,6 +1867,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     return this.toolSurface;
   }
 
+  getWireTranscript(): WireTranscriptEntry[] | undefined {
+    return wireTranscriptOf(this.messages);
+  }
+
   capturedToolCalls(): ExternalToolCall[] {
     return [...this.capturedCalls];
   }
@@ -1910,6 +1922,40 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
       }
     }
     return total;
+  }
+
+  /**
+   * The engine's last count of this session's prompt, beside the characters
+   * the estimate counted for the same request. Null until a full-surface
+   * request has come back with a count.
+   */
+  private tokenAnchor: PromptTokenAnchor | null = null;
+
+  /**
+   * Tokens the next request's prompt holds: the engine's last count plus
+   * what has been added since, or characters over four before the engine has
+   * reported anything. What every pressure decision here is measured in.
+   */
+  estimatePromptTokens(): number {
+    return estimateTokensFromAnchor(this.estimatePromptChars(), this.tokenAnchor);
+  }
+
+  /**
+   * Room for tool output under the shared limit, for a prompt of `promptChars`.
+   *
+   * Counted the way {@link estimatePromptTokens} counts, anchored or not. A
+   * session with no anchor yet (every rebuild, every restart) used the
+   * budget's own denser fallback here while the manager's check before the
+   * turn read this session at four characters a token, so in the fifth of the
+   * window between the two the mid-turn fold ran on the first step and the
+   * summary never got its chance.
+   */
+  private toolBudgetChars(promptChars = this.estimatePromptChars()): number {
+    return computeToolBudgetChars(
+      this.deps.numCtx,
+      promptChars,
+      estimateTokensFromAnchor(promptChars, this.tokenAnchor),
+    );
   }
 
   /**
@@ -1994,6 +2040,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           Object.assign(body, adapter.buildRequestExtras(opts.sessionId));
         }
       }
+      alignReasoningDepthWithThinkingSwitch(body);
       syncReasoningEffortRequest(body, this.deps.reasoningEffortRequestShape);
       const res = await this.deps.fetchImpl(`${baseUrl}/v1/chat/completions`, {
         method: 'POST',
@@ -2081,7 +2128,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
       {
         messages: this.messages,
         turnStart: this.currentTurnStartIdx,
-        estimatedTokens: Math.ceil(this.estimatePromptChars() / 4),
+        estimatedTokens: this.estimatePromptTokens(),
+        promptChars: this.estimatePromptChars(),
         numCtx: this.deps.numCtx,
         request: this.deps.requestCompaction,
         replace: (start, count, content) => {
@@ -2093,6 +2141,74 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
       },
       opts?.force,
     );
+  }
+
+  /**
+   * Whether a reply that ended with `finish_reason: "length"` ran out of
+   * window, as opposed to reaching its own `max_tokens`. The engine's count
+   * of the request decides when it reported one; the estimate stands in
+   * otherwise.
+   */
+  private outputCutByWindow(
+    usage: { prompt_tokens: number; completion_tokens: number } | null,
+  ): boolean {
+    const usedTokens =
+      usage && usage.prompt_tokens > 0
+        ? usage.prompt_tokens + usage.completion_tokens
+        : this.estimatePromptTokens();
+    return usedTokens >= contextLimitTokens(this.deps.numCtx);
+  }
+
+  /**
+   * Cut the tool results the engine just refused to take.
+   *
+   * Every other layer protects the newest results: the earlier-turn fold
+   * cannot see this turn, and in-turn condensation keeps the newest two and
+   * only touches results the model has already read. So when the newest
+   * result is itself what does not fit, nothing could reclaim it and the turn
+   * died: a 312,144-character read capped to 80,146 characters came to 65,589
+   * tokens, 1.2 characters each against the 2.8 the cap assumed.
+   *
+   * The engine's refusal carries its own count, which sizes the cut exactly.
+   * The model has not seen these results, so they keep a delivery cutoff: it
+   * is told the rest was dropped and how to get it.
+   */
+  private shrinkRefusedToolResults(overflow: { promptTokens: number; nCtx: number }): number {
+    if (!this.turnPolicy.retry('overflowShrink')) return 0;
+    const promptChars = this.estimatePromptChars();
+    const excessTokens =
+      overflow.promptTokens - contextLimitTokens(Math.min(this.deps.numCtx, overflow.nCtx));
+    if (excessTokens <= 0 || promptChars <= 0) return 0;
+    const charsPerToken = Math.min(4, Math.max(0.5, promptChars / overflow.promptTokens));
+    let toShed = Math.ceil(excessTokens * charsPerToken * 1.15);
+
+    const refused = this.messages
+      .slice(this.currentTurnStartIdx)
+      .filter(
+        (m): m is ChatMessage & { content: string } =>
+          m.role === 'tool' && typeof m.content === 'string' && !this.submittedToolResults.has(m),
+      )
+      .sort((a, b) => b.content.length - a.content.length);
+    let reclaimed = 0;
+    for (const message of refused) {
+      if (toShed <= 0) break;
+      const before = message.content.length;
+      const keep = Math.max(MIN_REFUSED_RESULT_CHARS, before - toShed);
+      if (keep >= before) continue;
+      const cut = capToolOutput(message.content, keep);
+      const saved = before - cut.length;
+      if (saved <= 0) continue;
+      message.content = cut;
+      reclaimed += saved;
+      toShed -= saved;
+    }
+    if (reclaimed > 0) {
+      log.info(
+        `[llama-cpp] engine refused ${overflow.promptTokens}/${overflow.nCtx} tokens — cut ${reclaimed} chars from the newest tool result(s) at ${charsPerToken.toFixed(2)} chars/token`,
+      );
+      this.emitWarning(TRIMMED_TOOL_RESULT_NOTICE);
+    }
+    return reclaimed;
   }
 
   /**
@@ -2121,12 +2237,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     const KEEP_INTACT = 2;
     const MIN_SHRINKABLE = 400;
     const FLOOR_CHARS = 200;
-    const targetChars = Math.floor(this.deps.numCtx * MID_LOOP_COMPACT_RATIO * 4);
+    const limitTokens = contextLimitTokens(this.deps.numCtx);
     let estimated = this.estimatePromptChars();
     const hasRoom = () =>
       toolHeadroomChars === undefined
-        ? estimated <= targetChars
-        : computeToolBudgetChars(this.deps.numCtx, estimated) >= toolHeadroomChars;
+        ? estimateTokensFromAnchor(estimated, this.tokenAnchor) <= limitTokens
+        : this.toolBudgetChars(estimated) >= toolHeadroomChars;
     if (hasRoom()) return 0;
 
     const shrinkable: number[] = [];
@@ -2142,7 +2258,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
       .filter((idx) => this.submittedToolResults.has(this.messages[idx]!));
     if (candidates.length === 0) return 0;
 
+    const request = this.messages[this.currentTurnStartIdx];
+    const requestTerms =
+      request?.role === 'user' && typeof request.content === 'string'
+        ? requestTermsOf(request.content)
+        : undefined;
     let reclaimed = 0;
+    let shortened = 0;
     for (const idx of candidates) {
       if (hasRoom()) break;
       const m = this.messages[idx]!;
@@ -2150,16 +2272,19 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
       // This response was already presented. A delivery-cutoff footer would
       // tell the model to reread it, creating a read/condense/reread loop.
       // Keep context shortening distinct from an initially incomplete read.
-      const condensed = condensePresentedToolOutput(m.content as string, FLOOR_CHARS);
+      const condensed = condensePresentedToolOutput(m.content as string, FLOOR_CHARS, {
+        requestTerms,
+      });
       if (condensed.length >= before) continue;
       m.content = condensed;
       const saved = before - condensed.length;
       reclaimed += saved;
       estimated -= saved;
+      shortened += 1;
     }
     if (reclaimed > 0) {
       log.info(
-        `[llama-cpp] in-turn condensation reclaimed ${reclaimed} chars across ${candidates.length} tool result(s) (kept the newest ${KEEP_INTACT} intact)`,
+        `[llama-cpp] in-turn condensation reclaimed ${reclaimed} chars across ${shortened} tool result(s) (kept the newest ${KEEP_INTACT} intact)`,
       );
       this.emitWarning(CONDENSED_TOOL_OUTPUT_NOTICE);
     }
@@ -2171,11 +2296,14 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
    * floor. Reclaim older observations before the next request, preserving the
    * newest two and all user/assistant messages as in overflow recovery. */
   private async makeRoomForToolResults(resultChars?: number): Promise<void> {
+    // With no result in hand, the room a turn should have is one useful
+    // tool result: the same amount the manager's pre-turn check keeps free,
+    // so between turns the summary there runs before this fold can.
     const minimum =
-      resultChars ?? Math.min(8_000, Math.max(500, Math.floor(this.deps.numCtx * 0.1 * 2.8)));
-    if (computeToolBudgetChars(this.deps.numCtx, this.estimatePromptChars()) >= minimum) return;
+      resultChars ?? Math.max(500, Math.floor(turnRoomTokens(this.deps.numCtx) * 2.8));
+    if (this.toolBudgetChars() >= minimum) return;
     await this.maybeCompactMidLoop({ force: true });
-    if (computeToolBudgetChars(this.deps.numCtx, this.estimatePromptChars()) >= minimum) return;
+    if (this.toolBudgetChars() >= minimum) return;
     const needed = resultChars === undefined ? minimum * 2 : minimum;
     this.condenseInTurnToolResults(
       Math.max(needed, Math.floor(this.deps.numCtx * IN_TURN_CONDENSE_HEADROOM_RATIO * 2.8)),
@@ -2184,7 +2312,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
 
   private async prepareToolOutputBudget(resultChars: number): Promise<number> {
     await this.makeRoomForToolResults(resultChars);
-    return computeToolBudgetChars(this.deps.numCtx, this.estimatePromptChars());
+    return this.toolBudgetChars();
   }
 
   /**
@@ -3371,6 +3499,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           }
         }
         if (requestTools && requestTools.length > 0) body.tools = requestTools;
+        // What the estimate counts for exactly this request, so the engine's
+        // own token count can be set beside it. A narrowed tool surface is a
+        // different prompt from the one the estimate describes: skip those.
+        const requestPromptChars = requestTools === tools ? this.estimatePromptChars() : null;
         // Write-continuation: surface append_to_file so the model can
         // finish a truncated file by appending its tail (base surface is
         // write_file-only). Only active after an immediate-write truncation.
@@ -3412,6 +3544,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             this.deps.systemPromptLayers,
           );
           Object.assign(body, adapter.buildRequestExtras(sessionId));
+        } else if (adapter?.pinInMemory && opts?.cacheKey) {
+          Object.assign(body, await adapter.pinInMemory(opts.cacheKey));
         } else {
           body.cache_prompt = true;
         }
@@ -3803,6 +3937,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           // Constrained-turn rewrites above can lower the nested effort. Sync
           // only at the final boundary so the top-level field cannot retain a
           // stale, more expensive value.
+          alignReasoningDepthWithThinkingSwitch(body);
           syncReasoningEffortRequest(body, this.deps.reasoningEffortRequestShape);
           clientThinkingBudget = clientThinkingBudgetForRequest(body, unenforcedThinkingBudget);
           const reasoningDiagnostic = llamaCppReasoningRequestDiagnostic(body);
@@ -4003,6 +4138,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             // the petshop eval at 84k vs 65k) bubble the
             // overflow to ChatManager and the orchestration loop
             // never recovers.
+            // The refusal is the engine's exact count of this prompt: the
+            // best anchor the estimate will ever get.
+            if (requestPromptChars !== null) {
+              this.tokenAnchor =
+                promptTokenAnchor(requestPromptChars, overflow.promptTokens) ?? this.tokenAnchor;
+            }
             const recovered = await this.maybeCompactMidLoop({ force: true });
             if (recovered) continue;
             // Tier 2: the prior transcript had nothing foldable (a long
@@ -4010,6 +4151,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             // this turn's own older tool results instead. This is the
             // only layer that can see them — see condenseInTurnToolResults.
             if (this.condenseInTurnToolResults() > 0) continue;
+            // Tier 3: what does not fit is the newest result itself.
+            if (this.shrinkRefusedToolResults(overflow) > 0) continue;
             const err = new Error(
               `On-device model ran out of working memory: ${overflow.promptTokens.toLocaleString('en-US')} tokens needed but only ${overflow.nCtx.toLocaleString('en-US')} available. Try asking a narrower question, or ask me to search for a specific piece of info rather than fetching a whole page.`,
             );
@@ -4531,6 +4674,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               if (typeof t?.draft_n === 'number' && typeof t.draft_n_accepted === 'number') {
                 iterationDraft = { drafted: t.draft_n, accepted: t.draft_n_accepted };
               }
+              if (requestPromptChars !== null) {
+                this.tokenAnchor =
+                  promptTokenAnchor(requestPromptChars, chunk.usage.prompt_tokens) ??
+                  this.tokenAnchor;
+              }
               iterationUsage = {
                 prompt_tokens: chunk.usage.prompt_tokens,
                 completion_tokens: chunk.usage.completion_tokens,
@@ -5022,7 +5170,16 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               `[llama-cpp] sanitized malformed structured tool args: ${normalized.sanitized.join(', ')}`,
             );
             if (finishReason === 'length') {
-              const recovered = await this.maybeCompactMidLoop({ force: true });
+              // Folding earlier turns helps only when the window cut the call
+              // short. When the request's own output ceiling did, the retry
+              // meets the same ceiling, and the fold has thrown away history
+              // and the cached prefix for nothing: in the eval logs 34 of 50
+              // mid-turn compactions came from here, at 10-17% of the window,
+              // each telling the person the context had been compacted "so
+              // the current turn could continue".
+              const recovered =
+                this.outputCutByWindow(iterationUsage) &&
+                (await this.maybeCompactMidLoop({ force: true }));
               if (recovered || this.condenseInTurnToolResults() > 0) {
                 // The cut-off call was never committed or executed. Retry
                 // from the shorter prompt so the model can emit complete
@@ -5630,6 +5787,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         });
         let abortDueToFailureLoop: ToolFailureLoop | null = null;
         let terminalActionClosing: string | null = null;
+        // A tool result asked for the turn to end (`onEndTurn`). An object,
+        // because the executor sets it from inside the call.
+        const endTurn: { requested: boolean; text?: string } = { requested: false };
         const toolImages: ImageAttachment[] = [];
         const immediateFileWritePaths: string[] = [];
         const immediatePartialWritePaths: string[] = [];
@@ -5645,7 +5805,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         for (const call of toolCalls) {
           this.turnPolicy.checkpoint();
           this.turnPolicy.checkpoint();
-          if (terminalActionClosing) {
+          if (terminalActionClosing || endTurn.requested) {
             this.messages.push({
               role: 'tool',
               content: TERMINAL_ACTION_SKIPPED_OUTPUT,
@@ -5729,7 +5889,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               ) ??
               (await this.deps.bridges
                 .callTool(call.function.name, args, {
-                  budgetChars: computeToolBudgetChars(this.deps.numCtx, this.estimatePromptChars()),
+                  budgetChars: this.toolBudgetChars(),
                   numCtxTokens: this.deps.numCtx,
                   prepareOutputBudget: (chars) => this.prepareToolOutputBudget(chars),
                 })
@@ -5739,7 +5899,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               runNodeScriptWrongTargetError(args, constrainedRunNodeScriptTarget) ??
               (await this.deps.bridges
                 .callTool(call.function.name, args, {
-                  budgetChars: computeToolBudgetChars(this.deps.numCtx, this.estimatePromptChars()),
+                  budgetChars: this.toolBudgetChars(),
                   numCtxTokens: this.deps.numCtx,
                   prepareOutputBudget: (chars) => this.prepareToolOutputBudget(chars),
                 })
@@ -5759,16 +5919,17 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               // hard floor (CAP_TOOL_OUTPUT_HARD_FLOOR) so even an
               // exhausted-context budget delivers a usable sentinel
               // with a "small result slice, refine" footer.
-              const budgetChars = computeToolBudgetChars(
-                this.deps.numCtx,
-                this.estimatePromptChars(),
-              );
+              const budgetChars = this.toolBudgetChars();
               output = await this.deps.bridges.callTool(call.function.name, args, {
                 budgetChars,
                 numCtxTokens: this.deps.numCtx,
                 prepareOutputBudget: (chars) => this.prepareToolOutputBudget(chars),
                 onApprovalPending: () => {
                   askedQuestionThisTurn = true;
+                },
+                onEndTurn: (text) => {
+                  endTurn.requested = true;
+                  if (text) endTurn.text = text;
                 },
                 onImages: (images) => {
                   if (this.deps.visionEnabled)
@@ -6075,7 +6236,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 capRetryCap = capRetryMaxTokens(
                   requestMaxTokens,
                   this.deps.numCtx,
-                  iterationUsage?.prompt_tokens ?? Math.ceil(this.estimatePromptChars() / 4),
+                  iterationUsage?.prompt_tokens ?? this.estimatePromptTokens(),
                 );
               }
               const path =
@@ -6103,6 +6264,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             args,
             output,
           );
+          if (endTurn.text) terminalActionClosing ??= endTurn.text;
           const repeated = repeatTracker.recordCall(call.function.name, args, tracked.output);
           const paced = deliverableReadPaceTracker?.recordCall(call.function.name, repeated.output);
           const readyFooter = await deliverableReadySteer?.footerFor(
@@ -6198,9 +6360,14 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // unloaded, spinner stuck). Highest-priority terminal — a turn that
         // asked a question ends regardless of any other mode. Mirrors the
         // mutation-landed early-returns below.
-        if (askedQuestionThisTurn) {
+        // A tool result that ends the turn without a reply of its own ends it
+        // the same way: on what the model had already said.
+        const endedByToolResult = endTurn.requested && !terminalActionClosing;
+        if (askedQuestionThisTurn || endedByToolResult) {
           log.info(
-            '[llama-cpp] question or command approval posted; ending turn (answer arrives as the next message)',
+            askedQuestionThisTurn
+              ? '[llama-cpp] question or command approval posted; ending turn (answer arrives as the next message)'
+              : '[llama-cpp] a tool result ended the turn',
           );
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             const durationMs = Date.now() - start;

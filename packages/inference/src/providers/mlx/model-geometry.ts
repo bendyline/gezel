@@ -5,6 +5,9 @@ import type { WindowedKvInput } from '../llama-cpp/offload-planner.js';
 
 const log = createLogger('mlx');
 
+/** `model_type` values of the Qwen4 architecture (QSA layers with a sparse indexer). */
+const QWEN4_MODEL_TYPE = /^qwen4(?:_exp|_moe)?(?:_text)?$/;
+
 /**
  * Attention geometry from an MLX model directory's `config.json` — the
  * safetensors-world equivalent of the GGUF header read, feeding the same
@@ -29,7 +32,7 @@ const log = createLogger('mlx');
  *   window-capped layer with a synthetic 1024-token window — the right
  *   order of magnitude, and the full-attention layers dominate either
  *   way. Pricing such a hybrid with full math overstates ~4×.
- * - Qwen4-Exp / Qwen3.8 Flash Next: its QSA layers (`full_attention` in the
+ * - Qwen4 (`qwen4_exp` Flash Next, `qwen4_moe`, `qwen4`): its QSA layers (`full_attention` in the
  *   released config, `qwen_sparse_attention` in some converted configs) retain
  *   ordinary K/V plus raw sparse-indexer keys, compressed block keys, and
  *   MRoPE positions. The latter are folded into the global key width so
@@ -108,8 +111,9 @@ export function mlxModelGeometryFromConfig(
   const globalKvHeads = num('num_global_key_value_heads') ?? headCountKv;
   const modelType = String(cfg.model_type ?? raw.model_type ?? '');
   const rootModelType = String(raw.model_type ?? '');
-  const isQwen4Exp =
-    modelType === 'qwen4_exp' || modelType === 'qwen4_exp_text' || rootModelType === 'qwen4_exp';
+  // Flash Next is `qwen4_exp`; the released Qwen4 models are `qwen4_moe` and
+  // `qwen4` (dense), each with a `_text` language config. Same QSA cache.
+  const isQwen4Exp = QWEN4_MODEL_TYPE.test(modelType) || QWEN4_MODEL_TYPE.test(rootModelType);
   // Released Qwen3.8 Flash Next configs call these `full_attention`; the
   // implementation class/cache calls them QSA. Accept the class-oriented
   // spelling too for converted checkpoints that expose it directly.

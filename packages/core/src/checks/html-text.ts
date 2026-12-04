@@ -100,8 +100,22 @@ function decodeEntities(text: string): string {
 }
 
 function attribute(attrs: string, name: string): string | null {
-  const m = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(attrs);
-  return m ? decodeEntities(m[1] ?? m[2] ?? m[3] ?? '') : null;
+  for (const match of attrs.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+    if (match[1]!.toLowerCase() === name)
+      return decodeEntities(match[2] ?? match[3] ?? match[4] ?? '');
+  }
+  return null;
+}
+
+/** Resolved HTML entities in actual anchor destinations, without fetching any link. */
+export function htmlLinkDestinations(html: string): string[] {
+  const targets: string[] = [];
+  for (const match of html.replace(COMMENT, '').replace(HIDDEN, '').matchAll(TOKEN)) {
+    if (match[1] || match[2]?.toLowerCase() !== 'a') continue;
+    const href = attribute(match[3] ?? '', 'href');
+    if (href) targets.push(href);
+  }
+  return targets;
 }
 
 interface Link {

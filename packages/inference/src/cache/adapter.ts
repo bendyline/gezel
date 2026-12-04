@@ -57,6 +57,9 @@ export interface EngineCacheAdapter {
    */
   markEphemeral?(sessionId: string): void;
 
+  /** See `LocalPromptCacheAdapter.pinInMemory` in core. */
+  pinInMemory?(key: string): Promise<Record<string, unknown>>;
+
   /**
    * Snapshot of what the engine currently has cached. Polled by the
    * controller every few seconds for telemetry; also informs the

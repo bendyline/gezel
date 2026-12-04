@@ -13,4 +13,11 @@ export {
   type InstalledMlxModel,
   type MlxModelManagerOptions,
 } from './models.js';
-export { MLX_DEFAULT_PACKAGE_SPEC, MLX_VENV_NAME, mlxVenvPackages } from './venv.js';
+export {
+  MLX_DEFAULT_PACKAGE_SPEC,
+  MLX_VENV_NAME,
+  type MlxVenvSpec,
+  mlxVenvPackages,
+  mlxVenvSpec,
+  OMLX_VERSION,
+} from './venv.js';

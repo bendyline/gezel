@@ -204,7 +204,7 @@ export function parseCsv(text: string): string[][] {
   const s = text.replace(/^\uFEFF/, '');
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
-    started = true;
+    if (ch !== '\r' || inQuotes) started = true;
     if (inQuotes) {
       if (ch === '"') {
         if (s[i + 1] === '"') {
@@ -226,11 +226,12 @@ export function parseCsv(text: string): string[][] {
       rows.push(row);
       row = [];
       cell = '';
+      started = false;
     } else if (ch !== '\r') {
       cell += ch;
     }
   }
-  if (started && (cell.length > 0 || row.length > 0)) {
+  if (started) {
     row.push(cell);
     rows.push(row);
   }

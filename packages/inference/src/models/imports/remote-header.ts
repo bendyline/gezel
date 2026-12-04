@@ -70,6 +70,7 @@ export function headerFactsFromSummary(summary: GgufSummary): GgufHeaderFacts {
     ...(summary.fileTypeName ? { fileTypeName: summary.fileTypeName } : {}),
     ...(summary.chatTemplate ? { chatTemplate: summary.chatTemplate } : {}),
     ...(summary.tokenizerModel ? { tokenizerModel: summary.tokenizerModel } : {}),
+    ...(summary.tokenizerPre ? { tokenizerPre: summary.tokenizerPre } : {}),
     ...(summary.poolingType !== undefined ? { poolingType: summary.poolingType } : {}),
     ...(summary.expertCount !== undefined ? { expertCount: summary.expertCount } : {}),
     ...(summary.parameterCount !== undefined && (summary.splitCount ?? 1) <= 1

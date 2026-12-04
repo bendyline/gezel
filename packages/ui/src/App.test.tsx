@@ -151,7 +151,6 @@ describe('Responsive navigation in the desktop app', () => {
     expect(navigation.querySelector('.app-header-navigation-icon')).toBeInTheDocument();
     expect(document.querySelector('.app-compact-navigation')).not.toBeInTheDocument();
     expect(navigation).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.queryByRole('button', { name: 'Meester home' })).not.toBeInTheDocument();
     fireEvent.click(navigation);
     expect(draft).not.toBeVisible();
     expect(navigation).toHaveAttribute('aria-pressed', 'true');
@@ -169,7 +168,7 @@ describe('Responsive navigation in the desktop app', () => {
     expect(screen.getByRole('button', { name: 'Open mobile project' })).toBeVisible();
     expect(draft).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Navigation' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Meester home' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Meester home' })).not.toBeInTheDocument();
     act(() => {
       narrow = true;
       mediaEvents.dispatchEvent(new Event('change'));

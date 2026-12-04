@@ -25,6 +25,6 @@
 #
 # License: MIT (https://github.com/ggml-org/llama.cpp)
 upstream=https://github.com/ggml-org/llama.cpp.git
-tag=v1.1.0
-build=12774
-commit=171527522610996f5f0acf12334e185156ca8f44
+tag=v1.1.1
+build=12977
+commit=1579b02545274244eb159d204218d8dfab37baf0

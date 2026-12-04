@@ -41,6 +41,8 @@ export const SCORECARD_DATA_ATTRS = {
   root: 'data-hb-scorecard',
   /** Empty element the script replaces with the control bar. */
   controls: 'data-hb-scorecard-controls',
+  /** The list of round links, where the script puts its round count. */
+  runs: 'data-hb-scorecard-runs',
   /** One test round: a provenance stamp plus its suite tables. */
   round: 'data-hb-round',
   roundLabel: 'data-hb-round-label',

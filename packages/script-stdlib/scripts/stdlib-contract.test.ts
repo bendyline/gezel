@@ -15,16 +15,22 @@ const actionScripts = scripts.filter((name) => !name.startsWith('check'));
 
 describe('standard script contracts', () => {
   it('keeps the expected standard library breadth', () => {
-    expect(gateScripts).toHaveLength(37);
+    expect(gateScripts).toHaveLength(52);
     expect(actionScripts).toEqual([
       'ensureIndexFresh.ts',
+      'finalizeReceiptInventory.ts',
       'mergeCorpusCoverage.ts',
+      'prepareTranslationSources.ts',
       'publishCorpusBatches.ts',
       'publishCorpusCoverageShard.ts',
       'publishGeneratedFileObservations.ts',
+      'publishInterviewEvidence.ts',
+      'publishSurveyChoiceCounts.ts',
+      'publishTranslationChanges.ts',
       'storeRecords.ts',
       'summarizePullRequestCorpus.ts',
       'summarizePullRequestObservations.ts',
+      'tallySurveyChoices.ts',
     ]);
   });
 

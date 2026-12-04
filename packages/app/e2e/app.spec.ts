@@ -64,13 +64,13 @@ test('01 - app window opens with correct title', async () => {
   });
 });
 
-test('02 - header shows the brand and the left sidebar lists every area', async () => {
+test('02 - header carries no navigation and the left sidebar lists every area', async () => {
   const header = page.locator('.app-header');
   await expect(header).toBeVisible();
 
-  // The status header keeps only the brand mark (routes to Meester home);
-  // navigation moved to the left sidebar.
-  await expect(header.locator('.app-nav-home-logotype')).toBeVisible();
+  // Navigation lives in the left sidebar, which leads with Home; the header
+  // has no brand key or menu of its own.
+  await expect(header.locator('.app-header-brand')).toHaveCount(0);
   await expect(header.locator('.app-nav-hamburger')).toHaveCount(0);
 
   const sidebar = page.locator('[data-testid="app-sidebar"]');
@@ -218,8 +218,8 @@ test('07 - projects group hides the built-in default project', async () => {
   await expect(sidebar.locator('.app-sidebar-proj-row', { hasText: 'Default' })).toHaveCount(0);
 });
 
-test('08 - brand routes to the meester home', async () => {
-  await page.locator('.app-header-brand').click();
+test('08 - Home routes to the meester home', async () => {
+  await page.locator('[data-testid="sidebar-meester"]').click();
   await page.waitForTimeout(1000);
   await captureScreenshot(page, { path: join(screenshotDir, '08-home.png'), fullPage: true });
 
@@ -230,7 +230,7 @@ test('08 - brand routes to the meester home', async () => {
 test('09 - no old branding anywhere', async () => {
   // Home + each area, snapshotting the body so any stray "Longview" /
   // "Agents" branding shows up in the aggregated text.
-  await page.locator('.app-header-brand').click();
+  await page.locator('[data-testid="sidebar-meester"]').click();
   await page.waitForTimeout(500);
   await expandGroup('gezels');
   await expandGroup('projects');

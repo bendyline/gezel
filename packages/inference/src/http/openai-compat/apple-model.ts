@@ -1,5 +1,5 @@
 import type { AppleFoundationModelsStatus } from '@bendyline/gezel';
-import type { AppModel } from '@bendyline/gezel/app-models';
+import { APP_TURN_MAX_TOOLS, type AppModel } from '@bendyline/gezel/app-models';
 import { appleFoundationModelsStatus } from '../../providers/apple-foundation-models/status.js';
 
 /**
@@ -46,9 +46,21 @@ export async function appleSystemModel(created: number): Promise<AppModel[]> {
             // asks for, which is also the cap with none: size work to it.
             max_output_tokens: status.runtime.maxOutputTokens,
             default_output_tokens: status.runtime.maxOutputTokens,
+            // Apple's model runs its tool loop itself, so `/v1/turns` works and
+            // `tools` on `/v1/chat/completions` does not. Its transcript keeps
+            // only what was said: a later turn cannot see earlier tool results.
+            launch_context_window: status.runtime.contextTokens,
+            tool_loop: {
+              supported: true,
+              transcript: 'text' as const,
+              max_tools: APP_TURN_MAX_TOOLS,
+              reliability: 'unverified' as const,
+            },
             capabilities: {
               text: true,
-              tools: true,
+              // Whether `/v1/chat/completions` takes a caller's `tools`. It does
+              // not for this model; it answered 400 while this said true.
+              tools: false,
               // `response_format: json_schema` runs on Apple's guided generation.
               structuredOutput: status.runtime.modelCapabilities?.guidedGeneration ?? true,
               // The helper carries text and tools only.

@@ -465,14 +465,38 @@ export interface SdkError extends Error {
 
 // ── App tools (tools your application runs itself) ────────────────────────
 
-/** Context handed to a tool handler for one call. */
-export interface AppToolCallContext {
+/**
+ * What every tool handler is given, however the tool was reached. A handler
+ * written against this alone works both in a project chat
+ * (`registerAppTools`) and in a turn (`runTurn`).
+ */
+export interface AppToolBaseContext {
   callId: string;
+  /** Aborted when the call's deadline passes or its turn is stopped. */
+  signal: AbortSignal;
+}
+
+/** Context handed to a tool handler for one call from a project chat. */
+export interface AppToolCallContext extends AppToolBaseContext {
   sessionId: string;
   gezelId: string;
   projectId: string;
-  /** Aborted when the daemon's deadline for this call passes. */
-  signal: AbortSignal;
+}
+
+/** Context handed to a tool handler for one call during `runTurn`. */
+export interface AppTurnToolContext extends AppToolBaseContext {
+  turnId: string;
+  conversationId?: string;
+  /** 1 for the turn's first call. */
+  ordinal: number;
+  /**
+   * Characters of result the model's context window has room for. A longer
+   * result is cut, so a tool that can page (a file reader) should return a
+   * whole first part within this and say how to ask for the rest.
+   */
+  budgetChars: number;
+  /** The model's window on this machine, in tokens. */
+  contextWindow: number;
 }
 
 export type AppToolHandlerResult =
@@ -481,21 +505,33 @@ export type AppToolHandlerResult =
       content:
         | string
         | Array<{ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }>;
+      /** The tool ran and failed; `content` says why, for the model to read. */
+      isError?: boolean;
+      /**
+       * `runTurn` only: end the turn after this result. With `text`, that is
+       * the turn's reply; without, the reply is what the model already said.
+       */
+      endTurn?: boolean | { text: string };
     }
   // A handler that just does the thing and returns nothing is fine.
   | undefined;
 
-export interface AppToolDefinition {
+export interface AppToolDefinition<C extends AppToolBaseContext = AppToolCallContext> {
   /** snake_case, 2-64 characters; must not collide with a built-in Gezel tool. */
   name: string;
   description: string;
   /** JSON Schema for the arguments; must be an object schema. */
   inputSchema: Record<string, unknown>;
-  /** How long the daemon waits for this handler. Default 60s, max 300s. */
+  /** How long the engine waits for this handler. Default 60s, max 300s. */
   timeoutMs?: number;
+  /**
+   * `runTurn` only: kept when the roster has to shrink to fit a small
+   * context window. Mark the few tools a turn cannot do without.
+   */
+  core?: boolean;
   handler(
     args: Record<string, unknown>,
-    context: AppToolCallContext,
+    context: C,
   ): Promise<AppToolHandlerResult> | AppToolHandlerResult;
 }
 

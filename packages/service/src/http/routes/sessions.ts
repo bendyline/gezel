@@ -587,7 +587,9 @@ export function sessionRoutes(ctx: ServiceContext): Hono {
           ? 'This thread is mid-turn — wait for it to finish, then compact.'
           : result.reason === 'too-short'
             ? 'This thread is too short to compact; there is nothing older to summarize yet.'
-            : 'Compaction could not summarize this thread. The runtime will still fit the prompt on the next turn.';
+            : result.reason === 'unsupported'
+              ? 'This thread’s model keeps its own history, so there is nothing here to compact.'
+              : 'Compaction could not summarize this thread. The runtime will still fit the prompt on the next turn.';
       return c.json({ error: message, code: result.reason }, 409);
     }
     return c.json(result);

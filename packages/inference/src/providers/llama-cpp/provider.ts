@@ -90,6 +90,7 @@ export class LlamaCppProvider implements LLMProvider {
   readonly name = 'llama-cpp' as const;
   readonly queue: ProviderQueue;
   readonly supportsExternalTools = true;
+  readonly supportsToolExecutor = true;
   readonly supportsPriorMessages = true;
   /**
    * What this engine build's aggregate tool-grammar converter has already

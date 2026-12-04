@@ -8,6 +8,7 @@ import {
   documentDeliverablePath,
   documentProducerRole,
   inferSourceDeliverablePath,
+  kickoffDeliverable,
   kickoffTaskTitle,
   macroLooksLikeBuildMission,
   shouldPromoteStartJobToProject,
@@ -126,6 +127,51 @@ describe('inferSourceDeliverablePath', () => {
         missionObjectives: 'A crisp summary.',
       }),
     ).toBeUndefined();
+  });
+});
+
+describe('an image the person asked for', () => {
+  // start_work's input in the failing tool-routing-image runs (2026-12-02):
+  // the person's words, the model's details, and resolveMacroBrief's filler.
+  const said =
+    'Render a single image: a stylized sunset over mountains, PNG format. Save it inside a project (any name) under the workspace as `sunset.png`. Use whichever image-generation capability the team has available; no need to build a website around it.';
+  const task = `${said}\n\nUse the project's image-generation capability; no website or extra files needed.`;
+  const brief = {
+    name: 'Sunset Render',
+    about: `A focused local-first project for "Sunset Render". Scope: ${task} Keep the work concrete, inspectable, and contained to this project workspace.`,
+    missionObjectives:
+      '- Create the requested deliverable for "Sunset Render" in the project workspace.',
+    taskDescription: task,
+  };
+
+  it('is not a website build when the person rules the website out', () => {
+    expect(macroLooksLikeBuildMission(brief.name, brief.about, brief.missionObjectives)).toBe(
+      false,
+    );
+    expect(macroLooksLikeBuildMission('Bakery', 'Not a game, a website for my bakery.', '')).toBe(
+      true,
+    );
+  });
+
+  it('keeps the named image as the deliverable', () => {
+    expect(kickoffDeliverable(brief)).toEqual({ path: 'sunset.png', document: false });
+  });
+
+  it('never reads the guard it appends as the deliverable', () => {
+    const build = { ...brief, about: `${brief.about} A small website shows it off.` };
+    expect(buildKickoffTaskDescription(build)).toContain('`workspace/index.html`');
+    expect(kickoffDeliverable(build)).toEqual({ path: 'sunset.png', document: false });
+  });
+
+  it("reads a path from the meester's note", () => {
+    expect(
+      kickoffDeliverable({
+        name: 'Sunset Render',
+        about: 'A picture of a sunset.',
+        missionObjectives: '- A picture.',
+        kickoffNote: 'Save it as `art/sunset.webp`.',
+      }),
+    ).toEqual({ path: 'art/sunset.webp', document: false });
   });
 });
 

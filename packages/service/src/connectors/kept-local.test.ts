@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../fs/store.js';
 import { artifactReadRoots } from '../workspace/artifact-read-roots.js';
 import { KeptLocalData, keptLocalSource } from './kept-local.js';
@@ -10,6 +10,19 @@ let home: string;
 let store: Store;
 let data: KeptLocalData;
 let projectId: string;
+
+const fault = vi.hoisted(() => ({ denied: '' }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...fs,
+    readFile: async (...args: Parameters<typeof fs.readFile>) => {
+      if (args[0] === fault.denied)
+        throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+      return fs.readFile(...args);
+    },
+  };
+});
 
 const CALENDAR = { id: 'calendar-google:ab12', type: 'calendar-google', displayName: 'Work' };
 
@@ -36,6 +49,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  fault.denied = '';
   await rm(home, { recursive: true, force: true });
 });
 
@@ -111,6 +125,15 @@ describe('an input that names a folder', () => {
 describe('the ledger', () => {
   const source = () => keptLocalSource(projectId, CALENDAR);
 
+  it('withholds an atomic sibling in a read that finishes after publication', async () => {
+    const path = 'reports/week.md';
+    const temporary = `${path}.tmp-42-cc51a4d3-4dac-4022-8c3a-e342ef307121`;
+    const published = await data.protectWrite(projectId, [path], [temporary], [source()]);
+    await published?.();
+    expect((await store.readKeptLocal(projectId)).map((e) => e.path)).toEqual([path]);
+    expect(data.sourcesForPath(await data.areas(projectId), temporary)).toEqual([source()]);
+  });
+
   it('keeps what a conversation wrote, until the person allows cloud models', async () => {
     await bind({ ...CALENDAR, corpusDir: 'data/work' });
     await data.remember(projectId, ['reports/week.md', 'tasks/4'], [source()]);
@@ -142,16 +165,43 @@ describe('the ledger', () => {
     expect(await data.areas(projectId)).toEqual([]);
   });
 
-  it('ignores an unreadable file and an unreadable entry', async () => {
+  it.each([
+    '{ not json',
+    '{"version":2,"entries":[]}',
+    '{"version":1}',
+    ...['', '.', '../outside'].map((path) =>
+      JSON.stringify({
+        version: 1,
+        entries: [{ path, source: { projectId: 'p', bindingId: 'b', name: 'B' } }],
+      }),
+    ),
+    '{"version":1,"entries":[{"path":"ok.md","source":{"projectId":"p","bindingId":"b","name":"B"}},{"path":1}]}',
+  ])('withholds reads and preserves invalid metadata on update', async (raw) => {
     const file = join(home, 'projects', projectId, 'kept-local.json');
-    await mkdir(join(home, 'projects', projectId), { recursive: true });
-    await writeFile(file, '{ not json');
+    await writeFile(file, raw);
+    await expect(data.areas(projectId)).rejects.toMatchObject({ status: 503 });
+    await expect(data.remember(projectId, ['another.md'], [source()])).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(await readFile(file, 'utf8')).toBe(raw);
+  });
+
+  it('distinguishes first use, access denied, and a lost v1 ledger after restart', async () => {
+    const file = join(home, 'projects', projectId, 'kept-local.json');
     expect(await store.readKeptLocal(projectId)).toEqual([]);
-    await writeFile(
-      file,
-      JSON.stringify({ version: 1, entries: [{ path: 1 }, { path: 'a.md', source: source() }] }),
-    );
-    expect((await store.readKeptLocal(projectId)).map((e) => e.path)).toEqual(['a.md']);
+    const entries = [{ path: 'reports/week.md', source: source() }];
+    const raw = JSON.stringify({ version: 1, entries });
+    await writeFile(file, raw); // Existing installation without a marker.
+    expect(await store.readKeptLocal(projectId)).toEqual(entries);
+    fault.denied = file;
+    await expect(data.areas(projectId)).rejects.toMatchObject({ status: 503 });
+    await expect(data.everywhere()).rejects.toMatchObject({ status: 503 });
+    fault.denied = '';
+    await rm(file);
+    const restarted = new Store({ home });
+    await expect(restarted.readKeptLocal(projectId)).rejects.toMatchObject({ status: 503 });
+    await writeFile(file, raw);
+    expect(await restarted.readKeptLocal(projectId)).toEqual(entries);
   });
 
   it('never narrows when it folds an overgrown list', async () => {

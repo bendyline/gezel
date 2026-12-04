@@ -13,7 +13,7 @@ type FitnessEngine = 'llama-cpp' | 'mlx' | 'ds4';
 import { createEnsureModelOrchestrator } from './models/ensure.js';
 import { GpuArbiter, resolveGpuPolicy } from './providers/gpu-arbiter.js';
 import { LlamaCppModelManager } from './providers/llama-cpp/index.js';
-import { MLX_VENV_NAME, MlxModelManager, mlxVenvPackages } from './providers/mlx/index.js';
+import { MlxModelManager, mlxVenvSpec } from './providers/mlx/index.js';
 import type { MlxRuntimeStatusBus } from './python/mlx-runtime-status-bus.js';
 import { UvRuntime } from './python/uv-runtime.js';
 const log = createLogger('engines');
@@ -52,10 +52,7 @@ export async function createEngineComponents(opts: {
       message: 'Preparing the MLX Python runtime while the model downloads…',
     });
     void uvRuntime
-      .ensureVenv({
-        name: MLX_VENV_NAME,
-        packages: mlxVenvPackages(bootConfig.mlxPackageSpec),
-      })
+      .ensureVenv(mlxVenvSpec(bootConfig.mlxPackageSpec))
       .then((venv) => {
         mlxRuntimeStatus.publish({
           phase: 'ready',

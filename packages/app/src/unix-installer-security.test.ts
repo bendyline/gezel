@@ -677,6 +677,36 @@ describe('Linux machine-service filesystem security', () => {
     expect(linuxUnit).toContain('Environment=GEZEL_SHARED_ASSETS_DIR=/var/lib/gezel/assets');
   });
 
+  it('hardens the machine engine without hiding the GPU or breaking JIT', () => {
+    for (const directive of [
+      'NoNewPrivileges=true',
+      'ProtectSystem=full',
+      'ProtectKernelTunables=true',
+      'ProtectKernelModules=true',
+      'ProtectKernelLogs=true',
+      'ProtectControlGroups=true',
+      'ProtectHostname=true',
+      'RestrictSUIDSGID=true',
+      'RestrictRealtime=true',
+      'LockPersonality=true',
+      'SystemCallArchitectures=native',
+    ]) {
+      expect(linuxUnit).toMatch(new RegExp(`^${directive}$`, 'm'));
+    }
+    // Each would stop GPU engines or V8 from working; see the unit's comment.
+    for (const directive of [
+      'PrivateDevices',
+      'ProtectClock',
+      'DevicePolicy',
+      'DeviceAllow',
+      'MemoryDenyWriteExecute',
+      'RestrictNamespaces',
+      'CapabilityBoundingSet',
+    ]) {
+      expect(linuxUnit).not.toMatch(new RegExp(`^${directive}=`, 'm'));
+    }
+  });
+
   it('isolates public desktop caches from the private installer umask', () => {
     const installRefresh = shellFunction(linuxPostinstall, 'refresh_desktop_caches');
     const removeRefresh = shellFunction(linuxPostremove, 'refresh_desktop_caches');

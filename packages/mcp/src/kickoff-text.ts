@@ -13,15 +13,26 @@
  * one-shot chat bubble.
  */
 
+import { negatedBefore } from '@bendyline/gezel/local-loop';
+
+const BUILD_MISSION_RE =
+  /\b(game|website|web\s+site|site|app|application|dashboard|ui|page|browser|html|prototype|tool)\b/g;
+
+/**
+ * The brief asks for something software-shaped. A thing the person rules out
+ * does not count: "no need to build a website around it" made an image
+ * request a website build (tool-routing-image, 2026-12-02).
+ */
 export function macroLooksLikeBuildMission(
   name: string,
   about: string,
   missionObjectives: string,
 ): boolean {
   const text = `${name}\n${about}\n${missionObjectives}`.toLowerCase();
-  return /\b(game|website|web\s+site|site|app|application|dashboard|ui|page|browser|html|prototype|tool)\b/.test(
-    text,
-  );
+  for (const match of text.matchAll(BUILD_MISSION_RE)) {
+    if (!negatedBefore(text, match.index)) return true;
+  }
+  return false;
 }
 
 export function shouldAppendDeliverableGuard(taskDescription: string): boolean {
@@ -201,6 +212,28 @@ export function defaultDeliverableForBrief(input: {
   if (inferred) return { path: inferred, document: false };
   if (!briefIsWrittenWork(input)) return null;
   return { path: documentDeliverablePath(input.name), document: true };
+}
+
+/**
+ * A kickoff's deliverable, read from the brief and the meester's note: never
+ * from the guard {@link buildKickoffTaskDescription} appends, which names
+ * `workspace/index.html` as the path not to pass. Read back as the person's
+ * own path it beat `sunset.png`, and an image went to a Developer as a web
+ * page (tool-routing-image, 2026-12-02).
+ */
+export function kickoffDeliverable(input: {
+  name: string;
+  about: string;
+  missionObjectives: string;
+  taskDescription?: string;
+  kickoffNote?: string;
+}): { path: string; document: boolean } | null {
+  const { kickoffNote, ...brief } = input;
+  const said = [brief.taskDescription, kickoffNote]
+    .map((text) => text?.trim())
+    .filter((text): text is string => Boolean(text))
+    .join('\n\n');
+  return defaultDeliverableForBrief({ ...brief, ...(said ? { taskDescription: said } : {}) });
 }
 
 /**

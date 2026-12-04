@@ -24,7 +24,12 @@ const TERMINAL_PROJECT_TYPE_ID = 'web-app';
 test.beforeEach(async ({ world, daemon }) => {
   const client = new GezelClient({ baseUrl: daemon.baseURL, token: daemon.token });
   await client.updateConfig({ showAdvancedFeatures: true });
-  await client.updateProject(world!.projectId, { projectTypeId: TERMINAL_PROJECT_TYPE_ID });
+  // The split-grip test opens a task from the threads bar, which a project
+  // shows only when it turned the bar on.
+  await client.updateProject(world!.projectId, {
+    projectTypeId: TERMINAL_PROJECT_TYPE_ID,
+    threadsBarVisible: true,
+  });
 });
 
 test.afterEach(async ({ world, daemon }) => {
@@ -34,7 +39,11 @@ test.afterEach(async ({ world, daemon }) => {
   // output-pane choice is cleared too: the split-grip test opens the pane, and
   // a persisted open pane narrows every later test's chat rail into compact.
   await client
-    .updateProject(world!.projectId, { projectTypeId: null, outputPaneVisible: null })
+    .updateProject(world!.projectId, {
+      projectTypeId: null,
+      outputPaneVisible: null,
+      threadsBarVisible: false,
+    })
     .catch(() => {});
   await client.updateConfig({ showAdvancedFeatures: false }).catch(() => {});
 });

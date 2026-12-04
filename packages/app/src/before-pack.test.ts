@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,8 +11,12 @@ const beforePackPath = require.resolve('../scripts/before-pack.cjs');
 interface InstallerSecurity {
   compileInstallerSecurity(outFile?: string): string;
   findCompiler(env?: Record<string, string | undefined>): string | null;
+  versionAttributesSource(version: string, copyright: string): string;
 }
-type BeforePack = (context: { electronPlatformName: string }) => Promise<void>;
+type BeforePack = (context: {
+  electronPlatformName: string;
+  packager?: { info: { appDir: string } };
+}) => Promise<void>;
 
 const builder = require(builderPath) as InstallerSecurity;
 
@@ -54,6 +58,32 @@ describe('beforePack', () => {
     });
     await expect(beforePack({ electronPlatformName: 'win32' })).rejects.toThrow('csc exited 1');
   });
+
+  // The maps themselves never ship, so a staged web file's comment would
+  // point at nothing. The Electron entry keeps its own for local builds.
+  it('strips sourcemap comments from the staged web builds on every platform', async () => {
+    const appDir = mkdtempSync(join(tmpdir(), 'gezel-before-pack-'));
+    try {
+      const comment = '\n//# sourceMappingURL=file.js.map\n';
+      const files = {
+        ui: join(appDir, 'dist', 'ui', 'assets', 'index-abc.js'),
+        office: join(appDir, 'dist', 'office', 'assets', 'pane-abc.js'),
+        main: join(appDir, 'dist', 'main.js'),
+      };
+      for (const file of Object.values(files)) {
+        mkdirSync(join(file, '..'), { recursive: true });
+        writeFileSync(file, `export const ready = true;${comment}`);
+      }
+      const beforePack = beforePackWith(() => 'gezel-acl.exe');
+      await beforePack({ electronPlatformName: 'linux', packager: { info: { appDir } } });
+
+      expect(readFileSync(files.ui, 'utf8')).toBe('export const ready = true;\n');
+      expect(readFileSync(files.office, 'utf8')).toBe('export const ready = true;\n');
+      expect(readFileSync(files.main, 'utf8')).toContain('sourceMappingURL=');
+    } finally {
+      rmSync(appDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('findCompiler', () => {
@@ -75,6 +105,40 @@ describe('findCompiler', () => {
     } finally {
       rmSync(windows, { recursive: true, force: true });
     }
+  });
+});
+
+describe('versionAttributesSource', () => {
+  it('pads the release version to a Windows file version and keeps it as the product version', () => {
+    const source = builder.versionAttributesSource('1.26335.115', 'Copyright © 2026 Bendyline LLC');
+    expect(source).toContain('[assembly: AssemblyFileVersion("1.26335.115.0")]');
+    expect(source).toContain('[assembly: AssemblyVersion("1.26335.115.0")]');
+    expect(source).toContain('[assembly: AssemblyInformationalVersion("1.26335.115")]');
+    expect(source).toContain('[assembly: AssemblyCopyright("Copyright © 2026 Bendyline LLC")]');
+  });
+
+  // GezelAcl.cs declares these itself; declaring them twice fails csc.
+  it('leaves the fixed title, description, company and product to GezelAcl.cs', () => {
+    const source = builder.versionAttributesSource('1.3.8', 'Copyright');
+    for (const attribute of [
+      'AssemblyTitle',
+      'AssemblyDescription',
+      'AssemblyCompany',
+      'AssemblyProduct',
+    ]) {
+      expect(source).not.toContain(attribute);
+    }
+  });
+
+  it('escapes the copyright as a C# string', () => {
+    expect(builder.versionAttributesSource('1.3.8', 'A "B" \\ C')).toContain(
+      '[assembly: AssemblyCopyright("A \\"B\\" \\\\ C")]',
+    );
+  });
+
+  it('refuses a version Windows cannot hold', () => {
+    expect(() => builder.versionAttributesSource('1.70000.1', 'c')).toThrow(/Windows file version/);
+    expect(() => builder.versionAttributesSource('dev', 'c')).toThrow(/Windows file version/);
   });
 });
 

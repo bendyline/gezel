@@ -1,9 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { compareSemver } from '@bendyline/gezel';
 import { GezelClient } from '@bendyline/gezel-client';
 import { expect, test } from './fixtures/test.js';
 import { exerciseAppActions } from './helpers/app-actions.js';
 import { catalogPages } from './helpers/catalog-apps.js';
+import { exerciseMealGroceries } from './helpers/meal-groceries.js';
 import { gotoHome, openProject } from './helpers/nav.js';
 
 test.use({ daemonGroup: 'catalog-app-host' });
@@ -100,6 +102,13 @@ for (const app of catalogPages()) {
     );
     for (const title of unsaved)
       info.annotations.push({ type: 'unsaved', description: `${title}: nothing to choose yet` });
+    if (app.id === 'meal-planner' && compareSemver(manifest.version, '1.2.0') >= 0) {
+      await exerciseMealGroceries(frame);
+      await page.reload();
+      await expect(frame.locator('#week')).toContainText('Roasted squash');
+      await expect(frame.locator('#groceries')).toContainText('Caraway');
+      await expect(frame.locator('#groceries')).not.toContainText('Kabocha');
+    }
     if (saved) {
       // Real state must survive both a reread and reapplication of the app definition.
       const paths: string[] = manifest.workspaceSeed ?? [];

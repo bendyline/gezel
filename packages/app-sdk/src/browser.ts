@@ -43,10 +43,28 @@ export type {
   AppKnowledgeRetrieval,
 } from '@bendyline/gezel-client/app-models';
 export { GezelSdkError } from './errors.js';
+export {
+  GezelTurnError,
+  runTurn,
+  type AppTurnTool,
+  type RunTurnInput,
+  type RunTurnOptions,
+  type RunTurnResult,
+  type TurnConnection,
+} from './turn.js';
+export type {
+  AppToolLoopSupport,
+  AppTurnEvent,
+  AppTurnFinishReason,
+  AppTurnMessage,
+  AppTurnUsage,
+} from '@bendyline/gezel-client/app-models';
 export type {
   AppSubject,
+  AppToolBaseContext,
   AppToolCallContext,
   AppToolDefinition,
+  AppTurnToolContext,
   AppToolHandlerResult,
   AppToolsRegistration,
   RegisterAppToolsInput,

@@ -5,6 +5,11 @@ import type {
   TerminalMessage,
 } from '@bendyline/gezel';
 import {
+  compactionMarkerNotice,
+  contextLoopHaltNotice,
+  isContextMaintenanceNotice,
+} from '@bendyline/gezel';
+import {
   type WriteStreamState,
   appendWriteArgumentChunk,
   createWriteStreamState,
@@ -53,6 +58,11 @@ function appendFeedText(current: string, chunk: string): string {
   if (current.length > MAX_FEED_ROW_CHARS || chunk.length === 0) return current;
   const remaining = MAX_FEED_ROW_CHARS + 1 - current.length;
   return current + chunk.slice(0, remaining);
+}
+
+/** A runtime notice as a feed line: plain for context maintenance, flagged otherwise. */
+function warningRowText(message: string): string {
+  return `${isContextMaintenanceNotice(message) ? '·' : '⚠'} ${message}`;
 }
 
 let counter = 0;
@@ -175,10 +185,74 @@ export function reduceFeed(
       return next;
     }
 
+    case 'warning':
+      // Runtime notices about this turn: what the model was shown after a
+      // compaction, or something that went wrong. The terminal dropped them
+      // all, so a thread could be compacted with nothing on screen to say so.
+      return cap([
+        ...rows,
+        {
+          key: nextKey(),
+          sessionId,
+          gezelId,
+          kind: 'note',
+          text: capFeedText(warningRowText(event.message)),
+          open: false,
+        },
+      ]);
+
+    case 'context_compacted':
+      // A mid-turn fold announces itself through its own notice above.
+      if (event.mode === 'mid-turn') return rows;
+      return cap([
+        ...rows,
+        {
+          key: nextKey(),
+          sessionId,
+          gezelId,
+          kind: 'note',
+          text: `· ${compactionMarkerNotice({
+            removedCount: event.removedCount,
+            ...(event.compactionCount !== undefined
+              ? { compactionCount: event.compactionCount }
+              : {}),
+          })}`,
+          open: false,
+        },
+      ]);
+
+    case 'context_warning':
+      return cap([
+        ...rows,
+        {
+          key: nextKey(),
+          sessionId,
+          gezelId,
+          kind: 'note',
+          text: '⚠ Automatic compaction could not reduce this thread. A fresh thread will think more clearly.',
+          open: false,
+        },
+      ]);
+
     case 'complete': {
       const settled = closeWriteRows(closeOpenRows(rows, sessionId, 'thinking'), sessionId);
       const idx = findOpenAssistant(settled, sessionId);
       const open = idx === -1 ? undefined : settled[idx];
+      if (event.message.synthetic === 'context-loop-halt') {
+        // The runtime stopped the turn; the gezel did not say this.
+        const halted = open ? settled.filter((_, at) => at !== idx) : settled;
+        return cap([
+          ...halted,
+          {
+            key: nextKey(),
+            sessionId,
+            gezelId,
+            kind: 'note',
+            text: `⚠ Turn stopped. ${contextLoopHaltNotice(event.message.content)}`,
+            open: false,
+          },
+        ]);
+      }
       const text = capFeedText(event.message.content);
       if (!open) {
         return cap([
@@ -306,20 +380,50 @@ export function sessionToFeedRows(
         });
       }
     }
-    if (!message.content.trim()) continue;
-    rows.push({
-      key: nextKey(),
-      sessionId: session.id,
-      gezelId: message.from?.gezelId ?? session.gezelId,
-      kind:
-        message.role === 'user' && !message.from
-          ? 'user'
-          : message.from
-            ? 'assistant'
-            : message.role,
-      text: capFeedText(message.content),
-      open: false,
-    });
+    // Runtime markers are not something the gezel said: one line each, with
+    // a compaction's summary left behind its marker as it is in the app.
+    const marker =
+      message.synthetic === 'compaction-summary'
+        ? `· ${compactionMarkerNotice(message.contextCompaction)}`
+        : message.synthetic === 'context-loop-halt'
+          ? `⚠ Turn stopped. ${contextLoopHaltNotice(message.content)}`
+          : null;
+    if (marker) {
+      rows.push({
+        key: nextKey(),
+        sessionId: session.id,
+        gezelId: session.gezelId,
+        kind: 'note',
+        text: marker,
+        open: false,
+      });
+      continue;
+    }
+    if (message.content.trim()) {
+      rows.push({
+        key: nextKey(),
+        sessionId: session.id,
+        gezelId: message.from?.gezelId ?? session.gezelId,
+        kind:
+          message.role === 'user' && !message.from
+            ? 'user'
+            : message.from
+              ? 'assistant'
+              : message.role,
+        text: capFeedText(message.content),
+        open: false,
+      });
+    }
+    for (const warning of message.warnings ?? []) {
+      rows.push({
+        key: nextKey(),
+        sessionId: session.id,
+        gezelId: session.gezelId,
+        kind: 'note',
+        text: capFeedText(warningRowText(warning)),
+        open: false,
+      });
+    }
   }
   if (session.lastTurnError) {
     rows.push({

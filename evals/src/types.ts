@@ -468,6 +468,12 @@ export interface EvalScenario {
    * `--image-model <id>` on the CLI overrides this.
    */
   defaultImageModelId?: string;
+  /** The workflow must transcribe an actual recording in the trial daemon. */
+  requiresSpeechRecognition?: boolean;
+  /** The exercise must render real speech with an installed local voice. */
+  requiresSpeechSynthesis?: boolean;
+  /** An image-reading workflow can use the local OCR companion alongside its chat model. */
+  usesImageRecognition?: boolean;
   /**
    * What the scenario's grader needs beyond a chat model, when the scenario
    * cannot say it through a field above (`defaultImageModelId`,
