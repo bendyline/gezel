@@ -75,6 +75,8 @@ parser.add_argument("--spec-draft-model", default=None,
                     help="MTP drafter folder, merged into a view of --model")
 parser.add_argument("--mtp-view-dir", default=None,
                     help="Where the merged model+drafter view lives")
+parser.add_argument("--mtp-builtin", action="store_true",
+                    help="The model's own shards carry its MTP layer; run Lightning MTP on it")
 parser.add_argument("--chunked-prefill", choices=("on", "off"), default=None,
                     help="Interleave long prefills with other work (default on; needed to pause background prefills)")
 parser.add_argument("--text-only", action="store_true",
@@ -187,7 +189,7 @@ def _ssd_cache_dir() -> Optional[Path]:
 def _model_folder() -> tuple[Path, bool]:
     drafter = Path(ARGS.spec_draft_model).expanduser().resolve() if ARGS.spec_draft_model else None
     if drafter is None or not drafter.is_dir():
-        return MODEL_DIR, False
+        return MODEL_DIR, bool(ARGS.mtp_builtin)
     view = Path(ARGS.mtp_view_dir) if ARGS.mtp_view_dir else _state_dir().parent / "mtp-view"
     try:
         return omlx_runtime.mtp_view(MODEL_DIR, drafter, view), True

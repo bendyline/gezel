@@ -63,6 +63,7 @@ function makeHarness(opts: {
   subdir?: string;
   requestedUrls?: string[];
   residentBytes?: number;
+  builtInMtp?: boolean;
   onInstallStart?: (info: { catalogId: string }) => void;
 }): Harness {
   const fileNames = [...Object.keys(opts.files), ...(opts.missing ?? [])];
@@ -91,6 +92,7 @@ function makeHarness(opts: {
             ...(opts.subdir ? { subdir: opts.subdir } : {}),
             approxSizeBytes: fileList.reduce((s, f) => s + f.sizeBytes, 0),
             ...(opts.residentBytes ? { residentBytes: opts.residentBytes } : {}),
+            ...(opts.builtInMtp ? { builtInMtp: true } : {}),
             files: fileList,
           },
         },
@@ -220,6 +222,28 @@ describe('MlxModelManager — concurrent multi-file install', () => {
       expect.objectContaining({ residentBytes: measuredResidentBytes }),
     ]);
     await expect(readdir(staleView)).rejects.toThrow();
+  });
+
+  it("records a build's built-in MTP layer, which is what arms speculation for it", async () => {
+    const files: Record<string, Buffer> = {
+      'config.json': Buffer.from(JSON.stringify({ architectures: ['Qwen4MoeForConditionalGeneration'] })),
+      'model.safetensors': Buffer.from('w'.repeat(64)),
+    };
+    const builtIn = makeHarness({ home, files, builtInMtp: true });
+    await drain(builtIn.manager.install('test-model'));
+    await expect(builtIn.manager.listInstalled()).resolves.toEqual([
+      expect.objectContaining({ builtInMtp: true }),
+    ]);
+
+    const otherHome = await mkdtemp(join(tmpdir(), 'gezel-mlx-mtp-'));
+    try {
+      const plain = makeHarness({ home: otherHome, files });
+      await drain(plain.manager.install('test-model'));
+      const [installed] = await plain.manager.listInstalled();
+      expect(installed).not.toHaveProperty('builtInMtp');
+    } finally {
+      await rm(otherHome, { recursive: true, force: true });
+    }
   });
 
   it('fetches below an MLX source subdirectory but installs at the selected model root', async () => {

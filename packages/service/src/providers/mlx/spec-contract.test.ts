@@ -52,6 +52,17 @@ describe('MLX MTP speculative-decoding contract', () => {
     expect(RUNTIME).toContain('os.replace(staging, view)');
   });
 
+  it("runs a build's own MTP layer from the catalog flag, only without a drafter", () => {
+    // oMLX oQ `-mtp` builds keep the MTP layer in the model's shards, so no
+    // view is built: the server takes the model folder as is.
+    expect(BUILDER).toContain("'--mtp-builtin'");
+    expect(SERVER).toContain('"--mtp-builtin"');
+    expect(BUILDER).toMatch(
+      /builtInMtp\s*=\s*!specDrafter\s*&&\s*modelCatalogInfo\?\.builtInMtp === true\s*&&\s*config\.mlxSpeculativeDecoding !== false/,
+    );
+    expect(SERVER).toContain('return MODEL_DIR, bool(ARGS.mtp_builtin)');
+  });
+
   it('serves without MTP when the merge fails', () => {
     expect(SERVER).toMatch(
       /except Exception as exc:\s*\n\s*print\(f"\[mtp\] off: drafter merge failed/,

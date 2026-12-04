@@ -568,6 +568,13 @@ export const ChatModelMlxSourceSchema = z
       })
       .optional(),
     /**
+     * The model's own shards carry its multi-token-prediction layer (oMLX's
+     * oQ `-mtp` builds), so Lightning MTP runs on the model folder itself and
+     * no drafter is installed. Set only where it was measured to help. A
+     * drafter, when one is present, takes precedence.
+     */
+    builtInMtp: z.boolean().optional(),
+    /**
      * Last-resort Jinja chat template to inject into `tokenizer_config.json`
      * when the downloaded tokenizer_config has no `chat_template` and no
      * `chat_template.jinja` sidecar is shipped alongside. Some MLX

@@ -350,11 +350,21 @@ export async function buildMlxProvider(opts: {
   // its files are pinned by hash). A drafter that fails to merge degrades to
   // serving without MTP and a logged reason, never a launch failure.
   const specArgs: string[] = specDrafter ? ['--spec-draft-model', specDrafter.dir] : [];
+  // A build whose own shards carry the MTP layer (catalog `builtInMtp`) runs
+  // Lightning MTP on the model folder itself: no drafter, no view, and its
+  // weights are already in the model's size.
+  const builtInMtp =
+    !specDrafter &&
+    modelCatalogInfo?.builtInMtp === true &&
+    config.mlxSpeculativeDecoding !== false;
+  if (builtInMtp) specArgs.push('--mtp-builtin');
   if (specDrafter) {
     log.info(
       `[mlx] speculative decoding armed (${specDrafter.source}): ${specDrafter.dir} ` +
         `(+${Math.round(specDrafter.bytes / 1024 ** 2)}MB resident, priced into the memory plan)`,
     );
+  } else if (builtInMtp) {
+    log.info(`[mlx] speculative decoding armed (the model's built-in MTP layer)`);
   } else if (modelDir && config.mlxSpeculativeDecoding !== false) {
     // Default-on makes silence the wrong answer: without this line a launch
     // that quietly found no drafter is indistinguishable from one that armed,
