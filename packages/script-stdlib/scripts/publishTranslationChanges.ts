@@ -15,6 +15,14 @@ export const meta = defineScript({
     protectedTerms: { type: 'string', description: 'Names to preserve literally, one per line.' },
     report: { type: 'string', required: true, description: 'Run note in the drawer.' },
   },
+  outputs: {
+    ok: { type: 'boolean', description: 'True when the run note was written; failures throw.' },
+    report: { type: 'string', description: 'Drawer path of the run note.' },
+    created: { type: 'number', description: 'New translations written.' },
+    updated: { type: 'number', description: 'Existing translations replaced.' },
+    kept: { type: 'number', description: 'Translations left unchanged.' },
+    skipped: { type: 'number', description: 'Sources skipped, each with its reason in the note.' },
+  },
   requires: ['artifacts.read', 'artifacts.write', 'workspace.read', 'workspace.write'],
 } as const);
 
@@ -41,4 +49,15 @@ for (const change of changes) {
   );
 }
 if (!changes.length) lines.push('No source documents were available to translate.');
-await gezel.artifacts.write(String(gezel.input.report), `${lines.join('\n')}\n`);
+const report = String(gezel.input.report);
+await gezel.artifacts.write(report, `${lines.join('\n')}\n`);
+const count = (action: (typeof changes)[number]['action']) =>
+  changes.filter((change) => change.action === action).length;
+gezel.output({
+  ok: true,
+  report,
+  created: count('create'),
+  updated: count('update'),
+  kept: count('keep'),
+  skipped: count('skip'),
+});

@@ -18,11 +18,19 @@ export const meta = defineScript({
       description: 'Workspace results file prepared by the analyst.',
     },
   },
+  outputs: {
+    ok: { type: 'boolean', description: 'True when the script finished; failures throw.' },
+    published: {
+      type: 'boolean',
+      description: 'True when the results file was rewritten with the counts.',
+    },
+  },
   requires: ['workspace.read', 'workspace.write', 'artifacts.read'],
 } as const);
 
 const source = String(gezel.input.responseFile ?? '').trim();
 const question = String(gezel.input.choiceColumn ?? '').trim();
+let changed = false;
 if (source || question) {
   const tally = JSON.parse(await gezel.artifacts.read(String(gezel.input.tallyFile)));
   if (
@@ -45,5 +53,7 @@ if (source || question) {
   const { respondents, answered, unanswered, choices } = tally;
   Object.assign(results, { respondents, answered, unanswered, choices });
   const published = `${JSON.stringify(results, null, 2)}\n`;
-  if (published !== previous) await gezel.fs.writeIfUnchanged(file, previous, published);
+  changed = published !== previous;
+  if (changed) await gezel.fs.writeIfUnchanged(file, previous, published);
 }
+gezel.output({ ok: true, published: changed });

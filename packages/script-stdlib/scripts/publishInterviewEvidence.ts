@@ -22,6 +22,11 @@ export const meta = defineScript({
       description: 'Workspace path of the family register.',
     },
   },
+  outputs: {
+    ok: { type: 'boolean', description: 'True when the script finished; failures throw.' },
+    register: { type: 'string', description: 'Workspace path of the family register.' },
+    added: { type: 'number', description: 'Passages newly appended to the register.' },
+  },
   requires: ['artifacts.read', 'workspace.read', 'workspace.write'],
 } as const);
 
@@ -37,6 +42,7 @@ if (!Array.isArray(entries))
   throw new Error(
     'File the extracted passages in an entries array. Use an empty array when there are no publishable passages.',
   );
+let appended = 0;
 if (entries.length) {
   const original = (await gezel.fs.listAll()).includes(register)
     ? await gezel.fs.read(register)
@@ -81,8 +87,10 @@ if (entries.length) {
       );
     if (!prior) added.push({ subject, quote, status, source: interview });
   }
-  if (added.length !== existing.length) {
+  appended = added.length - existing.length;
+  if (appended) {
     tree.interviewEvidence = added;
     await gezel.fs.writeIfUnchanged(register, original, `${JSON.stringify(tree, null, 2)}\n`);
   }
 }
+gezel.output({ ok: true, register, added: appended });

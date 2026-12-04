@@ -17,11 +17,20 @@ export const meta = defineScript({
       description: 'Drawer file shared with the analyst and writer.',
     },
   },
+  outputs: {
+    ok: { type: 'boolean', description: 'True when the script finished; failures throw.' },
+    written: { type: 'boolean', description: 'True when a tally was written.' },
+    respondents: {
+      type: 'number',
+      description: 'Nonempty response rows counted (0 when no question was chosen).',
+    },
+  },
   requires: ['workspace.read', 'artifacts.write'],
 } as const);
 
 const source = String(gezel.input.responseFile ?? '').trim();
 const question = String(gezel.input.choiceColumn ?? '').trim();
+let respondents = 0;
 if (source || question) {
   if (!source || !question)
     throw new Error(
@@ -50,4 +59,6 @@ if (source || question) {
     choices: Array.from(counts, ([answer, count]) => ({ answer, count })),
   };
   await gezel.artifacts.write(String(gezel.input.tallyFile), `${JSON.stringify(tally, null, 2)}\n`);
+  respondents = tally.respondents;
 }
+gezel.output({ ok: true, written: Boolean(source), respondents });
