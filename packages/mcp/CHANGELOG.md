@@ -1,3 +1,11 @@
+## @bendyline/gezel-mcp [1.3.9](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-mcp%401.3.8...%40bendyline%2Fgezel-mcp%401.3.9) (2026-12-05)
+
+
+### Dependencies
+
+* **@bendyline/gezel:** upgraded to 1.3.9
+* **@bendyline/gezel-client:** upgraded to 1.3.9
+
 ## @bendyline/gezel-mcp [1.3.8](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-mcp%401.3.7...%40bendyline%2Fgezel-mcp%401.3.8) (2026-12-01)
 
 
