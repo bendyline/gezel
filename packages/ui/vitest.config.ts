@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { type Plugin, searchForWorkspaceRoot } from 'vite';
 import { configDefaults, defineConfig } from 'vitest/config';
 import { projectPageTypographyPlugin } from '../../scripts/project-page-typography.mjs';
+import { noProjectFileWatcher } from '../../scripts/vitest-project-watcher.mjs';
 import { reactWithCompiler } from './scripts/vite-react.js';
 
 const workspaceRoot = searchForWorkspaceRoot(import.meta.dirname);
@@ -121,6 +122,7 @@ export default defineConfig({
     projects: [
       {
         extends: true,
+        plugins: [noProjectFileWatcher()],
         test: {
           name: 'node',
           environment: 'node',
@@ -130,6 +132,7 @@ export default defineConfig({
       },
       {
         extends: true,
+        plugins: [noProjectFileWatcher()],
         test: {
           name: 'dom',
           environment: 'jsdom',

@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { defineConfig } from 'vitest/config';
+import { noProjectFileWatcher } from '../../scripts/vitest-project-watcher.mjs';
 
 /**
  * A flat worker cap tuned on an 18-core workstation is 2x oversubscription
@@ -281,6 +282,7 @@ export default defineConfig({
         ] as const
       ).map((half) => ({
         extends: true,
+        plugins: [noProjectFileWatcher()],
         test: {
           name: half.name,
           include: [...half.include],
@@ -305,6 +307,7 @@ export default defineConfig({
       })),
       {
         extends: true,
+        plugins: [noProjectFileWatcher()],
         test: {
           name: 'unit',
           include: ['src/**/*.test.ts'],
@@ -316,6 +319,7 @@ export default defineConfig({
       },
       {
         extends: true,
+        plugins: [noProjectFileWatcher()],
         test: {
           name: 'fs-events',
           include: FS_EVENT_SUITES,
