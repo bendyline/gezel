@@ -17,6 +17,7 @@ import type { ContentIndex } from '../index-store/content-index.js';
 import type { GlobalIndex, SessionSearchHit } from '../index-store/global-index.js';
 import { setMediaSearchGate } from '../memory/image-embeddings.js';
 import type { MemoryManager } from '../memory/manager.js';
+import type { SearchResult as MemorySearchResult } from '../memory/vector-index.js';
 import type { WorkspaceIndexManager } from '../workspace/index-manager.js';
 import { MERGE_WEIGHTS, SearchService, fuzzyScore } from './search-service.js';
 
@@ -43,7 +44,12 @@ function makeService(
     artifactHits?: Array<{ path: string; lineStart: number; snippet: string }>;
     areaHits?: Array<{ areaPath: string; summary: string; score: number }>;
     /** Vector-memory rows returned for every scope the fan-out asks about. */
-    memoryHits?: Array<{ text: string; score: number; day: string }>;
+    memoryHits?: Array<{
+      text: string;
+      score: number;
+      day: string;
+      kind?: MemorySearchResult['kind'];
+    }>;
     memorySearch?: MemoryManager['searchVector'];
     /** Keyword-memory rows, returned per scope the fan-out asks about. */
     termSearch?: MemoryManager['searchTerms'];
@@ -468,7 +474,7 @@ describe('SearchService.search (full)', () => {
         { text: 'The MLX engine is unhealthy.', score: 0.9, day: daysAgo(30), kind: 'status' },
         { text: 'The staging key is missing.', score: 0.7, day: daysAgo(0), kind: 'status' },
         { text: 'The engine runs on MLX.', score: 0.6, day: daysAgo(30), kind: 'fact' },
-      ] as Array<{ text: string; score: number; day: string }>,
+      ],
     });
     const { results } = await svc.search('mlx engine staging', { mode: 'full' });
     const memories = results.filter((r) => r.kind === 'memory').map((r) => r.snippet);
