@@ -161,6 +161,9 @@ export default defineConfig({
     // browser at live web pages. A child process of its own, so the daemon
     // cannot have its Chromium launch patched, and stopping it is a kill.
     'page-capture/capture-worker': 'src/page-capture/capture-worker.ts',
+    // Acting on a signed-in site for a gezel (ADR 0037): the same contained
+    // browser, driven only through fixed commands, in its own child process.
+    'page-act/act-worker': 'src/page-act/act-worker.ts',
     // Standalone subpath (`@bendyline/gezel-service/handboek`) so the CLI's
     // static-site export can run the documentation engine without importing
     // the whole daemon.

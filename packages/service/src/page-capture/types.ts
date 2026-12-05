@@ -21,8 +21,9 @@ export interface CaptureSessionOptions {
   browser: boolean;
   /**
    * Allow page scripts to send POST requests (many sites load their content
-   * that way). Anonymous sessions allow it; signed-in sessions do not unless
-   * the person allowed it for the binding, since a POST can change things.
+   * that way). Anonymous sessions allow it. A signed-in browser session
+   * refuses them whatever this says (the worker's request rule), since a POST
+   * can change things; the value then reaches only the proxy's plain-HTTP check.
    */
   allowScriptPost: boolean;
   /** Signed-in browser state (cookies + local storage), applied before the first page. */
@@ -163,6 +164,12 @@ export interface CaptureSession {
 /** The daemon's capture service, as the website adapter sees it. */
 export interface PageCapturer {
   open(opts: CaptureSessionOptions): Promise<CaptureSession>;
+  /**
+   * Whether a window the person drives holds this lease key (a connection
+   * id). A pass for that connection waits until it closes, so the two never
+   * use one sign-in at once.
+   */
+  windowOpenFor?(leaseKey: string): boolean;
 }
 
 /** Thrown by `open` when nothing can be captured right now. */

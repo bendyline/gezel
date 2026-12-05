@@ -101,6 +101,11 @@ export interface ResolvedSecurityPolicy extends SecurityCapabilities {
    * `allowExternalServices`). Model-initiated write-back — `send_email`,
    * `publish_post` — is unaffected and stays on `allowExternalServices`
    * too: committing transmits, which is real outbound agency.
+   *
+   * One exception drives a browser below Unrestricted: acting on a signed-in
+   * website the person switched on (ADR 0037). It rides this flag plus a
+   * turn the person started, because nothing it could change leaves without
+   * the person's click; unattended acting needs `allowExternalServices`.
    */
   allowConnectorData: boolean;
   /**

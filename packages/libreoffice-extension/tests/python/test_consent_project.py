@@ -11,6 +11,7 @@ from gezel.project import (
     infer_project,
     latest_document_thread,
     list_projects,
+    project_writable,
     offered_gezels,
     pick_default_gezel,
     subject_key,
@@ -182,6 +183,40 @@ class ConsentTests(unittest.TestCase):
         projects = list_projects(self.http, "t", inferred)
         self.assertEqual([p["id"] for p in projects], ["docs", "apps", "default", "zoo"])
         self.assertTrue(projects[0]["readOnly"])
+
+    def test_a_listed_project_with_a_folder_of_its_own_reads_as_read_only(self):
+        self.daemon.routes[("GET", "/api/projects")] = lambda *_: (
+            200,
+            {
+                "projects": [
+                    {"id": "notes", "name": "Notes"},
+                    {"id": "repo", "name": "Repo", "workingDir": "/home/ada/repo"},
+                    {
+                        "id": "site",
+                        "name": "Site",
+                        "workingDir": "/home/ada/site",
+                        "managedWorkspaceWritePolicy": "allow",
+                    },
+                ]
+            },
+        )
+        inferred = {"id": "docs", "name": "Documents", "readOnly": False}
+        projects = {p["id"]: p for p in list_projects(self.http, "t", inferred)}
+        self.assertFalse(projects["notes"]["readOnly"])
+        self.assertTrue(projects["repo"]["readOnly"])
+        self.assertFalse(projects["site"]["readOnly"])
+
+    def test_project_writable_matches_core(self):
+        # projectManagedWorkspaceWritable's cases in core's policy.test.ts, and
+        # the explicit policy winning over the legacy flag.
+        self.assertTrue(project_writable({}))
+        self.assertFalse(project_writable({"workingDir": "/home/user/repo"}))
+        self.assertTrue(project_writable({"workingDir": "/home/user/repo", "allowGezelWrites": True}))
+        self.assertFalse(project_writable({"allowGezelWrites": False}))
+        self.assertFalse(project_writable({"managedWorkspaceWritePolicy": "deny"}))
+        self.assertTrue(
+            project_writable({"workingDir": "/r", "managedWorkspaceWritePolicy": "allow", "allowGezelWrites": False})
+        )
 
     def test_finds_the_last_thread_about_the_document(self):
         self.daemon.routes[("GET", "/api/sessions")] = lambda *_: (

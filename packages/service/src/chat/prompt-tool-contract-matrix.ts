@@ -326,6 +326,34 @@ function scenariosForRole(
         securityPolicy: normal,
         contextualBuiltinTools: ['draft_connector_action'],
       },
+      {
+        id: 'website-connector-context',
+        latestUserMessage: 'What changed on the sites this project follows this week?',
+        workspaceFiles: [],
+        securityPolicy: normal,
+        contextualBuiltinTools: ['list_web_pages', 'read_web_page', 'request_web_page'],
+      },
+      {
+        id: 'website-acting-context',
+        latestUserMessage: 'Post a short thank-you reply on the forum thread I signed in to.',
+        workspaceFiles: [],
+        securityPolicy: normal,
+        contextualBuiltinTools: [
+          'open_live_page',
+          'read_live_page',
+          'click_live_page',
+          'type_live_page',
+          'choose_live_page',
+          'close_live_page',
+        ],
+      },
+      {
+        id: 'camera-connector-context',
+        latestUserMessage: 'Is anyone at the front door right now?',
+        workspaceFiles: [],
+        securityPolicy: normal,
+        contextualBuiltinTools: ['look_at_camera', 'list_lookouts', 'propose_lookout'],
+      },
     );
   }
   if (canWriteWorkspace) {

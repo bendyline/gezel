@@ -49,12 +49,14 @@ import { syncPerfProfiling } from '@bendyline/gezel-inference/internal/perf/resp
 import { ChannelManager } from './channels/manager.js';
 import { ChatEventBus } from './chat/events.js';
 import { ChatManager, resolveCatalogReasoningBudget } from './chat/manager.js';
+import { fileMorningActionCards } from './connectors/action-cards.js';
 import { ConnectorActionManager } from './connectors/actions.js';
 import { KeptLocalData } from './connectors/kept-local.js';
 import { CAMERA_ADAPTER_ID, CameraService } from './connectors/live/camera/service.js';
 import { LiveConnectorHost } from './connectors/live/host.js';
 import { registerLiveAdapter } from './connectors/live/registry.js';
 import { ConnectorManager, type ConnectorSyncedInfo } from './connectors/manager.js';
+import { WebsiteActing } from './connectors/natives/website-acting.js';
 import { websiteLookoutFeed } from './connectors/natives/website-lookout-feed.js';
 import { WebsiteService } from './connectors/natives/website-service.js';
 import {
@@ -1529,8 +1531,8 @@ async function bootProductService(
     );
   });
   // The morning review card; see tasks/night-review-card.ts.
-  nightShift.setOnWindowSettled((windowKey) =>
-    postNightShiftReviewCard(
+  nightShift.setOnWindowSettled(async (windowKey) => {
+    await postNightShiftReviewCard(
       {
         store,
         tasks,
@@ -1544,8 +1546,16 @@ async function bootProductService(
         ...(opts.nightShiftNow ? { nightShiftNow: opts.nightShiftNow } : {}),
       },
       windowKey,
-    ),
-  );
+    );
+    // Sends the night held for approval: a card each, in front of the person.
+    const projects = await store.listProjects().catch(() => []);
+    const details = (
+      await Promise.all(projects.map((p) => store.getProject(p.id).catch(() => null)))
+    ).filter((p): p is NonNullable<typeof p> => p !== null);
+    await fileMorningActionCards({ store, chatEvents, connectorActions }, details).catch((err) =>
+      log.warn(`[night-shift] could not file cards for held sends: ${String(err)}`),
+    );
+  });
   // Paused-for-help fan-in: every pause-for-help path (gate exhausted /
   // plateau / unsatisfiable / infrastructure, stalled step, spent budget)
   // files ONE needs-input card so the pause is pushed to the user instead
@@ -1807,6 +1817,7 @@ async function bootProductService(
   // bulk during night shift, folder/architecture rollups once files drain.
   // Built later (it needs the connector manager); synopses arrive afterwards.
   let websitesRef: WebsiteService | null = null;
+  let websiteActingRef: WebsiteActing | null = null;
   const indexEnrichment = new IndexEnrichmentManager({
     onWebPageSummaries: (projectId, summaries) =>
       void websitesRef?.noteSummaries(projectId, summaries).catch(() => {}),
@@ -2078,6 +2089,10 @@ async function bootProductService(
     ...(connectorFetch ? { fetch: connectorFetch } : {}),
     capturer: pageCapture,
     onBindingsChanged: () => void liveConnectorsRef?.reconcile(),
+    onStopped: (filter) => {
+      void websitesRef?.closeFor(filter);
+      void websiteActingRef?.closeFor(filter);
+    },
     liveStatus: (projectId) => liveConnectorsRef?.status(projectId) ?? [],
     onSynced: (projectId, info) => {
       chatEvents.publishProjectEvent(projectId, {
@@ -2094,6 +2109,18 @@ async function bootProductService(
   });
   const websites = new WebsiteService({ store, connectors, secrets, capturer: pageCapture });
   websitesRef = websites;
+  const websiteActing = new WebsiteActing({
+    store,
+    secrets,
+    connectors,
+    websites,
+    // The simulator's capturer cannot act; every open is refused there.
+    capturer: pageCapture instanceof PageCaptureService ? pageCapture : {},
+    chat,
+    chatEvents,
+    history,
+  });
+  websiteActingRef = websiteActing;
   const promptConnectors = createPromptConnectors({ store, catalog, websites });
   chat.setPromptConnectors(promptConnectors);
   /** Set below once the lookout engine exists: website changes feed it. */
@@ -2437,6 +2464,7 @@ async function bootProductService(
     connectors,
     connectorActions,
     websites,
+    websiteActing,
     promptConnectors,
     liveConnectors,
     cameras,
@@ -2925,7 +2953,8 @@ async function bootProductService(
     await shutdownStep('document audit flush', () => store.flushDocumentAudit().catch(() => {}));
     connectorSync.stop();
     connectors.cancelPasses({}, 'Gezel is shutting down');
-    websites.closeAll();
+    await shutdownStep('sign-in windows', () => websites.closeAll());
+    await shutdownStep('acting sessions', () => websiteActing.closeFor({}));
     await shutdownStep('cameras', async () => {
       await liveConnectors.stop();
       await cameras.stop();

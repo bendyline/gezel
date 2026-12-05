@@ -355,11 +355,23 @@ profile preference, and only full Chrome qualifies (the headless shell leaked UD
 measured). The capturer never sends input. A gezel's `request_web_page` fetches only an address
 that exactly matches a link the crawler already found on a followed site; anything else is the
 person's to save. A signed-in site is a window of the same browser the person drives, saved
-envelope-encrypted per binding (`session.enc`; the keyring holds only the key). Website
+envelope-encrypted per binding (`session.enc`; the keyring holds only the key), which Open
+browser reopens signed in. A window, a pass and an acting session hold one lease per
+connection (`PageCaptureService.leaseHolder`), so none rotates the others' cookies. Website
 lookouts (`page-changed`, `page-added`, `text-appears`) reuse the lookout engine. Read-only
 connector types (no write-back actions) refresh in the background at Lockdown; types that can
 send keep `allowExternalServices`. Contract: [docs/website-connector.md](docs/website-connector.md),
 [ADR 0031](docs/decisions/0031-website-connector.md).
+
+**Acting** ([ADR 0037](docs/decisions/0037-website-acting.md)) is the one place a gezel drives a
+browser below Unrestricted: on a connection whose person-only `allowActing` is set, through
+fixed commands in a separate worker ([page-act/](packages/service/src/page-act/)), reaching
+only the connection's hosts, at Lockdown only in a turn the person started. A request that
+could change something while a click settles is held as a `web-request-approval` question
+only the person's app answers; the answer route settles it before recording the answer.
+Never let a model-supplied script, cookie read or upload into the acting worker
+(`no-input.test.ts` pins it), and never let a site rule (a `read` verdict sends without
+asking) come from catalog content.
 
 ### Connections a draft calls for
 

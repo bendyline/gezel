@@ -201,7 +201,11 @@ export function questionRoutes(ctx: ServiceContext): Hono {
       }
     }
     if (!question) return c.json({ error: 'question not found' }, 404);
-    if (question.intent?.kind === 'workspace-write-permission') {
+    if (
+      question.intent?.kind === 'workspace-write-permission' ||
+      question.intent?.kind === 'web-request-approval' ||
+      question.intent?.kind === 'connector-action-approval'
+    ) {
       const scopes = c.get('auth')?.scopes ?? [];
       if (!scopes.includes('root') && !scopes.includes('ui')) {
         return c.json({ error: 'Permission decisions require the first-party app.' }, 403);
@@ -218,6 +222,32 @@ export function questionRoutes(ctx: ServiceContext): Hono {
     // answer shapes are those flows' own.
     try {
       question = answeredQuestion(question, body, nowIso(), { validate: !question.intent });
+      if (question.intent?.kind === 'web-request-approval') {
+        // The held request goes (or not) before the answer is recorded, and a
+        // request that stopped waiting refuses the answer: an approval is
+        // never written for a request that already went nowhere.
+        const answer = question.answer!;
+        const allow = !answer.declined && !answer.silentSkip && answer.selectedChoices?.[0] === 0;
+        if (!ctx.websiteActing?.settleHold(question.id, allow)) {
+          return c.json({ error: 'This request is no longer waiting.' }, 409);
+        }
+      }
+      if (question.intent?.kind === 'connector-action-approval') {
+        // "Send it" is the person's own commit, through the same consent
+        // check as Approve in the Connections tab. It is recorded only once
+        // the action went; a refusal leaves the card open with the reason.
+        const answer = question.answer!;
+        if (!answer.declined && !answer.silentSkip && answer.selectedChoices?.[0] === 0) {
+          const project = await ctx.store.getProject(question.projectId);
+          if (!project) return c.json({ error: 'project not found' }, 404);
+          const sent = await ctx.connectorActions.commit(project, question.intent.draftId, {
+            attended: true,
+          });
+          if (sent.status !== 'committed') {
+            return c.json({ error: 'It was not sent. Try again from the Connections tab.' }, 409);
+          }
+        }
+      }
       if (question.intent?.kind === 'workspace-write-permission') {
         const decision = workspacePermissionDecision(question.answer!);
         if (decision === 'grant') {
@@ -272,6 +302,12 @@ export function questionRoutes(ctx: ServiceContext): Hono {
     // polling endpoint can resume. The route applies the
     // `Always allow → config flip` itself so the answer flow stays
     // simple here.
+    // A held web request was settled above; the gezel's tool call is still
+    // waiting on it and carries the outcome. No follow-up turn.
+    if (question.intent?.kind === 'web-request-approval') return c.json(question);
+    // A held send was committed above (or left in the outbox). No follow-up turn.
+    if (question.intent?.kind === 'connector-action-approval') return c.json(question);
+
     if (question.intent?.kind === 'image-generation-approval') {
       const declined = question.answer?.declined === true;
       const choice = question.answer?.selectedChoices?.[0];

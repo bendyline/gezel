@@ -129,7 +129,7 @@ app, and it makes the engine a store an app must then reconcile with its own.
   flag a turn would run with no tools and answer as if it had none.
 - `LlamaCppSession` gains `getWireTranscript`, as MLX already had. A tool
   result can end the turn (`LocalToolOutputBudget.onEndTurn`), with or
-  without a reply of its own; both local sessions honor it.
+  without a reply of its own; the llama.cpp, MLX and Apple sessions honor it.
 - Apple's on-device model runs its loop itself and keeps only what was said,
   so its `tool_loop.transcript` is `text`: a later turn cannot see earlier
   tool results. Its `capabilities.tools` is now `false`, which is what it
@@ -142,6 +142,17 @@ app, and it makes the engine a store an app must then reconcile with its own.
   planner, ramble detection) were tuned with Gezel's tools in mind. Ramble
   detection is left out of turns for now, as it is for other caller-owned
   inference; the rest are to be audited as real app prompts arrive.
+- A turn is inference an app asked for, accounted like `/v1/chat/completions`:
+  its tokens count in Usage, a finished turn writes one `v1.chat.completion`
+  History entry (`surface: 'turns'`), the Integrations switch for supporting
+  behaviors applies, and a request is capped at 4 MiB on every host.
+- On a desktop install whose local models run on the machine engine (the
+  default packaged setup), the person's own Gezel reaches them through
+  `RemoteGezelProvider`, which runs no app tools. That daemon serves no turns
+  on them, and its `/v1/models` lists them without `tool_loop`
+  (`ChatManager.runsAppToolLoop`). An app that needs turns there runs them on
+  an engine it hosts: the inference host, or `connectOrHost` with
+  `adoptUserDaemon: false`.
 - Turns are not yet served on phones. The runner and the executor are
   host-neutral, and the phone's llama.cpp already parses tool calls; what is
   missing is the route in the in-process transport, per-model tuning in the
@@ -157,3 +168,5 @@ app, and it makes the engine a store an app must then reconcile with its own.
   cut described above.
 - Report the fitness probe's tool round trip as `tool_loop.reliability` from
   the daemon.
+- Serve turns through the machine engine, so the person's own Gezel can run
+  them on a default desktop install.

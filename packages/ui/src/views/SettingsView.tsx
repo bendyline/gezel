@@ -2444,7 +2444,7 @@ function DaemonSettingsView() {
                 title="Default provider"
                 hint="Which AI chat provider handles chat and one-shot generations. Individual crew members can override this in their detail pane."
               >
-                <SettingField label="AI Model Host">
+                <SettingField label="AI model host">
                   <div className="provider-switch" data-testid="default-provider-switch">
                     <button
                       type="button"

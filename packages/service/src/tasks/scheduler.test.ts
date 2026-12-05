@@ -1249,6 +1249,41 @@ describe('TaskScheduler — ambient project nudges', () => {
     }
   });
 
+  it('says once, not every tick, why a new project with no tasks is not nudged', async () => {
+    const now = new Date('2026-05-01T12:00:00Z');
+    await setupProject({
+      voormanGezelId: 'leo',
+      meesterGezelId: 'meester-1',
+      updatedAt: new Date(now.getTime() - 5 * 60_000).toISOString(),
+      withActiveTask: false,
+    });
+    const chat = fakeChat();
+    const scheduler = new TaskScheduler({
+      manager: tasks,
+      chat: chat as unknown as ConstructorParameters<typeof TaskScheduler>[0]['chat'],
+      store,
+      now: () => now,
+    });
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const logLevel = getLogLevel();
+    setLogLevel('info');
+    try {
+      await scheduler.tick();
+      await scheduler.tick();
+      await scheduler.tick();
+      expect(chat.delivered).toHaveLength(0);
+      const lines = stdout.mock.calls
+        .flat()
+        .join('')
+        .split('\n')
+        .filter((line) => line.includes('skip meester nudge — project has no tasks to advance'));
+      expect(lines).toHaveLength(1);
+    } finally {
+      setLogLevel(logLevel);
+      stdout.mockRestore();
+    }
+  });
+
   it('a human message after the nudge resets the rapid counter (cadence from chat traffic)', async () => {
     // Regression: `project.updatedAt` is never bumped by chat activity —
     // only by metadata edits. A project the USER is actively discussing

@@ -39,6 +39,23 @@ def list_gezels(http, token):
     return http.request_json("GET", "/api/gezels", token=token).get("gezels", [])
 
 
+def project_writable(project):
+    """Mirrors projectManagedWorkspaceWritable in core's security/policy.ts:
+    an explicit policy wins, then the legacy allowGezelWrites, and otherwise a
+    project with a folder of its own is read-only to gezels. Every project but
+    the inferred one used to read as writable, so after a switch the model was
+    told it could write into a folder it could not."""
+    policy = project.get("managedWorkspaceWritePolicy")
+    if policy not in ("allow", "deny", "auto"):
+        legacy = project.get("allowGezelWrites")
+        policy = "allow" if legacy is True else "deny" if legacy is False else "auto"
+    if policy == "allow":
+        return True
+    if policy == "deny":
+        return False
+    return not project.get("workingDir")
+
+
 def list_projects(http, token, inferred):
     """The projects a person can move this document's chat to: the inferred
     one first, then the rest by name. Archived projects and the shared
@@ -58,7 +75,7 @@ def list_projects(http, token, inferred):
             {
                 "id": pid,
                 "name": project.get("name") or pid,
-                "readOnly": False,
+                "readOnly": not project_writable(project),
                 "voormanGezelId": project.get("voormanGezelId"),
                 "gezelIds": project.get("gezelIds") or [],
             }

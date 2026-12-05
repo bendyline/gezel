@@ -38,6 +38,13 @@ export interface InferenceContext {
      * answer, else what it would be granted alone. `undefined` when unknown.
      */
     launchContextWindow?(name: ProviderName, model: string): Promise<number | undefined>;
+    /**
+     * Whether `/v1/turns` can run on this local engine here; absent means it
+     * can. A user daemon that hands its local models to the machine engine
+     * reaches them through a provider that runs no app tools, so it answers
+     * false and the model listing stops offering them for turns.
+     */
+    runsAppToolLoop?(name: ProviderName): boolean;
     providerForGezel?(id: string): Promise<ProviderName>;
     recordExternalUsage?(name: ProviderName, usage: TurnUsage): void;
     resolveExternalConversationId?(input: ResolveExternalConversationInput): Promise<string>;

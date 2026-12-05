@@ -524,3 +524,55 @@ describe('POST /api/questions/:id/answer — toolset install approval', () => {
     expect((await installResponse).status).toBe(403);
   });
 });
+
+describe('POST /api/questions/:id/answer — a held web request', () => {
+  async function seedHeld(projectName: string): Promise<{ projectId: string; questionId: string }> {
+    const project = await svc.context.store.createProject({ name: projectName });
+    const questionId = crypto.randomUUID();
+    await svc.context.store.writeQuestion({
+      id: questionId,
+      projectId: project.id,
+      gezelId: 'imara',
+      sessionId: 's-acting',
+      prompt: 'A gezel acting on forum.test made the page send this.',
+      choices: ['Allow', 'Don’t allow'],
+      allowWriteIn: false,
+      multiSelect: false,
+      intent: {
+        kind: 'web-request-approval',
+        bindingId: 'website:1',
+        host: 'forum.test',
+        method: 'POST',
+        url: 'https://forum.test/reply',
+        holdId: 'h1',
+      },
+      createdAt: new Date().toISOString(),
+    });
+    return { projectId: project.id, questionId };
+  }
+
+  it('refuses an answer once the request stopped waiting, and records nothing', async () => {
+    const { projectId, questionId } = await seedHeld('Held Expired');
+    const res = await api('POST', `/api/questions/${questionId}/answer`, { selectedChoices: [0] });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toMatch(/no longer waiting/);
+    expect((await svc.context.store.getQuestion(projectId, questionId))?.answer).toBeUndefined();
+  });
+
+  it('lets the request go before recording the answer', async () => {
+    const { projectId, questionId } = await seedHeld('Held Allowed');
+    const settle = vi.spyOn(svc.context.websiteActing!, 'settleHold').mockReturnValueOnce(true);
+    try {
+      const res = await api('POST', `/api/questions/${questionId}/answer`, {
+        selectedChoices: [0],
+      });
+      expect(res.status).toBe(200);
+      expect(settle).toHaveBeenCalledWith(questionId, true);
+      expect(
+        (await svc.context.store.getQuestion(projectId, questionId))?.answer?.selectedChoices,
+      ).toEqual([0]);
+    } finally {
+      settle.mockRestore();
+    }
+  });
+});

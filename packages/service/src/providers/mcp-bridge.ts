@@ -172,6 +172,14 @@ export const TOOL_TIMEOUT_MS: Record<string, number> = {
   // An outcome task under review runs its reviewer inside this call (an eval
   // option, `strategyOptions.review`), bounded at 25 minutes on its own.
   advance_task_step: 35 * 60 * 1000,
+  // Acting on a signed-in site: a request the page sends waits up to 4
+  // minutes for the person (website-acting.ts HOLD_TIMEOUT_MS), and the
+  // command's own budget is 2 minutes past that. The transport must outlast
+  // both, or the call dies while the person is reading the question.
+  open_live_page: 8 * 60 * 1000,
+  click_live_page: 8 * 60 * 1000,
+  type_live_page: 8 * 60 * 1000,
+  choose_live_page: 8 * 60 * 1000,
 };
 
 /**

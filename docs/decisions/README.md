@@ -43,3 +43,4 @@ regression surface when an anecdote is carrying architectural weight.
 | [0034](0034-page-libraries.md) | Accepted | Pages load libraries from a local shelf |
 | [0035](0035-kept-local-data.md) | Accepted | A connection's data can stay on models on this computer |
 | [0036](0036-app-turns.md) | Accepted | Apps run a turn on the engine, with their own tools |
+| [0037](0037-website-acting.md) | Accepted | A gezel may act on a signed-in site; a change waits for the person |

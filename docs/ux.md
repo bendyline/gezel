@@ -302,6 +302,13 @@ is "Allow project file edits and continue", paired with "Keep current permission
 Only structured permission requests get these controls. An ordinary question's
 choice text never changes access.
 
+A held web request (a gezel acting on a signed-in site,
+[WebRequestApprovalForm](../packages/ui/src/components/WebRequestApprovalForm.tsx)) is the
+same card for one request: Site, Request (method and address), After (what the gezel did),
+Sends (the body, secrets hidden) and "This one request, as you, signed in". The primary
+action is "Allow and send", paired with "Don’t send"; the note says that an unanswered
+request is not sent after four minutes.
+
 ## Controls: keys in trays
 
 The standard treatment for **radio-like choice controls** — any row of
@@ -2828,6 +2835,18 @@ top of a conversation (the prompt being answered and who is answering) is
 opaque, on the bubble's own paper. At 96% with a blur, the reply underneath
 still read through it as a second, fainter sentence.
 
+**Replies hang from a rail on the right.** The line that says "these answer
+the message above" is a warm 2px rail down the right side of a thread's
+reply column (`.timeline-thread-replies::after` in
+[styles/chat.css](../packages/ui/src/styles/chat.css)), 8px in from the
+column's edge. It drops from under the person's own right-aligned message, so
+the replies keep the column's left edge and line up with the composer, and it
+stays clear of a reply's hover actions. Until 1.26339 the rail ran down the
+left and indented every reply past the composer's edge. A session drawn as a
+tree (debug mode, Working notes) keeps a left trunk
+(`.timeline-thread-railed`), because its children's elbows attach under the
+session divider's icon.
+
 **A page's companion chat is that conversation only.** The chat a page
 places beside its board (`PageChat`) shows the crew
 member's ordinary threads and leaves out their task and plan threads
@@ -3322,9 +3341,12 @@ checked and changed times, and a synopsis labeled "written from the page";
 same page is re-presented. A link inside a saved page to another saved page
 opens it in place. A website connection's row on the Connections tab
 carries its status line, Sync now, Edit (in place, from the catalog form),
-Sign in… / Sign out and Remove; signing in shows one short instruction —
-check the address bar, sign in, come back and press Done — beside Done and
-Cancel.
+Sign in… (or Open browser and Sign out, once signed in) and Remove; signing
+in shows one short instruction — check the address bar, sign in, come back
+and press Done — beside Done and Cancel. Open browser opens the site signed
+in and says that closing the window also keeps the sign-in, so the row
+notices a window the person closed and says how it was saved. The hosts the
+site's pages load from are listed in Edit, each with a Forget key.
 
 **Offline is a state, never an error.** Gezel keeps everything on this
 computer, so losing the network takes nothing away, and the interface says

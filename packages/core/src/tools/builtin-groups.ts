@@ -180,6 +180,20 @@ export const BUILTIN_TOOLSETS: BuiltinToolsetGroup[] = [
     tools: ['list_web_pages', 'read_web_page', 'request_web_page'],
   },
   {
+    id: 'live-pages',
+    name: 'Signed-in Sites',
+    description:
+      'Look around and click on a site the person signed in to and switched on for acting, as them. Anything that would send or change something on the site waits for the person to allow it.',
+    tools: [
+      'open_live_page',
+      'read_live_page',
+      'click_live_page',
+      'type_live_page',
+      'choose_live_page',
+      'close_live_page',
+    ],
+  },
+  {
     id: 'data-tables',
     name: 'Data Tables',
     description:

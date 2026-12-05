@@ -63,6 +63,12 @@ export interface NativeAdapterExtras {
    */
   destinationKeys?: readonly string[];
   /**
+   * Config keys that say what gezels may do with the connection (a website's
+   * `allowActing`). Only the person's own app may set or change one; a bind
+   * from any other caller drops them.
+   */
+  personOnlyKeys?: readonly string[];
+  /**
    * One short line for the Connections row (`Saved 40 of about 150 pages`).
    * Read from the adapter's private state; must not touch the network.
    */

@@ -226,6 +226,63 @@ describe('FilterProxy', () => {
     expect(SIGN_IN_NETWORK_BUDGET.connections).toBeGreaterThan(400);
   });
 
+  it('reaches only allowed hosts, and refuses others without looking them up', async () => {
+    const looked: string[] = [];
+    const p = await proxy({
+      allowedHosts: ['site.example.test', 'api.example.test'],
+      resolve: async (host) => {
+        looked.push(host);
+        return ['198.51.100.7'];
+      },
+    });
+    p.beginPage('site.example.test');
+    expect(await connectThrough(p.port, 'tracker.example.test:443')).toMatch(/403/);
+    expect(await connectThrough(p.port, 'www.tracker.example.test:443')).toMatch(/403/);
+    expect(looked).toEqual([]);
+    const reply = await new Promise<string>((resolve) => {
+      const s = net.connect(p.port, '127.0.0.1', () =>
+        s.write('CONNECT www.site.example.test:443 HTTP/1.1\r\n\r\n'),
+      );
+      const done = (v: string) => {
+        s.destroy();
+        resolve(v);
+      };
+      s.once('data', (d) => done(d.toString('latin1').split('\r\n')[0] ?? ''));
+      s.on('error', () => done('error'));
+      setTimeout(() => done('pending'), 300);
+    });
+    expect(reply).not.toMatch(/403/);
+    expect(looked).toEqual(['www.site.example.test']);
+    expect(p.endPage().refused['not-allowed']).toBe(2);
+  });
+
+  it('gives a long-open window a fresh budget without closing it', async () => {
+    const p = await proxy({ resolve: async () => ['198.51.100.7'] });
+    // Resolves 'pending' when the proxy accepted the tunnel and is still
+    // connecting to the (unroutable) target; a refusal answers 403 at once.
+    const attempt = () =>
+      new Promise<string>((resolve) => {
+        const s = net.connect(p.port, '127.0.0.1', () =>
+          s.write('CONNECT cdn.example.test:443 HTTP/1.1\r\n\r\n'),
+        );
+        const done = (v: string) => {
+          s.destroy();
+          resolve(v);
+        };
+        s.once('data', (d) => done(d.toString('latin1').split('\r\n')[0] ?? ''));
+        s.on('error', () => done('error'));
+        setTimeout(() => done('pending'), 300);
+      });
+    p.beginPage('site.example.test', { bytes: 1_000_000, connections: 1, hosts: 10 });
+    expect(await attempt()).toBe('pending');
+    expect(await attempt()).toMatch(/403/);
+    const used = p.renewBudget();
+    expect(used.connections).toBe(1);
+    expect(used.overBudget).toBe(true);
+    expect(await attempt()).toBe('pending');
+    p.endPage();
+  });
+
   it('tunnels to an allowed target and counts the bytes', async () => {
     const target = net.createServer((s) => s.end('hello through the tunnel'));
     await new Promise<void>((r) => target.listen(0, '127.0.0.1', () => r()));

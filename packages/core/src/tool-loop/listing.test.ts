@@ -73,6 +73,32 @@ describe('tool listings', () => {
     expect(JSON.stringify(choice.tools[0]?.parameters)).not.toContain('Relative to');
   });
 
+  it('keeps arguments named like the keywords it drops', () => {
+    const [listed] = listTools(
+      [
+        tool('pick_value', {
+          parameters: {
+            type: 'object',
+            properties: {
+              default: { type: 'string', description: 'The value to fall back on. Any text.' },
+              examples: { type: 'array', items: { type: 'string' }, default: [] },
+            },
+            required: ['default'],
+          },
+        }),
+      ],
+      'compact',
+    );
+    expect(listed?.parameters).toEqual({
+      type: 'object',
+      properties: {
+        default: { type: 'string', description: 'The value to fall back on.' },
+        examples: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['default'],
+    });
+  });
+
   it('narrows to the marked tools when the roster would crowd the window', () => {
     const big = (name: string, core = false) =>
       tool(name, {

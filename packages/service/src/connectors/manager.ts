@@ -809,6 +809,12 @@ export interface ConnectorManagerOptions {
   capturer?: PageCapturer;
   /** Called after a pass that changed the corpus; feeds the project event stream. */
   onSynced?: (projectId: string, info: ConnectorSyncedInfo) => void;
+  /**
+   * Called whenever {@link ConnectorManager.cancelPasses} stops work, with the
+   * same filter. What a connection keeps open outside a pass (a website's
+   * sign-in window) stops with it.
+   */
+  onStopped?: (filter: { projectId?: string; bindingId?: string }, reason: string) => void;
   /** Delay before a follow-up pass (`BindingSyncResult.deferred`). Tests shorten it. */
   continuationDelayMs?: number;
   /**
@@ -898,6 +904,15 @@ export function connectorDestinationKeys(
   return [...keys];
 }
 
+/** A native type's config keys only the person's own app may set (`personOnlyKeys`). */
+export function connectorPersonOnlyKeys(
+  manifest: Pick<ConnectorTypeManifest, 'driver' | 'source'>,
+): string[] {
+  if (manifest.driver !== 'native') return [];
+  const adapterId = String((manifest.source as { adapterId?: string }).adapterId ?? '');
+  return [...(NATIVE_ADAPTER_EXTRAS.get(adapterId)?.personOnlyKeys ?? [])];
+}
+
 /** The destination keys whose value differs between two configs. */
 export function changedDestinationKeys(
   keys: readonly string[],
@@ -924,6 +939,11 @@ export interface BindConnectorInput {
   account?: string;
   /** The person let cloud models read what it brings in. */
   allowCloudModels?: boolean;
+  /**
+   * The person's own app made the request. Without it, the type's
+   * person-only config keys (`personOnlyKeys`) are dropped.
+   */
+  firstParty?: boolean;
 }
 
 export interface ConnectorStatus {
@@ -1081,7 +1101,11 @@ export class ConnectorManager {
     string,
     { projectId: string; timer: ReturnType<typeof setTimeout>; round: number }
   >();
-  /** Manifest action presence per type id, for background-sync eligibility. */
+  /**
+   * Manifest action presence per source, type and version, for background-sync
+   * eligibility. A later version of a type can add an action, so two bindings
+   * pinned to different versions can get different answers.
+   */
   private readonly readOnlyTypes = new Map<string, boolean>();
 
   constructor(private readonly opts: ConnectorManagerOptions) {
@@ -1106,6 +1130,7 @@ export class ConnectorManager {
       clearTimeout(c.timer);
       this.continuations.delete(bindingId);
     }
+    this.opts.onStopped?.(filter, reason);
   }
 
   /** The binding's private working-state folder, when the store has a home. */
@@ -1125,7 +1150,8 @@ export class ConnectorManager {
   private readonly typeIntervals = new Map<string, number | undefined>();
 
   private async isReadOnlyType(binding: ProjectConnectorBinding): Promise<boolean> {
-    const cached = this.readOnlyTypes.get(binding.type);
+    const key = `${binding.sourceId ?? 'bundled'}:${binding.type}@${binding.version ?? ''}`;
+    const cached = this.readOnlyTypes.get(key);
     if (cached !== undefined) return cached;
     const manifest = await this.loadType(
       binding.type,
@@ -1136,7 +1162,7 @@ export class ConnectorManager {
       .catch(() => null);
     if (!manifest) return false;
     const readOnly = (manifest.actions ?? []).length === 0;
-    this.readOnlyTypes.set(binding.type, readOnly);
+    this.readOnlyTypes.set(key, readOnly);
     return readOnly;
   }
 
@@ -1324,13 +1350,17 @@ export class ConnectorManager {
       }
       const current = await this.reread(project);
       const existing = current.connectors ?? [];
+      const config = { ...(input.config ?? {}) };
+      if (!input.firstParty) {
+        for (const key of connectorPersonOnlyKeys(type)) delete config[key];
+      }
       const binding: ProjectConnectorBinding = {
         id,
         type: input.type,
         sourceId: resolved.sourceId,
         version: type.version,
         corpusDir: resolveCorpusDir(existing, input.type, input.displayName),
-        config: input.config ?? {},
+        config,
         driver: type.driver,
         ...(input.displayName ? { displayName: input.displayName } : {}),
         ...(input.account ? { account: input.account } : {}),
@@ -1414,6 +1444,15 @@ export class ConnectorManager {
       if (destinationsMoved.length > 0 && !patch.firstParty) {
         throw new ConnectorPolicyError(
           `Only the Gezel app can change where ${binding.displayName ?? binding.type} sends its sign-in (${destinationsMoved.join(', ')}).`,
+        );
+      }
+      const personOnlyMoved =
+        patch.config && manifest
+          ? changedDestinationKeys(connectorPersonOnlyKeys(manifest), binding.config, patch.config)
+          : [];
+      if (personOnlyMoved.length > 0 && !patch.firstParty) {
+        throw new ConnectorPolicyError(
+          `Only the Gezel app can change what gezels may do with ${binding.displayName ?? binding.type} (${personOnlyMoved.join(', ')}).`,
         );
       }
       if (patch.allowCloudModels !== undefined) {

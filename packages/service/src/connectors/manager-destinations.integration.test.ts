@@ -8,6 +8,7 @@ import { Store } from '../fs/store.js';
 import { FileSecretStore } from '../secrets/file-store.js';
 import { ConnectorManager, ConnectorPolicyError } from './manager.js';
 import { registerBlueskyAdapters } from './natives/bluesky-posts.js';
+import { registerWebsiteAdapters } from './natives/website.js';
 import { connectorCredentialName } from './registry.js';
 
 let home: string | null = null;
@@ -118,5 +119,48 @@ describe('where a connection sends its sign-in', () => {
         config: { handle: 'you.bsky.social', service: 'http://pds.test' },
       }),
     ).rejects.toThrow(/must be an https:\/\/ address/);
+  });
+});
+
+// What gezels may do with a connection is the person's: a gezel session, an
+// approved app or the CLI could otherwise let gezels act on a signed-in site.
+describe('what gezels may do with a connection', () => {
+  it('lets only the person’s app switch acting on, and drops it from anyone else’s bind', async () => {
+    registerWebsiteAdapters();
+    const { store, project, connectors } = await setup();
+    const strayBind = await connectors.bind(project, {
+      type: 'website',
+      sourceId: 'bundled',
+      config: { sites: ['https://forum.test/'], allowActing: true },
+    });
+    expect(strayBind.config?.allowActing).toBeUndefined();
+
+    const config = { sites: ['https://forum.test/'], allowActing: true };
+    await expect(connectors.patchBinding(project, strayBind.id, { config })).rejects.toThrow(
+      ConnectorPolicyError,
+    );
+    await connectors.patchBinding(project, strayBind.id, { config, firstParty: true });
+    const saved = (await store.getProject(project.id))!.connectors!.find(
+      (b) => b.id === strayBind.id,
+    );
+    expect(saved?.config?.allowActing).toBe(true);
+
+    // Other settings stay open to other callers, and switching it off is the person's too.
+    await connectors.patchBinding(project, strayBind.id, {
+      config: { ...config, followLinks: 1 },
+    });
+    await expect(
+      connectors.patchBinding(project, strayBind.id, {
+        config: { sites: ['https://forum.test/'] },
+      }),
+    ).rejects.toThrow(ConnectorPolicyError);
+
+    const ownBind = await connectors.bind(project, {
+      type: 'website',
+      sourceId: 'bundled',
+      config: { sites: ['https://other.test/'], allowActing: true },
+      firstParty: true,
+    });
+    expect(ownBind.config?.allowActing).toBe(true);
   });
 });

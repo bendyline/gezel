@@ -38,6 +38,17 @@
   user-select: text;
 }
 
+/* What a held web request would send (WebRequestApprovalForm). */
+.workspace-permission-body {
+  max-height: 12rem;
+  margin: 0;
+  overflow: auto;
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .workspace-permission-note {
   color: var(--text-muted);
   font-size: var(--text-xs);

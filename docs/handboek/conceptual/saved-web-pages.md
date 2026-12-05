@@ -36,9 +36,19 @@ In **Connections → Lookouts**, choose the site and what to watch for: a page t
 
 For pages behind a sign-in, press **Sign in…** on the site's connection. Gezel opens a browser window: check the address bar shows the site (or the sign-in service it uses), sign in as you normally would, then come back and press **Done**. Gezel keeps the sign-in for that connection only, encrypted on your computer, and never sees your password.
 
+Once signed in, **Open browser** opens the site in that same window, already signed in, so you can look around as yourself. When you finish, press **Done** or just close the window, and Gezel keeps the sign-in. If the window ends up signed out, Gezel keeps the sign-in it had. Refreshes of that site wait while the window is open.
+
 If the site signs you out later, Gezel stops refreshing it, keeps every page it saved, and the connection says *Signed out — sign in again*. Press **Sign out** to forget the sign-in.
 
 When signed in, Gezel is stricter: it only follows links inside the addresses you gave, and never follows links that could change something (sign out, delete, buy, approve).
+
+## Letting your crew use a site as you
+
+In the connection's **Edit**, you can turn on **Let gezels use this site as me**. A gezel can then open pages on that site, signed in as you, read them, click and type, for example to fill in a form or write a reply.
+
+Anything the page would send that could change something (posting, buying, changing a setting, signing out) waits for you. A card shows the site, what the gezel did, and what would be sent, with passwords and codes hidden. Nothing is sent until you press **Allow and send**. If you don't answer within four minutes, it is not sent.
+
+A gezel uses the site only while it is answering a message you sent, unless your security level is Unrestricted. Even then, nothing that changes something is sent when you're not there to allow it. A gezel can only open the sites of that connection, and only one conversation uses a site at a time.
 
 ## When Gezel needs a page it has not saved
 

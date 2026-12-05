@@ -655,6 +655,25 @@ export type {
   RemoteServerStatus,
 } from './remote-serving.js';
 
+/** What an acting command on a signed-in site answers (ADR 0037). */
+export interface LivePageResult {
+  ok: boolean;
+  /** Why the command failed, or a note about it (a popup the site opened). */
+  message?: string;
+  /** The connection's host the page is on. */
+  site: string;
+  url: string;
+  title: string;
+  /** The page as an accessibility snapshot; elements carry `[ref=…]` for click, type and choose. */
+  snapshot: string;
+  /** Requests the person was asked about during the command, and whether they allowed each. */
+  held: { method: string; url: string; allowed: boolean }[];
+  /** Changing requests stopped without asking: nothing of the gezel's had caused them. */
+  blocked: number;
+  /** The page shows a password field; the site may have signed out. */
+  signedOut?: boolean;
+}
+
 export interface ScanModelBundleOptions {
   scanId?: string;
   totalBytes?: number;
@@ -5584,6 +5603,91 @@ export class GezelClient {
       'POST',
       `/api/projects/${encodeURIComponent(id)}/connectors/${encodeURIComponent(bindingId)}/sign-in/${encodeURIComponent(signInId)}/finish`,
       {},
+    );
+  }
+
+  /** Open a website connection's site in a window already signed in with its saved sign-in. */
+  openSiteBrowser(id: string, bindingId: string): Promise<{ signInId: string; host: string }> {
+    return this.request(
+      'POST',
+      `/api/projects/${encodeURIComponent(id)}/connectors/${encodeURIComponent(bindingId)}/browser`,
+      {},
+    );
+  }
+
+  /**
+   * Whether a website connection has a window open, and how the last one the
+   * person closed themselves (instead of pressing Done) was saved.
+   */
+  getSiteWindow(
+    id: string,
+    bindingId: string,
+  ): Promise<{
+    open: boolean;
+    signInId?: string;
+    host?: string;
+    mode?: 'sign-in' | 'browse';
+    last?: { ok: boolean; message: string; unverifiable?: boolean; at: string };
+  }> {
+    return this.request(
+      'GET',
+      `/api/projects/${encodeURIComponent(id)}/connectors/${encodeURIComponent(bindingId)}/sign-in`,
+    );
+  }
+
+  // ── Acting on a signed-in site (ADR 0037) ─────────────────────────────
+  // A gezel's conversation only; the session token says which. Anything a
+  // page sends that could change the site waits for the person inside the
+  // call, so these can take minutes.
+
+  /** Open an address on a website connection the person switched acting on. */
+  openLivePage(id: string, url: string): Promise<LivePageResult> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/live-pages/open`, {
+      url,
+    });
+  }
+
+  readLivePage(id: string): Promise<LivePageResult> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/live-pages/read`, {});
+  }
+
+  clickLivePage(id: string, ref: string): Promise<LivePageResult> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/live-pages/click`, {
+      ref,
+    });
+  }
+
+  typeLivePage(id: string, ref: string, text: string, submit = false): Promise<LivePageResult> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/live-pages/type`, {
+      ref,
+      text,
+      submit,
+    });
+  }
+
+  chooseLivePage(id: string, ref: string, option: string): Promise<LivePageResult> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/live-pages/choose`, {
+      ref,
+      option,
+    });
+  }
+
+  closeLivePage(id: string): Promise<{ closed: boolean }> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/live-pages/close`, {});
+  }
+
+  /** The hosts a website connection's pages were seen loading from. */
+  listSiteHosts(id: string, bindingId: string): Promise<{ hosts: string[] }> {
+    return this.request(
+      'GET',
+      `/api/projects/${encodeURIComponent(id)}/connectors/${encodeURIComponent(bindingId)}/hosts`,
+    );
+  }
+
+  forgetSiteHost(id: string, bindingId: string, host: string): Promise<{ hosts: string[] }> {
+    return this.request(
+      'DELETE',
+      `/api/projects/${encodeURIComponent(id)}/connectors/${encodeURIComponent(bindingId)}/hosts/${encodeURIComponent(host)}`,
     );
   }
 

@@ -374,6 +374,7 @@ const READ_ONLY_TOOLS = new Set<CanonicalToolName>([
   'list_lookouts',
   'list_web_pages',
   'read_web_page',
+  'read_live_page',
   'list_tables',
   'describe_table',
   'query_table',

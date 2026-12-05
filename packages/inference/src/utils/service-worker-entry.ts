@@ -31,6 +31,10 @@ export const SERVICE_WORKER_ENTRIES = {
     built: 'page-capture/capture-worker.js',
     source: 'page-capture/capture-worker.ts',
   },
+  'page-act': {
+    built: 'page-act/act-worker.js',
+    source: 'page-act/act-worker.ts',
+  },
   // The eval harness, compiled from `evals/` by tsup.config.ts and spawned as
   // a child process by eval/harness.ts in every install without a checkout.
   'eval-harness': { built: 'evals/all.js' },

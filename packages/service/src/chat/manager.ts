@@ -67,6 +67,7 @@ import {
   parseImageSettingsFromText,
   withoutImageSizeKeys,
 } from '@bendyline/gezel';
+import { projectFollowsWebsites } from '@bendyline/gezel';
 import {
   ADDED_CHARS_PER_TOKEN,
   UNMEASURED_CHARS_PER_TOKEN,
@@ -827,6 +828,39 @@ function hasSocialConnectorBinding(
       SOCIAL_CONNECTOR_TYPE_PREFIXES.some((prefix) => binding.type.startsWith(prefix)),
   );
 }
+
+/** A project with a camera registers look_at_camera and the lookout tools. */
+function hasCameraBinding(connectors: readonly { driver?: string }[] | undefined): boolean {
+  return !!connectors?.some((binding) => binding.driver === 'device');
+}
+
+/**
+ * A project with a website connection the person let gezels act on registers
+ * the live-page tools (ADR 0037). Whether a given call may act (the security
+ * level, the person's turn) is the route's to decide; this only says whether
+ * the tools exist.
+ */
+function hasActingWebsite(
+  connectors: readonly { type: string; disabled?: boolean; config?: unknown }[] | undefined,
+): boolean {
+  return !!connectors?.some(
+    (binding) =>
+      binding.type === 'website' &&
+      !binding.disabled &&
+      (binding.config as { allowActing?: unknown } | undefined)?.allowActing === true,
+  );
+}
+
+const WEB_PAGE_TOOLS = ['list_web_pages', 'read_web_page', 'request_web_page'] as const;
+const CAMERA_TOOLS = ['look_at_camera', 'list_lookouts', 'propose_lookout'] as const;
+const LIVE_PAGE_TOOLS = [
+  'open_live_page',
+  'read_live_page',
+  'click_live_page',
+  'type_live_page',
+  'choose_live_page',
+  'close_live_page',
+] as const;
 
 /**
  * What a task was asked to make: its title and the book's main subject, else
@@ -14834,6 +14868,15 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   /**
+   * Whether `/v1/turns` can run on a local engine here. While the machine
+   * engine serves this daemon's local models, {@link getProviderForModel}
+   * hands back a {@link RemoteGezelProvider}, which runs no app tools.
+   */
+  runsAppToolLoop(_name: ProviderName): boolean {
+    return !this.machineEngineRemoteId?.();
+  }
+
+  /**
    * Record token usage from a session the manager does NOT own — the
    * stateless surfaces (`/v1/chat/completions`, the Ollama facade and
    * emulation) create provider sessions directly, so without this hook
@@ -17272,6 +17315,11 @@ export class ChatManager extends LocalEngineRuntime {
         ? ['draft_post', 'queue_post', 'publish_post']
         : []),
       ...(project?.connectors?.length ? ['draft_connector_action'] : []),
+      // No role kit lists these groups, so without this grant a project that
+      // registered them never offered them to anyone.
+      ...(project && projectFollowsWebsites(project) ? WEB_PAGE_TOOLS : []),
+      ...(hasCameraBinding(project?.connectors) ? CAMERA_TOOLS : []),
+      ...(hasActingWebsite(project?.connectors) && !record.visitorAccess ? LIVE_PAGE_TOOLS : []),
     ];
     // Factual writing follows the gezel's role, or its explicit setting, and
     // is on for any session that can write into a person's open document.
@@ -18493,12 +18541,13 @@ export class ChatManager extends LocalEngineRuntime {
         // Only projects with bound connectors expose draft_connector_action.
         ...(project?.connectors?.length ? { GEZEL_CONNECTORS_ENABLED: '1' } : {}),
         // Only projects with a camera expose look_at_camera and the lookout tools.
-        ...(project?.connectors?.some((b) => b.driver === 'device')
-          ? { GEZEL_CAMERAS_ENABLED: '1' }
-          : {}),
+        ...(hasCameraBinding(project?.connectors) ? { GEZEL_CAMERAS_ENABLED: '1' } : {}),
         // Only projects that follow a website expose the saved-page tools.
-        ...(project?.connectors?.some((b) => b.type === 'website')
-          ? { GEZEL_WEBSITES_ENABLED: '1' }
+        ...(project && projectFollowsWebsites(project) ? { GEZEL_WEBSITES_ENABLED: '1' } : {}),
+        // Only projects with a website connection the person let gezels act
+        // on expose the live-page tools; never to a visitor.
+        ...(hasActingWebsite(project?.connectors) && !record.visitorAccess
+          ? { GEZEL_WEB_ACTING_ENABLED: '1' }
           : {}),
         // Same pattern again for the observation-table tools. A project with
         // no tabular corpus would otherwise carry list_tables/describe_table/

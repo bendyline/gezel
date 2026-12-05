@@ -428,7 +428,12 @@ Two gates, both load-bearing against a prompt-injected turn:
 - **An unattended commit holds.** A commit transmits only when the person pressed Approve or
   the committing gezel is running a turn the person started; any other commit (a scheduled
   task, the night shift, a nudge, another gezel's request) stages to `_outbox/` and answers
-  `held-for-approval`. This is the morning-briefing model.
+  `held-for-approval`. This is the morning-briefing model. A held commit also gets a
+  `connector-action-approval` card ([action-cards.ts](../packages/service/src/connectors/action-cards.ts)),
+  one per draft: at once in the daytime, and for everything still held when the night
+  shift ends. Only the person's app answers it; "Send it" commits as the person's own
+  click through the same consent check, and the card is withdrawn when the action is sent
+  or discarded elsewhere.
 
 **Mailbox drafts are the low-risk write.** Mail types also declare `save-draft`, scoped
 `mailbox-draft`: the message is saved into the account's own Drafts folder (Gmail drafts,
@@ -477,6 +482,12 @@ action routes, with send gated by the consent registry). Reading a connector is 
 files. Do not add a "fetch from the connector" tool — that dissolves the isolation the whole
 feature rests on.
 
+One deliberate exception: acting on a signed-in website
+([ADR 0037](./decisions/0037-website-acting.md)). A gezel drives a page there, but only on
+a connection the person switched on, only on that connection's sites, and every request
+that could change something waits for the person's answer in the runtime, not in the
+model's judgment. It is not a model for other connectors.
+
 ## 7. Safety invariants
 
 Never traded away, for any driver:
@@ -493,8 +504,10 @@ Never traded away, for any driver:
    write-back actions rides `allowExternalServices`.** Super-lockdown stops the loop. A
    user-initiated sync is a separate route, refused at the sink when `allowConnectorData` is
    off. The website connector ([website-connector.md](./website-connector.md)) is the one
-   type with a model-reachable request path, and it fetches only addresses the crawler
-   already found on a site the person follows. Device connectors are not
+   type with model-reachable request paths: it fetches only addresses the crawler
+   already found on a site the person follows, and acting (where the person switched it
+   on) reaches only the connection's own sites and sends nothing that could change them
+   without the person's click. Device connectors are not
    synced: a local device runs at any security level, a network device needs
    `allowConnectorData`, and only the person binds, pauses, or edits one.
 

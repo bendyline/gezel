@@ -17,11 +17,14 @@ import {
   type ToolLoopEngine,
   ToolLoopError,
   type ToolLoopResult,
+  type ToolLoopTool,
+  assertToolRoster,
   messageFromWireEntry,
   prepareToolLoopTurn,
   wireEntryFromMessage,
 } from '@bendyline/gezel/tool-loop';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
 import { OLLAMA_TURN_TIMEOUT_MS } from '../../providers/turn-timeout.js';
 import { ModelNotInstalledError, type SessionOpts } from '../../providers/types.js';
@@ -29,11 +32,14 @@ import type { InferenceContext } from '../inference-context.js';
 import { profileForCallerOwnedInference } from '../openai-compat/caller-owned-profile.js';
 import { callerOwnedTargetRefusal } from '../openai-compat/caller-providers.js';
 import { engineFailure } from '../openai-compat/engine-failure.js';
+import { TOOL_LOOP_PROVIDERS } from '../openai-compat/tool-loop-providers.js';
 import { resolveModelTarget } from '../openai-compat/translate.js';
 
 const log = createLogger('v1-turns');
 
 const CLOUD_TURN_TIMEOUT_MS = 2 * 60 * 60 * 1000;
+/** A turn request or a tool result; the result itself is held to 80,000 characters. */
+const MAX_TURN_BODY_BYTES = 4 * 1024 * 1024;
 /** A window to budget against when an engine cannot say what it launched with. */
 const UNKNOWN_CONTEXT_WINDOW = 8_192;
 
@@ -63,6 +69,10 @@ function statusFor(error: ToolLoopError): Status {
   return error.code === 'engine_failure' ? 500 : 400;
 }
 
+function toolLoopNotSupported(model: string): string {
+  return `"${model}" cannot run a turn with an app's tools on this host. GET /v1/models lists the models whose "tool_loop.supported" is true.`;
+}
+
 /**
  * `POST /v1/turns`: one chat turn the engine runs to its end while the caller
  * runs the tools. See `AppTurnRequestSchema` in core for the contract.
@@ -81,6 +91,18 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
     const turn = turns.get(turnId);
     return turn && turn.appId === appId ? turn : undefined;
   };
+
+  // Here, not on each host's mount: the daemon mounted these routes with no
+  // limit at all while the inference host capped them, so a request body was
+  // read whole into memory there.
+  app.use(
+    '*',
+    bodyLimit({
+      maxSize: MAX_TURN_BODY_BYTES,
+      onError: (c) =>
+        c.json(refusal('request_too_large', 'An app turn request may be at most 4 MiB.'), 413),
+    }),
+  );
 
   app.post('/', async (c) => {
     let request: AppTurnRequest;
@@ -115,6 +137,28 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
     const refused = callerOwnedTargetRefusal(target);
     if (refused) return c.json(refusal('provider_not_allowed', refused), 403);
 
+    // What can be refused without the model is refused before it: resolving
+    // a provider can start a cloud client or load a local model, and evict
+    // the model the person was using, for a turn that was never going to run.
+    if (!TOOL_LOOP_PROVIDERS.has(target.provider)) {
+      return c.json(refusal('tool_loop_not_supported', toolLoopNotSupported(request.model)), 400);
+    }
+    const tools: ToolLoopTool[] = request.tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.inputSchema,
+      ...(tool.timeoutMs !== undefined ? { timeoutMs: tool.timeoutMs } : {}),
+      ...(tool.core ? { core: true } : {}),
+    }));
+    try {
+      assertToolRoster(tools, 'gezel');
+    } catch (error) {
+      if (error instanceof ToolLoopError) {
+        return c.json(refusal(error.code, error.message), statusFor(error));
+      }
+      throw error;
+    }
+
     const auth = c.get('auth' as never) as { appId?: string; appName?: string } | undefined;
     const appId = auth?.appId ?? 'app';
     const appName = auth?.appName ?? appId;
@@ -138,7 +182,13 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
       controller: new AbortController(),
       pending: new Map(),
     };
+    const stop = () => {
+      if (!live.controller.signal.aborted) {
+        live.controller.abort(new Error(turnCancelledMessage('user-stop')));
+      }
+    };
     const release = () => {
+      c.req.raw.signal.removeEventListener('abort', stop);
       turns.delete(turnId);
       if (conversationKey && conversations.get(conversationKey) === turnId) {
         conversations.delete(conversationKey);
@@ -152,6 +202,19 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
     // cannot both pass the check above.
     turns.set(turnId, live);
     if (conversationKey) conversations.set(conversationKey, turnId);
+    // Listening from here, before the model loads: a listener added to a
+    // signal that has already aborted never fires, and the SDK's Stop before
+    // `turn.started` is exactly a disconnect during the load. A turn started
+    // for a client that has gone ran headless, waiting out every tool's
+    // timeout, and held this conversation's lock while it did.
+    c.req.raw.signal.addEventListener('abort', stop, { once: true });
+    if (c.req.raw.signal.aborted) stop();
+    // Nobody reads this answer: the client has already gone.
+    const cancelledBeforeStart = () => {
+      release();
+      log.info(`turn ${turnId} for ${appName} on ${request.model}: cancelled before it started`);
+      return c.json(refusal('cancelled', 'The request ended before the turn started.'), 400);
+    };
 
     let events: (event: AppTurnEvent) => void = () => undefined;
     const runTool = (call: ToolLoopCall): Promise<ToolLoopResult> =>
@@ -173,18 +236,21 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
       const provider = await ctx.chat.getProviderForModel(target.provider, target.model);
       if (provider.supportsToolExecutor !== true) {
         release();
-        return c.json(
-          refusal(
-            'tool_loop_not_supported',
-            `"${request.model}" cannot run a turn with an app's tools on this host. GET /v1/models lists the models whose "tool_loop.supported" is true.`,
-          ),
-          400,
-        );
+        return c.json(refusal('tool_loop_not_supported', toolLoopNotSupported(request.model)), 400);
       }
       const defaults = await ctx.chat
         .resolveModelSessionDefaults(target.provider, target.model, {})
         .catch(() => null);
-      const profile = defaults ? profileForCallerOwnedInference(defaults.profile) : undefined;
+      // The Integrations switch for supporting behaviors covers turns as it
+      // covers `/v1/chat/completions`: off, the model runs on its tuning alone.
+      const supportingBehaviors = await ctx.store
+        .readConfig()
+        .then((config) => config.openaiEndpoints?.supportingBehaviors !== false)
+        .catch(() => true);
+      const profile =
+        defaults && supportingBehaviors
+          ? profileForCallerOwnedInference(defaults.profile)
+          : undefined;
       const tuning = defaults
         ? {
             ...defaults.tuning,
@@ -207,7 +273,7 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
         contextWindow,
         transcript: provider.nativeTools ? 'text' : 'wire',
         ...(profile ? { profile } : {}),
-        openSession: (init) => {
+        openSession: async (init) => {
           const sessionOpts: SessionOpts = {
             systemMessage: init.systemMessage,
             model: target.model,
@@ -218,7 +284,10 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
             ...(profile ? { profile } : {}),
             ...(init.terminalToolPolicy ? { terminalToolPolicy: init.terminalToolPolicy } : {}),
           };
-          return provider.createSession(sessionOpts);
+          const session = await provider.createSession(sessionOpts);
+          // App turns count in the Usage tab, as `/v1/chat/completions` does.
+          session.onUsage((usage) => ctx.chat.recordExternalUsage?.(target.provider, usage));
+          return session;
         },
         send: {
           timeoutMs:
@@ -237,13 +306,7 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
         history: request.messages.map(wireEntryFromMessage),
         input: request.input,
         ...(request.context ? { context: request.context } : {}),
-        tools: request.tools.map((tool) => ({
-          name: tool.name,
-          description: tool.description,
-          parameters: tool.inputSchema,
-          ...(tool.timeoutMs !== undefined ? { timeoutMs: tool.timeoutMs } : {}),
-          ...(tool.core ? { core: true } : {}),
-        })),
+        tools,
         runTool,
         ...(request.limits ? { limits: request.limits } : {}),
         ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
@@ -254,6 +317,7 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
         emit: (event) => events(event),
       });
     } catch (error) {
+      if (live.controller.signal.aborted) return cancelledBeforeStart();
       release();
       if (error instanceof ToolLoopError) {
         return c.json(refusal(error.code, error.message), statusFor(error));
@@ -267,14 +331,10 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
       return c.json({ error: { code: failure.code, message, type: failure.type } }, failure.status);
     }
 
-    const stop = () => {
-      if (!live.controller.signal.aborted) {
-        live.controller.abort(new Error(turnCancelledMessage('user-stop')));
-      }
-    };
-    // Hono reports a closed stream only once the body is cancelled; a client
-    // that aborts its request before reading may never get that far.
-    c.req.raw.signal.addEventListener('abort', stop, { once: true });
+    if (live.controller.signal.aborted) {
+      await prepared.discard();
+      return cancelledBeforeStart();
+    }
 
     return streamSSE(c, async (stream) => {
       stream.onAbort(stop);
@@ -304,6 +364,26 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
         log.info(
           `turn ${turnId} for ${appName} on ${request.model}: ${outcome.finishReason} after ${Math.round((Date.now() - startedAt) / 1000)}s`,
         );
+        // One History entry per finished turn, as for an app's chat completion.
+        void ctx.history
+          ?.log({
+            kind: 'v1.chat.completion',
+            summary: `${appId} · app turn (${request.model})`,
+            details: {
+              appId,
+              surface: 'turns',
+              model: request.model,
+              provider: target.provider,
+              finishReason: outcome.finishReason,
+              ...(outcome.usage
+                ? {
+                    inputTokens: outcome.usage.inputTokens,
+                    outputTokens: outcome.usage.outputTokens,
+                  }
+                : {}),
+            },
+          })
+          .catch(() => {});
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const partial = error instanceof ToolLoopError ? error.partial : undefined;
@@ -317,7 +397,6 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
         });
         log.warn(`turn ${turnId} for ${appName} on ${request.model} failed: ${message}`);
       } finally {
-        c.req.raw.signal.removeEventListener('abort', stop);
         release();
         await writes;
       }

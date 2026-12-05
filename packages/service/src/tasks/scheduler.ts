@@ -161,6 +161,8 @@ export class TaskScheduler {
   private running = false;
   /** Tasks whose question hold was already logged; cleared once answered. */
   private readonly questionHoldLogged = new Set<string>();
+  /** The skip reason last logged per project, so a steady one is logged once. */
+  private readonly nudgeSkipLogged = new Map<string, string>();
   /** Serialize background and user-requested cron passes to prevent double ticks. */
   private cronTickQueue: Promise<void> = Promise.resolve();
 
@@ -835,15 +837,17 @@ export class TaskScheduler {
   ): Promise<void> {
     if (!this.chat || !this.store) return;
     if (!project.voormanGezelId) return;
-    // Trace at INFO level when no nudge has yet fired for this project
-    // OR when something explicitly skips. Once a project has a healthy
-    // cadence going we don't need the per-tick trace, so the
-    // post-first-nudge case stays gated on the verbose-debug flag to
-    // keep production logs quiet.
+    // Until a project's first nudge, say why each tick skipped it, but only
+    // when the reason changes: a steady one ("no tasks to advance" for every
+    // new project) otherwise repeats every 30 seconds, about 2,900 lines a
+    // day per project. After the first nudge, and for the repeats, it stays
+    // behind the verbose-debug flag.
     const debugOn = this.debug?.isEnabled() === true;
     const noNudgeYet = !project.nudgeState?.lastNudgedAt;
     const trace = (reason: string) => {
-      if (debugOn || noNudgeYet) log.info(`[scheduler] ${project.id}: ${reason}`);
+      const changed = this.nudgeSkipLogged.get(project.id) !== reason;
+      this.nudgeSkipLogged.set(project.id, reason);
+      if (debugOn || (noNudgeYet && changed)) log.info(`[scheduler] ${project.id}: ${reason}`);
     };
     // Read-only / inactive projects pause ambient work — no meester
     // nudges, no auto-step handoffs, no cron ticks. Chat still

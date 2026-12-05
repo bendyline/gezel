@@ -1,5 +1,11 @@
 import { EditorShell, useEditorContext } from '@bendyline/squisq-editor-react';
 import './ProjectsView.css';
+import {
+  PROJECT_TAB_LABELS,
+  type ProjectLocation,
+  type ProjectTab,
+  projectLocationOf,
+} from './project-location.js';
 
 import '@bendyline/squisq-editor-react/styles';
 import type {
@@ -162,7 +168,6 @@ import {
   useRestoredViewPart,
   useViewLocation,
 } from '../components/view-history/ViewHistoryContext.js';
-import type { ViewPart } from '../components/view-history/view-history.js';
 import { peekRead } from '../data/api-reads.js';
 import { useSerializedAutosave } from '../hooks/useSerializedAutosave.js';
 import { crewLeadLabel, crewLeadLabelLower } from '../labels.js';
@@ -273,62 +278,12 @@ interface WorkspaceSourceRevealRequest {
   line: number;
   requestId: number;
 }
-type ProjectTab =
-  | 'settings'
-  | 'about'
-  | 'chat'
-  | 'tasks'
-  | 'packages'
-  | 'workspace'
-  | 'artifacts'
-  | 'proposals'
-  | 'github'
-  | 'mail'
-  | 'connections'
-  | 'map'
-  | 'history'
-  // Compact-only: when the project area is too narrow for the output
-  // pane to sit beside the content, it becomes its own tab instead.
-  | 'output';
 
 /**
  * Tabs whose content needs the width more than a docked board does, in a
  * narrow window. The Settings tab's value is 'about'.
  */
 const BOARD_STEPS_ASIDE_ON: ReadonlySet<ProjectTab> = new Set(['tasks', 'about']);
-
-/** Each tab's name as its key shows it, for the history menu. */
-const PROJECT_TAB_LABELS: Record<ProjectTab, string> = {
-  settings: 'Settings',
-  about: 'Settings',
-  chat: 'Chat',
-  tasks: 'Tasks',
-  packages: 'Tools',
-  workspace: 'Workspace',
-  artifacts: 'Artifacts',
-  proposals: 'Proposals',
-  github: 'GitHub',
-  mail: 'Mail',
-  connections: 'Connections',
-  map: 'Views',
-  history: 'History',
-  output: 'Output',
-};
-
-/** Where a project view stood, as the view stack keeps it. */
-interface ProjectLocation {
-  projectId: string;
-  tab: ProjectTab;
-}
-
-function projectLocationOf(part: ViewPart | undefined): ProjectLocation | null {
-  const value = part?.value as { projectId?: unknown; tab?: unknown } | undefined;
-  if (!value || typeof value.projectId !== 'string' || typeof value.tab !== 'string') return null;
-  // The Overview was a tab of its own before it became the first of the Views.
-  const tab = value.tab === 'overview' ? 'map' : value.tab;
-  if (!(tab in PROJECT_TAB_LABELS)) return null;
-  return { projectId: value.projectId, tab: tab as ProjectTab };
-}
 
 function preloadProjectTab(tab: ProjectTab): void {
   let loading: Promise<unknown> | undefined;
@@ -717,6 +672,8 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     projectId: string;
     visible?: boolean;
     maximized?: boolean;
+    /** `visible: false` is this visit's (a file from Recent work), not a saved choice. */
+    visitHidden?: boolean;
   } | null>(null);
   const outputSaveQueue = useRef<Promise<void>>(Promise.resolve());
   // When the selected project has an applied custom project type that pins an
@@ -1384,6 +1341,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
         queueViewsRequest({ projectId: id, view: section.view, path: section.path });
       } else {
         setTab(restore?.tab ?? 'chat');
+        if (restore?.view) queueViewsRequest({ projectId: id, view: restore.view });
       }
       setOpenedProjectId(id);
       setWorkingDirDraft(project.workingDir ?? '');
@@ -1424,7 +1382,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
         ...(current?.projectId === projectId ? current : {}),
         projectId,
         maximized: false,
-        ...(hideOutput ? { visible: false } : {}),
+        ...(hideOutput ? { visible: false, visitHidden: true } : {}),
       }));
       setTab(source);
       setQuestionReturnPath(fromQuestion ? path : null);
@@ -1474,6 +1432,8 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       if (!location) return;
       if (location.projectId === selected?.id) {
         setTab(location.tab);
+        if (location.view)
+          queueViewsRequest({ projectId: location.projectId, view: location.view });
         return;
       }
       restoreTabRef.current = location;
@@ -2201,6 +2161,10 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       setOutputOverride(null);
       return;
     }
+    // A visit ends when another project opens. This view stays mounted
+    // between visits, so a choice held for one project, such as the pane a
+    // file from Recent work hid, came back with it later in the session.
+    setOutputOverride((current) => (current && current.projectId !== selected.id ? null : current));
     if (typeof selected.outputPaneVisible === 'boolean') {
       forgetLegacyOutputVisible(selected.id);
       return;
@@ -2313,6 +2277,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
         ...(current?.projectId === projectId ? current : {}),
         projectId,
         ...choice,
+        ...(choice.visible !== undefined ? { visitHidden: false } : {}),
       }));
       const patch = {
         ...(choice.visible !== undefined ? { outputPaneVisible: choice.visible } : {}),
@@ -2341,13 +2306,38 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     outputVisible &&
     BOARD_STEPS_ASIDE_ON.has(tab) &&
     boardKeptOpen !== selected?.id;
+  // What the pane does when nothing this visit overrides it.
+  const savedOutputVisible = selected?.outputPaneVisible ?? (hasIndexHtml || Boolean(typePage));
   const toggleOutput = useCallback(() => {
     if (boardStepsAside) {
       setBoardKeptOpen(selected?.id ?? null);
       return;
     }
+    // Showing a pane Recent work hid for the visit only undoes that hide.
+    // Saving it wrote `outputPaneVisible: true` for a project whose pane had
+    // only ever followed its index.html.
+    if (
+      !outputVisible &&
+      savedOutputVisible &&
+      outputOverride?.projectId === selected?.id &&
+      outputOverride?.visitHidden
+    ) {
+      setOutputOverride((current) => {
+        if (!current) return current;
+        const { visible: _visible, visitHidden: _hidden, ...rest } = current;
+        return rest;
+      });
+      return;
+    }
     saveOutputChoice({ visible: !outputVisible });
-  }, [saveOutputChoice, outputVisible, boardStepsAside, selected?.id]);
+  }, [
+    saveOutputChoice,
+    outputVisible,
+    boardStepsAside,
+    selected?.id,
+    savedOutputVisible,
+    outputOverride,
+  ]);
   const saveOutputMaximized = useCallback(
     (maximized: boolean) => saveOutputChoice({ maximized }),
     [saveOutputChoice],

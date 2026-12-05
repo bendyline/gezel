@@ -994,9 +994,46 @@ describe('ProjectsView', () => {
     // The project's saved choice is untouched.
     expect(api.updateProject).not.toHaveBeenCalled();
 
-    // The tab row's toggle brings it back.
+    // The tab row's toggle brings it back, and only undoes the visit's hide:
+    // the project never chose to show its pane, so nothing is saved.
     fireEvent.click(screen.getByRole('button', { name: 'Show output pane' }));
     await waitFor(() => expect(container.querySelector('.project-output-pane')).not.toBeNull());
+    expect(api.updateProject).not.toHaveBeenCalled();
+  });
+
+  it('ends the Recent work hide when another project opens', async () => {
+    vi.mocked(api.listProjectWorkspaceHtmlPages).mockResolvedValue({
+      files: [{ name: 'index.html', path: 'index.html', isDirectory: false }],
+    });
+    vi.mocked(api.readProjectArtifact).mockResolvedValue({
+      path: 'reports/plan.md',
+      content: '# Plan',
+    } as never);
+
+    const { container, rerender } = render(<ProjectsView forceProjectId="pj-alpha" />);
+    await within(container).findByRole('separator', { name: 'Resize output pane' });
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent('gezel:open-file', {
+          detail: {
+            projectId: 'pj-alpha',
+            path: 'reports/plan.md',
+            source: 'artifacts',
+            hideOutput: true,
+          },
+        }),
+      );
+    });
+    await screen.findByTestId('editor');
+    expect(container.querySelector('.project-output-pane')).toBeNull();
+
+    // Away and back, as the keep-alive host does with this view mounted.
+    rerender(<ProjectsView forceProjectId="default" />);
+    await waitFor(() => expect(api.getProject).toHaveBeenCalledWith('default'));
+    rerender(<ProjectsView forceProjectId="pj-alpha" />);
+    await within(container).findByRole('separator', { name: 'Resize output pane' });
+    expect(container.querySelector('.project-output-pane')).not.toBeNull();
+    expect(api.updateProject).not.toHaveBeenCalled();
   });
 
   it('keeps the output pane for a file opened from anywhere else', async () => {

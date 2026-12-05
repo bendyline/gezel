@@ -435,6 +435,18 @@ describe('sessionRouteGuard', () => {
     expect((await post('/api/projects/proj-a/connectors/bind')).status).toBe(403);
     expect((await post('/api/projects/proj-a/connectors/website:1/sync')).status).toBe(403);
     expect((await post('/api/projects/proj-a/connectors/website:1/sign-in')).status).toBe(403);
+    expect((await app.request('/api/projects/proj-a/connectors/website:1/sign-in')).status).toBe(
+      403,
+    );
+    expect((await post('/api/projects/proj-a/connectors/website:1/browser')).status).toBe(403);
+    expect((await app.request('/api/projects/proj-a/connectors/website:1/hosts')).status).toBe(403);
+    expect(
+      (
+        await app.request('/api/projects/proj-a/connectors/website:1/hosts/cdn.example.com', {
+          method: 'DELETE',
+        })
+      ).status,
+    ).toBe(403);
     expect((await post('/api/projects/proj-a/connectors/mail-imap:1/reconnect')).status).toBe(403);
     expect((await post('/api/projects/proj-a/connectors/mail-imap:1/check')).status).toBe(403);
     expect((await app.request('/api/projects/proj-a/connectors/website:1/session')).status).toBe(

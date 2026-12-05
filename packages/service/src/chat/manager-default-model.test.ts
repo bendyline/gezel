@@ -274,6 +274,22 @@ describe('ChatManager.getProviderForModel — /v1 callers', () => {
     );
   });
 
+  it('says app turns cannot run on a local model it hands to the machine engine', async () => {
+    const { manager } = await machineEngineManager({
+      pinnedDefault: 'gemma4-e4b-q4',
+      installed: [GEMMA],
+    });
+
+    const provider = await manager.getProviderForModel('llama-cpp', 'gemma4-e4b-q4');
+
+    // The two answers must agree: `/v1/models` lists `tool_loop` from the
+    // first, and `/v1/turns` refuses a provider without a tool executor.
+    expect(provider.supportsToolExecutor).not.toBe(true);
+    expect(manager.runsAppToolLoop('llama-cpp')).toBe(false);
+    manager.setMachineEngineRemoteResolver(undefined);
+    expect(manager.runsAppToolLoop('llama-cpp')).toBe(true);
+  });
+
   it('reconciles the config default it falls back to', async () => {
     const { manager } = await machineEngineManager({
       pinnedDefault: 'qwen3.6-27b-q8',

@@ -767,9 +767,11 @@ fix and is not yet implemented.
 
 ### 11.0 The website connector's capture browser
 
-`packages/service/src/page-capture/` — the one place a daemon-launched browser
-loads live, untrusted pages ([website-connector.md](./website-connector.md),
-[ADR 0031](./decisions/0031-website-connector.md)). Its boundary is not
+`packages/service/src/page-capture/` and `packages/service/src/page-act/` — the
+places a daemon-launched browser loads live, untrusted pages
+([website-connector.md](./website-connector.md),
+[ADR 0031](./decisions/0031-website-connector.md),
+[ADR 0037](./decisions/0037-website-acting.md)). Their boundary is not
 `assertPublicUrl`:
 
 - **A filtering forward proxy with a connect-time pin** (`filter-proxy.ts`). Chromium
@@ -785,10 +787,23 @@ loads live, untrusted pages ([website-connector.md](./website-connector.md),
 - **Chromium's own sandbox on**, in a child process the daemon kills to stop it
   (`chromiumSandbox: true`, verified on `chrome://sandbox` where available); no
   unsandboxed fallback, text-only instead.
-- **No input and GET-only navigation**, enforced in the worker (`no-input.test.ts`).
-- Gezels never drive it: bind, sync, sign-in and Save page refuse session tokens, and
-  `request_web_page` fetches only an address that exactly matches a link the crawler
-  already found on a followed site.
+- **No input and GET-only navigation** in capture, enforced in the worker
+  (`no-input.test.ts` scans every capture file).
+- Gezels never drive capture: bind, sync, sign-in, Open browser, the hosts list and
+  Save page refuse session tokens, and `request_web_page` fetches only an address that
+  exactly matches a link the crawler already found on a followed site.
+- **Acting is a separate worker a gezel drives, and a change waits for the person.** Only
+  on a connection whose `allowActing` the person set (a person-only key: the manager
+  refuses it from any other caller), only through fixed commands (open an address on
+  the connection's sites, read, click, type, choose; no page script, cookie access,
+  upload or download), and at Lockdown only inside a turn the person started. Its
+  proxy reaches only the connection's hosts, refused before the lookup. Every request
+  is classified (`page-act/rules.ts`): a non-GET while a click settles is held and
+  becomes a `web-request-approval` question only the person's app may answer; the
+  answer route settles the request before recording the answer and refuses one that
+  stopped waiting; anything the page sends on its own is stopped. WebSockets are
+  closed, worker requests that change something are stopped. `act.real.test.ts`
+  proves each rule at a fixture server.
 - **A message that names an address is saved by the composer, never by the daemon's
   send path.** The composer shows the address above the message ("… will be saved here
   and included in the chat", host and path, a query as `?…`, the full address in the

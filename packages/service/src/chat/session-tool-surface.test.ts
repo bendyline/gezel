@@ -514,6 +514,34 @@ describe('resolveSessionToolSurface — step-scoped sessions', () => {
     ).toEqual(['draft_connector_action']);
   });
 
+  it('offers the saved-page and camera tools only when the project grants them', async () => {
+    const tools = [
+      'list_web_pages',
+      'read_web_page',
+      'request_web_page',
+      'look_at_camera',
+      'list_lookouts',
+      'propose_lookout',
+    ];
+    // No role kit lists these groups; the grant is the only way in.
+    const ungranted = await resolveSessionToolSurface({
+      ...baseOpts,
+      session: baseSession({}),
+      tier: 'medium',
+    });
+    for (const tool of tools) expect(ungranted.allowlist?.has(tool)).toBe(false);
+
+    // They read what the person set up, so the default posture keeps them.
+    const granted = await resolveSessionToolSurface({
+      ...baseOpts,
+      session: baseSession({}),
+      tier: 'medium',
+      contextualBuiltinTools: tools,
+      securityPolicy: resolveSecurityPolicy({ securityPolicy: securityPolicyForLevel('lockdown') }),
+    });
+    for (const tool of tools) expect(granted.allowlist?.has(tool)).toBe(true);
+  });
+
   it('predicts the deny-net script tools on any host once the policy allows the network', () => {
     // Must agree with gezel-mcp registration, which gets the same answer
     // through GEZEL_SCRIPT_NETWORK_ALLOWED.

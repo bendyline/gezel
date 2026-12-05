@@ -7,9 +7,10 @@
  * Contract: docs/website-connector.md.
  */
 
-import { SaveWebPageRequestSchema } from '@bendyline/gezel';
-import { Hono } from 'hono';
+import { type ProjectDetail, SaveWebPageRequestSchema } from '@bendyline/gezel';
+import { type Context, Hono } from 'hono';
 import { z } from 'zod';
+import { ActingRefusedError } from '../../connectors/natives/website-acting.js';
 import { CaptureUnavailableError } from '../../page-capture/types.js';
 import type { ServiceContext } from '../context.js';
 
@@ -20,6 +21,9 @@ const ImportSchema = z.object({
 });
 /** A storage state larger than this is not a sign-in. */
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
+
+/** A live-page request missing what it needs (answered 400). */
+class LiveInputError extends Error {}
 
 export function webPageRoutes(ctx: ServiceContext): Hono {
   const app = new Hono();
@@ -74,6 +78,124 @@ export function webPageRoutes(ctx: ServiceContext): Hono {
       return c.json({ error: fail(err) }, err instanceof CaptureUnavailableError ? 409 : 400);
     }
   });
+
+  app.get('/:id/connectors/:bindingId/sign-in', async (c) => {
+    const p = await project(c.req.param('id'));
+    if (!p) return c.json({ error: 'not found' }, 404);
+    c.header('cache-control', 'no-store');
+    return c.json(ctx.websites.windowStatus(p, c.req.param('bindingId')));
+  });
+
+  app.post('/:id/connectors/:bindingId/browser', async (c) => {
+    const p = await project(c.req.param('id'));
+    if (!p) return c.json({ error: 'not found' }, 404);
+    try {
+      return c.json(await ctx.websites.openBrowser(p, c.req.param('bindingId')));
+    } catch (err) {
+      return c.json({ error: fail(err) }, err instanceof CaptureUnavailableError ? 409 : 400);
+    }
+  });
+
+  app.get('/:id/connectors/:bindingId/hosts', async (c) => {
+    const p = await project(c.req.param('id'));
+    if (!p) return c.json({ error: 'not found' }, 404);
+    try {
+      return c.json({ hosts: await ctx.websites.connectionHosts(p, c.req.param('bindingId')) });
+    } catch (err) {
+      return c.json({ error: fail(err) }, 404);
+    }
+  });
+
+  app.delete('/:id/connectors/:bindingId/hosts/:host', async (c) => {
+    const p = await project(c.req.param('id'));
+    if (!p) return c.json({ error: 'not found' }, 404);
+    try {
+      const hosts = await ctx.websites.forgetConnectionHost(
+        p,
+        c.req.param('bindingId'),
+        c.req.param('host'),
+      );
+      return c.json({ hosts });
+    } catch (err) {
+      return c.json({ error: fail(err) }, 404);
+    }
+  });
+
+  // ── Acting on a signed-in site (ADR 0037) ─────────────────────────────
+  // A gezel's own conversation only: the session token says which one, and
+  // WebsiteActing checks the connection's switch, the security level and
+  // whether the person's turn is running. Anything that would change the
+  // site waits for the person inside the call.
+  const live =
+    (
+      run: (p: ProjectDetail, sessionId: string, body: Record<string, unknown>) => Promise<unknown>,
+    ) =>
+    async (c: Context) => {
+      const p = await project(c.req.param('id') ?? '');
+      if (!p) return c.json({ error: 'not found' }, 404);
+      const auth = c.get('auth');
+      // Not a refusal of authority: an acting session belongs to a
+      // conversation, and this request names none.
+      if (!auth?.scopes.includes('session') || !auth.appId.startsWith('session:')) {
+        return c.json({ error: 'Only a gezel’s conversation acts on sites.' }, 400);
+      }
+      const acting = ctx.websiteActing;
+      if (!acting) return c.json({ error: 'Acting on sites is not available here.' }, 409);
+      const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+      try {
+        return c.json(await run(p, auth.appId.slice('session:'.length), body));
+      } catch (err) {
+        if (err instanceof LiveInputError) return c.json({ error: err.message }, 400);
+        if (err instanceof ActingRefusedError) return c.json({ error: err.message }, 403);
+        return c.json({ error: fail(err) }, 502);
+      }
+    };
+  const text = (v: unknown, name: string, max = 4000): string => {
+    if (typeof v !== 'string' || !v.trim() || v.length > max) {
+      throw new LiveInputError(`Expected "${name}" as text.`);
+    }
+    return v;
+  };
+
+  app.post(
+    '/:id/live-pages/open',
+    live((p, sessionId, body) => ctx.websiteActing!.open(p, sessionId, text(body.url, 'url'))),
+  );
+  app.post(
+    '/:id/live-pages/read',
+    live((p, sessionId) => ctx.websiteActing!.command(p, sessionId, { type: 'read' })),
+  );
+  app.post(
+    '/:id/live-pages/click',
+    live((p, sessionId, body) =>
+      ctx.websiteActing!.command(p, sessionId, { type: 'click', ref: text(body.ref, 'ref', 40) }),
+    ),
+  );
+  app.post(
+    '/:id/live-pages/type',
+    live((p, sessionId, body) =>
+      ctx.websiteActing!.command(p, sessionId, {
+        type: 'type',
+        ref: text(body.ref, 'ref', 40),
+        text: typeof body.text === 'string' && body.text.length <= 20_000 ? body.text : '',
+        submit: body.submit === true,
+      }),
+    ),
+  );
+  app.post(
+    '/:id/live-pages/choose',
+    live((p, sessionId, body) =>
+      ctx.websiteActing!.command(p, sessionId, {
+        type: 'choose',
+        ref: text(body.ref, 'ref', 40),
+        option: text(body.option, 'option', 400),
+      }),
+    ),
+  );
+  app.post(
+    '/:id/live-pages/close',
+    live((p, sessionId) => ctx.websiteActing!.close(p, sessionId)),
+  );
 
   app.post('/:id/connectors/:bindingId/sign-in/:signInId/finish', async (c) => {
     const p = await project(c.req.param('id'));

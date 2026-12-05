@@ -167,7 +167,7 @@ export function sessionRoutes(ctx: ServiceContext): Hono {
     ctx.lookouts?.stopSounds();
     // A page capture in flight closes its browser now.
     ctx.connectors?.cancelPasses({}, 'emergency stop');
-    ctx.websites?.closeAll();
+    void ctx.websites?.closeAll();
     const camerasStopped = (ctx.liveConnectors?.emergencyStop() ?? Promise.resolve(0)).catch(
       (err) => {
         log.warn(

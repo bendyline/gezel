@@ -337,6 +337,7 @@ import {
   runtimePageCheckToValidateCheck,
   validateFile,
 } from './validate.js';
+import { registerWebActTools } from './web-act-tools.js';
 import { formatWebSearchResponse } from './web-search-format.js';
 import { registerWebTools } from './web-tools.js';
 import {
@@ -1318,6 +1319,10 @@ if (process.env.GEZEL_CAMERAS_ENABLED === '1') {
 
 if (process.env.GEZEL_WEBSITES_ENABLED === '1') {
   registerWebTools({ server, api, projectId, unwrapApiError });
+}
+
+if (process.env.GEZEL_WEB_ACTING_ENABLED === '1') {
+  registerWebActTools({ server, api, projectId, unwrapApiError });
 }
 
 // ── Observation tables (the tabular connector corpus) ───────────────────────

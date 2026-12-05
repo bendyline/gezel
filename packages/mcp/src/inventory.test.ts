@@ -125,6 +125,7 @@ function readStaticServerToolRegistrations(): string[] {
     resolve(__dirname, 'connector-action-tools.ts'),
     resolve(__dirname, 'camera-tools.ts'),
     resolve(__dirname, 'web-tools.ts'),
+    resolve(__dirname, 'web-act-tools.ts'),
     resolve(__dirname, 'github-tools.ts'),
   ];
   const names: string[] = [];

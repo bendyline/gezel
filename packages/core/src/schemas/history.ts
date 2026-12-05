@@ -90,6 +90,14 @@ const HistoryEventKinds = [
   'project.connector.paused',
   'project.connector.resumed',
   /**
+   * A gezel opened a signed-in site to act on it, and a request a page sent
+   * while it acted was allowed or declined by the person (ADR 0037).
+   * `{ bindingId, host, method?, url?, sessionId }`.
+   */
+  'project.connector.acting.opened',
+  'project.connector.acting.allowed',
+  'project.connector.acting.declined',
+  /**
    * A lookout matched and its actions ran (`fired`), or matched but every
    * action was held by a gate (`held`). `details` carries
    * `{ lookoutId, firingId, bindingId, episodeId, outcomes }`.
@@ -192,8 +200,9 @@ const HistoryEventKinds = [
   'app-serve.stopped',
   /**
    * A third-party app completed a chat turn through the public
-   * OpenAI-compatible surface (`/v1/responses`, `/v1/chat/completions`) or the Ollama
-   * facade/emulation. `details` carries `{ appId, surface, model,
+   * OpenAI-compatible surface (`/v1/responses`, `/v1/chat/completions`), an
+   * app turn (`/v1/turns`, `surface: 'turns'`, with its `finishReason`), or
+   * the Ollama facade/emulation. `details` carries `{ appId, surface, model,
    * provider, inputTokens?, outputTokens? }` — `appId` is
    * `'unauthenticated'` for the no-auth Ollama emulation listener.
    */
@@ -473,6 +482,9 @@ export const PERSON_FACING_HISTORY_KINDS: ReadonlySet<HistoryEventKind> = new Se
     'project.connector.cloud.stopped',
     'project.connector.paused',
     'project.connector.resumed',
+    'project.connector.acting.opened',
+    'project.connector.acting.allowed',
+    'project.connector.acting.declined',
     'project.digest.generated',
     'report.action.fired',
     'report.action.dismissed',

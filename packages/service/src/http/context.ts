@@ -13,6 +13,7 @@ import type { ConnectorActionManager } from '../connectors/actions.js';
 import type { CameraService } from '../connectors/live/camera/service.js';
 import type { LiveConnectorHost } from '../connectors/live/host.js';
 import type { ConnectorManager } from '../connectors/manager.js';
+import type { WebsiteActing } from '../connectors/natives/website-acting.js';
 import type { WebsiteService } from '../connectors/natives/website-service.js';
 import type { HarnessToolsManager } from '../harness-tools/manager.js';
 import type { LookoutManager } from '../lookouts/manager.js';
@@ -182,6 +183,8 @@ export interface ServiceContext extends EngineContext {
   connectorActions: ConnectorActionManager;
   /** Saved web pages: listing, saving one page, gezel requests, signing in (docs/website-connector.md). */
   websites: WebsiteService;
+  /** Gezels acting on signed-in sites; held requests wait here (ADR 0037). */
+  websiteActing?: WebsiteActing;
   /** Connections a draft calls for: composer offers and what a turn is given (docs/prompt-connectors.md). */
   promptConnectors: PromptConnectorService;
   /** Keeps device bindings (cameras) running; see docs/device-connectors.md. */

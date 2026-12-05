@@ -1,4 +1,5 @@
 import {
+  APP_TURN_MAX_MESSAGES,
   type AppTurnEvent,
   AppTurnEventSchema,
   type AppTurnFinishReason,
@@ -14,6 +15,43 @@ import type { AppToolDefinition, AppToolHandlerResult, AppTurnToolContext } from
 const MAX_RESULT_CHARS = 80_000;
 /** How long a stopped turn is given to report what it had done. */
 const STOP_GRACE_MS = 10_000;
+/** The largest request body a host accepts for a turn. */
+const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
+/** Kept free of the conversation for the request's own framing. */
+const REQUEST_SLACK_BYTES = 16 * 1024;
+/**
+ * The largest event a turn may send: `done` carries every entry of the turn,
+ * up to 96 tool results of 80,000 characters each, escaped as JSON.
+ */
+const MAX_TURN_FRAME_BYTES = 32 * 1024 * 1024;
+
+const utf8 = new TextEncoder();
+
+/**
+ * The conversation as one request can carry it. The engine cuts what its
+ * window cannot hold, but a request over 512 entries or 4 MiB was refused
+ * outright, so a long conversation stopped working instead of being cut.
+ * The oldest entries go first, back to a person's message, so no tool result
+ * is sent without the call it answers. `reservedBytes` is the rest of the
+ * request.
+ */
+export function historyForRequest(
+  messages: readonly AppTurnMessage[],
+  reservedBytes = 0,
+): AppTurnMessage[] {
+  const budget = MAX_REQUEST_BYTES - REQUEST_SLACK_BYTES - reservedBytes;
+  let start = messages.length;
+  let bytes = 0;
+  while (start > 0 && messages.length - start < APP_TURN_MAX_MESSAGES) {
+    const size = utf8.encode(JSON.stringify(messages[start - 1])).length + 1;
+    if (bytes + size > budget) break;
+    bytes += size;
+    start -= 1;
+  }
+  if (start === 0) return [...messages];
+  while (start < messages.length && messages[start]?.role !== 'user') start += 1;
+  return messages.slice(start);
+}
 
 /** A tool for `runTurn`: the app-tool definition, with the turn's context for its handler. */
 export type AppTurnTool = AppToolDefinition<AppTurnToolContext>;
@@ -148,19 +186,24 @@ export async function runTurn(
   };
   options.signal?.addEventListener('abort', stop, { once: true });
 
+  const turnRequest = {
+    ...request,
+    tools: tools.map(({ name, description, inputSchema, timeoutMs, core }) => ({
+      name,
+      description,
+      inputSchema,
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+      ...(core ? { core: true } : {}),
+    })),
+  };
+  const reserved = utf8.encode(JSON.stringify({ ...turnRequest, messages: [] })).length;
   const response = await connection
     .fetch(`${base}/v1/turns`, {
       method: 'POST',
       headers: { ...headers(), Accept: 'text/event-stream' },
       body: JSON.stringify({
-        ...request,
-        tools: tools.map(({ name, description, inputSchema, timeoutMs, core }) => ({
-          name,
-          description,
-          inputSchema,
-          ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-          ...(core ? { core: true } : {}),
-        })),
+        ...turnRequest,
+        messages: historyForRequest(request.messages ?? [], reserved),
       }),
       signal: transport.signal,
     })
@@ -206,7 +249,11 @@ export async function runTurn(
   };
 
   try {
-    for await (const data of readSseDataChunks(response.body, transport.signal)) {
+    for await (const data of readSseDataChunks(
+      response.body,
+      transport.signal,
+      MAX_TURN_FRAME_BYTES,
+    )) {
       let raw: unknown;
       try {
         raw = JSON.parse(data);

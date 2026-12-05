@@ -11,7 +11,7 @@ summary: What Gezel remembers, and where shared knowledge lives.
 
 Each crew member keeps a diary. As you work together they save notes — decisions you made, preferences you expressed, lessons learned — into daily memory files they can search later. Ask your copywriter for "that tagline direction we agreed on in March" and they can actually look it up.
 
-Gezel reads a conversation into memory once it has gone quiet for a few minutes, or sooner in a long one. Text you paste in, like a web page or an email, is treated as material you're working with, not as something you said about yourself. With AI engagement on **Tasks + chat**, the tidying-up (reading finished conversations, condensing old notes, refreshing lessons) waits for the night shift; on **Proactive** it happens whenever the computer is quiet, and on **Chat only** it doesn't happen.
+Gezel reads a conversation into memory once it has been quiet for ten minutes. That happens on an hourly pass, so a short conversation can wait up to an hour. A conversation with a cloud model's API is read after every turn. One on a model running on this computer, or through Claude Code or Codex, is read every ten messages. Text you paste in, like a web page or an email, is treated as material you're working with, not as something you said about yourself. With AI engagement on **Tasks + chat**, the tidying-up (reading finished conversations, condensing old notes, refreshing lessons) waits for the night shift; on **Proactive** it happens whenever the computer is quiet, and on **Chat only** it doesn't happen.
 
 A note belongs to one of three places:
 

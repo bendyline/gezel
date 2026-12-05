@@ -313,6 +313,9 @@ class PanelSession:
         self._render_pending = False
         self._updating = False
         self.busy = False
+        # The chat whose turn made the panel busy. Reconnecting mid-turn
+        # replaces `self.chat`, and that turn must still end the busy state.
+        self.turn_chat = None
         self.activity = "thinking"
         self.started_at = 0.0
         self.tick = 0
@@ -500,17 +503,24 @@ class PanelSession:
                     self._start_relay()
 
                 self.main.post(ready)
+            # Each message is built before it is posted: Python unbinds `err`
+            # when its except block ends, before the main thread runs the
+            # callback, and a callback that read it left the panel on
+            # "Connecting to Gezel…" for good.
             except ConsentError as err:
-                self.main.post(lambda: self._show_connect(str(err)))
+                message = str(err)
+                self.main.post(lambda: self._show_connect(message))
             except DaemonNotRunning:
                 self.main.post(lambda: self._show_connect("Gezel is not running. Start Gezel, then connect."))
             except HttpError as err:
                 if err.status in (401, 403):
                     self.store.clear()
-                self.main.post(lambda: self._show_connect(f"Could not connect: {err}"))
+                message = f"Could not connect: {err}"
+                self.main.post(lambda: self._show_connect(message))
             except Exception as err:  # noqa: BLE001
                 self.log.exception("connect failed")
-                self.main.post(lambda: self._show_connect(f"Could not connect: {err}"))
+                message = f"Could not connect: {err}"
+                self.main.post(lambda: self._show_connect(message))
             finally:
                 self.connecting = False
 
@@ -558,6 +568,7 @@ class PanelSession:
         self.transcript.user(message)
         self.transcript.start_reply(self._name())
         self._render()
+        self.turn_chat = chat
         self._begin_turn()
 
         relay = self.relay
@@ -583,7 +594,7 @@ class PanelSession:
         chat.send(outgoing, on_event, on_end, before_send=before_send)
 
     def stop(self):
-        chat = self.chat
+        chat = self.turn_chat or self.chat
         if chat is None:
             return
         self.activity = "stopping"
@@ -617,14 +628,19 @@ class PanelSession:
         self._schedule_render()
 
     def _on_end(self, chat, outcome, error):
-        if chat is not self.chat:
+        if chat is not self.turn_chat:
             return
-        if outcome == "cancelled":
-            self.transcript.end_reply("Stopped.")
-        elif outcome == "error":
-            self.transcript.end_reply(f"Something went wrong: {error}")
-        else:
-            self.transcript.end_reply()
+        self.turn_chat = None
+        # A turn from a chat the panel has since replaced (a reconnect while it
+        # ran) has no reply on screen to close, but it still made the panel
+        # busy: ignoring its end left Send reading "Stop" and the pickers off.
+        if chat is self.chat:
+            if outcome == "cancelled":
+                self.transcript.end_reply("Stopped.")
+            elif outcome == "error":
+                self.transcript.end_reply(f"Something went wrong: {error}")
+            else:
+                self.transcript.end_reply()
         self._end_turn()
         self._render()
 

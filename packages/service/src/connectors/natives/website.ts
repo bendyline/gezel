@@ -289,6 +289,13 @@ export class WebsiteAdapter implements ConnectorAdapter<NormalizedRecord, Websit
     if (!this.deps.stateDir)
       throw new Error('This connection has no private folder to keep its crawl list in.');
     if (!this.deps.capturer) throw new Error('Saving web pages is not available in this build.');
+    // The window and a pass would each rotate the sign-in's cookies, and the
+    // last to save would sign the other out.
+    if (this.deps.capturer.windowOpenFor?.(this.binding.id)) {
+      throw new Error(
+        'A browser window for this connection is open. Its pages are saved again after you close it.',
+      );
+    }
     this.run.config = config;
     this.run.stateDir = this.deps.stateDir;
     this.run.passIso = new Date(this.now()).toISOString();
@@ -1112,6 +1119,8 @@ export function registerWebsiteAdapters(): void {
     {
       validateConfig: (config) => parseWebsiteConfig(config).problems,
       describeStatus: describeWebsiteStatus,
+      // Letting gezels act on the signed-in site is the person's to decide (ADR 0037).
+      personOnlyKeys: ['allowActing'],
     },
   );
 }

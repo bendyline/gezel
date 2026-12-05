@@ -21,6 +21,9 @@ export const CONNECTOR_STAGING_PREFIXES = [
   'gezel-github-releases-',
   'gezel-github-wiki-',
   'gezel-spectral-',
+  // A website pass's or window's browser profile. A crashed daemon leaves its
+  // cookies on disk; an open window touches its folder every ten minutes.
+  'gezel-capture-',
 ] as const;
 
 /**
