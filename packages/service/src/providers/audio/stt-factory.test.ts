@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ModelStorageRoots } from '@bendyline/gezel-inference/internal/models/storage-roots';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { selectWhisperModel, whisperRunsOnGpu } from './stt-factory.js';
+import { selectWhisperModel, whisperRoutePrefix, whisperRunsOnGpu } from './stt-factory.js';
 
 let modelsRoot: string;
 let storageRoots: ModelStorageRoots;
@@ -58,6 +58,16 @@ describe('selectWhisperModel', () => {
 
   it('returns undefined when nothing is installed', async () => {
     expect(await selectWhisperModel(storageRoots, 'whisper-small.en')).toBeUndefined();
+  });
+});
+
+describe('whisperRoutePrefix', () => {
+  // whisper-server has no API key and allows every origin, so this prefix is
+  // the only thing keeping a web page off its routes (/load included).
+  it('is a single path segment of 128 random bits, new on every launch', () => {
+    const prefixes = new Set(Array.from({ length: 64 }, () => whisperRoutePrefix()));
+    expect(prefixes.size).toBe(64);
+    for (const prefix of prefixes) expect(prefix).toMatch(/^\/[0-9a-f]{32}$/);
   });
 });
 

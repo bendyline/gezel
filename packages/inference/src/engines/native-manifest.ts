@@ -41,72 +41,72 @@
  */
 
 /** Native release version this build pins. Placeholder until first public release. */
-export const NATIVE_ENGINE_RELEASE = '0.1.65';
+export const NATIVE_ENGINE_RELEASE = '0.1.66';
 
 /** sha256 of the pinned release's `SHA256SUMS` asset. All-zeros = unpinned. */
-export const SHA256SUMS_DIGEST = '9a2601591af7281ad793da05f84c2a494b16081bc1ed54013790f55fbe8e4630';
+export const SHA256SUMS_DIGEST = '0136fb80511a04b1c6dcac374a8cb2f9e00ed09690facc9c65f72cf107889779';
 
 // BEGIN PINNED NATIVE ARCHIVE HASHES
-/** Exact SHA256 values for every engine archive published by native-v0.1.65. */
+/** Exact SHA256 values for every engine archive published by native-v0.1.66. */
 export const NATIVE_ENGINE_ARCHIVE_SHA256: Readonly<Record<string, string>> = Object.freeze({
-  'gezel-native-0.1.65-darwin-arm64-metal.tar.gz':
-    'a455b1d34ac9be0252b13c150d5460cca273b0350ef556f0fcc6c7fe0f2458cb',
-  'gezel-native-0.1.65-darwin-arm64.tar.gz':
-    'a24047ee526820a4eb03270e4a6640dcaceaac76cfe7f9edf1b7bdaffa7bf7f2',
-  'gezel-native-0.1.65-linux-arm64-cpu.tar.gz':
-    '2ce55b21d64191a392853be0a0d05253bce865e7c0c0271dd4fda01a832ee71d',
-  'gezel-native-0.1.65-linux-arm64-cuda.tar.gz':
-    'd5fafb764ace8e7069b078b511bfcce59f8f6c3b98804b83d89b90d2b15c8043',
-  'gezel-native-0.1.65-linux-arm64.tar.gz':
-    '83cc61fa45ff76c50adeca41b8bb19f7cf7d8de8a8e602063f7b4377cd0bb601',
-  'gezel-native-0.1.65-linux-x64-cpu.tar.gz':
-    '4d5708ddfad47cf982e245ecfc783008bf5e44e9192579c34ae6ec1932c8d97a',
-  'gezel-native-0.1.65-linux-x64-cuda.tar.gz':
-    '17005648fc68b097d940782c290547ffeced4d5e1de39d9f37c6997af6f921a9',
-  'gezel-native-0.1.65-linux-x64-rocm.tar.gz':
-    '76470faca95e744a217cff3ecd3ff3a2f7590263aed246b4ea4ce96af283a944',
-  'gezel-native-0.1.65-linux-x64-vulkan.tar.gz':
-    'ac829e043f8876105aa3173cd81363bfc2ebb78225af798aa31db6e561ec75a0',
-  'gezel-native-0.1.65-linux-x64.tar.gz':
-    '927464fc12bb4eea4d3bd5a75ba10eaa808d60cd364a386be97045d5e0b79ded',
-  'gezel-native-0.1.65-win32-arm64-cpu.zip':
-    'd8edfd3174a128868ad9401db8609efec83eeac4ffd0fbd0c839b199285f239b',
-  'gezel-native-0.1.65-win32-arm64-cuda.zip':
-    '181898eabbed63643210d532b84fce0d945e277809d6c61333dffc98037ed3d6',
-  'gezel-native-0.1.65-win32-arm64.zip':
-    '9d164504b67b8b3262ccc20863da8550fe15f67e82944dabb43c12439ab38f9d',
-  'gezel-native-0.1.65-win32-x64-cpu.zip':
-    '088e468a6575fedbf6163df0b4241f3ae02671fc387ba551fb4705a4de1ecf47',
-  'gezel-native-0.1.65-win32-x64-cuda.zip':
-    '1617e0eb6f5d93c3f70fa466d7e966b6a41dd7e7b14bc769f0192b59e2597a6b',
-  'gezel-native-0.1.65-win32-x64-rocm.zip':
-    '360529b1b264cb8ee51364787c400ff32f91c52e498b08820f5f554ba28acb3a',
-  'gezel-native-0.1.65-win32-x64-vulkan.zip':
-    'a138501612c20296e468074d532585edf8fe5c0f9cab4cc61e053c4b50f8eb74',
-  'gezel-native-0.1.65-win32-x64.zip':
-    'b832276c92022c4bbaebb014e1da7501ecd23892a3e3645b01109f49dc97a878',
+  'gezel-native-0.1.66-darwin-arm64-metal.tar.gz':
+    '95fb8b87fb5ba8d47ec9e76f7b9fc46e6ba0dc90cbbbe1d9b32cfb0dac0faa97',
+  'gezel-native-0.1.66-darwin-arm64.tar.gz':
+    '420182de1d735ec146c18c3789adc6df98c4d01be77774fb4faf8fa9fcf4716f',
+  'gezel-native-0.1.66-linux-arm64-cpu.tar.gz':
+    'b5fc2ab67ca36dd950341d89e3e79264a378453f2eb02a3bf3fe3b4d9d587ded',
+  'gezel-native-0.1.66-linux-arm64-cuda.tar.gz':
+    '826cb4828face55eec924bc48d980ee195c8763d39450331bd0912ebf45307fb',
+  'gezel-native-0.1.66-linux-arm64.tar.gz':
+    'f5024b860b99b933a155fe6413fe781cd155ba2c3aa9825155966194a9f4cd03',
+  'gezel-native-0.1.66-linux-x64-cpu.tar.gz':
+    '691bf19d4b86cbfc4bd791f2400aa20a918cbb1f3f0ae8c325872cf80b027802',
+  'gezel-native-0.1.66-linux-x64-cuda.tar.gz':
+    '24ab28047645775397ddb8fa18473406846bfd39e1de3395ee7f2e30162458c2',
+  'gezel-native-0.1.66-linux-x64-rocm.tar.gz':
+    '5e29a0cfaf2e63c3b259a04cd99ffff076abddef69a6546aa1ae7f5d51916e71',
+  'gezel-native-0.1.66-linux-x64-vulkan.tar.gz':
+    'f8267569eeb8c04c862ed95a8ffc62fe3666d2d5650e45bc1ab9751ba63ac91c',
+  'gezel-native-0.1.66-linux-x64.tar.gz':
+    '893eac088a1340d2fc3b3daef0992d130835d14fd6a7454de93e5a776ced1e5d',
+  'gezel-native-0.1.66-win32-arm64-cpu.zip':
+    'bb711df2e4fc07c9f06b6f53463c73c9c9e7b4ddf5f0d8ec7898403a1923b984',
+  'gezel-native-0.1.66-win32-arm64-cuda.zip':
+    '22cdf7adf5c1791fb45150a4ac92293d7bf817a370569832fc2bc9c53406aa75',
+  'gezel-native-0.1.66-win32-arm64.zip':
+    '8ed53766d73704955991e1d7024f55781b407161ad095c798fb3d6eeb7673b81',
+  'gezel-native-0.1.66-win32-x64-cpu.zip':
+    'ad27538b9292e5e410bc06e1efdae13c012ef55e39512e11c90e971d925b5b98',
+  'gezel-native-0.1.66-win32-x64-cuda.zip':
+    'd9caa0f73e30a91441ca26a7727064ca869b0c568cb5a8b569861bd9d0dbf842',
+  'gezel-native-0.1.66-win32-x64-rocm.zip':
+    '841526d36ca8a4744ba6533c780bc23a1558ccffd17d280b26509ed33f63339f',
+  'gezel-native-0.1.66-win32-x64-vulkan.zip':
+    '7e1f2c731e63bb78ac780014b0d84284bbf31080365e48918ef5963ed30ab4ae',
+  'gezel-native-0.1.66-win32-x64.zip':
+    '0436074d86736a695cd2c561d935ec4eea5387d3a6509e740b1f5cb53283aa03',
 });
 
-/** Download size in bytes of every engine archive published by native-v0.1.65. */
+/** Download size in bytes of every engine archive published by native-v0.1.66. */
 export const NATIVE_ENGINE_ARCHIVE_BYTES: Readonly<Record<string, number>> = Object.freeze({
-  'gezel-native-0.1.65-darwin-arm64-metal.tar.gz': 8301654,
-  'gezel-native-0.1.65-darwin-arm64.tar.gz': 42919309,
-  'gezel-native-0.1.65-linux-arm64-cpu.tar.gz': 10225170,
-  'gezel-native-0.1.65-linux-arm64-cuda.tar.gz': 629696110,
-  'gezel-native-0.1.65-linux-arm64.tar.gz': 43076743,
-  'gezel-native-0.1.65-linux-x64-cpu.tar.gz': 14565424,
-  'gezel-native-0.1.65-linux-x64-cuda.tar.gz': 1054735088,
-  'gezel-native-0.1.65-linux-x64-rocm.tar.gz': 321591097,
-  'gezel-native-0.1.65-linux-x64-vulkan.tar.gz': 28384107,
-  'gezel-native-0.1.65-linux-x64.tar.gz': 58390904,
-  'gezel-native-0.1.65-win32-arm64-cpu.zip': 6847487,
-  'gezel-native-0.1.65-win32-arm64-cuda.zip': 251102248,
-  'gezel-native-0.1.65-win32-arm64.zip': 42809701,
-  'gezel-native-0.1.65-win32-x64-cpu.zip': 10009372,
-  'gezel-native-0.1.65-win32-x64-cuda.zip': 799689156,
-  'gezel-native-0.1.65-win32-x64-rocm.zip': 249366609,
-  'gezel-native-0.1.65-win32-x64-vulkan.zip': 23449441,
-  'gezel-native-0.1.65-win32-x64.zip': 56201321,
+  'gezel-native-0.1.66-darwin-arm64-metal.tar.gz': 8411647,
+  'gezel-native-0.1.66-darwin-arm64.tar.gz': 36265686,
+  'gezel-native-0.1.66-linux-arm64-cpu.tar.gz': 10387189,
+  'gezel-native-0.1.66-linux-arm64-cuda.tar.gz': 631087385,
+  'gezel-native-0.1.66-linux-arm64.tar.gz': 34941742,
+  'gezel-native-0.1.66-linux-x64-cpu.tar.gz': 14754419,
+  'gezel-native-0.1.66-linux-x64-cuda.tar.gz': 1065005046,
+  'gezel-native-0.1.66-linux-x64-rocm.tar.gz': 339836305,
+  'gezel-native-0.1.66-linux-x64-vulkan.tar.gz': 27594209,
+  'gezel-native-0.1.66-linux-x64.tar.gz': 49518814,
+  'gezel-native-0.1.66-win32-arm64-cpu.zip': 6965095,
+  'gezel-native-0.1.66-win32-arm64-cuda.zip': 255027591,
+  'gezel-native-0.1.66-win32-arm64.zip': 34310670,
+  'gezel-native-0.1.66-win32-x64-cpu.zip': 10114496,
+  'gezel-native-0.1.66-win32-x64-cuda.zip': 809713604,
+  'gezel-native-0.1.66-win32-x64-rocm.zip': 267360861,
+  'gezel-native-0.1.66-win32-x64-vulkan.zip': 22591807,
+  'gezel-native-0.1.66-win32-x64.zip': 45396280,
 });
 // END PINNED NATIVE ARCHIVE HASHES
 

@@ -260,7 +260,7 @@ $cmakeFlags += @(
   '-DLLAMA_BUILD_EXAMPLES=OFF',
   '-DLLAMA_CURL=OFF',
   # No embedded web UI: the prebuilt bundle is an unpinned build-time download
-  # of ~160 npm packages for a page gezel never serves (`--no-webui`). Mirrors
+  # of ~160 npm packages for a page gezel never serves (`--no-ui`). Mirrors
   # build.sh.
   '-DLLAMA_BUILD_UI=OFF',
   '-DLLAMA_USE_PREBUILT_UI=OFF',

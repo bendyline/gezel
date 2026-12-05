@@ -1,23 +1,34 @@
 diff --git a/common/parsers/muse-glimmer.cpp b/common/parsers/muse-glimmer.cpp
-index a1ee40f..424195a 100644
 --- a/common/parsers/muse-glimmer.cpp
 +++ b/common/parsers/muse-glimmer.cpp
-@@ -16,6 +16,13 @@ common_chat_params common_chat_params_init_muse_glimmer(const common_chat_templa
+@@ -16,6 +16,9 @@ common_chat_params common_chat_params_init_muse_glimme
      data.format            = COMMON_CHAT_FORMAT_PEG_NATIVE;
      data.supports_thinking = true;
  
 +    // Channel parsing alone does not activate the reasoning-budget sampler.
 +    data.thinking_start_tag = " to=self<|message|>";
-+    // A forced cutoff must enter the next recipient header, not leave the
-+    // model free to continue an unfinished reasoning sentence after <|eom|>.
-+    // Natural endings still match the shorter terminator.
-+    data.thinking_end_tags  = {"<|eom|><|start|>assistant to=", "<|eom|>"};
 +
      data.preserved_tokens = {
          "<|start|>", "<|message|>", "<|eom|>",
          // ATEM tool-call markup emitted on " to=<tool>" turns.
+@@ -48,6 +51,16 @@ common_chat_params common_chat_params_init_muse_glimme
+     // Constrained grammar whenever tools are offered or a response format is requested.
+     auto include_grammar     = has_response_format || (has_tools && inputs.tool_choice != COMMON_CHAT_TOOL_CHOICE_NONE);
+ 
++    // A forced cutoff must enter the next message header, not leave the model
++    // free to continue an unfinished reasoning sentence after <|eom|>. With a
++    // grammar (tools, response format) the recipient is constrained to self,
++    // user or a tool, so the header stops at " to=" and the model picks. Without
++    // one, the model writes its reasoning into the recipient slot, so the whole
++    // final-answer header is forced. Natural endings still match <|eom|>.
++    data.thinking_end_tags = include_grammar
++        ? std::vector<std::string>{"<|eom|><|start|>assistant to=", "<|eom|>"}
++        : std::vector<std::string>{"<|eom|><|start|>assistant to=user<|message|>", "<|eom|>"};
++
+     data.parser = build_chat_peg_parser(inputs.specials, [&](common_chat_peg_builder & p) {
+         auto start_token = p.token("<|start|>");
+         auto message     = p.token("<|message|>");
 diff --git a/common/reasoning-budget.cpp b/common/reasoning-budget.cpp
-index ac2cd26..00a5439 100644
 --- a/common/reasoning-budget.cpp
 +++ b/common/reasoning-budget.cpp
 @@ -41,10 +41,10 @@ struct token_matcher {
@@ -33,7 +44,7 @@ index ac2cd26..00a5439 100644
              state = 0;
          }
          return p;
-@@ -138,10 +138,16 @@ static void common_reasoning_budget_accept(struct llama_sampler * smpl, llama_to
+@@ -138,10 +138,16 @@ static void common_reasoning_budget_accept(struct llam
          case REASONING_BUDGET_FORCING:
          {
              // track the end sequence within forced_tokens so it is also reported on DONE
@@ -54,13 +65,13 @@ index ac2cd26..00a5439 100644
                  ctx->end_match = match;
                  COM_TRC("%s", "forced sequence complete, done\n");
 diff --git a/tests/test-chat.cpp b/tests/test-chat.cpp
-index 83c11cc..52601dc 100644
 --- a/tests/test-chat.cpp
 +++ b/tests/test-chat.cpp
-@@ -7516,6 +7516,17 @@ static void test_template_output_peg_parsers(bool detailed_debug) {
+@@ -7771,6 +7771,17 @@ static void test_template_output_peg_parsers(bool deta
+     {
          auto tst = peg_tester("models/templates/muse-glimmer.jinja", detailed_debug);
          tst.specials({ "<|start|>", "<|message|>", "<|eom|>" });
- 
++
 +        // A JSON-valued argument is one value, even when its first property
 +        // is itself a string and later properties contain arrays/objects.
 +        tst.test(" to=write_artifact<|message|><atem:function_calls>"
@@ -71,11 +82,25 @@ index 83c11cc..52601dc 100644
 +            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
 +            .expect_tool_calls({{"write_artifact", R"({"jsonContent":{"draftHash":"abc","claims":[{"id":"c1"}]}})", {}}})
 +            .run();
-+
+ 
          const std::string call_markup =
              "<atem:function_calls>\n"
-             "<atem:invoke name=\"special_function\">\n"
-@@ -9247,34 +9258,54 @@ static void test_chat_json_depth() {
+@@ -7812,6 +7823,14 @@ static void test_template_output_peg_parsers(bool deta
+             })
+             .run();
+ 
++        // A forced reasoning cutoff with no grammar: the sampler forces the whole
++        // final-answer header mid-sentence, and the reply must still parse.
++        tst.test(" to=self<|message|>All but 9 run away, so<|eom|>"
++                 "<|start|>assistant to=user<|message|>13 sheep.")
++            .reasoning_format(COMMON_REASONING_FORMAT_AUTO)
++            .expect(simple_assist_msg("13 sheep.", "All but 9 run away, so"))
++            .run();
++
+         // Required tool choice after a reasoning message
+         tst.test(" to=self<|message|>I'm\nthinking<|eom|>"
+                  "<|start|>assistant to=special_function<|message|>" + call_markup)
+@@ -9794,34 +9813,62 @@ static void test_reasoning_budget_tokens_per_request()
  
  static void test_reasoning_budget_tokens_per_request() {
      LOG_DBG("%s\n", __func__);
@@ -132,16 +157,24 @@ index 83c11cc..52601dc 100644
 +            throw std::runtime_error(std::string("Expected reasoning_budget_tokens=0, got ") + std::to_string(got));
 +        }
 +        if (std::string(path) == "models/templates/muse-glimmer.jinja") {
++            // Without a grammar the recipient is unconstrained: a cutoff must force
++            // the whole final-answer header, or the model writes its unfinished
++            // reasoning where the recipient goes and the reply fails to parse.
 +            const auto & ends = llama_params.at("reasoning_budget_end_tags");
-+            if (ends != json::array({"<|eom|><|start|>assistant to=", "<|eom|>"})) {
-+                throw std::runtime_error("Muse forced reasoning cutoff must preserve the next recipient header");
++            if (ends != json::array({"<|eom|><|start|>assistant to=user<|message|>", "<|eom|>"})) {
++                throw std::runtime_error("Muse forced reasoning cutoff without a grammar must force the final-answer header");
 +            }
 +            body["tools"] = json::array({{
 +                {"type", "function"},
 +                {"function", {{"name", "write_artifact"}, {"parameters", {{"type", "object"}}}}},
 +            }});
 +            common_chat_session tool_session;
-+            oaicompat_chat_params_parse(nullptr, body, opt, out_files, tool_session);
++            auto tool_params = oaicompat_chat_params_parse(nullptr, body, opt, out_files, tool_session);
++            // With tools the grammar picks the recipient (self, user or a tool),
++            // so only the header up to " to=" is forced.
++            if (tool_params.at("reasoning_budget_end_tags") != json::array({"<|eom|><|start|>assistant to=", "<|eom|>"})) {
++                throw std::runtime_error("Muse forced reasoning cutoff with tools must leave the recipient to the grammar");
++            }
 +            // Muse tool turns are constrained from the first generated token,
 +            // so the grammar sees the forced recipient header as it is emitted.
 +            // A lazy grammar would need that header replayed and would never
@@ -156,7 +189,6 @@ index 83c11cc..52601dc 100644
  }
  
 diff --git a/tests/test-reasoning-budget.cpp b/tests/test-reasoning-budget.cpp
-index a50a108..d49a8fb 100644
 --- a/tests/test-reasoning-budget.cpp
 +++ b/tests/test-reasoning-budget.cpp
 @@ -333,6 +333,23 @@ static void test_reasoning_budget_end_match() {
