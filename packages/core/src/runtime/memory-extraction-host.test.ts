@@ -140,6 +140,19 @@ describe('reading phone conversations into memory', () => {
     expect(f.prompts).toHaveLength(0);
   });
 
+  // The packaged mobile contracts turn memory upkeep off this way so the Scribe
+  // never takes one of their scripted completions.
+  it('makes no call while memory upkeep is turned off', async () => {
+    const f = await setup(async () => 'GEZEL/PREF: x.');
+    await f.store.writeConfig({ memory: { maintenance: { enabled: false } } });
+    const session = await f.say(['One.', 'A.'], ['Two.', 'B.']);
+    f.extraction.noteTurn(session);
+    await f.extraction.catchUp();
+    await settle();
+    expect(await f.extraction.read(session)).toBe(false);
+    expect(f.prompts).toHaveLength(0);
+  });
+
   it('makes no call while AI is switched off', async () => {
     const f = await setup(async () => 'GEZEL/PREF: x.');
     await f.store.writeConfig({ aiEngagementMode: 'off' });

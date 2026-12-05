@@ -943,9 +943,13 @@
     // Session creation pins an actual provider, even though silent question dismissal
     // deliberately performs no inference. Select the platform's ordinary provider
     // through the same configuration route as Settings in this isolated test store.
+    // Memory upkeep is off: the Scribe reads a conversation into memory once
+    // four messages are unread, and that background call would take a scripted
+    // completion meant for the next turn.
     await api('/api/config', 'PUT', {
       provider:
         globalThis.Capacitor.getPlatform() === 'ios' ? 'apple-foundation-models' : 'android-mlkit',
+      memory: { maintenance: { enabled: false } },
     });
     const project = await api('/api/projects', 'POST', {
       name: 'Contract workshop',
