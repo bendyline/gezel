@@ -43,6 +43,7 @@ import {
 import { userInfo } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { windowsHeadlessSpawnOptions } from './console-detach.js';
+import { nativeEngineEnv } from './engine-env.js';
 import { LINUX_AMD_KFD_PATH } from './llama-backend.js';
 import { binaryFingerprint } from './llama-quarantine.js';
 
@@ -549,11 +550,10 @@ function startRocmCheck(home: string, binaryPath: string, io: RocmProbeIo): Rocm
 
   const binDir = dirname(binaryPath);
   const inheritedPath = process.env.PATH ?? '';
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
+  const env = nativeEngineEnv({
     PATH: inheritedPath ? `${binDir}${delimiter}${inheritedPath}` : binDir,
     ...rocmEngineEnv(binDir, null, process.env, listDir),
-  };
+  });
   // The probe must see every GPU, so an inherited filter cannot narrow it.
   delete env.HIP_VISIBLE_DEVICES;
   const finish = (output: string | null): RocmCheck => {
