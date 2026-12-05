@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
+import { TextToSpeechNotReadyError } from '../../providers/audio/kokoro.js';
 import { MockTextToSpeechProvider } from '../../providers/audio/mock-tts.js';
 import type { ServiceContext } from '../context.js';
 import { audioRoutes } from './audio.js';
 
-function routes() {
+function routes(
+  provider: Pick<MockTextToSpeechProvider, 'synthesize'> = new MockTextToSpeechProvider(),
+) {
   const writes: string[] = [];
-  const provider = new MockTextToSpeechProvider();
   const ctx = {
     store: {
       getGezel: vi.fn(async () => null),
@@ -60,5 +62,19 @@ describe('audio synthesis routes', () => {
     expect(result.meta).toBeDefined();
     expect(result.artifactPath).toBeUndefined();
     expect(writes).toEqual([]);
+  });
+
+  it('answers a missing voice model with its fix, never a bare 500', async () => {
+    // A 5xx body is replaced with an opaque `internal_error`, so on a fresh npm
+    // install `gezel create-audio` printed only "Gezel API error 500".
+    const message = 'Download or update Kokoro from Settings → Audio before synthesizing.';
+    const { post } = routes({
+      synthesize: async () => {
+        throw new TextToSpeechNotReadyError(message);
+      },
+    });
+    const res = await post('/synthesize', { text: 'Hello.' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: message, code: 'text_to_speech_not_ready' });
   });
 });

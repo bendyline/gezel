@@ -38,7 +38,7 @@ import { Command, Option } from 'commander';
 import { registerAccountCommands, registerIntegrationCommands } from '../account-command.js';
 import { autoDownloadRequested, downloadForRun } from '../auto-download.js';
 import { registerBenchCommands } from '../bench-command.js';
-import { formatCliFailure, isNotFound } from '../cli-errors.js';
+import { SPEECH_RUNTIME_MISSING, formatCliFailure, isNotFound } from '../cli-errors.js';
 import {
   CLI_CLIENT_LABEL,
   CliError,
@@ -81,7 +81,7 @@ import {
   workspaceCraftbookId,
 } from '../craftbook-shorthand.js';
 import { type DaemonStopHealth, planDaemonStop } from '../daemon-stop.js';
-import { doctorVerdict, renderDoctorModel } from '../doctor-report.js';
+import { doctorVerdict, renderDoctorModel, renderToolsetStatus } from '../doctor-report.js';
 import {
   CLI_ENGAGEMENT_MODE_USAGE,
   cliEngagementModeOption,
@@ -2365,6 +2365,126 @@ image
     console.log(`removed ${id}`);
   });
 
+// `create-audio` needs a voice model, and before this group a terminal had no
+// way to download one: its error named the desktop app's Settings → Audio.
+const audio = program
+  .command('audio')
+  .description('Manage voice (text-to-speech) and transcription (speech-to-text) models');
+
+audio
+  .command('status')
+  .description('Show whether speech and transcription are ready')
+  .action(async () => {
+    const client = await connectOwned(cliGlobals());
+    const [status, catalog] = await Promise.all([
+      client.getAudioEngineStatus(),
+      client.listAudioCatalog(),
+    ]);
+    const models = (n: number) => `${n} local model${n === 1 ? '' : 's'}`;
+    console.log(
+      `speech (create-audio): ${status.tts.status}${status.tts.provider ? ` (${status.tts.provider})` : ''}, ${models(status.tts.modelCount)}`,
+    );
+    // The service's own health text names the desktop app's Settings → Audio.
+    if (catalog.tts.length === 0) console.log(`  ${SPEECH_RUNTIME_MISSING}`);
+    else if (status.tts.status === 'no-model') {
+      console.log(`  download a voice with \`gezel audio pull ${catalog.tts[0]!.id}\``);
+    }
+    console.log(
+      `transcription: ${status.stt.status}${status.stt.provider ? ` (${status.stt.provider})` : ''}, ${models(status.stt.modelCount)}`,
+    );
+    if (status.stt.status === 'not-configured') {
+      console.log('  install its engine with `gezel native install --engine whisper-server`');
+    } else if (status.stt.status === 'no-model') {
+      console.log(
+        `  download a model with \`gezel audio pull ${catalog.stt.find((m) => m.recoScore)?.id ?? catalog.stt[0]?.id ?? '<id>'}\``,
+      );
+    }
+  });
+
+audio
+  .command('models')
+  .description('List local voice and transcription models')
+  .option('--available', 'list the models you can download instead')
+  .action(async (opts: { available?: boolean }) => {
+    const client = await connectOwned(cliGlobals());
+    if (opts.available) {
+      const catalog = await client.listAudioCatalog();
+      for (const m of [...catalog.tts, ...catalog.stt]) {
+        console.log(
+          `${m.id.padEnd(28)}  ${m.kind === 'tts' ? 'voice' : 'transcription'}  ${(m.approxSizeBytes / 1e6).toFixed(0).padStart(5)} MB  ${m.name}`,
+        );
+      }
+      return;
+    }
+    const [tts, stt] = await Promise.all([
+      client.listInstalledTtsModels(),
+      client.listInstalledSttModels(),
+    ]);
+    const rows = [
+      ...tts.models.map((m) => ({ ...m, kind: 'voice' })),
+      ...stt.models.map((m) => ({ ...m, kind: 'transcription' })),
+    ];
+    if (rows.length === 0) {
+      console.log(
+        '(no local voice or transcription models — `gezel audio models --available` lists them, `gezel audio pull <id>` downloads one)',
+      );
+      return;
+    }
+    for (const m of rows) {
+      console.log(
+        `${m.id.padEnd(28)}  ${m.kind.padEnd(13)}  ${(m.approxSizeBytes / 1e6).toFixed(0).padStart(5)} MB  ${m.name}`,
+      );
+    }
+  });
+
+audio
+  .command('pull <id>')
+  .description('Download a voice or transcription model (e.g. kokoro-82m-v1.0)')
+  .action(async (id: string) => {
+    const client = await connectOwned(cliGlobals());
+    const catalog = await client.listAudioCatalog();
+    const entry = [...catalog.tts, ...catalog.stt].find((m) => m.id === id);
+    if (!entry) {
+      if (catalog.tts.length === 0 && /kokoro/i.test(id)) {
+        throw new CliError(`cannot download ${id}: ${SPEECH_RUNTIME_MISSING}`);
+      }
+      const ids = [...catalog.tts, ...catalog.stt].map((m) => m.id).join(', ');
+      throw new CliError(`unknown audio model "${id}"; available: ${ids || '(none)'}`);
+    }
+    let lastPct = -1;
+    let pullError: string | undefined;
+    const progress = stderrProgress();
+    await client.pullAudioModel(entry.kind, id, (ev) => {
+      if (ev.type === 'progress') {
+        const total = ev.totalBytes ?? 0;
+        const pct = total > 0 ? Math.floor((ev.bytesWritten / total) * 100) : 0;
+        if (pct !== lastPct) {
+          lastPct = pct;
+          progress(
+            `\rpulling ${id}: ${String(pct).padStart(3)}%  ${(ev.bytesWritten / 1e6).toFixed(0)}/${(total / 1e6).toFixed(0)} MB`,
+          );
+        }
+      } else if (ev.type === 'error') {
+        pullError = ev.error;
+        progress('\n');
+      } else if (ev.type === 'done' && !pullError) {
+        progress(`\rpulled ${id}${' '.repeat(48)}\n`);
+      }
+    });
+    if (pullError) throw new CliError(`pull failed: ${pullError}`);
+  });
+
+audio
+  .command('rm <id>')
+  .description('Delete a local voice or transcription model')
+  .action(async (id: string) => {
+    const client = await connectOwned(cliGlobals());
+    const tts = await client.listInstalledTtsModels();
+    if (tts.models.some((m) => m.id === id)) await client.deleteTtsModel(id);
+    else await client.deleteSttModel(id);
+    console.log(`removed ${id}`);
+  });
+
 const model = program.command('model').description('Manage local chat models (MLX / llama)');
 
 /**
@@ -2655,7 +2775,7 @@ program
     if (serviceReachable || globals.connect) {
       try {
         await withTransientConnection(globals, async (client) => {
-          const [config, fitness, health] = await Promise.all([
+          const [config, fitness, health, toolsets] = await Promise.all([
             client.getConfig(),
             client
               .listModelFitness()
@@ -2664,7 +2784,9 @@ program
                 probing: [],
               })),
             client.health().catch(() => null),
+            client.getSystemToolsetStatus().catch(() => null),
           ]);
+          for (const line of renderToolsetStatus(toolsets)) console.log(line);
           const provider = config.provider ?? 'llama-cpp';
           modelId = config.defaultModel?.[provider as keyof typeof config.defaultModel];
           const key = modelId ? `${provider}:${modelId}` : '';

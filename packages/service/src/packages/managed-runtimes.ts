@@ -1,5 +1,6 @@
-import { existsSync } from 'node:fs';
-import { delimiter, dirname, posix, win32 } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { delimiter, dirname, join, posix, win32 } from 'node:path';
 
 export interface ManagedScriptRuntimeDeps {
   execPath?: string;
@@ -35,6 +36,56 @@ export function discoverManagedScriptRuntimes(
 
   const managedPnpm = path.join(home, 'bin', 'pnpm-runtime', 'bin', 'pnpm.mjs');
   if (exists(managedPnpm)) env.GEZEL_PNPM_PATH ??= managedPnpm;
+}
+
+export interface PackagedPnpmDeps {
+  env?: NodeJS.ProcessEnv;
+  exists?: (path: string) => boolean;
+  /** Path of the `pnpm` package's package.json beside this service, if any. */
+  resolvePackageJson?: () => string | undefined;
+  readVersion?: (packageJsonPath: string) => string | undefined;
+}
+
+/**
+ * An npm install of the CLI carries the pinned pnpm the desktop app bundles,
+ * as an ordinary dependency beside this service. Its daemon has no supervisor
+ * to set `GEZEL_PNPM_PATH`, so the toolset install fell back to whatever pnpm
+ * was on PATH, and with none failed without telling anyone (2026-12-05 ship
+ * audit). Adopt that copy when no launcher chose one. It also wins over a pnpm
+ * on PATH, which may be too old for the flags the managed trees need. pnpm's
+ * `exports` maps the package root to its package.json; `bin/pnpm.mjs` sits
+ * beside it.
+ */
+export function adoptPackagedPnpm(deps: PackagedPnpmDeps = {}): string | undefined {
+  const env = deps.env ?? process.env;
+  if (env.GEZEL_PNPM_PATH) return undefined;
+  const exists = deps.exists ?? existsSync;
+  const packageJson = (deps.resolvePackageJson ?? resolvePnpmPackageJson)();
+  if (!packageJson) return undefined;
+  const major = Number.parseInt((deps.readVersion ?? readPackageVersion)(packageJson) ?? '', 10);
+  if (!Number.isFinite(major) || major < 10) return undefined;
+  const entry = join(dirname(packageJson), 'bin', 'pnpm.mjs');
+  if (!exists(entry)) return undefined;
+  env.GEZEL_PNPM_PATH = entry;
+  return entry;
+}
+
+function resolvePnpmPackageJson(): string | undefined {
+  try {
+    return createRequire(import.meta.url).resolve('pnpm');
+  } catch {
+    return undefined;
+  }
+}
+
+function readPackageVersion(packageJsonPath: string): string | undefined {
+  try {
+    const version = (JSON.parse(readFileSync(packageJsonPath, 'utf8')) as { version?: unknown })
+      .version;
+    return typeof version === 'string' ? version : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface BundledNodePathDeps {

@@ -188,6 +188,8 @@ gezel model export <id> [file]
 gezel native install        download and verify the on-device engines
 gezel native status         engine release, platform, and backend
 gezel image models          local image-generation models (image pull / image rm)
+gezel audio models          local voice and transcription models (audio pull / audio rm;
+                            --available lists the ones you can download)
 ```
 
 ## Measuring a model
@@ -223,6 +225,12 @@ gezel create-image "..."    generate an image with the configured image engine
 gezel create-video "..."    generate a video
 gezel create-audio "..."    read text aloud into an audio file
 ```
+
+Pictures need the image engine (part of `gezel native install`) and an image
+model, such as `gezel image pull krea-2-turbo-q4`. Speech needs a voice,
+`gezel audio pull kokoro-82m-v1.0`, and the Kokoro runtime that the desktop
+app includes and an npm install leaves out. When something is missing, the
+command says what to install.
 
 ## Knowledge catalogs
 

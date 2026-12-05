@@ -132,6 +132,22 @@ export class ImageSourceRequiredError extends Error {
 }
 
 /**
+ * No image engine is installed or configured: no `sd-server` binary and no
+ * server URL. Its own type so a route answers with the fix instead of the
+ * connection error the engine's default address produces, which an npm
+ * install showed as a bare HTTP 500 (2026-12-05 ship audit).
+ */
+export class ImageEngineNotInstalledError extends Error {
+  readonly code = 'image_engine_not_installed';
+  constructor() {
+    super(
+      "This computer's image engine is not installed yet. Install it, then download an image model.",
+    );
+    this.name = 'ImageEngineNotInstalledError';
+  }
+}
+
+/**
  * The engine could not fit the render into graphics memory. sd-server plans
  * placement at launch and can misjudge free memory held by another engine;
  * it then fails at the first sampling step with a bare "no results".

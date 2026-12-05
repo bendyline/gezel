@@ -887,5 +887,5 @@ function pnpmLaunchHint(result: PnpmResult): string {
   const pnpmEnv = process.env.GEZEL_PNPM_PATH;
   return pnpmEnv
     ? ` GEZEL_PNPM_PATH=${pnpmEnv} could not be launched; check that it exists and that GEZEL_NODE_PATH names a working Node runtime when it is a JavaScript entrypoint.`
-    : " GEZEL_PNPM_PATH is unset; the daemon's launcher did not provide a path to the bundled pnpm.";
+    : ' pnpm is not installed on this computer, and the program that started Gezel did not provide one (GEZEL_PNPM_PATH). Install it with `npm install -g pnpm`, or reinstall @bendyline/gezel-cli, which carries one, then restart Gezel.';
 }

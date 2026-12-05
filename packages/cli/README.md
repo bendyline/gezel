@@ -82,21 +82,36 @@ Run `gezel --help`, or `--help` on any command, for every option.
 | `gezel integrations address` | Where other programs reach this Gezel's models |
 | `gezel integrations ollama [on\|off]` | A plain-HTTP port on this computer that needs no key (`http://127.0.0.1:11434/v1`, and Ollama's own paths); off until you turn it on |
 | `gezel skills list\|import\|convert` | Find SKILL.md skills and turn them into craftbooks |
-| `gezel app …` | Build, install, apply, and serve AI Apps (`.gezapp`): `new`, `validate`, `pack`, `add`, `update`, `list`, `show`, `apply`, `status`, `serve`, `enable`, `disable`, `remove`, `schemas` |
+| `gezel app …` | Build, install, apply, and serve AI Apps (`.gezapp`): `new`, `validate`, `pack`, `add`, `update`, `list`, `show`, `apply`, `status`, `serve`, `enable`, `disable`, `remove`, `schemas`. `guide` prints the complete guide to building one (give it to your AI agent), and `demo` exports an offline demo of an app's page |
 | `gezel model list\|pull\|use\|export` | On-device chat models. `list` marks the one chats use and the ones another Gezel on this computer shares; `list --available` shows the catalog models that fit this machine, with sizes; `pull <id>` downloads one, plus the engine it runs on if that is missing, and downloads nothing when a shared copy is already here; `use <id>` makes chats use a downloaded model (a pull does this itself when no working default is set); `export <id> [file]` writes a portable, checksum-verified `.gezmodel` |
 | `gezel model context\|concurrency` | A local model's context window, and how many requests a local engine serves at once |
-| `gezel native install\|list\|status` | The native engines that run models on this computer |
+| `gezel native install\|list\|status` | The native engines that run models on this computer; `--engine <name>` installs one, such as `sd-server` for images |
 | `gezel image status\|models\|pull\|rm` | Image-generation models |
-| `gezel create-image\|create-video\|create-audio` | Generate an image, a video, or spoken audio |
+| `gezel audio status\|models\|pull\|rm` | Voice (text-to-speech) and transcription models; `models --available` lists the ones you can download |
+| `gezel create-image\|create-video\|create-audio` | Generate an image, a video, or spoken audio. Pictures and video need their engine and a model, and speech needs the Kokoro runtime and a voice; when one is missing, the error says what to install (see [Running models on your own machine](#running-models-on-your-own-machine)) |
+| `gezel page export <project> <path> <out>` | Save a copy of a page your crew built, with the libraries it uses, as a zipped folder or (`--single`) one HTML file |
+| `gezel mcp status\|install\|remove` | Give other AI apps Gezel's tools: Claude Code, Claude Desktop, Codex, Cursor, and VS Code |
+| `gezel bench [list\|results\|submit]` | Run the model scorecard on this computer, with the same tasks, checks, and counting rules as the published one |
+| `gezel growth [on\|off]` | Show or set whether your crew grows: experience points and the level-ups they offer |
+| `gezel account …` | Manage the accounts that sign in to this Gezel from a browser (`list`, `create`, `reset-password`, `disable`, `enable`, `remove`, `sessions`, `sign-out-all`, `setup-link`) |
 | `gezel knowledge …` | Build, check, and search `.gezk` knowledge catalogs (`init`, `build`, `validate`, `inspect`, `export-parquet`, `search`, `nearby`), and manage the ones installed in Gezel (`available`, `install`, `list`, `remove`, `find`) |
 | `gezel secret list\|set\|remove` | Provider keys, stored write-only |
+| `gezel security level [set <level>]` | Show the security level, or set a preset: `super-lockdown`, `lockdown`, or `free` |
 | `gezel security external-services [on\|off]` | Whether Gezel may use web search and other outside services |
+| `gezel security run-package-scripts\|edit-package-scripts [on\|off]` | Whether Gezel may run a project's package scripts, and whether it may add or change them in `package.json` |
 | `gezel mode [mode]` | Show or set how active the AI may be: `read-only`, `reactive`, `reactive+tasks`, or `full-play` |
 | `gezel start` / `status` / `stop` | Start, check, or stop your Gezel service (see [Starting and stopping](#starting-and-stopping)) |
 | `gezel doctor` | Check the installation |
 | `gezel cleanup` | Show or reclaim the space Gezel uses on this device (`--redownloadable`, `--models`, `--dry-run`, …) |
 | `gezel backup <file>` / `restore <file>` | Write your crew, projects, and documents to a backup file, or bring them back (`restore --list` looks first) |
-| `gezel handboek export --out <dir>` | Render the Handboek, Gezel's built-in documentation, as a static website |
+| `gezel handboek export --out <dir>` | Render Help, Gezel's built-in documentation, as a static website |
+
+Three options work with any command. `--project <folder>` uses that folder's
+project instead of the current folder's. `--download` downloads what a command
+needs without asking, printing each step (also `GEZEL_AUTO_DOWNLOAD=1`).
+`--http1` sends requests to the service over HTTP/1.1, still checking its
+certificate. The connection options are under
+[How the CLI finds Gezel](#how-the-cli-finds-gezel).
 
 ## Starting and stopping
 
@@ -139,8 +154,10 @@ gezel run - < prompt.txt
 The reply goes to stdout, so you can redirect it to a file; diagnostics go to
 stderr. Empty input exits with status 1 before anything starts. Without a sole
 `-`, `gezel run "your prompt"` uses its arguments, and bare `gezel run` shows
-usage. Until a model is set up, `run` downloads nothing: it names the setup
-commands and exits.
+usage. Until a model is set up, `run` at a terminal walks you through setup
+first. In a script or under CI it downloads nothing: it names the setup
+commands and exits. `gezel --download run "…"` (or `GEZEL_AUTO_DOWNLOAD=1`)
+downloads what the prompt needs without asking, printing each step.
 
 With a prompt in its arguments, `run` also sends text piped or redirected to
 it, after the prompt and a blank line:
@@ -431,6 +448,12 @@ carry Bendyline's Authenticode signature and its macOS binaries the expected
 Developer ID; Linux binaries are checked against the compiled hashes. Nothing
 is fetched until you ask for it.
 
+Pictures need the image engine, which `gezel native install` includes
+(`--engine sd-server` installs only that one), and a model:
+`gezel image pull krea-2-turbo-q4`. Speech (`gezel create-audio`) needs the
+Kokoro runtime, which an npm install leaves out and the desktop app includes;
+with it, `gezel audio pull kokoro-82m-v1.0` downloads a voice.
+
 ## How the CLI finds Gezel
 
 With no connection flags, the CLI uses your own per-user Gezel service. It
@@ -495,7 +518,6 @@ Breaking changes to commands or flags follow semver.
 ## Documentation
 
 - [Repository and full documentation](https://github.com/bendyline/gezel)
-- [The gezel command line](https://github.com/bendyline/gezel/blob/main/docs/handboek/technical/cli-reference.md)
-  in the Handboek
+- [The gezel command line](https://gezel.com/docs/cli-reference/) in Gezel's Help
 
 MIT © Bendyline

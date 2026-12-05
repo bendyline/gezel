@@ -134,6 +134,20 @@ const DEFAULT_INFERENCE_TIMEOUT_MS = 60_000;
 const DEFAULT_LOAD_TIMEOUT_MS = 300_000;
 
 export const KOKORO_DEFAULT_MODEL_ID = 'kokoro-82m-v1.0';
+
+/**
+ * Speech needs a voice model this computer does not have. Its own type so the
+ * synthesize route answers with the fix: as an untyped error it became a 500,
+ * which the service hides behind `internal_error` (2026-12-05 ship audit).
+ */
+export class TextToSpeechNotReadyError extends Error {
+  readonly code = 'text_to_speech_not_ready';
+  constructor(message: string) {
+    super(message);
+    this.name = 'TextToSpeechNotReadyError';
+  }
+}
+
 const KOKORO_APPROX_BYTES_BY_ID: Readonly<Record<string, number>> = {
   [KOKORO_DEFAULT_MODEL_ID]: 95_000_000,
 };
@@ -486,7 +500,9 @@ export class KokoroProvider implements TextToSpeechProvider {
           false,
         ))
       ) {
-        throw new Error('Download or update Kokoro from Settings → Audio before synthesizing.');
+        throw new TextToSpeechNotReadyError(
+          'Download or update Kokoro from Settings → Audio before synthesizing.',
+        );
       }
       await this.prepareMetadata();
       return;
@@ -494,7 +510,7 @@ export class KokoroProvider implements TextToSpeechProvider {
     if (this.installVerified) return;
     const installed = await this.listInstalledModels();
     if (installed.length === 0) {
-      throw new Error(
+      throw new TextToSpeechNotReadyError(
         'No TTS model is available locally. Download Kokoro from Settings → Audio before synthesizing.',
       );
     }

@@ -54,6 +54,7 @@ import { resolveImageEditCapability } from './img2img-support.js';
 import {
   ImageCapacityError,
   type ImageEngineHealth,
+  ImageEngineNotInstalledError,
   ImageGenerationCancelledError,
   type ImageGenerationInput,
   type ImageGenerationOutput,
@@ -566,6 +567,10 @@ export class StableDiffusionCppProvider implements ImageProvider {
         if (deadline.aborted) {
           throw new Error(`sd-server did not respond within ${this.timeoutMs / 1000}s`);
         }
+        // The factory's loopback fallback: no binary and no URL, so nothing
+        // is meant to be listening. A server someone runs on the default port
+        // themselves still answers above.
+        if (!this.configured) throw new ImageEngineNotInstalledError();
         throw new Error(
           `sd-server unreachable at ${baseUrl}. Is the image engine enabled in Settings? (${err instanceof Error ? err.message : String(err)})`,
         );

@@ -26,6 +26,8 @@ import { NoLocalImageModelError } from '../../providers/image/factory.js';
 import { RemoteImageProvider } from '../../providers/image/remote-image.js';
 import { sdCppHonorsNegativePrompt } from '../../providers/image/sd-cpp.js';
 import {
+  ImageCapacityError,
+  ImageEngineNotInstalledError,
   type ImageInputBytes,
   type ImageProvider,
   ImageSourceRequiredError,
@@ -388,6 +390,11 @@ export function imageGenRoutes(ctx: ServiceContext): Hono {
       }
       if (err instanceof ImageSourceRequiredError) {
         return c.json({ error: err.message, code: err.code }, 400);
+      }
+      // Expected states with a fix, not faults: a 5xx body is replaced with
+      // an opaque `internal_error`, which the CLI printed as a bare 500.
+      if (err instanceof ImageEngineNotInstalledError || err instanceof ImageCapacityError) {
+        return c.json({ error: err.message, code: err.code }, 409);
       }
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
     } finally {

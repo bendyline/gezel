@@ -1,6 +1,7 @@
 import {
   type ScorecardDataset,
   type ScorecardDevice,
+  type SystemBootstrapStatus,
   describeProvenance,
   measuredClaim,
   measuredResultFor,
@@ -139,6 +140,46 @@ export function renderDoctorModel(input: DoctorModelInput): string[] {
     lines.push(`  ${line}`);
   }
   return lines;
+}
+
+/**
+ * The browser tools the service installs on its first start (Playwright and
+ * its browser). A failed install used to show only in the service log: on a
+ * computer without pnpm, `doctor` said nothing while the tools were missing
+ * (2026-12-05 ship audit). Nothing to say before the install has started.
+ */
+export function renderToolsetStatus(status: SystemBootstrapStatus | null): string[] {
+  if (!status) return [];
+  switch (status.phase) {
+    case 'ready':
+      return ['browser tools: ready'];
+    case 'installing-toolsets':
+      return [
+        `browser tools: installing${status.currentToolset ? ` ${status.currentToolset}` : ''}`,
+      ];
+    case 'downloading-browser': {
+      const p = status.browserProgress;
+      const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
+      // The download reports no bytes until its size is known; "(0 MB)" read
+      // as a stall.
+      const amount =
+        p && (p.bytesDownloaded > 0 || p.bytesTotal)
+          ? ` (${mb(p.bytesDownloaded)}${p.bytesTotal ? ` of ${mb(p.bytesTotal)}` : ''})`
+          : '';
+      return [`browser tools: downloading the browser${amount}`];
+    }
+    case 'setup-incomplete':
+      return ['browser tools: not part of this build'];
+    case 'error': {
+      const reason = (status.error ?? 'the install failed').split('\n')[0]!.trim();
+      return [
+        'browser tools: not installed; web pages and browser automation will not work',
+        `  ${reason.length > 400 ? `${reason.slice(0, 397)}...` : reason}`,
+      ];
+    }
+    default:
+      return [];
+  }
 }
 
 export interface DoctorVerdictInput {

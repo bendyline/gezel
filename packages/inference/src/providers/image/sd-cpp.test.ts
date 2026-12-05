@@ -12,7 +12,7 @@ import {
   parseSamplingProgress,
   withoutEngineDirectives,
 } from './sd-cpp.js';
-import type { ImageGenerationProgress } from './types.js';
+import { ImageEngineNotInstalledError, type ImageGenerationProgress } from './types.js';
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -48,6 +48,33 @@ async function installModelManifest(
 }
 
 describe('StableDiffusionCppProvider.generate', () => {
+  it('says the engine is not installed when nothing was configured to listen', async () => {
+    // An npm install has no sd-server binary and no URL: the factory falls back
+    // to the default loopback address with `configured: false`. Refusing the
+    // connection there used to read as "unreachable" and reach the CLI as a 500.
+    const refused: typeof fetch = async () => {
+      throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } });
+    };
+    const unconfigured = new StableDiffusionCppProvider({
+      baseUrl: 'http://127.0.0.1:9081',
+      modelsRoot,
+      configured: false,
+      fetchImpl: refused,
+    });
+    await expect(unconfigured.generate({ prompt: 'a lighthouse' })).rejects.toBeInstanceOf(
+      ImageEngineNotInstalledError,
+    );
+
+    const configured = new StableDiffusionCppProvider({
+      baseUrl: 'http://127.0.0.1:9081',
+      modelsRoot,
+      fetchImpl: refused,
+    });
+    await expect(configured.generate({ prompt: 'a lighthouse' })).rejects.toThrow(
+      /sd-server unreachable/,
+    );
+  });
+
   it('sends an A1111 txt2img payload and decodes images[0]', async () => {
     const pngB64 = Buffer.concat([PNG_SIGNATURE, Buffer.alloc(4, 0)]).toString('base64');
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];

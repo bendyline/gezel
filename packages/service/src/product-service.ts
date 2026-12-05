@@ -174,6 +174,7 @@ import {
 } from './observations/duck.js';
 import { runProjectObservationNightly } from './observations/nightly.js';
 import {
+  adoptPackagedPnpm,
   discoverManagedScriptRuntimes,
   ensureBundledNodeOnPath,
 } from './packages/managed-runtimes.js';
@@ -336,6 +337,8 @@ async function bootProductService(
   // bundle-local pnpm.exe. Redirect that legacy path to the ordinary
   // package's JS entrypoint before catalog/bootstrap code reads env.
   normalizeBundledPnpmPath();
+  // An npm install has no launcher to provide pnpm; the CLI carries one.
+  adoptPackagedPnpm();
 
   // Node's Happy Eyeballs default of 250ms per address is too short for
   // Windows machines on slow paths to Cloudflare-fronted hosts (Hugging
