@@ -98,8 +98,42 @@ the document's keys — its path and the pane's surface, so a thread begun
 before the first save stays listed. **Show project** swaps in the full project
 view with a **Back to …** key. A thread about the document written to from the
 desktop app keeps its stamp but loses the tools, and its prompt then says the
-document is out of reach. The LibreOffice panel has not adopted `subject` yet;
-it registers the same way and needs only the field.
+document is out of reach.
+
+The LibreOffice panel registers the same subject (`document_subject` in
+`toolspec.py`: `focus: 'item'`, `stateTool: 'office_read_selection'`, Writer
+answering `documentIsEmpty`). Before it did, a panel in Default opened on the
+Librarian, which listed folders for "add an essay" and asked whether the essay
+belonged in the workspace, the artifacts drawer or the shared library — a
+question the panel could not even show. Its native transcript stands in for
+`DocumentChat`:
+
+- **Gezel.** `pick_default_gezel` and `offered_gezels` (`project.py`) mirror
+  the pane's rules: background-service roles (matched in both their Dutch and
+  plain-English spellings) and gezels on Copilot or the CLI providers are
+  passed over while anyone else qualifies, and the picker hides the former.
+- **Thread.** On connect the panel asks `/api/sessions?project=…&subject=<path key>`
+  for the document's latest ordinary thread, continues it, and takes its gezel
+  as the remembered choice (the pane's localStorage has no equivalent here).
+  Changing the gezel or project picks up that gezel's thread there, or starts
+  one; **New chat** always starts one. An unsaved document has only its
+  surface key, so it starts fresh.
+- **Project.** A **Project** dropdown lists the inferred project first, then
+  the others by name (archived projects and the shared library left out).
+  Bindings are keyed by project, so a change closes the relay and opens
+  another instead of re-publishing.
+- **Turn.** A send waits up to 8 s for the relay to register, so a fresh
+  panel's first message is not answered without the document. While it runs,
+  the status line reads "<name> is <activity>…" from `engine_phase`, `queued`,
+  `tool_args_delta` and `delta` events (`activity.py`), and Send becomes Stop
+  (`POST /api/sessions/:id/cancel`). Tool events become plain past-tense lines;
+  a `complete` whose text differs from the streamed deltas replaces them.
+- **Questions.** A plain `question_asked` is shown in the transcript; the next
+  message closes it with `silentSkip` and goes to the thread as an ordinary
+  send (a bare number picks that choice). Questions with an intent are
+  answered in the desktop app.
+- **Save As.** `OnSaveAsDone` re-publishes the subject with the new path, which
+  restamps the panel's threads.
 
 ## Tool catalogue (shared by both suites)
 
@@ -164,4 +198,6 @@ launch.
   true` in its diagnostics log on macOS) but adds no Home-tab button until the
   add-in has been opened from Add-ins once. The setup card says so in a dialog
   after a Windows or Mac setup.
-- LibreOffice: the manual recipe in `packages/libreoffice-extension/README.md`.
+- LibreOffice: the manual recipe in `packages/libreoffice-extension/README.md`,
+  and its headless smoke run, which drives the real panel against a stub
+  daemon without a person at the window.

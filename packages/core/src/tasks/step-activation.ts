@@ -12,10 +12,23 @@ export function bumpStepActivation(
   steps: TaskCraftbookStep[],
   stepId: string,
   at: string,
-  opts?: { preserveGateBudget?: boolean },
+  opts?: {
+    preserveGateBudget?: boolean;
+    /**
+     * The same pass under a new owner (a reassignment): its `onEnter` setup
+     * already ran and must not run again.
+     */
+    keepSetup?: boolean;
+  },
 ): TaskCraftbookStep[] {
   return steps.map((step) => {
     if (step.id !== stepId) return step;
+    if (opts?.keepSetup && step.onEnterCompletedAt) {
+      const [bumped] = bumpStepActivation([step], stepId, at, {
+        ...(opts.preserveGateBudget ? { preserveGateBudget: true } : {}),
+      });
+      return { ...bumped!, onEnterCompletedAt: step.onEnterCompletedAt };
+    }
     const {
       completedAt: _done,
       onEnterCompletedAt: _entered,

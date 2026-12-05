@@ -462,6 +462,7 @@ import type {
   SystemToolsetInstallSnapshot,
   Task,
   TaskAssignee,
+  TaskOpenQuestionsResponse,
   TaskOutputsResponse,
   TaskStatus,
   TaskTeammateRequest,
@@ -7959,6 +7960,21 @@ export class GezelClient {
     return this.request(
       'GET',
       `/api/projects/${encodeURIComponent(projectId)}/tasks/${num}`,
+      undefined,
+      undefined,
+      signal,
+    );
+  }
+
+  /** The questions a task is still waiting on the person to answer (prompt and asker only). */
+  listTaskOpenQuestions(
+    projectId: string,
+    num: number,
+    signal?: AbortSignal,
+  ): Promise<TaskOpenQuestionsResponse> {
+    return this.request(
+      'GET',
+      `/api/projects/${encodeURIComponent(projectId)}/tasks/${num}/open-questions`,
       undefined,
       undefined,
       signal,

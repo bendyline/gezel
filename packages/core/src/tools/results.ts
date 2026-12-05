@@ -19,7 +19,7 @@ import {
 } from '../schemas/api.js';
 import { normalizeStepGate } from '../schemas/gate.js';
 import type { Task, TaskCraftbookStep, TaskNote } from '../schemas/task.js';
-import { isOwnerStep } from '../task-execution.js';
+import { isOwnerStep, taskActiveAssignee } from '../task-execution.js';
 import { taskPersonName } from '../task-person-name.js';
 import { advanceHandoffNote, advanceStatusLine } from './advance-note.js';
 
@@ -852,17 +852,24 @@ export function listProjectsText(
   return listing ? `${summary}\n${listing}` : summary;
 }
 
-export function formatTaskLine(t: {
-  ref: string;
-  title: string;
-  status: string;
-  assignee: { kind: string; gezelId?: string };
-  activeStepId?: string;
-  craftbook: { steps: Array<{ id: string; name: string; completedAt?: string }> };
-  spawnsCraftbook?: { steps: Array<unknown> };
-  parentTaskRef?: string;
-}): string {
-  const who = t.assignee.kind === 'user' ? 'user' : t.assignee.gezelId;
+export function formatTaskLine(
+  t: Pick<Task, 'ref' | 'title' | 'status' | 'assignee' | 'activeStepId' | 'parentTaskRef'> & {
+    craftbook: {
+      steps: ReadonlyArray<
+        Pick<TaskCraftbookStep, 'id' | 'name' | 'assignee' | 'suggestedGezelId' | 'completedAt'>
+      >;
+    };
+    spawnsCraftbook?: { steps: ReadonlyArray<unknown> } | undefined;
+  },
+): string {
+  // Who is working it now. A stepwise step keeps its own owner, so the
+  // task-level assignee alone could name someone who is not on the work.
+  const owner = taskActiveAssignee(t);
+  const who = owner.kind === 'user' ? 'user' : owner.gezelId;
+  const pinned =
+    t.assignee.kind === 'gezel' && t.assignee.gezelId !== who
+      ? `; task assigned to ${t.assignee.gezelId}`
+      : '';
   const active = t.activeStepId
     ? t.craftbook.steps.find((s) => s.id === t.activeStepId)
     : undefined;
@@ -872,7 +879,7 @@ export function formatTaskLine(t: {
       ? `spawn craftbook (${t.spawnsCraftbook.steps.length} step blueprint)`
       : 'no active step';
   const parentLabel = t.parentTaskRef ? ` · child of ${t.parentTaskRef}` : '';
-  return `• ${t.ref} [${t.status}] (→ ${who}) — "${t.title}" · ${stepLabel}${parentLabel}`;
+  return `• ${t.ref} [${t.status}] (→ ${who}${pinned}) — "${t.title}" · ${stepLabel}${parentLabel}`;
 }
 
 export function listTasksText(tasks: readonly Parameters<typeof formatTaskLine>[0][]): string {
@@ -882,8 +889,12 @@ export function listTasksText(tasks: readonly Parameters<typeof formatTaskLine>[
   return tasks.length ? `${summary}\n${tasks.map(formatTaskLine).join('\n')}` : summary;
 }
 
-export function getTaskText(task: { ref: string }): string {
-  return `Loaded task ${task.ref}.\n${JSON.stringify(task, null, 2)}`;
+/**
+ * `lead` (core `taskStatusLead`) goes before the record: a long result is
+ * shown by its head and tail, and the status is what its reader needs.
+ */
+export function getTaskText(task: { ref: string }, lead: readonly string[] = []): string {
+  return `${[`Loaded task ${task.ref}.`, ...lead].join('\n')}\n${JSON.stringify(task, null, 2)}`;
 }
 
 export function addGezelToProjectText(gezelId: string, projectId: string, added: boolean) {

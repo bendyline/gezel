@@ -6,7 +6,7 @@ import _path  # noqa: F401
 from gezel.chat import SURFACE_HEADER, ChatThread
 from gezel.client import HttpError
 from gezel.relay import Relay
-from gezel.toolspec import MAX_CELLS, ToolInputError, markdown_blocks, tools_for
+from gezel.toolspec import MAX_CELLS, ToolInputError, document_subject, markdown_blocks, tools_for
 
 
 class FakeWriter:
@@ -223,17 +223,127 @@ class RelayTests(unittest.TestCase):
         self.assertTrue(all(p["surfaceId"] == "panel1234" for p in published))
 
 
-class ChatThreadTests(unittest.TestCase):
-    def test_sends_with_the_panel_surface(self):
+    def test_registers_the_document_as_the_chat_subject(self):
         http = FakeHttp()
-        http.events_frames = [json.dumps({"type": "done"})]
-        done = threading.Event()
-        chat = ChatThread(http, "t", "p1", "lead", "panel1234")
-        worker = chat.send("Hello", lambda _d: None, lambda _t: None, done.set, lambda _e: done.set())
+        tool = {"name": "echo", "description": "d", "inputSchema": {"type": "object"}, "handler": lambda a: ""}
+        subject = document_subject("writer", "C:\\Docs\\Plan.odt", True)
+        relay = Relay(
+            http, "t", "p1", "x", [tool], lambda fn: fn(), sleep=lambda _s: None, surface_id="panel1234", subject=subject
+        )
+        relay.start()
+        self.assertTrue(relay.wait_connected(2))
+        relay.update([tool], document_subject("writer", "C:\\Docs\\Plan.odt", False))
+        relay.stop()
+        published = [c[2] for c in http.calls if c[0] == "PUT"]
+        self.assertEqual(
+            published[0]["subject"],
+            {
+                "kind": "document",
+                "app": "Writer",
+                "title": "Plan.odt",
+                "path": "C:\\Docs\\Plan.odt",
+                "focus": "item",
+                "editable": True,
+                "stateTool": "office_read_selection",
+            },
+        )
+        self.assertFalse(published[-1]["subject"]["editable"])
+
+    def test_a_subject_needs_a_surface(self):
+        http = FakeHttp()
+        tool = {"name": "echo", "description": "d", "inputSchema": {"type": "object"}, "handler": lambda a: ""}
+        relay = Relay(http, "t", "p1", "x", [tool], lambda fn: fn(), sleep=lambda _s: None,
+                      subject=document_subject("calc", None, True))
+        relay.start()
+        relay.wait_connected(2)
+        relay.stop()
+        published = next(c[2] for c in http.calls if c[0] == "PUT")
+        self.assertNotIn("subject", published)
+
+
+class SubjectTests(unittest.TestCase):
+    def test_an_unsaved_document_has_no_path(self):
+        subject = document_subject("impress", None, False)
+        self.assertEqual(subject["kind"], "presentation")
+        self.assertEqual(subject["title"], "Untitled document")
+        self.assertNotIn("path", subject)
+
+    def test_the_selection_tool_says_when_the_document_is_empty(self):
+        class EmptyWriter(FakeWriter):
+            def is_empty(self):
+                return True
+
+        tools = tools_for("writer", True, describe, lambda: "", EmptyWriter())
+        self.assertEqual(
+            call(tools, "office_read_selection"),
+            {"isEmpty": True, "text": "", "truncated": False, "documentIsEmpty": True},
+        )
+        # With something selected it does not ask.
+        tools = tools_for("writer", True, describe, lambda: "words", EmptyWriter())
+        self.assertNotIn("documentIsEmpty", call(tools, "office_read_selection"))
+        # Calc never answers it.
+        tools = tools_for("calc", True, describe, lambda: "", FakeCalc())
+        self.assertNotIn("documentIsEmpty", call(tools, "office_read_selection"))
+
+    def test_a_failing_emptiness_check_leaves_the_field_out(self):
+        class BrokenWriter(FakeWriter):
+            def is_empty(self):
+                raise RuntimeError("UNO went away")
+
+        tools = tools_for("writer", True, describe, lambda: "", BrokenWriter())
+        self.assertNotIn("documentIsEmpty", call(tools, "office_read_selection"))
+
+
+class ChatThreadTests(unittest.TestCase):
+    def run_turn(self, frames, **kwargs):
+        http = FakeHttp()
+        http.events_frames = [json.dumps(f) for f in frames]
+        seen, ended = [], []
+        chat = ChatThread(http, "t", "p1", "lead", "panel1234", **kwargs)
+        worker = chat.send("Hello", seen.append, lambda outcome, error: ended.append((outcome, error)))
         worker.join(5)
         chat.close()
-        self.assertTrue(done.is_set())
+        return http, seen, ended
+
+    def test_sends_with_the_panel_surface(self):
+        http, seen, ended = self.run_turn([{"type": "delta", "content": "Hi"}, {"type": "done"}])
+        self.assertEqual(ended, [("done", None)])
+        self.assertEqual([e["type"] for e in seen], ["delta", "done"])
         self.assertEqual(http.headers["/api/sessions/s1/send"], {SURFACE_HEADER: "panel1234"})
+
+    def test_an_error_and_a_stop_end_the_turn_at_done(self):
+        _http, _seen, ended = self.run_turn([{"type": "error", "error": "engine crashed"}, {"type": "done"}])
+        self.assertEqual(ended, [("error", "engine crashed")])
+        _http, _seen, ended = self.run_turn([{"type": "cancelled"}, {"type": "done"}])
+        self.assertEqual(ended, [("cancelled", None)])
+
+    def test_continues_an_earlier_thread(self):
+        http, _seen, _ended = self.run_turn([{"type": "done"}], session_id="old")
+        self.assertFalse(any(c[1] == "/api/sessions" for c in http.calls))
+        self.assertIn("/api/sessions/old/send", http.headers)
+
+    def test_waits_for_before_send(self):
+        http = FakeHttp()
+        http.events_frames = [json.dumps({"type": "done"})]
+        order = []
+        original = http.request_json
+
+        def record(method, path, *args, **kwargs):
+            order.append(path)
+            return original(method, path, *args, **kwargs)
+
+        http.request_json = record
+        chat = ChatThread(http, "t", "p1", "lead", "panel1234")
+        chat.send("Hello", lambda _e: None, lambda *_a: None, before_send=lambda: order.append("before")).join(5)
+        self.assertEqual(order[-2:], ["before", "/api/sessions/s1/send"])
+
+    def test_stop_and_skip_a_question(self):
+        http = FakeHttp()
+        chat = ChatThread(http, "t", "p1", "lead", "panel1234", session_id="s9")
+        chat.cancel()
+        chat.skip_question("q1")
+        self.assertIn(("POST", "/api/sessions/s9/cancel", {}), http.calls)
+        self.assertIn(("POST", "/api/questions/q1/answer", {"silentSkip": True}), http.calls)
 
 
 if __name__ == "__main__":

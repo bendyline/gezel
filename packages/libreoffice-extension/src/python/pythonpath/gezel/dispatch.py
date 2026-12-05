@@ -30,6 +30,11 @@ class MainThread:
             return
         self._async.addCallback(_Callback(fn), None)
 
+    def defer(self, fn):
+        """Queue `fn` behind the work already posted, even from the main
+        thread: lets a burst of streamed changes share one repaint."""
+        self._async.addCallback(_Callback(fn), None)
+
     def call(self, fn, timeout=60.0):
         """Run `fn` on the main thread and return its result (or raise)."""
         if threading.current_thread() is self._main:

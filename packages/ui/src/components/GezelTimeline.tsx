@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { ChatTimelineView } from './ChatTimelineView.js';
 import type { ToolActivity } from './chat-bubbles.js';
 import type { OpenChatReference } from './chat-open-command.js';
+import type { TaskReferenceOptions } from './chat-timeline-props.js';
 
 /**
  * Per-gezel chat timeline. Loads + tails every session for one gezel
@@ -33,10 +34,7 @@ export function GezelTimeline({
   onWorkspaceReference?: (path: string, projectId?: string) => void;
   onWorkspaceSeen?: (path: string, projectId?: string) => void;
   onOpenReference?: (reference: OpenChatReference) => void;
-  onTaskReference?: (
-    ref: string,
-    opts?: { scoped?: boolean; focus?: boolean; wrappedUp?: boolean },
-  ) => void;
+  onTaskReference?: (ref: string, opts?: TaskReferenceOptions) => void;
   emptyPlaceholder?: string;
 }) {
   const loadTimeline = useCallback(

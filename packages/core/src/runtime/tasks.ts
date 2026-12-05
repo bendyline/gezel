@@ -38,7 +38,7 @@ import {
   parseTaskRef,
 } from '../schemas/task.js';
 import { isSharedLibraryProject } from '../shared-project.js';
-import { pinCraftbookOwner } from '../task-execution.js';
+import { pinCraftbookOwner, reassignTaskSteps } from '../task-execution.js';
 import { executionModeForStrategy, requestedTaskStrategy } from '../task-strategy.js';
 import { applyGateRejection } from '../tasks/gate-accounting.js';
 import { gateHandoffNoteText, stampGateHandoff } from '../tasks/gate-handoff.js';
@@ -440,9 +440,15 @@ export async function updateTask(
       throw new Error('Pause the task before changing its assignee');
     await assigneeExists(repo, { assignee: patch.assignee });
   }
+  // The work moves with the task, as on the desktop. The task is paused by
+  // now, so its next run starts the active step under the new owner.
+  const moved = patch.assignee ? reassignTaskSteps(task, patch.assignee) : undefined;
   const values = {
     ...task,
     ...patch,
+    ...(moved && moved.movedStepIds.length > 0
+      ? { craftbook: { ...task.craftbook, steps: moved.steps } }
+      : {}),
     outcomes: patch.outcomes === null ? undefined : (patch.outcomes ?? task.outcomes),
     updatedAt: repo.now(),
   };

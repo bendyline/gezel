@@ -348,6 +348,23 @@ describe('portable ordinary task lifecycle', () => {
     expect(done.task.status).toBe('complete');
     await expect(store.setTaskStatus(task.ref, 'active')).rejects.toThrow('Create a new task');
   });
+  it('moves the active step with the task when it is reassigned', async () => {
+    const { store } = fixture();
+    await store.ensureLayout();
+    const daouda = await store.createGezel({ name: 'Daouda', role: 'Planner' });
+    const agathe = await store.createGezel({ name: 'Agathe', role: 'Researcher' });
+    const task = await store.createTask('default', {
+      ...input,
+      assignee: { kind: 'gezel', gezelId: daouda.id },
+      steps: [{ name: 'Draft report', suggestedGezelId: daouda.id }, input.steps[1]!],
+    });
+    await store.setTaskStatus(task.ref, 'paused');
+    const moved = await store.updateTask(task.ref, {
+      assignee: { kind: 'gezel', gezelId: agathe.id },
+    });
+    expect(moved.craftbook.steps[0]?.assignee).toEqual({ kind: 'gezel', gezelId: agathe.id });
+    expect(taskActiveAssignee(moved)).toEqual({ kind: 'gezel', gezelId: agathe.id });
+  });
   it('does not accept a gate verdict about a concurrently edited task', async () => {
     const { store } = fixture();
     await store.ensureLayout();

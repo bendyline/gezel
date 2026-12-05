@@ -454,10 +454,63 @@ describe('ChatReferences task picker', () => {
     expect(await screen.findByText('First task')).toBeInTheDocument();
 
     await user.click(taskTab);
-    await user.click(await screen.findByRole('menuitem', { name: 'project-1/2' }));
+    await user.click(await screen.findByRole('menuitem', { name: '#2 Second task' }));
 
-    expect(await screen.findByText('Second task')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Second task' })).toBeInTheDocument();
     expect(apiMocks.getTaskByRef).toHaveBeenLastCalledWith('project-1/2');
+  });
+
+  it('lists tasks most recently used first, by number and title', async () => {
+    activeWidth = CHAT_RAIL_MIN_SPLIT_PX;
+    const user = userEvent.setup();
+    const titles: Record<string, string> = {
+      'project-1/34': 'Review batch 1',
+      'project-1/40': 'Review batch 7',
+      'project-1/45': 'Review batch 12',
+    };
+    apiMocks.getTaskByRef.mockImplementation(async (ref: string) =>
+      task(ref, titles[ref] ?? 'Unknown'),
+    );
+
+    render(
+      <ChatReferences chatKey="project-1" projectId="project-1">
+        {({ onTaskReference }) => (
+          <button
+            type="button"
+            onClick={() => {
+              onTaskReference('project-1/34', { at: '2026-11-01T10:00:00.000Z' });
+              onTaskReference('project-1/40', { at: '2026-11-01T10:02:00.000Z' });
+              onTaskReference('project-1/45', { at: '2026-11-01T10:01:00.000Z' });
+              // A later message showing #34 again makes it the newest.
+              onTaskReference('project-1/34', { at: '2026-11-01T10:03:00.000Z' });
+            }}
+          >
+            Add task references
+          </button>
+        )}
+      </ChatReferences>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Add task references' }));
+    const taskTab = await screen.findByRole('tab', { name: 'Task' });
+
+    await user.click(taskTab);
+    await screen.findByRole('menuitem', { name: '#45 Review batch 12' });
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      '#34 Review batch 1',
+      '#40 Review batch 7',
+      '#45 Review batch 12',
+    ]);
+
+    // Picking a task is a use of it: it leads the menu the next time.
+    await user.click(screen.getByRole('menuitem', { name: '#45 Review batch 12' }));
+    await user.click(taskTab);
+    await screen.findByRole('menuitem', { name: '#45 Review batch 12' });
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      '#45 Review batch 12',
+      '#34 Review batch 1',
+      '#40 Review batch 7',
+    ]);
   });
 
   it('puts the full-task action at the top and shows notes newest first', async () => {

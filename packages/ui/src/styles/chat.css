@@ -3761,14 +3761,20 @@ button.timeline-session-divider-child::before {
   color: var(--accent-text);
 }
 
-.chat-rail-task-menu-ref {
+/* Numbers right-aligned in a shared column so the titles line up. */
+.chat-rail-task-menu-num {
+  flex: 0 0 auto;
+  min-width: 3.5ch;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.chat-rail-task-menu-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  background: transparent;
-  padding: 0;
-  font-size: var(--text-xs);
 }
 
 .chat-rail-task-menu-scope {

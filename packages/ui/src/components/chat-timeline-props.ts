@@ -3,6 +3,15 @@ import type { ToolActivity } from './chat-bubbles.js';
 import type { OpenChatReference } from './chat-open-command.js';
 import type { QueuedTaskEntry } from './queued-task-entries.js';
 
+/** How a task reached the chat rail; see `ChatReferencesApi.onTaskReference`. */
+export interface TaskReferenceOptions {
+  scoped?: boolean;
+  focus?: boolean;
+  wrappedUp?: boolean;
+  /** When the message showing the task was written (ISO). */
+  at?: string;
+}
+
 export interface ChatTimelineViewProps {
   /** Stable cache key — changing it clears all state and re-loads. */
   scopeKey: string;
@@ -39,10 +48,7 @@ export interface ChatTimelineViewProps {
    * pinned) and any `referencedTasks` the parser recognized in a reply
    * body (`scoped: false`). Dedupe + ordering live in the rail.
    */
-  onTaskReference?: (
-    ref: string,
-    opts?: { scoped?: boolean; focus?: boolean; wrappedUp?: boolean },
-  ) => void;
+  onTaskReference?: (ref: string, opts?: TaskReferenceOptions) => void;
   /**
    * Tasks the TaskRunner is holding, paired with the queue state that
    * explains the hold. Rendered as receipt cards in the final lane —

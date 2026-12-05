@@ -2431,3 +2431,66 @@ describe('resolveSessionToolSurface — work routing', () => {
     expect(allowlist!.has('suggest_work')).toBe(true);
   });
 });
+
+// 2026-12-04 (inkling2-mini-26b Meester, a deck running in Default): a
+// gezel's report-back turned the kickoff clamp on, because the thread had
+// asked to "create" things earlier, and the clamp took every task tool away.
+// The Meester could no longer read or steer the task it had launched.
+describe('the kickoff clamp and a task the thread launched', () => {
+  const ask =
+    'Can you create a research presentation about the first military jetfighter aircraft?';
+  const reply = '[Message from Agathe]: I hit a hard blocker on the deliverable.';
+  const surfaceFor = (liveLaunchedTask: boolean) =>
+    resolveSessionToolSurface({
+      surface: 'bridge',
+      session: {
+        id: 'meester-thread',
+        gezelId: 'vanya',
+        projectId: 'default',
+        providerName: 'llama-cpp',
+        title: ask,
+        messages: [
+          { role: 'user', content: ask, at: '2026-12-04T22:25:08.000Z' },
+          { role: 'user', content: reply, at: '2026-12-04T22:42:13.000Z' },
+        ],
+        createdAt: '2026-12-04T22:25:08.000Z',
+        lastActivityAt: '2026-12-04T22:42:13.000Z',
+      } as ChatSession,
+      role: 'Meester',
+      mode: 'always',
+      provider: 'llama-cpp',
+      modelId: 'inkling2-mini-26b-nvfp4',
+      parameterSize: '26B',
+      toolsetsGroupOverride: [],
+      githubLinked: false,
+      isGitRepo: false,
+      tier: 'medium',
+      workRouting: true,
+      rolesAsTools: true,
+      latestUserMessage: reply,
+      ...(liveLaunchedTask ? { liveLaunchedTask: true } : {}),
+    });
+  const taskTools = [
+    'list_tasks',
+    'get_task',
+    'read_task_notes',
+    'manage_task',
+    'assign_task',
+    'write_task_note',
+  ];
+
+  it('keeps the task tools while that task is live', async () => {
+    const { allowlist, projectOrchestrationConstrained } = await surfaceFor(true);
+    expect(projectOrchestrationConstrained).toBe(true);
+    for (const tool of taskTools) expect(allowlist!.has(tool)).toBe(true);
+    // Still the kickoff surface otherwise: no building.
+    expect(allowlist!.has('write_artifact')).toBe(false);
+    expect(allowlist!.has('start_work')).toBe(true);
+  });
+
+  it('stays the plain kickoff surface without one', async () => {
+    const { allowlist, projectOrchestrationConstrained } = await surfaceFor(false);
+    expect(projectOrchestrationConstrained).toBe(true);
+    for (const tool of taskTools) expect(allowlist!.has(tool)).toBe(false);
+  });
+});

@@ -4133,6 +4133,26 @@ export const ListQuestionsResponseSchema = z.object({
 export type ListQuestionsResponse = z.infer<typeof ListQuestionsResponseSchema>;
 
 /**
+ * A question a task is still waiting on the person to answer, as a gezel
+ * reading the task sees it: the prompt and who asked, never an answer.
+ */
+export const TaskOpenQuestionSchema = z.object({
+  id: z.string(),
+  prompt: z.string(),
+  gezelId: z.string(),
+  gezelName: z.string().optional(),
+  stepId: z.string().optional(),
+  createdAt: z.string(),
+});
+export type TaskOpenQuestion = z.infer<typeof TaskOpenQuestionSchema>;
+
+/** `GET /api/projects/:projectId/tasks/:num/open-questions`. */
+export const TaskOpenQuestionsResponseSchema = z.object({
+  questions: z.array(TaskOpenQuestionSchema),
+});
+export type TaskOpenQuestionsResponse = z.infer<typeof TaskOpenQuestionsResponseSchema>;
+
+/**
  * Resolve a file shown in the References pane to its canonical path on the
  * daemon host. The desktop shell consumes this response directly so the
  * renderer never needs to construct or receive host filesystem paths.

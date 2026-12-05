@@ -334,14 +334,14 @@ export function ChatTimelineView({
       // A tracked request's tracker is its card; the rail stays for the rest.
       if (m.taskRef && !trackedRefs.has(m.taskRef)) {
         const scoped = !!activeSessionId && m.sessionId === activeSessionId;
-        onTaskReference(m.taskRef, { scoped });
+        onTaskReference(m.taskRef, { scoped, at: m.at });
       }
       if (m.referencedTasks) {
         // A wrap-up shows the finished thing in the thread itself.
         const wrappedUp = m.synthetic === 'task-wrapup';
         for (const ref of m.referencedTasks) {
           if (trackedRefs.has(ref)) continue;
-          onTaskReference(ref, wrappedUp ? { wrappedUp } : undefined);
+          onTaskReference(ref, { at: m.at, ...(wrappedUp ? { wrappedUp } : {}) });
         }
       }
     }

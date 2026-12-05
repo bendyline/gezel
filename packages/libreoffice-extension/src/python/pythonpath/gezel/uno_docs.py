@@ -61,6 +61,23 @@ class WriterDoc:
         text = self.selection_text()
         return text, [(line, "") for line in text.split("\n")] if text else []
 
+    def is_empty(self):
+        """No text, table or picture: stops at the first paragraph with text,
+        so a long document is not read whole on every turn."""
+        try:
+            if self.model.getDrawPage().getCount() > 0:
+                return False
+        except Exception:  # noqa: BLE001 - no draw page to ask
+            pass
+        enum = self.model.getText().createEnumeration()
+        while enum.hasMoreElements():
+            element = enum.nextElement()
+            if element.supportsService("com.sun.star.text.TextTable"):
+                return False
+            if element.getString().strip():
+                return False
+        return True
+
     def read_paragraphs(self):
         out = []
         enum = self.model.getText().createEnumeration()

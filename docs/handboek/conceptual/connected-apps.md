@@ -157,7 +157,9 @@ If the Gezel button does not appear, check that **optional connected experiences
 
 **Use Gezel in LibreOffice** installs Gezel's extension into LibreOffice Writer, Calc, and Impress for your account, using LibreOffice's own installer. Close LibreOffice before installing. Afterwards choose **Tools > Gezel**, or open the Gezel panel in the sidebar.
 
-The panel connects to Gezel on its own, with no connection code to type. It then works like the Office pane: it finds the project for the document's folder, lets you pick who to talk to, and offers the same document tools, with an **Allow edits** switch.
+The panel connects to Gezel on its own, with no connection code to type. It then works like the Office pane: it finds the project for the document's folder, lets you pick who to talk to, and offers the same document tools, with an **Allow edits** switch. The conversation is about the open document, so when you ask for something to be written, such as a paragraph, an essay or a list, it goes into the document at the cursor.
+
+Choose a different project from the **Project** list at the top of the panel. While someone is working, the line above the message box says what they are doing, and **Send** becomes **Stop**. When you reopen a document, its last conversation is still there; **New chat** starts another.
 
 LibreOffice needs no certificate setup, because the extension runs inside LibreOffice and connects to Gezel directly. On Linux, some distributions ship LibreOffice's Python support separately; install it if the panel does not appear.
 

@@ -64,6 +64,16 @@ export function checkInTurnResult(err: unknown): CallToolResult | null {
   return hint ? errorResult(hint, { code: 'check_in_turn', retryable: false }) : null;
 }
 
+/**
+ * The daemon's refusal of a file handoff into a running task's folder
+ * (`task_folder_handoff_denied`, service `tasks/task-folder-handoff.ts`) as a
+ * non-retryable result: the same handoff would be refused again.
+ */
+export function taskFolderHandoffResult(err: unknown): CallToolResult | null {
+  const hint = daemonRefusal(err, 'task_folder_handoff_denied');
+  return hint ? errorResult(hint, { code: 'task_folder_handoff_denied', retryable: false }) : null;
+}
+
 function daemonRefusal(err: unknown, code: string): string | null {
   const details = (err as { details?: unknown } | null | undefined)?.details;
   if (!details || typeof details !== 'object') return null;

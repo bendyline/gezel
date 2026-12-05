@@ -1523,7 +1523,9 @@ describe('McpBridge', () => {
 
       const taskText = await bridge.callTool('get_task', { ref });
       expect(taskText).toContain(`Loaded task ${ref}.`);
-      const task = JSON.parse(taskText.slice(taskText.indexOf('\n') + 1));
+      // The status lead sits between the header and the record.
+      expect(taskText).toContain('Status: draft.');
+      const task = JSON.parse(taskText.slice(taskText.indexOf('\n{') + 1));
       const implement = task.craftbook.steps.find(
         (step: { id: string }) => step.id === 'implement',
       );

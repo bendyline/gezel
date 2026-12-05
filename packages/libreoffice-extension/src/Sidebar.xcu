@@ -14,6 +14,7 @@
     <node oor:name="PanelList">
       <node oor:name="GezelPanel" oor:op="replace">
         <prop oor:name="Title" oor:type="xs:string"><value xml:lang="en-US">Gezel</value></prop>
+        <prop oor:name="TitleBarIsOptional" oor:type="xs:boolean"><value>true</value></prop>
         <prop oor:name="Id" oor:type="xs:string"><value>GezelPanel</value></prop>
         <prop oor:name="DeckId" oor:type="xs:string"><value>GezelDeck</value></prop>
         <prop oor:name="ContextList"><value oor:separator=";">WriterVariants, any, visible ;Calc, any, visible ;Impress, any, visible ;</value></prop>

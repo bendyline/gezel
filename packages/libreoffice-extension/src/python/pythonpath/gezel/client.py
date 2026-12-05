@@ -94,20 +94,30 @@ class GezelHttp:
         return data
 
     def events(self, path, token=None, timeout=90.0, stop=None):
-        """Yield each SSE `data:` payload (a str) until the stream ends or
-        `stop` (a threading.Event) is set."""
+        """Open the stream now, then return an iterator of each SSE `data:`
+        payload (a str) until the stream ends or `stop` (a threading.Event)
+        is set. Opening eagerly matters: a chat subscribes before it sends,
+        and a lazy generator connected only when first read, after the send
+        had already started the turn."""
         conn, res = self._open("GET", path, None, token, timeout, "text/event-stream")
-        try:
-            if res.status >= 400:
+        if res.status >= 400:
+            try:
                 raw = res.read()
-                try:
-                    body = json.loads(raw.decode("utf-8"))
-                except ValueError:
-                    body = {"error": raw.decode("utf-8", "replace")[:500]}
-                raise HttpError(res.status, body)
-            yield from parse_sse_lines(res, stop)
-        finally:
-            conn.close()
+            finally:
+                conn.close()
+            try:
+                body = json.loads(raw.decode("utf-8"))
+            except ValueError:
+                body = {"error": raw.decode("utf-8", "replace")[:500]}
+            raise HttpError(res.status, body)
+        return _stream(conn, res, stop)
+
+
+def _stream(conn, res, stop):
+    try:
+        yield from parse_sse_lines(res, stop)
+    finally:
+        conn.close()
 
 
 def parse_sse_lines(stream, stop=None):

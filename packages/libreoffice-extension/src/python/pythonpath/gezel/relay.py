@@ -4,7 +4,14 @@ through the daemon's app-tool relay (ADR 0013). Offering them to the gezel's
 every session put a live document writer in its other chats too, the
 Meester's front-door chat and background work among them. Calls arrive on a
 background thread; `run_on_main` executes each handler where UNO document
-calls are safe."""
+calls are safe.
+
+The registration also carries the document as the chat's `subject`, which
+makes the panel's threads conversations about this document: the daemon
+names it in the prompt, narrows the tools to the document's plus a small
+core, and reads the selection at the start of each turn. Without it a
+Librarian asked for an essay listed folders and asked where the file
+should live."""
 
 from __future__ import annotations
 
@@ -29,13 +36,18 @@ class Relay:
         sleep=time.sleep,
         gezel_id=None,
         surface_id=None,
+        subject=None,
     ):
-        """`tools` is a list of {name, description, inputSchema, timeoutMs?, handler}."""
+        """`tools` is a list of {name, description, inputSchema, timeoutMs?, handler};
+        `subject` is the document as AppSubjectSchema describes it, and needs
+        `surface_id`."""
         self.http = http
         self.token = token
         self.project_id = project_id
         self.gezel_id = gezel_id
         self.surface_id = surface_id
+        self.subject = subject if surface_id else None
+        self._connected = threading.Event()
         self.label = label
         self._tools = {t["name"]: t for t in tools}
         self._run_on_main = run_on_main
@@ -66,6 +78,7 @@ class Relay:
                 "projectId": self.project_id,
                 **({"gezelIds": [self.gezel_id]} if self.gezel_id else {}),
                 **({"surfaceId": self.surface_id} if self.surface_id else {}),
+                **({"subject": self.subject} if self.subject else {}),
                 "tools": definitions,
             },
             token=self.token,
@@ -106,6 +119,7 @@ class Relay:
                         self._relay_id = self._open()
                         self._publish(self._relay_id)
                 relay_id = self._relay_id
+                self._connected.set()
                 self._on_status("connected")
                 backoff = 0.5
                 path = f"/api/app-tools/relays/{urllib.parse.quote(relay_id)}/events"
@@ -132,13 +146,23 @@ class Relay:
                 pass
             if self._stop.is_set():
                 break
+            self._connected.clear()
             self._on_status("reconnecting")
             self._sleep(backoff)
             backoff = min(backoff * 2, 8.0)
+        self._connected.clear()
         self._on_status("closed")
 
-    def update(self, tools):
+    def wait_connected(self, timeout):
+        """True once the tools are registered (or already were) within `timeout` seconds."""
+        return self._connected.wait(timeout)
+
+    def update(self, tools, subject=None):
+        """Re-publish the tools, and the subject when given (edits switched,
+        or the document saved under a new name)."""
         self._tools = {t["name"]: t for t in tools}
+        if subject is not None and self.surface_id:
+            self.subject = subject
         with self._lock:
             if self._relay_id:
                 self._publish(self._relay_id)

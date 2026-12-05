@@ -2,6 +2,7 @@ import { normalizeArtifactPath } from '../path-rules.js';
 import type { WorkspaceReadFileSuccess } from '../schemas/api.js';
 import type { ChatSession } from '../schemas/session.js';
 import type { Task, TaskNote } from '../schemas/task.js';
+import { taskStatusLead } from '../tasks/status-lead.js';
 import {
   ASK_USER_QUESTION_EMPTY_TEXT,
   type AdvanceGateOutcome,
@@ -199,7 +200,13 @@ export async function portableToolResultText(
     case 'list_tasks':
       return ok(listTasksText((value.tasks ?? []) as Task[]));
     case 'get_task':
-      return typeof value.ref === 'string' ? ok(getTaskText(value as { ref: string })) : undefined;
+      if (typeof value.ref !== 'string') return undefined;
+      return ok(
+        getTaskText(
+          value as { ref: string },
+          isTaskShaped(value) ? taskStatusLead(value as unknown as Task) : [],
+        ),
+      );
     case 'update_project':
       return ok(`Updated project ${String(args.id)}`);
     case 'add_gezel_to_project':
@@ -255,6 +262,16 @@ export async function portableToolResultText(
       // desktop's MCP server renders it.
       return scriptRunValueText(value);
   }
+}
+
+/** A task record with what the status lead reads, not a bare `{ ref }`. */
+function isTaskShaped(value: Value): boolean {
+  const craftbook = (value as { craftbook?: { steps?: unknown } }).craftbook;
+  return (
+    typeof value.status === 'string' &&
+    typeof value.assignee === 'object' &&
+    Array.isArray(craftbook?.steps)
+  );
 }
 
 function scriptRunValueText(value: Value): { text: string; isError: boolean } | undefined {

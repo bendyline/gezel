@@ -3615,8 +3615,11 @@ the key: media, cards, and a failure the turn never recovered from. Debug
 mode shows everything, as before, and open conversations follow the switch
 at once rather than when they are next opened. A task's id (`lisbon-trip-planning/1`) is
 debug-mode text too: the hand-off, craftbook and queued-task cards' keys
-read **Open task**, the chat rail's task card leads with its title, a
-session divider leaves off "· task …", and no reply carries a "Tasks:" row
+read **Open task**, the chat rail's task card leads with its title, its
+Task menu names each task by number and title ("#45 Review batch 12"), most
+recently used first (the newest message showing it, its own last update, or
+the person's last pick; the thread's own task stays on top, and rows hold
+still while the menu is open), a session divider leaves off "· task …", and no reply carries a "Tasks:" row
 outside debug mode. A wrap-up never carries a "Files:" row either. Its
 finished card, in the bubble or in the request's tracker, already opens the
 deliverable, and the row only added the drafts that went into it; a wrap-up
@@ -4529,6 +4532,18 @@ connection code, declined, expired, Gezel not running) is a short title, one
 sentence, and the next step as a button. The connection code is set large,
 selectable, and beside a Copy button.
 
+The LibreOffice panel is built from LibreOffice's own controls, so it carries
+no embedded chat and follows the host's theme. It keeps the same order in
+native form, and the sidebar deck's title is its only title (the panel's own
+title bar is optional, so "Gezel" is never said twice): **Project** and
+**Talk to** dropdowns with **Allow edits** beside them, the conversation, one
+status line, the input, then **New chat** and **Send**. The status line is
+the guest's progress indicator. While a turn runs it reads "<name> is <what
+they are doing>" with a moving ellipsis and, past ten seconds, the elapsed
+time; the reply line shows "…"; and **Send** becomes **Stop**. At rest it
+says what the gezel can do with the document. Tool calls read as plain
+past-tense lines ("· Added text to the document"), never as tool names.
+
 **A guest chat is about the document it sits beside.** The Office pane opens
 on one conversation about the open document, not on the project: a single row
 with the document's title and a quiet **Show project** key, over the thread
@@ -4536,7 +4551,9 @@ and its composer. The thread picker lists only that document's threads; task
 threads, other gezels' chats and the project tabs stay out of it. The project
 is one key away and comes with a **Back to <document>** key, so the person
 never loses the way back. Gezels that run background services (the
-Librarian, the Scribe) are not offered as someone to write with.
+Librarian, the Scribe) are not offered as someone to write with. The
+LibreOffice panel has no project view to show, so it continues the
+document's latest thread when it reopens and offers **New chat** for another.
 
 **A narrow conversation gives up the role first.** Wherever a chat timeline is
 narrower than 560px — the pane, a side panel, a phone — a bubble header drops

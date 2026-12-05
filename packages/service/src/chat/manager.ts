@@ -377,8 +377,9 @@ import {
 } from '../tasks/completion-wrapup.js';
 import { reviewTaskFigures } from '../tasks/figure-review.js';
 import { aggregateModelGateEvidence } from '../tasks/gate-telemetry.js';
-import { findOwnerThread } from '../tasks/owner-thread.js';
+import { findOwnerThread, findTaskLaunchSessionId } from '../tasks/owner-thread.js';
 import { taskReferencesAsRetrieval } from '../tasks/references.js';
+import { TaskFolderHandoffError, taskFolderHandoffRefusal } from '../tasks/task-folder-handoff.js';
 import {
   BUNDLED_DOCBLOCKS_TOOLSET_ID,
   bundledDocblocksJoinsSession,
@@ -1076,6 +1077,12 @@ interface LiveSessionState {
    * kickoff prompt from spending minutes serializing irrelevant tools.
    */
   projectOrchestrationConstrained: boolean;
+  /**
+   * That clamp is on and a task this session launched is still live, so the
+   * clamped surface keeps the task tools. Part of the rebuild check because
+   * it changes the surface while the clamp flag stays the same.
+   */
+  projectOrchestrationKeepsTasks: boolean;
   /**
    * Tiny-model exact-format turn clamp. Kept separate from the broader
    * orchestration flag because both are true for a PPTX request, while only
@@ -5024,12 +5031,16 @@ export class ChatManager extends LocalEngineRuntime {
     // Workflow steps are peers beneath the session that launched the task.
     // Keep the immediate step-to-step edge separately in `handoffFrom` so
     // the divider can still say "from planner" without nesting copywriter
-    // beneath planner. Older task records may not have launchSessionId; in
-    // that case inherit and flatten the prior step's task parent when one is
-    // available, falling back to the prior session only as a last resort.
+    // beneath planner. A fanout shard sits beneath its host's launcher.
+    // Older task records may not have launchSessionId; in that case inherit
+    // and flatten the prior step's task parent when one is available,
+    // falling back to the prior session only as a last resort.
     let parentSession: SessionParent | undefined;
-    const launcher = taskRecord?.launchSessionId
-      ? await this.store.findSessionById(taskRecord.launchSessionId).catch(() => null)
+    const launchSessionId = taskRecord
+      ? await findTaskLaunchSessionId(this.store, taskRecord)
+      : undefined;
+    const launcher = launchSessionId
+      ? await this.store.findSessionById(launchSessionId).catch(() => null)
       : null;
     if (launcher) {
       parentSession = {
@@ -5693,6 +5704,16 @@ export class ChatManager extends LocalEngineRuntime {
       throw new Error(
         `gezel "${target.name}" has role "${target.role ?? 'coordinator'}", which cannot write workspace file "${requestedFilePath}"; send this file handoff to an implementation-role gezel instead`,
       );
+    }
+    // A handoff bound to no task lands in a chat that may not write into a
+    // running task's folder. A replayed one was accepted before; let it run.
+    if (requestedFilePath && !args.taskRef && !recovery) {
+      const refusal = await taskFolderHandoffRefusal(this.store, {
+        projectId,
+        filePath: requestedFilePath,
+        recipientName: target.name,
+      });
+      if (refusal) throw new TaskFolderHandoffError(refusal);
     }
 
     // Each parked record was accepted independently. Recovery deduplicates by its durable id.
@@ -15110,6 +15131,29 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   /**
+   * Whether a task this session launched is still active or paused in the
+   * session's own project: the work a coordinator thread is overseeing. Read
+   * from the task status index, so it costs only the live tasks' files.
+   */
+  private async sessionLaunchedLiveTask(record: ChatSession): Promise<boolean> {
+    try {
+      for (const status of ['active', 'paused'] as const) {
+        for await (const task of this.store.iterateProjectTasksWithStatus(
+          record.projectId,
+          status,
+        )) {
+          if (task.launchSessionId === record.id) return true;
+        }
+      }
+    } catch (err) {
+      log.debug(
+        `session ${record.id.slice(0, 8)}: live launched tasks could not be read: ${err instanceof Error ? err.message : err}`,
+      );
+    }
+    return false;
+  }
+
+  /**
    * What connectors hold for the things a person's own message names: today
    * the saved copy of a web address. Local reads only; a failure here costs
    * the turn nothing but the block. An answer to a question counts only its
@@ -15450,6 +15494,8 @@ export class ChatManager extends LocalEngineRuntime {
       const projectOrchestrationConstrained = gezel
         ? sessionProjectOrchestrationConstraintActive(existing.record, gezel, pendingUserText)
         : false;
+      const projectOrchestrationKeepsTasks =
+        projectOrchestrationConstrained && (await this.sessionLaunchedLiveTask(existing.record));
       const exactCraftbookConstrained = gezel
         ? exactCraftbookConstraintActive(existing.record, gezel, pendingUserText)
         : false;
@@ -15489,6 +15535,7 @@ export class ChatManager extends LocalEngineRuntime {
           directFileWorkConstrained !== existing.directFileWorkConstrained ||
           scenarioFileRepairConstrained !== existing.scenarioFileRepairConstrained ||
           projectOrchestrationConstrained !== existing.projectOrchestrationConstrained ||
+          projectOrchestrationKeepsTasks !== existing.projectOrchestrationKeepsTasks ||
           exactCraftbookConstrained !== existing.exactCraftbookConstrained ||
           gateRepairConstrained !== existing.gateRepairConstrained ||
           officeDocumentThread !== existing.officeDocumentThread ||
@@ -15522,6 +15569,11 @@ export class ChatManager extends LocalEngineRuntime {
           log.debug(
             `tool-clamp: project orchestration session surface changed for ${existing.record.gezelId} ` +
               `(${existing.projectOrchestrationConstrained ? 'on' : 'off'} → ${projectOrchestrationConstrained ? 'on' : 'off'})`,
+          );
+        }
+        if (projectOrchestrationKeepsTasks !== existing.projectOrchestrationKeepsTasks) {
+          log.debug(
+            `tool-clamp: project orchestration ${projectOrchestrationKeepsTasks ? 'keeps' : 'drops'} the task tools for ${existing.record.gezelId}`,
           );
         }
         if (exactCraftbookConstrained !== existing.exactCraftbookConstrained) {
@@ -15646,6 +15698,8 @@ export class ChatManager extends LocalEngineRuntime {
       gezel,
       pendingUserText,
     );
+    const projectOrchestrationKeepsTasks =
+      projectOrchestrationConstrained && (await this.sessionLaunchedLiveTask(record));
     const gateRepairConstrained = await gateRepairConstraintActive(this.store, record);
     const effectiveContextWindow = await this.resolveEffectiveContextWindow(
       provider,
@@ -15814,6 +15868,7 @@ export class ChatManager extends LocalEngineRuntime {
       directFileWorkConstrained,
       scenarioFileRepairConstrained,
       projectOrchestrationConstrained,
+      projectOrchestrationKeepsTasks,
       exactCraftbookConstrained,
       gateRepairConstrained,
       officeDocumentThread: threadWantsOfficeDocument(record.messages, pendingUserText, gezel.role),
@@ -16912,10 +16967,13 @@ export class ChatManager extends LocalEngineRuntime {
       }),
     );
     evidenceLedger?.setCodeProject(Boolean(project && projectHoldsCode(project)));
+    // Read once for both surfaces below, so the prompt and the bridge agree.
+    const liveLaunchedTask = await this.sessionLaunchedLiveTask(record);
     const promptSurface = await resolveSessionToolSurface({
       surface: 'prompt',
       session: record,
       role: gezel?.role,
+      ...(liveLaunchedTask ? { liveLaunchedTask: true } : {}),
       exactCraftbookRouting: this.inflight.get(record.id)?.turnIntent !== 'off',
       routingClamps,
       mode: globalConfig.toolFilterMode,
@@ -18649,6 +18707,7 @@ export class ChatManager extends LocalEngineRuntime {
       surface: 'bridge',
       session: record,
       role: gezel?.role,
+      ...(liveLaunchedTask ? { liveLaunchedTask: true } : {}),
       exactCraftbookRouting: this.inflight.get(record.id)?.turnIntent !== 'off',
       routingClamps,
       mode: globalConfig.toolFilterMode,

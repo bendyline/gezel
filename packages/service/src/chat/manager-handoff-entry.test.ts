@@ -300,6 +300,49 @@ describe('single-channel kickoff (D1)', () => {
       kind: 'task-entry',
     });
   });
+
+  it("links a fanout shard's session to the chat session that launched its host", async () => {
+    const meester = await store.createGezel({ name: 'Meester', role: 'Meester' });
+    const launcher = await manager.createSession({
+      gezelId: meester.id,
+      projectId: 'default',
+    });
+    const host = await tasks.create('p1', {
+      title: 'Review the pull request',
+      description: 'Split the changed files into batches and review each batch on its own.',
+      assignee: { kind: 'gezel', gezelId: 'worker' },
+      steps: [{ name: 'Scope', suggestedRole: 'reviewer' }],
+      launchSessionId: launcher.id,
+      createdBy: { kind: 'gezel', gezelId: meester.id },
+    });
+    // A shard records only its host, never the launching session.
+    const shard = await tasks.create('p1', {
+      title: 'Review batch 1',
+      description: 'Review the first batch of changed files and record each finding.',
+      assignee: { kind: 'gezel', gezelId: 'worker' },
+      steps: [{ name: 'Review', suggestedRole: 'reviewer' }],
+      parentTaskRef: host.ref,
+      createdBy: { kind: 'gezel', gezelId: meester.id },
+    });
+    expect(shard.launchSessionId).toBeUndefined();
+
+    mock.script('Assigned records opened.');
+    const { sessionId } = await manager.startHandoffSession({
+      gezelId: 'worker',
+      projectId: 'p1',
+      taskRef: shard.ref,
+      stepId: shard.craftbook.entryStepId,
+      kind: 'entry',
+    });
+    await manager.drainBackground();
+
+    const session = await store.getSession('worker', sessionId);
+    expect(session?.parentSession).toEqual({
+      sessionId: launcher.id,
+      gezelId: meester.id,
+      kind: 'task-entry',
+    });
+  });
 });
 
 describe('handoff seed wording', () => {

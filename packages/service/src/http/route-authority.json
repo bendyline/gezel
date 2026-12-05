@@ -372,6 +372,7 @@
   "GET /api/projects/:projectId/tasks/:num/children": "owner worker coordinator container",
   "GET /api/projects/:projectId/tasks/:num/craftbook/document": "owner worker coordinator container",
   "GET /api/projects/:projectId/tasks/:num/notes": "owner worker coordinator container",
+  "GET /api/projects/:projectId/tasks/:num/open-questions": "owner worker coordinator container",
   "GET /api/projects/:projectId/tasks/:num/outputs": "owner worker coordinator container",
   "GET /api/projects/:projectId/tasks/:num/sessions": "owner worker coordinator container",
   "GET /api/projects/poisoned": "owner container",
