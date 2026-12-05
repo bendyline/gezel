@@ -475,6 +475,8 @@ export const ChatSessionSchema = z.object({
    * get stuck "already-ahead" after compaction.
    */
   extractedUpTo: z.number().int().nonnegative().optional(),
+  /** When the memory extractor last read this session's messages through `extractedUpTo`. */
+  extractedAt: z.string().optional(),
   /**
    * Telemetry for the in-flight compaction path. Bumped
    * every time `ChatManager.compactInFlight` collapses older messages
@@ -566,7 +568,14 @@ export const ChatSessionSummarySchema = ChatSessionSchema.pick({
   contextAutoCompactRatio: true,
   contextEstimatedTokens: true,
   compactionCount: true,
+  // How far memory has read the thread, so upkeep and the Memories tab can
+  // tell which threads wait to be read without loading them.
+  extractedUpTo: true,
+  extractedAt: true,
+  visitorAccess: true,
 }).extend({
+  /** Messages in the transcript, computed at list time. */
+  messageCount: z.number().int().nonnegative().optional(),
   /**
    * `at` of the most recent HUMAN message in the transcript — a
    * `role: 'user'` message without `from` (gezel-injected messages,

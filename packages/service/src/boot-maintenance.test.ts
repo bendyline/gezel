@@ -20,6 +20,7 @@ function fakeDeps(isStopping: () => boolean = () => false) {
     chat: {
       runIdleSummarizationSweep: vi.fn(async () => {}),
       releaseIdleSessions: vi.fn(async () => []),
+      runMemoryCatchUp: vi.fn(async () => ({ read: 0, failed: 0, waiting: 0 })),
     },
     chatEvents: { publishProjectEvent: vi.fn() },
     projectTypeUpgrader: { requestSweep: vi.fn() },
@@ -45,6 +46,10 @@ describe('boot maintenance', () => {
     expect(deps.chat.runIdleSummarizationSweep).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(4 * 60_000);
     expect(deps.chat.releaseIdleSessions).toHaveBeenCalledOnce();
+    // Finished conversations are read into memory five minutes in, then hourly.
+    expect(deps.chat.runMemoryCatchUp).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(60 * 60_000);
+    expect(deps.chat.runMemoryCatchUp).toHaveBeenCalledTimes(2);
   });
 
   it('stop() cancels the deferred work and the idle timers', () => {
@@ -56,6 +61,7 @@ describe('boot maintenance', () => {
     expect(deps.store.refreshStartupHome).not.toHaveBeenCalled();
     expect(deps.chat.runIdleSummarizationSweep).not.toHaveBeenCalled();
     expect(deps.chat.releaseIdleSessions).not.toHaveBeenCalled();
+    expect(deps.chat.runMemoryCatchUp).not.toHaveBeenCalled();
   });
 
   it('skips deferred work that comes due after shutdown has begun', () => {

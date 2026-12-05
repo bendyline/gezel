@@ -111,7 +111,31 @@ describe('ProjectOutputPane responsive toolbar', () => {
     expect(screen.getByRole('button', { name: 'More output actions' })).toBeInTheDocument();
   });
 
-  it('renders the debug-frame action with a flat SVG camera icon', () => {
+  it('puts the screenshot key in the toolbar, just before maximize', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get: () => 640,
+    });
+    const { container } = render(
+      <ProjectOutputPane
+        projectId="project"
+        htmlFiles={[]}
+        typePage={{ entry: 'report.html', label: longPageLabel }}
+        onClose={() => {}}
+        onDebugFrame={() => {}}
+      />,
+    );
+
+    const capture = await screen.findByRole('button', { name: 'Send a debug frame to the chat' });
+    expect(capture.querySelector('svg')).toBeInTheDocument();
+    expect(capture).not.toHaveTextContent('📷');
+    expect(capture.closest('.project-output-toolbar')).not.toBeNull();
+    expect(capture.nextElementSibling).toHaveAccessibleName('Maximize output pane');
+    // Nothing to report, so no strip under the page.
+    expect(container.querySelector('.project-output-debugbar')).toBeNull();
+  });
+
+  it('offers the screenshot in the overflow menu of a narrow pane', async () => {
     render(
       <ProjectOutputPane
         projectId="project"
@@ -122,8 +146,7 @@ describe('ProjectOutputPane responsive toolbar', () => {
       />,
     );
 
-    const capture = screen.getByRole('button', { name: 'Send a debug frame to the chat' });
-    expect(capture.querySelector('svg')).toBeInTheDocument();
-    expect(capture).not.toHaveTextContent('📷');
+    fireEvent.click(await screen.findByRole('button', { name: 'More output actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Screenshot to chat' })).toBeInTheDocument();
   });
 });

@@ -1,4 +1,9 @@
-import { MemorySearchRequestSchema, parseHarnessAppId } from '@bendyline/gezel';
+import {
+  type ChatMessage,
+  MemorySearchRequestSchema,
+  isEngagementAllowed,
+  parseHarnessAppId,
+} from '@bendyline/gezel';
 import { type Context, Hono } from 'hono';
 import {
   type MemoryScope,
@@ -9,6 +14,9 @@ import {
   parseMemoryDay,
   withoutKeptMemories,
 } from '../../memory/daily-markdown.js';
+import { draftLessons, runLessonsDistillation } from '../../memory/lessons.js';
+import { readMemoryMaintenanceState } from '../../memory/maintenance-state.js';
+import { isOwnerCaller } from '../auth.js';
 import type { ServiceContext } from '../context.js';
 import { callerKeptTag, callerRunsHere, markKeptLocalTags } from '../kept-local-gate.js';
 
@@ -23,6 +31,26 @@ function requestScope(value: string | undefined): MemoryScope {
 /** The person's memories have one owner; any other scope is named by its id. */
 function scopeId(scope: MemoryScope, id: string): string {
   return scope === 'user' ? USER_MEMORY_ID : id;
+}
+
+const OWNER_ONLY = 'Memory extraction and lessons distillation are started by the person.';
+
+/** A transcript sent for a preview: far more than the extractor's window holds. */
+const PREVIEW_MAX_MESSAGES = 400;
+
+/** The `{ role, content }` turns of a preview request, or null when it is not a transcript. */
+function previewMessages(value: unknown): ChatMessage[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > PREVIEW_MAX_MESSAGES) {
+    return null;
+  }
+  const at = new Date().toISOString();
+  const messages: ChatMessage[] = [];
+  for (const entry of value) {
+    const { role, content } = (entry ?? {}) as Record<string, unknown>;
+    if ((role !== 'user' && role !== 'assistant') || typeof content !== 'string') return null;
+    messages.push({ role, content, at });
+  }
+  return messages;
 }
 
 function requestSource(value: unknown): MemorySource | undefined {
@@ -170,6 +198,113 @@ export function memoryRoutes(ctx: ServiceContext): Hono {
     }
     await ctx.store.writeMemoryLessons(gezelId, body.content);
     return c.json({ ok: true });
+  });
+
+  // What a conversation leaves in memory, on request rather than on the
+  // automatic pass's schedule. With `sessionId`, that session's unread
+  // messages are extracted and saved and its cursor moves. With `dryRun` and
+  // a transcript, the same prompt, model and parser run and nothing is saved.
+  // The person's to start: it spends model time and decides what the crew is
+  // told from then on. The scope guard also denies it to session tokens.
+  app.post('/extract', async (c) => {
+    if (!isOwnerCaller(c)) return c.json({ error: OWNER_ONLY }, 403);
+    const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    if (!isEngagementAllowed(await ctx.store.readConfig())) {
+      return c.json({ error: 'AI is turned off in Settings.' }, 409);
+    }
+    if (body.dryRun === true) {
+      const messages = previewMessages(body.messages);
+      if (!messages) {
+        return c.json({ error: 'messages must be a list of { role, content } turns' }, 400);
+      }
+      const gezelId = typeof body.gezelId === 'string' ? body.gezelId : '';
+      const projectId = typeof body.projectId === 'string' ? body.projectId : '';
+      if (!(await ctx.store.getGezel(gezelId).catch(() => null))) {
+        return c.json({ error: 'gezel not found' }, 404);
+      }
+      if (!(await ctx.store.getProject(projectId).catch(() => null))) {
+        return c.json({ error: 'project not found' }, 404);
+      }
+      return c.json(
+        await ctx.chat.previewMemoryExtraction({
+          gezelId,
+          projectId,
+          messages,
+          ...(body.personMemory === true ? { personMemory: true } : {}),
+        }),
+      );
+    }
+    if (typeof body.sessionId !== 'string' || !body.sessionId) {
+      return c.json({ error: 'missing sessionId' }, 400);
+    }
+    const result = await ctx.chat.extractSessionMemoriesNow(body.sessionId);
+    if (!result) return c.json({ error: 'session not found' }, 404);
+    return c.json(result);
+  });
+
+  // How far memory has read one gezel's conversations, and how far its
+  // lessons have been distilled. For the Memories tab.
+  app.get('/status', async (c) => {
+    const gezelId = c.req.query('gezelId') ?? '';
+    if (!MEMORY_ID_PATTERN.test(gezelId)) return c.json({ error: 'missing ?gezelId=' }, 400);
+    if (!(await ctx.store.getGezel(gezelId).catch(() => null))) {
+      return c.json({ error: 'gezel not found' }, 404);
+    }
+    const [status, state] = await Promise.all([
+      ctx.chat.memoryStatus(gezelId),
+      readMemoryMaintenanceState(ctx.store, 'gezel', gezelId),
+    ]);
+    return c.json({
+      ...status,
+      ...(state.lessonsDistilledThrough
+        ? { lessonsDistilledThrough: state.lessonsDistilledThrough }
+        : {}),
+    });
+  });
+
+  // Distill a gezel's lessons now instead of on the daily sweep. With
+  // `dryRun` and `notes`, the document those notes distill to comes back and
+  // nothing is written.
+  app.post('/lessons/distill', async (c) => {
+    if (!isOwnerCaller(c)) return c.json({ error: OWNER_ONLY }, 403);
+    const body = ((await c.req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    const gezelId = typeof body.gezelId === 'string' ? body.gezelId : '';
+    if (!MEMORY_ID_PATTERN.test(gezelId)) return c.json({ error: 'missing gezelId' }, 400);
+    if (!(await ctx.store.getGezel(gezelId).catch(() => null))) {
+      return c.json({ error: 'gezel not found' }, 404);
+    }
+    const config = await ctx.store.readConfig();
+    if (!isEngagementAllowed(config)) {
+      return c.json({ error: 'AI is turned off in Settings.' }, 409);
+    }
+    const oneShot: Parameters<typeof draftLessons>[0]['oneShot'] = (prompt, timeoutMs, opts) =>
+      ctx.chat.oneShotCompletion(prompt, timeoutMs, opts);
+    if (body.dryRun === true) {
+      if (typeof body.notes !== 'string') return c.json({ error: 'notes must be a string' }, 400);
+      const draft = await draftLessons({
+        oneShot,
+        notes: body.notes,
+        ...(typeof body.current === 'string' ? { current: body.current } : {}),
+        ...(config.memory?.lessons?.maxChars !== undefined
+          ? { maxChars: config.memory.lessons.maxChars }
+          : {}),
+        label: gezelId,
+      });
+      return c.json({
+        updated: false,
+        content: draft.content ?? '',
+        ...(draft.reason ? { reason: draft.reason } : {}),
+      });
+    }
+    const result = await runLessonsDistillation({
+      store: ctx.store,
+      memory: ctx.memory,
+      oneShot,
+      history: ctx.history,
+      config,
+      gezelId,
+    });
+    return c.json({ ...result, content: await ctx.store.readMemoryLessons(gezelId) });
   });
 
   return app;

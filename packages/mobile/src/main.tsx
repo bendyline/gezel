@@ -46,6 +46,8 @@ async function boot() {
     pageLibraries: await pageLibraryLinesLoad.catch(() => []),
     speech: host.speech,
     vision: host.vision,
+    // Conversations are read into memory by the Scribe once the engine is quiet.
+    memoryExtraction: true,
     projectTypes: async () => (await import('virtual:gezel-portable-project-types')).default,
     // Another device's models, over native HTTPS; a build without the
     // plugin simply has none to offer.

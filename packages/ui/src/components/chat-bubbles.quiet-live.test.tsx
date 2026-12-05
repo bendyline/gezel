@@ -65,14 +65,21 @@ describe('StreamingBubble outside debug mode', () => {
     expect(container.querySelector('.msg-role')).not.toHaveTextContent(/\btools?\b/);
   });
 
-  it('says what is being written in plain words while a call streams', () => {
+  it('names the file being written while a call streams', () => {
     const { container } = renderLive([], {
       liveToolArgs: { name: 'write_file', chars: 240, head: '{"path":"invoice.md"', tail: '' },
     });
 
-    expect(screen.getByText('Writing file…')).toBeInTheDocument();
+    expect(screen.getByText('Writing invoice.md…')).toBeInTheDocument();
     expect(container.querySelector('.thinking-dots')).not.toBeNull();
     expect(container.querySelector('.msg-stream-toolargs')).toBeNull();
+  });
+
+  it('says "file" until the path has arrived', () => {
+    renderLive([], {
+      liveToolArgs: { name: 'write_file', chars: 40, head: '{"content":"<p>', tail: '<p>' },
+    });
+    expect(screen.getByText('Writing file…')).toBeInTheDocument();
   });
 
   it('calls an unmapped tool "Working…" rather than spelling its slug', () => {
@@ -153,6 +160,33 @@ describe('StreamingBubble in debug mode', () => {
     expect(container.querySelector('.thinking-tool')).not.toBeNull();
     expect(container.querySelector('.msg-role')).toHaveTextContent('1 tool');
     expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
+  });
+
+  // The wild-caught label was "Writing write_file · 868 chars": the path
+  // came after the content, so the block fell back to the slug.
+  it('labels a streaming write with the file, not the tool slug', () => {
+    const { container } = renderLive([], {
+      debugMode: true,
+      liveToolArgs: {
+        name: 'write_file',
+        chars: 868,
+        head: '{"content":"<style>',
+        tail: '{"content":"<style>display: block; }</style>","path":"game.html"}',
+      },
+    });
+    const label = container.querySelector('.msg-stream-toolargs-label');
+    expect(label).toHaveTextContent(/^Writing game\.html · 868 chars$/);
+    expect(label).not.toHaveTextContent('write_file');
+  });
+
+  it('still names a tool with no curated label by its slug', () => {
+    const { container } = renderLive([], {
+      debugMode: true,
+      liveToolArgs: { name: 'record_invoice', chars: 80, head: '{"client":', tail: '' },
+    });
+    expect(container.querySelector('.msg-stream-toolargs-label')).toHaveTextContent(
+      /^Calling record_invoice/,
+    );
   });
 });
 

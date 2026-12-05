@@ -962,6 +962,66 @@ describe('ProjectsView', () => {
     expect(api.updateProject).not.toHaveBeenCalled();
   });
 
+  it('hides the output pane for a file opened from Recent work, for that visit only', async () => {
+    vi.mocked(api.listProjectWorkspaceHtmlPages).mockResolvedValue({
+      files: [{ name: 'index.html', path: 'index.html', isDirectory: false }],
+    });
+    vi.mocked(api.readProjectArtifact).mockResolvedValue({
+      path: 'reports/plan.md',
+      content: '# Plan',
+    } as never);
+    vi.mocked(api.updateProject).mockImplementation(
+      async (id, patch) => ({ id, name: 'Alpha', packages: [], ...patch }) as never,
+    );
+
+    const { container } = render(<ProjectsView forceProjectId="pj-alpha" />);
+    await within(container).findByRole('separator', { name: 'Resize output pane' });
+
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent('gezel:open-file', {
+          detail: {
+            projectId: 'pj-alpha',
+            path: 'reports/plan.md',
+            source: 'artifacts',
+            hideOutput: true,
+          },
+        }),
+      );
+    });
+    await screen.findByTestId('editor');
+    expect(container.querySelector('.project-output-pane')).toBeNull();
+    // The project's saved choice is untouched.
+    expect(api.updateProject).not.toHaveBeenCalled();
+
+    // The tab row's toggle brings it back.
+    fireEvent.click(screen.getByRole('button', { name: 'Show output pane' }));
+    await waitFor(() => expect(container.querySelector('.project-output-pane')).not.toBeNull());
+  });
+
+  it('keeps the output pane for a file opened from anywhere else', async () => {
+    vi.mocked(api.listProjectWorkspaceHtmlPages).mockResolvedValue({
+      files: [{ name: 'index.html', path: 'index.html', isDirectory: false }],
+    });
+    vi.mocked(api.readProjectArtifact).mockResolvedValue({
+      path: 'reports/plan.md',
+      content: '# Plan',
+    } as never);
+
+    const { container } = render(<ProjectsView forceProjectId="pj-alpha" />);
+    await within(container).findByRole('separator', { name: 'Resize output pane' });
+
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent('gezel:open-file', {
+          detail: { projectId: 'pj-alpha', path: 'reports/plan.md', source: 'artifacts' },
+        }),
+      );
+    });
+    await screen.findByTestId('editor');
+    expect(container.querySelector('.project-output-pane')).not.toBeNull();
+  });
+
   it('adopts a pre-existing localStorage output choice onto the project once', async () => {
     window.localStorage.setItem('gezel.projectOutputVisible:pj-alpha', '0');
     vi.mocked(api.listProjectWorkspaceHtmlPages).mockResolvedValue({
@@ -2279,11 +2339,32 @@ describe('ProjectsView', () => {
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
 
-    // The tab shows; a writing project opens it on its default view, the Gallery.
-    expect(screen.getByRole('tab', { name: 'Gallery view' })).toBeInTheDocument();
+    // The Views tab opens on the Overview, and the flag turns the other views on.
+    expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(screen.getByRole('checkbox', { name: 'Other views' })).toBeChecked();
   });
 
-  it('names the Views tab after its view and lists it as Views in Settings', async () => {
+  it('opens the Views tab on its default view when the Overview is turned off', async () => {
+    vi.mocked(api.getProject).mockResolvedValue({
+      id: 'pj-alpha',
+      ...CODE_TYPE,
+      name: 'Writing',
+      packages: [],
+      managedWorkspaceWritePolicy: 'deny',
+      projectTypeId: 'content-writing',
+      tabVisibility: { map: true, overview: false },
+    } as never);
+
+    render(<ProjectsView forceProjectId="pj-alpha" />);
+    await screen.findByTestId('project-chat');
+
+    // A writing project's default view is the Gallery.
+    expect(screen.getByRole('tab', { name: 'Gallery view' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Overview' })).not.toBeInTheDocument();
+  });
+
+  it('names the Views tab after its view and lists its parts in Settings', async () => {
     vi.mocked(api.getProject).mockResolvedValue({
       id: 'pj-alpha',
       ...CODE_TYPE,
@@ -2296,13 +2377,29 @@ describe('ProjectsView', () => {
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
 
-    // A view id this build doesn't know falls back to the project's default.
+    // A view id this build doesn't know falls back to the Overview.
     // (The mocked Tabs.Trigger drops aria attributes, so the menu is covered
     // by FittedTabsList's tests and project-views/registry.test.ts.)
-    expect(screen.getByRole('tab', { name: 'Village view' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
-    expect(screen.getByRole('checkbox', { name: 'Views' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Overview' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Other views' })).toBeChecked();
+  });
+
+  it('names the Views tab after a view the project chose', async () => {
+    vi.mocked(api.getProject).mockResolvedValue({
+      id: 'pj-alpha',
+      ...CODE_TYPE,
+      name: 'Code',
+      packages: [],
+      managedWorkspaceWritePolicy: 'deny',
+      selectedView: 'village',
+    } as never);
+
+    render(<ProjectsView forceProjectId="pj-alpha" />);
+    await screen.findByTestId('project-chat');
+    expect(screen.getByRole('tab', { name: 'Village view' })).toBeInTheDocument();
   });
 
   // A bakery's invoice project showed Tools, Workspace (package.json) and a
@@ -2327,9 +2424,11 @@ describe('ProjectsView', () => {
       for (const shown of ['Chat', 'Overview', 'Tasks', 'Artifacts', 'Settings']) {
         expect(names.some((n) => n.includes(shown))).toBe(true);
       }
-      // Settings offers them, unchecked, so a person can turn one on.
+      // Settings offers them, unchecked, so a person can turn one on. The
+      // Views tab is there for the Overview alone.
       fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
       expect(screen.getByRole('checkbox', { name: 'Workspace' })).not.toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Other views' })).not.toBeChecked();
       expect(screen.getByRole('checkbox', { name: 'Artifacts' })).toBeChecked();
     });
 
@@ -2342,9 +2441,9 @@ describe('ProjectsView', () => {
       } as never);
       render(<ProjectsView forceProjectId="pj-alpha" />);
       await screen.findByTestId('project-chat');
-      expect(tabNames().some((n) => / view$/.test(n))).toBe(true);
+      expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
-      expect(screen.getByRole('checkbox', { name: 'Views' })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Other views' })).toBeChecked();
     });
 
     it('show Artifacts in the Default project and the shared library', async () => {

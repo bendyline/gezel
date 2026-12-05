@@ -155,10 +155,18 @@ export class PromptConnectorService {
    * connector already holds, and what to stamp on the stored message. Reads
    * local copies only: nothing here reaches the network.
    */
+  /**
+   * `text` is only the person's own words: what they named is found there.
+   * `opts.query`, when given, is what a long page is trimmed toward instead
+   * (an answer's words plus the question they answer).
+   */
   async turnContext(
     project: ProjectDetail,
     text: string,
-    opts: Omit<TurnContextOptions, 'query' | 'budgetChars'> & { contextWindow?: number },
+    opts: Omit<TurnContextOptions, 'query' | 'budgetChars'> & {
+      contextWindow?: number;
+      query?: string;
+    },
   ): Promise<PromptConnectorTurnContext | null> {
     const candidates = findPromptConnectorCandidates(text, { rules: this.rules });
     if (candidates.length === 0) return null;
@@ -169,7 +177,7 @@ export class PromptConnectorService {
       if (!resolver?.turnContext) continue;
       const items = await resolver
         .turnContext(project, group, {
-          query: text,
+          query: opts.query ?? text,
           budgetChars,
           ...(opts.toolNames ? { toolNames: opts.toolNames } : {}),
           ...(opts.cite ? { cite: opts.cite } : {}),

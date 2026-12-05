@@ -770,6 +770,51 @@ describe('staleInstallReason', () => {
     await expect(check()).resolves.toMatch(/missing payload file/);
   });
 
+  // A sharded GGUF pins no single sha256. Qwen3.8 Flash Next 1.1.2 only
+  // dropped its MLX source, yet read as new weights and would have evicted
+  // 93 GB of unchanged shards.
+  it('keeps a sharded llama.cpp install across a release that left its files alone', async () => {
+    const shards = {
+      'm-UD-IQ4_XS-00001-of-00002.gguf': 'a'.repeat(64),
+      'm-UD-IQ4_XS-00002-of-00002.gguf': 'b'.repeat(64),
+    };
+    const mmproj = { filename: 'mmproj-F16.gguf', sha256: 'c'.repeat(64) };
+    useSyntheticIndex([
+      {
+        id: 'm',
+        version: '1.1.2',
+        llamaCpp: {
+          huggingfaceRepo: 'example/m-GGUF',
+          shards: Object.entries(shards).map(([name, sha256]) => ({
+            name: `UD-IQ4_XS/${name}`,
+            sha256,
+          })),
+          mmproj,
+        },
+      },
+    ]);
+    const r = root();
+    const check = () => staleInstallReason({ cacheRoot: r, engine: 'llama-cpp', modelId: 'm' });
+    const manifest = {
+      catalogVersion: '1.1.1',
+      huggingfaceRepo: 'example/m-GGUF',
+      weightsFilename: 'm-UD-IQ4_XS-00001-of-00002.gguf',
+      fileSha256: { ...shards, [mmproj.filename]: mmproj.sha256 },
+    };
+    const payload = [...Object.keys(shards), mmproj.filename];
+    writeInstall(r, 'm', manifest, payload);
+    await expect(check()).resolves.toBeNull();
+    writeInstall(
+      r,
+      'm',
+      { ...manifest, fileSha256: { ...manifest.fileSha256, [mmproj.filename]: 'd'.repeat(64) } },
+      payload,
+    );
+    await expect(check()).resolves.toMatch(/mmproj-F16.gguf sha256 differs/);
+    writeInstall(r, 'm', { ...manifest, fileSha256: undefined }, payload);
+    await expect(check()).resolves.toMatch(/catalogVersion 1.1.1 != catalog 1.1.2/);
+  });
+
   it('compares a historical directory against the current catalog id', async () => {
     useSyntheticIndex([CATALOG]);
     const r = root();

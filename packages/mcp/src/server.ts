@@ -39,6 +39,7 @@ import {
   StartProjectInputSchema,
   StepBlueprintSchema,
   type SuggestWorkResult,
+  type Task,
   UpdateProjectInputSchema,
   WriteArtifactInputSchema,
   WriteDocumentInputSchema,
@@ -174,10 +175,12 @@ import {
   stepCheckedArtifactPaths,
   stepInsertionIndex,
   stepOwnerGezelId,
+  taskActiveAssignee,
   taskOwnedPrefixes,
   taskPersonNoun,
   taskReadsArtifactAt,
   taskScopedWriteDeniedMessage,
+  taskStatusLead,
   uniqueStepId,
   unknownTaskStepText,
   workspaceDrawerPrefix,
@@ -297,6 +300,7 @@ import {
   checkInTurnResult,
   sessionReboundToCurrentPass,
   staleTaskStepRefusal,
+  taskFolderHandoffResult,
   taskStepMutationRejection,
 } from './task-step-authority.js';
 import {
@@ -1133,11 +1137,21 @@ server.tool(
         return errorResult(`search_memory failed: ${await responseErrorMessage(res)}`);
       }
       const data = (await res.json()) as {
-        results: Array<{ text: string; score: number; day: string; scope: string }>;
+        results: Array<{
+          text: string;
+          score: number;
+          day: string;
+          scope: string;
+          source?: unknown;
+        }>;
         mode?: 'semantic' | 'hybrid' | 'lexical';
         degraded?: { code?: string; message?: string };
       };
-      const results = data.results ?? [];
+      // A memory's `source` is a record ({project, gezel}, or the app that
+      // saved it), while a search match's `source` names where it was found.
+      // Passed through, every hit on a memory a gezel saved failed the
+      // output schema and the search returned nothing.
+      const results = (data.results ?? []).map(({ source: _source, ...match }) => match);
       const resultSummary = results.length
         ? `Found ${results.length} relevant ${results.length === 1 ? 'memory' : 'memories'}.`
         : 'No relevant memories found.';
@@ -6615,6 +6629,8 @@ server.tool(
       // or roleBasedName), read the generic line as "the gezel API is
       // down", wrote that conclusion into the task notes, and six later
       // attempts inherited the phantom outage.
+      const intoTaskFolder = taskFolderHandoffResult(err);
+      if (intoTaskFolder) return intoTaskFolder;
       return errorResult(`message_gezel failed: ${unwrapApiError(err)}`, {
         retryable: true,
         hint: '`gezel` must be an id or display name, not a role word. Call `list_gezels` for the real roster, or `ensure_gezel({ jobTitle: "..." })` to create the specialist and use the id it returns.',
@@ -7180,6 +7196,8 @@ for (const { slug, jobTitle, label, hint } of DELEGATION_ROLE_SPECS) {
           ],
         };
       } catch (err) {
+        const intoTaskFolder = taskFolderHandoffResult(err);
+        if (intoTaskFolder) return intoTaskFolder;
         return {
           content: [{ type: 'text' as const, text: explainWriteFailure(err) }],
           isError: true,
@@ -9390,7 +9408,14 @@ server.tool(
     // `list_tasks({ project: "PowerPoint Grounding Eval" })` got a bare
     // `Gezel API error 400` from `get_task({ ref: "PowerPoint Grounding Eval/1" })`.
     const parsed = await parseRef(ref);
-    const t = await api.getTask(parsed.projectId, parsed.num);
+    const [t, open] = await Promise.all([
+      api.getTask(parsed.projectId, parsed.num),
+      // A daemon without the route has nothing to say about it.
+      api
+        .listTaskOpenQuestions(parsed.projectId, parsed.num)
+        .then((res) => res.questions)
+        .catch(() => []),
+    ]);
     return okResult(
       TaskToolOutputSchema,
       {
@@ -9400,10 +9425,35 @@ server.tool(
         status: t.status,
         task: t,
       },
-      { text: getTaskText(t) },
+      {
+        text: getTaskText(
+          t,
+          taskStatusLead(t, { openQuestions: open, names: await taskGezelNames(t, open) }),
+        ),
+      },
     );
   },
 );
+
+/** Display names for the gezels a task's status lead names. */
+async function taskGezelNames(
+  task: Task,
+  open: readonly { gezelId: string; gezelName?: string }[],
+): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  for (const q of open) if (q.gezelName) names.set(q.gezelId, q.gezelName);
+  const owner = taskActiveAssignee(task);
+  const ids = [owner, task.assignee].flatMap((a) =>
+    a.kind === 'gezel' && !names.has(a.gezelId) ? [a.gezelId] : [],
+  );
+  await Promise.all(
+    [...new Set(ids)].map(async (id) => {
+      const name = (await api.getGezel(id).catch(() => null))?.name;
+      if (name) names.set(id, name);
+    }),
+  );
+  return names;
+}
 
 const cronOverlapEnum = z
   .enum(['skip', 'queue', 'concurrent'])
@@ -10088,12 +10138,20 @@ server.tool(
   'assign_task',
   'Assign a task to a specific gezel, or to the user. This one needs a name — there is no "any gezel" ' +
     "form, because a task created without an assignee already mirrors whichever gezel the entry step's " +
-    'role resolves to.',
+    'role resolves to. The work moves with the task: a gezel takes over the active step (in a one-owner ' +
+    'task, every unfinished step) and starts it in a fresh session, and what the previous owner left ' +
+    'open for the person is withdrawn. Put what the new owner needs to know in `note`.',
   {
     ref: z.string(),
     assignee: assigneeArg(),
+    note: z
+      .string()
+      .optional()
+      .describe(
+        'What the new owner needs to know: a source to use, what was tried, what is still open. Saved as a task note before they start, and shown in their step prompt.',
+      ),
   },
-  async ({ ref, assignee }) => {
+  async ({ ref, assignee, note }) => {
     const parsed = await parseRef(ref);
     const resolved = await resolveAssigneeArg(assignee);
     if (!resolved) {
@@ -10102,8 +10160,27 @@ server.tool(
         { code: 'invalid_assignee', retryable: true },
       );
     }
+    const before = await api.getTask(parsed.projectId, parsed.num);
+    // Before the move, so the new owner's first step prompt carries it.
+    if (note?.trim()) {
+      await api.appendTaskNote(
+        parsed.projectId,
+        parsed.num,
+        { text: normalizeMarkdown(note) },
+        gezelId ? { actorGezelId: gezelId } : {},
+      );
+    }
     const updated = await api.setTaskAssignee(parsed.projectId, parsed.num, resolved);
     const summary = `${ref} assigned to ${resolved.kind === 'user' ? 'the user' : resolved.gezelId}`;
+    const names = new Map([
+      ...(await taskGezelNames(before, [])),
+      ...(await taskGezelNames(updated, [])),
+    ]);
+    const text = [
+      `${summary}.`,
+      ...reassignmentLines(before, updated, names),
+      ...taskStatusLead(updated, { names }),
+    ].join('\n');
     return okResult(
       TaskToolOutputSchema,
       {
@@ -10113,10 +10190,30 @@ server.tool(
         status: updated.status,
         task: updated,
       },
-      { text: summary },
+      { text },
     );
   },
 );
+
+/** What a reassignment did to the active step, for the coordinator that asked for it. */
+function reassignmentLines(
+  before: Task,
+  after: Task,
+  names: ReadonlyMap<string, string>,
+): string[] {
+  const from = taskActiveAssignee(before);
+  const to = taskActiveAssignee(after);
+  const step = after.craftbook.steps.find((s) => s.id === after.activeStepId);
+  if (!step || from.kind !== 'gezel' || to.kind !== 'gezel' || from.gezelId === to.gezelId) {
+    return [];
+  }
+  const name = (id: string) => names.get(id) ?? id;
+  return [
+    after.status === 'active'
+      ? `The active step "${step.name}" moved from ${name(from.gezelId)} to ${name(to.gezelId)}, who starts it now in a fresh session. What ${name(from.gezelId)} had left open for the person on it is withdrawn. Do not also message ${name(to.gezelId)} about the step: that opens a separate chat.`
+      : `The active step "${step.name}" moved from ${name(from.gezelId)} to ${name(to.gezelId)}, who starts it when the task is ${after.status === 'paused' ? 'resumed' : 'active again'}.`,
+  ];
+}
 
 server.tool(
   'add_task_step',
@@ -10265,7 +10362,18 @@ server.tool(
       };
     }
     sessionStepCompleted = true;
-    const text = advanceTaskStepText(ref, stepId, task);
+    // A task's last step usually ends on its closing note; its first line is
+    // what the person should read as the reply (advanceTaskStepText).
+    const closingNote =
+      task.status === 'complete'
+        ? (await api.listTaskNotes(parsed.projectId, parsed.num, stepId).catch(() => null))?.notes
+            .filter(
+              (note) =>
+                note.author.kind === 'gezel' && (!gezelId || note.author.gezelId === gezelId),
+            )
+            .at(-1)?.text
+        : undefined;
+    const text = advanceTaskStepText(ref, stepId, task, closingNote ? { closingNote } : {});
     return okResult(
       TaskToolOutputSchema,
       {

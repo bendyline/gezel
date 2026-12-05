@@ -31,7 +31,11 @@ import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { awakeNow, createLogger } from '@bendyline/gezel';
 import { listProcessSnapshots } from '@bendyline/gezel-client/node';
-import { diagnoseDllLoadFailure, windowsHeadlessSpawnOptions } from '@bendyline/gezel/native';
+import {
+  diagnoseDllLoadFailure,
+  nativeEngineEnv,
+  windowsHeadlessSpawnOptions,
+} from '@bendyline/gezel/native';
 import {
   type NativeCapacityLease,
   type NativeCapacityOptions,
@@ -844,7 +848,7 @@ export class NativeEngineSupervisor {
     let child: ChildProcess;
     try {
       child = this.spawn(launch.command, launch.args, {
-        env: { ...process.env, ...(launch.env ?? {}) },
+        env: nativeEngineEnv(launch.env),
         ...(launch.cwd ? { cwd: launch.cwd } : {}),
         stdio: ['ignore', 'pipe', 'pipe'],
         // The supervisor owns this engine for its entire lifetime. Keep the
@@ -1312,10 +1316,11 @@ export class NativeEngineSupervisor {
       !expected &&
       !this.currentReachedReady &&
       !this.currentPanic
-        ? diagnoseDllLoadFailure(code, priorState.launch.command, {
-            ...process.env,
-            ...(priorState.launch.env ?? {}),
-          })
+        ? diagnoseDllLoadFailure(
+            code,
+            priorState.launch.command,
+            nativeEngineEnv(priorState.launch.env),
+          )
         : null;
     if (dllFailure) this.onLog(`${this.logPrefix} startup DLL check: ${dllFailure.reason}`);
     const panic = oomKilled

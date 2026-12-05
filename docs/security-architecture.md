@@ -930,6 +930,17 @@ unsandboxed Copilot) are not covered; see §14.
   assessment. Electron-native reuse additionally hashes every executable/loadable file
   against source-bundled pins and validates the expected Authenticode/Developer ID identity;
   macOS also validates the signed/notarized parent app with Gatekeeper.
+- **Engines start without the daemon's `LLAMA_*` variables.** llama.cpp reads every server
+  flag from `LLAMA_ARG_<FLAG>` when argv does not set it, plus debug switches and its router's
+  child protocol (`LLAMA_SERVER_ROUTER_PORT`, `LLAMA_SERVER_CHILD_MODE`). `LLAMA_ARG_TOOLS=all`
+  in gezeld's environment turned on llama-server's built-in file and shell tools
+  (`POST /tools`, `exec_shell_command`) inside Gezel's engine, and its API key is readable from
+  the engine's `/proc/<pid>/environ` by any process of the account, a sandboxed script
+  included. `nativeEngineEnv` (core `native/engine-env.ts`) drops every inherited `LLAMA_*`
+  name, in any case for Windows, and then applies the launch's own env (its API key, PATH,
+  ROCm routing). `NativeEngineSupervisor`'s spawn and the llama-server device probes build
+  their env with it; a new engine launcher does too. Engine flags an owner wants go through
+  `config.llamaCppExtraArgs`.
 - **Machine model sharing** exposes only the installer-owned `assets/models/` subtree.
   Ordinary users receive read/execute access but no write access; the restricted service
   identity is the sole writer. Standalone clients treat it as a lower-priority overlay,

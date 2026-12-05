@@ -36,14 +36,23 @@ import { taskStepStatus } from './TaskStepTracker.js';
 import type { ToolActivity } from './chat-bubbles.js';
 import type { OpenChatReference, OpenChatReferenceKind } from './chat-open-command.js';
 import { gezelReportThemeForMode } from './chat-theme.js';
+import type { TaskReferenceOptions } from './chat-timeline-props.js';
 import { fileRefFromHref, linkifyFileRefs } from './file-linkify.js';
 import { LiveRenderGate } from './live-render-gate.js';
 import { isPlainTextFile } from './plain-text-file.js';
 import { makeReportActionFenceRenderers } from './report-actions/ReportActionFence.js';
 import { type ResultStage, ResultStageContext } from './result-stage.js';
+import {
+  type TaskMenuSummary,
+  keepOpenMenuOrder,
+  orderTasksByRecentUse,
+  taskDisplayTitle,
+  taskMenuLabel,
+} from './task-menu.js';
 import { GEZEL_DARK_SURFACE, GEZEL_LIGHT_SURFACE } from './transform/surfaces.js';
 import { useCompactLayout } from './useCompactLayout.js';
 import { useDebugMode } from './useDebugMode.js';
+import { useTaskMenuSummaries } from './useTaskMenuSummaries.js';
 import { useTaskEvents, useTaskResult } from './useTaskResult.js';
 
 /**
@@ -247,11 +256,11 @@ export interface ChatReferencesApi {
    * and switch to the Task tab. Reserve it for a direct user action (the
    * pill row's task click); the passive timeline feeds must not yank the
    * rail off whatever the user is reading.
+   *
+   * `at` is when the message showing the task was written; the task menu
+   * lists the most recently used task first from it.
    */
-  onTaskReference: (
-    ref: string,
-    opts?: { scoped?: boolean; focus?: boolean; wrappedUp?: boolean },
-  ) => void;
+  onTaskReference: (ref: string, opts?: TaskReferenceOptions) => void;
 }
 
 interface TaskRef {
@@ -259,6 +268,8 @@ interface TaskRef {
   /** The session's own task (vs. a ref merely mentioned in a reply). */
   scoped: boolean;
   firstSeenAt: number;
+  /** Epoch ms of the newest message showing it, or the person's last pick of it; 0 when unknown. */
+  lastUsedAt: number;
   /** The thread carries this task's wrap-up, finished card and all. */
   wrappedUp?: boolean;
 }
@@ -465,39 +476,59 @@ export function ChatReferences({
     };
   }, [skillsProjectId]);
 
-  const handleTaskReference = useCallback(
-    (ref: string, opts?: { scoped?: boolean; focus?: boolean; wrappedUp?: boolean }) => {
-      const scoped = opts?.scoped ?? false;
-      const wrappedUp = opts?.wrappedUp === true;
-      setTaskRefs((prev) => {
-        const hit = prev.find((t) => t.ref === ref);
-        if (hit) {
-          // A ref first seen as a mention can later be confirmed as the
-          // session's scoped task — promote it so it pins to the top.
-          if ((scoped && !hit.scoped) || (wrappedUp && !hit.wrappedUp)) {
-            return prev.map((t) =>
-              t.ref === ref
-                ? { ...t, scoped: t.scoped || scoped, wrappedUp: t.wrappedUp || wrappedUp }
-                : t,
-            );
-          }
-          return prev;
+  const handleTaskReference = useCallback((ref: string, opts?: TaskReferenceOptions) => {
+    const scoped = opts?.scoped ?? false;
+    const wrappedUp = opts?.wrappedUp === true;
+    // A click on the task is a use of it, as is a message showing it.
+    const seenAt = opts?.at ? Date.parse(opts.at) : Number.NaN;
+    const usedAt = Math.max(opts?.focus ? Date.now() : 0, Number.isFinite(seenAt) ? seenAt : 0);
+    setTaskRefs((prev) => {
+      const hit = prev.find((t) => t.ref === ref);
+      if (hit) {
+        // A ref first seen as a mention can later be confirmed as the
+        // session's scoped task — promote it so it pins to the top.
+        if ((scoped && !hit.scoped) || (wrappedUp && !hit.wrappedUp) || usedAt > hit.lastUsedAt) {
+          return prev.map((t) =>
+            t.ref === ref
+              ? {
+                  ...t,
+                  scoped: t.scoped || scoped,
+                  wrappedUp: t.wrappedUp || wrappedUp,
+                  lastUsedAt: Math.max(t.lastUsedAt, usedAt),
+                }
+              : t,
+          );
         }
-        return [
-          ...prev,
-          { ref, scoped, firstSeenAt: Date.now(), ...(wrappedUp ? { wrappedUp } : {}) },
-        ];
-      });
-      // A deliberate click wins over the rising-edge effects below, which
-      // deliberately hold back when a reference is already open.
-      if (opts?.focus) {
-        setActiveTaskRef(ref);
-        setActiveTab('tasks');
-        setCompactPane('tasks');
+        return prev;
       }
-    },
-    [],
-  );
+      return [
+        ...prev,
+        {
+          ref,
+          scoped,
+          firstSeenAt: Date.now(),
+          lastUsedAt: usedAt,
+          ...(wrappedUp ? { wrappedUp } : {}),
+        },
+      ];
+    });
+    // A deliberate click wins over the rising-edge effects below, which
+    // deliberately hold back when a reference is already open.
+    if (opts?.focus) {
+      setActiveTaskRef(ref);
+      setActiveTab('tasks');
+      setCompactPane('tasks');
+    }
+  }, []);
+
+  // Picking a task from the menu selects it and counts as using it.
+  const pickTask = useCallback((ref: string) => {
+    const now = Date.now();
+    setActiveTaskRef(ref);
+    setTaskRefs((prev) =>
+      prev.map((t) => (t.ref === ref ? { ...t, lastUsedAt: Math.max(t.lastUsedAt, now) } : t)),
+    );
+  }, []);
 
   const handleToolActivity = useCallback(
     (tool: ToolActivity) => {
@@ -645,7 +676,8 @@ export function ChatReferences({
   const hasReferences = effectiveActive !== null;
   const hasSkills = Boolean(skillsProjectId && skillsAvailableProjectId === skillsProjectId);
   // Pinned-first ordering: the session's own task sits at the top, then
-  // mentioned tasks in first-seen order.
+  // mentioned tasks in first-seen order. This picks the task shown when the
+  // person has chosen none, and stays put while the conversation streams.
   const orderedTasks = useMemo(
     () =>
       [...taskRefs].sort((a, b) => {
@@ -655,6 +687,14 @@ export function ChatReferences({
     [taskRefs],
   );
   const hasTasks = orderedTasks.length > 0;
+  const hasTaskMenu = orderedTasks.length > 1;
+  const taskRefList = useMemo(() => taskRefs.map((t) => t.ref), [taskRefs]);
+  const taskSummaries = useTaskMenuSummaries(taskRefList, hasTaskMenu);
+  // The menu lists them most recently used first.
+  const menuTasks = useMemo(
+    () => orderTasksByRecentUse(taskRefs, taskSummaries),
+    [taskRefs, taskSummaries],
+  );
   // The thread already shows these tasks' finished cards.
   const wrappedUpRefs = useMemo(
     () => new Set(taskRefs.filter((t) => t.wrappedUp).map((t) => t.ref)),
@@ -866,15 +906,16 @@ export function ChatReferences({
 
           {hasTasks && effectiveTaskRef && (
             <Tabs.Content className="chat-rail-compact-panel" value="tasks">
-              {orderedTasks.length > 1 && (
+              {hasTaskMenu && (
                 <div className="chat-rail-compact-picker-row">
                   <span className="muted small">Showing</span>
                   <TaskTabMenu
                     variant="picker"
-                    tasks={orderedTasks}
+                    tasks={menuTasks}
+                    summaries={taskSummaries}
                     activeRef={effectiveTaskRef}
                     selected
-                    onSelect={setActiveTaskRef}
+                    onSelect={pickTask}
                   />
                 </div>
               )}
@@ -975,18 +1016,19 @@ export function ChatReferences({
         <aside className="chat-rail-side">
           <div className="chat-rail-side-inner">
             {([hasTasks, hasReferences, hasSkills].filter(Boolean).length > 1 ||
-              orderedTasks.length > 1 ||
+              hasTaskMenu ||
               references.length > 1) && (
               <div className="chat-rail-section-tabs" role="tablist" aria-label="Chat panels">
                 {hasTasks &&
-                  (orderedTasks.length > 1 ? (
+                  (hasTaskMenu ? (
                     <TaskTabMenu
-                      tasks={orderedTasks}
+                      tasks={menuTasks}
+                      summaries={taskSummaries}
                       activeRef={effectiveTaskRef}
                       selected={activeTab === 'tasks'}
                       onOpen={() => setActiveTab('tasks')}
                       onSelect={(ref) => {
-                        setActiveTaskRef(ref);
+                        pickTask(ref);
                         setActiveTab('tasks');
                       }}
                     />
@@ -1205,9 +1247,7 @@ function TaskRailCard({
 
   const cb = task.craftbook;
   const effectiveStatus = taskEffectiveStatus(task);
-  const legacyTitleMatch = /^(.*) — \d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.exec(task.title);
-  const legacyGeneratedTitle = cb && legacyTitleMatch?.[1] === cb.id;
-  const displayTitle = legacyGeneratedTitle ? cb.name : task.title;
+  const displayTitle = taskDisplayTitle(task);
   const statusOptions: Array<Exclude<TaskStatus, 'draft'>> =
     task.origin?.kind === 'system-job'
       ? ['active', 'paused']
@@ -1421,22 +1461,34 @@ function formatTaskNoteTime(at: string): string {
 
 function TaskTabMenu({
   tasks,
+  summaries,
   activeRef,
   selected,
   onOpen,
   onSelect,
   variant = 'tab',
 }: {
+  /** Most recently used first. */
   tasks: TaskRef[];
+  summaries: ReadonlyMap<string, TaskMenuSummary>;
   activeRef: string | null;
   selected: boolean;
   onOpen?: () => void;
   onSelect: (ref: string) => void;
   variant?: 'tab' | 'picker';
 }) {
+  const debugMode = useDebugMode();
+  const [openOrder, setOpenOrder] = useState<readonly string[] | null>(null);
+  const shown = keepOpenMenuOrder(tasks, openOrder);
+  const pickerLabel = (() => {
+    if (!activeRef) return 'Choose task';
+    const { number, title } = taskMenuLabel(activeRef, summaries.get(activeRef));
+    return title ? `${number} ${title}` : number;
+  })();
   return (
     <DropdownMenu.Root
       onOpenChange={(open) => {
+        setOpenOrder(open ? tasks.map((task) => task.ref) : null);
         if (open) onOpen?.();
       }}
     >
@@ -1451,7 +1503,7 @@ function TaskTabMenu({
           }
           aria-selected={variant === 'tab' ? selected : undefined}
         >
-          <span>{variant === 'tab' ? 'Task' : (activeRef ?? 'Choose task')}</span>
+          <span>{variant === 'tab' ? 'Task' : pickerLabel}</span>
           <DropdownChevron className="chat-rail-section-tab-chevron" />
         </button>
       </DropdownMenu.Trigger>
@@ -1462,15 +1514,18 @@ function TaskTabMenu({
           align="start"
           aria-label="Choose task"
         >
-          {tasks.map((task) => {
+          {shown.map((task) => {
             const active = task.ref === activeRef;
+            const { number, title } = taskMenuLabel(task.ref, summaries.get(task.ref));
+            const name = title ? `${number} ${title}` : number;
+            const tooltip = debugMode ? [task.ref, title].filter(Boolean).join(' · ') : name;
             return (
               <DropdownMenu.Item
                 key={task.ref}
                 className={`app-nav-menu-item chat-rail-task-menu-item${active ? ' active' : ''}`}
                 aria-current={active ? 'true' : undefined}
                 onSelect={() => onSelect(task.ref)}
-                title={task.scoped ? `${task.ref} (this thread's task)` : task.ref}
+                title={task.scoped ? `${tooltip} (this thread's task)` : tooltip}
               >
                 <span className="chat-rail-menu-check" aria-hidden="true">
                   {active && (
@@ -1485,8 +1540,21 @@ function TaskTabMenu({
                     </svg>
                   )}
                 </span>
-                <code className="chat-rail-task-menu-ref">{task.ref}</code>
-                {task.scoped && <span className="chat-rail-task-menu-scope">This thread</span>}
+                {/* The spaces keep the row's accessible name readable; a flex
+                    row drops whitespace-only text from layout. */}
+                <span className="chat-rail-task-menu-num">{number}</span>
+                {title && (
+                  <>
+                    {' '}
+                    <span className="chat-rail-task-menu-title">{title}</span>
+                  </>
+                )}
+                {task.scoped && (
+                  <>
+                    {' '}
+                    <span className="chat-rail-task-menu-scope">This thread</span>
+                  </>
+                )}
               </DropdownMenu.Item>
             );
           })}

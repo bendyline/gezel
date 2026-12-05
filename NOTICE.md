@@ -448,7 +448,7 @@ under `licenses/native/` and is checked at packaging time by
 |---|---|---|---|
 | **llama.cpp** (`libgezel-llama`, compiled into the app) | same pin as the desktop engine | MIT | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) |
 | **ggml** | bundled with llama.cpp/whisper.cpp | MIT | [ggml-org/ggml](https://github.com/ggml-org/ggml) |
-| **whisper.cpp** (`libGezelSpeech`, speech-to-text) | commit `f049fff9` | MIT | [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) |
+| **whisper.cpp** (`libGezelSpeech`, speech-to-text) | `v1.9.6` (commit `96ec4d98`) | MIT | [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) |
 | **ONNX Runtime** (`libonnxruntime.so`, `onnxruntime.xcframework`) | `1.28.0` | MIT | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime), Microsoft's own Android AAR (Maven Central) and iOS framework (NuGet `Microsoft.ML.OnnxRuntime`) |
 | **Capacitor** (app shell, Android and iOS runtimes) | `8.5.2` | MIT | [ionic-team/capacitor](https://github.com/ionic-team/capacitor) |
 

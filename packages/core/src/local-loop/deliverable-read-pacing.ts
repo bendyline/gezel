@@ -1,6 +1,7 @@
 import type { FileTurnIntent } from '../schemas/file-turn-intent.js';
 import { canonicalToolName } from '../tools/tool-names.js';
 import { isImmediateFileWritePrompt } from './constrained-turn.js';
+import type { ActiveCraftbookStep } from './provider-contract.js';
 import { TurnAbortError } from './turn-abort-error.js';
 
 const DEFAULT_SOFT_READ_WARNING_AT = 5;
@@ -40,12 +41,33 @@ export interface DeliverableReadPaceResult {
 
 export interface DeliverableReadPaceTrackerOpts {
   targetPath?: string;
+  /**
+   * The tool the corrective tells the model to call. `null` names none, for
+   * a turn that offers no writer for the deliverable's drawer. Defaults to
+   * `write_file`.
+   */
+  writer?: string | null;
   softWarningAt?: number;
   hardAbortAt?: number;
 }
 
+/** What {@link DeliverableReadPaceTracker.forTurn} reads about the turn. */
+export interface DeliverableReadPaceTurn {
+  /**
+   * The turn's own text: the person's or the runtime's words and trusted
+   * preludes, never retrieved excerpts or saved pages
+   * (`SendAndWaitOpts.classifierText`).
+   */
+  text: string | undefined;
+  intent?: FileTurnIntent;
+  /** Every tool the turn offers. The corrective names a writer only from these. */
+  knownTools: ReadonlySet<string>;
+  step?: Pick<ActiveCraftbookStep, 'deliverableFile' | 'deliverableIsArtifact'>;
+}
+
 export class DeliverableReadPaceTracker {
   private readonly targetPath: string | undefined;
+  private readonly writer: string | null;
   private readonly softWarningAt: number;
   private readonly hardAbortAt: number;
   private readCount = 0;
@@ -61,19 +83,46 @@ export class DeliverableReadPaceTracker {
     return new DeliverableReadPaceTracker({ targetPath: intent?.path ?? extractTargetPath(text) });
   }
 
+  /**
+   * The tracker for a local provider's turn. The corrective names a writer
+   * the turn has, for the deliverable's drawer: it used to say `write_file`
+   * on an artifact step that had only `write_artifact` (pull-request-review,
+   * 2026-12-05), sending the model after a tool it could not call.
+   */
+  static forTurn(turn: DeliverableReadPaceTurn): DeliverableReadPaceTracker | null {
+    if (turn.intent?.kind === 'repair-file') return null;
+    const text = turn.text ?? '';
+    if (!turn.intent && !isFileDeliverableTurn(text)) return null;
+    return new DeliverableReadPaceTracker({
+      targetPath:
+        turn.intent?.path ?? extractTargetPath(text) ?? realPath(turn.step?.deliverableFile),
+      writer: paceWriter(turn.knownTools, turn.step),
+    });
+  }
+
   constructor(opts: DeliverableReadPaceTrackerOpts = {}) {
     this.targetPath = opts.targetPath?.trim() || undefined;
+    this.writer = opts.writer === undefined ? 'write_file' : opts.writer;
     this.softWarningAt = opts.softWarningAt ?? DEFAULT_SOFT_READ_WARNING_AT;
     this.hardAbortAt = opts.hardAbortAt ?? DEFAULT_HARD_READ_ABORT_AT;
   }
 
-  recordCall(toolName: string, output: string): DeliverableReadPaceResult {
+  /**
+   * `requiredInput` marks a read that opened only the step's declared
+   * inputs. Those reads are the procedure, not context-gathering, so they do
+   * not count toward the budget.
+   */
+  recordCall(
+    toolName: string,
+    output: string,
+    opts: { requiredInput?: boolean } = {},
+  ): DeliverableReadPaceResult {
     const canonicalName = canonicalToolName(toolName);
     if (WRITE_TOOL_NAMES.has(canonicalName)) {
       this.wrote = true;
       return { output, shouldAbort: false, readCount: this.readCount };
     }
-    if (this.wrote || !READ_ONLY_TOOL_NAMES.has(canonicalName)) {
+    if (this.wrote || !READ_ONLY_TOOL_NAMES.has(canonicalName) || opts.requiredInput) {
       return { output, shouldAbort: false, readCount: this.readCount };
     }
 
@@ -97,10 +146,11 @@ export class DeliverableReadPaceTracker {
 
   buildAbortMessage(providerLabel: string): string {
     const pathClause = this.targetPath ? ` \`${this.targetPath}\`` : '';
-    const call = this.targetPath
-      ? `write_file({ path: "${this.targetPath}", content: <draft from the files you already read> })`
-      : 'write_file({ path, content })';
-    return `[${providerLabel}] aborting — this file-deliverable turn made ${this.readCount} read-only tool calls without writing the expected file${pathClause}. You have enough context to produce a first draft. Your next message MUST start with \`${call}\`; do not call another read-only tool until the file exists.`;
+    const lead = `[${providerLabel}] aborting — this file-deliverable turn made ${this.readCount} read-only tool calls without writing the expected file${pathClause}. You have enough context to produce a first draft.`;
+    const call = this.writerCall('<draft from the files you already read>');
+    return call
+      ? `${lead} Your next message MUST start with \`${call}\`; do not call another read-only tool until the file exists.`
+      : `${lead} Write it next; do not call another read-only tool until the file exists.`;
   }
 
   /**
@@ -123,15 +173,33 @@ export class DeliverableReadPaceTracker {
 
   private warningText(kind: 'soft' | 'hard'): string {
     const pathClause = this.targetPath ? ` at \`${this.targetPath}\`` : '';
-    const call = this.targetPath
-      ? `write_file({ path: "${this.targetPath}", content: <draft from the files already read> })`
-      : 'write_file({ path, content })';
+    const call = this.writerCall('<draft from the files already read>');
     const lead =
       kind === 'hard'
         ? '[runtime] Read budget exhausted for this file deliverable.'
         : '[runtime] You are near the read budget for this file deliverable.';
-    return `${lead} Stop reading and write the expected file${pathClause}. Your next tool call must be \`${call}\`. You can refine it after the file exists.`;
+    const next = call ? ` Your next tool call must be \`${call}\`.` : '';
+    return `${lead} Stop reading and write the expected file${pathClause}.${next} You can refine it after the file exists.`;
   }
+
+  private writerCall(contentHint: string): string | null {
+    if (!this.writer) return null;
+    return this.targetPath
+      ? `${this.writer}({ path: "${this.targetPath}", content: ${contentHint} })`
+      : `${this.writer}({ path, content })`;
+  }
+}
+
+/**
+ * The writer for the deliverable's drawer, when the turn has it. A step
+ * names its drawer; a turn without a step is a workspace file.
+ */
+function paceWriter(
+  known: ReadonlySet<string>,
+  step: DeliverableReadPaceTurn['step'],
+): string | null {
+  const writer = step?.deliverableIsArtifact ? 'write_artifact' : 'write_file';
+  return known.has(writer) ? writer : null;
 }
 
 function truncateHardAbortOutput(output: string): string {

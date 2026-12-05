@@ -2,18 +2,22 @@
 id: project-views
 title: "Views: see what's in a folder"
 order: 7.45
-summary: The Views tab shows a project's files as a village, a diagram, shelves, a timeline, or the reports written about them.
+summary: The Views tab opens on a project's Overview, and shows its files as a village, a diagram, shelves, a timeline, or the reports written about them.
 ---
 
 # Views: see what's in a folder
 
-Once gezel has read a folder you added, the project's **Views** tab shows what
-it found. The tab is named after the view you last chose ("Gallery view").
-Click it again to pick another. Every view comes from gezel's index of the
-folder, so nothing is opened or changed to draw it.
+A project's **Views** tab opens on its **Overview**. Once gezel has read a
+folder you added, the tab also shows what it found there. The tab is named
+after the view you last chose ("Gallery view"), and reads **Overview** until
+you choose another. Click it again to pick another. Every view comes from
+gezel's index of the folder, so nothing is opened or changed to draw it.
 
 ## The views
 
+- **Overview** is the project at a glance: what it is, what gezel's first
+  look at the folder found, what happened lately, and the latest weekly
+  digest. Every project has one.
 - **Village** shows a codebase as a small town you come to know: each file is
   a building, and the streets are the files that use each other.
 - **Guide** says what each folder is for and which files the rest of the
@@ -36,8 +40,11 @@ folder, so nothing is opened or changed to draw it.
   taken. Choose a bar to see what happened in that stretch.
 
 Not every view suits every folder: a Pictures folder has no Guide or Diagram,
-for instance. A new project opens on the view that suits it: the Village for
-code, and the Gallery for pictures and documents.
+for instance, and a project with no folder of files has only its Overview.
+In the project's **Settings**, under **Project tabs**, **Overview** and
+**Other views** turn each part off. With the Overview off, a project opens on
+the view that suits it: the Village for code, and the Gallery for pictures
+and documents.
 
 ## One file, the same everywhere
 

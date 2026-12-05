@@ -19,7 +19,7 @@ import {
 } from '../schemas/api.js';
 import { normalizeStepGate } from '../schemas/gate.js';
 import type { Task, TaskCraftbookStep, TaskNote } from '../schemas/task.js';
-import { isOwnerStep } from '../task-execution.js';
+import { isOwnerStep, taskActiveAssignee } from '../task-execution.js';
 import { taskPersonName } from '../task-person-name.js';
 import { advanceHandoffNote, advanceStatusLine } from './advance-note.js';
 
@@ -532,8 +532,17 @@ export function writeTaskNoteText(
   return `Appended note ${note.id} to ${ref}${stepId ? `/${stepId}` : ''} at ${note.at}.`;
 }
 
-/** A completed `advance_task_step`: one plain sentence, then the bookkeeping. */
-export function advanceTaskStepText(ref: string, stepId: string, task: Task): string {
+/**
+ * A completed `advance_task_step`: one plain sentence, then the bookkeeping.
+ * `closingNote` is the note the finished step wrote; when the call finishes
+ * the task, its first line and where the result lives join the sentence.
+ */
+export function advanceTaskStepText(
+  ref: string,
+  stepId: string,
+  task: Task,
+  opts: { closingNote?: string } = {},
+): string {
   const active = task.craftbook.steps.find((s) => s.id === task.activeStepId);
   const assigneeId =
     active?.assignee?.kind === 'gezel' ? active.assignee.gezelId : active?.suggestedGezelId;
@@ -549,7 +558,54 @@ export function advanceTaskStepText(ref: string, stepId: string, task: Task): st
     taskTitle: taskPersonName(task),
     ownerStep: isOwnerStep(active),
   });
-  return `${statusLine}\n\nCompleted step "${stepId}" on ${ref}. Active step is now "${active?.name ?? task.activeStepId ?? '(none)'}".${handoffNote}`;
+  const closing = task.status === 'complete' ? finishedTaskClosing(task, opts.closingNote) : '';
+  return `${statusLine}${closing}\n\nCompleted step "${stepId}" on ${ref}. Active step is now "${active?.name ?? task.activeStepId ?? '(none)'}".${handoffNote}`;
+}
+
+const CLOSING_HEADLINE_MAX_CHARS = 140;
+
+/**
+ * What a finished task's last word adds for the person. A local model's step
+ * turn ends on `advance_task_step` and the result's first sentence becomes
+ * its reply, so a pull-request review's whole closing was "Finished "Deliver
+ * the verdict". It is complete." while its procedure asked to name the
+ * verdict and the report (2026-12-05).
+ */
+function finishedTaskClosing(task: Task, closingNote: string | undefined): string {
+  const firstLine =
+    closingNote
+      ?.split(/\r?\n/)
+      .map((line) =>
+        line
+          .replace(/^\s*#+\s*/, '')
+          .replace(/\*\*/g, '')
+          .trim(),
+      )
+      .find((line) => line.length > 0) ?? '';
+  const clipped =
+    firstLine.length > CLOSING_HEADLINE_MAX_CHARS
+      ? `${firstLine.slice(0, CLOSING_HEADLINE_MAX_CHARS - 1).trimEnd()}…`
+      : firstLine;
+  const headline = clipped && !/[.!?…]$/.test(clipped) ? `${clipped}.` : clipped;
+  const where = taskResultLocation(task);
+  return [
+    headline ? ` ${headline}` : '',
+    where ? ` The result is in \`${where.path}\` in the ${where.drawer}.` : '',
+  ].join('');
+}
+
+/** The deliverable of the last finished step that declared one. */
+function taskResultLocation(task: Task): { path: string; drawer: string } | null {
+  let latest: { path: string; artifact: boolean; at: string } | null = null;
+  for (const step of task.craftbook.steps) {
+    const file = step.advanceWhen?.file;
+    if (!file || !step.completedAt || file.includes('{{')) continue;
+    if (!latest || step.completedAt >= latest.at) {
+      latest = { path: file, artifact: step.advanceWhen?.artifact === true, at: step.completedAt };
+    }
+  }
+  if (!latest) return null;
+  return { path: latest.path, drawer: latest.artifact ? 'artifacts drawer' : 'project folder' };
 }
 
 /** The gate outcome of an `advance_task_step` that did not complete the step. */
@@ -852,17 +908,24 @@ export function listProjectsText(
   return listing ? `${summary}\n${listing}` : summary;
 }
 
-export function formatTaskLine(t: {
-  ref: string;
-  title: string;
-  status: string;
-  assignee: { kind: string; gezelId?: string };
-  activeStepId?: string;
-  craftbook: { steps: Array<{ id: string; name: string; completedAt?: string }> };
-  spawnsCraftbook?: { steps: Array<unknown> };
-  parentTaskRef?: string;
-}): string {
-  const who = t.assignee.kind === 'user' ? 'user' : t.assignee.gezelId;
+export function formatTaskLine(
+  t: Pick<Task, 'ref' | 'title' | 'status' | 'assignee' | 'activeStepId' | 'parentTaskRef'> & {
+    craftbook: {
+      steps: ReadonlyArray<
+        Pick<TaskCraftbookStep, 'id' | 'name' | 'assignee' | 'suggestedGezelId' | 'completedAt'>
+      >;
+    };
+    spawnsCraftbook?: { steps: ReadonlyArray<unknown> } | undefined;
+  },
+): string {
+  // Who is working it now. A stepwise step keeps its own owner, so the
+  // task-level assignee alone could name someone who is not on the work.
+  const owner = taskActiveAssignee(t);
+  const who = owner.kind === 'user' ? 'user' : owner.gezelId;
+  const pinned =
+    t.assignee.kind === 'gezel' && t.assignee.gezelId !== who
+      ? `; task assigned to ${t.assignee.gezelId}`
+      : '';
   const active = t.activeStepId
     ? t.craftbook.steps.find((s) => s.id === t.activeStepId)
     : undefined;
@@ -872,7 +935,7 @@ export function formatTaskLine(t: {
       ? `spawn craftbook (${t.spawnsCraftbook.steps.length} step blueprint)`
       : 'no active step';
   const parentLabel = t.parentTaskRef ? ` · child of ${t.parentTaskRef}` : '';
-  return `• ${t.ref} [${t.status}] (→ ${who}) — "${t.title}" · ${stepLabel}${parentLabel}`;
+  return `• ${t.ref} [${t.status}] (→ ${who}${pinned}) — "${t.title}" · ${stepLabel}${parentLabel}`;
 }
 
 export function listTasksText(tasks: readonly Parameters<typeof formatTaskLine>[0][]): string {
@@ -882,8 +945,12 @@ export function listTasksText(tasks: readonly Parameters<typeof formatTaskLine>[
   return tasks.length ? `${summary}\n${tasks.map(formatTaskLine).join('\n')}` : summary;
 }
 
-export function getTaskText(task: { ref: string }): string {
-  return `Loaded task ${task.ref}.\n${JSON.stringify(task, null, 2)}`;
+/**
+ * `lead` (core `taskStatusLead`) goes before the record: a long result is
+ * shown by its head and tail, and the status is what its reader needs.
+ */
+export function getTaskText(task: { ref: string }, lead: readonly string[] = []): string {
+  return `${[`Loaded task ${task.ref}.`, ...lead].join('\n')}\n${JSON.stringify(task, null, 2)}`;
 }
 
 export function addGezelToProjectText(gezelId: string, projectId: string, added: boolean) {

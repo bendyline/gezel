@@ -9,10 +9,21 @@ import type {
   Task,
 } from '@bendyline/gezel';
 import { formatNightShiftSummary, parseTaskRef, taskPausedCardDetail } from '@bendyline/gezel';
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { api } from '../api.js';
+import { runtimeCapabilities } from '../runtime-capabilities.js';
 import { openSettingsSection } from '../settings-nav.js';
 import { openAddFolder } from './AddFolderSheet.js';
+import { type ComposerConnectorHandle, ComposerConnectorStrip } from './ComposerConnectorStrip.js';
 import { CardNavigation, QuestionPrompt } from './QuestionPrompt.js';
 import { PermissionIcon, WorkspacePermissionForm } from './WorkspacePermissionForm.js';
 import { RenderedMarkdown } from './chat-bubbles.js';
@@ -22,6 +33,9 @@ import { questionChatTarget } from './question-nav.js';
 import { toolDisplayName } from './tool-display.js';
 
 type NpmDecision = NpmInstallApprovalDecision['decision'];
+
+/** A note's words reach the connector strip after this typing pause. */
+const NOTE_SETTLE_MS = 250;
 
 /**
  * Extract the package list from an `npm-install-approval` intent,
@@ -1391,6 +1405,14 @@ function PendingForm({
     () => null,
   );
   const [error, setError] = useQuestionDraft<string | null>(question.id, 'error', () => null);
+  // A web address in the note is saved here on Submit and given to the
+  // gezel's turn, as the composer does on Send (docs/prompt-connectors.md).
+  const connectorStripRef = useRef<ComposerConnectorHandle>(null);
+  const [connectorText, setConnectorText] = useState(writeIn);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setConnectorText(writeIn), NOTE_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [writeIn]);
 
   const toggleChoice = useCallback(
     (idx: number) => {
@@ -1421,6 +1443,9 @@ function PendingForm({
       setError(null);
       setSubmitting(true);
       try {
+        if (mode === 'submit' && writeIn.trim()) {
+          await connectorStripRef.current?.beforeSend(writeIn.trim());
+        }
         const updated = await api.answerQuestion(question.id, {
           ...(mode === 'submit' && selectedChoices.length > 0 ? { selectedChoices } : {}),
           ...(mode === 'submit' && writeIn.trim() ? { writeIn: writeIn.trim() } : {}),
@@ -1509,6 +1534,13 @@ function PendingForm({
           value={writeIn}
           onChange={(e) => setWriteIn(e.target.value)}
           disabled={submitting}
+        />
+      )}
+      {allowWriteIn && runtimeCapabilities().connections && (
+        <ComposerConnectorStrip
+          ref={connectorStripRef}
+          projectId={question.projectId}
+          text={connectorText}
         />
       )}
       {error && (

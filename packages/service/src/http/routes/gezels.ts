@@ -24,6 +24,7 @@ import { resetTemplateGezels } from '../../gezels/reset-templates.js';
 import { deriveGezelRoster, filterRoster, rankProjectsForGezel } from '../../gezels/roster.js';
 import { generateGezelIcon } from '../../icon/generator.js';
 import { sanitizeSvg } from '../../icon/sanitize.js';
+import { TaskFolderHandoffError } from '../../tasks/task-folder-handoff.js';
 import type { ServiceContext } from '../context.js';
 import { callerSessionId, withoutKeptLocalSessions } from '../kept-local-gate.js';
 import { buildTimeline } from './timeline.js';
@@ -396,6 +397,9 @@ export function gezelRoutes(ctx: ServiceContext): Hono {
         ...(res.deduplicated ? { deduplicated: true } : {}),
       });
     } catch (err) {
+      if (err instanceof TaskFolderHandoffError) {
+        return c.json({ error: err.code, hint: err.message }, 400);
+      }
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: message }, 400);
     }

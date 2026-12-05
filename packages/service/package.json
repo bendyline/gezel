@@ -101,7 +101,7 @@
     "@bendyline/gezel-script-runtime": "workspace:*",
     "@bendyline/gezel-script-stdlib": "workspace:*",
     "@bendyline/gezel-sdk": "workspace:*",
-    "@bendyline/gilde": "0.3.17",
+    "@bendyline/gilde": "0.3.18",
     "@bendyline/squisq": "2.14.6",
     "@bendyline/squisq-cli": "2.9.44",
     "@bendyline/squisq-formats": "2.8.29",

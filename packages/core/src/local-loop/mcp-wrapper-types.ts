@@ -167,6 +167,11 @@ export interface McpToolWrapper {
    * published none. A validator says what is wrong; only the schema
    * says what right looks like, and the translator needs both to turn
    * `expected object` into the object's actual field names.
+   *
+   * `declaredSchema` is the same schema as the server published it,
+   * before any `decorateTools`. It differs when a wrapper trimmed the
+   * wire (compact schemas strip every property description), and it is
+   * where a message finds what a missing field is for.
    */
   postProcessError?(
     toolName: string,
@@ -174,6 +179,7 @@ export interface McpToolWrapper {
     errorText: string,
     ctx: McpToolWrapperContext,
     inputSchema?: Record<string, unknown>,
+    declaredSchema?: Record<string, unknown>,
   ): Promise<string>;
   /**
    * Always-fires terminal hook. Invoked exactly once per call —

@@ -50,6 +50,24 @@ export function formatAnswerSeed(question: Question): string {
   return lines.join('\n');
 }
 
+const ANSWER_HEADER_LINE = /^\[Answer to: ".*"\]$/;
+
+/**
+ * The person's part of an answer seed: everything after its
+ * `[Answer to: "…"]` header, which quotes the gezel's question. Empty for a
+ * seed without that header (declined defaults, approval follow-ups), which
+ * carries no words of the person's. A turn that acts on what the person
+ * named in a message, such as a web address pasted into a note, reads this.
+ */
+export function answerSeedPersonText(seed: string): string {
+  const lines = seed.split('\n');
+  if (!lines.some((line) => ANSWER_HEADER_LINE.test(line))) return '';
+  return lines
+    .filter((line) => !ANSWER_HEADER_LINE.test(line))
+    .join('\n')
+    .trim();
+}
+
 /** Collapse a multi-line markdown prompt into a single quoted line for the
  *  envelope header. Caps length so the seed stays readable. */
 function oneLine(text: string, max = 200): string {

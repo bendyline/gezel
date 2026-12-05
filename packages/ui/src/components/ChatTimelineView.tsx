@@ -334,14 +334,14 @@ export function ChatTimelineView({
       // A tracked request's tracker is its card; the rail stays for the rest.
       if (m.taskRef && !trackedRefs.has(m.taskRef)) {
         const scoped = !!activeSessionId && m.sessionId === activeSessionId;
-        onTaskReference(m.taskRef, { scoped });
+        onTaskReference(m.taskRef, { scoped, at: m.at });
       }
       if (m.referencedTasks) {
         // A wrap-up shows the finished thing in the thread itself.
         const wrappedUp = m.synthetic === 'task-wrapup';
         for (const ref of m.referencedTasks) {
           if (trackedRefs.has(ref)) continue;
-          onTaskReference(ref, wrappedUp ? { wrappedUp } : undefined);
+          onTaskReference(ref, { at: m.at, ...(wrappedUp ? { wrappedUp } : {}) });
         }
       }
     }
@@ -4280,15 +4280,16 @@ export function ChatTimelineView({
         />,
       );
     }
-    // Top-level conversations keep the ordinary trigger→reply rail when
-    // their left gutter is clear. A session with visible child sessions
-    // always owns a full-height local trunk, even without replies, so the
-    // child elbows have a stable line to attach to. Nested leaf sessions
-    // suppress their turn rail in CSS: the tree edge already communicates
-    // containment, and drawing both was the source of the doubled line.
-    const railed =
-      sessionBranch?.hasChildren === true ||
-      (sessionDepth === 0 && item.replies.length > 0 && (!item.root || !item.root.msg.from));
+    // An ordinary conversation draws its trigger→reply rail on the right,
+    // from the reply column (CSS). A session whose child sessions are drawn
+    // as a tree owns a full-height left trunk instead, even without
+    // replies, so the child elbows have a stable line to attach to. A
+    // top-level session whose children are folded into Working notes has
+    // no elbows out here, so it keeps the right rail like any other.
+    // Nested leaf sessions suppress their turn rail in CSS: the tree edge
+    // already communicates containment, and drawing both was the source of
+    // the doubled line.
+    const railed = sessionBranch?.hasChildren === true && !(foldNested && sessionDepth === 0);
     out.push(
       <div
         key={`thread:${sid}:${item.at}`}

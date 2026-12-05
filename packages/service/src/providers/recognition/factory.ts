@@ -109,7 +109,7 @@ export async function createRecognitionProvider(
             // read what it returns about their images.
             '--cors-origins',
             'localhost',
-            '--no-webui',
+            '--no-ui',
           ],
           env: { LLAMA_API_KEY: engineApiKey() },
           baseUrl: `http://127.0.0.1:${port}`,

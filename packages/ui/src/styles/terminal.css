@@ -59,6 +59,46 @@
   color: var(--color-muted, #999);
 }
 
+/* "completed 5 minutes ago". It belongs in the empty gutter to the right of
+ * the output card (an assistant row is capped at 92% of the timeline), and
+ * sits at the right end of the header only where that gutter is too narrow
+ * for "12 minutes ago". The breakpoint is that width worked back through the
+ * 8% gutter and the timeline's padding. Muted, unboxed, and in the UI face:
+ * it annotates the run rather than being part of its output. */
+.terminal-group-output > .terminal-group-header {
+  /* A narrow card wraps the time onto its own line rather than overflow. */
+  flex-wrap: wrap;
+  row-gap: 0.15rem;
+}
+
+.terminal-completed-at {
+  margin-left: auto;
+  font-family: var(--font-ui);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+@container chat-timeline (min-width: 1360px) {
+  .terminal-completed-at {
+    /* The containing block is the `.msg` card (position: relative), so 100%
+     * is its width and 8/92 of it is the gutter beside it. */
+    position: absolute;
+    left: 100%;
+    bottom: 0;
+    box-sizing: border-box;
+    width: calc(100% * 8 / 92);
+    margin-left: 0;
+    padding-left: 0.6rem;
+    font-size: var(--text-xs);
+    line-height: 1.35;
+    /* Breaks between "completed" and the time, never inside the time. */
+    white-space: normal;
+  }
+  .terminal-completed-ago {
+    white-space: nowrap;
+  }
+}
+
 /* In-flight bubble cues. The pulsing running-pill signals
  * activity without burning frames (single 1.5s opacity loop). */
 .terminal-running-pill {

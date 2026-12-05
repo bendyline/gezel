@@ -1,13 +1,23 @@
-import type { ProjectViewId } from '@bendyline/gezel';
+import { OVERVIEW_PROJECT_VIEW, type ProjectViewId } from '@bendyline/gezel';
 import { type ComponentType, type LazyExoticComponent, lazy } from 'react';
 import type { ProjectViewDefinition, ProjectViewProps } from './types.js';
 
 /**
  * Every view this build can show in the project Views tab, in menu order.
  * Adding one is an entry here plus its folder; which projects it suits is
- * core's `projectViewApplies`, so the rule is the same on every host.
+ * core's `projectViewApplies`, so the rule is the same on every host. The
+ * Overview comes first: a project opens on it until the person picks another.
  */
 export const PROJECT_VIEWS: readonly ProjectViewDefinition[] = [
+  {
+    id: OVERVIEW_PROJECT_VIEW,
+    label: 'Overview',
+    tabLabel: 'Overview',
+    hint: 'The project at a glance, and what happened lately',
+    icon: 'overview',
+    inspector: false,
+    load: () => import('./overview/index.js'),
+  },
   {
     id: 'guide',
     label: 'Guide',
@@ -62,8 +72,21 @@ export const PROJECT_VIEWS: readonly ProjectViewDefinition[] = [
 /** The ids this build offers, for core's availability rules. */
 export const OFFERED_PROJECT_VIEWS: readonly ProjectViewId[] = PROJECT_VIEWS.map((v) => v.id);
 
+/**
+ * Every offered view but the Overview: the ones that read the project's files
+ * and pages, which Project Settings shows or hides together as "Other views".
+ */
+export const OTHER_PROJECT_VIEWS: readonly ProjectViewId[] = OFFERED_PROJECT_VIEWS.filter(
+  (id) => id !== OVERVIEW_PROJECT_VIEW,
+);
+
 export function projectViewDefinition(id: ProjectViewId): ProjectViewDefinition | undefined {
   return PROJECT_VIEWS.find((v) => v.id === id);
+}
+
+/** What the Views tab reads while this view shows: "Village view", or the view's own tab label. */
+export function projectViewTabLabel(definition: ProjectViewDefinition): string {
+  return definition.tabLabel ?? `${definition.label} view`;
 }
 
 const lazyViews = new Map<ProjectViewId, LazyExoticComponent<ComponentType<ProjectViewProps>>>();

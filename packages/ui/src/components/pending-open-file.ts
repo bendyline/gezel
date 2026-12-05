@@ -23,6 +23,11 @@ export interface OpenFileIntent {
   startMs?: number;
   /** Opened from a pending question's document; the viewer offers the way back. */
   fromQuestion?: boolean;
+  /**
+   * Hide the output pane for this visit so the file has the room (Home's
+   * Recent work). The project's saved choice is unchanged.
+   */
+  hideOutput?: boolean;
 }
 
 interface StoredIntent extends OpenFileIntent {

@@ -131,6 +131,11 @@ export {
   windowsHeadlessSpawnOptions,
 } from './console-detach.js';
 export { DISABLE_DEBUG_SIGNAL_FLAG, debugSignalLockArgs } from './debug-signal.js';
+export {
+  isInheritedEngineSetting,
+  nativeEngineEnv,
+  withoutInheritedEngineSettings,
+} from './engine-env.js';
 export type { FileFingerprint } from './file-fingerprint.js';
 export { fileFingerprint, sameFileFingerprint } from './file-fingerprint.js';
 export type { LockIdentity } from './lock-identity.js';

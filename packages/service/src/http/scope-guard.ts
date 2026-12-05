@@ -737,6 +737,11 @@ async function isSessionRouteAllowed(
     if (path === '/api/memory/lessons' && method !== 'GET') {
       return sessionDeny('editing lessons requires a first-party client');
     }
+    // Both spend model time and decide what the crew is told from then on. A
+    // coordinator is a session too: it must not distill its own prompt.
+    if (path === '/api/memory/extract' || path === '/api/memory/lessons/distill') {
+      return sessionDeny('memory extraction and lessons distillation need a first-party client');
+    }
     // Notes about the person reach every gezel's prompt in every project, so
     // only the person's own turn may write one — coordinators included. A
     // worker that read something about them in a page, an email, or a

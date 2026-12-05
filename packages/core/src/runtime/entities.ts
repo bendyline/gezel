@@ -61,6 +61,7 @@ export function sessionSummary(session: ChatSession): ChatSessionSummary {
   }
   return ChatSessionSummarySchema.parse({
     ...session,
+    messageCount: session.messages.length,
     title:
       session.title === NEW_THREAD_TITLE
         ? (deriveThreadTitleFromMessages(session.messages, { requireCompletedTurn: true }) ??

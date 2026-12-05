@@ -1,5 +1,6 @@
 import {
   type InferProjectForPathResponse,
+  OVERVIEW_PROJECT_VIEW,
   describeFolderNightWork,
   forbiddenFolderPlainName,
 } from '@bendyline/gezel';
@@ -81,7 +82,7 @@ export function AddFolderSheet() {
       });
       setOpen(false);
       if (res.project) {
-        requestProjectSection(res.project.id, 'overview');
+        requestProjectSection(res.project.id, { section: 'views', view: OVERVIEW_PROJECT_VIEW });
         navigateToTab({ kind: 'project', id: res.project.id });
       }
     } catch (err) {

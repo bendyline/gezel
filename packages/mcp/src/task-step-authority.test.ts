@@ -4,6 +4,7 @@ import {
   checkInTurnResult,
   sessionReboundToCurrentPass,
   staleTaskStepRefusal,
+  taskFolderHandoffResult,
   taskStepMutationRejection,
 } from './task-step-authority.js';
 
@@ -90,6 +91,15 @@ describe('staleTaskStepRefusal', () => {
     expect(result?.isError).toBe(true);
     expect(JSON.stringify(result?.content)).toContain(hint);
     expect(checkInTurnResult(new Error('boom'))).toBeNull();
+  });
+
+  it('returns a file handoff into a task folder as final, with the daemon’s reason', () => {
+    const hint = '"tasks/22/outline.md" is inside task default/22\'s artifacts folder "tasks/22/".';
+    const result = taskFolderHandoffResult(apiError({ error: 'task_folder_handoff_denied', hint }));
+    expect(result?.isError).toBe(true);
+    expect(JSON.stringify(result?.content)).toContain('task_folder_handoff_denied');
+    expect(JSON.stringify(result)).not.toContain('"retryable":true');
+    expect(taskFolderHandoffResult(apiError({ error: 'forbidden', hint }))).toBeNull();
   });
 });
 

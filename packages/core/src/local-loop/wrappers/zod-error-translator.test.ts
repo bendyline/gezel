@@ -52,6 +52,79 @@ describe('ZodErrorTranslator', () => {
     expect(out).not.toContain('"code": "invalid_type"');
   });
 
+  describe('says what a missing field holds', () => {
+    // Inkling 2 Mini, 2026-12-04: `replace_in_file` with `path` and
+    // `replace` only. The wire it was shown (compact schemas) carried no
+    // description of `find`, and a bare "Missing required fields: `find`"
+    // got the same call back.
+    const raw =
+      'Invalid arguments for tool replace_in_file: Invalid input: expected string, received undefined at find';
+    const shown = {
+      type: 'object',
+      properties: {
+        path: { type: 'string' },
+        find: { type: 'string' },
+        replace: { type: 'string' },
+      },
+      required: ['path', 'find', 'replace'],
+    };
+    const declared = {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Workspace path.' },
+        find: {
+          type: 'string',
+          description: 'Existing text to replace, copied exactly from the file',
+        },
+        replace: { type: 'string', description: 'New content for the matched region.' },
+      },
+      required: ['path', 'find', 'replace'],
+    };
+    const args = { path: 'index.html', replace: 'let saved = 0;' };
+
+    it('reads the declared schema when the shown one was trimmed', async () => {
+      const out = await ZodErrorTranslator.postProcessError!(
+        'replace_in_file',
+        args,
+        raw,
+        ctx,
+        shown,
+        declared,
+      );
+      expect(out).toContain(
+        'Missing required fields: `find`. `find`: Existing text to replace, copied exactly from the file.',
+      );
+      expect(out).not.toContain('Workspace path');
+      expect(out).not.toContain('matched region');
+    });
+
+    it('prefers what the model was shown, and stays as before with no description', async () => {
+      const shownWithText = {
+        ...shown,
+        properties: { ...shown.properties, find: { type: 'string', description: 'Shown text.' } },
+      };
+      const preferred = await ZodErrorTranslator.postProcessError!(
+        'replace_in_file',
+        args,
+        raw,
+        ctx,
+        shownWithText,
+        declared,
+      );
+      expect(preferred).toContain('`find`: Shown text.');
+      expect(preferred).not.toContain('copied exactly');
+
+      const bare = await ZodErrorTranslator.postProcessError!(
+        'replace_in_file',
+        args,
+        raw,
+        ctx,
+        shown,
+      );
+      expect(bare).toContain('Missing required fields: `find`. Retry `replace_in_file`');
+    });
+  });
+
   it('flags too_short separately from missing', async () => {
     const raw = `Invalid arguments for tool create_project: [
   {"code":"too_small","minimum":60,"path":["about"],"message":"String must contain at least 60 character(s)"}

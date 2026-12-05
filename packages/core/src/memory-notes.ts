@@ -41,6 +41,38 @@ export function noteRepeatsInMessage(note: MemoryNote, message: string | undefin
   return Boolean(wrong && normalize(message).includes(normalize(wrong)));
 }
 
+/**
+ * e-folding constant (days) for a status note's weight:
+ * `effective = score * exp(-age / TAU)`. A status note says what is true right
+ * now, so a week keeps about 37% of its weight and two weeks about 13%; with
+ * a recall floor near 0.45 even a perfect match ages out in about six days.
+ * Facts, decisions and preferences are durable and do not decay.
+ */
+export const STATUS_DECAY_TAU_DAYS = 7;
+
+/**
+ * Whole days between a YYYY-MM-DD day stamp and `now` (UTC midnights).
+ * Unparseable input → 0, i.e. no decay — the safe fallback.
+ */
+export function ageInDays(day: string, now: Date): number {
+  const parsed = Date.parse(`${day}T00:00:00Z`);
+  if (Number.isNaN(parsed)) return 0;
+  const nowUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return Math.max(0, Math.round((nowUtcMidnight - parsed) / (24 * 60 * 60 * 1000)));
+}
+
+/** Recency-decayed score for a status note; identity for every other kind. */
+export function decayedScore(score: number, kind: string | undefined, ageDays: number): number {
+  if (kind !== 'status') return score;
+  return score * Math.exp(-ageDays / STATUS_DECAY_TAU_DAYS);
+}
+
+function agePhrase(ageDays: number): string {
+  if (ageDays <= 0) return 'today';
+  if (ageDays === 1) return '1 day ago';
+  return `${ageDays} days ago`;
+}
+
 const SCOPE_LABEL: Record<MemoryScope, string> = {
   gezel: 'Your note',
   project: 'Project note',
@@ -50,14 +82,19 @@ const SCOPE_LABEL: Record<MemoryScope, string> = {
 /**
  * `- About the person (pref, 2026-10-01): Prefers short exchanges.` The kind
  * is named unless it is a plain fact: a `correction` read as one is what makes
- * a recurring mistake recognisable as recurring.
+ * a recurring mistake recognisable as recurring. A status note says how old it
+ * is in words ("As of 10 days ago: …"): models read tense and age far better
+ * than a date, and a status is only ever true as of when it was written.
  */
-export function memoryNoteLine(note: MemoryNote, message?: string): string {
+export function memoryNoteLine(note: MemoryNote, message?: string, now: Date = new Date()): string {
   const meta = [note.kind && note.kind !== 'fact' ? note.kind : undefined, note.day]
     .filter(Boolean)
     .join(', ');
   const repeated = noteRepeatsInMessage(note, message) ? ' — this message repeats it' : '';
-  return `- ${SCOPE_LABEL[note.scope]}${meta ? ` (${meta})` : ''}${repeated}: ${note.text.replace(/\s+/g, ' ').trim()}`;
+  const text = note.text.replace(/\s+/g, ' ').trim();
+  const asOf =
+    note.kind === 'status' && note.day ? `As of ${agePhrase(ageInDays(note.day, now))}: ` : '';
+  return `- ${SCOPE_LABEL[note.scope]}${meta ? ` (${meta})` : ''}${repeated}: ${asOf}${text}`;
 }
 
 /** The notes block, with any mistake the message repeats listed first. */
@@ -111,6 +148,102 @@ export function shownPersonNoteEntries<T extends PersonNoteEntry>(
     selectPersonNotes(entries, maxChars).map((text) => text.toLocaleLowerCase()),
   );
   return entries.filter((entry) => shown.has(personNoteText(entry.text).toLocaleLowerCase()));
+}
+
+/** The kinds of a gezel's own note that say how it should work from now on. */
+const STANDING_LESSON_KINDS: ReadonlySet<MemoryKind> = new Set(['pref', 'correction', 'example']);
+
+export interface OwnNoteEntry extends PersonNoteEntry {
+  /** `YYYY-MM-DDTHH:MM`, when the note was written. */
+  at: string;
+}
+
+/**
+ * How far a gezel's lessons have been distilled: the `at` of the newest note
+ * read, and the notes read at that same minute. A note's time is kept to the
+ * minute and an extraction saves several at once, so the minute alone would
+ * skip a note saved just after a distillation, in the minute it ran.
+ */
+export interface LessonsWatermark {
+  through: string;
+  /** Normalized text of the notes read at `through`. */
+  edge?: readonly string[];
+}
+
+/** The text a watermark's edge records for a note. */
+export function watermarkEdgeText(text: string): string {
+  return personNoteText(text).toLocaleLowerCase();
+}
+
+/** Whether a note was written after the lessons were last distilled. */
+export function isUndistilledNote(
+  entry: Pick<OwnNoteEntry, 'at' | 'text'>,
+  mark: LessonsWatermark | undefined,
+): boolean {
+  if (!mark) return true;
+  if (entry.at > mark.through) return true;
+  return entry.at === mark.through && !(mark.edge ?? []).includes(watermarkEdgeText(entry.text));
+}
+
+/** The watermark after reading `entries`, oldest first; undefined when there were none. */
+export function watermarkAfter(
+  entries: readonly Pick<OwnNoteEntry, 'at' | 'text'>[],
+  previous?: LessonsWatermark,
+): LessonsWatermark | undefined {
+  const last = entries.at(-1);
+  if (!last) return previous;
+  const atEdge = entries
+    .filter((entry) => entry.at === last.at)
+    .map((e) => watermarkEdgeText(e.text));
+  const carried = previous?.through === last.at ? (previous.edge ?? []) : [];
+  return { through: last.at, edge: [...new Set([...carried, ...atEdge])] };
+}
+
+/**
+ * A gezel's own preferences, corrections and worked examples written after
+ * its lessons were last distilled, newest first, within `maxChars`. Lessons
+ * are shown to every session; these would otherwise reach one only when a
+ * message happened to resemble them, and "write a module" shares no words
+ * with "use snake_case". Distillation folds them into the lessons, after
+ * which they stop appearing here. No watermark shows them all.
+ */
+export function selectPendingLessonNotes(
+  entries: readonly OwnNoteEntry[],
+  distilled: LessonsWatermark | undefined,
+  maxChars: number,
+): string[] {
+  const pending = entries
+    .filter((entry) => entry.kind !== undefined && STANDING_LESSON_KINDS.has(entry.kind))
+    .filter((entry) => isUndistilledNote(entry, distilled))
+    .sort((a, b) => b.at.localeCompare(a.at));
+  return selectPersonNotes(
+    pending.map((entry) => ({ ...entry, kind: 'pref' as const })),
+    maxChars,
+  );
+}
+
+/** The entries whose words {@link selectPendingLessonNotes} shows: what a session was shown. */
+export function shownPendingLessonEntries<T extends OwnNoteEntry>(
+  entries: readonly T[],
+  distilled: LessonsWatermark | undefined,
+  maxChars: number,
+): T[] {
+  const shown = new Set(
+    selectPendingLessonNotes(entries, distilled, maxChars).map((text) => text.toLocaleLowerCase()),
+  );
+  return entries.filter(
+    (entry) =>
+      isUndistilledNote(entry, distilled) &&
+      shown.has(personNoteText(entry.text).toLocaleLowerCase()),
+  );
+}
+
+/** The lessons document with the notes that are not in it yet, for the prompt's lessons block. */
+export function lessonsWithPendingNotes(lessons: string, pending: readonly string[]): string {
+  const doc = lessons.trim();
+  if (pending.length === 0) return doc;
+  const recent = `Recent notes, not yet folded into your lessons:\n${pending.map((note) => `- ${note}`).join('\n')}`;
+  return doc ? `${doc}\n\n${recent}` : recent;
 }
 
 export interface PersonNoteEntry {

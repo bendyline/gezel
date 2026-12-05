@@ -2895,31 +2895,57 @@ body.chat-rail-resizing webview {
   overflow-clip-margin: 1.5rem;
 }
 
-/* The reply column. The warm left rail + indent are the "these hang
-   off the message above" cue — same visual family as the handoff
-   bubble's dashed warm border. Total left inset (margin + rail +
-   padding) must equal `--thread-indent`; the sticky context header
-   subtracts the same variable to stay edge-aligned with the bubbles
-   inside this column. The 7px margin centers the 2px rail at x=8px —
-   directly under the session divider's flush-left 16px gezel icon. */
+/* The reply column. The warm rail on the right is the "these hang off
+   the message above" cue: it drops from under the person's right-aligned
+   message, so the replies keep the column's left edge and line up with
+   the composer. The gutter it sits in is `--thread-indent` wide (7px +
+   2px rail + padding), centering the rail 8px in from the right edge,
+   which keeps it clear of the reply's hover actions in the 8% gutter.
+   The sticky context header measures the bubble, so it needs no inset. */
 .timeline-thread-replies {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
   min-width: 0;
-  margin-left: 7px;
-  border-left: 2px solid
-    var(--timeline-tree-line, color-mix(in srgb, var(--wash-tint) 28%, transparent));
-  padding-left: calc(var(--thread-indent, 1.05rem) - 7px - 2px);
+  position: relative;
+  padding-right: var(--thread-indent, 1.05rem);
 }
 
-/* Threads whose left gutter is clear top-to-bottom (right-aligned user
-   root, or no root at all) draw the rail as one full-height line on the
-   thread itself, so it starts level with the trigger message instead of
-   appearing abruptly below it. The reply column's own border goes
-   transparent — keeping its layout contribution — so the translucent
-   line doesn't double-stack. Handoff-rooted threads stay on the border
-   rail: their trigger bubble is left-aligned and would sit on the line. */
+.timeline-thread-replies::after {
+  content: "";
+  position: absolute;
+  right: 7px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--timeline-tree-line, color-mix(in srgb, var(--wash-tint) 28%, transparent));
+  pointer-events: none;
+}
+
+/* Under a trigger message the rail climbs through the thread's 0.45rem
+   gap so it hangs from the message rather than starting below it. */
+.timeline-thread:not(.timeline-thread-rootless) > .timeline-thread-replies::after {
+  top: -0.45rem;
+}
+
+/* A session whose child sessions are drawn as a tree (debug mode, or
+   inside Working notes) keeps a left trunk instead: the children's elbows
+   attach at x=8px, directly under the session divider's flush-left 16px
+   gezel icon. The trunk is one full-height line on the thread itself, so
+   it starts level with the trigger message; the reply column keeps the
+   matching left inset (margin + transparent rail + padding equal
+   `--thread-indent`) and drops its right rail. */
+.timeline-thread-railed > .timeline-thread-replies {
+  margin-left: 7px;
+  border-left: 2px solid transparent;
+  padding-left: calc(var(--thread-indent, 1.05rem) - 7px - 2px);
+  padding-right: 0;
+}
+
+.timeline-thread-railed > .timeline-thread-replies::after {
+  display: none;
+}
+
 .timeline-thread-railed::before {
   content: "";
   position: absolute;
@@ -2929,10 +2955,6 @@ body.chat-rail-resizing webview {
   width: 2px;
   background: var(--timeline-tree-line, color-mix(in srgb, var(--wash-tint) 28%, transparent));
   pointer-events: none;
-}
-
-.timeline-thread-railed > .timeline-thread-replies {
-  border-left-color: transparent;
 }
 
 /* A session with visible children owns the trunk they branch from. When a
@@ -3254,6 +3276,11 @@ button.timeline-session-divider-child::before {
   margin-left: 0;
   border-left: 0;
   padding-left: 0;
+  padding-right: 0;
+}
+
+.timeline-session-subthread:not(.timeline-session-parent) > .timeline-thread-replies::after {
+  display: none;
 }
 
 /* Tree guide geometry is relative to the already-indented child node. `up-1`
@@ -3734,14 +3761,20 @@ button.timeline-session-divider-child::before {
   color: var(--accent-text);
 }
 
-.chat-rail-task-menu-ref {
+/* Numbers right-aligned in a shared column so the titles line up. */
+.chat-rail-task-menu-num {
+  flex: 0 0 auto;
+  min-width: 3.5ch;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.chat-rail-task-menu-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  background: transparent;
-  padding: 0;
-  font-size: var(--text-xs);
 }
 
 .chat-rail-task-menu-scope {
@@ -4677,9 +4710,10 @@ button.timeline-session-divider-child::before {
 /* ── Working notes ───────────────────────────────────────────────────
    The sessions a turn launched (a task's workers), folded into one quiet
    line in every conversation outside debug mode. The transcript is inside. */
-/* Indented like the reply column and the request tracker above it. */
+/* Aligned with the reply column and the request tracker above it: on the
+   left edge, clear of the rail's gutter on the right. */
 .timeline-working-notes {
-  margin: 0.35rem 0 0.35rem var(--thread-indent, 1.05rem);
+  margin: 0.35rem var(--thread-indent, 1.05rem) 0.35rem 0;
   border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--surface) 70%, transparent);

@@ -1,5 +1,7 @@
 import type { ScriptTemplateId } from '@bendyline/gezel';
+import { GezelApiError } from '@bendyline/gezel-client';
 import { useEffect, useState } from 'react';
+import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { Dialog } from '../primitives/index.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
@@ -25,6 +27,12 @@ interface TemplateCard {
 }
 
 const TEMPLATES: TemplateCard[] = [
+  {
+    id: 'blank',
+    title: 'Start blank',
+    blurb: 'Just the skeleton every script needs.',
+    requires: [],
+  },
   {
     id: 'post-message',
     title: 'Post a message when a phase starts',
@@ -55,12 +63,6 @@ const TEMPLATES: TemplateCard[] = [
     blurb: 'Reads a task and answers a question about it.',
     requires: ['llm', 'tasks.read'],
   },
-  {
-    id: 'blank',
-    title: 'Start blank',
-    blurb: 'Just the skeleton every script needs.',
-    requires: [],
-  },
 ];
 
 function suggestName(description: string): string {
@@ -73,6 +75,17 @@ function suggestName(description: string): string {
   const name = words.join('-');
   return /^[a-z]/.test(name) ? name : name ? `do-${name}` : '';
 }
+
+/**
+ * The name used when the person typed neither a name nor a description.
+ * The description is optional, so Create must work without it.
+ */
+function templateName(template: ScriptTemplateId): string {
+  return template === 'blank' ? 'new-script' : template;
+}
+
+/** How many numbered variants of a suggested name to try before giving up. */
+const MAX_NAME_SUFFIX = 20;
 
 export function NewScriptDialog({
   open,
@@ -111,33 +124,49 @@ export function NewScriptDialog({
     }
   }, [open]);
 
-  const effectiveName = nameTouched || name ? name : suggestName(description);
+  const suggested = !nameTouched && !name;
+  const effectiveName = suggested ? suggestName(description) || templateName(template) : name;
   const nameValid = /^[a-zA-Z][\w-]*$/.test(effectiveName);
 
   const create = async (withAiDraft: boolean) => {
     if (busy || !nameValid) return;
     setBusy(true);
     setError(null);
-    try {
+    const save = (scriptName: string) => {
       const body = {
-        name: effectiveName,
+        name: scriptName,
         ...(description.trim() ? { description: description.trim() } : {}),
         // AI drafts start from the blank skeleton; the editor fills it in.
         template: withAiDraft ? 'blank' : template,
       };
-      await (scope === 'user'
+      return scope === 'user'
         ? api.createUserScript(body)
-        : api.createProjectScript(projectId, body));
+        : api.createProjectScript(projectId, body);
+    };
+    try {
+      // A name the person typed is theirs: a clash is reported. A name we
+      // suggested gets a number instead, since they never chose it.
+      let scriptName = effectiveName;
+      for (let suffix = 2; ; suffix++) {
+        try {
+          await save(scriptName);
+          break;
+        } catch (err) {
+          const taken = err instanceof GezelApiError && err.status === 409;
+          if (!taken || !suggested || suffix > MAX_NAME_SUFFIX) throw err;
+          scriptName = `${effectiveName}-${suffix}`;
+        }
+      }
       if (withAiDraft && description.trim()) {
         // Same key the editor derives from its own scope + tab payload.
         setPendingDraft(
-          `${scope ? `${scope}:` : ''}${projectId}/${effectiveName}`,
+          `${scope ? `${scope}:` : ''}${projectId}/${scriptName}`,
           description.trim(),
         );
       }
-      onCreated(effectiveName);
+      onCreated(scriptName);
     } catch (err) {
-      setError((err as Error).message);
+      setError(apiErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -178,6 +207,24 @@ export function NewScriptDialog({
                 disabled={busy}
               />
             </label>
+            <label className="new-script-field">
+              <span>Name</span>
+              <input
+                type="text"
+                value={effectiveName}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setNameTouched(true);
+                }}
+                placeholder="summarize-and-post"
+                disabled={busy}
+              />
+              {effectiveName && !nameValid && (
+                <span className="scripts-view__error small">
+                  Names start with a letter and use only letters, digits, dashes, underscores.
+                </span>
+              )}
+            </label>
             {capabilities.scriptAiDrafting && (
               <div className="new-script-ai">
                 <button
@@ -210,25 +257,6 @@ export function NewScriptDialog({
                 </button>
               ))}
             </div>
-
-            <label className="new-script-field">
-              <span>Name</span>
-              <input
-                type="text"
-                value={effectiveName}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setNameTouched(true);
-                }}
-                placeholder="summarize-and-post"
-                disabled={busy}
-              />
-              {effectiveName && !nameValid && (
-                <span className="scripts-view__error small">
-                  Names start with a letter and use only letters, digits, dashes, underscores.
-                </span>
-              )}
-            </label>
 
             {error && <p className="scripts-view__error">{error}</p>}
           </div>

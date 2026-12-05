@@ -160,6 +160,12 @@ export interface ResolveSessionToolSurfaceOptions {
   rolesAsTools?: boolean;
   /** `tools.work-routing`: a Meester routes through suggest_work / start_work. */
   workRouting?: boolean;
+  /**
+   * A task launched from this session is still active or paused in its
+   * project. The kickoff clamp then keeps the task tools, so the thread can
+   * still see and steer the work it started.
+   */
+  liveLaunchedTask?: boolean;
   /** Current gezel owns this project (`project.voormanGezelId === gezelId`). */
   isProjectVoorman?: boolean;
   webSearchProvider?: WebSearchBackendName;
@@ -835,6 +841,7 @@ export async function resolveSessionToolSurface(
   if (projectOrchestrationConstrained) {
     allowlist = constrainAllowlistForProjectOrchestration(allowlist, {
       ...(opts.rolesAsTools ? { rolesAsTools: true } : {}),
+      ...(opts.liveLaunchedTask ? { keepTaskOversight: true } : {}),
       suppressRoleDelegation: sessionContainsRemoteRepoIntakeRequest(
         opts.session,
         opts.latestUserMessage,
@@ -1079,6 +1086,20 @@ const MEESTER_PROJECT_ORCHESTRATION_TOOLS = [
   'save_memory',
   'search_history',
   'search_sessions',
+] as const;
+
+// What the clamp keeps while a task this thread launched is still running.
+// The clamp predates the Meester running craftbooks in Default, where it is
+// the only overseer: on 2026-12-04 a gezel's report-back turned the clamp on
+// and took every task tool away, so the Meester could only ask the person
+// about a step it could no longer even read.
+const TASK_OVERSIGHT_TOOLS = [
+  'list_tasks',
+  'get_task',
+  'read_task_notes',
+  'manage_task',
+  'assign_task',
+  'write_task_note',
 ] as const;
 
 // Self-check tools exempt from the per-tier tool-cap, kept for every role and
@@ -1789,9 +1810,11 @@ export function projectOrchestrationConstraintActive(opts: {
 
 function constrainAllowlistForProjectOrchestration(
   allowlist: Set<string> | null,
-  opts?: { rolesAsTools?: boolean; suppressRoleDelegation?: boolean },
+  opts?: { rolesAsTools?: boolean; suppressRoleDelegation?: boolean; keepTaskOversight?: boolean },
 ): Set<string> {
-  const projectTools = MEESTER_PROJECT_ORCHESTRATION_TOOLS;
+  const projectTools: readonly string[] = opts?.keepTaskOversight
+    ? [...MEESTER_PROJECT_ORCHESTRATION_TOOLS, ...TASK_OVERSIGHT_TOOLS]
+    : MEESTER_PROJECT_ORCHESTRATION_TOOLS;
   if (!allowlist) {
     return new Set(projectTools.filter((tool) => !WORK_ROUTING_TOOLS.includes(tool)));
   }

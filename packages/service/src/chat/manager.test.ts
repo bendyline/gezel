@@ -20,6 +20,7 @@ import type { MemoryManager } from '../memory/manager.js';
 import { PreviewLogBuffer } from '../preview-log/buffer.js';
 import { MockProvider } from '../providers/mock.js';
 import { FileSecretStore } from '../secrets/file-store.js';
+import { TaskFolderHandoffError } from '../tasks/task-folder-handoff.js';
 import {
   consultationIdleTimeoutMsForModel,
   describeDelegateFailureForAsker,
@@ -2513,6 +2514,36 @@ describe('ChatManager — messageGezel (cross-gezel messaging)', () => {
 
     const mayaSessions = await store.listSessions({ gezelId: 'maya' });
     expect(mayaSessions).toHaveLength(0);
+  });
+
+  // 2026-12-04: a Meester handed a running task's outline file to a second
+  // gezel. The message opened a chat bound to no task, which may not write
+  // into the task's folder, so the gezel wrote the outline and was refused.
+  it("refuses a file handoff into a running task's folder and says who holds the step", async () => {
+    const { TaskManager } = await import('../tasks/manager.js');
+    await store.createGezel({ name: 'Maya', role: 'Researcher' });
+    const task = await new TaskManager(store).create('default', {
+      title: 'Research deck',
+      description: 'Outline and build a research deck about early jet fighters.',
+      assignee: { kind: 'gezel', gezelId: 'ada' },
+      steps: [{ name: 'Outline the deck' }],
+    });
+    const adaSession = await manager.createSession({ gezelId: 'ada' });
+
+    const sent = manager.messageGezel({
+      fromGezelId: 'ada',
+      fromSessionId: adaSession.id,
+      toGezelIdOrName: 'maya',
+      text: 'Write the outline for the deck.',
+      expectedDeliverable: { kind: 'file', filePath: `tasks/${task.num}/outline.md` },
+    });
+
+    await expect(sent).rejects.toThrow(
+      `is inside task ${task.ref}'s artifacts folder "tasks/${task.num}/"`,
+    );
+    await expect(sent).rejects.toThrow(/Active step: "Outline the deck" .*held by Ada/);
+    await expect(sent).rejects.toBeInstanceOf(TaskFolderHandoffError);
+    expect(await store.listSessions({ gezelId: 'maya' })).toHaveLength(0);
   });
 
   it('does not append a contradictory write_file-first instruction to focused repair handoffs', async () => {

@@ -25,6 +25,7 @@ import {
   MINIMAL_FOOTPRINT_MAX_WINDOW,
   PROMPT_FOOTPRINT_POLICY,
   type TaskDeliverable,
+  answerSeedPersonText,
   asksForFiction,
   buildToolReceipt,
   estimateTokens,
@@ -33,6 +34,7 @@ import {
   isAnswerEnvelope,
   isOwnerStep,
   leanSession,
+  lessonsWithPendingNotes,
   mainContentParamKey,
   plainRoleTitle,
   projectHoldsCode,
@@ -45,7 +47,9 @@ import {
   resolvePromptFootprint,
   resolveSocialMode,
   routingRequestText,
+  selectPendingLessonNotes,
   selectPersonNotes,
+  shownPendingLessonEntries,
   shownPersonNoteEntries,
   stateAnswerTool,
   stepDeliverableTarget,
@@ -89,6 +93,7 @@ import {
   type ChatMessage,
   type ChatMessageToolCall,
   type ChatSession,
+  type ChatSessionSummary,
   type ClaudePermissionMode,
   type CodexPermissionMode,
   type ExpectedDeliverable,
@@ -135,6 +140,7 @@ import {
   isEngagementAllowed,
   isItemFocus,
   isLocalProvider,
+  isMemoryUpkeepAllowed,
   isOutsideInInternalPath,
   isProactiveAllowed,
   isScheduledRunSession,
@@ -226,10 +232,14 @@ import type { KeurmeesterManager } from '../keurmeester/manager.js';
 import { isSilentStallAbort, isTransportErrorMessage } from '../keurmeester/manager.js';
 import { USER_MEMORY_ID, keptMemoryTag } from '../memory/daily-markdown.js';
 import {
+  EXTRACT_DEFAULT_TIMEOUT_MS,
+  type ExtractionResult,
+  type OneShotRunner,
   extractMemories,
   isCancelledExtraction,
   mayWritePersonMemory,
 } from '../memory/extractor.js';
+import { lessonsWatermark, readMemoryMaintenanceState } from '../memory/maintenance-state.js';
 import type { MemoryManager } from '../memory/manager.js';
 import { renderRecallBlock, runAutoRecall } from '../memory/recall.js';
 import { markSessionSummarized, summarizeSessionForMemory } from '../memory/summarizer.js';
@@ -320,7 +330,10 @@ import {
   ProviderDisposedError,
   ProviderDrainingError,
 } from '@bendyline/gezel-inference/internal/providers/provider-disposal';
-import type { Lane } from '@bendyline/gezel-inference/internal/providers/queue';
+import {
+  type Lane,
+  defaultAmbientQuietMs,
+} from '@bendyline/gezel-inference/internal/providers/queue';
 import {
   type ImageAttachment,
   type LLMProvider,
@@ -376,8 +389,9 @@ import {
 } from '../tasks/completion-wrapup.js';
 import { reviewTaskFigures } from '../tasks/figure-review.js';
 import { aggregateModelGateEvidence } from '../tasks/gate-telemetry.js';
-import { findOwnerThread } from '../tasks/owner-thread.js';
+import { findOwnerThread, findTaskLaunchSessionId } from '../tasks/owner-thread.js';
 import { taskReferencesAsRetrieval } from '../tasks/references.js';
+import { TaskFolderHandoffError, taskFolderHandoffRefusal } from '../tasks/task-folder-handoff.js';
 import {
   BUNDLED_DOCBLOCKS_TOOLSET_ID,
   bundledDocblocksJoinsSession,
@@ -664,7 +678,7 @@ import {
   restoreFromWireTranscript,
   wireTranscriptIsPaired,
 } from './wire-transcript-checkpoint.js';
-import { renderWorkspaceGestalt } from './workspace-gestalt.js';
+import { canLookAtWorkspace, renderWorkspaceGestalt } from './workspace-gestalt.js';
 import { roleGetsWorkspaceOrientation } from './workspace-prompt-listing.js';
 
 const DEFAULT_PROJECT_ID = 'default';
@@ -715,6 +729,12 @@ const BACKGROUND_DRAIN_TIMEOUT_MS = 15_000;
  */
 const QUEUE_WAIT_FRESH_MS = 12_000;
 const DEFAULT_INTERACTIVE_RECALL_DEADLINE_MS = 2_000;
+/**
+ * The largest transcript a stepwise task carries into the same gezel's next
+ * step on a local engine (see `stepTranscriptWorthCarrying`). About 20 s of
+ * prefill on a 26B at 400 tokens a second.
+ */
+const STEPWISE_CARRIED_TRANSCRIPT_MAX_TOKENS = 8_000;
 /**
  * A live session quiet this long gives back its provider session and MCP
  * subprocesses (see `releaseIdleSessions`). Long enough that a conversation
@@ -1075,6 +1095,12 @@ interface LiveSessionState {
    * kickoff prompt from spending minutes serializing irrelevant tools.
    */
   projectOrchestrationConstrained: boolean;
+  /**
+   * That clamp is on and a task this session launched is still live, so the
+   * clamped surface keeps the task tools. Part of the rebuild check because
+   * it changes the surface while the clamp flag stays the same.
+   */
+  projectOrchestrationKeepsTasks: boolean;
   /**
    * Tiny-model exact-format turn clamp. Kept separate from the broader
    * orchestration flag because both are true for a PPTX request, while only
@@ -1873,6 +1899,15 @@ export class ChatManager extends LocalEngineRuntime {
    * enqueueing duplicate snapshots while the cursor is still stale.
    */
   private readonly activeMemoryExtractions = new Map<string, { rerunRequested: boolean }>();
+  /**
+   * Sessions whose last memory extraction failed, and when each may be tried
+   * again. A failure leaves the cursor where it was so the messages are read
+   * later; this keeps a provider that fails every time from being asked
+   * after every turn.
+   */
+  private readonly extractionRetryNotBefore = new Map<string, number>();
+  /** Whether the night shift is working; see {@link setNightShiftProbe}. */
+  private nightShiftActive: () => boolean = () => false;
   protected declare readonly store: Store;
   private readonly events: ChatEventBus;
   private readonly contextCompactor: ContextCompactor;
@@ -2158,6 +2193,7 @@ export class ChatManager extends LocalEngineRuntime {
   ): Promise<string> {
     const index = this.contentIndexRef;
     if (!index) return '';
+    if (!canLookAtWorkspace(availableTools)) return '';
     const project = await this.store.getProject(projectId).catch(() => null);
     if (project?.indexingEnabled === false) return '';
     const cached = this.gestaltCache.get(projectId);
@@ -4748,6 +4784,44 @@ export class ChatManager extends LocalEngineRuntime {
    * workspace files, project about/mission). The seed just tells the gezel
    * "you've got it, start work."
    */
+  /**
+   * Whether a stepwise task's next step, owned by the same gezel, should
+   * continue the finished step's session. A step change rewrites the top of
+   * the prompt (the step and its tools), so a local engine reads the whole
+   * carried transcript again: a pull-request review's closing step carried
+   * 28k tokens to write a note from two small files, 70 s of prefill
+   * (2026-12-05). The transcript is carried after an evidence step, whose
+   * whole job is to put records in front of the next one, and while it is
+   * small; past that the step re-opens its own inputs in a fresh session.
+   */
+  private async stepTranscriptWorthCarrying(
+    prior: ChatSession,
+    task: Task | null,
+  ): Promise<boolean> {
+    if (!isLocalProvider(prior.providerName)) return true;
+    const finished = task?.craftbook.steps.find((step) => step.id === prior.stepId);
+    if (task && finished && stepTurnSteering(task, finished).action === 'evidence') return true;
+    const wire = await this.store
+      .readSessionWireTranscript(prior.gezelId, prior.id)
+      .catch(() => null);
+    if (!wire) return true;
+    const chars = wire.transcript.reduce(
+      (sum, entry) =>
+        sum +
+        entry.content.length +
+        ('toolCalls' in entry
+          ? entry.toolCalls.reduce((args, call) => args + call.arguments.length, 0)
+          : 0),
+      0,
+    );
+    const tokens = Math.ceil(chars / UNMEASURED_CHARS_PER_TOKEN);
+    if (tokens <= STEPWISE_CARRIED_TRANSCRIPT_MAX_TOKENS) return true;
+    log.info(
+      `[chat] task-session continuity: not carrying ${prior.id.slice(0, 8)} past step "${prior.stepId ?? '(unpinned)'}" — its ~${tokens}-token transcript costs more to re-read than the next step's inputs; opening a fresh session`,
+    );
+    return false;
+  }
+
   /** Whether a task (or the cron host that spawned it) runs on a schedule. */
   private async isScheduledTaskRecord(task: Task | null): Promise<boolean> {
     if (!task) return false;
@@ -4953,7 +5027,11 @@ export class ChatManager extends LocalEngineRuntime {
       (this.sendQueue.depth(previous.id) === 0 || generalistTask)
     ) {
       const prior = await this.store.getSession(args.gezelId, previous.id);
-      if (prior && taskTranscriptCompatible(prior, transcriptTarget)) {
+      if (
+        prior &&
+        taskTranscriptCompatible(prior, transcriptTarget) &&
+        (generalistTask || (await this.stepTranscriptWorthCarrying(prior, taskRecord)))
+      ) {
         session = prior;
         reusedAcrossSteps = true;
       } else if (prior && generalistTask) {
@@ -5023,12 +5101,16 @@ export class ChatManager extends LocalEngineRuntime {
     // Workflow steps are peers beneath the session that launched the task.
     // Keep the immediate step-to-step edge separately in `handoffFrom` so
     // the divider can still say "from planner" without nesting copywriter
-    // beneath planner. Older task records may not have launchSessionId; in
-    // that case inherit and flatten the prior step's task parent when one is
-    // available, falling back to the prior session only as a last resort.
+    // beneath planner. A fanout shard sits beneath its host's launcher.
+    // Older task records may not have launchSessionId; in that case inherit
+    // and flatten the prior step's task parent when one is available,
+    // falling back to the prior session only as a last resort.
     let parentSession: SessionParent | undefined;
-    const launcher = taskRecord?.launchSessionId
-      ? await this.store.findSessionById(taskRecord.launchSessionId).catch(() => null)
+    const launchSessionId = taskRecord
+      ? await findTaskLaunchSessionId(this.store, taskRecord)
+      : undefined;
+    const launcher = launchSessionId
+      ? await this.store.findSessionById(launchSessionId).catch(() => null)
       : null;
     if (launcher) {
       parentSession = {
@@ -5692,6 +5774,16 @@ export class ChatManager extends LocalEngineRuntime {
       throw new Error(
         `gezel "${target.name}" has role "${target.role ?? 'coordinator'}", which cannot write workspace file "${requestedFilePath}"; send this file handoff to an implementation-role gezel instead`,
       );
+    }
+    // A handoff bound to no task lands in a chat that may not write into a
+    // running task's folder. A replayed one was accepted before; let it run.
+    if (requestedFilePath && !args.taskRef && !recovery) {
+      const refusal = await taskFolderHandoffRefusal(this.store, {
+        projectId,
+        filePath: requestedFilePath,
+        recipientName: target.name,
+      });
+      if (refusal) throw new TaskFolderHandoffError(refusal);
     }
 
     // Each parked record was accepted independently. Recovery deduplicates by its durable id.
@@ -8080,7 +8172,7 @@ export class ChatManager extends LocalEngineRuntime {
       if (record.visitorAccess) return;
       const config = await this.store.readConfig();
       if (config.summarization?.enabled === false) return;
-      if (!isProactiveAllowed(config)) return;
+      if (!isMemoryUpkeepAllowed(config, { nightShiftActive: this.nightShiftActive() })) return;
       await summarizeSessionForMemory({
         record,
         ...keptTagOf(record),
@@ -8111,7 +8203,7 @@ export class ChatManager extends LocalEngineRuntime {
   async runIdleSummarizationSweep(): Promise<void> {
     const config = await this.store.readConfig();
     if (config.summarization?.enabled === false) return;
-    if (!isProactiveAllowed(config)) return;
+    if (!isMemoryUpkeepAllowed(config, { nightShiftActive: this.nightShiftActive() })) return;
     const idleHours = config.summarization?.idleHours ?? 24;
     const cutoffMs = Date.now() - idleHours * 60 * 60 * 1000;
     const summaries = await this.store.listSessions();
@@ -9181,11 +9273,11 @@ export class ChatManager extends LocalEngineRuntime {
       // project's files and library hits would only pull it elsewhere.
       // Saved copies of what the person named in this message (a web address
       // with a page saved here). Resolved first so indexed context does not
-      // spend its budget on excerpts of the same file.
-      const named =
-        craftbookFocus || opts?.nudge === true
-          ? null
-          : await this.resolveTurnNamedItems(state, userText, messageOrigin);
+      // spend its budget on excerpts of the same file. A nudge gets them too:
+      // the composer saves its pages before sending it, exactly as for Send.
+      const named = craftbookFocus
+        ? null
+        : await this.resolveTurnNamedItems(state, userText, messageOrigin);
       const projectRetrieval = craftbookFocus
         ? null
         : await this.resolveTurnProjectRetrieval(
@@ -9228,9 +9320,14 @@ export class ChatManager extends LocalEngineRuntime {
           `session ${sessionId}: behavior ${preludeForTurn.behaviorId} fired — prepending prelude`,
         );
       }
+      // Untrusted context prepended below: saved pages, indexed excerpts and
+      // preview errors. The model reads it; classifiers of the turn must not
+      // (see `turnOwnText` and SendAndWaitOpts.classifierText).
+      const untrustedTurnContext: string[] = [];
       if (named) {
         // Nearer the person's words than indexed context: they asked about it.
         promptForTurn = `${named.prompt}\n\n${promptForTurn}`;
+        untrustedTurnContext.push(named.prompt);
         userMessage.inclusions = named.inclusions;
         log.info(
           `session ${sessionId}: ${named.inclusions.length} named item(s) given to the turn (${Buffer.byteLength(named.prompt, 'utf8')} bytes)`,
@@ -9238,6 +9335,7 @@ export class ChatManager extends LocalEngineRuntime {
       }
       if (projectRetrieval) {
         promptForTurn = `${projectRetrieval.prompt}\n\n${promptForTurn}`;
+        untrustedTurnContext.push(projectRetrieval.prompt);
         // Stamp the exact RAG byte size and per-source excerpts on the stored
         // user message so the UI can show both what this turn consulted and
         // what the model actually saw. The outer byte count also includes the
@@ -9273,6 +9371,7 @@ export class ChatManager extends LocalEngineRuntime {
         const previewBlock = formatPreviewLogPrelude(previewErrors);
         if (previewBlock) {
           promptForTurn = `${previewBlock}\n\n${promptForTurn}`;
+          untrustedTurnContext.push(previewBlock);
           log.info(
             `session ${sessionId}: ${previewErrors.length} live-preview runtime error(s) prepended to the turn`,
           );
@@ -9341,6 +9440,20 @@ export class ChatManager extends LocalEngineRuntime {
         return continuations === 0
           ? withCurrentDateTimeLine(promptForTurn, clockLine)
           : promptForTurn;
+      };
+      // The turn as the person and the runtime wrote it, without the
+      // untrusted context. A retrieved comment, "Save whatever is pending
+      // now.", read as an urgent write and armed the local loop's six-read
+      // stop in the middle of a pull-request synthesis (2026-12-05).
+      const turnOwnText = () =>
+        untrustedTurnContext.reduce(
+          (text, block) => text.replace(`${block}\n\n`, ''),
+          promptForTurn,
+        );
+      const classifierPrompt = (): string | undefined => {
+        const own = turnOwnText();
+        if (own === promptForTurn) return undefined;
+        return continuations === 0 ? withCurrentDateTimeLine(own, clockLine) : own;
       };
       let falseCapabilityDenialCorrected = false;
       const maxContinuations = resolveContinuationBudget(state);
@@ -9562,11 +9675,13 @@ export class ChatManager extends LocalEngineRuntime {
         // bonus for the consultation turn (one turn; negligible).
         const isAskTarget = this.isInflightAskTarget(sessionId);
         const yieldsToSwap = turnWaitsForEngineSwap(opts, isAskTarget);
+        const classifierText = classifierPrompt();
         const sendOpts: SendAndWaitOpts = {
           timeoutMs: turnTimeoutMs,
           ...(continuations === 0 && opts?.fileTurnIntent
             ? { fileTurnIntent: opts.fileTurnIntent }
             : {}),
+          ...(classifierText !== undefined ? { classifierText } : {}),
           ...(opts?.continuationMaxTokens
             ? { continuationMaxTokens: opts.continuationMaxTokens }
             : {}),
@@ -10257,7 +10372,7 @@ export class ChatManager extends LocalEngineRuntime {
           keurmeesterCaseToClose = null;
         }
         const noopConfirmationAccepted =
-          continuations === 0 && isNoopConfirmationResponse(promptForTurn, finalContent);
+          continuations === 0 && isNoopConfirmationResponse(turnOwnText(), finalContent);
         // A gate pause is terminal for this task turn and must remain
         // visible regardless of the continuation budget or engagement
         // mode. Persist the warning before retry/inspector gating.
@@ -10880,40 +10995,8 @@ export class ChatManager extends LocalEngineRuntime {
             // read-only context. The per-session active map coalesces
             // later turns until this cursor advances.
             extractedUpTo: snap.extractedUpTo ?? 0,
-            oneShot: (prompt, timeoutMs) =>
-              this.oneShotCompletion(prompt, timeoutMs, {
-                gezelId: snap.gezelId,
-                // Housekeeping — on local engines the ambient admission
-                // gate holds this until the user has been quiet for a
-                // window, so extraction can never camp on the lane
-                // right before their next move (the second half of the
-                // ds4 checkers fix; the reroute below is the first).
-                ambient: true,
-                // Local providers: do NOT pin provider/model. The pin
-                // used to force extraction onto the session's own engine
-                // — on ds4's single KV lane the ~2k-token chore prompt
-                // evicted the live conversation KV mid-game, so the next
-                // turn re-paid a full SSD-streamed prefill (minutes).
-                // Left unpinned, `oneShotCompletion`'s background routing
-                // (`selectEngineForTask`) moves the chore to a smaller
-                // resident model on another engine; with nothing better
-                // resident it falls back to the same provider — no worse
-                // than before. Gezels with a frontmatter model pin keep
-                // the pinned behavior (`pinnedByGezel`). Cloud providers
-                // keep the explicit pin: extraction there is ~1s and
-                // contention-free. No `useKlerk` — persona injection
-                // would dilute the structured EXTRACT_PROMPT (same
-                // reasoning as compaction above).
-                ...(isLocalProvider(snap.providerName)
-                  ? {}
-                  : {
-                      providerName: snap.providerName,
-                      ...(snap.model ? { model: snap.model } : {}),
-                    }),
-                modelNeed: 'light',
-                jobLabel: `memory · ${snap.id.slice(0, 8)}`,
-                ofSessionId: snap.id,
-              }),
+            oneShot: this.extractionOneShot(snap, { ambient: true }),
+            timeoutMs: this.extractionTimeoutMs(snap.providerName),
             memory: this.memory,
             gezelId: snap.gezelId,
             projectId: snap.projectId,
@@ -10921,33 +11004,14 @@ export class ChatManager extends LocalEngineRuntime {
             ...keptTagOf(snap),
             debug: this.debug,
           })
-            .then(async () => {
-              // Update the LIVE record first — the next turn's gate and
-              // window read it, and the next turn-end writeSession of
-              // the live record would otherwise clobber the disk
-              // persist below with a stale cursor.
-              const live = this.states.get(sessionId);
-              if (live) {
-                live.record.extractedUpTo = Math.min(messagesAtTime, live.record.messages.length);
+            .then(async (result) => {
+              // A failed extraction read nothing. Advancing the cursor over
+              // it dropped those messages from memory for good.
+              if (!this.noteExtractionOutcome(snap, result, 'turn')) {
+                memLog.debug(`extract#${tag} END failed afterMs=${Date.now() - memT0}`);
+                return;
               }
-              // Persist the cursor so the cadence survives restart.
-              // `mutateSession` rather than writing `snap` back — a
-              // concurrent read-modify-write (user answering a
-              // question, stamping pendingQuestionId, compaction, etc.)
-              // must not lose either edit, and re-reading alone only
-              // orders us against writes that already landed. Use
-              // messagesAtTime rather than the current length since we
-              // shouldn't claim to have extracted messages that hadn't
-              // arrived when extraction started.
-              try {
-                await this.store.mutateSession(snap.gezelId, snap.id, (fresh) => {
-                  fresh.extractedUpTo = Math.min(messagesAtTime, fresh.messages.length);
-                });
-              } catch (err) {
-                memLog.warn(
-                  `extractedUpTo persist failed: ${err instanceof Error ? err.message : err}`,
-                );
-              }
+              await this.advanceExtractionCursor(snap, messagesAtTime);
               memLog.debug(`extract#${tag} END ok afterMs=${Date.now() - memT0}`);
             })
             .catch((err) => {
@@ -13955,23 +14019,11 @@ export class ChatManager extends LocalEngineRuntime {
             const marker = { rerunRequested: false };
             this.activeMemoryExtractions.set(sessionId, marker);
             try {
-              await extractMemories({
+              const result = await extractMemories({
                 messages: snap.messages,
                 extractedUpTo: snap.extractedUpTo ?? 0,
-                oneShot: (prompt, timeoutMs) =>
-                  this.oneShotCompletion(prompt, timeoutMs, {
-                    gezelId: snap.gezelId,
-                    ambient: true,
-                    ...(isLocalProvider(snap.providerName)
-                      ? {}
-                      : {
-                          providerName: snap.providerName,
-                          ...(snap.model ? { model: snap.model } : {}),
-                        }),
-                    modelNeed: 'light',
-                    jobLabel: `memory · ${snap.id.slice(0, 8)}`,
-                    ofSessionId: snap.id,
-                  }),
+                oneShot: this.extractionOneShot(snap, { ambient: true }),
+                timeoutMs: this.extractionTimeoutMs(snap.providerName),
                 memory: this.memory,
                 gezelId: snap.gezelId,
                 projectId: snap.projectId,
@@ -13980,6 +14032,7 @@ export class ChatManager extends LocalEngineRuntime {
                 personMemory: false,
                 debug: this.debug,
               });
+              if (!this.noteExtractionOutcome(snap, result, 'turn')) return;
               await this.store.mutateSession(snap.gezelId, snap.id, (fresh) => {
                 const freshFingerprint = createHash('sha256')
                   .update(JSON.stringify(fresh.messages.slice(0, messagesAtTime)))
@@ -13991,6 +14044,7 @@ export class ChatManager extends LocalEngineRuntime {
                   return false;
                 }
                 fresh.extractedUpTo = Math.min(messagesAtTime, fresh.messages.length);
+                fresh.extractedAt = nowIso();
                 return true;
               });
             } catch (err) {
@@ -14059,6 +14113,8 @@ export class ChatManager extends LocalEngineRuntime {
     // Visitor sessions (app-serve sites) never feed memories — a hostile
     // stranger must not be able to poison what a gezel remembers.
     if (record.visitorAccess) return false;
+    const retryNotBefore = this.extractionRetryNotBefore.get(record.id);
+    if (retryNotBefore !== undefined && Date.now() < retryNotBefore) return false;
     const cursor = record.extractedUpTo ?? 0;
     const sinceLast = Math.max(0, record.messages.length - cursor);
     // Nothing new since the cursor — applies to ALL providers. Cloud is
@@ -14066,6 +14122,320 @@ export class ChatManager extends LocalEngineRuntime {
     if (sinceLast === 0) return false;
     if (!this.isHeavyExtractionProvider(record.providerName)) return true;
     return sinceLast >= EXTRACT_LOCAL_EVERY_N_MESSAGES;
+  }
+
+  /**
+   * The one-shot a memory extraction runs on. It MUST be a fresh one-shot,
+   * never the live chat session: sharing that pushes the extraction prompt
+   * and its reply into the conversation.
+   *
+   * `ambient` is post-turn housekeeping: on local engines the ambient
+   * admission gate holds it until the person has been quiet for a window, so
+   * extraction can never camp on the lane right before their next move (the
+   * second half of the ds4 checkers fix; the reroute below is the first).
+   *
+   * Local providers: do NOT pin provider/model. The pin used to force
+   * extraction onto the session's own engine — on ds4's single KV lane the
+   * ~2k-token chore prompt evicted the live conversation KV mid-game, so the
+   * next turn re-paid a full SSD-streamed prefill (minutes). Left unpinned,
+   * `oneShotCompletion`'s background routing (`selectEngineForTask`) moves
+   * the chore to a smaller resident model on another engine; with nothing
+   * better resident it falls back to the same provider — no worse than
+   * before. Gezels with a frontmatter model pin keep the pinned behavior
+   * (`pinnedByGezel`). Cloud providers keep the explicit pin: extraction
+   * there is ~1s and contention-free. No `useKlerk` — persona injection
+   * would dilute the structured extraction prompt (same reasoning as
+   * compaction).
+   */
+  private extractionOneShot(
+    of: { id?: string; gezelId: string; providerName: ProviderName; model?: string },
+    opts: { ambient: boolean },
+  ): OneShotRunner {
+    const thinking = memoryExtractionThinking();
+    return (prompt, timeoutMs) =>
+      this.oneShotCompletion(prompt, timeoutMs, {
+        gezelId: of.gezelId,
+        ...(opts.ambient ? { ambient: true } : {}),
+        ...(isLocalProvider(of.providerName)
+          ? {}
+          : {
+              providerName: of.providerName,
+              ...(of.model ? { model: of.model } : {}),
+            }),
+        modelNeed: 'light',
+        // A short structured answer; see `memoryExtractionThinking`.
+        ...(thinking === 'off' ? { tuning: { reasoning: { enableThinking: false } } } : {}),
+        jobLabel: `memory · ${of.id ? of.id.slice(0, 8) : 'preview'}`,
+        ...(of.id ? { ofSessionId: of.id } : {}),
+      });
+  }
+
+  /**
+   * How long a post-turn extraction may take, queue wait included. A cloud
+   * API answers in about a second. A heavy provider's one-shot is held behind
+   * the engine's quiet window (three minutes by default) and then runs for
+   * 30-90 s, so the 30 s every provider used to get ran out before a
+   * single-slot engine had dispatched it.
+   */
+  private extractionTimeoutMs(providerName: ProviderName): number {
+    if (!this.isHeavyExtractionProvider(providerName)) return EXTRACT_DEFAULT_TIMEOUT_MS;
+    return defaultAmbientQuietMs() + EXTRACT_HEAVY_RUN_BUDGET_MS;
+  }
+
+  /**
+   * Record how an extraction went, and say whether its cursor may advance.
+   * A failed one holds the session back from another try for a while. One
+   * that saved something or failed leaves a `memory.extracted` history entry;
+   * one that read nothing worth keeping is only the cursor's `extractedAt`.
+   */
+  private noteExtractionOutcome(
+    of: Pick<ChatSession, 'id' | 'gezelId' | 'projectId'>,
+    result: ExtractionResult,
+    trigger: MemoryExtractionTrigger,
+  ): boolean {
+    if (result.outcome === 'failed' || result.saved > 0) {
+      void this.historyManager
+        ?.log({
+          kind: 'memory.extracted',
+          gezelId: of.gezelId,
+          projectId: of.projectId,
+          summary:
+            result.outcome === 'failed'
+              ? `Could not read a conversation into memory: ${result.error ?? 'the model call failed'}`
+              : `Read a conversation into memory: ${result.saved} new ${result.saved === 1 ? 'note' : 'notes'}${result.duplicates > 0 ? `, ${result.duplicates} already known` : ''}`,
+          details: {
+            sessionId: of.id,
+            trigger,
+            outcome: result.outcome,
+            saved: result.saved,
+            duplicates: result.duplicates,
+            scopes: [...new Set(result.memories.map((m) => m.scope))],
+            ...(result.error ? { error: result.error } : {}),
+          },
+        })
+        .catch(() => {});
+    }
+    if (result.outcome === 'failed') {
+      this.extractionRetryNotBefore.set(of.id, Date.now() + EXTRACT_FAILURE_BACKOFF_MS);
+      return false;
+    }
+    this.extractionRetryNotBefore.delete(of.id);
+    return true;
+  }
+
+  /** Mark `snap`'s messages up to `messagesAtTime` as read into memory. */
+  private async advanceExtractionCursor(snap: ChatSession, messagesAtTime: number): Promise<void> {
+    const at = nowIso();
+    // Update the LIVE record first — the next turn's gate and window read
+    // it, and the next turn-end writeSession of the live record would
+    // otherwise clobber the disk persist below with a stale cursor.
+    const live = this.states.get(snap.id);
+    if (live) {
+      live.record.extractedUpTo = Math.min(messagesAtTime, live.record.messages.length);
+      live.record.extractedAt = at;
+    }
+    // Persist the cursor so the cadence survives restart. `mutateSession`
+    // rather than writing `snap` back — a concurrent read-modify-write (user
+    // answering a question, stamping pendingQuestionId, compaction, etc.)
+    // must not lose either edit, and re-reading alone only orders us against
+    // writes that already landed. Use messagesAtTime rather than the current
+    // length since we shouldn't claim to have extracted messages that hadn't
+    // arrived when extraction started.
+    try {
+      await this.store.mutateSession(snap.gezelId, snap.id, (fresh) => {
+        fresh.extractedUpTo = Math.min(messagesAtTime, fresh.messages.length);
+        fresh.extractedAt = at;
+      });
+    } catch (err) {
+      memLog.warn(`extractedUpTo persist failed: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  /**
+   * Read one session's unread messages into memory and move its cursor when
+   * they were read. Null when another extraction of the session is running.
+   */
+  private async extractRecord(
+    record: ChatSession,
+    opts: {
+      ambient: boolean;
+      timeoutMs: number;
+      dropStatus?: boolean;
+      trigger: MemoryExtractionTrigger;
+    },
+  ): Promise<ExtractionResult | null> {
+    if (this.activeMemoryExtractions.has(record.id)) return null;
+    const pending = this.pendingExtractions.get(record.id);
+    if (pending?.timer) clearTimeout(pending.timer);
+    this.pendingExtractions.delete(record.id);
+
+    const marker = { rerunRequested: false };
+    this.activeMemoryExtractions.set(record.id, marker);
+    try {
+      const messagesAtTime = record.messages.length;
+      const result = await extractMemories({
+        messages: record.messages,
+        extractedUpTo: record.extractedUpTo ?? 0,
+        oneShot: this.extractionOneShot(record, { ambient: opts.ambient }),
+        timeoutMs: opts.timeoutMs,
+        memory: this.memory,
+        gezelId: record.gezelId,
+        projectId: record.projectId,
+        personMemory: mayWritePersonMemory(record),
+        ...keptTagOf(record),
+        ...(opts.dropStatus ? { dropStatus: true } : {}),
+        debug: this.debug,
+      });
+      if (this.noteExtractionOutcome(record, result, opts.trigger)) {
+        await this.advanceExtractionCursor(record, messagesAtTime);
+      }
+      return result;
+    } finally {
+      if (this.activeMemoryExtractions.get(record.id) === marker) {
+        this.activeMemoryExtractions.delete(record.id);
+      }
+    }
+  }
+
+  /**
+   * Read a session's unextracted messages into memory now, because someone
+   * asked: no cadence gate, no debounce and no quiet window, and the
+   * `GEZEL_DISABLE_MEMORY_EXTRACTION` switch (which stops the automatic
+   * pass) does not apply. Null when there is no such session.
+   */
+  async extractSessionMemoriesNow(sessionId: string): Promise<ExtractionResult | null> {
+    const record =
+      this.states.get(sessionId)?.record ??
+      (await this.store.findSessionById(sessionId).catch(() => null));
+    if (!record) return null;
+    const nothing: ExtractionResult = { outcome: 'nothing', memories: [], saved: 0, duplicates: 0 };
+    // A visitor's words never become memory, however the pass is started.
+    if (record.visitorAccess) return nothing;
+    const result = await this.extractRecord(record, {
+      ambient: false,
+      timeoutMs: EXTRACT_EXPLICIT_TIMEOUT_MS,
+      trigger: 'request',
+    });
+    return (
+      result ?? { ...nothing, outcome: 'failed', error: 'an extraction of this session is running' }
+    );
+  }
+
+  /**
+   * Read the conversations that finished without being read into memory.
+   * The post-turn pass on a local engine or a CLI provider waits for ten
+   * unread messages, and most sessions end with fewer (93% on one install),
+   * so without this they were never read at all. A session qualifies once it
+   * has been quiet for a while, holds an unread reply, and was active in the
+   * last fortnight; newest first, a few per pass, as background work that
+   * waits for the engine's quiet window. Memory upkeep's engagement rule
+   * applies ({@link isMemoryUpkeepAllowed}).
+   */
+  async runMemoryCatchUp(): Promise<{ read: number; failed: number; waiting: number }> {
+    const none = { read: 0, failed: 0, waiting: 0 };
+    if (this.shuttingDown || memoryExtractionDisabledByEnv()) return none;
+    const config = await this.store.readConfig();
+    if (config.memory?.maintenance?.enabled === false) return none;
+    if (!isMemoryUpkeepAllowed(config, { nightShiftActive: this.nightShiftActive() })) return none;
+
+    const now = Date.now();
+    const candidates = (await this.store.listSessions())
+      .filter((summary) => catchUpCandidate(summary, now))
+      .filter((summary) => !this.activeMemoryExtractions.has(summary.id))
+      .filter((summary) => !this.pendingExtractions.get(summary.id)?.timer)
+      .filter((summary) => !this.inflight.has(summary.id))
+      .filter((summary) => (this.extractionRetryNotBefore.get(summary.id) ?? 0) <= now)
+      .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+
+    let read = 0;
+    let failed = 0;
+    for (const summary of candidates.slice(0, MEMORY_CATCH_UP_PER_PASS)) {
+      if (this.shuttingDown) break;
+      const record =
+        this.states.get(summary.id)?.record ??
+        (await this.store.getSession(summary.gezelId, summary.id).catch(() => null));
+      if (!record || record.visitorAccess) continue;
+      // The listing's stamp, the one this session was chosen by.
+      const quietFor = now - Date.parse(summary.lastActivityAt);
+      const result = await this.extractRecord(record, {
+        ambient: true,
+        timeoutMs: this.extractionTimeoutMs(record.providerName),
+        // Read a day or more after the fact, "true right now" is not.
+        ...(quietFor > MEMORY_CATCH_UP_STATUS_MAX_AGE_MS ? { dropStatus: true } : {}),
+        trigger: 'catch-up',
+      }).catch((err) => {
+        if (isCancelledExtraction(err)) return null;
+        throw err;
+      });
+      if (!result) continue;
+      if (result.outcome === 'failed') failed++;
+      else read++;
+    }
+    if (read + failed > 0) {
+      memLog.info(
+        `catch-up read ${read} conversation(s) into memory, ${failed} failed, ${Math.max(0, candidates.length - read - failed)} waiting`,
+      );
+    }
+    return { read, failed, waiting: Math.max(0, candidates.length - read - failed) };
+  }
+
+  /**
+   * How far memory has read one gezel's conversations: when it last read
+   * one, and how many still wait. For the Memories tab.
+   */
+  async memoryStatus(gezelId: string): Promise<{
+    lastReadAt?: string;
+    waitingSessions: number;
+    waitingMessages: number;
+  }> {
+    const summaries = await this.store.listSessions({ gezelId });
+    let lastReadAt: string | undefined;
+    let waitingSessions = 0;
+    let waitingMessages = 0;
+    for (const summary of summaries) {
+      if (summary.extractedAt && (!lastReadAt || summary.extractedAt > lastReadAt)) {
+        lastReadAt = summary.extractedAt;
+      }
+      if (summary.visitorAccess) continue;
+      const unread = (summary.messageCount ?? 0) - (summary.extractedUpTo ?? 0);
+      if (unread >= 2) {
+        waitingSessions++;
+        waitingMessages += unread;
+      }
+    }
+    return { ...(lastReadAt ? { lastReadAt } : {}), waitingSessions, waitingMessages };
+  }
+
+  /** Whether the night shift is working now. Wired by the service once it exists. */
+  setNightShiftProbe(probe: () => boolean): void {
+    this.nightShiftActive = probe;
+  }
+
+  /**
+   * What an extraction of `messages` would remember, saving nothing: the
+   * real prompt on the model the gezel's chores run on, through the real
+   * parser. For the memory bench and for showing a person what a
+   * conversation would leave behind.
+   */
+  async previewMemoryExtraction(args: {
+    gezelId: string;
+    projectId: string;
+    messages: ChatMessage[];
+    personMemory?: boolean;
+  }): Promise<ExtractionResult> {
+    const providerName = await this.resolveProviderName(args.gezelId);
+    return extractMemories({
+      messages: args.messages,
+      extractedUpTo: 0,
+      oneShot: this.extractionOneShot({ gezelId: args.gezelId, providerName }, { ambient: false }),
+      timeoutMs: EXTRACT_EXPLICIT_TIMEOUT_MS,
+      memory: this.memory,
+      gezelId: args.gezelId,
+      projectId: args.projectId,
+      ...(args.personMemory ? { personMemory: true } : {}),
+      dryRun: true,
+      debug: this.debug,
+    });
   }
 
   /**
@@ -15109,9 +15479,33 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   /**
+   * Whether a task this session launched is still active or paused in the
+   * session's own project: the work a coordinator thread is overseeing. Read
+   * from the task status index, so it costs only the live tasks' files.
+   */
+  private async sessionLaunchedLiveTask(record: ChatSession): Promise<boolean> {
+    try {
+      for (const status of ['active', 'paused'] as const) {
+        for await (const task of this.store.iterateProjectTasksWithStatus(
+          record.projectId,
+          status,
+        )) {
+          if (task.launchSessionId === record.id) return true;
+        }
+      }
+    } catch (err) {
+      log.debug(
+        `session ${record.id.slice(0, 8)}: live launched tasks could not be read: ${err instanceof Error ? err.message : err}`,
+      );
+    }
+    return false;
+  }
+
+  /**
    * What connectors hold for the things a person's own message names: today
    * the saved copy of a web address. Local reads only; a failure here costs
-   * the turn nothing but the block.
+   * the turn nothing but the block. An answer to a question counts only its
+   * person's part: the header quotes the gezel's question.
    */
   private async resolveTurnNamedItems(
     state: LiveSessionState,
@@ -15119,7 +15513,14 @@ export class ChatManager extends LocalEngineRuntime {
     messageOrigin: TurnMessageOrigin,
   ): Promise<PromptConnectorTurnContext | null> {
     const connectors = this.promptConnectorsRef;
-    if (!connectors || messageOrigin !== 'direct-user') return null;
+    if (!connectors) return null;
+    const personText =
+      messageOrigin === 'direct-user'
+        ? userText
+        : messageOrigin === 'question-answer'
+          ? answerSeedPersonText(userText)
+          : '';
+    if (!personText) return null;
     // A visitor of a shared page reads nothing the owner saved.
     if (state.record.visitorAccess) return null;
     try {
@@ -15130,7 +15531,8 @@ export class ChatManager extends LocalEngineRuntime {
         state.session?.numCtx ??
         this.providers.get(state.record.providerName)?.getContextWindow?.();
       const evidenceLedger = this.evidenceLedgers.get(state.record.id);
-      return await connectors.turnContext(project, userText, {
+      return await connectors.turnContext(project, personText, {
+        query: userText,
         ...(contextWindow ? { contextWindow } : {}),
         toolNames: new Set(liveTurnToolNames(state.session)),
         ...(evidenceLedger
@@ -15440,6 +15842,8 @@ export class ChatManager extends LocalEngineRuntime {
       const projectOrchestrationConstrained = gezel
         ? sessionProjectOrchestrationConstraintActive(existing.record, gezel, pendingUserText)
         : false;
+      const projectOrchestrationKeepsTasks =
+        projectOrchestrationConstrained && (await this.sessionLaunchedLiveTask(existing.record));
       const exactCraftbookConstrained = gezel
         ? exactCraftbookConstraintActive(existing.record, gezel, pendingUserText)
         : false;
@@ -15479,6 +15883,7 @@ export class ChatManager extends LocalEngineRuntime {
           directFileWorkConstrained !== existing.directFileWorkConstrained ||
           scenarioFileRepairConstrained !== existing.scenarioFileRepairConstrained ||
           projectOrchestrationConstrained !== existing.projectOrchestrationConstrained ||
+          projectOrchestrationKeepsTasks !== existing.projectOrchestrationKeepsTasks ||
           exactCraftbookConstrained !== existing.exactCraftbookConstrained ||
           gateRepairConstrained !== existing.gateRepairConstrained ||
           officeDocumentThread !== existing.officeDocumentThread ||
@@ -15512,6 +15917,11 @@ export class ChatManager extends LocalEngineRuntime {
           log.debug(
             `tool-clamp: project orchestration session surface changed for ${existing.record.gezelId} ` +
               `(${existing.projectOrchestrationConstrained ? 'on' : 'off'} → ${projectOrchestrationConstrained ? 'on' : 'off'})`,
+          );
+        }
+        if (projectOrchestrationKeepsTasks !== existing.projectOrchestrationKeepsTasks) {
+          log.debug(
+            `tool-clamp: project orchestration ${projectOrchestrationKeepsTasks ? 'keeps' : 'drops'} the task tools for ${existing.record.gezelId}`,
           );
         }
         if (exactCraftbookConstrained !== existing.exactCraftbookConstrained) {
@@ -15636,6 +16046,8 @@ export class ChatManager extends LocalEngineRuntime {
       gezel,
       pendingUserText,
     );
+    const projectOrchestrationKeepsTasks =
+      projectOrchestrationConstrained && (await this.sessionLaunchedLiveTask(record));
     const gateRepairConstrained = await gateRepairConstraintActive(this.store, record);
     const effectiveContextWindow = await this.resolveEffectiveContextWindow(
       provider,
@@ -15804,6 +16216,7 @@ export class ChatManager extends LocalEngineRuntime {
       directFileWorkConstrained,
       scenarioFileRepairConstrained,
       projectOrchestrationConstrained,
+      projectOrchestrationKeepsTasks,
       exactCraftbookConstrained,
       gateRepairConstrained,
       officeDocumentThread: threadWantsOfficeDocument(record.messages, pendingUserText, gezel.role),
@@ -16251,6 +16664,14 @@ export class ChatManager extends LocalEngineRuntime {
     const lessonsMd = record.visitorAccess
       ? ''
       : await this.store.readMemoryLessons(record.gezelId).catch(() => '');
+    // The gezel's own standing notes written since the lessons were last
+    // distilled, shown beside them until the next distillation folds them in.
+    const ownLessonEntries = record.visitorAccess
+      ? []
+      : ((await this.memory.allEntries?.('gezel', record.gezelId).catch(() => [])) ?? []);
+    const lessonsDistilled = record.visitorAccess
+      ? undefined
+      : lessonsWatermark(await readMemoryMaintenanceState(this.store, 'gezel', record.gezelId));
     // Social mode shows the gezel's character; off, the prompt is unchanged.
     const socialCharacter = resolveSocialMode(config, 'desktop')
       ? gezel?.parsed.frontmatter.character
@@ -16902,10 +17323,13 @@ export class ChatManager extends LocalEngineRuntime {
       }),
     );
     evidenceLedger?.setCodeProject(Boolean(project && projectHoldsCode(project)));
+    // Read once for both surfaces below, so the prompt and the bridge agree.
+    const liveLaunchedTask = await this.sessionLaunchedLiveTask(record);
     const promptSurface = await resolveSessionToolSurface({
       surface: 'prompt',
       session: record,
       role: gezel?.role,
+      ...(liveLaunchedTask ? { liveLaunchedTask: true } : {}),
       exactCraftbookRouting: this.inflight.get(record.id)?.turnIntent !== 'off',
       routingClamps,
       mode: globalConfig.toolFilterMode,
@@ -17056,10 +17480,14 @@ export class ChatManager extends LocalEngineRuntime {
     const generalistKickoff: GeneralistMode =
       (await this.newProjectMode(config)) === 'solo' ? 'on' : 'off';
     const personNotesMaxChars = PROMPT_FOOTPRINT_POLICY[promptFootprint].personNotesMaxChars;
+    const ownLessons = ownLessonEntries.filter((entry) => runsHere || !entry.source?.kept);
     // Marked for the notes the prompt holds, not every note the person has:
     // the mark pins the session here and fences its task's folders.
     if (runsHere) {
-      const shown = shownPersonNoteEntries(personEntries, personNotesMaxChars);
+      const shown = [
+        ...shownPersonNoteEntries(personEntries, personNotesMaxChars),
+        ...shownPendingLessonEntries(ownLessons, lessonsDistilled, personNotesMaxChars),
+      ];
       await this.markRecordKeptLocal(
         record,
         await this.keptLocal.sourcesForTags(
@@ -17067,6 +17495,10 @@ export class ChatManager extends LocalEngineRuntime {
         ),
       );
     }
+    const lessonsForPrompt = lessonsWithPendingNotes(
+      lessonsMd,
+      selectPendingLessonNotes(ownLessons, lessonsDistilled, personNotesMaxChars),
+    );
     const systemInstructions = buildInstructions({
       name: gezel?.name ?? 'Agent',
       // Session stamp wins over the live config flag: a TUI-created
@@ -17074,7 +17506,7 @@ export class ChatManager extends LocalEngineRuntime {
       roleBasedNameOnlyMode: record.roleBasedNameOnlyMode ?? config.roleBasedNameOnlyMode ?? false,
       ...(gezel?.id ? { gezelId: gezel.id } : {}),
       about: aboutText,
-      ...(lessonsMd.trim() ? { lessons: lessonsMd.trim() } : {}),
+      ...(lessonsForPrompt ? { lessons: lessonsForPrompt } : {}),
       personNotes: selectPersonNotes(personEntries, personNotesMaxChars),
       ...((gezel?.parsed.frontmatter.traits?.length ?? 0) > 0
         ? { traits: gezel!.parsed.frontmatter.traits!.map((t) => t.text) }
@@ -18639,6 +19071,7 @@ export class ChatManager extends LocalEngineRuntime {
       surface: 'bridge',
       session: record,
       role: gezel?.role,
+      ...(liveLaunchedTask ? { liveLaunchedTask: true } : {}),
       exactCraftbookRouting: this.inflight.get(record.id)?.turnIntent !== 'off',
       routingClamps,
       mode: globalConfig.toolFilterMode,
@@ -19193,6 +19626,55 @@ const EXTRACT_LOCAL_DEBOUNCE_MS = 15_000;
  * regardless of how recently the last turn ended.
  */
 const EXTRACT_LOCAL_DEFER_CAP_MS = 5 * 60_000;
+
+/**
+ * What a heavy provider's extraction may spend running, on top of the quiet
+ * window it waits out first. The comments above put a local run at 30–90 s.
+ */
+const EXTRACT_HEAVY_RUN_BUDGET_MS = 120_000;
+
+/** Budget for an extraction someone asked for: it queues behind real turns, not a quiet window. */
+const EXTRACT_EXPLICIT_TIMEOUT_MS = 5 * 60_000;
+
+/** How long a session whose extraction failed waits before it is tried again. */
+const EXTRACT_FAILURE_BACKOFF_MS = 5 * 60_000;
+
+/** What started a memory extraction, as its history entry records it. */
+type MemoryExtractionTrigger = 'turn' | 'catch-up' | 'request';
+
+/** Conversations the catch-up pass reads at most, per pass. It runs hourly. */
+const MEMORY_CATCH_UP_PER_PASS = 6;
+/** Quiet this long before the catch-up pass reads a conversation. */
+const MEMORY_CATCH_UP_IDLE_MS = 10 * 60_000;
+/**
+ * Conversations last active longer ago than this are left alone. Older ones
+ * would cost hours of engine time on an install with months of threads, and
+ * what they hold is mostly stale by now.
+ */
+const MEMORY_CATCH_UP_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+/** Status lines from a conversation quiet longer than this are dropped as stale. */
+const MEMORY_CATCH_UP_STATUS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Whether a listed session is one the catch-up pass should read. */
+export function catchUpCandidate(summary: ChatSessionSummary, now: number): boolean {
+  if (summary.visitorAccess || summary.turnStartedAt) return false;
+  const last = Date.parse(summary.lastActivityAt);
+  if (!Number.isFinite(last)) return false;
+  const quiet = now - last;
+  if (quiet < MEMORY_CATCH_UP_IDLE_MS || quiet > MEMORY_CATCH_UP_MAX_AGE_MS) return false;
+  // A seed and its reply at the least: one message is a prompt with no answer.
+  return (summary.messageCount ?? 0) - (summary.extractedUpTo ?? 0) >= 2;
+}
+
+/**
+ * Whether the extraction one-shot may think first. Off unless
+ * `GEZEL_MEMORY_EXTRACT_THINKING=on`: the answer is a short tagged list, and
+ * on a local reasoning model thinking multiplies its cost (measured with
+ * `memory-bench`, see docs/memory-system-review-2026-12-04.md).
+ */
+function memoryExtractionThinking(): 'on' | 'off' {
+  return process.env.GEZEL_MEMORY_EXTRACT_THINKING?.toLowerCase() === 'on' ? 'on' : 'off';
+}
 
 function memoryExtractionDisabledByEnv(): boolean {
   const raw = process.env.GEZEL_DISABLE_MEMORY_EXTRACTION;

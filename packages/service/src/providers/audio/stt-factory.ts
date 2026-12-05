@@ -16,6 +16,7 @@
  * image and audio engines is preserved.
  */
 
+import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -124,10 +125,26 @@ export async function createSpeechToTextProvider(
             'No STT model is available locally. Download one from Settings → Audio before transcribing.',
           );
         }
+        // whisper-server has no API key and answers every origin with
+        // `Access-Control-Allow-Origin: *`, so any web page that finds the
+        // port could read its replies. Its `/load` route takes any file path,
+        // says whether the file exists, and exits when a load fails. A random
+        // route prefix per launch is the key it lacks: every route, health
+        // included, lives under it, and a page cannot guess it.
+        const routePrefix = whisperRoutePrefix();
         lastLaunch = {
           command: binary,
-          args: ['--host', '127.0.0.1', '--port', String(port), '--model', model.weightsPath],
-          baseUrl: `http://127.0.0.1:${port}`,
+          args: [
+            '--host',
+            '127.0.0.1',
+            '--port',
+            String(port),
+            '--request-path',
+            routePrefix,
+            '--model',
+            model.weightsPath,
+          ],
+          baseUrl: `http://127.0.0.1:${port}${routePrefix}`,
         };
         return lastLaunch;
       },
@@ -149,6 +166,11 @@ export async function createSpeechToTextProvider(
     assets,
     configured: false,
   });
+}
+
+/** A fresh, unguessable route prefix for one whisper-server launch: `/` + 32 hex characters. */
+export function whisperRoutePrefix(): string {
+  return `/${randomBytes(16).toString('hex')}`;
 }
 
 export interface ResolvedWhisperModel {

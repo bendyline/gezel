@@ -29,7 +29,15 @@ check (look for `ggml_backend_dev_supports_op` near
 `patches/muse-runtime.patch`: v0.4.0 parses Muse's analysis channel but omits its thinking
 delimiters from the reasoning-budget sampler configuration, so both launch and
 request budgets are silently dropped. The patch registers those delimiters and
-preserves the next recipient header at forced cutoffs. v0.9.0 (#31374) also
+forces the next message header at a cutoff. How much of the header it forces
+depends on whether a grammar is active. With tools or a response format, the
+grammar limits the recipient to self, user or a tool, so the forced text stops
+at `<|eom|><|start|>assistant to=` and the model picks. Without a grammar it
+forces the whole `<|eom|><|start|>assistant to=user<|message|>`: given only
+` to=`, Muse kept writing its unfinished reasoning where the recipient goes
+(` to=1, 2, 3, 4, 5<|eom|>…`), and every plain chat that hit its budget failed
+with HTTP 500 "does not match the expected peg-native format" (0.1.65 and
+0.1.66). v0.9.0 (#31374) also
 ends forcing when an end tag arrives that the forced sequence did not supply
 (the prompt already closed the block); the patch keeps that, but a shorter end
 matched *inside* the forced header no longer cuts the header short. It also
@@ -47,8 +55,9 @@ present and not lazy, so a return to a lazy grammar fails the build and sends
 you back to the forcing hunk. The `reasoning-budget.cpp` hunk was rebased onto
 the new `common_trie::symbol` matcher. Upstream's `test-chat`,
 `test-reasoning-budget` and `test-json-schema-to-grammar` pass with it at
-v1.1.1, which left the Muse parser and the reasoning-budget sampler untouched,
-so the patch applies unchanged. It changes inference executables and does not
+v1.1.1, which left the Muse parser and the reasoning-budget sampler untouched.
+`test-chat` pins both forced headers (plain chat and tool turns) and parses a
+reply cut off mid-sentence. It changes inference executables and does not
 require a desktop installer.
 
 ## Upstream versioning

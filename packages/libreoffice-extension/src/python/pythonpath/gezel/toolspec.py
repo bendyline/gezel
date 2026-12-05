@@ -13,6 +13,36 @@ MAX_INSERT_CHARS = 50_000
 READ_TIMEOUT_MS = 20_000
 WRITE_TIMEOUT_MS = 60_000
 
+KIND_LABELS = {"writer": "Writer", "calc": "Calc", "impress": "Impress"}
+SUBJECT_KINDS = {"writer": "document", "calc": "spreadsheet", "impress": "presentation"}
+UNTITLED = "Untitled document"
+
+# Gezel calls this at the start of each turn the person sends (it is the
+# subject's `stateTool`), so its answer is what opens their message: keep it
+# cheap. Mirrors SELECTION_TOOL in the Office pane.
+SELECTION_TOOL = "office_read_selection"
+
+
+def document_title(path):
+    return (path or UNTITLED).replace("\\", "/").split("/")[-1][:200] or UNTITLED
+
+
+def document_subject(kind, path, edits):
+    """What this panel's chat is about, as the daemon is told (AppSubjectSchema
+    in core): facts only, never words for the model. Every word the model
+    reads about the document is written by core's app-subject.ts."""
+    subject = {
+        "kind": SUBJECT_KINDS.get(kind, "item"),
+        "app": KIND_LABELS.get(kind, "LibreOffice"),
+        "title": document_title(path),
+        "focus": "item",
+        "editable": bool(edits),
+        "stateTool": SELECTION_TOOL,
+    }
+    if path:
+        subject["path"] = path[:1024]
+    return subject
+
 
 class ToolInputError(Exception):
     pass
@@ -84,14 +114,23 @@ def _tool(name, description, properties, handler, required=(), write=False, time
 
 # ── common ───────────────────────────────────────────────────────────────
 
-def common_tools(describe, read_selection):
+def common_tools(describe, read_selection, is_document_empty=None):
     def describe_handler(_args):
         return _json(describe())
 
     def selection_handler(_args):
         text = read_selection() or ""
         clipped, truncated = clip(text)
-        return _json({"isEmpty": not text.strip(), "text": clipped, "truncated": truncated})
+        is_empty = not text.strip()
+        out = {"isEmpty": is_empty, "text": clipped, "truncated": truncated}
+        # Only worth asking when nothing is selected: "add a paragraph" into
+        # an empty document needs no question about where it goes.
+        if is_empty and is_document_empty is not None:
+            try:
+                out["documentIsEmpty"] = bool(is_document_empty())
+            except Exception:  # noqa: BLE001 - the turn goes on without it
+                pass
+        return _json(out)
 
     return [
         _tool(
@@ -101,7 +140,7 @@ def common_tools(describe, read_selection):
             describe_handler,
         ),
         _tool(
-            "office_read_selection",
+            SELECTION_TOOL,
             "Read the text the user has selected in the open document.",
             {},
             selection_handler,
@@ -381,8 +420,10 @@ def impress_tools(deck):
 
 def tools_for(kind, edits, describe, read_selection, adapter):
     """Tools for a document kind (`writer`, `calc`, `impress`). Write tools
-    are withdrawn, not refused, while edits are off."""
-    tools = common_tools(describe, read_selection)
+    are withdrawn, not refused, while edits are off. Writer alone answers
+    whether the document is empty, as Word does in the Office pane."""
+    is_empty = getattr(adapter, "is_empty", None) if kind == "writer" else None
+    tools = common_tools(describe, read_selection, is_empty)
     if kind == "writer":
         tools += writer_tools(adapter)
     elif kind == "calc":

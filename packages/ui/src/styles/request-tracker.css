@@ -1,16 +1,21 @@
 /* A request's tracker in the thread: four stops, one line, the file at Ready.
    See docs/ux.md "One request, one tracker".
-   Indented like the thread's replies: at 0.5rem its edge sat on the rail. */
+   Aligned with the thread's replies: on the left edge, clear of the rail's
+   gutter on the right. A thread with a left tree trunk indents it, since at
+   0.5rem its edge sat on that line. */
 .request-tracker {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
   width: min(44rem, calc(100% - var(--thread-indent, 1.05rem)));
-  margin: 0.5rem 0 0.65rem var(--thread-indent, 1.05rem);
+  margin: 0.5rem 0 0.65rem 0;
   padding: 0.65rem 0.8rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+}
+.timeline-thread-railed > .request-tracker {
+  margin-left: var(--thread-indent, 1.05rem);
 }
 .request-tracker-compact {
   width: 100%;

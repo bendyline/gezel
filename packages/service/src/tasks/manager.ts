@@ -29,6 +29,7 @@ import {
   type TaskInputSource,
   type TaskNote,
   type TaskNoteAuthor,
+  type TaskReassignment,
   type TaskReferences,
   type TaskStatus,
   type TaskStrategy,
@@ -58,6 +59,7 @@ import {
   parseTaskRef,
   planGuardrails,
   projectManagedWorkspaceWritable,
+  reassignTaskSteps,
   removeStepAndCleanEdges,
   reorderStepsArray,
   requestedTaskStrategy,
@@ -1546,7 +1548,9 @@ export class TaskManager {
       );
     }
     const changed: string[] = [];
-    const next: Task = { ...task, updatedAt: nowIso() };
+    const now = nowIso();
+    const next: Task = { ...task, updatedAt: now };
+    let reassignment: TaskReassignment | undefined;
     if (patch.title !== undefined && patch.title !== task.title) {
       next.title = patch.title;
       changed.push('title');
@@ -1575,6 +1579,23 @@ export class TaskManager {
       // Pinned by hand — stop mirroring the entry step.
       delete next.assigneeAuto;
       changed.push('assignee');
+      // The work moves with the task (core `reassignTaskSteps`).
+      const moved = reassignTaskSteps(task, patch.assignee);
+      if (moved.movedStepIds.length > 0) {
+        reassignment = moved;
+        next.craftbook = {
+          ...task.craftbook,
+          // Same pass, new owner: a fresh activation retires the previous
+          // owner's session, while the setup and gate budget stay.
+          steps: moved.activeMovedFrom
+            ? bumpStepActivation(moved.steps, task.activeStepId!, now, {
+                preserveGateBudget: true,
+                keepSetup: true,
+              })
+            : moved.steps,
+          updatedAt: now,
+        };
+      }
     }
     if (patch.cron !== undefined) {
       if (patch.cron === null) {
@@ -1643,12 +1664,18 @@ export class TaskManager {
         projectId,
         ...(next.assignee.kind === 'gezel' ? { gezelId: next.assignee.gezelId } : {}),
         summary: `Reassigned task ${next.ref}`,
-        details: { ref: next.ref, assignee: next.assignee, previous: task.assignee },
+        details: {
+          ref: next.ref,
+          assignee: next.assignee,
+          previous: task.assignee,
+          ...(reassignment ? { movedSteps: reassignment.movedStepIds } : {}),
+        },
       });
       if (next.assignee.kind === 'gezel') {
         await this.store.addGezelToProject(projectId, next.assignee.gezelId, { source: 'task' });
       }
     }
+    if (reassignment?.activeMovedFrom) await this.handActiveStepToNewOwner(task, next);
     const otherChanged = changed.filter((c) => c !== 'assignee');
     if (changed.includes('description')) {
       await this.history?.log({
@@ -1672,6 +1699,36 @@ export class TaskManager {
       });
     }
     return this.withEffectiveStatus(next);
+  }
+
+  /**
+   * Start the active step again under the owner a reassignment gave it. The
+   * write already bumped its activation, so the previous owner's session is
+   * stale: the runner retires a turn it is still running, its task moves are
+   * refused, and the activation hook withdraws the questions it left open
+   * before handing the step on. A paused task waits: resuming dispatches the
+   * step's owner, who is now the new one.
+   */
+  private async handActiveStepToNewOwner(before: Task, after: Task): Promise<void> {
+    const newStep = after.craftbook.steps.find((s) => s.id === after.activeStepId);
+    const priorStep = before.craftbook.steps.find((s) => s.id === before.activeStepId);
+    if (!newStep || !priorStep || !this.onStepActivated) return;
+    if ((await this.effectiveStatusFor(after)) !== 'active') return;
+    log.info(
+      `[tasks] ${after.ref}: step "${newStep.id}" reassigned to ${stepOwnerGezelId(after, newStep) ?? 'nobody'}; starting it again`,
+    );
+    try {
+      await this.onStepActivated({
+        projectId: after.projectId,
+        task: after,
+        newStep,
+        // The prior owner is who the handoff comes from.
+        completedStep: priorStep,
+        kind: 'redispatch',
+      });
+    } catch (err) {
+      log.error(`[tasks] reassignment hand-off failed for ${after.ref}:`, err);
+    }
   }
 
   // ── Workflow ────────────────────────────────────────────────────
@@ -4402,6 +4459,9 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     );
 
     if (!autoAdvance) return { status: 'ready', task: prepared };
+    if (!(await this.setupDeliverablePassesGate(projectId, prepared, step.id))) {
+      return { status: 'ready', task: prepared };
+    }
     if (cascadeDepth + 1 > STEP_CASCADE_CAP) {
       log.warn(`[tasks] cascade cap (${STEP_CASCADE_CAP}) hit for ${prepared.ref}; pausing task.`);
       const paused = await this.setStatus(projectId, prepared.num, 'paused');
@@ -4421,6 +4481,38 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       { cause: 'auto' },
     );
     return { status: 'advanced', task: cascaded.task };
+  }
+
+  /**
+   * Whether a step's setup may advance it: true unless its completion gate
+   * would reject what the setup produced. Judged before completing, because
+   * a rejection there is answered as if a live turn heard it: the gate loops
+   * the step back to itself and dispatches nobody, so the task sat active
+   * with no one working on it. A step that fails here goes to its worker as
+   * if the setup had not offered to advance, with no gate attempt spent.
+   */
+  private async setupDeliverablePassesGate(
+    projectId: string,
+    task: Task,
+    stepId: string,
+  ): Promise<boolean> {
+    const step = task.craftbook.steps.find((candidate) => candidate.id === stepId);
+    if (!step?.gate) return true;
+    const gate = normalizeStepGate(step.gate);
+    if (gate.at !== 'completion') return true;
+    const outcome = await this.evaluateCompletionGate(projectId, task, step, gate).catch(
+      (err: unknown) => {
+        log.warn(
+          `[tasks] ${task.ref} step "${stepId}": gate check after setup failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return null;
+      },
+    );
+    if (outcome?.decision === 'approve') return true;
+    log.info(
+      `[tasks] ${task.ref} step "${stepId}": setup offered to advance but the gate would reject — handing the step to its worker`,
+    );
+    return false;
   }
 
   private async pauseForStepEntranceFailure(

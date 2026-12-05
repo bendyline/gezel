@@ -1,6 +1,7 @@
 import type { TerminalTimelineEntry } from '@bendyline/gezel';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { formatAbsoluteTime } from '../relative-time.js';
 import { TerminalBubble } from './TerminalBubble.js';
 import { TerminalStreamingBubble } from './TerminalStreamingBubble.js';
 
@@ -42,6 +43,40 @@ describe('TerminalBubble', () => {
     fireEvent.click(link);
     expect(onOpenWorkspaceFile).toHaveBeenCalledWith('notes/battle-research.md');
     expect(screen.getByRole('region', { name: 'Terminal output' }).textContent).toBe(entry.content);
+  });
+
+  describe('completion time', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('says when the command completed and keeps the label current', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.parse(OUTPUT_ENTRY.at) + 20_000);
+      const { container } = render(<TerminalBubble entry={OUTPUT_ENTRY} />);
+
+      const completed = container.querySelector('time.terminal-completed-at');
+      expect(completed?.textContent).toBe('completed just now');
+      expect(completed).toHaveAttribute('datetime', OUTPUT_ENTRY.at);
+      expect(completed).toHaveAttribute('title', formatAbsoluteTime(OUTPUT_ENTRY.at));
+
+      act(() => {
+        vi.advanceTimersByTime(5 * 60_000);
+      });
+      expect(completed?.textContent).toBe('completed 5 minutes ago');
+
+      act(() => {
+        vi.advanceTimersByTime(3 * 60 * 60_000);
+      });
+      expect(completed?.textContent).toBe('completed 3 hours ago');
+    });
+
+    it('is not shown on the command row', () => {
+      const { container } = render(
+        <TerminalBubble entry={{ ...OUTPUT_ENTRY, msgKind: 'command', content: 'ls' }} />,
+      );
+      expect(container.querySelector('.terminal-completed-at')).toBeNull();
+    });
   });
 });
 

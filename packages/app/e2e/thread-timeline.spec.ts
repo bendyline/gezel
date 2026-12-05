@@ -228,7 +228,10 @@ test('replies thread under their trigger, not under the next check-in', async ()
       (el.textContent ?? '').includes(straggler),
     );
     const stragglerReplies = stragglerBubble?.closest('.timeline-thread-replies') ?? null;
-    const railWidth = stragglerReplies ? getComputedStyle(stragglerReplies).borderLeftWidth : null;
+    // The rail is the reply column's ::after, on its right edge.
+    const rail = stragglerReplies ? getComputedStyle(stragglerReplies, '::after') : null;
+    const railWidth = rail && rail.display !== 'none' ? rail.width : null;
+    const railRight = rail?.right ?? null;
     // Header suppression: the first thread's reply column shows one
     // header for the greeting run, plus one for the late straggler.
     const firstThreadReplies = threads[greetingThread]?.querySelector('.timeline-thread-replies');
@@ -246,6 +249,7 @@ test('replies thread under their trigger, not under the next check-in', async ()
       nameThread,
       checkinInsideReplies,
       railWidth,
+      railRight,
       headerCount,
       stragglerHeaderText,
       rootHeaderText,
@@ -264,11 +268,12 @@ test('replies thread under their trigger, not under the next check-in', async ()
   expect(structure.checkinInsideReplies).toBe(false);
   expect(structure.checkinReplyThread).toBe(structure.checkinThread);
   expect(structure.nameThread).toBeGreaterThan(structure.checkinThread);
-  // Chromium snaps borders to physical pixels, so a declared 2px rail can
-  // compute to a fractional CSS width at non-integer display scale factors.
+  // A declared 2px rail can compute to a fractional CSS width at
+  // non-integer display scale factors.
   const railWidth = Number.parseFloat(structure.railWidth ?? '0');
   expect(railWidth).toBeGreaterThan(0);
   expectNear(railWidth, 2);
+  expectNear(Number.parseFloat(structure.railRight ?? 'NaN'), 7);
   // Author-run header suppression: greeting header + late straggler
   // header — the 16s follow-up merges into the greeting's run.
   expect(structure.headerCount).toBe(2);

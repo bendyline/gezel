@@ -110,13 +110,20 @@ import {
 import { plainStatement } from './plain-markdown.js';
 import { type MarkdownWalkNode, isRawHtmlDump, toHtmlCodeFence } from './raw-html-dump.js';
 import { stripVisibleToolCallMarkup } from './strip-tool-call-markup.js';
-import { renderToolArgsFragment } from './tool-args-fragment.js';
+import { liveToolArgsReader, renderToolArgsFragment } from './tool-args-fragment.js';
 import {
+  type ToolLabelParts,
   formatDurationShort,
+  isKnownTool,
+  toolActivityLabel,
   toolActivityLine,
+  toolArgReader,
   toolArgsDisplaySummary,
   toolDisplayName,
   toolErrorSummary,
+  toolLabelText,
+  toolTarget,
+  toolTargetLabel,
 } from './tool-display.js';
 import {
   VISIBLE_TOOL_FAILURES,
@@ -2419,9 +2426,15 @@ export function StreamingBubble({
     ? renderedSegments
     : renderedSegments.filter((s) => s.kind === 'text' || s.kind === 'intent');
   const lastSegmentKind = renderedSegments[renderedSegments.length - 1]?.kind;
+  const lastPending = pendingToolCalls[pendingToolCalls.length - 1];
   const quietActivity = showMachinery
     ? undefined
-    : toolActivityLine(liveToolArgs?.name ?? pendingToolCalls[pendingToolCalls.length - 1]?.name);
+    : liveToolArgs
+      ? toolActivityLine(
+          liveToolArgs.name,
+          liveToolArgsReader(liveToolArgs.head, liveToolArgs.tail),
+        )
+      : toolActivityLine(lastPending?.name, toolArgReader(lastPending?.params));
   // Derived before the elapsed hooks so a failed turn's clock freezes at
   // the moment it died instead of counting on past its own death.
   const failed = Boolean(error);
@@ -3161,7 +3174,14 @@ function PendingToolCallsList({ tools }: { tools: PendingToolCall[] }) {
   return (
     <ul className="thinking-tools thinking-tools-pending" aria-label="Tool calls queueing up">
       {tools.map((t, i) => {
-        const preview = formatPendingArgsPreview(t.params);
+        // A call that names its target in the label ("Write index.html")
+        // needs no `path: index.html` preview beside it.
+        const read = toolArgReader(t.params);
+        const named = toolTarget(t.name, read) !== undefined;
+        const preview = named ? '' : formatPendingArgsPreview(t.params);
+        const label = named
+          ? toolLabelText(toolTargetLabel(t.name, read))
+          : toolDisplayName(t.name);
         return (
           <li
             key={`pending-${i}-${t.name}`}
@@ -3185,7 +3205,7 @@ function PendingToolCallsList({ tools }: { tools: PendingToolCall[] }) {
                   />
                 </svg>
               </span>
-              <span className="thinking-tool-name">{toolDisplayName(t.name)}</span>
+              <span className="thinking-tool-name">{label}</span>
               {preview && <span className="thinking-tool-args">{preview}</span>}
               <span className="thinking-tool-duration muted small">
                 {t.complete ? 'queued' : 'streaming…'}
@@ -3750,34 +3770,16 @@ function LiveReasoning({ text, live = true }: { text: string; live?: boolean }) 
   );
 }
 
-/** Friendly verb for the live tool-args block's label. */
-function toolArgsVerb(name: string): string {
-  switch (name) {
-    case 'write_file':
-    case 'write_artifact':
-    case 'write_document':
-      return 'Writing';
-    case 'replace_in_file':
-    case 'apply_patch':
-    case 'insert_at_marker':
-      return 'Editing';
-    case '':
-      return 'Working';
-    default:
-      return 'Calling';
-  }
-}
-
 /**
- * Pull a target path out of the head of a streaming tool-args JSON
- * fragment ("Writing index.html" beats "Writing — write_file"). The
- * head is captured before the tail cap scrolls the opening away; a
- * mid-stream fragment is not valid JSON, so this is a regex sniff,
- * not a parse.
+ * The live tool-args block's label: "Writing index.html" for a tool that
+ * names its target, "Writing file" until that argument arrives, and the
+ * slug only for a tool with no curated label — this block is machinery,
+ * and an unknown tool's slug is the most useful thing it can say.
  */
-function extractToolArgsPath(head: string): string | null {
-  const m = head.match(/"(?:path|file_path|filename|name)"\s*:\s*"([^"\\]+)"/);
-  return m ? m[1]! : null;
+function liveToolArgsLabel(args: { name: string; head: string; tail: string }): ToolLabelParts {
+  if (args.name.length === 0) return { lead: 'Working' };
+  if (!isKnownTool(args.name)) return { lead: 'Calling', target: args.name };
+  return toolActivityLabel(args.name, liveToolArgsReader(args.head, args.tail));
 }
 
 /**
@@ -3804,17 +3806,16 @@ function LiveToolArgs({
     const el = bodyRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [body]);
-  const verb = toolArgsVerb(args.name);
-  const path = extractToolArgsPath(args.head);
-  const target = path ?? (args.name.length > 0 ? args.name : null);
+  const label = liveToolArgsLabel(args);
   return (
     <div className="msg-stream-toolargs" aria-live="polite">
       <span className="msg-stream-toolargs-label">
-        {verb}
-        {target && (
+        {label.lead}
+        {label.target && (
           <>
             {' '}
-            <code className="msg-stream-toolargs-target">{target}</code>
+            <code className="msg-stream-toolargs-target">{label.target}</code>
+            {label.trail}
           </>
         )}
         <span className="msg-stream-toolargs-count">

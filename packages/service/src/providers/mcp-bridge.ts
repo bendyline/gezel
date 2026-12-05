@@ -226,6 +226,8 @@ export interface AnthropicTool {
 export class McpBridge {
   private client: Client | null = null;
   private tools: OpenAIFunctionTool[] = [];
+  /** Each tool's schema as the server listed it, before `decorateTools` trimmed it. */
+  private declaredToolSchemas = new Map<string, Record<string, unknown>>();
   private toolNameSet = new Set<string>();
   /**
    * Post-processing wrappers selected for the current server spec at
@@ -557,6 +559,7 @@ export class McpBridge {
         properties: {},
       },
     }));
+    this.declaredToolSchemas = new Map(this.tools.map((t) => [t.name, t.parameters]));
     // Compose: behavior-driven wrappers from the resolved profile
     // first (they're per-model opt-ins, scoped tightly), then the
     // static wrappers selected for this spec (universal — Zod
@@ -1053,6 +1056,7 @@ export class McpBridge {
                 combined,
                 this.wrapperCtx,
                 this.tools.find((t) => t.name === toolName)?.parameters,
+                this.declaredToolSchemas.get(toolName),
               );
               if (translated !== combined) {
                 combined = translated;
@@ -1279,6 +1283,7 @@ export class McpBridge {
     }
     this.client = null;
     this.tools = [];
+    this.declaredToolSchemas.clear();
     this.toolNameSet.clear();
     this.wrappers = [];
     this.wrapperCtx = null;

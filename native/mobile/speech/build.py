@@ -26,6 +26,11 @@ def digest(path):
     return value.hexdigest()
 
 def verified(url, path, sha256, name, fetch):
+    # The cache is keyed by file name, so a pin bump that keeps the name
+    # (whisper.tar.gz) leaves the old bytes behind. With --fetch, fetch the new
+    # pin; without it, the mismatch below still refuses the stale file.
+    if fetch and path.is_file() and digest(path) != sha256:
+        path.unlink()
     if not path.is_file():
         if not fetch: raise ValueError('Missing ' + name + '; run with --fetch after approving dependencies.')
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -250,7 +255,7 @@ def package(platform, payload, output, version):
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.bendyline.gezel</groupId><artifactId>gezel-speech</artifactId><version>{version}</version>
   <packaging>aar</packaging><name>Gezel offline speech runtime</name>
-  <description>Whisper and Kokoro on ONNX Runtime. Loads libc++_shared.so from gezel-llama of the same release.</description>
+  <description>Whisper on whisper.cpp and Kokoro on ONNX Runtime. Loads libc++_shared.so from gezel-llama of the same release.</description>
   <licenses><license><name>MIT</name><url>https://opensource.org/license/mit</url></license></licenses>
   <dependencies>
     <dependency><groupId>com.bendyline.gezel</groupId><artifactId>gezel-llama</artifactId><version>{version}</version><type>aar</type><scope>runtime</scope></dependency>

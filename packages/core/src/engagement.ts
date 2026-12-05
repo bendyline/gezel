@@ -20,6 +20,21 @@ export function isSchedulingAllowed(cfg: Pick<GezelConfig, 'aiEngagementMode'>):
   return isTaskWorkAllowed(cfg);
 }
 
+/**
+ * Whether memory upkeep may run now: reading finished conversations into
+ * memory, session summaries, compaction, lessons and growth. Any time under
+ * Proactive; under Scheduled only while the night shift is working, the same
+ * rule as the ambient dashboard. Scheduled used to stop all of it, and an
+ * install on Scheduled for months distilled no lessons at all.
+ */
+export function isMemoryUpkeepAllowed(
+  cfg: Pick<GezelConfig, 'aiEngagementMode'>,
+  opts: { nightShiftActive: boolean },
+): boolean {
+  const mode = getEngagementMode(cfg);
+  return mode === 'proactive' || (mode === 'scheduled' && opts.nightShiftActive);
+}
+
 export function isEngagementAllowed(cfg: Pick<GezelConfig, 'aiEngagementMode'>): boolean {
   return getEngagementMode(cfg) !== 'off';
 }

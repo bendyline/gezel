@@ -1,7 +1,7 @@
 {
   "whisper-source": {
-    "url": "https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/f049fff95a089aa9969deb009cdd4892b3e74916",
-    "sha256": "279af4ce60dbf397362868f3bacc75b56a4332ac2541cae155070093f6aaf0e3",
+    "url": "https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/96ec4d9823e9d0211944172da35f9f29134af990",
+    "sha256": "4d46e659151f31535b3947e322a58b0c604d3cbe93dfb284294e989a19d25ad7",
     "file": "whisper.tar.gz"
   },
   "onnx-android": {

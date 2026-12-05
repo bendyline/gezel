@@ -42,7 +42,7 @@ Order is fixed in `buildInstructions`. Conditions are the interesting part:
 | 3 | About intro + **the gezel's `about.md`, verbatim** | always | meester template ~4.6K ch |
 | 4 | `### Traits` | frontmatter traits present | varies |
 | 4b | `### Character` — the gezel's style + temperament, quirk, and a small-talk word cap, rendered from its persisted `character` record by `renderCharacterBlock` ([core character/](../packages/core/src/character/index.ts)); kept at every footprint, including `minimal` | **social mode on** (`resolveSocialMode`: `config.social`, else on for phones, off for the desktop) | ≤ 60 tok |
-| 5 | `### Lessons from past work` (distilled `memories/lessons.md`) | lessons exist | small, curated |
+| 5 | `### Lessons from past work` (distilled `memories/lessons.md`), followed by "Recent notes, not yet folded into your lessons": the gezel's own `pref`/`correction`/`example` notes written since the last distillation (`selectPendingLessonNotes` in [memory-notes.ts](../packages/core/src/memory-notes.ts), same budget as 5b) | lessons or undistilled standing notes exist | small, curated |
 | 5b | `### About the person` — what the crew has learned about the person (the "About you" memory scope), durable kinds only, newest first (`selectPersonNotes` in [memory-notes.ts](../packages/core/src/memory-notes.ts)); kept at every footprint, never in a visitor session | notes about the person exist | ≤ 700 / 450 / 260 ch (standard / compact / minimal) |
 | 6 | Project context: intro + voorman line, `### About this project` (tier-scoped for tiny/small/medium), `### Mission objectives` (**only for the project's voorman**), `### GitHub repository`, `### Where work belongs` | project set; sub-blocks by project state | varies |
 | 6b | `### Workspace map` — index-derived gestalt: deep-pass architecture note + folder purposes + entry points ([chat/workspace-gestalt.ts](../packages/service/src/chat/workspace-gestalt.ts)) | `prompt.workspace-gestalt` behavior on the profile (tier-default medium/large), the deep pass has produced summaries, AND the role gets specialist workspace orientation | ≤ ~300 tok |
@@ -326,6 +326,14 @@ while they stream.
   block instead (`recallPortableMemories` in
   [runtime/memory-recall.ts](../packages/core/src/runtime/memory-recall.ts)),
   within the same `contextBudgetCeiling`.
+- **Classifiers read the turn, not the context in front of it.** Indexed
+  excerpts, saved pages and preview errors are untrusted text the model reads.
+  `runSend` sends the provider the same prompt without them as
+  `SendAndWaitOpts.classifierText`, and the local loops' lexical classifiers
+  (file-write turns, read inputs, target paths, the read-pace budget) read that
+  instead. A retrieved code comment, `Save whatever is pending now.`, once made
+  a pull-request synthesis step read as an urgent file write and armed the
+  six-read stop in the middle of its procedure.
 - **Memories are notes, not evidence.** Every memory a model sees — recalled
   with a turn on either host, or returned by `search`, `search_memory` or
   `save_memory` — goes through one renderer,

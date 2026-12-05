@@ -616,10 +616,7 @@ async function main(): Promise<void> {
       daemonEntry,
       stderrLogPath: join(root, 'daemon.log'),
       timeoutMs: 300_000,
-      extraEnv: {
-        ...evalDaemonEnvForTrial({ disableBackgroundEnrich: true, providerLock: 'llama-cpp' }),
-        LLAMA_ARG_LOG_VERBOSITY: '4',
-      },
+      extraEnv: evalDaemonEnvForTrial({ disableBackgroundEnrich: true, providerLock: 'llama-cpp' }),
     });
     const client = spawned.client;
     const recorder = startChatEventRecorder({ client, runDir: root, log: console.log });
@@ -631,6 +628,9 @@ async function main(): Promise<void> {
         autoRecall: { enabled: false },
         ...localEvalDeviceSafetyConfig('llama-cpp'),
         ...provenance.experiment.engineOverrides,
+        // Trace-level engine log. Engines no longer inherit LLAMA_ARG_* from
+        // the daemon's environment, so it goes through the owner's flags.
+        llamaCppExtraArgs: { 'log-verbosity': 4 },
         providerConcurrency: { 'llama-cpp': 1 },
         securityPolicy: {
           level: 'free',

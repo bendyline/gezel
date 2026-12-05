@@ -15,8 +15,16 @@ export const KNOWN_PROJECT_VIEWS = [
   'gallery',
   'timeline',
   'web',
+  'overview',
 ] as const;
 export type ProjectViewId = (typeof KNOWN_PROJECT_VIEWS)[number];
+
+/**
+ * The project at a glance: what it is, what the index has learned, and what
+ * happened lately. It fits every project, and a project opens on it until the
+ * person picks another view. It was a tab of its own before it joined Views.
+ */
+export const OVERVIEW_PROJECT_VIEW = 'overview' satisfies ProjectViewId;
 
 export function isKnownProjectView(id: string | undefined | null): id is ProjectViewId {
   return (KNOWN_PROJECT_VIEWS as readonly string[]).includes(id ?? '');
@@ -85,7 +93,10 @@ export function availableProjectViews(
   return offered.filter((view) => projectViewApplies(p, view));
 }
 
-/** Where a project opens before the person has chosen: by what the folder mostly holds. */
+/**
+ * Where a project opens before the person has chosen, when its Overview is
+ * not on offer: by what the folder mostly holds.
+ */
 export function defaultProjectView(p: ProjectViewSubject): ProjectViewId {
   switch (folderKindOf(p)) {
     case 'code':
@@ -104,8 +115,9 @@ export function defaultProjectView(p: ProjectViewSubject): ProjectViewId {
 
 /**
  * The view to show: the stored choice when this build offers it, else the
- * project's default, else the first available. Null only when nothing is
- * available. Never writes, so an unknown stored id is kept on disk.
+ * Overview, else the project's default, else the first available. Null only
+ * when nothing is available. Never writes, so an unknown stored id is kept
+ * on disk.
  */
 export function resolveProjectView(
   p: ProjectViewSubject & { selectedView?: string },
@@ -113,6 +125,7 @@ export function resolveProjectView(
 ): ProjectViewId | null {
   const stored = p.selectedView;
   if (isKnownProjectView(stored) && available.includes(stored)) return stored;
+  if (available.includes(OVERVIEW_PROJECT_VIEW)) return OVERVIEW_PROJECT_VIEW;
   const fallback = defaultProjectView(p);
   if (available.includes(fallback)) return fallback;
   return available[0] ?? null;

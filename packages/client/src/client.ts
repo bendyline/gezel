@@ -462,6 +462,7 @@ import type {
   SystemToolsetInstallSnapshot,
   Task,
   TaskAssignee,
+  TaskOpenQuestionsResponse,
   TaskOutputsResponse,
   TaskStatus,
   TaskTeammateRequest,
@@ -686,6 +687,38 @@ export type MemoryKind = 'fact' | 'decision' | 'pref' | 'status' | 'correction' 
 
 /** Whose memory: one gezel's, one project's, or the person's own ("About you"). */
 export type MemoryScope = 'gezel' | 'project' | 'user';
+
+/** How a memory extraction went, and every line it yielded. */
+export interface MemoryExtractionResult {
+  /**
+   * `extracted`: lines were saved or already known. `nothing`: no unread
+   * message, or nothing worth keeping. `failed`: the model call failed and
+   * the messages are still unread.
+   */
+  outcome: 'extracted' | 'nothing' | 'failed';
+  memories: Array<{ scope: MemoryScope; kind: MemoryKind; text: string }>;
+  saved: number;
+  duplicates: number;
+  error?: string;
+}
+
+export interface MemoryStatus {
+  /** When memory last read one of this gezel's conversations. */
+  lastReadAt?: string;
+  /** Conversations with at least one unread exchange. */
+  waitingSessions: number;
+  waitingMessages: number;
+  /** The `at` of the newest note folded into the gezel's lessons. */
+  lessonsDistilledThrough?: string;
+}
+
+export interface MemoryLessonsDistillResult {
+  updated: boolean;
+  /** The lessons document: as saved, or as drafted on a dry run. */
+  content: string;
+  /** Why nothing was written or drafted. */
+  reason?: 'disabled' | 'too-few-notes' | 'no-lessons' | 'failed';
+}
 
 /** The id that names the person's own memories in every scoped call. */
 export const USER_MEMORY_ID = 'user';
@@ -4525,6 +4558,48 @@ export class GezelClient {
     return this.request('GET', `/api/memory/lessons?gezelId=${encodeURIComponent(gezelId)}`);
   }
 
+  /**
+   * Read a session's unextracted messages into memory now, as the automatic
+   * pass after a turn would, and move its cursor. `failed` leaves the cursor
+   * where it was.
+   */
+  extractSessionMemories(sessionId: string): Promise<MemoryExtractionResult> {
+    return this.request('POST', '/api/memory/extract', { sessionId });
+  }
+
+  /**
+   * What an extraction of this transcript would remember: the same prompt,
+   * model and parser, with nothing saved.
+   */
+  previewMemoryExtraction(body: {
+    gezelId: string;
+    projectId: string;
+    messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+    /** Whether lines about the person may route to their own memory. */
+    personMemory?: boolean;
+  }): Promise<MemoryExtractionResult> {
+    return this.request('POST', '/api/memory/extract', { ...body, dryRun: true });
+  }
+
+  /** How far memory has read a gezel's conversations, and how far its lessons are distilled. */
+  getMemoryStatus(gezelId: string): Promise<MemoryStatus> {
+    return this.request('GET', `/api/memory/status?gezelId=${encodeURIComponent(gezelId)}`);
+  }
+
+  /**
+   * Distill a gezel's lessons from its recent notes now instead of on the
+   * daily sweep. With `dryRun` and `notes`, returns the document those notes
+   * distill to and writes nothing.
+   */
+  distillMemoryLessons(body: {
+    gezelId: string;
+    dryRun?: boolean;
+    notes?: string;
+    current?: string;
+  }): Promise<MemoryLessonsDistillResult> {
+    return this.request('POST', '/api/memory/lessons/distill', body);
+  }
+
   /** Replace a gezel's lessons. Lessons distillation keeps building on this text. */
   writeMemoryLessons(gezelId: string, content: string): Promise<{ ok: true }> {
     return this.request('PUT', `/api/memory/lessons?gezelId=${encodeURIComponent(gezelId)}`, {
@@ -7959,6 +8034,21 @@ export class GezelClient {
     return this.request(
       'GET',
       `/api/projects/${encodeURIComponent(projectId)}/tasks/${num}`,
+      undefined,
+      undefined,
+      signal,
+    );
+  }
+
+  /** The questions a task is still waiting on the person to answer (prompt and asker only). */
+  listTaskOpenQuestions(
+    projectId: string,
+    num: number,
+    signal?: AbortSignal,
+  ): Promise<TaskOpenQuestionsResponse> {
+    return this.request(
+      'GET',
+      `/api/projects/${encodeURIComponent(projectId)}/tasks/${num}/open-questions`,
       undefined,
       undefined,
       signal,

@@ -949,6 +949,7 @@ export async function runTrial(
     ...(opts.retrieval ? { retrievalTrace: true } : {}),
     ...(opts.retrieval ? { relevanceModel: opts.retrieval.relevanceModel ?? null } : {}),
     ...(opts.taskStrategy ? { taskStrategy: opts.taskStrategy } : {}),
+    ...(scenario.memoryExtraction ? { memoryExtraction: true } : {}),
   });
   if (whisperBin) {
     mergedExtraEnv.GEZEL_WHISPER_SERVER_BIN = whisperBin;
@@ -2072,9 +2073,11 @@ export function evalDaemonEnvForTrial(opts: {
   relevanceModel?: TrialRetrievalArm['relevanceModel'] | null;
   /** A strategy-benchmark arm: tier-collapse fires only for generalist tasks, so it is off for every arm. */
   taskStrategy?: TrialOptions['taskStrategy'];
+  /** See {@link EvalScenario.memoryExtraction}: leave the post-turn extraction on. */
+  memoryExtraction?: boolean;
 }): NodeJS.ProcessEnv {
   return {
-    GEZEL_DISABLE_MEMORY_EXTRACTION: '1',
+    ...(opts.memoryExtraction ? {} : { GEZEL_DISABLE_MEMORY_EXTRACTION: '1' }),
     ...(opts.taskStrategy ? { GEZEL_DISABLE_TIER_COLLAPSE: '1' } : {}),
     // A few workflow evals seed the exact connector corpus they grade before
     // launching the craftbook. Let the trial daemon verify and reuse those

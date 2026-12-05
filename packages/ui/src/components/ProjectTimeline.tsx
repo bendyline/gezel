@@ -5,6 +5,7 @@ import { runtimeCapabilities } from '../runtime-capabilities.js';
 import { ChatTimelineView } from './ChatTimelineView.js';
 import type { ToolActivity } from './chat-bubbles.js';
 import type { OpenChatReference } from './chat-open-command.js';
+import type { TaskReferenceOptions } from './chat-timeline-props.js';
 import { selectQueuedTaskEntries } from './queued-task-entries.js';
 import { useProjectActiveTasks } from './useProjectActiveTasks.js';
 
@@ -74,10 +75,7 @@ export function ProjectTimeline({
   onWorkspaceReference?: (path: string, projectId?: string) => void;
   onWorkspaceSeen?: (path: string, projectId?: string) => void;
   onOpenReference?: (reference: OpenChatReference) => void;
-  onTaskReference?: (
-    ref: string,
-    opts?: { scoped?: boolean; focus?: boolean; wrappedUp?: boolean },
-  ) => void;
+  onTaskReference?: (ref: string, opts?: TaskReferenceOptions) => void;
   emptyPlaceholder?: string;
   onTerminalWorkingDirChanged?: (threadId: string, newWorkingDir: string) => void;
   terminalRefreshKey?: number;

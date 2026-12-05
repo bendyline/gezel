@@ -307,6 +307,7 @@ export interface ToolReceiptInput {
 export function buildToolReceipt(input: ToolReceiptInput): ChatMessageToolCall {
   const argsSummary = humanizeToolCall(input.name, input.args) ?? summarizeToolArgs(input.args);
   const argsFull = renderFullToolArgs(input.args);
+  const argKeys = input.args ? Object.keys(input.args) : [];
   const result = summarizeToolResult(input.resultText, input.resultCap);
   return {
     name: input.name,
@@ -316,6 +317,7 @@ export function buildToolReceipt(input: ToolReceiptInput): ChatMessageToolCall {
     ...(input.errorMessage ? { errorMessage: input.errorMessage } : {}),
     ...(argsSummary ? { argsSummary } : {}),
     ...(argsFull ? { argsFull } : {}),
+    ...(argKeys.length > 0 ? { argKeys } : {}),
     ...(result ? { resultText: result.text } : {}),
     ...(result?.truncated ? { resultTruncated: true } : {}),
   };

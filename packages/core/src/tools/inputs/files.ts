@@ -51,7 +51,9 @@ export const ReplaceInFileInputSchema = z
     find: z
       .string()
       .min(1)
-      .describe('Literal substring to find. No regex. Match is whitespace-exact.'),
+      .describe(
+        'Existing text to replace, copied exactly from the file. No regex; whitespace-exact.',
+      ),
     replace: z.string().describe('New content for the matched region. May be empty to delete.'),
     occurrence: z
       .union([z.number().int().positive(), z.literal('all')])

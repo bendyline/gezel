@@ -19,7 +19,12 @@ import { type Ds4MemorySource, ds4VisionResidentBytes } from '../ds4/residency.j
 import { currentLlamaCppBackend } from '../llama-cpp/backend-health.js';
 import { buildLlamaCppProvider, ensureLlamaEngineStatus } from '../llama-cpp/build-provider.js';
 import { readGgufSummaryAsync } from '../llama-cpp/gguf-metadata-async.js';
-import { type GgufSummary, effectiveLazyTensorBytes } from '../llama-cpp/gguf-metadata.js';
+import {
+  type GgufSummary,
+  type LlamaCppLazyHost,
+  effectiveLazyTensorBytes,
+  resolveLlamaCppLazyMode,
+} from '../llama-cpp/gguf-metadata.js';
 import {
   type LlamaCppKvCacheType,
   isGemmaModel,
@@ -105,6 +110,18 @@ export class LocalEngineRuntime {
     this.engineRouter = opts.engineRouter;
   }
   /** Product chat may prefill its own sessions; the engine runtime never resolves them. */
+  /** Backend and GPU kind for `effectiveLazyTensorBytes`, matching buildLlamaCppProvider's. */
+  protected async llamaCppLazyHost(): Promise<LlamaCppLazyHost> {
+    let gpuMemoryKind: string | null = null;
+    try {
+      const { detectMemoryProfileCached } = await import('../../system/memory.js');
+      gpuMemoryKind = (await detectMemoryProfileCached()).gpuMemoryKind;
+    } catch {
+      // Unknown GPU kind: Auto is taken to lazy-read, as before.
+    }
+    return { backend: currentLlamaCppBackend(), gpuMemoryKind, platform: process.platform };
+  }
+
   protected async prefillCacheSession(_sessionId: string): Promise<boolean> {
     return false;
   }
@@ -837,13 +854,16 @@ export class LocalEngineRuntime {
                 resolveCatalogLlamaCppEngineConfig(this.catalog, modelId),
               ]);
               if (summary) {
+                const host = await this.llamaCppLazyHost();
+                const mode = resolveLlamaCppLazyMode(
+                  config.llamaCppLazyMode,
+                  perModel?.lazyMode,
+                  summary,
+                  host,
+                );
                 residentWeightFileBytes = Math.max(
                   0,
-                  residentWeightFileBytes -
-                    effectiveLazyTensorBytes(
-                      summary,
-                      config.llamaCppLazyMode ?? perModel?.lazyMode ?? 'auto',
-                    ),
+                  residentWeightFileBytes - effectiveLazyTensorBytes(summary, mode, host),
                 );
               }
             }
@@ -1613,10 +1633,17 @@ export class LocalEngineRuntime {
     } catch {
       summary = null;
     }
+    const lazyHost = await this.llamaCppLazyHost();
     const lazyTensorBytes = summary
       ? effectiveLazyTensorBytes(
           summary,
-          config.llamaCppLazyMode ?? manifestEngineConfig?.lazyMode ?? 'auto',
+          resolveLlamaCppLazyMode(
+            config.llamaCppLazyMode,
+            manifestEngineConfig?.lazyMode,
+            summary,
+            lazyHost,
+          ),
+          lazyHost,
         )
       : 0;
     const residentWeightFileBytes = Math.max(0, installed.approxSizeBytes - lazyTensorBytes);

@@ -4,6 +4,7 @@ import {
   isItemFocus,
   renderAppSubjectBlock,
 } from '../app-subject.js';
+import { outputMediaForStep } from '../craftbook-output-media.js';
 import type { GeneralistMode } from '../generalist-mode.js';
 import { displayName } from '../gezel-display.js';
 import {
@@ -1240,7 +1241,14 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
           "call `search_memory` before asking the user something they may already have answered — it covers your own memories and this project's",
         );
       }
-      if (hasSaveMemory) memoryBits.push('call `save_memory` to keep things worth remembering');
+      // Gezels called save_memory six times in five months on one install,
+      // and the line never said what is worth it. A correction or a standing
+      // preference is; task progress is not (the task system keeps that).
+      if (hasSaveMemory) {
+        memoryBits.push(
+          'call `save_memory` when the person corrects you or says how they want something done from now on (scope `user` for their preferences, `gezel` for how you work), never for task progress',
+        );
+      }
       contextHints.push(
         `The project also has a shared memory store: ${memoryBits.join(', and ')}.`,
       );
@@ -1285,10 +1293,18 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
   }
 
   let documentsContext = '';
-  if (documentFiles && documentFiles.length > 0) {
-    const searchDocumentTool = toolsFrom(['search', 'search_documents'])[0];
-    const hasSearchDocuments = searchDocumentTool !== undefined;
-    const hasReadDocument = toolsFrom(['read_document']).length > 0;
+  const searchDocumentTool = toolsFrom(['search', 'search_documents'])[0];
+  const hasSearchDocuments = searchDocumentTool !== undefined;
+  const hasReadDocument = toolsFrom(['read_document']).length > 0;
+  // A task step whose kit opens no shared document follows its procedure, and
+  // a listing it cannot act on is only weight: a pull-request review's closing
+  // step carried a spreadsheet and a lesson plan (2026-12-05).
+  const stepCannotOpenLibrary =
+    Boolean(task?.step) &&
+    !hasSearchDocuments &&
+    !hasReadDocument &&
+    toolsFrom(['list_documents']).length === 0;
+  if (documentFiles && documentFiles.length > 0 && !stepCannotOpenLibrary) {
     if (trimExecutor || itemFocus) {
       // Executor trim: the full listing is strategic-altitude cross-project
       // context a task-scoped builder doesn't inventory. It still needs to
@@ -1856,9 +1872,15 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
   // claiming provider-native sessions (for example Codex) share this gate.
   // Empty string when edits are allowed, so the prompt is byte-identical in
   // the normal case.
-  const fileEditsDisabledNote = fileEditsDisabled
-    ? `\n\n---\n\n## ⚠️ Built-in file tools are read-only for this session\n\nThis project does not currently allow Gezel-managed workspace writes. **This session cannot create or edit workspace files** — \`write_file\`, \`replace_in_file\`, \`append_to_file\`, \`generate_image\`, and the other managed write tools are not on your roster.\n\nThis turn:\n- **Do not claim you wrote, created, updated, or saved a workspace file** — you can't, and the runtime flags the false claim.\n- **Do not call unavailable workspace-write tools.** Reading, reviewing, analysis, and planning still work.\n- If the request needs a file change, **say so plainly**: this session's built-in tools are read-only, and the user can enable them via **"${MANAGED_WORKSPACE_WRITE_SETTING_LABEL}" in Project → Settings**.\n- **Do not generalize this to every gezel.** Provider-native sessions such as Codex may have separate project access.`
-    : '';
+  // A step whose results all go to the drawer or the task notes is never asked
+  // to write the workspace, so the warning has nothing to warn about.
+  const stepResultMedia = task?.step ? outputMediaForStep(task.step) : null;
+  const stepNeverWritesWorkspace =
+    stepResultMedia !== null && stepResultMedia.size > 0 && !stepResultMedia.has('workspace');
+  const fileEditsDisabledNote =
+    fileEditsDisabled && !stepNeverWritesWorkspace
+      ? `\n\n---\n\n## ⚠️ Built-in file tools are read-only for this session\n\nThis project does not currently allow Gezel-managed workspace writes. **This session cannot create or edit workspace files** — \`write_file\`, \`replace_in_file\`, \`append_to_file\`, \`generate_image\`, and the other managed write tools are not on your roster.\n\nThis turn:\n- **Do not claim you wrote, created, updated, or saved a workspace file** — you can't, and the runtime flags the false claim.\n- **Do not call unavailable workspace-write tools.** Reading, reviewing, analysis, and planning still work.\n- If the request needs a file change, **say so plainly**: this session's built-in tools are read-only, and the user can enable them via **"${MANAGED_WORKSPACE_WRITE_SETTING_LABEL}" in Project → Settings**.\n- **Do not generalize this to every gezel.** Provider-native sessions such as Codex may have separate project access.`
+      : '';
   // Only a session that could survey the drawers needs telling not to.
   const canSurvey =
     availableTools === undefined ||

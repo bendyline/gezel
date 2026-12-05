@@ -291,6 +291,35 @@ describe('consolidated MCP tools', () => {
     expect(JSON.stringify(result.content)).toContain('rollback plan');
   });
 
+  it('finds a memory a gezel saved, whose source is a record', async () => {
+    handler = (url) => {
+      expect(url.pathname).toBe('/api/memory/search');
+      return {
+        results: [
+          {
+            text: 'The essay goes into the open document.',
+            score: 0.8,
+            day: '2026-12-04',
+            scope: 'gezel',
+            source: { project: 'default', gezel: 'andres' },
+          },
+        ],
+        mode: 'hybrid',
+      };
+    };
+
+    const result = await client.callTool({
+      name: 'search_memory',
+      arguments: { query: 'essay' },
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(result.structuredContent).toMatchObject({ count: 1 });
+    const matches = (result.structuredContent as { matches: Record<string, unknown>[] }).matches;
+    expect(matches[0]).not.toHaveProperty('source');
+    expect(JSON.stringify(result.content)).toContain('open document');
+  });
+
   it('preserves an opaque server error request id for support correlation', async () => {
     handler = (url) => {
       expect(url.pathname).toBe('/api/memory/search');
@@ -1198,6 +1227,7 @@ describe('consolidated MCP tools', () => {
           ref: 'project-a/7',
           title: 'Ship it',
           status: 'active',
+          assignee: { kind: 'user' },
           craftbook: { steps: [] },
         };
       }
@@ -1207,6 +1237,7 @@ describe('consolidated MCP tools', () => {
           ref: 'project-a/7',
           title: 'Ship it',
           status: 'paused',
+          assignee: { kind: 'user' },
           craftbook: { steps: [] },
         };
       }
@@ -1641,6 +1672,7 @@ describe('consolidated MCP tools', () => {
           ref: 'powerpoint-grounding-eval/1',
           title: 'Build the deck',
           status: 'active',
+          assignee: { kind: 'user' },
           craftbook: { steps: [] },
         };
       }

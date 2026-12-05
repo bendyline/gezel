@@ -74,8 +74,77 @@ export function stepOwnerGezelId(task: Task, step: TaskCraftbookStep): string | 
   return task.assignee.kind === 'gezel' ? task.assignee.gezelId : undefined;
 }
 
+export interface TaskReassignment {
+  steps: TaskCraftbookStep[];
+  /** Steps whose owner changed, in craftbook order. */
+  movedStepIds: string[];
+  /**
+   * The gezel the ACTIVE step moved away from. Set only when it had one, so
+   * that step must start again under its new owner: the previous owner's
+   * session is still bound to it. An active step nobody owned is left to
+   * entry dispatch.
+   */
+  activeMovedFrom?: string;
+}
+
+/**
+ * The steps after a task is reassigned to `to`: the work the previous owner
+ * held moves with the task. That is the active step, and in a one-owner task
+ * (`executionMode: 'generalist'`, outcome included) every unfinished step
+ * that owner held. A stepwise task's later steps keep their own roles. A
+ * person's step and a runtime fanout step never move, and assigning the task
+ * to the person moves no step.
+ *
+ * Before this, reassigning changed only `task.assignee`, which a step that
+ * already had an owner never reads: on 2026-12-04 a Meester reassigned a
+ * deck's outline step from Daouda to Agathe, the tool said "assigned to
+ * agathe", and Daouda kept the step while Agathe was told to write a file
+ * only the step could write.
+ */
+export function reassignTaskSteps(task: Task, to: TaskAssignee): TaskReassignment {
+  const unchanged: TaskReassignment = { steps: task.craftbook.steps, movedStepIds: [] };
+  // A schedule or fanout host never runs its own steps; its runs do.
+  if (to.kind !== 'gezel' || task.cron || task.fanout) return unchanged;
+  const movable = (step: TaskCraftbookStep) => !isOwnerStep(step) && !step.spawnFanout;
+  const active = task.craftbook.steps.find((step) => step.id === task.activeStepId);
+  const activeFrom = active && movable(active) ? stepOwnerGezelId(task, active) : undefined;
+  const previous = new Set<string>();
+  if (task.assignee.kind === 'gezel') previous.add(task.assignee.gezelId);
+  if (activeFrom) previous.add(activeFrom);
+  const oneOwner = task.executionMode === 'generalist';
+  const movedStepIds: string[] = [];
+  const steps = task.craftbook.steps.map((step) => {
+    if (!movable(step)) return step;
+    const owner = stepOwnerGezelId(task, step);
+    if (owner === to.gezelId) return step;
+    const isActive = step.id === task.activeStepId;
+    const followsOwner =
+      oneOwner && !step.completedAt && owner !== undefined && previous.has(owner);
+    if (!isActive && !followsOwner) return step;
+    movedStepIds.push(step.id);
+    const { suggestedGezelId: _role, ...rest } = step;
+    return { ...rest, assignee: { kind: 'gezel' as const, gezelId: to.gezelId } };
+  });
+  if (movedStepIds.length === 0) return unchanged;
+  const activeMoved = active !== undefined && movedStepIds.includes(active.id);
+  return {
+    steps,
+    movedStepIds,
+    ...(activeMoved && activeFrom ? { activeMovedFrom: activeFrom } : {}),
+  };
+}
+
+/** The fields {@link taskActiveAssignee} reads; a whole `Task` satisfies it. */
+export interface TaskOwnershipFields {
+  activeStepId?: string | undefined;
+  assignee: TaskAssignee;
+  craftbook: {
+    steps: ReadonlyArray<Pick<TaskCraftbookStep, 'id' | 'assignee' | 'suggestedGezelId'>>;
+  };
+}
+
 /** Same step-first ownership on both hosts; an explicit human handoff stays human. */
-export function taskActiveAssignee(task: Task): TaskAssignee {
+export function taskActiveAssignee(task: TaskOwnershipFields): TaskAssignee {
   const step = task.craftbook.steps.find((candidate) => candidate.id === task.activeStepId);
   return (
     step?.assignee ??

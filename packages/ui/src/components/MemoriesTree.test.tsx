@@ -4,7 +4,7 @@ import { createMockApi } from '../test-utils/mockApi.js';
 
 vi.mock('../api.js', () => ({ api: createMockApi() }));
 
-const { MemoriesTree, ProjectMemoriesEditor, UserMemoriesEditor } = await import(
+const { MemoriesTree, ProjectMemoriesEditor, UserMemoriesEditor, memoryReadingLine } = await import(
   './MemoriesTree.js'
 );
 const { api } = await import('../api.js');
@@ -51,6 +51,26 @@ describe('MemoriesTree', () => {
       '2026-08-04',
       'Corrected memory',
     );
+  });
+
+  it('says how far memory has read the gezel’s conversations', async () => {
+    vi.mocked(api.getMemoryStatus).mockResolvedValue({
+      lastReadAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
+      waitingSessions: 2,
+      waitingMessages: 7,
+    });
+    render(<MemoriesTree gezelId="lyudmyla" gezelName="Lyudmyla" />);
+    expect(await screen.findByTestId('memories-reading')).toHaveTextContent(
+      'Conversations last read into memory 3 hours ago. 2 are waiting to be read.',
+    );
+    expect(api.getMemoryStatus).toHaveBeenCalledWith('lyudmyla');
+  });
+
+  it('leaves the reading line out against a daemon without the status route', async () => {
+    vi.mocked(api.getMemoryStatus).mockRejectedValue(new Error('404'));
+    render(<MemoriesTree gezelId="lyudmyla" gezelName="Lyudmyla" />);
+    await screen.findByRole('button', { name: '2026-08-04' });
+    expect(screen.queryByTestId('memories-reading')).toBeNull();
   });
 
   it('lets the person write the lessons, saying which lines are kept', async () => {
@@ -122,5 +142,26 @@ describe('ProjectMemoriesEditor', () => {
       '2026-08-04',
       '## 09:30 [fact]\n\nEdited project memory.\n',
     );
+  });
+});
+
+describe('memoryReadingLine', () => {
+  const now = Date.parse('2026-12-04T12:00:00Z');
+  it('says when nothing has been read', () => {
+    expect(memoryReadingLine({ waitingSessions: 0, waitingMessages: 0 }, now)).toBe(
+      'No conversation has been read into memory yet.',
+    );
+    expect(memoryReadingLine({ waitingSessions: 1, waitingMessages: 2 }, now)).toBe(
+      'No conversation has been read into memory yet. 1 is waiting to be read.',
+    );
+  });
+
+  it('says when everything has been read', () => {
+    expect(
+      memoryReadingLine(
+        { lastReadAt: '2026-12-03T12:00:00Z', waitingSessions: 0, waitingMessages: 0 },
+        now,
+      ),
+    ).toBe('Conversations last read into memory yesterday. None are waiting.');
   });
 });

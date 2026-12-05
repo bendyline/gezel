@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PromptInclusion } from '@bendyline/gezel';
 import { CatalogService } from '@bendyline/gezel-catalog';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../fs/store.js';
 import type { MemoryManager } from '../memory/manager.js';
 import type { PromptConnectorService } from '../prompt-connectors/service.js';
@@ -34,7 +34,7 @@ let home: string;
 let store: Store;
 let manager: ChatManager;
 let mock: MockProvider;
-let asked: Array<{ text: string; toolNames?: ReadonlySet<string> }>;
+let asked: Array<{ text: string; query?: string; toolNames?: ReadonlySet<string> }>;
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'gezel-named-items-'));
@@ -68,9 +68,13 @@ beforeEach(async () => {
     turnContext: async (
       _project: unknown,
       text: string,
-      opts: { toolNames?: ReadonlySet<string> },
+      opts: { query?: string; toolNames?: ReadonlySet<string> },
     ) => {
-      asked.push({ text, ...(opts.toolNames ? { toolNames: opts.toolNames } : {}) });
+      asked.push({
+        text,
+        ...(opts.query ? { query: opts.query } : {}),
+        ...(opts.toolNames ? { toolNames: opts.toolNames } : {}),
+      });
       return text.includes('gezel.com') ? { prompt: BLOCK, inclusions: [PAGE] } : null;
     },
   } as unknown as PromptConnectorService);
@@ -123,4 +127,59 @@ describe('a saved page the person names', () => {
     expect(prompt).not.toContain('The Gezel platform');
     expect(asked).toEqual([]);
   });
+});
+
+describe('a saved page named outside the composer’s Send', () => {
+  it('opens the turn an answer to a question drives, read from the person’s note only', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    const seed = [
+      '[Answer to: "How should I proceed, since no source files were supplied?"]',
+      'Notes: Use this: https://gezel.com/platform',
+    ].join('\n');
+    mock.script('ok', 'NONE');
+    const before = mock.calls.length;
+    await manager.deliverQuestionAnswer({ sessionId: session.id, seed });
+    const prompt = mock.calls.slice(before).find((call) => call.kind === 'send')?.prompt ?? '';
+    expect(prompt).toContain(BLOCK);
+    expect(prompt.endsWith(seed)).toBe(true);
+    // The header quotes the gezel's question; only the person's part is searched,
+    // while a long page is still trimmed toward the whole exchange.
+    expect(asked[0]?.text).toBe('Notes: Use this: https://gezel.com/platform');
+    expect(asked[0]?.query).toBe(seed);
+    const stored = (await store.getSession('ada', session.id))?.messages.find(
+      (m) => m.role === 'user',
+    );
+    expect(stored?.inclusions).toEqual([PAGE]);
+  });
+
+  it('reads nothing for an answer that carries no words of the person’s', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    mock.script('ok', 'NONE');
+    await manager.deliverQuestionAnswer({
+      sessionId: session.id,
+      seed: '[command-approval follow-up: user approved fetching https://gezel.com/platform.]',
+    });
+    expect(asked).toEqual([]);
+  });
+
+  it('opens the turn a queued nudge drives', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    const sends = () => mock.calls.filter((call) => call.kind === 'send');
+    const first = mock.scriptStreamThenStall('Planning the deck.');
+    const running = manager.send(session.id, 'Plan a deck about the platform.');
+    await vi.waitFor(() => expect(sends()).toHaveLength(1), { timeout: 15_000 });
+    const queued = manager.send(session.id, ASK, { nudge: true });
+    expect(manager.listSessionQueue(session.id)).toHaveLength(1);
+    first.release();
+    await running;
+    await queued;
+    // Between them runs the memory extractor's one-shot; find the nudge's own turn.
+    const nudgeTurn = sends().find((call) => call.prompt?.endsWith(ASK));
+    expect(nudgeTurn?.prompt).toContain(BLOCK);
+    const stored = (await store.getSession('ada', session.id))?.messages.find(
+      (m) => m.role === 'user' && m.content === ASK,
+    );
+    expect(stored?.nudge).toBe(true);
+    expect(stored?.inclusions).toEqual([PAGE]);
+  }, 30_000);
 });

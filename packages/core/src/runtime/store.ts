@@ -145,6 +145,9 @@ export class PortableStore {
   listReminders() {
     return this.run((repo) => reminders.listReminders(repo));
   }
+  gezelMemoryEntries(gezelId: string) {
+    return this.run((repo) => memories.gezelMemoryEntries(repo, gezelId));
+  }
   personMemoryEntries() {
     return this.run((repo) => memories.personMemoryEntries(repo));
   }

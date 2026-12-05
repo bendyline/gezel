@@ -59,6 +59,7 @@ import {
   StepCompletionBlockedError,
   TaskNotActiveError,
 } from '../../tasks/manager.js';
+import { taskOpenQuestions } from '../../tasks/open-questions.js';
 import { retryPausedTask } from '../../tasks/retry.js';
 import {
   sessionRecipeRefusal,
@@ -247,6 +248,17 @@ export function projectTaskRoutes(ctx: ServiceContext): Hono {
     const task = await ctx.tasks.get(projectId, num);
     if (!task) return c.json({ error: 'not found' }, 404);
     return c.json(task);
+  });
+
+  // What the task waits on the person for, readable by a gezel in the
+  // project (the question routes are the app's alone).
+  app.get('/:projectId/tasks/:num/open-questions', async (c) => {
+    const projectId = c.req.param('projectId');
+    const num = parseNum(c.req.param('num'));
+    if (num == null) return c.json({ error: 'invalid num' }, 400);
+    const task = await ctx.tasks.get(projectId, num);
+    if (!task) return c.json({ error: 'not found' }, 404);
+    return c.json({ questions: await taskOpenQuestions(ctx.store, task) });
   });
 
   app.patch('/:projectId/tasks/:num', async (c) => {

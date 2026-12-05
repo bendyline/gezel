@@ -47,17 +47,18 @@ afterEach(async () => {
 });
 
 /**
- * Seed enough gezel-scope notes to clear the min-input gate (~400 chars).
- * Appends markdown directly — save()'s near-dup check would collapse
- * these similar fixtures under the mock embedder, and dedup isn't what's
- * under test here.
+ * Seed enough new gezel-scope notes to clear the note-count gate. Appends
+ * markdown directly — save()'s near-dup check would collapse these similar
+ * fixtures under the mock embedder, and dedup isn't what's under test here.
+ * A distillation reads only notes it has not read, so a later run in a test
+ * seeds a new batch under its own label.
  */
-async function seedNotes(): Promise<void> {
-  for (let i = 0; i < 8; i++) {
+async function seedNotes(batch = 'round', count = 8): Promise<void> {
+  for (let i = 0; i < count; i++) {
     await store.appendMemory(
       'gezel',
       'learner',
-      `Lesson source note number ${i}: user consistently asked for single-file deliverables without external dependencies in round ${i}.`,
+      `Lesson source note ${batch} ${i}: user consistently asked for single-file deliverables without external dependencies.`,
       'pref',
     );
   }
@@ -101,13 +102,45 @@ describe('runLessonsDistillation', () => {
     expect(prompt).toContain('Pinned by the person');
     expect(prompt).toContain('- Old habit.');
     expect(await store.readMemoryLessons('learner')).toBe(
-      '## Pinned\n\n- Always answer in British English.\n\n- New habit.\n',
+      '## Pinned\n\n- Always answer in British English.\n\n## Learned\n\n- New habit.\n',
+    );
+  });
+
+  it('does not read one distillation’s bullets as pinned at the next', async () => {
+    await seedNotes();
+    await store.writeMemoryLessons('learner', '## Pinned\n\n- Always answer in British English.\n');
+    await runLessonsDistillation(args(async () => '- First habit.'));
+    await seedNotes('second');
+    let prompt = '';
+    await runLessonsDistillation(
+      args(async (p) => {
+        prompt = p;
+        return '- Second habit.';
+      }),
+    );
+    // The first batch is the current document to rewrite, not the person's own words.
+    expect(prompt).toMatch(/Current document:\n## Learned\n\n- First habit\./);
+    expect(prompt).toContain(
+      'Pinned by the person (kept as written; do not repeat it):\n## Pinned\n\n- Always answer in British English.\n\n',
+    );
+    expect(await store.readMemoryLessons('learner')).toBe(
+      '## Pinned\n\n- Always answer in British English.\n\n## Learned\n\n- Second habit.\n',
+    );
+  });
+
+  it('leaves a heading the model chose in place of its own', async () => {
+    await seedNotes();
+    await store.writeMemoryLessons('learner', '## Pinned\n\n- Tabs, not spaces.\n');
+    await runLessonsDistillation(args(async () => '## Reviews\n\n- Name the file and line.'));
+    expect(await store.readMemoryLessons('learner')).toBe(
+      '## Pinned\n\n- Tabs, not spaces.\n\n## Reviews\n\n- Name the file and line.\n',
     );
   });
 
   it('rewrites (not appends) on subsequent runs and feeds the current doc back in', async () => {
     await seedNotes();
     await runLessonsDistillation(args(async () => '- First lesson.'));
+    await seedNotes('second');
     let sawCurrent = false;
     await runLessonsDistillation(
       args(async (prompt) => {
@@ -137,13 +170,14 @@ describe('runLessonsDistillation', () => {
   it('leaves the previous document untouched on NONE, empty, or a thrown one-shot', async () => {
     await seedNotes();
     await runLessonsDistillation(args(async () => '- Keep me.'));
-    for (const behave of [
+    for (const [index, behave] of [
       async () => 'NONE',
       async () => '',
       async () => {
         throw new Error('klerk down');
       },
-    ]) {
+    ].entries()) {
+      await seedNotes(`batch-${index}`);
       const { updated } = await runLessonsDistillation(args(behave));
       expect(updated).toBe(false);
       expect(await store.readMemoryLessons('learner')).toContain('Keep me');
@@ -166,6 +200,115 @@ describe('runLessonsDistillation', () => {
         .updated,
     ).toBe(false);
     expect(called).toBe(false);
+  });
+
+  it('reads only the notes written since it last read them', async () => {
+    await seedNotes('first');
+    let prompt = '';
+    await runLessonsDistillation(
+      args(async (p) => {
+        prompt = p;
+        return '- One.';
+      }),
+    );
+    expect(prompt).toContain('note first 0');
+
+    // Nothing new: no model call at all.
+    let called = false;
+    expect(
+      await runLessonsDistillation(
+        args(async () => {
+          called = true;
+          return '- x';
+        }),
+      ),
+    ).toEqual({ updated: false, reason: 'too-few-notes' });
+    expect(called).toBe(false);
+
+    await seedNotes('second', 3);
+    await runLessonsDistillation(
+      args(async (p) => {
+        prompt = p;
+        return '- Two.';
+      }),
+    );
+    expect(prompt).toContain('note second 2');
+    expect(prompt).not.toContain('note first 0');
+  });
+
+  it('waits for three new notes, and keeps them pending until then', async () => {
+    await seedNotes('few', 2);
+    expect(await runLessonsDistillation(args(async () => '- x'))).toEqual({
+      updated: false,
+      reason: 'too-few-notes',
+    });
+    await seedNotes('more', 1);
+    let prompt = '';
+    await runLessonsDistillation(
+      args(async (p) => {
+        prompt = p;
+        return '- Three.';
+      }),
+    );
+    expect(prompt).toContain('note few 0');
+    expect(prompt).toContain('note more 0');
+  });
+
+  it('moves past notes the model found nothing in, and rereads after a failure', async () => {
+    await seedNotes('a', 3);
+    await runLessonsDistillation(
+      args(async () => {
+        throw new Error('scribe down');
+      }),
+    );
+    let reread = false;
+    await runLessonsDistillation(
+      args(async (p) => {
+        reread = p.includes('note a 0');
+        return 'NONE';
+      }),
+    );
+    expect(reread).toBe(true);
+    // NONE read them: they are not offered again.
+    let called = false;
+    await runLessonsDistillation(
+      args(async () => {
+        called = true;
+        return 'NONE';
+      }),
+    );
+    expect(called).toBe(false);
+  });
+
+  it('does not skip a note saved in the minute of the last distillation', async () => {
+    await seedNotes('early', 3);
+    await runLessonsDistillation(args(async () => '- First.'));
+    // Same minute, one second later: the watermark's minute alone would hide these.
+    await seedNotes('same-minute', 3);
+    let prompt = '';
+    await runLessonsDistillation(
+      args(async (p) => {
+        prompt = p;
+        return '- Second.';
+      }),
+    );
+    expect(prompt).toContain('note same-minute 0');
+    expect(prompt).not.toContain('note early 0');
+  });
+
+  it('leaves out notes kept on this computer', async () => {
+    await seedNotes('plain', 3);
+    await store.appendMemory('gezel', 'learner', 'Kept on this computer.', 'pref', {
+      kept: 'gmail-1',
+    });
+    let prompt = '';
+    await runLessonsDistillation(
+      args(async (p) => {
+        prompt = p;
+        return '- x';
+      }),
+    );
+    expect(prompt).not.toContain('Kept on this computer.');
   });
 
   it('forbids project facts and completion status in the prompt', async () => {

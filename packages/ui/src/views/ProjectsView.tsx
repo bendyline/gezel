@@ -171,7 +171,7 @@ import { formatAbsoluteTime, formatRelativeTime } from '../relative-time.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
 import { useEffectiveTheme } from '../theme.js';
 import { pathBasename } from './project-activity-line.js';
-import { OFFERED_PROJECT_VIEWS, preloadProjectView } from './project-views/registry.js';
+import { OTHER_PROJECT_VIEWS, preloadProjectView } from './project-views/registry.js';
 import { useProjectViews } from './project-views/useProjectViews.js';
 import { NewProjectDialog } from './projects/NewProjectDialog.js';
 import { ProjectOutsideInEditor } from './projects/ProjectOutsideInEditor.js';
@@ -198,7 +198,6 @@ const loadDiffpackReviewModule = () => import('../components/diffpacks/DiffpackR
 const loadProjectViewsModule = () => import('./project-views/ProjectViewsPanel.js');
 const loadHistoryModule = () => import('./HistoryView.js');
 const loadProjectGitHubModule = () => import('./ProjectGithubView.js');
-const loadProjectOverviewModule = () => import('./ProjectOverviewView.js');
 const loadProjectToolsModule = () => import('./ProjectToolsTab.js');
 const loadTasksModule = () => import('./TasksView.js');
 
@@ -229,9 +228,6 @@ const HistoryView = lazy(() =>
 );
 const ProjectGitHubView = lazy(() =>
   loadProjectGitHubModule().then(({ ProjectGitHubView }) => ({ default: ProjectGitHubView })),
-);
-const ProjectOverviewView = lazy(() =>
-  loadProjectOverviewModule().then(({ ProjectOverviewView }) => ({ default: ProjectOverviewView })),
 );
 const ProjectToolsTab = lazy(() =>
   loadProjectToolsModule().then(({ ProjectToolsTab }) => ({ default: ProjectToolsTab })),
@@ -280,7 +276,6 @@ interface WorkspaceSourceRevealRequest {
 type ProjectTab =
   | 'settings'
   | 'about'
-  | 'overview'
   | 'chat'
   | 'tasks'
   | 'packages'
@@ -306,7 +301,6 @@ const BOARD_STEPS_ASIDE_ON: ReadonlySet<ProjectTab> = new Set(['tasks', 'about']
 const PROJECT_TAB_LABELS: Record<ProjectTab, string> = {
   settings: 'Settings',
   about: 'Settings',
-  overview: 'Overview',
   chat: 'Chat',
   tasks: 'Tasks',
   packages: 'Tools',
@@ -328,10 +322,12 @@ interface ProjectLocation {
 }
 
 function projectLocationOf(part: ViewPart | undefined): ProjectLocation | null {
-  const value = part?.value as Partial<ProjectLocation> | undefined;
+  const value = part?.value as { projectId?: unknown; tab?: unknown } | undefined;
   if (!value || typeof value.projectId !== 'string' || typeof value.tab !== 'string') return null;
-  if (!(value.tab in PROJECT_TAB_LABELS)) return null;
-  return { projectId: value.projectId, tab: value.tab };
+  // The Overview was a tab of its own before it became the first of the Views.
+  const tab = value.tab === 'overview' ? 'map' : value.tab;
+  if (!(tab in PROJECT_TAB_LABELS)) return null;
+  return { projectId: value.projectId, tab: tab as ProjectTab };
 }
 
 function preloadProjectTab(tab: ProjectTab): void {
@@ -354,9 +350,6 @@ function preloadProjectTab(tab: ProjectTab): void {
       break;
     case 'map':
       loading = loadProjectViewsModule();
-      break;
-    case 'overview':
-      loading = loadProjectOverviewModule();
       break;
     case 'packages':
       loading = loadProjectToolsModule();
@@ -393,12 +386,14 @@ const PROJECT_TAB_VISIBILITY_OPTIONS: ReadonlyArray<{
   key: ConfigurableProjectTab;
   label: string;
 }> = [
+  // Both are views in the Views tab: the Overview, and the ones that read
+  // the project's files and pages. The tab hides when neither is on.
   { key: 'overview', label: 'Overview' },
+  { key: 'map', label: 'Other views' },
   { key: 'tasks', label: 'Tasks' },
   { key: 'approvals', label: 'Tools' },
   { key: 'workspace', label: 'Workspace' },
   { key: 'artifacts', label: 'Artifacts' },
-  { key: 'map', label: 'Views' },
 ];
 
 /** Tabs about the workspace's files and tooling, which a codebase needs and an invoice does not. */
@@ -413,8 +408,9 @@ const DEVELOPER_PROJECT_TABS: ReadonlySet<ConfigurableProjectTab> = new Set([
  * project showed package.json and a code-city map beside its board. Artifacts
  * shows everywhere, Default and the shared library included, because it is
  * where every project's finished work lands; composer drafts no longer list
- * there, which was the bakery's complaint about it. `map` is the Views tab
- * (the Village's old key): shown when a view fits a code project, a watched
+ * there, which was the bakery's complaint about it. `overview` is the Views
+ * tab's Overview, shown everywhere. `map` (the Village's old key) is the
+ * Views tab's other views: shown when one fits a code project, a watched
  * folder, a project that follows web sites, or debug mode.
  */
 function projectTabIsVisible(
@@ -439,7 +435,7 @@ function projectTabIsVisible(
     // A project that follows web sites reads them in the Web pages view,
     // folder or not; it used to have no Views tab to find them in.
     return (
-      projectViewsTabDefault(project, OFFERED_PROJECT_VIEWS) &&
+      projectViewsTabDefault(project, OTHER_PROJECT_VIEWS) &&
       (developerView || (kind !== undefined && kind !== 'code') || projectFollowsWebsites(project))
     );
   }
@@ -608,11 +604,17 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
   });
   const debugMode = useDebugMode();
   const showViewsTab = useCallback(() => setTab('map'), []);
+  const caps = runtimeCapabilities();
   const projectViews = useProjectViews({
     project: selected,
     setProject: setSelected,
     onError: setError,
     onOpenRequested: showViewsTab,
+    supported: { overview: caps.tasks, others: caps.index },
+    shown: {
+      overview: selected ? projectTabIsVisible(selected, 'overview', { debugMode }) : false,
+      others: selected ? projectTabIsVisible(selected, 'map', { debugMode }) : false,
+    },
   });
   const queueViewsRequest = projectViews.queueRequest;
   // Shared with the navigation rail, which folds while this list is open.
@@ -699,9 +701,11 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     useState<WorkspaceSourceRevealRequest | null>(null);
   // A video or sound search hit opens its file at the matched moment.
   const [mediaStart, setMediaStart] = useState<{ path: string; startMs: number } | null>(null);
-  // In-session output-pane choice, held only until the write to
+  // In-session output-pane choice, held until the write to
   // `project.outputPaneVisible` lands (and, for a pre-server-side install,
-  // until the localStorage value is migrated). The PROJECT is the source of
+  // until the localStorage value is migrated). A choice for this visit only
+  // (a file opened from Recent work or a full-window board) is held here and
+  // never written. The PROJECT is the source of
   // truth for visibility — never mirror it into state and read the mirror,
   // or the pane flashes open for a frame on every project whose stored
   // answer is "hidden", because an effect cannot run before the first
@@ -1375,11 +1379,11 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       const section = consumeProjectSection(id);
       const restore = restoreTabRef.current?.projectId === id ? restoreTabRef.current : null;
       restoreTabRef.current = null;
-      if (section && section !== 'overview') {
+      if (section) {
         setTab('map');
         queueViewsRequest({ projectId: id, view: section.view, path: section.path });
       } else {
-        setTab(section ?? restore?.tab ?? 'chat');
+        setTab(restore?.tab ?? 'chat');
       }
       setOpenedProjectId(id);
       setWorkingDirDraft(project.workingDir ?? '');
@@ -1409,14 +1413,18 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       line?: number,
       fromQuestion?: boolean,
       startMs?: number,
+      hideOutput?: boolean,
     ) => {
       const revision = ++fileOpenRevision.current;
       // A result can be opened from a full-window project board. Reveal its
       // file editor for this visit without changing the project's saved layout.
+      // A file from Home's Recent work also hides the pane for the visit, so
+      // it does not open beside the board; the pane's toggle brings it back.
       setOutputOverride((current) => ({
         ...(current?.projectId === projectId ? current : {}),
         projectId,
         maximized: false,
+        ...(hideOutput ? { visible: false } : {}),
       }));
       setTab(source);
       setQuestionReturnPath(fromQuestion ? path : null);
@@ -1512,13 +1520,22 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
           line?: number;
           fromQuestion?: boolean;
           startMs?: number;
+          hideOutput?: boolean;
         }>
       ).detail;
       if (!d?.path || !d.source) return;
       if (selected && (!d.projectId || d.projectId === selected.id)) {
         consumeOpenFile(selected.id);
         foldFileTreeFor(d.source);
-        void focusFile(selected.id, d.path, d.source, d.line, d.fromQuestion, d.startMs);
+        void focusFile(
+          selected.id,
+          d.path,
+          d.source,
+          d.line,
+          d.fromQuestion,
+          d.startMs,
+          d.hideOutput,
+        );
       }
     };
     window.addEventListener('gezel:open-file', onOpenFile);
@@ -1540,6 +1557,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
         intent.line,
         intent.fromQuestion,
         intent.startMs,
+        intent.hideOutput,
       );
     };
     // A hidden project misses the navigation event. Honor the file the
@@ -2722,13 +2740,12 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                       show: runtimeCapabilities().htmlPreview && compactOutputAvailable,
                     },
                     { value: 'chat', label: 'Chat', icon: 'chat', show: true },
+                    // The Views tab opens on the Overview until a view is chosen.
                     {
-                      value: 'overview',
-                      label: 'Overview',
-                      icon: 'overview',
+                      ...projectViews.tabItem,
                       show:
-                        projectTabIsVisible(selected, 'overview', { debugMode }) ||
-                        tab === 'overview',
+                        (projectViews.listed.length > 0 || tab === 'map') &&
+                        projectViews.view !== null,
                     },
                     {
                       value: 'tasks',
@@ -2772,12 +2789,6 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                       label: 'Mail',
                       icon: 'mail',
                       show: isEmailProject(selected),
-                    },
-                    {
-                      ...projectViews.tabItem,
-                      show:
-                        (projectTabIsVisible(selected, 'map', { debugMode }) || tab === 'map') &&
-                        projectViews.view !== null,
                     },
                     {
                       value: 'packages',
@@ -3334,7 +3345,9 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                           >
                             <div className="gz-setting-options">
                               {PROJECT_TAB_VISIBILITY_OPTIONS.filter((option) =>
-                                supportsProjectSection(option.key),
+                                option.key === 'map'
+                                  ? runtimeCapabilities().index
+                                  : supportsProjectSection(option.key),
                               ).map((option) => (
                                 <label key={option.key} className="gz-setting-option">
                                   <input
@@ -3814,7 +3827,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                       <ProjectViewsPanel
                         project={selected}
                         view={projectViews.view}
-                        available={projectViews.available}
+                        available={projectViews.choices}
                         onChooseView={projectViews.chooseView}
                         selection={projectViews.selection}
                         onSelectPath={projectViews.selectPath}
@@ -3823,11 +3836,6 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                         // applies, so it needs no writability gate here either.
                         onFixIssue={(path, issue) => setWorkspaceIssueFixRequest({ path, issue })}
                       />
-                    </ProjectPaneBoundary>
-                  )}
-                  {tab === 'overview' && (
-                    <ProjectPaneBoundary>
-                      <ProjectOverviewView projectId={selected.id} project={selected} />
                     </ProjectPaneBoundary>
                   )}
                 </div>
@@ -4435,6 +4443,7 @@ function supportsProjectSection(section: string): boolean {
   if (section === 'github') return caps.git;
   if (section === 'mail') return caps.connections;
   if (section === 'connections') return caps.connections || caps.catalog;
-  if (section === 'map') return caps.index;
+  // The Views tab: the Overview needs tasks, the other views the index.
+  if (section === 'map') return caps.index || caps.tasks;
   return true;
 }

@@ -1,7 +1,9 @@
 import {
   type ChatSession,
   type GezelConfig,
+  ageInDays,
   createLogger,
+  decayedScore,
   isLocalProvider,
   memoryNoteLine,
   renderMemoryNotes,
@@ -79,34 +81,9 @@ function isEligibleWorkspaceRecallHit(hit: RecallHit): boolean {
   return !path || isEligibleWorkspaceRecallPath(path);
 }
 
-/**
- * e-folding constant (days) for status-kind decay:
- * `effective = score * exp(-age/TAU)`. TAU=7 keeps ~37% of a status
- * note's weight after a week and ~13% after two — with the default
- * minScore (0.35) even a perfect-similarity status ages out of recall
- * after ~7.3 days, matching the intuition that "X is true right now"
- * goes stale within a week or two and aligning with the compactor's
- * default 14-day horizon (stale statuses are discarded there before
- * they'd resurface). Facts/decisions/prefs are durable → no decay.
- */
-const STATUS_DECAY_TAU_DAYS = 7;
-
-/**
- * Whole days between a YYYY-MM-DD day stamp and `now` (UTC midnights).
- * Unparseable input → 0, i.e. no decay — the safe fallback.
- */
-export function ageInDays(day: string, now: Date): number {
-  const parsed = Date.parse(`${day}T00:00:00Z`);
-  if (Number.isNaN(parsed)) return 0;
-  const nowUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return Math.max(0, Math.round((nowUtcMidnight - parsed) / (24 * 60 * 60 * 1000)));
-}
-
-/** Recency-decayed score for 'status' memories; identity for everything else. */
-export function decayedScore(score: number, kind: string | undefined, ageDays: number): number {
-  if (kind !== 'status') return score;
-  return score * Math.exp(-ageDays / STATUS_DECAY_TAU_DAYS);
-}
+// Status notes decay with age (core `decayedScore`) and say how old they are
+// when rendered (core `memoryNoteLine`).
+export { ageInDays, decayedScore } from '@bendyline/gezel';
 
 interface RecallArgs {
   gezelId: string;
@@ -372,12 +349,6 @@ async function embedWithinBudget(
   }
 }
 
-function agePhrase(ageDays: number): string {
-  if (ageDays <= 0) return 'today';
-  if (ageDays === 1) return '1 day ago';
-  return `${ageDays} days ago`;
-}
-
 /**
  * Render the recall block that gets appended to the system prompt. Kept
  * short and factual — we're hinting the model, not dumping a transcript.
@@ -395,14 +366,16 @@ export function renderRecallBlock(hits: RecallHit[], now: Date = new Date()): st
     .map((h) => {
       if (h.scope === 'workspace') return `- [workspace] ${h.text}`;
       if (h.scope === 'library') return `- [library] ${h.text}`;
-      const text =
-        h.kind === 'status' ? `As of ${agePhrase(ageInDays(h.day, now))}: ${h.text}` : h.text;
-      return memoryNoteLine({
-        scope: h.scope,
-        text,
-        day: h.day,
-        ...(h.kind ? { kind: h.kind } : {}),
-      });
+      return memoryNoteLine(
+        {
+          scope: h.scope,
+          text: h.text,
+          day: h.day,
+          ...(h.kind ? { kind: h.kind } : {}),
+        },
+        undefined,
+        now,
+      );
     })
     .join('\n');
   return `\n\n### Recalled from prior sessions\n\n${renderMemoryNotes([lines])}`;

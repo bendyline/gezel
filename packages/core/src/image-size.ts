@@ -26,6 +26,7 @@ const MODEL_1024PX_DEFAULT = new Set<string>([
   'sdxl-base-1.0',
   'sdxl-lightning-4step',
   'ming-image-0.1-design-bf16',
+  'ming-image-0.2-design-q8',
   'moss-image-sft-q4',
   'iris-3b-f32',
   'qwen-image-edit-2511-q4',

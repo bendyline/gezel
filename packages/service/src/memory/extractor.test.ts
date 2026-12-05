@@ -1,6 +1,12 @@
 import type { ChatMessage } from '@bendyline/gezel';
 import { describe, expect, it } from 'vitest';
-import { extractMemories, mayWritePersonMemory, parseExtractedLine } from './extractor.js';
+import {
+  buildExtractionPrompt,
+  extractMemories,
+  mayWritePersonMemory,
+  parseExtractedLine,
+  parseExtractionReply,
+} from './extractor.js';
 import type { MemoryManager } from './manager.js';
 
 describe('parseExtractedLine', () => {
@@ -82,6 +88,23 @@ describe('parseExtractedLine', () => {
       kind: 'fact',
       text: 'The deploy script lives in scripts/deploy.sh.',
     });
+  });
+
+  it('drops untagged scraps a prose reply leaves between its sentences', () => {
+    // Every one of these sat in a project's memory as a "fact".
+    for (const scrap of ['Agent:', 'Scope/kind', 'goodbye.', 'Coin words', '## Memories']) {
+      expect(parseExtractedLine(scrap)).toBeNull();
+    }
+    expect(parseExtractedLine('Here are the memories I found:')).toBeNull();
+  });
+
+  it('keeps a tagged line however short it is', () => {
+    expect(parseExtractedLine('USER/PREF: No emojis.')).toEqual({
+      scope: 'user',
+      kind: 'pref',
+      text: 'No emojis.',
+    });
+    expect(parseExtractedLine('CORRECTION: "recieve" → "receive".')?.scope).toBe('gezel');
   });
 
   it('drops empty lines and the NONE sentinel', () => {
@@ -428,7 +451,7 @@ describe('extractMemories when the one-shot does not answer', () => {
     expect(saves).toEqual([]);
   });
 
-  it('swallows an ordinary failure', async () => {
+  it('reports an ordinary failure as failed instead of throwing', async () => {
     const { memory, saves } = recordingMemory();
     await expect(
       extractMemories({
@@ -441,8 +464,184 @@ describe('extractMemories when the one-shot does not answer', () => {
         gezelId: 'ada',
         projectId: 'proj-1',
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({
+      outcome: 'failed',
+      memories: [],
+      saved: 0,
+      duplicates: 0,
+      error: 'one-shot timed out after 30s',
+    });
     expect(saves).toEqual([]);
+  });
+
+  it('reports a failed save as failed, so the lines are read again', async () => {
+    const memory = {
+      save: async () => {
+        throw new Error('disk full');
+      },
+    } as unknown as MemoryManager;
+    const result = await extractMemories({
+      messages,
+      extractedUpTo: 0,
+      oneShot: async () => 'PROJECT/FACT: The deploy script lives in scripts/deploy.sh.',
+      memory,
+      gezelId: 'ada',
+      projectId: 'proj-1',
+    });
+    expect(result).toMatchObject({ outcome: 'failed', error: 'disk full' });
+  });
+});
+
+describe('extractMemories outcome', () => {
+  const run = (reply: string, extra: Partial<Parameters<typeof extractMemories>[0]> = {}) => {
+    const recorded = recordingMemory();
+    const budgets: number[] = [];
+    return extractMemories({
+      messages,
+      extractedUpTo: 0,
+      oneShot: async (_prompt, timeoutMs) => {
+        budgets.push(timeoutMs);
+        return reply;
+      },
+      memory: recorded.memory,
+      gezelId: 'ada',
+      projectId: 'proj-1',
+      ...extra,
+    }).then((result) => ({ result, saves: recorded.saves, budgets }));
+  };
+
+  it('counts what was saved and what was already known', async () => {
+    const recorded = recordingMemory();
+    let call = 0;
+    const memory = {
+      save: async (...args: Parameters<MemoryManager['save']>) => {
+        await recorded.memory.save(...args);
+        return { status: call++ === 0 ? ('saved' as const) : ('duplicate' as const) };
+      },
+    } as unknown as MemoryManager;
+    const result = await extractMemories({
+      messages,
+      extractedUpTo: 0,
+      oneShot: async () =>
+        'PROJECT/FACT: The deploy script lives in scripts/deploy.sh.\nGEZEL/PREF: Keep deploy steps in one script.',
+      memory,
+      gezelId: 'ada',
+      projectId: 'proj-1',
+    });
+    expect(result).toMatchObject({ outcome: 'extracted', saved: 1, duplicates: 1 });
+    expect(result.memories.map((m) => m.scope)).toEqual(['project', 'gezel']);
+  });
+
+  it('reads NONE and an empty reply as nothing', async () => {
+    for (const reply of ['NONE', '   ', '']) {
+      expect((await run(reply)).result.outcome).toBe('nothing');
+    }
+  });
+
+  it('saves nothing on a dry run but still says what it would keep', async () => {
+    const { result, saves } = await run('GEZEL/PREF: Keep deploy steps in one script.', {
+      dryRun: true,
+    });
+    expect(saves).toEqual([]);
+    expect(result).toMatchObject({ outcome: 'extracted', saved: 0, duplicates: 0 });
+    expect(result.memories).toEqual([
+      { scope: 'gezel', kind: 'pref', text: 'Keep deploy steps in one script.' },
+    ]);
+  });
+
+  it('gives the one-shot 30 s unless the caller names a budget', async () => {
+    expect((await run('NONE')).budgets).toEqual([30_000]);
+    expect((await run('NONE', { timeoutMs: 300_000 })).budgets).toEqual([300_000]);
+  });
+});
+
+/**
+ * Replies in the shapes real models gave to coding and writing feedback, and
+ * where each line has to land for the feedback to be used again: the
+ * person's standing preferences in their own memory (every gezel is shown
+ * it), craft lessons with the gezel, the rest with the project.
+ */
+describe('parseExtractionReply on coding and writing feedback', () => {
+  const routed = (reply: string, personMemory = true) =>
+    parseExtractionReply(reply, { personMemory }).memories.map(
+      (m) => `${m.scope}/${m.kind}: ${m.text}`,
+    );
+
+  it('routes a well-formed reply', () => {
+    expect(
+      routed(
+        [
+          'USER/PREF: The user wants named exports only, never default exports.',
+          'GEZEL/CORRECTION: "export default function" was wrong here; use a named export.',
+          'GEZEL/EXAMPLE: Writing the failing test first got the fix accepted in one pass.',
+          'PROJECT/DECISION: The parser stays dependency-free so it can ship in the CLI.',
+          'PROJECT/STATUS: The CSV fixtures are missing a header row right now.',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      'user/pref: The user wants named exports only, never default exports.',
+      'gezel/correction: "export default function" was wrong here; use a named export.',
+      'gezel/example: Writing the failing test first got the fix accepted in one pass.',
+      'project/decision: The parser stays dependency-free so it can ship in the CLI.',
+      'project/status: The CSV fixtures are missing a header row right now.',
+    ]);
+  });
+
+  it('routes a small model’s bulleted, kind-only reply the same way', () => {
+    expect(
+      routed(
+        [
+          '1. PREF: No em dashes in anything written for the newsletter.',
+          '- CORRECTION: "utilize" should be "use".',
+          '* DECISION: Dates are written day first, as in 4 December 2026.',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      'user/pref: No em dashes in anything written for the newsletter.',
+      'gezel/correction: "utilize" should be "use".',
+      'project/decision: Dates are written day first, as in 4 December 2026.',
+    ]);
+  });
+
+  it('keeps what a task step learned about the person with the gezel', () => {
+    expect(routed('USER/PREF: The user wants named exports only.', false)).toEqual([
+      'gezel/pref: The user wants named exports only.',
+    ]);
+  });
+
+  it('keeps the sentences of a prose reply and drops its headings', () => {
+    expect(
+      routed(
+        [
+          'Here is what is worth remembering:',
+          '',
+          'Memories',
+          'The reviewer asked for sentence-case headings throughout the guide.',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      'project/fact: The reviewer asked for sentence-case headings throughout the guide.',
+    ]);
+  });
+
+  it('says when the reply is the prompt handed back', () => {
+    const echo = buildExtractionPrompt(messages, 0) ?? '';
+    expect(parseExtractionReply(echo)).toEqual({ memories: [], echoed: true });
+  });
+});
+
+describe('buildExtractionPrompt', () => {
+  it('is null when there is nothing past the cursor', () => {
+    expect(buildExtractionPrompt(messages, messages.length)).toBeNull();
+    expect(buildExtractionPrompt([msg('user', 'hi')], 0)).toBeNull();
+  });
+
+  it('asks for standing preferences, corrections and worked examples by name', () => {
+    const prompt = buildExtractionPrompt(messages, 0) ?? '';
+    for (const tag of ['USER', 'GEZEL', 'PROJECT', 'PREF', 'CORRECTION', 'EXAMPLE']) {
+      expect(prompt).toContain(tag);
+    }
+    expect(prompt).toContain('User: Please set up the deploy pipeline.');
   });
 });
 

@@ -291,6 +291,14 @@ export interface EvalScenario {
    */
   requiresEmbeddings?: boolean;
   /**
+   * Leave the automatic post-turn memory extraction on. Every other trial
+   * switches it off (`GEZEL_DISABLE_MEMORY_EXTRACTION`): its one-shots spend
+   * the model under test and what it saves changes later prompts. Set it for
+   * a scenario that measures whether a conversation is remembered without
+   * anyone asking.
+   */
+  memoryExtraction?: true;
+  /**
    * Run with the Night Shift on, its window placed around the trial
    * (`trialNightWindow`). Every other trial forces it off, because the bundled
    * oversight task would otherwise spend the model under test whenever the

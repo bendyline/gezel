@@ -338,6 +338,7 @@ export class CallbackToolExecutor implements HostToolExecutor {
                 text,
                 this.context,
                 schema,
+                tool.parameters,
               );
             }
           } catch {

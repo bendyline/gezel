@@ -1,7 +1,8 @@
-import { type MemoryScope, USER_MEMORY_ID } from '@bendyline/gezel-client';
+import { type MemoryScope, type MemoryStatus, USER_MEMORY_ID } from '@bendyline/gezel-client';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useSerializedAutosave } from '../hooks/useSerializedAutosave.js';
+import { formatRelativeTime } from '../relative-time.js';
 import { AutosaveStatus } from './AutosaveStatus.js';
 import { SettingsSection } from './SettingsSection.js';
 
@@ -14,6 +15,25 @@ interface GezelMemoryTree {
   summary: string | null;
   days: string[];
   expanded: boolean;
+  status: MemoryStatus | null;
+}
+
+/**
+ * One line on how far memory has read this gezel's conversations: when it
+ * last read one, and how many wait. Months of conversations leaving two notes
+ * looked the same as memory working, because nothing said either way.
+ */
+export function memoryReadingLine(status: MemoryStatus, now: number = Date.now()): string {
+  const read = status.lastReadAt
+    ? `Conversations last read into memory ${formatRelativeTime(status.lastReadAt, { style: 'long', now })}.`
+    : 'No conversation has been read into memory yet.';
+  const waiting =
+    status.waitingSessions === 0
+      ? status.lastReadAt
+        ? ' None are waiting.'
+        : ''
+      : ` ${status.waitingSessions} ${status.waitingSessions === 1 ? 'is' : 'are'} waiting to be read.`;
+  return `${read}${waiting}`;
 }
 
 const PINNED_HINT =
@@ -45,7 +65,7 @@ export function MemoriesTree({
     setTree(null);
     setSelected(null);
     void (async () => {
-      const [days, summary] = await Promise.all([
+      const [days, summary, status] = await Promise.all([
         api
           .listMemoryDays('gezel', gezelId)
           .then((result) => result.days)
@@ -54,8 +74,12 @@ export function MemoriesTree({
           .readMemorySummary('gezel', gezelId)
           .then((result) => result.content)
           .catch(() => ''),
+        // An older daemon has no status route; the line is left out.
+        api
+          .getMemoryStatus(gezelId)
+          .catch(() => null),
       ]);
-      if (!cancelled) setTree({ days, summary: summary || null, expanded: true });
+      if (!cancelled) setTree({ days, summary: summary || null, expanded: true, status });
     })();
     return () => {
       cancelled = true;
@@ -116,6 +140,11 @@ export function MemoriesTree({
           <p className="memories-tree-total muted small">
             {tree.days.length} day{tree.days.length === 1 ? '' : 's'} of individual memories.
           </p>
+          {tree.status && (
+            <p className="memories-tree-total muted small" data-testid="memories-reading">
+              {memoryReadingLine(tree.status)}
+            </p>
+          )}
           <GezelTreeNode
             gezelName={gezelName}
             tree={tree}

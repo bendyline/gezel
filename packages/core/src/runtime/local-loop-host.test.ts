@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { UnresolvedToolFailureLedger } from '../local-loop/unresolved-tool-failure-ledger.js';
+import { McpCompactToolSchemas } from '../model-profile/behaviors/mcp-compact-tool-schemas.js';
+import type { Behavior } from '../model-profile/types.js';
 import {
   PortableEngineHost,
   PortableToolExecutor,
@@ -68,6 +70,52 @@ describe('the phone tool pipeline, as the desktop MCP bridge runs it', () => {
     expect(text).toContain('write_file');
     expect(text).toContain('`path`');
     expect(text).not.toContain('MCP error -32602');
+  });
+
+  it('names what a missing field holds even when compact schemas hid it', async () => {
+    const run = vi.fn(async () => ({
+      text: 'ignored',
+      isError: true,
+      validationIssues: [
+        {
+          code: 'invalid_type',
+          expected: 'string',
+          path: ['content'],
+          message: 'Invalid input: expected string, received undefined',
+        },
+      ],
+    }));
+    const tools = new PortableToolExecutor({
+      tools: [
+        tool(
+          'write_file',
+          {
+            path: { type: 'string', description: 'Workspace path.' },
+            content: { type: 'string', description: 'Full text of the file.' },
+          },
+          ['path', 'content'],
+        ),
+      ],
+      run,
+      profile: {
+        behaviors: [
+          {
+            id: McpCompactToolSchemas.id,
+            config: undefined,
+            behavior: McpCompactToolSchemas as Behavior<unknown>,
+          },
+        ],
+      },
+      modelTier: 'medium',
+      isMeester: false,
+    });
+    const shown = tools.getOpenAITools()[0]!.parameters.properties as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect(shown.content?.description).toBeUndefined();
+    const text = await tools.callTool('write_file', { path: 'notes.md' });
+    expect(text).toContain('Missing required fields: `content`. `content`: Full text of the file.');
   });
 
   it('holds step advancement behind a tool that keeps failing validation', async () => {

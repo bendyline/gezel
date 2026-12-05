@@ -26,7 +26,7 @@ export interface BootMaintenanceDeps {
     | 'listProjectQuestions'
     | 'updateProjectQuestions'
   >;
-  chat: Pick<ChatManager, 'runIdleSummarizationSweep' | 'releaseIdleSessions'>;
+  chat: Pick<ChatManager, 'runIdleSummarizationSweep' | 'releaseIdleSessions' | 'runMemoryCatchUp'>;
   chatEvents: Pick<ChatEventBus, 'publishProjectEvent'>;
   projectTypeUpgrader: Pick<ProjectTypeUpgrader, 'requestSweep'>;
   relevance: Pick<RelevanceModelManager, 'bootWarm'>;
@@ -50,6 +50,16 @@ export function startBootMaintenance(deps: BootMaintenanceDeps): { stop: () => v
     60 * 60 * 1000,
   );
   idleSummarizerTimer.unref();
+  // Conversations that ended before the post-turn extraction was due are
+  // read into memory once they have been quiet a while: hourly, a few at a
+  // time. The first pass waits for boot to settle.
+  const memoryCatchUp = () => {
+    chat.runMemoryCatchUp().catch((err) => {
+      log.warn('[memory] catch-up pass crashed:', err instanceof Error ? err.message : err);
+    });
+  };
+  const memoryCatchUpTimer = setInterval(memoryCatchUp, 60 * 60 * 1000);
+  memoryCatchUpTimer.unref();
   // Give back the provider sessions and MCP subprocesses of quiet sessions;
   // finished task sessions otherwise hold theirs until the daemon stops.
   const idleSessionTimer = setInterval(
@@ -84,6 +94,7 @@ export function startBootMaintenance(deps: BootMaintenanceDeps): { stop: () => v
       isStopping,
     ),
   );
+  cancelBootWork.push(deferBootWork(5 * 60_000, memoryCatchUp, isStopping));
   // Cards whose task settled before the runtime withdrew them, or while it was down.
   cancelBootWork.push(
     deferBootWork(
@@ -128,6 +139,7 @@ export function startBootMaintenance(deps: BootMaintenanceDeps): { stop: () => v
     stop() {
       for (const cancel of cancelBootWork) cancel();
       clearInterval(idleSummarizerTimer);
+      clearInterval(memoryCatchUpTimer);
       clearInterval(idleSessionTimer);
     },
   };

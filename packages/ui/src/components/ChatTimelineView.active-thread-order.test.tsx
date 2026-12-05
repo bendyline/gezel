@@ -36,7 +36,11 @@ function message(overrides: Partial<TimelineMessage>): TimelineMessage {
   } as TimelineMessage;
 }
 
-function renderTimeline(activeSessionId: string | undefined, messages: TimelineMessage[]) {
+function renderTimeline(
+  activeSessionId: string | undefined,
+  messages: TimelineMessage[],
+  opts: { foldWorkingNotes?: boolean } = {},
+) {
   const loadTimeline = vi.fn(
     async (): Promise<ListTimelineResponse> => ({ messages, hasMore: false }),
   );
@@ -47,9 +51,29 @@ function renderTimeline(activeSessionId: string | undefined, messages: TimelineM
       loadTimeline={loadTimeline}
       streamUrl={() => 'https://example.invalid/events'}
       inflightScope={{ projectId: 'p1' }}
+      {...(opts.foldWorkingNotes === undefined ? {} : { foldWorkingNotes: opts.foldWorkingNotes })}
     />,
   );
 }
+
+const PEER_TASK_STEPS = () => [
+  message({ sessionId: 's1', content: 'make the deck', at: minutesAgo(6) }),
+  message({
+    sessionId: 's2',
+    gezelId: 'g2',
+    content: 'researching',
+    at: minutesAgo(4),
+    parentSession: { sessionId: 's1', gezelId: 'g1', kind: 'task-entry' },
+  }),
+  message({
+    sessionId: 's3',
+    gezelId: 'g3',
+    content: 'writing',
+    at: minutesAgo(2),
+    parentSession: { sessionId: 's1', gezelId: 'g1', kind: 'task-handoff' },
+    handoffFrom: { sessionId: 's2', gezelId: 'g2' },
+  }),
+];
 
 function renderedSessionOrder(): string[] {
   return [...document.querySelectorAll<HTMLElement>('[data-session-id]')].map(
@@ -94,24 +118,9 @@ describe('ChatTimelineView — the composer thread sits at the bottom', () => {
   });
 
   it('renders peer task steps as siblings under the task-launching thread', async () => {
-    renderTimeline('s1', [
-      message({ sessionId: 's1', content: 'make the deck', at: minutesAgo(6) }),
-      message({
-        sessionId: 's2',
-        gezelId: 'g2',
-        content: 'researching',
-        at: minutesAgo(4),
-        parentSession: { sessionId: 's1', gezelId: 'g1', kind: 'task-entry' },
-      }),
-      message({
-        sessionId: 's3',
-        gezelId: 'g3',
-        content: 'writing',
-        at: minutesAgo(2),
-        parentSession: { sessionId: 's1', gezelId: 'g1', kind: 'task-handoff' },
-        handoffFrom: { sessionId: 's2', gezelId: 'g2' },
-      }),
-    ]);
+    // Drawn inline as a tree: the launching thread owns the left trunk the
+    // children's elbows attach to.
+    renderTimeline('s1', PEER_TASK_STEPS(), { foldWorkingNotes: false });
 
     await waitFor(() => expect(renderedSessionOrder().length).toBe(3));
     expect(renderedSessionOrder()).toEqual(['s1', 's2', 's3']);
@@ -147,6 +156,17 @@ describe('ChatTimelineView — the composer thread sits at the bottom', () => {
         ?.closest<HTMLElement>('.timeline-thread')
         ?.querySelector('.timeline-tree-guide-thread.timeline-tree-guide-up-1'),
     ).toBeNull();
+  });
+
+  it('keeps the right-hand reply rail when the task steps fold into Working notes', async () => {
+    renderTimeline('s1', PEER_TASK_STEPS());
+
+    await waitFor(() => expect(renderedSessionOrder().length).toBe(3));
+    const rootThread = document
+      .querySelector<HTMLElement>('[data-session-id="s1"]')
+      ?.closest<HTMLElement>('.timeline-thread');
+    expect(rootThread?.classList.contains('timeline-session-parent')).toBe(true);
+    expect(rootThread?.classList.contains('timeline-thread-railed')).toBe(false);
   });
 
   it('keeps the newest parent exchange last when older sub-threads hang from an earlier turn', async () => {

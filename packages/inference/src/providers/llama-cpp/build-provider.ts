@@ -63,8 +63,10 @@ import { type PlannerOffloadDecision, buildLlamaCppEngineArgs } from './engine-f
 import { readGgufSummaryAsync } from './gguf-metadata-async.js';
 import {
   type GgufSummary,
+  type LlamaCppLazyHost,
   effectiveLazyTensorBytes,
   ggufRequiresUnifiedKv,
+  resolveLlamaCppLazyMode,
 } from './gguf-metadata.js';
 import { GpuStartupWatch } from './gpu-startup-watch.js';
 import {
@@ -646,11 +648,28 @@ export async function buildLlamaCppProvider(opts: {
   // SSM/SWA component (over-reserving is the safe direction, and Gemma
   // never takes the cap ladder anyway).
   const planTimeCtx = effectiveNumCtx;
-  const effectiveLazyMode = config.llamaCppLazyMode ?? manifestEngineConfig?.lazyMode ?? 'auto';
+  const lazyHost: LlamaCppLazyHost = {
+    backend: llamaBackend,
+    gpuMemoryKind: await (async () => {
+      try {
+        const { detectMemoryProfileCached } = await import('../../system/memory.js');
+        return (await detectMemoryProfileCached()).gpuMemoryKind;
+      } catch {
+        return null;
+      }
+    })(),
+    platform: process.platform,
+  };
+  const effectiveLazyMode = resolveLlamaCppLazyMode(
+    config.llamaCppLazyMode,
+    manifestEngineConfig?.lazyMode,
+    headerSummary,
+    lazyHost,
+  );
   const planApproxWeightsBytes =
     modelCatalogInfo?.approxSizeBytes ?? headerSummary?.fileSizeBytes ?? 8 * 1024 ** 3;
   const planLazyBytes = headerSummary
-    ? effectiveLazyTensorBytes(headerSummary, effectiveLazyMode)
+    ? effectiveLazyTensorBytes(headerSummary, effectiveLazyMode, lazyHost)
     : 0;
   const planWeightsBytes = Math.max(0, planApproxWeightsBytes - planLazyBytes);
   const ceilingFor = (kv: LlamaCppKvCacheType, ctxTokens: number) =>
@@ -998,8 +1017,14 @@ export async function buildLlamaCppProvider(opts: {
         ggufHasMtp = mtpLayerCount > 0;
       }
       const approxBytes = modelCatalogInfo?.approxSizeBytes ?? summary.fileSizeBytes;
-      const lazyTensorBytes = effectiveLazyTensorBytes(summary, effectiveLazyMode);
+      const lazyTensorBytes = effectiveLazyTensorBytes(summary, effectiveLazyMode, lazyHost);
       const residentWeightBytes = Math.max(0, approxBytes - lazyTensorBytes);
+      const heldInRamBytes = effectiveLazyTensorBytes(summary, effectiveLazyMode) - lazyTensorBytes;
+      if (heldInRamBytes > 0) {
+        log.info(
+          `[llama-cpp] ${modelCatalogInfo?.id ?? defaultModelId ?? 'model'}: budgeting ${(heldInRamBytes / 1024 ** 3).toFixed(1)} GiB of row-addressable embeddings as resident — lazy-mode auto reads from disk only where every GPU maps files, and this ${lazyHost.gpuMemoryKind} ${lazyHost.backend ?? 'GPU'} device does not`,
+        );
+      }
       const residentBytes = estimateLlamaCppResidentBytes(residentWeightBytes, {
         mmprojBytes: visionBudgetBytes,
         draftBytes: draftBudgetBytes(),
@@ -1792,7 +1817,12 @@ export async function buildLlamaCppProvider(opts: {
       }
       const resolvedAdvancedArgs = buildLlamaCppEngineArgs({
         config,
-        perModel: resolvedManifestEngineConfig,
+        // The budget assumed the lazy mode resolveLlamaCppLazyMode chose; a
+        // mode only gezel picked must reach the engine too.
+        perModel:
+          effectiveLazyMode === 'on' && config.llamaCppLazyMode === undefined
+            ? { ...resolvedManifestEngineConfig, lazyMode: 'on' }
+            : resolvedManifestEngineConfig,
         planner:
           offloadDecision && plannerLoadModeInUse
             ? { ...offloadDecision, loadMode: plannerLoadModeInUse }
@@ -1827,13 +1857,14 @@ export async function buildLlamaCppProvider(opts: {
           // port. The `localhost` special value closes it: since v1.0.0 the
           // server answers 403 to any cross-origin request (other localhost
           // ports included) and to a loopback request whose Host is not a
-          // loopback name (DNS rebinding). `--no-webui` drops the built-in chat
-          // page; nothing in Gezel uses it. The matching bearer token goes in
-          // through the environment below — CORS is a browser policy and does
-          // nothing about a native process opening the port directly.
+          // loopback name (DNS rebinding). `--no-ui` drops the built-in chat
+          // page; nothing in Gezel uses it (`--no-webui` is its deprecated
+          // alias). The matching bearer token goes in through the environment
+          // below — CORS is a browser policy and does nothing about a native
+          // process opening the port directly.
           '--cors-origins',
           'localhost',
-          '--no-webui',
+          '--no-ui',
           // --jinja: use the chat template embedded in the GGUF (or
           // an override via --chat-template). Without it, llama-server
           // falls back to a generic template that doesn't match most

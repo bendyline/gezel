@@ -197,6 +197,46 @@ describe('NativeEngineSupervisor', () => {
     await sup.stop();
   });
 
+  // LLAMA_ARG_TOOLS=all in the daemon's environment turned on llama-server's
+  // built-in shell and file tools; the engine must see only what the launch sets.
+  it("starts engines without the daemon's LLAMA_* settings", async () => {
+    let spawnEnv: NodeJS.ProcessEnv | undefined;
+    const child = makeFakeChild(4244);
+    const fakeSpawn = ((...args: Parameters<typeof import('node:child_process').spawn>) => {
+      spawnEnv = args[2]?.env;
+      return child as unknown as ReturnType<typeof import('node:child_process').spawn>;
+    }) as typeof import('node:child_process').spawn;
+    const prior = { tools: process.env.LLAMA_ARG_TOOLS, key: process.env.LLAMA_API_KEY };
+    process.env.LLAMA_ARG_TOOLS = 'all';
+    process.env.LLAMA_API_KEY = 'inherited-key';
+    try {
+      const sup = new NativeEngineSupervisor({
+        resolveLaunch: async () => ({
+          command: 'fake-engine',
+          args: [],
+          env: { LLAMA_API_KEY: 'launch-key' },
+          baseUrl: 'http://127.0.0.1:9999',
+        }),
+        spawn: fakeSpawn,
+        fetchImpl: async () => new Response('ok', { status: 200 }),
+        idleTimeoutMs: 0,
+        healthIntervalMs: 10_000_000,
+        onLog: () => {},
+        psRunner: async () => [],
+      });
+      await sup.ensureRunning();
+      expect(spawnEnv?.LLAMA_ARG_TOOLS).toBeUndefined();
+      expect(spawnEnv?.LLAMA_API_KEY).toBe('launch-key');
+      expect(spawnEnv?.PATH).toBe(process.env.PATH);
+      await sup.stop();
+    } finally {
+      if (prior.tools === undefined) delete process.env.LLAMA_ARG_TOOLS;
+      else process.env.LLAMA_ARG_TOOLS = prior.tools;
+      if (prior.key === undefined) delete process.env.LLAMA_API_KEY;
+      else process.env.LLAMA_API_KEY = prior.key;
+    }
+  });
+
   it('retains reachedReady on an expected stop snapshot', async () => {
     const child = makeFakeChild(4243);
     const exits: Array<InferenceNativeEngineExitSnapshot> = [];

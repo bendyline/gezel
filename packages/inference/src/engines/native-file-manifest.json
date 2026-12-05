@@ -1,57 +1,57 @@
 {
   "schemaVersion": 3,
-  "release": "0.1.65",
+  "release": "0.1.66",
   "platforms": {
     "darwin-arm64": {
       "files": {
         "gezel-apple-fm": {
-          "sha256": "b651777b4b19fef75f9986306c21a4f03b9e5641a545cc773c1a4f36112933fc",
+          "sha256": "67bfbc4c60f966a653417ab9717e5cae821dc31d19af1a1e9c50acd44dd844bd",
           "sizeBytes": 266592,
           "signature": "bendyline"
         },
         "gezel-ds4-server": {
-          "sha256": "59a5de5921ae4baab61b441371bd045b49e56868da35f65f506def6cbb42b3f3",
+          "sha256": "86d335431d67db589ae1ebaf379aa183e585442ffbf2fb6b5d560326a7056834",
           "sizeBytes": 3109504,
           "signature": "bendyline"
         },
         "gezel-sd-server": {
-          "sha256": "bc8f8a350ae4158e4f81a57e40e343b3b9179690952ac91f06c9c003b232f059",
+          "sha256": "7f26ef3732378b55e2b8dcda4860b1153848fd8ec3c4cee167eb322cbd768633",
           "sizeBytes": 47969120,
           "signature": "bendyline"
         },
         "gezel-whisper-server": {
-          "sha256": "212115ac64d8487ec10d8ffebd4ca6a5d211408b7a0cb511b6c88c01eded7ea3",
-          "sizeBytes": 1241648,
+          "sha256": "fba101cdc0252dcda630bbc0ae0b5a7e7e2d73b5e2af5cff13986d17ef2de33e",
+          "sizeBytes": 1241968,
           "signature": "bendyline"
         },
-        "libggml-base.0.15.1.dylib": {
-          "sha256": "d3d66a4e17afbff91382ac764211091e90d3c1e8dcf27a4e59299b49dc5354c9",
-          "sizeBytes": 724176,
+        "libggml-base.1.0.0.dylib": {
+          "sha256": "a7b7faf9e6d9ed431a797aaa139f8d4116ce0b559db84857f8d7db41bdecbd00",
+          "sizeBytes": 784544,
           "signature": "bendyline"
         },
-        "libggml-blas.0.15.1.dylib": {
-          "sha256": "083e657f089d61cbc768fae62a7f71999715c1daefa1a5ede1ff3f36261c7a41",
+        "libggml-blas.1.0.0.dylib": {
+          "sha256": "e406b2969d4c1bb4845ef99ecd7b8666fe8720bfd76ed60c9f2e5fbfde11677d",
           "sizeBytes": 76688,
           "signature": "bendyline"
         },
-        "libggml-cpu.0.15.1.dylib": {
-          "sha256": "f89ad27a3d316e243fbf1f0681a0b6afe942fc05bb21c4d7fcc6ae840784aa19",
-          "sizeBytes": 842736,
+        "libggml-cpu.1.0.0.dylib": {
+          "sha256": "e26744c86715ca871dc09f189fad076bb53f11fa9e9fa29a497a68f52feb51a5",
+          "sizeBytes": 900640,
           "signature": "bendyline"
         },
-        "libggml-metal.0.15.1.dylib": {
-          "sha256": "8448978816b11c5bfddeea4d644a701ea524dfca3aebb5a0511cebfb1ccc918d",
-          "sizeBytes": 847200,
+        "libggml-metal.1.0.0.dylib": {
+          "sha256": "c22a0c1eca339fff6b86b870d213d1638c0b56aaf75e615b729a8c64e108bd7d",
+          "sizeBytes": 5673504,
           "signature": "bendyline"
         },
-        "libggml.0.15.1.dylib": {
-          "sha256": "14a920cb4b58c12c08210ad61798742358e0b2cceedac3e24ee874faa7726596",
-          "sizeBytes": 77728,
+        "libggml.1.0.0.dylib": {
+          "sha256": "808a67814f3421399be0df593f2b8ccfac7351086fbea0a275c266c85159880f",
+          "sizeBytes": 77856,
           "signature": "bendyline"
         },
-        "libwhisper.1.9.1.dylib": {
-          "sha256": "738ab326393064cee47c28e03baee3b209a5f2e4012ae98a48e4a6e4fe183ead",
-          "sizeBytes": 439520,
+        "libwhisper.1.9.6.dylib": {
+          "sha256": "d3e1712c3f40aa4a855d916fd2bbf7bdd2d54732cda97ad96e4ebbb1b4e971e8",
+          "sizeBytes": 442272,
           "signature": "bendyline"
         },
         "metal/argsort.metal": {
@@ -185,99 +185,99 @@
           "signature": "hash-only"
         },
         "uv": {
-          "sha256": "7e8cef6947dc28b335c9d93c7f6a754036b789bfebaf265181c6d0151f658047",
-          "sizeBytes": 51993360,
+          "sha256": "c05be0f141c8e91c244de1313429004ee1dd0f04eafbf1ce7c2285b7bd687c13",
+          "sizeBytes": 28524960,
           "signature": "bendyline"
         }
       },
       "symlinks": {
-        "libggml-base.0.dylib": "libggml-base.0.15.1.dylib",
-        "libggml-base.dylib": "libggml-base.0.dylib",
-        "libggml-blas.0.dylib": "libggml-blas.0.15.1.dylib",
-        "libggml-blas.dylib": "libggml-blas.0.dylib",
-        "libggml-cpu.0.dylib": "libggml-cpu.0.15.1.dylib",
-        "libggml-cpu.dylib": "libggml-cpu.0.dylib",
-        "libggml-metal.0.dylib": "libggml-metal.0.15.1.dylib",
-        "libggml-metal.dylib": "libggml-metal.0.dylib",
-        "libggml.0.dylib": "libggml.0.15.1.dylib",
-        "libggml.dylib": "libggml.0.dylib",
-        "libwhisper.1.dylib": "libwhisper.1.9.1.dylib",
+        "libggml-base.1.dylib": "libggml-base.1.0.0.dylib",
+        "libggml-base.dylib": "libggml-base.1.dylib",
+        "libggml-blas.1.dylib": "libggml-blas.1.0.0.dylib",
+        "libggml-blas.dylib": "libggml-blas.1.dylib",
+        "libggml-cpu.1.dylib": "libggml-cpu.1.0.0.dylib",
+        "libggml-cpu.dylib": "libggml-cpu.1.dylib",
+        "libggml-metal.1.dylib": "libggml-metal.1.0.0.dylib",
+        "libggml-metal.dylib": "libggml-metal.1.dylib",
+        "libggml.1.dylib": "libggml.1.0.0.dylib",
+        "libggml.dylib": "libggml.1.dylib",
+        "libwhisper.1.dylib": "libwhisper.1.9.6.dylib",
         "libwhisper.dylib": "libwhisper.1.dylib"
       }
     },
     "darwin-arm64-metal": {
       "files": {
         "gezel-llama-server": {
-          "sha256": "d0fc31601871cf4976f2221acc5353da22f5018502815e88a21b0041a8d16572",
+          "sha256": "da9b72b51c2f22c7dc457b89d284771659d6d169604e3c6b09519443d119328a",
           "sizeBytes": 51568,
           "signature": "bendyline"
         },
-        "libggml-base.1.1.1.dylib": {
-          "sha256": "3a8ec11a6590706fb5ba1eecd068f91edd278272f0597ed1fa7c7a4f1f2bfe84",
-          "sizeBytes": 802848,
+        "libggml-base.1.2.0.dylib": {
+          "sha256": "0b1026a64145bd0ddab2766b5dbe19df8d8fe0429b96c1c79280908be73b26fb",
+          "sizeBytes": 804544,
           "signature": "bendyline"
         },
         "libggml-blas.so": {
-          "sha256": "c10299fa37f98b78f10a3e3076e48c79f9717965bdbd00b7caf1f4190e041da9",
+          "sha256": "2d29bd5b5a6b35b16345da5f3b2ff23b1e62cf34cafa10e5820d7b9e45ba6c5e",
           "sizeBytes": 76752,
           "signature": "bendyline"
         },
         "libggml-cpu-apple_m1.so": {
-          "sha256": "c814cd27185e383446764880b0152ed90182f8885bef79e3ff7c823b04d7860d",
-          "sizeBytes": 1005600,
+          "sha256": "39eedd588fbf05e3a23c78a843821641e1c9802bcf8273d92360e53469e951c1",
+          "sizeBytes": 1022368,
           "signature": "bendyline"
         },
         "libggml-cpu-apple_m2_m3.so": {
-          "sha256": "1f08beec8a5965f48992c06f916c145b4b2d0b43cf851c449ae659a5f83a2d3f",
-          "sizeBytes": 1022016,
+          "sha256": "447f69416aad108c303d806381724e23c6e7aed2e0bbf77b8ef775523752683e",
+          "sizeBytes": 1022384,
           "signature": "bendyline"
         },
         "libggml-cpu-apple_m4.so": {
-          "sha256": "bcff4a5757f575413bbc1f9a7e7445b90e30be6ce94534f09957c089bc5fd621",
-          "sizeBytes": 1022016,
+          "sha256": "bccb8d59c68162481d1caaa6fe892744a8a6db03f3c1f6d57672a3571fb80c42",
+          "sizeBytes": 1038800,
           "signature": "bendyline"
         },
         "libggml-metal.so": {
-          "sha256": "027b0c80b22069733deb04a6a97af3716c55113b17473d2680a31bd9f3a013e5",
-          "sizeBytes": 6100976,
+          "sha256": "cac867d1530cd8f21f8bf383a1036c1350cd774aff2341ee3f726f5456aaef47",
+          "sizeBytes": 6101040,
           "signature": "bendyline"
         },
-        "libggml.1.1.1.dylib": {
-          "sha256": "208b0a465b4fbad2774c4ac3f1e5ddcabb2e64690d6df9b711037ea5e3a8fb78",
+        "libggml.1.2.0.dylib": {
+          "sha256": "afc19c7266650e58caa9f69aa30daca15a0c1e7cc89da365145abb99a8738583",
           "sizeBytes": 78112,
           "signature": "bendyline"
         },
-        "libllama-common.1.1.0.dylib": {
-          "sha256": "f81c9ed58c76eab452798db5c245353d641fa387491c97d71192131985dcde39",
-          "sizeBytes": 5640880,
+        "libllama-common.1.1.1.dylib": {
+          "sha256": "9299b9bba1b918c980d79b215c3fee85b6748c424ebadb1e0dce3ad50e5601a3",
+          "sizeBytes": 5736000,
           "signature": "bendyline"
         },
         "libllama-server-impl.dylib": {
-          "sha256": "bb00d637450ec2d9215c0732612826a2a2f71e2b9614c703187274bae1abf0b5",
-          "sizeBytes": 3969328,
+          "sha256": "af3dfd740bbcc7daab46887977af38f3e82629b61a46454f9382a8ae65e91ce7",
+          "sizeBytes": 4105152,
           "signature": "bendyline"
         },
-        "libllama.1.1.0.dylib": {
-          "sha256": "fea01704603f207c8bbfb770be9e3b43c3481363d3f7ec39cf7f35c748ff5583",
-          "sizeBytes": 4185776,
+        "libllama.1.1.1.dylib": {
+          "sha256": "e2d3fe3fe506f7c1f6a2fdb846f417b841bde094ee1a7bdfe6b45ec5785129a9",
+          "sizeBytes": 4246304,
           "signature": "bendyline"
         },
-        "libmtmd.1.1.0.dylib": {
-          "sha256": "e368183d29c5aa716e9c7399f6c435270842b65dcd509a4cd130adbd839878a0",
-          "sizeBytes": 2230912,
+        "libmtmd.1.1.1.dylib": {
+          "sha256": "f51856b0c08f4827c7ab3c37274f623494e6eb1621a2d181f6b0f1d565fa6242",
+          "sizeBytes": 2231136,
           "signature": "bendyline"
         }
       },
       "symlinks": {
-        "libggml-base.1.dylib": "libggml-base.1.1.1.dylib",
+        "libggml-base.1.dylib": "libggml-base.1.2.0.dylib",
         "libggml-base.dylib": "libggml-base.1.dylib",
-        "libggml.1.dylib": "libggml.1.1.1.dylib",
+        "libggml.1.dylib": "libggml.1.2.0.dylib",
         "libggml.dylib": "libggml.1.dylib",
-        "libllama-common.1.dylib": "libllama-common.1.1.0.dylib",
+        "libllama-common.1.dylib": "libllama-common.1.1.1.dylib",
         "libllama-common.dylib": "libllama-common.1.dylib",
-        "libllama.1.dylib": "libllama.1.1.0.dylib",
+        "libllama.1.dylib": "libllama.1.1.1.dylib",
         "libllama.dylib": "libllama.1.dylib",
-        "libmtmd.1.dylib": "libmtmd.1.1.0.dylib",
+        "libmtmd.1.dylib": "libmtmd.1.1.1.dylib",
         "libmtmd.dylib": "libmtmd.1.dylib"
       }
     },
@@ -299,136 +299,136 @@
           "signature": "hash-only"
         },
         "gezel-whisper-server": {
-          "sha256": "1490a66972b08e35469a6f30419b69f5babea97815e3efe97b24a954b856c3f4",
+          "sha256": "262634b53ad2d734300c58aaef02fb25536bdc7ad4d75f2ec71f93985256bff4",
           "sizeBytes": 1052624,
           "signature": "hash-only"
         },
-        "libggml-base.so.0.15.1": {
-          "sha256": "e777016f3ffbb6c7432eec43e4c9a5c131792f1bcefca47fc68ed9fdeb2d445f",
-          "sizeBytes": 825801,
+        "libggml-base.so.1.0.0": {
+          "sha256": "a23bd9bdc6ad4243c6dfb4f5c2ca2b828298b71ad99aa8701f9d18a7ab12131e",
+          "sizeBytes": 876969,
           "signature": "hash-only"
         },
-        "libggml-cpu.so.0.15.1": {
-          "sha256": "a8e19d6e2f1a21903ff7c1faa71b7326f5d773eed7e55bb9baef725a7b60ac42",
-          "sizeBytes": 792352,
+        "libggml-cpu.so.1.0.0": {
+          "sha256": "f02fddc66459babba05a893f80a03b0b060ac9395b4cb4f6905cba51f3a5a4b7",
+          "sizeBytes": 858144,
           "signature": "hash-only"
         },
-        "libggml.so.0.15.1": {
-          "sha256": "b16304c9cfdf5daa879c559f25405f250186934c952b2831025211cf43bcdc35",
-          "sizeBytes": 68144,
+        "libggml.so.1.0.0": {
+          "sha256": "9bd8541b9ce3ff1af2a606954f4b09c1d5afcd4a93595d9f4c47080402c95df7",
+          "sizeBytes": 68096,
           "signature": "hash-only"
         },
-        "libwhisper.so.1.9.1": {
-          "sha256": "da9da6e670c907c2ed79c25925082f533a78449d6a80af0c66d7a4e39a2da49a",
-          "sizeBytes": 531296,
+        "libwhisper.so.1.9.6": {
+          "sha256": "b46aa17e33f07f92d0f8e1e85bbb723773b940b007c45bf88d76aca5e09f8c0a",
+          "sizeBytes": 531360,
           "signature": "hash-only"
         },
         "uv": {
-          "sha256": "f27b775681c5c80564fce8151aa07d4db3be8b1dc6dd4cc46bc3a4f2f577de05",
-          "sizeBytes": 56697520,
-          "signature": "hash-only"
-        }
-      },
-      "symlinks": {
-        "libggml-base.so": "libggml-base.so.0",
-        "libggml-base.so.0": "libggml-base.so.0.15.1",
-        "libggml-cpu.so": "libggml-cpu.so.0",
-        "libggml-cpu.so.0": "libggml-cpu.so.0.15.1",
-        "libggml.so": "libggml.so.0",
-        "libggml.so.0": "libggml.so.0.15.1",
-        "libwhisper.so": "libwhisper.so.1",
-        "libwhisper.so.1": "libwhisper.so.1.9.1"
-      }
-    },
-    "linux-arm64-cpu": {
-      "files": {
-        "gezel-llama-server": {
-          "sha256": "33bdc1739caf8025d39485f5aa81966beef632b8cc0a6e0c4a11f2c1619184db",
-          "sizeBytes": 67624,
-          "signature": "hash-only"
-        },
-        "libggml-base.so.1.1.1": {
-          "sha256": "af765b7c136bcf26d3c7caa515c3b6d77bba82fabcf8539acaa9187677b809c8",
-          "sizeBytes": 876697,
-          "signature": "hash-only"
-        },
-        "libggml-cpu-armv8.0_1.so": {
-          "sha256": "bdd78ec465d0edc7ad2d6f6855e7afa518232a63c59b4d4e6de503cd02fa32dc",
-          "sizeBytes": 923680,
-          "signature": "hash-only"
-        },
-        "libggml-cpu-armv8.2_1.so": {
-          "sha256": "77ed26d195d6c9094c2db99f3ebef5c47ccd47f129f4e78fbe99c5ab91d922c8",
-          "sizeBytes": 989072,
-          "signature": "hash-only"
-        },
-        "libggml-cpu-armv8.2_2.so": {
-          "sha256": "ae55e9b43eeb88e22d9e20e9585d728d91d1f3d876fb16d799028f173c609f31",
-          "sizeBytes": 989072,
-          "signature": "hash-only"
-        },
-        "libggml-cpu-armv8.2_3.so": {
-          "sha256": "c7e35d15d432291ea25c1eeb6a540f78455f92bcd286dfa84acbf44b2319c6d8",
-          "sizeBytes": 989056,
-          "signature": "hash-only"
-        },
-        "libggml-cpu-armv8.6_1.so": {
-          "sha256": "d2d80ed2287033c2f470b45d6686199f2d25d772c31bda9c88e309f8fc690a70",
-          "sizeBytes": 989008,
-          "signature": "hash-only"
-        },
-        "libggml-cpu-armv8.6_2.so": {
-          "sha256": "048fd0560b3c1f659ba8b1bd36f327033e1a22e7aa7c3eaec13759cadd4140b6",
-          "sizeBytes": 989008,
-          "signature": "hash-only"
-        },
-        "libggml-cpu-armv9.2_1.so": {
-          "sha256": "3fe14354d9a577b894fa6a74ee8c716f56bd13d537ded3053ac08429e83fe594",
-          "sizeBytes": 1054544,
-          "signature": "hash-only"
-        },
-        "libggml-cpu-armv9.2_2.so": {
-          "sha256": "088fcf17b91460fae4c35fc29095fdc55fc3a839ab0e59073e1ff963dcb75feb",
-          "sizeBytes": 1054544,
-          "signature": "hash-only"
-        },
-        "libggml.so.1.1.1": {
-          "sha256": "4377632e2f20fa6949e0eb1df0acec853448e54cde4004728329535b48396495",
-          "sizeBytes": 68056,
-          "signature": "hash-only"
-        },
-        "libllama-common.so.1.1.0": {
-          "sha256": "565f91ce5603106215879c53c780b76e3c1137b00973a2f95e0fe22b61b05b5d",
-          "sizeBytes": 4937600,
-          "signature": "hash-only"
-        },
-        "libllama-server-impl.so": {
-          "sha256": "5b1e2d815a2ce23048631ce162e0f99740d18bfc7a7a8281f542574d4dd2b044",
-          "sizeBytes": 3494152,
-          "signature": "hash-only"
-        },
-        "libllama.so.1.1.0": {
-          "sha256": "26f2a48abd6b9e4aef7eb5511bdb55fd08ffa69aaf8ecd1ca43fa81b5645e5c9",
-          "sizeBytes": 4809144,
-          "signature": "hash-only"
-        },
-        "libmtmd.so.1.1.0": {
-          "sha256": "4b4ff0dee36445624b5824f492330b195c9a944a8a98c29f1e59116925db4e29",
-          "sizeBytes": 2566792,
+          "sha256": "cb19f3e2195c0208d90e51283c1eb325bf7e0559f03957fa048b8ad795b82186",
+          "sizeBytes": 32906680,
           "signature": "hash-only"
         }
       },
       "symlinks": {
         "libggml-base.so": "libggml-base.so.1",
-        "libggml-base.so.1": "libggml-base.so.1.1.1",
+        "libggml-base.so.1": "libggml-base.so.1.0.0",
+        "libggml-cpu.so": "libggml-cpu.so.1",
+        "libggml-cpu.so.1": "libggml-cpu.so.1.0.0",
         "libggml.so": "libggml.so.1",
-        "libggml.so.1": "libggml.so.1.1.1",
+        "libggml.so.1": "libggml.so.1.0.0",
+        "libwhisper.so": "libwhisper.so.1",
+        "libwhisper.so.1": "libwhisper.so.1.9.6"
+      }
+    },
+    "linux-arm64-cpu": {
+      "files": {
+        "gezel-llama-server": {
+          "sha256": "f8c256afac15ade04c5b43108b2c3dcb304cfde8ab1bdd82db11b28bbea75e4a",
+          "sizeBytes": 67624,
+          "signature": "hash-only"
+        },
+        "libggml-base.so.1.2.0": {
+          "sha256": "b449533897e2be34089d3eace596f311f8091494f3008bd080433fb6174b4f80",
+          "sizeBytes": 876889,
+          "signature": "hash-only"
+        },
+        "libggml-cpu-armv8.0_1.so": {
+          "sha256": "7543a9eac111ce0d8164cee1296d6ab124fde8f5d5601d101947118bf55af32a",
+          "sizeBytes": 989232,
+          "signature": "hash-only"
+        },
+        "libggml-cpu-armv8.2_1.so": {
+          "sha256": "15a42bd37ffc22057d745ba0fa620b2e6b5041e88a2895fc11dffdf312264002",
+          "sizeBytes": 989088,
+          "signature": "hash-only"
+        },
+        "libggml-cpu-armv8.2_2.so": {
+          "sha256": "4741173c212e020c22f2d078f78ba8391e7bb6cb477ffe0b77351831baca8cd0",
+          "sizeBytes": 989088,
+          "signature": "hash-only"
+        },
+        "libggml-cpu-armv8.2_3.so": {
+          "sha256": "2be96a3acbe4e07ea46b9c8a1ef86e2c29d63f3aa0faf3c6493bc0aa0acd5fb3",
+          "sizeBytes": 989072,
+          "signature": "hash-only"
+        },
+        "libggml-cpu-armv8.6_1.so": {
+          "sha256": "29d671baf20ad0cfb8599e3abd2924dc9c62e6cf99ed0288a62fcb6c539b326b",
+          "sizeBytes": 989024,
+          "signature": "hash-only"
+        },
+        "libggml-cpu-armv8.6_2.so": {
+          "sha256": "a266be3c5391845c9cec4a7718c8bd1c10451ae55730425fce7c469eb79f8a7e",
+          "sizeBytes": 989024,
+          "signature": "hash-only"
+        },
+        "libggml-cpu-armv9.2_1.so": {
+          "sha256": "d8e98b970b790b81f02332491cd142035109c734adf8a2fb852b5d976931e85c",
+          "sizeBytes": 1054560,
+          "signature": "hash-only"
+        },
+        "libggml-cpu-armv9.2_2.so": {
+          "sha256": "4b5657e7ee5db915bc8ef40b2a0b53eadc2f84c8351fc0975899194a6e170cea",
+          "sizeBytes": 1054560,
+          "signature": "hash-only"
+        },
+        "libggml.so.1.2.0": {
+          "sha256": "8e20d02a15e81c8b4b84c5bf1bfa243331057987f6e529bd68d0fd65ca9a7d10",
+          "sizeBytes": 68056,
+          "signature": "hash-only"
+        },
+        "libllama-common.so.1.1.1": {
+          "sha256": "6ef6703831db20b93715c65e58f7462308ade415bfdbd5604edf81aa5c79ae0c",
+          "sizeBytes": 5003472,
+          "signature": "hash-only"
+        },
+        "libllama-server-impl.so": {
+          "sha256": "19e903491a2da3af47e89509386daf591af27c3f9339991128680bbe5a118df3",
+          "sizeBytes": 3625800,
+          "signature": "hash-only"
+        },
+        "libllama.so.1.1.1": {
+          "sha256": "9d0e2da5ac2bdd06e7064448e0f512a150528d937f6517beb7ac1b72cdd390fe",
+          "sizeBytes": 4940568,
+          "signature": "hash-only"
+        },
+        "libmtmd.so.1.1.1": {
+          "sha256": "efb95d5ddd99c5c75cc0895becf5756c0e8d39b95b7b0b08b4b7b17e1faaf5d9",
+          "sizeBytes": 2501248,
+          "signature": "hash-only"
+        }
+      },
+      "symlinks": {
+        "libggml-base.so": "libggml-base.so.1",
+        "libggml-base.so.1": "libggml-base.so.1.2.0",
+        "libggml.so": "libggml.so.1",
+        "libggml.so.1": "libggml.so.1.2.0",
         "libllama-common.so": "libllama-common.so.1",
-        "libllama-common.so.1": "libllama-common.so.1.1.0",
+        "libllama-common.so.1": "libllama-common.so.1.1.1",
         "libllama.so": "libllama.so.1",
-        "libllama.so.1": "libllama.so.1.1.0",
+        "libllama.so.1": "libllama.so.1.1.1",
         "libmtmd.so": "libmtmd.so.1",
-        "libmtmd.so.1": "libmtmd.so.1.1.0"
+        "libmtmd.so.1": "libmtmd.so.1.1.1"
       }
     },
     "linux-arm64-cuda": {
@@ -439,7 +439,7 @@
           "signature": "hash-only"
         },
         "gezel-llama-server": {
-          "sha256": "b1e6ed98bb8e98ca7703d25f84f828377dc7031bd02088e13ea816f39f049e09",
+          "sha256": "08465c772373307477a77c3ec21df185e36cc277b854a1ec042977db1abc6fe2",
           "sizeBytes": 67624,
           "signature": "hash-only"
         },
@@ -463,79 +463,79 @@
           "sizeBytes": 738617,
           "signature": "hash-only"
         },
-        "libggml-base.so.1.1.1": {
-          "sha256": "af765b7c136bcf26d3c7caa515c3b6d77bba82fabcf8539acaa9187677b809c8",
-          "sizeBytes": 876697,
+        "libggml-base.so.1.2.0": {
+          "sha256": "b449533897e2be34089d3eace596f311f8091494f3008bd080433fb6174b4f80",
+          "sizeBytes": 876889,
           "signature": "hash-only"
         },
         "libggml-cpu-armv8.0_1.so": {
-          "sha256": "5bd5a4c9a4dd144af9fec5ca00ba5934c4b3d4ad540aece9c8baee5a8a5d7e23",
-          "sizeBytes": 923680,
+          "sha256": "6254cbfae03ad35a7039f856fc4fac1b7deb9215612bc7f2332f8e91706b6be5",
+          "sizeBytes": 989232,
           "signature": "hash-only"
         },
         "libggml-cpu-armv8.2_1.so": {
-          "sha256": "25d5cda85d766311252c586d26f25c575f75ae2af07dc4a9c63e00654fa3284c",
-          "sizeBytes": 989072,
+          "sha256": "a0ad7ad443284547382ea6c3e8540320dd961491f71685508926aa4ce94857f8",
+          "sizeBytes": 989088,
           "signature": "hash-only"
         },
         "libggml-cpu-armv8.2_2.so": {
-          "sha256": "e019a2652ada7717dad69b7cad551c1d002b225a086882ef98196f820be3c20e",
-          "sizeBytes": 989072,
+          "sha256": "a854fe99f0e26be764e69584a9b407f3b21c4aa8c388934fff4bc6d2df7a6740",
+          "sizeBytes": 989088,
           "signature": "hash-only"
         },
         "libggml-cpu-armv8.2_3.so": {
-          "sha256": "462596ab9d715e8bd965e74743f020e74948112c81aa36da84fc3142012b2cdc",
-          "sizeBytes": 989056,
+          "sha256": "b008130dc8efddcf39f1b4ff26d25a696ba74603ca89d40913a1a2f37efebb69",
+          "sizeBytes": 989072,
           "signature": "hash-only"
         },
         "libggml-cpu-armv8.6_1.so": {
-          "sha256": "ac18730ff45e726be27c246e4aa354650fd1184a125a7585353d8d1613d808e3",
-          "sizeBytes": 989008,
+          "sha256": "41d7a2a87700a042f7ad69756be3b866efd12887c45000a67d416d428462132c",
+          "sizeBytes": 989024,
           "signature": "hash-only"
         },
         "libggml-cpu-armv8.6_2.so": {
-          "sha256": "22131a6241d739133e99a6bc8a73c392e64cb2feb2941f7865b66e424159102a",
-          "sizeBytes": 989008,
+          "sha256": "ccb89a73afee8192044c6d9016b01e2f3488c8f968dd0033e3677ac74f0e4583",
+          "sizeBytes": 989024,
           "signature": "hash-only"
         },
         "libggml-cpu-armv9.2_1.so": {
-          "sha256": "b953c7467431e32956a8d8fd7a5044076b60aa3d4292f873531718f06b8496f1",
-          "sizeBytes": 1054544,
+          "sha256": "094e01ce7fb1e323ed30501b39ebef7b6f44415da8e5cb0aec25805117a557a1",
+          "sizeBytes": 1054560,
           "signature": "hash-only"
         },
         "libggml-cpu-armv9.2_2.so": {
-          "sha256": "533c8e64b17234562c33a4555536f2c8b8168b17a52f34ff6a463d386bbd85f6",
-          "sizeBytes": 1054544,
+          "sha256": "153a444c24881cbe4f49f8abb457d886c8b2c85dc0dc41075e3f588495332491",
+          "sizeBytes": 1054560,
           "signature": "hash-only"
         },
         "libggml-cuda.so": {
-          "sha256": "0f4aa024ccd5665a3c8c660e4c0fd433f240c1184ae52883d1859e4cad313587",
-          "sizeBytes": 45823560,
+          "sha256": "f40919e08c869509f33bb9f7225d47168772ec078f389a67136b4e69127717ab",
+          "sizeBytes": 47724416,
           "signature": "hash-only"
         },
-        "libggml.so.1.1.1": {
-          "sha256": "0c07239c05335ef1bb4f708564d4d99669bb7545cba0cc9f821b66a5e5d7bc20",
+        "libggml.so.1.2.0": {
+          "sha256": "15cf0149506e516e84265782dda380b43370d8e955d7ac9503afb7a8e0dec54f",
           "sizeBytes": 68056,
           "signature": "hash-only"
         },
-        "libllama-common.so.1.1.0": {
-          "sha256": "72e82d4192aafa0c4eef7668382eea63ee0cb3ade527423af1191f698ec3b90b",
-          "sizeBytes": 4937600,
+        "libllama-common.so.1.1.1": {
+          "sha256": "0f07b16b507255ed9429b27dd72f25e0660d74af3ab75da2df70290d4192be18",
+          "sizeBytes": 5003472,
           "signature": "hash-only"
         },
         "libllama-server-impl.so": {
-          "sha256": "a8f08d0daa88f3ac3ee0474777fd1a41da4caa078515465fc4a8c47ecdd9b2e5",
-          "sizeBytes": 3494152,
+          "sha256": "6f634414cfe5e9cfe3887507a167a6ea6c38da645a31d71f1ff6c2a27a4d7a3b",
+          "sizeBytes": 3625800,
           "signature": "hash-only"
         },
-        "libllama.so.1.1.0": {
-          "sha256": "5a5dd0a668d376b4ab1c0fbba59ffd978ed3045ef7493eb162fcef878926453e",
-          "sizeBytes": 4809144,
+        "libllama.so.1.1.1": {
+          "sha256": "61d9b15d39bab03d88c37505f9dd5b83a4052c147b347414e81be6fc9128b043",
+          "sizeBytes": 4940568,
           "signature": "hash-only"
         },
-        "libmtmd.so.1.1.0": {
-          "sha256": "e4bed7bb1a4b09d5fe6fe4e97b96c0b50cbcdd29a5bf06a785e165bef59f8efd",
-          "sizeBytes": 2566792,
+        "libmtmd.so.1.1.1": {
+          "sha256": "61b653390edd86e7b33caf62b3471aced4e3dd717a47cc451a3fa0a54bd85ab0",
+          "sizeBytes": 2501248,
           "signature": "hash-only"
         }
       },
@@ -547,15 +547,15 @@
         "libcudart.so": "libcudart.so.13",
         "libcudart.so.13": "libcudart.so.13.0.96",
         "libggml-base.so": "libggml-base.so.1",
-        "libggml-base.so.1": "libggml-base.so.1.1.1",
+        "libggml-base.so.1": "libggml-base.so.1.2.0",
         "libggml.so": "libggml.so.1",
-        "libggml.so.1": "libggml.so.1.1.1",
+        "libggml.so.1": "libggml.so.1.2.0",
         "libllama-common.so": "libllama-common.so.1",
-        "libllama-common.so.1": "libllama-common.so.1.1.0",
+        "libllama-common.so.1": "libllama-common.so.1.1.1",
         "libllama.so": "libllama.so.1",
-        "libllama.so.1": "libllama.so.1.1.0",
+        "libllama.so.1": "libllama.so.1.1.1",
         "libmtmd.so": "libmtmd.so.1",
-        "libmtmd.so.1": "libmtmd.so.1.1.0"
+        "libmtmd.so.1": "libmtmd.so.1.1.1"
       }
     },
     "linux-x64": {
@@ -576,23 +576,23 @@
           "signature": "hash-only"
         },
         "gezel-whisper-server": {
-          "sha256": "1438d87c086036635c82ba76586832f5c8decfd95247e76d82cc907e0547525a",
+          "sha256": "5d461ae1300774b0ae9daee2f1abf758b76cb66add65941214841f6fd596086d",
           "sizeBytes": 1073520,
           "signature": "hash-only"
         },
-        "libggml-base.so.0.15.1": {
-          "sha256": "89f793cfa1c137a7aee84cdec91c3e537ac06fdcf229bd484df195679e66985a",
-          "sizeBytes": 866777,
+        "libggml-base.so.1.0.0": {
+          "sha256": "e46929ed46a02bb247ba62ebf9dd4e82e9c76be7e280dfe0987e26c35ef5e6fb",
+          "sizeBytes": 901553,
           "signature": "hash-only"
         },
-        "libggml-cpu.so.0.15.1": {
-          "sha256": "18dc8cc645bebe4aca23c2c505230122d61ec292afc8289e9dc6d1d4aa94d4af",
-          "sizeBytes": 952112,
+        "libggml-cpu.so.1.0.0": {
+          "sha256": "0c42b7a4a3f6c405b393b4e91ffd007c6e5295708fdd395677eb6e645af5549b",
+          "sizeBytes": 1218672,
           "signature": "hash-only"
         },
-        "libggml.so.0.15.1": {
-          "sha256": "a98eff3b641ba3de94599bd6e7e6db9e4c265ed08c4f2d4dc1309e7845a303da",
-          "sizeBytes": 47864,
+        "libggml.so.1.0.0": {
+          "sha256": "189ccfaf9aeab79ce011447ef9e07f02d53fd275ed298808ebb83c2053ae83a0",
+          "sizeBytes": 51904,
           "signature": "hash-only"
         },
         "libvulkan.so.1": {
@@ -600,147 +600,147 @@
           "sizeBytes": 510592,
           "signature": "hash-only"
         },
-        "libwhisper.so.1.9.1": {
-          "sha256": "b4a7e78820b248cafef6dd463485bbb0a1b2d39ca9ceebbcc054a26391d220e3",
-          "sizeBytes": 535608,
+        "libwhisper.so.1.9.6": {
+          "sha256": "ffb1befc020d2d9cef342f99a64ed8aa02f159e347b8654194177c8ab6f7da08",
+          "sizeBytes": 543896,
           "signature": "hash-only"
         },
         "uv": {
-          "sha256": "da15297d6879b2cfbe5ea3cb03725c1613d51ba72892cc996468d871f0a532fb",
-          "sizeBytes": 66081208,
+          "sha256": "c08c4ed6732dbf98df97084193c0bf37e377ffac7ea84be32e6ffd00e04c4b33",
+          "sizeBytes": 39008472,
           "signature": "hash-only"
         }
       },
       "symlinks": {
-        "libggml-base.so": "libggml-base.so.0",
-        "libggml-base.so.0": "libggml-base.so.0.15.1",
-        "libggml-cpu.so": "libggml-cpu.so.0",
-        "libggml-cpu.so.0": "libggml-cpu.so.0.15.1",
-        "libggml.so": "libggml.so.0",
-        "libggml.so.0": "libggml.so.0.15.1",
+        "libggml-base.so": "libggml-base.so.1",
+        "libggml-base.so.1": "libggml-base.so.1.0.0",
+        "libggml-cpu.so": "libggml-cpu.so.1",
+        "libggml-cpu.so.1": "libggml-cpu.so.1.0.0",
+        "libggml.so": "libggml.so.1",
+        "libggml.so.1": "libggml.so.1.0.0",
         "libwhisper.so": "libwhisper.so.1",
-        "libwhisper.so.1": "libwhisper.so.1.9.1"
+        "libwhisper.so.1": "libwhisper.so.1.9.6"
       }
     },
     "linux-x64-cpu": {
       "files": {
         "gezel-llama-server": {
-          "sha256": "e6bc76e41dbbc065ee564599333e50050b14ef9026cb208eb883f30feb4539e7",
+          "sha256": "45a9f0bc1ae88568425d24a8b452a27f2445adee122b8e2542a6ac60595be76a",
           "sizeBytes": 26888,
           "signature": "hash-only"
         },
-        "libggml-base.so.1.1.1": {
-          "sha256": "15dbc780866a659b2d9bcab9f4888c3be424c19155426a8fc0681c1fe81ac4fb",
-          "sizeBytes": 914001,
+        "libggml-base.so.1.2.0": {
+          "sha256": "5433c8c27970bf2c9e556eaffa65f0be10203eed4b19f4549601feef7938e8c0",
+          "sizeBytes": 918289,
           "signature": "hash-only"
         },
         "libggml-cpu-alderlake.so": {
-          "sha256": "cdde09c44f59b9dc72b701258487384199aee4d599264584a745635441207291",
-          "sizeBytes": 1374352,
+          "sha256": "6e4a4627e5128c6e7cfb9292bafb20f8e8192071b367d94c0616e7ebc739c83a",
+          "sizeBytes": 1386672,
           "signature": "hash-only"
         },
         "libggml-cpu-cannonlake.so": {
-          "sha256": "325889b4878304fa9b87db15e96f936d9728d08716a3959edc33a5e4cce18f56",
-          "sizeBytes": 1558672,
+          "sha256": "29c93d0dd5f3be771377a895afdd93df916e629b9ae9bc38832589af3d912d41",
+          "sizeBytes": 1566896,
           "signature": "hash-only"
         },
         "libggml-cpu-cascadelake.so": {
-          "sha256": "d4578aa7ce4a1b9f07d9a032c812c611b1c45974e3e47a86477e2f7cdbe7524a",
-          "sizeBytes": 1570960,
+          "sha256": "c15eef90737512f2f5e9b849e1eeca13bffa7de31f719d306686a12087610a36",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cpu-cooperlake.so": {
-          "sha256": "891277108454c6934ce838a979d786366d4b317e07a2e0ebe18cba9749239139",
-          "sizeBytes": 1566864,
+          "sha256": "307d750853123c63925c7cab1a0cc92298977dad0b26c59858c977bf7319f105",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cpu-haswell.so": {
-          "sha256": "f5791a86baa90e44daeaaa013679e8720d9c8e7ffda752dbedc53a72c11f8e70",
-          "sizeBytes": 1374352,
+          "sha256": "b5438bbf385c20d19a5fa67618a5df7c70b6c2f6bebbba020ab75121646f8ef9",
+          "sizeBytes": 1390768,
           "signature": "hash-only"
         },
         "libggml-cpu-icelake.so": {
-          "sha256": "4693f63882d38e7d5488ef3e7d2f770d19995ed23334f75071c6710b2037ce8a",
-          "sizeBytes": 1570960,
+          "sha256": "8161275ce98d4c225372cb9ac432f7673973112eca579dd383df0a06758f06e0",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cpu-ivybridge.so": {
-          "sha256": "8157fe1be50513ff898dfec270ad03bf9879d959b26718160406bfa64d89b23f",
-          "sizeBytes": 1304848,
+          "sha256": "0ecf8a4d568bad054a9106e4625bc061fa3631f4065966f5bdc2d5ece25bfec2",
+          "sizeBytes": 1313040,
           "signature": "hash-only"
         },
         "libggml-cpu-piledriver.so": {
-          "sha256": "32c7dcb06bb5f847d785927923505093f37f73a6a30c4523d0dff1b6c28db893",
-          "sizeBytes": 1300752,
+          "sha256": "1aec5552953686637fb7234a9aa03d5b5a646af97da9fbc5fe8945ea32a0a3bc",
+          "sizeBytes": 1308944,
           "signature": "hash-only"
         },
         "libggml-cpu-sandybridge.so": {
-          "sha256": "ed8af12e8c7c68e375f7747d0cc800e12e8027ab13e0792aa76ba2efcbc3a2eb",
-          "sizeBytes": 1284368,
+          "sha256": "197b021f13017ca36c37f4cab53484ffcfdcf002a8224b64d51f46bb47d43e2b",
+          "sizeBytes": 1288464,
           "signature": "hash-only"
         },
         "libggml-cpu-sapphirerapids.so": {
-          "sha256": "6bec8e45317e76ebfd4aaa0d08461bec12a9f6f3ba34005b531687f31138d424",
-          "sizeBytes": 1821128,
+          "sha256": "570a25cae77570677b19569fda941c3e81fc859e421fcd88cb7bb49016b69d2d",
+          "sizeBytes": 1829352,
           "signature": "hash-only"
         },
         "libggml-cpu-skylakex.so": {
-          "sha256": "9c0bf2c8ab1e12567d5db82c01845f589334bb32cd7067b979e1347bbb9bff79",
-          "sizeBytes": 1558672,
+          "sha256": "2efa373ca07281d78df396fee8eca8df4232cc05b630feace5b561eb6cf1c4ae",
+          "sizeBytes": 1566896,
           "signature": "hash-only"
         },
         "libggml-cpu-sse42.so": {
-          "sha256": "a60217fcd6ad26295669953ff3ab6232828616919389d4168d9d9b3b809d611a",
-          "sizeBytes": 973104,
+          "sha256": "b6fcc954005f202b462ca7443cdad4d0b93751425960f674053e3ed6ecb96387",
+          "sizeBytes": 981296,
           "signature": "hash-only"
         },
         "libggml-cpu-x64.so": {
-          "sha256": "98488794c4388d251889cb140a4cd71c956806c5b47bb25a95d57d5fec2079eb",
-          "sizeBytes": 977200,
+          "sha256": "379ad8060c00ef3a8b539072db0571d5477e0538464f37d1535022df5106efe3",
+          "sizeBytes": 985424,
           "signature": "hash-only"
         },
         "libggml-cpu-zen4.so": {
-          "sha256": "e472103476b90219818a1b3eb839e3b3d322ff729aff41d3ae1415d55b8838b7",
-          "sizeBytes": 1566864,
+          "sha256": "54deae1d1461de864ac96dc97851245d88c23703fe73def63ee07b347e82bc26",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
-        "libggml.so.1.1.1": {
-          "sha256": "644d4b01815e836c77779fe7c4466c46340afc36d911d0297c5ad053b6a6c750",
+        "libggml.so.1.2.0": {
+          "sha256": "53981cd38345fc8259e3d837b30351ff27289538d5b1fc9461bbb2ae072cfd7d",
           "sizeBytes": 47792,
           "signature": "hash-only"
         },
-        "libllama-common.so.1.1.0": {
-          "sha256": "b1054be39dceb8ef1613cc58e94d7f1b98e039bada54c2899fca955d103b2012",
-          "sizeBytes": 5500536,
+        "libllama-common.so.1.1.1": {
+          "sha256": "b57209347e98b1abeb50c3689ca30d1597c585b3e6babba0230c41af320bf716",
+          "sizeBytes": 5615576,
           "signature": "hash-only"
         },
         "libllama-server-impl.so": {
-          "sha256": "f10f4a35cc7a1c2a55b621d84fa700e24f46f5b816ddb93164cb6444cf18d3d4",
-          "sizeBytes": 3912944,
+          "sha256": "e8dcce3a627901eaf4f8214c4ab8ecd79272b266eec0fb979840ec63a04ab3de",
+          "sizeBytes": 4060976,
           "signature": "hash-only"
         },
-        "libllama.so.1.1.0": {
-          "sha256": "22dfaeeeda5b82d3e0463b82d9abeccee9a288cd23ccb0e74aa3d1a9097feec3",
-          "sizeBytes": 5257208,
+        "libllama.so.1.1.1": {
+          "sha256": "d93aad3eccb6a860754fbe91797f89c5012d3df19ae048efe8aa9990bfdc44dd",
+          "sizeBytes": 5323128,
           "signature": "hash-only"
         },
-        "libmtmd.so.1.1.0": {
-          "sha256": "eb38ff3cb1645443069560cd7c8e3d6f7c33cfa4f82013e3250b08131b462462",
+        "libmtmd.so.1.1.1": {
+          "sha256": "efb2c5b00206bfdecc139742bae3f7229278385aa9695ede7be62c7a6f06eef1",
           "sizeBytes": 2723584,
           "signature": "hash-only"
         }
       },
       "symlinks": {
         "libggml-base.so": "libggml-base.so.1",
-        "libggml-base.so.1": "libggml-base.so.1.1.1",
+        "libggml-base.so.1": "libggml-base.so.1.2.0",
         "libggml.so": "libggml.so.1",
-        "libggml.so.1": "libggml.so.1.1.1",
+        "libggml.so.1": "libggml.so.1.2.0",
         "libllama-common.so": "libllama-common.so.1",
-        "libllama-common.so.1": "libllama-common.so.1.1.0",
+        "libllama-common.so.1": "libllama-common.so.1.1.1",
         "libllama.so": "libllama.so.1",
-        "libllama.so.1": "libllama.so.1.1.0",
+        "libllama.so.1": "libllama.so.1.1.1",
         "libmtmd.so": "libmtmd.so.1",
-        "libmtmd.so.1": "libmtmd.so.1.1.0"
+        "libmtmd.so.1": "libmtmd.so.1.1.1"
       }
     },
     "linux-x64-cuda": {
@@ -751,12 +751,12 @@
           "signature": "hash-only"
         },
         "gezel-llama-server": {
-          "sha256": "f604b799ec11a1e4c34d6fc172d23cb3d2c27a00c0555d59af623f941368ec85",
+          "sha256": "e803525586d9ff99789fd77f69c446d8c18cc1dc90f76fb9a560a7d445aa64e2",
           "sizeBytes": 26888,
           "signature": "hash-only"
         },
         "gezel-sd-server": {
-          "sha256": "f2e9f46f38e8ec0bd0bdf61ecb13f15e497a8f3b7e638bb9a3bfb460667ed2d6",
+          "sha256": "b8fc3ddf49d6fc1c1c8ff87b302c466cf7934db8ac10e1e833b2466de26eda94",
           "sizeBytes": 279826000,
           "signature": "hash-only"
         },
@@ -775,108 +775,108 @@
           "sizeBytes": 746033,
           "signature": "hash-only"
         },
-        "libggml-base.so.1.1.1": {
-          "sha256": "15dbc780866a659b2d9bcab9f4888c3be424c19155426a8fc0681c1fe81ac4fb",
-          "sizeBytes": 914001,
+        "libggml-base.so.1.2.0": {
+          "sha256": "5433c8c27970bf2c9e556eaffa65f0be10203eed4b19f4549601feef7938e8c0",
+          "sizeBytes": 918289,
           "signature": "hash-only"
         },
         "libggml-cpu-alderlake.so": {
-          "sha256": "f1dfe4b9e53fc98816bf5530cd726f036e12744ff3b73333e1ce5cc296c89eca",
-          "sizeBytes": 1374352,
+          "sha256": "de792d2ada863074f6d3283b2648e67be338371b03414f1b6f5b7f85f69934d1",
+          "sizeBytes": 1386672,
           "signature": "hash-only"
         },
         "libggml-cpu-cannonlake.so": {
-          "sha256": "ae539bb57c506756bec268c00c0d835b27712ba42fed81584c6451896a3361e0",
-          "sizeBytes": 1558672,
+          "sha256": "0dce74a270f9f9c6459ca8a2f6f6bf3661795ea415940a29e32f4791a3f66b97",
+          "sizeBytes": 1566896,
           "signature": "hash-only"
         },
         "libggml-cpu-cascadelake.so": {
-          "sha256": "47f359927bef0127a5d8d39bab02901b8530cd66a99ddee651596121aff4ea36",
-          "sizeBytes": 1570960,
+          "sha256": "2286e6c45b4399ffe748d7a781e5d37cb990b3dec7c4e5838db7f038152ba6f9",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cpu-cooperlake.so": {
-          "sha256": "e46ab5036a88bc83a27723e08ef61ea0e3bd19984a0a3f445d097d6bc7e9d975",
-          "sizeBytes": 1566864,
+          "sha256": "6a10c5fea57ba3e4631ae6b88bb0d8bfe325aa4e99616583728ce71fcce46b73",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cpu-haswell.so": {
-          "sha256": "295606517b051c4232d7ba713e46aa0751793faefbbba4f86172f6593ee2e538",
-          "sizeBytes": 1374352,
+          "sha256": "38be6211bf4e0da8df60ffcbeaad4b78eef9eaeba66bd4f8dbd3021c64eb9ec4",
+          "sizeBytes": 1390768,
           "signature": "hash-only"
         },
         "libggml-cpu-icelake.so": {
-          "sha256": "89561cb29f9fddf2a3d673556b6329e56406722c7f95b7d14e48fb07228b1aab",
-          "sizeBytes": 1570960,
+          "sha256": "5b06519c553e3c24a1c09802c26c67966ec808ac9c0f0efba5df67582d080fb0",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cpu-ivybridge.so": {
-          "sha256": "29bc8d2c9930b7337f4b549e13e9150adc12040e1aead6b388a0b56662c88272",
-          "sizeBytes": 1304848,
+          "sha256": "f4999b467dee19cdbca3e8d24e76c1df4717f0d3998a1cdcfb58ac281b0c40af",
+          "sizeBytes": 1313040,
           "signature": "hash-only"
         },
         "libggml-cpu-piledriver.so": {
-          "sha256": "114886825be15e35b0ce3fa2141c7d766ac946f2da7e069f1c53ce8c87fdf551",
-          "sizeBytes": 1300752,
+          "sha256": "1348e1b195f3e779d33c3214af2d9894cb489fd2cad8542aa2ed017ccc1cd7d8",
+          "sizeBytes": 1308944,
           "signature": "hash-only"
         },
         "libggml-cpu-sandybridge.so": {
-          "sha256": "ac2aefff440b93d292d27c9340cfde4422bdba72661aee61de8e6f6e82d282f1",
-          "sizeBytes": 1284368,
+          "sha256": "b3e38a06343cd29fc6784d163a11cd975c5ee9801f9610fc34b1bbcc01f2b9ce",
+          "sizeBytes": 1288464,
           "signature": "hash-only"
         },
         "libggml-cpu-sapphirerapids.so": {
-          "sha256": "ffeee1cdfcd353392b9af43f59e0cd5fbf430e5ad7954d45a52ce0ced0d1fdc9",
-          "sizeBytes": 1821128,
+          "sha256": "97306352736490d767df9311a3076e2bfa9f5fc08daf0d645a44348703090df0",
+          "sizeBytes": 1829352,
           "signature": "hash-only"
         },
         "libggml-cpu-skylakex.so": {
-          "sha256": "72542d886db040f8471af1eeb668d18c0127f20317a01cb696c620e58bbeca8b",
-          "sizeBytes": 1558672,
+          "sha256": "15111488004432c4b7c144fc448763a226c5fec3c4245b91847c1da3e8edf2af",
+          "sizeBytes": 1566896,
           "signature": "hash-only"
         },
         "libggml-cpu-sse42.so": {
-          "sha256": "f64d6f9f0979ebb0464cabc907493067d57980c63c832caca19fae1a4ef8725b",
-          "sizeBytes": 973104,
+          "sha256": "5b31db5b73ed37a28ed8af85c1c821df614b9a55300634a11e77ee3485a3aab0",
+          "sizeBytes": 981296,
           "signature": "hash-only"
         },
         "libggml-cpu-x64.so": {
-          "sha256": "4d6f33c6d43518a7f455e17a627c114bec178b2722fd8840724ccdcee44b06df",
-          "sizeBytes": 977200,
+          "sha256": "cff55b7292fba3cca855a55a015dc694041191ac7d58877769fda64fd0ac931f",
+          "sizeBytes": 985424,
           "signature": "hash-only"
         },
         "libggml-cpu-zen4.so": {
-          "sha256": "5b05975893aa06f44b6bfaa43ee36ae4fef0a735b32767673bfa6dfceabf1221",
-          "sizeBytes": 1566864,
+          "sha256": "33abe2ae8e21d8b68cf0cf7d62cad0d19b35760a91a6f2cc39fa390653be710b",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cuda.so": {
-          "sha256": "0a2f1d607850b4af2cdd6764d43a13b28adb3edf7b7b02d16e640f14f77f6d8e",
-          "sizeBytes": 246216456,
+          "sha256": "7acc8452af71cb79bfd0e3f0003302ac5c7ec484148580456d154f4b0353fabf",
+          "sizeBytes": 257255504,
           "signature": "hash-only"
         },
-        "libggml.so.1.1.1": {
-          "sha256": "7ef6c0346eb3fb141e0d167af9920721ad2f3a2d91be884e3f3e67b5b6ba7678",
+        "libggml.so.1.2.0": {
+          "sha256": "5382820398628f5aacb2db8be6a2a4ebb7021e5b15a9c447a803d2d7bb9b1ea6",
           "sizeBytes": 47792,
           "signature": "hash-only"
         },
-        "libllama-common.so.1.1.0": {
-          "sha256": "9ade68a359e6b9381773fd708b211d43b293c53bc7b0d9ee62a9d9e8aa9e3492",
-          "sizeBytes": 5500536,
+        "libllama-common.so.1.1.1": {
+          "sha256": "fd7f74601b1702b9eca7481571ddebb027a17f2e5ff1c08cde7b64d514268fb7",
+          "sizeBytes": 5615576,
           "signature": "hash-only"
         },
         "libllama-server-impl.so": {
-          "sha256": "54f8e03484bbdd2eaa8abfdba114404e4d1f338d3eb4a69245795fe8946b381b",
-          "sizeBytes": 3912944,
+          "sha256": "30c1d4473eca4ecaa865caf599e863366ec0e8189a4d9f8ace67257affa541b1",
+          "sizeBytes": 4060976,
           "signature": "hash-only"
         },
-        "libllama.so.1.1.0": {
-          "sha256": "97e05247918b2df24ba92c4b83b6fd505230d7ffd0e20f00ba112d5ea1d2959c",
-          "sizeBytes": 5257208,
+        "libllama.so.1.1.1": {
+          "sha256": "ee3f8766e454a23386244b43bf75b306258fc6eb4ec1710eeaa6c16b96daf944",
+          "sizeBytes": 5323128,
           "signature": "hash-only"
         },
-        "libmtmd.so.1.1.0": {
-          "sha256": "7fab0f417e2a5e8ed8f010e1af1fe9fcdbc0194315d6d6a8e613c71c69019f5a",
+        "libmtmd.so.1.1.1": {
+          "sha256": "72ad7f267754542a1b30dcb813c10a9fcfd648ac8513a094695056843cfc6f73",
           "sizeBytes": 2723584,
           "signature": "hash-only"
         }
@@ -889,21 +889,21 @@
         "libcudart.so": "libcudart.so.12",
         "libcudart.so.12": "libcudart.so.12.8.90",
         "libggml-base.so": "libggml-base.so.1",
-        "libggml-base.so.1": "libggml-base.so.1.1.1",
+        "libggml-base.so.1": "libggml-base.so.1.2.0",
         "libggml.so": "libggml.so.1",
-        "libggml.so.1": "libggml.so.1.1.1",
+        "libggml.so.1": "libggml.so.1.2.0",
         "libllama-common.so": "libllama-common.so.1",
-        "libllama-common.so.1": "libllama-common.so.1.1.0",
+        "libllama-common.so.1": "libllama-common.so.1.1.1",
         "libllama.so": "libllama.so.1",
-        "libllama.so.1": "libllama.so.1.1.0",
+        "libllama.so.1": "libllama.so.1.1.1",
         "libmtmd.so": "libmtmd.so.1",
-        "libmtmd.so.1": "libmtmd.so.1.1.0"
+        "libmtmd.so.1": "libmtmd.so.1.1.1"
       }
     },
     "linux-x64-rocm": {
       "files": {
         "gezel-llama-server": {
-          "sha256": "f77985eb5c525cb50b19b9525aefcaf248cec79cce92bcc70599fbf500d5ff02",
+          "sha256": "3ee43de7692c204e8cf50461a9b7d64e59a8c48a4cda5d3d8e42d2b324aa4201",
           "sizeBytes": 26888,
           "signature": "hash-only"
         },
@@ -962,88 +962,88 @@
           "sizeBytes": 97927649,
           "signature": "hash-only"
         },
-        "libggml-base.so.1.1.1": {
-          "sha256": "15dbc780866a659b2d9bcab9f4888c3be424c19155426a8fc0681c1fe81ac4fb",
-          "sizeBytes": 914001,
+        "libggml-base.so.1.2.0": {
+          "sha256": "5433c8c27970bf2c9e556eaffa65f0be10203eed4b19f4549601feef7938e8c0",
+          "sizeBytes": 918289,
           "signature": "hash-only"
         },
         "libggml-cpu-alderlake.so": {
-          "sha256": "d393ed33cf4545be52f2c1362b95c8a77995e9475388b3f999f236b3aad75329",
-          "sizeBytes": 1374352,
+          "sha256": "90bf6884e1a291860252b1cd38f0def5f1d8df7726a5d4fa51a675f1acb30cc0",
+          "sizeBytes": 1386672,
           "signature": "hash-only"
         },
         "libggml-cpu-cannonlake.so": {
-          "sha256": "12240ff23994a00f19a1a95cc0fdad262fac6a612afa09aa0204775ba5545229",
-          "sizeBytes": 1558672,
+          "sha256": "6705b1b9df96375eeeb8830e3c7a1474080fb99ea2b9981e6b73e6676ee858a5",
+          "sizeBytes": 1566896,
           "signature": "hash-only"
         },
         "libggml-cpu-cascadelake.so": {
-          "sha256": "8765c4b070bb72b0bc2492614350d18e8e5526e0822a2b4deda9921968993517",
-          "sizeBytes": 1570960,
+          "sha256": "9893056aec97cc07b416aaf5c26ab170cf17e7dcf0230ee223b04458a64f90fe",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cpu-cooperlake.so": {
-          "sha256": "32283e1cbdfd742a242eeadb27450b04664113bf0f288fad83e74e78cb349b5c",
-          "sizeBytes": 1566864,
+          "sha256": "168563f2e0f2b6fbfeb80fbab4dd5647a5579dbc0d1a53f18cdde69a422617f3",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cpu-haswell.so": {
-          "sha256": "9efc7df24fdae117aec9bc83e9a12d6d4066e62a984cac921a2bcdb0d110cb2c",
-          "sizeBytes": 1374352,
+          "sha256": "ecf7315de095d521f75d7aab71e37925c51154a40295df90b30a30372f493728",
+          "sizeBytes": 1390768,
           "signature": "hash-only"
         },
         "libggml-cpu-icelake.so": {
-          "sha256": "d28131e7c5340e8fe96f7049c6f02f5ee2e229d0587252a199fcdd7fcb516a93",
-          "sizeBytes": 1570960,
+          "sha256": "7f27d93fd492cba0bb5514ca0993fcf2a67a65ae64cebb9264ce73b0ba14d9f6",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cpu-ivybridge.so": {
-          "sha256": "56a79ff06507fab303847c02576232d3c161dbe8f03339c85cdd5c8d2583bfd2",
-          "sizeBytes": 1304848,
+          "sha256": "b97cfd81e8bfe9cae3b607791c138fc08a3144c6cfe9a820861176863f09baa4",
+          "sizeBytes": 1313040,
           "signature": "hash-only"
         },
         "libggml-cpu-piledriver.so": {
-          "sha256": "dc4a7087a7e3f681ac0d919cf30b71301c4f7c63ec2358522863031f1795e3d3",
-          "sizeBytes": 1300752,
+          "sha256": "a949e89621d7ea5414543768187711313ff4d5a5411fdb646e6fd7c0fba99b97",
+          "sizeBytes": 1308944,
           "signature": "hash-only"
         },
         "libggml-cpu-sandybridge.so": {
-          "sha256": "d919ede8620f41d791124aebe2e97f430ee0ff25fc1f2c9289735d1578f2ffb7",
-          "sizeBytes": 1284368,
+          "sha256": "53cf6a71f0896ee80b10a759ecf13792b8e1836044ee14bbe98e1eb4da08d5db",
+          "sizeBytes": 1288464,
           "signature": "hash-only"
         },
         "libggml-cpu-sapphirerapids.so": {
-          "sha256": "158e68159297900dc29f0e19ca091408593c461588f94c2eeca5e9c88ea7d251",
-          "sizeBytes": 1821128,
+          "sha256": "6d57dc22d467f5ea1d689c5e38a89aa4618a703c1ca4b8c72f4f51e6cf667331",
+          "sizeBytes": 1829352,
           "signature": "hash-only"
         },
         "libggml-cpu-skylakex.so": {
-          "sha256": "11cb32d14e29075e3d1387c90f4680678fa8b7c004e2599e3c1e600cb40d6ba6",
-          "sizeBytes": 1558672,
+          "sha256": "20cd019968dd5d8ce98b5cc8a07196e7e8d8ec9a5955e8a7c287bdc9e4393a59",
+          "sizeBytes": 1566896,
           "signature": "hash-only"
         },
         "libggml-cpu-sse42.so": {
-          "sha256": "54e0899c38f64f493e234e0c25f54a42b232cbb2377d85e3b4f43702ea4d3b89",
-          "sizeBytes": 973104,
+          "sha256": "276d7aa62b08a2b69b6e8b755729d6eaf0eff95ece078747840eca1952c33714",
+          "sizeBytes": 981296,
           "signature": "hash-only"
         },
         "libggml-cpu-x64.so": {
-          "sha256": "6c767cc12fbffcb34d4e0f8064cd968cbc3f05280089559293cdd8b4d20cc315",
-          "sizeBytes": 977200,
+          "sha256": "884270e89ff505ef4ab489b6a9d5dcf36583a7d9a5b3f9c43d26e881448ad44d",
+          "sizeBytes": 985424,
           "signature": "hash-only"
         },
         "libggml-cpu-zen4.so": {
-          "sha256": "ab57b2ce85323d5691cc6a16395286ffe8dc42fd6e09eafa265b57f1b5cec3b4",
-          "sizeBytes": 1566864,
+          "sha256": "460926fe6cd0d6732222177eb3f08e478d8485e365c6b26b8e4d6ee3adc12c52",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-hip.so": {
-          "sha256": "b7d4ffbbb8718c394f3927114d3e3abd0158b3884a4d3086dc36f4ef71a838ab",
-          "sizeBytes": 528196064,
+          "sha256": "d82ac3559584ccbf70c8dfcd99f60c5b7612d905f7f201b0dcfce0108f72054b",
+          "sizeBytes": 585308448,
           "signature": "hash-only"
         },
-        "libggml.so.1.1.1": {
-          "sha256": "cce1a37fe1fda2c6069067cfb01178a3a1bbfc3f129dd99e8fd657ce635f77b7",
+        "libggml.so.1.2.0": {
+          "sha256": "41af1001877d0d226070598acae115b0df2032602f60eed26c6fe82ae26103d3",
           "sizeBytes": 47792,
           "signature": "hash-only"
         },
@@ -1062,19 +1062,19 @@
           "sizeBytes": 4961113,
           "signature": "hash-only"
         },
-        "libllama-common.so.1.1.0": {
-          "sha256": "83e0ec52b0d1bf57daf85a6eec555b0f393220dc67d0bd82ddec01fc826ef62f",
-          "sizeBytes": 5500536,
+        "libllama-common.so.1.1.1": {
+          "sha256": "3178d39917aac7d670ce874b9c055393b6dbc31edf680a877f2dd55e53f95656",
+          "sizeBytes": 5615576,
           "signature": "hash-only"
         },
         "libllama-server-impl.so": {
-          "sha256": "f288c32fa3462b74d019ac031593a74899c62744c21cfc58a21618aa9d2e8012",
-          "sizeBytes": 3912944,
+          "sha256": "e2c42aabd0be514ddd83a884c6e69abed21605c4214d20c643a6113301cfcb28",
+          "sizeBytes": 4060976,
           "signature": "hash-only"
         },
-        "libllama.so.1.1.0": {
-          "sha256": "ca1419967ef224f7029bf0e1c9dcf221db4238a31aef7ec50c443ae6bf730ab3",
-          "sizeBytes": 5257208,
+        "libllama.so.1.1.1": {
+          "sha256": "c3e99519223225cc56c6db6c45bd86184f32bbb1a9128ebfd4a778cd0778379f",
+          "sizeBytes": 5323128,
           "signature": "hash-only"
         },
         "libLLVM.so.23.0git": {
@@ -1082,8 +1082,8 @@
           "sizeBytes": 139041569,
           "signature": "hash-only"
         },
-        "libmtmd.so.1.1.0": {
-          "sha256": "ddefce59edf98f6da0e83acbb886974545349af5e5f066cfb8b128a1be143d5d",
+        "libmtmd.so.1.1.1": {
+          "sha256": "81efcb7bde29fb85d7b6f55339857a9222d88970df8161e7de8b7a9863f94d09",
           "sizeBytes": 2723584,
           "signature": "hash-only"
         },
@@ -6765,126 +6765,126 @@
       },
       "symlinks": {
         "libggml-base.so": "libggml-base.so.1",
-        "libggml-base.so.1": "libggml-base.so.1.1.1",
+        "libggml-base.so.1": "libggml-base.so.1.2.0",
         "libggml.so": "libggml.so.1",
-        "libggml.so.1": "libggml.so.1.1.1",
+        "libggml.so.1": "libggml.so.1.2.0",
         "libllama-common.so": "libllama-common.so.1",
-        "libllama-common.so.1": "libllama-common.so.1.1.0",
+        "libllama-common.so.1": "libllama-common.so.1.1.1",
         "libllama.so": "libllama.so.1",
-        "libllama.so.1": "libllama.so.1.1.0",
+        "libllama.so.1": "libllama.so.1.1.1",
         "libmtmd.so": "libmtmd.so.1",
-        "libmtmd.so.1": "libmtmd.so.1.1.0"
+        "libmtmd.so.1": "libmtmd.so.1.1.1"
       }
     },
     "linux-x64-vulkan": {
       "files": {
         "gezel-llama-server": {
-          "sha256": "448f892c5433a11ec48f0995ad71b5dd5bd57a587a028646352397396e60fd95",
+          "sha256": "3d3964cb57c83a243ffbeda84877b90b1f59c3d85bd63853eb40272cb0ae1b7a",
           "sizeBytes": 26888,
           "signature": "hash-only"
         },
-        "libggml-base.so.1.1.1": {
-          "sha256": "15dbc780866a659b2d9bcab9f4888c3be424c19155426a8fc0681c1fe81ac4fb",
-          "sizeBytes": 914001,
+        "libggml-base.so.1.2.0": {
+          "sha256": "5433c8c27970bf2c9e556eaffa65f0be10203eed4b19f4549601feef7938e8c0",
+          "sizeBytes": 918289,
           "signature": "hash-only"
         },
         "libggml-cpu-alderlake.so": {
-          "sha256": "a4f729d56256609472e7a33adc1f4d12d74ae87ec03ffa0abec92dc5dcf2591a",
-          "sizeBytes": 1374352,
+          "sha256": "93f83838d3126c77e46aba7c7271f7a11d1b61e4e630ce38093e4494784ed48a",
+          "sizeBytes": 1386672,
           "signature": "hash-only"
         },
         "libggml-cpu-cannonlake.so": {
-          "sha256": "eadd7fc4a0abcc46d05dbc78d848929a53e11fbb717117cf817695209a22bb32",
-          "sizeBytes": 1558672,
+          "sha256": "db151182ab0649d326664f89da8dd4d8d7d970335b8961d86a91b5faa4adc401",
+          "sizeBytes": 1566896,
           "signature": "hash-only"
         },
         "libggml-cpu-cascadelake.so": {
-          "sha256": "9e121294d3e9b548cef26f6fe3bef588d4febf0dd6b365c2ad8e22ac7b5b0fd7",
-          "sizeBytes": 1570960,
+          "sha256": "4d456b4ea7964cca4457f9515521b45f03d740668765022c7f280dcb5f3e08aa",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cpu-cooperlake.so": {
-          "sha256": "2066aa6cb9430f345438c0d8d4ca708bb07fe3b27c9d04f0547169a099ea1ab6",
-          "sizeBytes": 1566864,
+          "sha256": "fb959d37ad6f557823559c40d128e68d93edb3c0d07f6cf7e7f4c8174233d2ee",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cpu-haswell.so": {
-          "sha256": "e6b2f8dec62d09e44118f88e6dca3ceb93724e623c3d511f2f4c7c5f2018fe9e",
-          "sizeBytes": 1374352,
+          "sha256": "7aecbd4aa389e5669b3f0c6872d1974f4096745ddc78689394e94347aaf8347d",
+          "sizeBytes": 1390768,
           "signature": "hash-only"
         },
         "libggml-cpu-icelake.so": {
-          "sha256": "2371a4a547db6124e91e309f0bf72d306c0a8858d7f3c6716f89222906812ba1",
-          "sizeBytes": 1570960,
+          "sha256": "8c10ac8c2cc0fbca0b7fff76db99be0c8a067ca71cebee59f1af452865aa3277",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-cpu-ivybridge.so": {
-          "sha256": "1b0b2cd3f3b44c0f691c184644f112b1b5073ae3a795cbda59ae7febd688e1f6",
-          "sizeBytes": 1304848,
+          "sha256": "349f4bb9b96d5ace3f8916a9671d7325c65aa4e6a786fe1543376c8130447e06",
+          "sizeBytes": 1313040,
           "signature": "hash-only"
         },
         "libggml-cpu-piledriver.so": {
-          "sha256": "fca60928a53d4b87f525262b222af71864fc466f123a3782cbdd10a214f61b76",
-          "sizeBytes": 1300752,
+          "sha256": "5a3d6b39f1814cdead3b481352d823dc7c051d69f19e6a2f7fcda4dc7b96d872",
+          "sizeBytes": 1308944,
           "signature": "hash-only"
         },
         "libggml-cpu-sandybridge.so": {
-          "sha256": "23321a55c9a6e62f4dd10993e2c39cd5cbb2544cc0b3c96d7b9fd4c780405989",
-          "sizeBytes": 1284368,
+          "sha256": "4145dc087f10333a8a0fcb07ee3f7e5a5b13dc17cb570ac4e94660603c197119",
+          "sizeBytes": 1288464,
           "signature": "hash-only"
         },
         "libggml-cpu-sapphirerapids.so": {
-          "sha256": "eb62535e20d914f388c0a53e3da78993e778892c4dc753ad6b4f14b3c11d81bf",
-          "sizeBytes": 1821128,
+          "sha256": "0659ff9e84b9aa30ae239e8b4d6c20391ea23cf10b3e95b3c4fe4c8e3b9e4db7",
+          "sizeBytes": 1829352,
           "signature": "hash-only"
         },
         "libggml-cpu-skylakex.so": {
-          "sha256": "1985a3ae799a6bf9c271c1ae99032a25cb421d823af032487152943bd5a4f330",
-          "sizeBytes": 1558672,
+          "sha256": "b35b83f5a078145ad42d477d0ec214d59749fa2a71aadd978c0e5dc8467aaeb1",
+          "sizeBytes": 1566896,
           "signature": "hash-only"
         },
         "libggml-cpu-sse42.so": {
-          "sha256": "9925798f8ff6e38985463fea23a0eae0fa0405a36c8328a9deef243ad2f46073",
-          "sizeBytes": 973104,
+          "sha256": "dd58c57883395fac015565cdc978ae068c96f29726f819f191796de5e7495fde",
+          "sizeBytes": 981296,
           "signature": "hash-only"
         },
         "libggml-cpu-x64.so": {
-          "sha256": "17f8cbdcbb492cc7becf2ce11366a27fbc67ce118aa8b3b0a684baa30e0d1f8f",
-          "sizeBytes": 977200,
+          "sha256": "23ed57abe83e25cea0920ed05bb99f6e55806a4495b498df3f5a0576381c3d95",
+          "sizeBytes": 985424,
           "signature": "hash-only"
         },
         "libggml-cpu-zen4.so": {
-          "sha256": "0e09e53e06e533a742a8cd316848aab323a71e8161cf363afded61fdc1dd0c5b",
-          "sizeBytes": 1566864,
+          "sha256": "3dae8b7feab13e91454be73b9623bf3be6c8ce7857cbab0d816b83ef081de042",
+          "sizeBytes": 1579184,
           "signature": "hash-only"
         },
         "libggml-vulkan.so": {
-          "sha256": "504936a45744c7683dc02b4b5b7263d9a5508e6031d3abe17ec70a3250f227ca",
-          "sizeBytes": 43778256,
+          "sha256": "e0dfbf2a0dac7b6baa77480e06f0b9586ac847b4030cd1dd765b8704da8ef059",
+          "sizeBytes": 41992464,
           "signature": "hash-only"
         },
-        "libggml.so.1.1.1": {
-          "sha256": "6c7c56995108d52805f7a70ac4cf28c796adfc64643bf78f1ff399b973d6126a",
+        "libggml.so.1.2.0": {
+          "sha256": "4f43e3997a0979e71ae9e7157bcd2cc41c3871b574a04c89759090db7df5e99a",
           "sizeBytes": 47792,
           "signature": "hash-only"
         },
-        "libllama-common.so.1.1.0": {
-          "sha256": "c3dc346995ae5afbc94c3492d2219737acd05de27f5d754ac29834d066c6a0d1",
-          "sizeBytes": 5500536,
+        "libllama-common.so.1.1.1": {
+          "sha256": "29e857b4a87e9bc9ffbae4b57d8551de931162298bf465c84398d3419495eec9",
+          "sizeBytes": 5615576,
           "signature": "hash-only"
         },
         "libllama-server-impl.so": {
-          "sha256": "a724ae82a7316282cb9801dfb2339e5698397380cc555556e75696e87c1b08d7",
-          "sizeBytes": 3912944,
+          "sha256": "5fbcbb2bf32f162be464d99cc260f33233aa7350dd0c57ab8a33316a5789bbfe",
+          "sizeBytes": 4060976,
           "signature": "hash-only"
         },
-        "libllama.so.1.1.0": {
-          "sha256": "020ece7a2f45eeb4876f78e05c7fb01ecbfbc9c8748056f967e2788a9fc56af0",
-          "sizeBytes": 5257208,
+        "libllama.so.1.1.1": {
+          "sha256": "4cab2f622e65595956a06b73bd831926eb85df2776cf2966787bbf44d3b27d27",
+          "sizeBytes": 5323128,
           "signature": "hash-only"
         },
-        "libmtmd.so.1.1.0": {
-          "sha256": "f650601f8507fda30bbb4bfa029831bee4c1d0b6f5997d3861dbdaef469ebd5f",
+        "libmtmd.so.1.1.1": {
+          "sha256": "2cad7d7569f334cb8168665974a87dc3ecf68149e74847b6521b31d8ba2e89ec",
           "sizeBytes": 2723584,
           "signature": "hash-only"
         },
@@ -6896,67 +6896,67 @@
       },
       "symlinks": {
         "libggml-base.so": "libggml-base.so.1",
-        "libggml-base.so.1": "libggml-base.so.1.1.1",
+        "libggml-base.so.1": "libggml-base.so.1.2.0",
         "libggml.so": "libggml.so.1",
-        "libggml.so.1": "libggml.so.1.1.1",
+        "libggml.so.1": "libggml.so.1.2.0",
         "libllama-common.so": "libllama-common.so.1",
-        "libllama-common.so.1": "libllama-common.so.1.1.0",
+        "libllama-common.so.1": "libllama-common.so.1.1.1",
         "libllama.so": "libllama.so.1",
-        "libllama.so.1": "libllama.so.1.1.0",
+        "libllama.so.1": "libllama.so.1.1.1",
         "libmtmd.so": "libmtmd.so.1",
-        "libmtmd.so.1": "libmtmd.so.1.1.0"
+        "libmtmd.so.1": "libmtmd.so.1.1.1"
       }
     },
     "win32-arm64": {
       "files": {
         "gezel-device-health.exe": {
-          "sha256": "eebcfecce393d5610a0becac54d283f78fd76cf03aadf5b96c1e2997e556af92",
+          "sha256": "bd5ae0ae49d01e5ad94fa71a6e095b9f735df90de2bf0e7b9af14511091c9344",
           "sizeBytes": 397600,
           "signature": "bendyline"
         },
         "gezel-sd-server.exe": {
-          "sha256": "8a8dec7ff071279593ac3ba595766cdc6e12cb18cbcb8e521488a6395640409c",
+          "sha256": "ca6b12d23f611e13aea7952af5e433742f9e5b73d55a887a9482e4281a22c5cf",
           "sizeBytes": 41796384,
           "signature": "bendyline"
         },
         "gezel-service-host.exe": {
-          "sha256": "4bbc580142718308b509d0f31a1dee789e2b8935d136d2da9c83aa14c2a872d2",
+          "sha256": "fb8ba60eee292e9a181a107ea6abc1c55fb7748ea5d84741b12ee27b1d54c16a",
           "sizeBytes": 374560,
           "signature": "bendyline"
         },
         "gezel-whisper-server.exe": {
-          "sha256": "9b8f0c1f7ff3bd4cf5b31f7e84c95d725f4652cfac34fcce95aa347f429e33dc",
-          "sizeBytes": 1028896,
+          "sha256": "f8b65057636704629db309ed1a469f761f7f7668bb39fa331e2fc36af3f4d83f",
+          "sizeBytes": 1030432,
           "signature": "bendyline"
         },
         "ggml-base.dll": {
-          "sha256": "4e737c61cd4048d5bb589f12b0f830206dba43edaad6088eb789978a4dc221f7",
-          "sizeBytes": 653088,
+          "sha256": "078b8fe764c6a0f7ed9d871d6e93f5a2223aad7ac01bb5da6e800b51fa83c0a8",
+          "sizeBytes": 711968,
           "signature": "bendyline"
         },
         "ggml-cpu.dll": {
-          "sha256": "02482c1abbce5e5fedb521ba614b0b51d857a7e5781f1dad6fdf09f888fc4531",
-          "sizeBytes": 766752,
+          "sha256": "c3f14ba24e8ae9eee4d7c742c3860fee5a84030025b40e04513d80897e2becb9",
+          "sizeBytes": 832800,
           "signature": "bendyline"
         },
         "ggml.dll": {
-          "sha256": "96e5644e97c0a2144375cb292b7665896b2242e3df99919e128b64b231f7fe03",
-          "sizeBytes": 96544,
+          "sha256": "6e0363a04b664d63fcba0bb1fec6ba888e729bf7621543a605f4a5cb8c0e91b1",
+          "sizeBytes": 88352,
           "signature": "bendyline"
         },
         "uv.exe": {
-          "sha256": "e82da7703914c2f67163433ebbdf7fc3a8e7a1f0de17328b8de5713ff9abd12b",
-          "sizeBytes": 62327808,
+          "sha256": "a1cfb5e93f7b0ba6519da0e6d6bbd72189a83529cbaa06d10312fef399e39ffb",
+          "sizeBytes": 31772976,
           "signature": "vendor-hash-only"
         },
         "vec0.dll": {
-          "sha256": "0e8be443b812a3a7d69d46d30eece03497b054c68a6471b42a290fb071cac992",
+          "sha256": "847e1d8a611783ee36953fd2f9449c7eaac3e28d8ec4ec66f0ee4eaf053b5c98",
           "sizeBytes": 263456,
           "signature": "bendyline"
         },
         "whisper.dll": {
-          "sha256": "36613e714fdcaa0ad812763bc4a6297f781723bc6d5564547f38245d679a7276",
-          "sizeBytes": 479008,
+          "sha256": "523874640fc354cad765d682c4fd2e7b609b0be28b6c01996d901de5a2c014ad",
+          "sizeBytes": 483616,
           "signature": "bendyline"
         }
       },
@@ -6965,43 +6965,43 @@
     "win32-arm64-cpu": {
       "files": {
         "gezel-llama-server.exe": {
-          "sha256": "4b5975e9e6c41fc05caa0affd48942384789e5ef990979563c8929093c0a23b6",
+          "sha256": "3deaf82a6a4b6483c273a2cf59359c7f0a6b5f132192e6e650b9f8701373da33",
           "sizeBytes": 26400,
           "signature": "bendyline"
         },
         "ggml-base.dll": {
-          "sha256": "a712c922add9cbf8c1ceeaa4769aa14801494b79cd110c29da1a833a47eff2b5",
-          "sizeBytes": 731424,
+          "sha256": "bbe2d817d46c67677a5e95dcd47a40b9426f6be70a4050ae06000d8dedcf9c3a",
+          "sizeBytes": 736544,
           "signature": "bendyline"
         },
         "ggml-cpu.dll": {
-          "sha256": "4e54ed441ee9b60f75ecfffe867873420508d02101cb2539ec6bb6d8a7cb9c0d",
-          "sizeBytes": 900896,
+          "sha256": "22ef2db107f96b3b18b3545e4dbf34fd3da3673285e1c6b54bd4d7a9465c101c",
+          "sizeBytes": 907040,
           "signature": "bendyline"
         },
         "ggml.dll": {
-          "sha256": "b3f539265eafc4517d6d8ad683a921c7ddcd0d246eae306ab7c7ef7e31b435f6",
+          "sha256": "695b619b6a7f0c563c961aac882e54f1fe3b8bec07e8161434af50e7cfa7663f",
           "sizeBytes": 85792,
           "signature": "bendyline"
         },
         "llama-common.dll": {
-          "sha256": "76e4bf6a2f47c52622bedb152d51763c8d5034ae03e25cdafea40e3eb2efd914",
-          "sizeBytes": 5784352,
+          "sha256": "b4763eb67df77e69799d3a60d241f0210c6cc221935efe3403ae4ed71b9228c5",
+          "sizeBytes": 5869856,
           "signature": "bendyline"
         },
         "llama-server-impl.dll": {
-          "sha256": "b4603c97528691375ef8bcebf7203dfe28dd89bf911a7452f250f2690abd7130",
-          "sizeBytes": 4175136,
+          "sha256": "98d89cd7339d764c98905b9b8f8ec1b3ebc9d3e10ee89ab330a366145708c405",
+          "sizeBytes": 4333856,
           "signature": "bendyline"
         },
         "llama.dll": {
-          "sha256": "2543d8b05dc9ac94c726558ff71c837166c38477a90ff2bb66d9e2ed6d463675",
-          "sizeBytes": 3740960,
+          "sha256": "1605993ff9e37a76614c98b46c2f4102bf5feaf145ef70cbadb09302d3d132aa",
+          "sizeBytes": 3776800,
           "signature": "bendyline"
         },
         "mtmd.dll": {
-          "sha256": "64034d3e630596aefc84f8203d972c3e2aa922c1460eaa66c6a958ca5e94f63d",
-          "sizeBytes": 2564384,
+          "sha256": "608af331dcc9c514dfbb0db611a1f32cab16a56431dba2cc75520d7b92ccff81",
+          "sizeBytes": 2565408,
           "signature": "bendyline"
         }
       },
@@ -7025,58 +7025,58 @@
           "signature": "vendor-hash-only"
         },
         "gezel-llama-server.exe": {
-          "sha256": "d8e54ecdf2361c899990c7f5bbfa7c721d7bea5f3b148ce7cbe5e45d64541463",
+          "sha256": "79dda2136e212f811fac7e100a2c5c3b4e564a3bda26cceeb3e27dcf725f0649",
           "sizeBytes": 26400,
           "signature": "bendyline"
         },
         "gezel-sd-server.exe": {
-          "sha256": "6dab7688b7a06d83a08b66a6f9642975358ecf0ec4833550b39b518b970f1e06",
-          "sizeBytes": 82192672,
+          "sha256": "13779d5fd9735da9a224784d7387ed7b9128b2843d85306beeb2ee4ed2df428b",
+          "sizeBytes": 82193184,
           "signature": "bendyline"
         },
         "gezel-whisper-server.exe": {
-          "sha256": "59422f98157e4e281a86570ca7922332df180b2a926f560091f44edf1e303266",
-          "sizeBytes": 35006240,
+          "sha256": "3543d0ca42d6be891ad91bd97e817aaef163c2f73caa31ffb72b679a0abb7fd8",
+          "sizeBytes": 40859424,
           "signature": "bendyline"
         },
         "ggml-base.dll": {
-          "sha256": "b5494cd4da5c806d46f12200aab4579d58cab12a20dac57fc0ddbb665d6231f6",
-          "sizeBytes": 731424,
+          "sha256": "2fdab9b4f2e1f28e0fb6b68a7db14d09499bece3b561fe053b197a43c50a3d09",
+          "sizeBytes": 736544,
           "signature": "bendyline"
         },
         "ggml-cpu.dll": {
-          "sha256": "861f6cdefbd59ea056f91edbc12ec46b5bcb98c8661f95528d903f795efaa147",
-          "sizeBytes": 900896,
+          "sha256": "f2e3fac5fa4a026156fa65e2cf5a08410ed0f476155aca9e00631205b119cf16",
+          "sizeBytes": 907040,
           "signature": "bendyline"
         },
         "ggml-cuda.dll": {
-          "sha256": "df1385379d36904b0cced6993f333c52f2d65add730a4a2229a1ae884234f098",
-          "sizeBytes": 42406688,
+          "sha256": "26a5fec451f070eb27542cbe69f2f381a8bff6f0271a614a038d14d74ebd231f",
+          "sizeBytes": 44327712,
           "signature": "bendyline"
         },
         "ggml.dll": {
-          "sha256": "0175e7b7ecb4e85bb4efdbeadde19e687b8fe18e23b9bb84cf617e3ff0ca1d54",
+          "sha256": "98270f3c38f0e4aad0e94b0be207e65bd1c4e7f270616ea5b63c3fd5b60667fc",
           "sizeBytes": 85792,
           "signature": "bendyline"
         },
         "llama-common.dll": {
-          "sha256": "7f669ed9bb5ff9cd7b502984ea5e57b8cbaf8b2aa050a649ca812a7feaf5ab07",
-          "sizeBytes": 5784352,
+          "sha256": "6a52a4e9bb94c7c1952a65bd6f6df3830fa53ddd0e6a24811f71e53efd5d9eb8",
+          "sizeBytes": 5869856,
           "signature": "bendyline"
         },
         "llama-server-impl.dll": {
-          "sha256": "2e4c39e32bcfb82f648f4750dae88ca2b1f9622d13f776c26fd9af37d90f36ff",
-          "sizeBytes": 4175136,
+          "sha256": "c828427f4018e71404b74fd58f58866e46c25c1f0e8788edac475752b1b467d2",
+          "sizeBytes": 4333856,
           "signature": "bendyline"
         },
         "llama.dll": {
-          "sha256": "809afc8205ee945d45bd21a8a420be2a95941e93ada87765851b91afc9315f7a",
-          "sizeBytes": 3740960,
+          "sha256": "31e502ccc2b2b9e8e6b5f502445c34cf18e46d8fb9b397727bee1b107e49d9ec",
+          "sizeBytes": 3776800,
           "signature": "bendyline"
         },
         "mtmd.dll": {
-          "sha256": "c4636b0f5bf52ea713ac250a5c13e1efb00f8567f0a3af073186b277af6a9d5c",
-          "sizeBytes": 2564384,
+          "sha256": "b5c82ca18c4779d99ad4f685810e6ea570601a84aedf307743174889eb4007ae",
+          "sizeBytes": 2565408,
           "signature": "bendyline"
         }
       },
@@ -7085,48 +7085,48 @@
     "win32-x64": {
       "files": {
         "gezel-device-health.exe": {
-          "sha256": "f6f0a9ce6236e1e42ebf6b35e8654ece8b9dfccf755f8e512bb7780073e5fe00",
+          "sha256": "b4fb28ed6bd55421690bafe7026278ddc86143b2c64c54abc406139e5e156f36",
           "sizeBytes": 406816,
           "signature": "bendyline"
         },
         "gezel-sd-server.exe": {
-          "sha256": "0ab7746be28a8dbe32c67939deaaefff883593d180b6581daa81cb2336c51119",
+          "sha256": "264c6d6969b03310dc0d076c1f2a27117193e6c4357988ad1f99f2a981c9ff74",
           "sizeBytes": 79242016,
           "signature": "bendyline"
         },
         "gezel-service-host.exe": {
-          "sha256": "97a42806308a2af4d57102071ccabade1539255f8acef28e3ba5bd170902472f",
+          "sha256": "cf99414706222ae7960cf76934471c21d6f9bd5de17349abf876102eed769f67",
           "sizeBytes": 378656,
           "signature": "bendyline"
         },
         "gezel-whisper-server.exe": {
-          "sha256": "736199a846201d307e487649cd4fca373717bc1d2e880415719cbb8447408565",
-          "sizeBytes": 762144,
+          "sha256": "db649b89ecdd528be49d5b17ea5281336cc44e989e762ae3c3ee7c4334588ade",
+          "sizeBytes": 763168,
           "signature": "bendyline"
         },
         "ggml-base.dll": {
-          "sha256": "e91c89ec385b112a69286c2eafdcb840a10d2f7e69c945dc103a5ba7aaf28c3d",
-          "sizeBytes": 682784,
+          "sha256": "55e218b5fa0547ef59fc6db8c48ded814d44e03b5ca09a5d23f26df0b6f96229",
+          "sizeBytes": 743200,
           "signature": "bendyline"
         },
         "ggml-cpu.dll": {
-          "sha256": "292319aaf0c931891541019cbf4e5350399bf328e7d73b1eb50a366646e93298",
-          "sizeBytes": 826656,
+          "sha256": "166cf7bcee4155d7af69f8507299a51742df7b071fc2ac99bd984f2476dc47a3",
+          "sizeBytes": 1036576,
           "signature": "bendyline"
         },
         "ggml.dll": {
-          "sha256": "d96d3cb4f4aab7a8a05abdbad776e8aa0f87032059d335e1301b864835150366",
-          "sizeBytes": 84768,
+          "sha256": "b5c8fa42113c6d1386695bfb8e71e81892125fc25aad0ac47011fb2e25476553",
+          "sizeBytes": 78112,
           "signature": "bendyline"
         },
         "uv.exe": {
-          "sha256": "23cf0f8194ff576562646a1a2950c6826249c8806cd1547debd24db77eb68f58",
-          "sizeBytes": 76544512,
+          "sha256": "e7dda63e9ff3a853ccc9fab500cd76ee5d1d9b33565ffc51f0d29561c23e3be3",
+          "sizeBytes": 32971568,
           "signature": "vendor-hash-only"
         },
         "whisper.dll": {
-          "sha256": "7c48d0ca4eb63f0551923bfb26116be87982cfa61dfb4806d2f49167187c34d3",
-          "sizeBytes": 1326368,
+          "sha256": "6e8dd4ad16319d6df73da5f6a1d5094d4ed107da569695c47e227d9f2a9d4978",
+          "sizeBytes": 1331488,
           "signature": "bendyline"
         }
       },
@@ -7135,83 +7135,83 @@
     "win32-x64-cpu": {
       "files": {
         "gezel-llama-server.exe": {
-          "sha256": "8b4564b1391c73fe956e871c1c9462828b2553fae08d86f33793c80e3e317785",
+          "sha256": "46653abf2fa51d6dab667074283ddf1d7c8a5cc64d7babff40bc23c094634065",
           "sizeBytes": 26400,
           "signature": "bendyline"
         },
         "ggml-base.dll": {
-          "sha256": "5512d5913058c18941e4ee0d0685a0968818b3c4bde4c9cafd5448a9ce5a165c",
-          "sizeBytes": 756000,
+          "sha256": "ea632ab93bf2e06522edcfec461616ac65a17b1afec013adfd73be04ced5dc92",
+          "sizeBytes": 762144,
           "signature": "bendyline"
         },
         "ggml-cpu-alderlake.dll": {
-          "sha256": "8615f17c03f5f52e31561c20ee2395fc9d3bf14840c76e740546284d96a7c6ae",
-          "sizeBytes": 1191200,
+          "sha256": "e61ecbcf768b3976d0976b09973c88cb154158bbdfc9fc9268cff62ae68b54c8",
+          "sizeBytes": 1195808,
           "signature": "bendyline"
         },
         "ggml-cpu-cannonlake.dll": {
-          "sha256": "5a8031e1888871f20c7b38a1988eedd89fa7674122ebd544dc801c32ffb6015f",
-          "sizeBytes": 1323296,
+          "sha256": "5cd757f8bc73ab773331ecc21bb8646d869af6c9e6637175aace78fd8a119482",
+          "sizeBytes": 1329440,
           "signature": "bendyline"
         },
         "ggml-cpu-cascadelake.dll": {
-          "sha256": "b6fbfd1a65efda335717cc0a2692d62e6fd23fc7cf4f22d0b81580ee0f5810c7",
-          "sizeBytes": 1326880,
+          "sha256": "8d194e6cc733937428e6ba6b41f3da36d5fc60482164f7c96c2b53ce0f9597a4",
+          "sizeBytes": 1333024,
           "signature": "bendyline"
         },
         "ggml-cpu-haswell.dll": {
-          "sha256": "4d841a1e0efeabb8b318b12e47692aff177b9eb2000e4b4e7e54643e06fb32aa",
-          "sizeBytes": 1192736,
+          "sha256": "43d061b728ff1a7600e6179ffa4d93b0f90ce5b7ffaff6636520a8a62e1dbc94",
+          "sizeBytes": 1197856,
           "signature": "bendyline"
         },
         "ggml-cpu-icelake.dll": {
-          "sha256": "a4dc7e59c5871c691b214e1a75c12a6759a91260e7edffa6e785dfabcb54fd15",
-          "sizeBytes": 1326880,
+          "sha256": "699098ba871d1b607c52411aaa0716c26acc2fcfd788c6c16e29948f6b50853a",
+          "sizeBytes": 1333024,
           "signature": "bendyline"
         },
         "ggml-cpu-sandybridge.dll": {
-          "sha256": "737b55769bb6a479e659aa99dea4b0fcaea5a69cc7ac18e4a0565d802f053c15",
-          "sizeBytes": 1174816,
+          "sha256": "b3e41f2456c9c4e48ca949dd8538e4c605109edb96fcebd087b216c3336c30c9",
+          "sizeBytes": 1179936,
           "signature": "bendyline"
         },
         "ggml-cpu-skylakex.dll": {
-          "sha256": "f0797e1868297d685094bca0239b01a1b7fd52eae4e620645159072e5c4107be",
-          "sizeBytes": 1323296,
+          "sha256": "09aee88dc4d1e1b63f06e9a9ef12415bc2c3e2d4e3da8e12802de4984ee0b82f",
+          "sizeBytes": 1329440,
           "signature": "bendyline"
         },
         "ggml-cpu-sse42.dll": {
-          "sha256": "fb8254a72bb3fde5de60c0250f37a7d9d48708be1caeae96df4eaa27effdaefd",
-          "sizeBytes": 888608,
+          "sha256": "bb8afdd6ef4acfef6d2f0463faa1cd3747c3adcd2b5e9bacd47bd4b3092cc04f",
+          "sizeBytes": 893216,
           "signature": "bendyline"
         },
         "ggml-cpu-x64.dll": {
-          "sha256": "1866bd0246a70230f3f19a819438a8a796b658b07046fc59ac9d39db9d6351a4",
-          "sizeBytes": 894240,
+          "sha256": "f7369be975e09417222708791deeaa5b27821a1f2f83d515d2e828e69ad57b2c",
+          "sizeBytes": 899360,
           "signature": "bendyline"
         },
         "ggml.dll": {
-          "sha256": "9b9b55aa65ccf7b0adb6303c85b831a95ab552c9d1ee25aa8e484832954ea2b8",
+          "sha256": "22871933b02e39e783b18d6ab61c2789f5ae4ea6ca08fab72c9907f148f4aa93",
           "sizeBytes": 78112,
           "signature": "bendyline"
         },
         "llama-common.dll": {
-          "sha256": "05dc4423c886c71c36719afd4845b79ce2a8fcc2df9442daa0e0af64f23a5ed1",
-          "sizeBytes": 9696032,
+          "sha256": "e5ce01f43c6403e3d60b18e70efd00b577e402726b46707ad314cd6c3a4a4297",
+          "sizeBytes": 9727264,
           "signature": "bendyline"
         },
         "llama-server-impl.dll": {
-          "sha256": "5a3586099e4da9ad173370385b6cc0ec5dcbecaa8ccfcfeb40b9c881623d803a",
-          "sizeBytes": 4344608,
+          "sha256": "da919b3e2d8a3e84887e00f7cf554dcf354a4312bce721c1942f5356e992fb61",
+          "sizeBytes": 4440864,
           "signature": "bendyline"
         },
         "llama.dll": {
-          "sha256": "d6885f2b0d379a9abf6d0bc25750c04490f3e6b1bdb904e7dfcfb4a739695a04",
-          "sizeBytes": 3532064,
+          "sha256": "557dc9ee252d670375f4dffae31cbf8dc33dddfb56fd53109f943e4b7f8f30ba",
+          "sizeBytes": 3584288,
           "signature": "bendyline"
         },
         "mtmd.dll": {
-          "sha256": "61c138649973456d91a9824ebc8384e0f3e0744e1f2ac5143d4aa6f531c77166",
-          "sizeBytes": 3966240,
+          "sha256": "9b450d57eaf9bff7b18ed00e3d279964b62470f43fc9dfd9be0fc41d2bd536fc",
+          "sizeBytes": 3968800,
           "signature": "bendyline"
         }
       },
@@ -7235,88 +7235,88 @@
           "signature": "vendor-hash-only"
         },
         "gezel-llama-server.exe": {
-          "sha256": "5abe7edf83c0929deada66206bd50fb1b22d1236efcdaf791fbcc880be2b2dd8",
+          "sha256": "23cedb249d5f93a3353d725796b64768e43570fff8b31bf78f5941a28f71ec87",
           "sizeBytes": 26912,
           "signature": "bendyline"
         },
         "ggml-base.dll": {
-          "sha256": "7482db79dc95a15ec5551bbf9a355e0f72fa58bb689266a2b83939bbe1605581",
-          "sizeBytes": 725280,
+          "sha256": "bfeb9d33c6a9cd0b5bd22824efa19a32ab3f18e7c1c24a56eedc643077db3298",
+          "sizeBytes": 730400,
           "signature": "bendyline"
         },
         "ggml-cpu-alderlake.dll": {
-          "sha256": "7e6c15a83cc9dc8b53c7d3f5f7f38ba71f76f94a8fcaac1bc2352e58d2d1966a",
-          "sizeBytes": 1127200,
+          "sha256": "07427ecf888829957c33179dfd6c5be6b7595bed37b723d75ce15862c0f29912",
+          "sizeBytes": 1132320,
           "signature": "bendyline"
         },
         "ggml-cpu-cannonlake.dll": {
-          "sha256": "b965fd3e81bf8bb7abb421dc9fd0d318b56ad161499eb044c8a1b22f42f453e0",
-          "sizeBytes": 1245984,
+          "sha256": "355c3543fa133ccdec1c1ce6ab2cafdb880590d568e7bb026ea52bf1ea0eba06",
+          "sizeBytes": 1251104,
           "signature": "bendyline"
         },
         "ggml-cpu-cascadelake.dll": {
-          "sha256": "b0f9d0818ec61b4fd26ce20d4cedc76180d656be81c53648a57f7722670e9f0e",
-          "sizeBytes": 1248544,
+          "sha256": "fa4dc22752a9ab7aae0976f962fb66825475327716bcf0be809440a5e7b9f20f",
+          "sizeBytes": 1253664,
           "signature": "bendyline"
         },
         "ggml-cpu-haswell.dll": {
-          "sha256": "7e73817fdade6e36c0d33c56200063b478eab7ac9f99a21086657aff1262bd7b",
-          "sizeBytes": 1128736,
+          "sha256": "369b40bf7b4199c8fa4167376e20edf50ac34ec645577288f23fbcb05eb6bb24",
+          "sizeBytes": 1133856,
           "signature": "bendyline"
         },
         "ggml-cpu-icelake.dll": {
-          "sha256": "20beb3985ff84195ece3a1e824a0e6525d6feb0e7aebaa905067d2a7aea16c58",
-          "sizeBytes": 1248544,
+          "sha256": "f949e186ca92d18a8c3c9218cf9663ad133fd101ca8d9413f197aac30924ec73",
+          "sizeBytes": 1253664,
           "signature": "bendyline"
         },
         "ggml-cpu-sandybridge.dll": {
-          "sha256": "dfa0ce71876bdff98a1762fe0a5e5df5887c54e2c2303fe397a5be0df8789af7",
-          "sizeBytes": 1107232,
+          "sha256": "3ccfd9121399370a3236558104e350bde7e17038fa1293395ef2a2e860476d2c",
+          "sizeBytes": 1112352,
           "signature": "bendyline"
         },
         "ggml-cpu-skylakex.dll": {
-          "sha256": "6dc949264e3bdcdb963708b1d0396df218c806e768d5474e46f24dd74c42866e",
-          "sizeBytes": 1246496,
+          "sha256": "4ad44eceddc690887009d463de4d6c1e900ff63b478e80e0dfe4af9f9161fda9",
+          "sizeBytes": 1250592,
           "signature": "bendyline"
         },
         "ggml-cpu-sse42.dll": {
-          "sha256": "ca908cd1a68d3c3a497ea08348d0b5b9876e341052bf338f18caa547ce7beb77",
-          "sizeBytes": 806176,
+          "sha256": "9dda7c8999c501e0b8a1fee95176b47edff7c6f9c45c6cf43c8a0ccce41a74e4",
+          "sizeBytes": 811296,
           "signature": "bendyline"
         },
         "ggml-cpu-x64.dll": {
-          "sha256": "8be0f0d6c2b1d93b296f347b4ca7126b5b9297fa28b1cba2412f6b2f6c86dd61",
-          "sizeBytes": 807712,
+          "sha256": "f13f49abd76642efb818e594935bdfb0d06c522fbdb745f1f83027aa579ec73b",
+          "sizeBytes": 812832,
           "signature": "bendyline"
         },
         "ggml-cuda.dll": {
-          "sha256": "de818fa1b73cd818b1bda6dadf200a68dea8bb7a500c5eb09a18b11045fc0d01",
-          "sizeBytes": 238550816,
+          "sha256": "278f99f551e17b3816774401e41d7131c338c9a6e1e41b208ef688a07bb3f8c0",
+          "sizeBytes": 249163040,
           "signature": "bendyline"
         },
         "ggml.dll": {
-          "sha256": "995e5ef459578f9c6c21be8fb98db1dbf1cdc050008f9bda6d7c6617320a5fe0",
+          "sha256": "224e6e81286e44bf8b0671eb5ecc254e97f5568f555cc4e01bb866cd26f275e9",
           "sizeBytes": 76064,
           "signature": "bendyline"
         },
         "llama-common.dll": {
-          "sha256": "25d0642941b04e03f81b0bbc2843ca54aac16e17a2df8c836113b06de1542f6b",
-          "sizeBytes": 4118816,
+          "sha256": "409ed2f78b6a5e4e2a8e1eb411235c472c5f363e2bd711dbbb3ab3748c1ddd28",
+          "sizeBytes": 4151584,
           "signature": "bendyline"
         },
         "llama-server-impl.dll": {
-          "sha256": "16301528afcb58d7f0fdc3467a2068325dba6ba41d2271d2feec20a1a84a53ac",
-          "sizeBytes": 2810144,
+          "sha256": "1544f12c41ca681fcf1fcdad2b812ffcaca5d48ecd60d2a5ddd221522a007706",
+          "sizeBytes": 2908960,
           "signature": "bendyline"
         },
         "llama.dll": {
-          "sha256": "e5d1179232dcb56d2c643b5f9d7b5cd92c620eefcbc626fcdedc44b138777430",
-          "sizeBytes": 3543328,
+          "sha256": "001722d33f36d5e89647d80d0c5f0c58de10cc4606bb1f73870e761e091a6715",
+          "sizeBytes": 3593504,
           "signature": "bendyline"
         },
         "mtmd.dll": {
-          "sha256": "3d9bc590c2b45b6f29d00b5bc6868e592f67ae41f91bee4577c2d6da47028680",
-          "sizeBytes": 2295584,
+          "sha256": "b869a2da5164f7c6722c7864688745d3605d8a19d05af75cc5e295c463fd56a1",
+          "sizeBytes": 2298144,
           "signature": "bendyline"
         }
       },
@@ -7335,67 +7335,67 @@
           "signature": "vendor-hash-only"
         },
         "gezel-llama-server.exe": {
-          "sha256": "d949e6c57ffab6d5fa80a054a309af904ff8cb46ad0d9649cbc0212064557521",
+          "sha256": "394644fe6b501add9b737d6bb9800614550099dcf4e5c2d771e90d8166177ff2",
           "sizeBytes": 26912,
           "signature": "bendyline"
         },
         "ggml-base.dll": {
-          "sha256": "0bffcac76d5bd46d5c7d561fab95eac67a6ad069f562fe9d2a89981b25d2b09b",
-          "sizeBytes": 725280,
+          "sha256": "1fbd559a01543708c0d6b2c0c9551ddc05dc1a9d0542bf6c29e249772a97b671",
+          "sizeBytes": 730400,
           "signature": "bendyline"
         },
         "ggml-cpu-alderlake.dll": {
-          "sha256": "955be58b2779e24944b1121fd6ea3f8cee5bd1c952eb358ca48e8495034f800d",
-          "sizeBytes": 1127200,
+          "sha256": "d6dc6ae1fae5b84695dc2a94c6af897206878de7af3f1432aec9b5217fb08ed3",
+          "sizeBytes": 1132320,
           "signature": "bendyline"
         },
         "ggml-cpu-cannonlake.dll": {
-          "sha256": "6069877017a3971399b735e3c94f8e3a53f80313a8280dd1cb37a6346fdc5294",
-          "sizeBytes": 1245984,
+          "sha256": "5bf5b22b461b78b5b642216603954bbc35478bd642e1f29056ce1abc8953298c",
+          "sizeBytes": 1251104,
           "signature": "bendyline"
         },
         "ggml-cpu-cascadelake.dll": {
-          "sha256": "4b88f173ede0f622f9aeea3a760e224e81a1795ac83ed53ff6f05be9acdf0def",
-          "sizeBytes": 1248544,
+          "sha256": "deb30ddbd877e7b6ba8f724108e2b22ee4e13ad4504cff7bf521a95e398c6bde",
+          "sizeBytes": 1253664,
           "signature": "bendyline"
         },
         "ggml-cpu-haswell.dll": {
-          "sha256": "f8c33da97e22bde08155fa86ac26d5ead2f2c9e38decc7b74696c214e1564db4",
-          "sizeBytes": 1128736,
+          "sha256": "030dce9e0fbb79c70902dd39044e0a4925cfffd499e063a557c2d19165e87e59",
+          "sizeBytes": 1133856,
           "signature": "bendyline"
         },
         "ggml-cpu-icelake.dll": {
-          "sha256": "58ff7b6146c8c2ee1cbdc2d622d45420cd24e9fd7e1ae8ab9ba877d3d532ea13",
-          "sizeBytes": 1248544,
+          "sha256": "3311762438ee28210a7d7546a27502e63c7fef3db3be0e6e18fc6fc3ec439d89",
+          "sizeBytes": 1253664,
           "signature": "bendyline"
         },
         "ggml-cpu-sandybridge.dll": {
-          "sha256": "6dd265988c38fe98d5e54cbd9f594527d5ad5c1dd16519ee95d05c80a1e2974c",
-          "sizeBytes": 1107232,
+          "sha256": "5c0961aa0d0b6d5bcc7ef49c54f10ba0de87bf4f76a098945c8ab92cb3e99db6",
+          "sizeBytes": 1112352,
           "signature": "bendyline"
         },
         "ggml-cpu-skylakex.dll": {
-          "sha256": "9c34d280307b6bd127da28ebc007ad77dc8e9a02d31267152d5aa703e8179c43",
-          "sizeBytes": 1246496,
+          "sha256": "23c0cc0935a393124e81e955de50352fdc872ccf35f1e6a458c4b2a6d01f9381",
+          "sizeBytes": 1250592,
           "signature": "bendyline"
         },
         "ggml-cpu-sse42.dll": {
-          "sha256": "3a4eed2f1b5350ba4f30c356741b704a3d801a08affd5b5cf5b9846d9f0683f6",
-          "sizeBytes": 806176,
+          "sha256": "33423e4b516fd8b9d8ccf4629f9caffd0f578231367d168e78c87c393c21bf41",
+          "sizeBytes": 811296,
           "signature": "bendyline"
         },
         "ggml-cpu-x64.dll": {
-          "sha256": "c0724fa54eace587ae3dc4a60ada08567b7e015f7dfa37d04e963a65c5d33d13",
-          "sizeBytes": 807712,
+          "sha256": "efc591793f974333676af7d53df8824da0917e2b3486ddc970ab077a167e8468",
+          "sizeBytes": 812832,
           "signature": "bendyline"
         },
         "ggml-hip.dll": {
-          "sha256": "648245d25e4b8677700da88c221991acc71c9c56b3dd7bfed42b81b3b8afde3d",
-          "sizeBytes": 529451808,
+          "sha256": "3e15435e512da9e7c90d617748dfce84b04194c1146616487ad19657c75b1401",
+          "sizeBytes": 586167584,
           "signature": "bendyline"
         },
         "ggml.dll": {
-          "sha256": "bd707b2b0e07021657ef2c2ee98f37358291c4524bd74b6d505555f2f56e71af",
+          "sha256": "c4bb3c98b04f30a665a84d038d60a53634df9e13ca3f954cf4f8cb3d08f5e2d8",
           "sizeBytes": 76064,
           "signature": "bendyline"
         },
@@ -7450,23 +7450,23 @@
           "signature": "vendor-hash-only"
         },
         "llama-common.dll": {
-          "sha256": "dae4b7f0345bfe8147c5015d5a3c2baf438153f8c71f9e821089ff302a3dcfc4",
-          "sizeBytes": 4118816,
+          "sha256": "8399d05dcaaa45bf1031921f4a0e702444d07a870fe4c4eb3832db23e6cb582e",
+          "sizeBytes": 4151584,
           "signature": "bendyline"
         },
         "llama-server-impl.dll": {
-          "sha256": "69619fb65c9ad05f43bab25d475fdf908ff78ffd08309e37f7d1701860872476",
-          "sizeBytes": 2810144,
+          "sha256": "59e64ade74805cdfdefcd0fba7515db43fb26ca9e0e2821ee1b3bdc8db279620",
+          "sizeBytes": 2908960,
           "signature": "bendyline"
         },
         "llama.dll": {
-          "sha256": "fa1f27e75bd854fdbef66d9f202e0937190e5586bcaf50f349a6ab0da8fc6557",
-          "sizeBytes": 3543328,
+          "sha256": "083a29ec694e053f01b1b8fda2d815ee8fcd4ebe11e9538d343efff6cee435be",
+          "sizeBytes": 3593504,
           "signature": "bendyline"
         },
         "mtmd.dll": {
-          "sha256": "4d1ee7b4c85880f57bb91695980df4716cc5684898115dca21af38d7cc9f5cc8",
-          "sizeBytes": 2295584,
+          "sha256": "0815b3fd3bc7b5906c629ee9c60174244a75f5ce45bc09880f76c53a4aa6da05",
+          "sizeBytes": 2298144,
           "signature": "bendyline"
         },
         "origami.dll": {
@@ -13095,88 +13095,88 @@
     "win32-x64-vulkan": {
       "files": {
         "gezel-llama-server.exe": {
-          "sha256": "f279c941f32a3b2881b2107c59481d2614294c116a1e1d40a8fd178143a52711",
+          "sha256": "3ae9ab4eb1631d5d3962df70244e28f066940fd228f61e74c06c4bffd136d602",
           "sizeBytes": 26400,
           "signature": "bendyline"
         },
         "ggml-base.dll": {
-          "sha256": "b6731973d72ce8b5867bc5a63ee9cf9adc8a4a3450a8f54039d06812975b2581",
-          "sizeBytes": 756000,
+          "sha256": "e73508c77d0e6f805dc276f2d8db946cf9d4ed5e8dcd524dc1383546e68c51e0",
+          "sizeBytes": 762144,
           "signature": "bendyline"
         },
         "ggml-cpu-alderlake.dll": {
-          "sha256": "135287925f77ad4b21d4e88e757bbf732b0a58755a31840bc4c83188d2abc970",
-          "sizeBytes": 1191200,
+          "sha256": "7dd7ebb1642df5fbdfa554250c9bddb7ea6b728c6944aca452971d72397e5e13",
+          "sizeBytes": 1195808,
           "signature": "bendyline"
         },
         "ggml-cpu-cannonlake.dll": {
-          "sha256": "6d018cf185fa8724dad179379fed451b5b43929d115d4bc07ec936d5c92f4dbc",
-          "sizeBytes": 1323296,
+          "sha256": "158c0d42dea05f1747cc74dfef511668b29a71f9f4ce4c5d040d07cbaddb032d",
+          "sizeBytes": 1329440,
           "signature": "bendyline"
         },
         "ggml-cpu-cascadelake.dll": {
-          "sha256": "cbd3fce083a856a2553a50faa588579f34d1d9c3f5fcad91169136cdb90096ab",
-          "sizeBytes": 1326880,
+          "sha256": "8deefafcf6c9cb1c3bb4be883354040a85915e3d782c530f89657dd083e48881",
+          "sizeBytes": 1333024,
           "signature": "bendyline"
         },
         "ggml-cpu-haswell.dll": {
-          "sha256": "5c12ea68d17d178d1d27ca394dc1f737c147cb2a511edaf672a2b1693b097402",
-          "sizeBytes": 1192736,
+          "sha256": "c75a8d1106559f13c769207c812536c8b680f3190efbccfaa5f6fecb729c9a25",
+          "sizeBytes": 1197856,
           "signature": "bendyline"
         },
         "ggml-cpu-icelake.dll": {
-          "sha256": "3276cf173a68be0af5928df18e99212a24a41136f30c6db0506190070e3e9ffb",
-          "sizeBytes": 1326880,
+          "sha256": "a4c9b9398f24272ed2ae2eee4299dc4907072166c88a8c3d6ee8d082fc8b4818",
+          "sizeBytes": 1333024,
           "signature": "bendyline"
         },
         "ggml-cpu-sandybridge.dll": {
-          "sha256": "29aa2e74529cadbdc3a09194026482e033c759bbe6f9aab7ed884b57009d88cd",
-          "sizeBytes": 1174816,
+          "sha256": "3d8976f727b717e37c56d6a0a6fade0ad97aff3a3541d6d95fb922ebe1bccf63",
+          "sizeBytes": 1179936,
           "signature": "bendyline"
         },
         "ggml-cpu-skylakex.dll": {
-          "sha256": "47fb566f499a006e624651e6cfacabf16e78e5ce501eee15024f18fd1574d77c",
-          "sizeBytes": 1323296,
+          "sha256": "0c4ffa1b12d56340ec2335e5fbd97ce3b1ba9877d89384859080522a9a38181c",
+          "sizeBytes": 1329440,
           "signature": "bendyline"
         },
         "ggml-cpu-sse42.dll": {
-          "sha256": "99fb447e02f76a182c8bc816377c93b1fd0ff7cfd1b15851bff37465245591ad",
-          "sizeBytes": 888608,
+          "sha256": "1b67a7b220b862f40340bed92cf9090602978715cb9e9ed1a9f2cd4158567fd3",
+          "sizeBytes": 893216,
           "signature": "bendyline"
         },
         "ggml-cpu-x64.dll": {
-          "sha256": "7c8b17bc094f69a69567b557cad8ad6231a6550d659ff0c5b61cd620145c604c",
-          "sizeBytes": 894240,
+          "sha256": "dc4af6d4723a3b0b687ce5fb20211056586f3eb829189b68bcaae8db956b3ae0",
+          "sizeBytes": 899360,
           "signature": "bendyline"
         },
         "ggml-vulkan.dll": {
-          "sha256": "29ab0426071c2ac938e2528662ca46e2bf89df7f946158ff62b27a0d4890c5cc",
-          "sizeBytes": 43337504,
+          "sha256": "a78c5c1041d0196c20d41b5c8a1ee296c7d653574b50dce21e10c3f22432fec3",
+          "sizeBytes": 41546016,
           "signature": "bendyline"
         },
         "ggml.dll": {
-          "sha256": "d6d7f3a8d6603e64b97c05068a7c200646f7acd7c1e2ca2977a3c62db9a3ee4e",
+          "sha256": "90bab718c30fc3316859894b4ee111a71121dc62f6e802734e1ee7814f3d4253",
           "sizeBytes": 78112,
           "signature": "bendyline"
         },
         "llama-common.dll": {
-          "sha256": "542e84f323762aef05d8e70f8f7dfb625537e953aaa5353475208111d7020567",
-          "sizeBytes": 9696032,
+          "sha256": "4087bf7169a3bcc7d580a738c0e577d47a338f875bdb41d9baf375e5b4664382",
+          "sizeBytes": 9727264,
           "signature": "bendyline"
         },
         "llama-server-impl.dll": {
-          "sha256": "685863c98557a3193553de8ee41114ab6f5ee93419a013db1470459d6f3296c3",
-          "sizeBytes": 4344608,
+          "sha256": "ce9cb4d02447d23daa2f58f66a9ff1a2efbec7f39ebed6f3a6235faad7f96d3c",
+          "sizeBytes": 4440864,
           "signature": "bendyline"
         },
         "llama.dll": {
-          "sha256": "81ca5cc195dd322c40199b2ed6885a054e8cb541a8d30b635e478ac166ca96b1",
-          "sizeBytes": 3532064,
+          "sha256": "196e07b5b0bbb54d1501e9fc5b3fc84a6253f937c99e76ddc5d9052404d7eb9e",
+          "sizeBytes": 3584288,
           "signature": "bendyline"
         },
         "mtmd.dll": {
-          "sha256": "ea9fe307a27e46312350ff0e3b00aa3e51b6298620bb6dfa6b880192a557630c",
-          "sizeBytes": 3966240,
+          "sha256": "34e8e57ad2226d054855a9b611a89dc0adb062db52fdf568e1d4362f20f73e9c",
+          "sizeBytes": 3968800,
           "signature": "bendyline"
         }
       },

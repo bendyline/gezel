@@ -2,11 +2,20 @@ import os
 import stat
 import tempfile
 import unittest
+import urllib.parse
 
 import _path  # noqa: F401
 from gezel.client import GezelHttp
 from gezel.consent import ConsentError, TokenStore, ensure_token
-from gezel.project import infer_project, pick_default_gezel
+from gezel.project import (
+    infer_project,
+    latest_document_thread,
+    list_projects,
+    offered_gezels,
+    pick_default_gezel,
+    subject_key,
+    thread_history,
+)
 from stub_server import StubDaemon
 
 
@@ -129,6 +138,83 @@ class ConsentTests(unittest.TestCase):
         self.assertEqual(pick_default_gezel({"voormanGezelId": "lead", "gezelIds": ["cw"]}, roster, "m"), "cw")
         self.assertEqual(pick_default_gezel({"voormanGezelId": "lead"}, roster, "m"), "res")
         self.assertEqual(pick_default_gezel({"voormanGezelId": "lead"}, roster, "m", "lead"), "lead")
+
+    def test_pick_default_gezel_passes_over_the_librarian(self):
+        # The Default project's Librarian reads as a writer to the factual
+        # check; the panel opened on it and it listed folders for an essay.
+        for role in ("Librarian", "boekwachter", " Scribe ", "Inspector"):
+            roster = [{"id": "andres", "role": role, "writesFactually": True}, {"id": "m", "role": "Meester"}]
+            self.assertEqual(pick_default_gezel({"voormanGezelId": "andres"}, roster, "m"), "m")
+        only = [{"id": "andres", "role": "Librarian"}]
+        self.assertEqual(pick_default_gezel({}, only, None), "andres")
+
+    def test_pick_default_gezel_passes_over_providers_without_app_tools(self):
+        roster = [{"id": "cop", "provider": "copilot", "writesFactually": True}, {"id": "m"}]
+        self.assertEqual(pick_default_gezel({}, roster, "m"), "m")
+        self.assertEqual(pick_default_gezel({}, [{"id": "a"}, {"id": "b", "provider": "llama-cpp"}], None, None, "codex-cli"), "b")
+        self.assertEqual(pick_default_gezel({}, [{"id": "a"}], None, None, "codex-cli"), "a")
+
+    def test_offered_gezels_hide_background_roles_unless_chosen(self):
+        roster = [{"id": "andres", "role": "Librarian"}, {"id": "ida", "role": "Writer"}]
+        self.assertEqual([g["id"] for g in offered_gezels(roster, "ida")], ["ida"])
+        self.assertEqual([g["id"] for g in offered_gezels(roster, "andres")], ["andres", "ida"])
+
+    def test_subject_key_matches_core(self):
+        self.assertEqual(subject_key("C:\\Docs\\Plan.ODT", "s1"), "file:c:/docs/plan.odt")
+        self.assertEqual(subject_key(None, "panel1234"), "surface:panel1234")
+        self.assertIsNone(subject_key("  ", None))
+
+    def test_lists_projects_the_document_can_move_to(self):
+        self.daemon.routes[("GET", "/api/projects")] = lambda *_: (
+            200,
+            {
+                "projects": [
+                    {"id": "default", "name": "Default"},
+                    {"id": "zoo", "name": "zoo notes"},
+                    {"id": "old", "name": "Old", "archived": True},
+                    {"id": "shared", "name": "Library", "properties": {"gezel.sharedLibrary": "1"}},
+                    {"id": "docs", "name": "Documents"},
+                    {"id": "apps", "name": "Apps"},
+                ]
+            },
+        )
+        inferred = {"id": "docs", "name": "Documents", "readOnly": True}
+        projects = list_projects(self.http, "t", inferred)
+        self.assertEqual([p["id"] for p in projects], ["docs", "apps", "default", "zoo"])
+        self.assertTrue(projects[0]["readOnly"])
+
+    def test_finds_the_last_thread_about_the_document(self):
+        self.daemon.routes[("GET", "/api/sessions")] = lambda *_: (
+            200,
+            {
+                "sessions": [
+                    {"id": "task", "gezelId": "ida", "taskRef": "docs/3"},
+                    {"id": "gone", "gezelId": "ida", "archived": True},
+                    {"id": "s2", "gezelId": "ida"},
+                ]
+            },
+        )
+        self.daemon.routes[("GET", "/api/sessions/s2")] = lambda *_: (
+            200,
+            {
+                "messages": [
+                    {"role": "user", "content": "Add an essay"},
+                    {"role": "assistant", "content": "Summary", "synthetic": "compaction-summary"},
+                    {"role": "assistant", "content": "Done: it is at the cursor."},
+                    {"role": "user", "content": "hidden", "hidden": True},
+                ]
+            },
+        )
+        found = latest_document_thread(self.http, "t", "docs", ["file:c:/docs/plan.odt"], "ida")
+        self.assertEqual(found["id"], "s2")
+        path = next(r[1] for r in self.daemon.requests if r[1].startswith("/api/sessions?"))
+        self.assertIn("project=docs", path)
+        self.assertIn("subject=" + urllib.parse.quote_plus("file:c:/docs/plan.odt"), path)
+        self.assertIn("gezel=ida", path)
+        messages, earlier = thread_history(self.http, "t", "s2")
+        self.assertEqual(messages, [("user", "Add an essay"), ("assistant", "Done: it is at the cursor.")])
+        self.assertFalse(earlier)
+        self.assertIsNone(latest_document_thread(self.http, "t", "docs", [None]))
 
 
 if __name__ == "__main__":

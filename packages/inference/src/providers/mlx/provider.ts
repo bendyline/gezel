@@ -92,6 +92,7 @@ import {
 } from '../reasoning-depth.js';
 import {
   type RequiredInput,
+  opensOnlyRequiredInputs,
   promptReadInputs,
   requiredInputsRead,
   unreadRequiredInputs,
@@ -371,7 +372,13 @@ export class MlxProvider implements LLMProvider {
   /** Width-N gate over physical engine requests; see {@link MlxEngineGate}. */
   private readonly engineGate: MlxEngineGate;
   private readonly batchMaxConcurrency: number;
-  private readonly turnProtection = new AsyncLocalStorage<boolean>();
+  /**
+   * The turn this async context belongs to, for as long as the supervisor
+   * counts it as an active request. An object rather than a flag: work a turn
+   * starts and does not wait for (a detached warm, a timer) keeps the context
+   * after the turn ends, and must stop reading as part of it.
+   */
+  private readonly turnProtection = new AsyncLocalStorage<{ live: boolean }>();
 
   constructor(opts: {
     /** A fixed tower: true only when the engine behind `baseUrl` serves images. */
@@ -533,8 +540,20 @@ export class MlxProvider implements LLMProvider {
 
   /** Hold startup demand through the first request, before the engine gate exists. */
   async withEngineTurn<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (!this.supervisor?.coordinatesCapacity || this.turnProtection.getStore()) return run();
-    return this.supervisor.withRequest(() => this.turnProtection.run(true, run), signal);
+    if (!this.supervisor?.coordinatesCapacity || this.insideEngineTurn()) return run();
+    const turn = { live: true };
+    return this.supervisor.withRequest(
+      () =>
+        this.turnProtection.run(turn, run).finally(() => {
+          turn.live = false;
+        }),
+      signal,
+    );
+  }
+
+  /** Whether the caller runs inside a turn the supervisor still counts as active. */
+  private insideEngineTurn(): boolean {
+    return this.turnProtection.getStore()?.live === true;
   }
 
   engineLifecycleSnapshot(): NativeEngineLifecycleSnapshot | undefined {
@@ -550,7 +569,13 @@ export class MlxProvider implements LLMProvider {
   ): Promise<() => void> {
     if (signal?.aborted)
       throw new DOMException(`MLX engine request ${label} aborted`, 'AbortError');
-    if (this.supervisor?.coordinatesCapacity && !capacityProtected)
+    // The yield waits for the engine to go idle and then gives it to a model
+    // that is waiting for memory. A turn is the engine's active request from
+    // `withEngineTurn` on, so a request made inside one would wait for its own
+    // turn to end. A one-shot's prefix warm did: with another model waiting,
+    // it sat here until the turn's budget ran out, never reached the engine,
+    // and held the waiting model up for as long.
+    if (this.supervisor?.coordinatesCapacity && !capacityProtected && !this.insideEngineTurn())
       await this.supervisor.yieldForWaitingCapacity(signal);
     return this.engineGate.acquire(label, signal, onWait, priority);
   }
@@ -1144,7 +1169,11 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     );
   }
 
-  private async sendAndWaitInner(prompt: string, opts?: SendAndWaitOpts): Promise<string> {
+  private async sendAndWaitInner(sentPrompt: string, opts?: SendAndWaitOpts): Promise<string> {
+    // `sentPrompt` is what the model gets; every lexical reading of the turn
+    // below uses `prompt`, the same text without the untrusted excerpts the
+    // chat layer prepended (see SendAndWaitOpts.classifierText).
+    const prompt = opts?.classifierText ?? sentPrompt;
     // Fail fast if the supervisor already saw mlx_lm.server die at
     // startup. The httpd process can keep returning 200 on /health
     // after `_generate` raises, so without this check we'd spend the
@@ -1176,11 +1205,11 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     // pre-existing message count so the sequence in the log unambiguously
     // shows whether the prior assistant reply landed in `this.messages`
     // before this turn started.
-    log.info(`turn#${seq} START prompt=${prompt.length}c msgs=${this.messages.length}`);
+    log.info(`turn#${seq} START prompt=${sentPrompt.length}c msgs=${this.messages.length}`);
 
     const continueFromToolResult = opts?.continueFromToolResult === true;
     if (continueFromToolResult) {
-      if (prompt.length > 0 || (opts?.attachments?.length ?? 0) > 0) {
+      if (sentPrompt.length > 0 || (opts?.attachments?.length ?? 0) > 0) {
         throw new Error(
           '[Mac AI] a tool-result continuation cannot include a new prompt or attachments',
         );
@@ -1190,7 +1219,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         throw new Error('[Mac AI] a tool-result continuation requires a trailing tool result');
       }
     }
-    const userMsg: ChatMessage = { role: 'user', content: prompt };
+    const userMsg: ChatMessage = { role: 'user', content: sentPrompt };
     if (opts?.attachments && opts.attachments.length > 0) {
       if (!this.supportsImageInput)
         throw new Error(
@@ -1331,10 +1360,12 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     // never reaching write_file. See ToolRepeatTracker docstring for
     // the threshold rationale.
     const repeatTracker = new ToolRepeatTracker();
-    const deliverableReadPaceTracker = DeliverableReadPaceTracker.fromUserText(
-      prompt,
-      opts?.fileTurnIntent,
-    );
+    const deliverableReadPaceTracker = DeliverableReadPaceTracker.forTurn({
+      text: prompt,
+      intent: opts?.fileTurnIntent,
+      knownTools: knownToolNames,
+      step: this.deps.activeCraftbookStep,
+    });
     const deliverableReadySteer = DeliverableReadySteer.forStep(this.deps.activeCraftbookStep);
     // Per-turn `ask_user_question` guard. Once a question card lands
     // successfully, additional ask_user_question calls in the same
@@ -3379,7 +3410,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             }
           }
           this.turnPolicy.checkpoint();
-          requiredInputReads.push(...requiredInputsRead(call.function.name, args, output));
+          const openedInputs = requiredInputsRead(call.function.name, args, output);
+          requiredInputReads.push(...openedInputs);
           if (fileRepairTurn) {
             if (FILE_REPAIR_READ_TOOLS.has(call.function.name)) repairReadCalls++;
             repairReadPaths.push(...completeWorkspaceReadPaths(call.function.name, args, output));
@@ -3403,7 +3435,13 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           // same args while the model spins on planning prose" — the
           // narrative-spinning loop the user reported on Ada.
           const repeated = repeatTracker.recordCall(call.function.name, args, tracked.output);
-          const paced = deliverableReadPaceTracker?.recordCall(call.function.name, repeated.output);
+          const paced = deliverableReadPaceTracker?.recordCall(
+            call.function.name,
+            repeated.output,
+            {
+              requiredInput: opensOnlyRequiredInputs(openedInputs, requiredInputs),
+            },
+          );
           const readyFooter = await deliverableReadySteer?.footerFor(
             call.function.name,
             args,

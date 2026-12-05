@@ -182,6 +182,46 @@ export function scanToolArgsObject(fragment: string): ToolArgsField[] | null {
   return fields;
 }
 
+/**
+ * Read a string argument out of a streamed fragment, decoded, once its
+ * closing quote has arrived — a half-streamed path would flicker "ind",
+ * "index.h", "index.html" through the label.
+ *
+ * A key match cannot come from inside a string value: JSON escapes every
+ * quote there, so `"key"` followed by `:` only occurs as a real key, even
+ * in a tail that starts mid-string. `which` picks the first match (the
+ * opening of the arguments) or the last (the end of a stream that may hold
+ * an earlier call's arguments too).
+ */
+export function readToolArgsStringField(
+  fragment: string,
+  key: string,
+  which: 'first' | 'last' = 'first',
+): string | undefined {
+  const pattern = new RegExp(`"${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\s*:\\s*"`, 'g');
+  let found: string | undefined;
+  for (const m of fragment.matchAll(pattern)) {
+    const value = readString(fragment, m.index + m[0].length - 1);
+    if (!value.closed) continue;
+    found = value.text;
+    if (which === 'first') break;
+  }
+  return found;
+}
+
+/**
+ * Argument lookup for a live call. The head holds the opening of the
+ * arguments, where most models put the path; the tail holds the end, where
+ * it lands when a model writes `content` before `path` — past the head cap,
+ * and only once the content has finished.
+ */
+export function liveToolArgsReader(
+  head: string,
+  tail: string,
+): (key: string) => string | undefined {
+  return (key) => readToolArgsStringField(head, key) ?? readToolArgsStringField(tail, key, 'last');
+}
+
 /** Same block layout the persisted details disclosure uses. */
 function renderFields(fields: ToolArgsField[]): string {
   return fields
