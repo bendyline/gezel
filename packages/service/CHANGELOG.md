@@ -1,3 +1,17 @@
+## @bendyline/gezel-service [1.3.9](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-service%401.3.8...%40bendyline%2Fgezel-service%401.3.9) (2026-12-05)
+
+
+### Dependencies
+
+* **@bendyline/gezel:** upgraded to 1.3.9
+* **@bendyline/gezel-catalog:** upgraded to 1.3.9
+* **@bendyline/gezel-client:** upgraded to 1.3.9
+* **@bendyline/gezel-inference:** upgraded to 1.1.9
+* **@bendyline/gezel-mcp:** upgraded to 1.3.9
+* **@bendyline/gezel-script-runtime:** upgraded to 1.0.24
+* **@bendyline/gezel-script-stdlib:** upgraded to 1.1.24
+* **@bendyline/gezel-sdk:** upgraded to 1.1.24
+
 ## @bendyline/gezel-service [1.3.8](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-service%401.3.7...%40bendyline%2Fgezel-service%401.3.8) (2026-12-01)
 
 
