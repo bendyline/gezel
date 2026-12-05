@@ -1,4 +1,4 @@
-import type { MapRepoResponse } from '@bendyline/gezel';
+import { BUILTIN_TOOL_TO_GROUP, type MapRepoResponse } from '@bendyline/gezel';
 
 /**
  * Render the "Workspace map" prompt block from the content index's repo
@@ -20,6 +20,19 @@ const MAX_ENTRY_POINTS = 6;
 const PURPOSE_CAP = 200;
 /** Health renders only past this coverage — partial-sweep averages mislead. */
 const HEALTH_MIN_COVERAGE = 0.5;
+
+/**
+ * Whether a turn has any tool that looks at the workspace. The map only
+ * orients such a turn: a closing step that reads two artifacts and writes a
+ * note carried a map of a 2,300-file repository (2026-12-05).
+ */
+export function canLookAtWorkspace(tools: ReadonlySet<string>): boolean {
+  for (const name of tools) {
+    const group = BUILTIN_TOOL_TO_GROUP.get(name)?.id;
+    if (group === 'workspace-fs-read' || group === 'code-intel' || name === 'search') return true;
+  }
+  return false;
+}
 
 export function renderWorkspaceGestalt(
   map: MapRepoResponse,

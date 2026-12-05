@@ -131,6 +131,60 @@ describe('DeliverableReadPaceTracker', () => {
     });
   });
 
+  // pull-request-review's synthesis step, whose only writer is write_artifact,
+  // was told "Your next message MUST start with `write_file(…)`" (2026-12-05).
+  it('names the writer the turn has, for the step deliverable drawer', () => {
+    const artifactStep = DeliverableReadPaceTracker.forTurn({
+      text: '[Deliverable expected as a FILE at `notes.md`. Read the inputs, then write it.]',
+      knownTools: new Set(['read_artifact', 'write_artifact']),
+      step: { deliverableFile: 'tasks/44/pr-review.md', deliverableIsArtifact: true },
+    });
+    expect(artifactStep!.buildAbortMessage('llama.cpp')).toContain(
+      'write_artifact({ path: "notes.md"',
+    );
+
+    const fromStep = DeliverableReadPaceTracker.forTurn({
+      text: 'Write it now, first thing.',
+      knownTools: new Set(['read_artifact', 'write_artifact']),
+      step: { deliverableFile: 'tasks/44/pr-review.md', deliverableIsArtifact: true },
+    });
+    expect(fromStep!.buildAbortMessage('llama.cpp')).toContain(
+      'write_artifact({ path: "tasks/44/pr-review.md"',
+    );
+  });
+
+  it('names no call when the turn has no writer for the deliverable drawer', () => {
+    const tracker = DeliverableReadPaceTracker.forTurn({
+      text: '[Deliverable expected as a FILE at `review.md`. Read source, then write it.]',
+      knownTools: new Set(['read_file', 'write_artifact']),
+    });
+    const message = tracker!.buildAbortMessage('llama.cpp');
+    expect(message).not.toMatch(/write_file|write_artifact/);
+    expect(message).toContain('Write it next');
+    const warned = new DeliverableReadPaceTracker({
+      targetPath: 'review.md',
+      writer: null,
+      softWarningAt: 1,
+    }).recordCall('read_file', 'a');
+    expect(warned.output).toContain('Stop reading and write the expected file at `review.md`.');
+    expect(warned.output).not.toContain('next tool call must be');
+  });
+
+  it("does not count reads of the step's declared inputs", () => {
+    const tracker = new DeliverableReadPaceTracker({
+      targetPath: 'review.md',
+      softWarningAt: 2,
+      hardAbortAt: 3,
+    });
+    for (let i = 0; i < 4; i++) {
+      expect(tracker.recordCall('read_artifact', 'input', { requiredInput: true })).toMatchObject({
+        readCount: 0,
+        shouldAbort: false,
+      });
+    }
+    expect(tracker.recordCall('read_file', 'source').readCount).toBe(1);
+  });
+
   it('buildAbort splits the model corrective from a plain user summary', () => {
     const tracker = new DeliverableReadPaceTracker({
       targetPath: 'review.md',

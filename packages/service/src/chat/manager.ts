@@ -666,7 +666,7 @@ import {
   restoreFromWireTranscript,
   wireTranscriptIsPaired,
 } from './wire-transcript-checkpoint.js';
-import { renderWorkspaceGestalt } from './workspace-gestalt.js';
+import { canLookAtWorkspace, renderWorkspaceGestalt } from './workspace-gestalt.js';
 import { roleGetsWorkspaceOrientation } from './workspace-prompt-listing.js';
 
 const DEFAULT_PROJECT_ID = 'default';
@@ -717,6 +717,12 @@ const BACKGROUND_DRAIN_TIMEOUT_MS = 15_000;
  */
 const QUEUE_WAIT_FRESH_MS = 12_000;
 const DEFAULT_INTERACTIVE_RECALL_DEADLINE_MS = 2_000;
+/**
+ * The largest transcript a stepwise task carries into the same gezel's next
+ * step on a local engine (see `stepTranscriptWorthCarrying`). About 20 s of
+ * prefill on a 26B at 400 tokens a second.
+ */
+const STEPWISE_CARRIED_TRANSCRIPT_MAX_TOKENS = 8_000;
 /**
  * A live session quiet this long gives back its provider session and MCP
  * subprocesses (see `releaseIdleSessions`). Long enough that a conversation
@@ -2166,6 +2172,7 @@ export class ChatManager extends LocalEngineRuntime {
   ): Promise<string> {
     const index = this.contentIndexRef;
     if (!index) return '';
+    if (!canLookAtWorkspace(availableTools)) return '';
     const project = await this.store.getProject(projectId).catch(() => null);
     if (project?.indexingEnabled === false) return '';
     const cached = this.gestaltCache.get(projectId);
@@ -4756,6 +4763,44 @@ export class ChatManager extends LocalEngineRuntime {
    * workspace files, project about/mission). The seed just tells the gezel
    * "you've got it, start work."
    */
+  /**
+   * Whether a stepwise task's next step, owned by the same gezel, should
+   * continue the finished step's session. A step change rewrites the top of
+   * the prompt (the step and its tools), so a local engine reads the whole
+   * carried transcript again: a pull-request review's closing step carried
+   * 28k tokens to write a note from two small files, 70 s of prefill
+   * (2026-12-05). The transcript is carried after an evidence step, whose
+   * whole job is to put records in front of the next one, and while it is
+   * small; past that the step re-opens its own inputs in a fresh session.
+   */
+  private async stepTranscriptWorthCarrying(
+    prior: ChatSession,
+    task: Task | null,
+  ): Promise<boolean> {
+    if (!isLocalProvider(prior.providerName)) return true;
+    const finished = task?.craftbook.steps.find((step) => step.id === prior.stepId);
+    if (task && finished && stepTurnSteering(task, finished).action === 'evidence') return true;
+    const wire = await this.store
+      .readSessionWireTranscript(prior.gezelId, prior.id)
+      .catch(() => null);
+    if (!wire) return true;
+    const chars = wire.transcript.reduce(
+      (sum, entry) =>
+        sum +
+        entry.content.length +
+        ('toolCalls' in entry
+          ? entry.toolCalls.reduce((args, call) => args + call.arguments.length, 0)
+          : 0),
+      0,
+    );
+    const tokens = Math.ceil(chars / UNMEASURED_CHARS_PER_TOKEN);
+    if (tokens <= STEPWISE_CARRIED_TRANSCRIPT_MAX_TOKENS) return true;
+    log.info(
+      `[chat] task-session continuity: not carrying ${prior.id.slice(0, 8)} past step "${prior.stepId ?? '(unpinned)'}" — its ~${tokens}-token transcript costs more to re-read than the next step's inputs; opening a fresh session`,
+    );
+    return false;
+  }
+
   /** Whether a task (or the cron host that spawned it) runs on a schedule. */
   private async isScheduledTaskRecord(task: Task | null): Promise<boolean> {
     if (!task) return false;
@@ -4961,7 +5006,11 @@ export class ChatManager extends LocalEngineRuntime {
       (this.sendQueue.depth(previous.id) === 0 || generalistTask)
     ) {
       const prior = await this.store.getSession(args.gezelId, previous.id);
-      if (prior && taskTranscriptCompatible(prior, transcriptTarget)) {
+      if (
+        prior &&
+        taskTranscriptCompatible(prior, transcriptTarget) &&
+        (generalistTask || (await this.stepTranscriptWorthCarrying(prior, taskRecord)))
+      ) {
         session = prior;
         reusedAcrossSteps = true;
       } else if (prior && generalistTask) {
@@ -9250,9 +9299,14 @@ export class ChatManager extends LocalEngineRuntime {
           `session ${sessionId}: behavior ${preludeForTurn.behaviorId} fired — prepending prelude`,
         );
       }
+      // Untrusted context prepended below: saved pages, indexed excerpts and
+      // preview errors. The model reads it; classifiers of the turn must not
+      // (see `turnOwnText` and SendAndWaitOpts.classifierText).
+      const untrustedTurnContext: string[] = [];
       if (named) {
         // Nearer the person's words than indexed context: they asked about it.
         promptForTurn = `${named.prompt}\n\n${promptForTurn}`;
+        untrustedTurnContext.push(named.prompt);
         userMessage.inclusions = named.inclusions;
         log.info(
           `session ${sessionId}: ${named.inclusions.length} named item(s) given to the turn (${Buffer.byteLength(named.prompt, 'utf8')} bytes)`,
@@ -9260,6 +9314,7 @@ export class ChatManager extends LocalEngineRuntime {
       }
       if (projectRetrieval) {
         promptForTurn = `${projectRetrieval.prompt}\n\n${promptForTurn}`;
+        untrustedTurnContext.push(projectRetrieval.prompt);
         // Stamp the exact RAG byte size and per-source excerpts on the stored
         // user message so the UI can show both what this turn consulted and
         // what the model actually saw. The outer byte count also includes the
@@ -9295,6 +9350,7 @@ export class ChatManager extends LocalEngineRuntime {
         const previewBlock = formatPreviewLogPrelude(previewErrors);
         if (previewBlock) {
           promptForTurn = `${previewBlock}\n\n${promptForTurn}`;
+          untrustedTurnContext.push(previewBlock);
           log.info(
             `session ${sessionId}: ${previewErrors.length} live-preview runtime error(s) prepended to the turn`,
           );
@@ -9363,6 +9419,20 @@ export class ChatManager extends LocalEngineRuntime {
         return continuations === 0
           ? withCurrentDateTimeLine(promptForTurn, clockLine)
           : promptForTurn;
+      };
+      // The turn as the person and the runtime wrote it, without the
+      // untrusted context. A retrieved comment, "Save whatever is pending
+      // now.", read as an urgent write and armed the local loop's six-read
+      // stop in the middle of a pull-request synthesis (2026-12-05).
+      const turnOwnText = () =>
+        untrustedTurnContext.reduce(
+          (text, block) => text.replace(`${block}\n\n`, ''),
+          promptForTurn,
+        );
+      const classifierPrompt = (): string | undefined => {
+        const own = turnOwnText();
+        if (own === promptForTurn) return undefined;
+        return continuations === 0 ? withCurrentDateTimeLine(own, clockLine) : own;
       };
       let falseCapabilityDenialCorrected = false;
       const maxContinuations = resolveContinuationBudget(state);
@@ -9584,11 +9654,13 @@ export class ChatManager extends LocalEngineRuntime {
         // bonus for the consultation turn (one turn; negligible).
         const isAskTarget = this.isInflightAskTarget(sessionId);
         const yieldsToSwap = turnWaitsForEngineSwap(opts, isAskTarget);
+        const classifierText = classifierPrompt();
         const sendOpts: SendAndWaitOpts = {
           timeoutMs: turnTimeoutMs,
           ...(continuations === 0 && opts?.fileTurnIntent
             ? { fileTurnIntent: opts.fileTurnIntent }
             : {}),
+          ...(classifierText !== undefined ? { classifierText } : {}),
           ...(opts?.continuationMaxTokens
             ? { continuationMaxTokens: opts.continuationMaxTokens }
             : {}),
@@ -10279,7 +10351,7 @@ export class ChatManager extends LocalEngineRuntime {
           keurmeesterCaseToClose = null;
         }
         const noopConfirmationAccepted =
-          continuations === 0 && isNoopConfirmationResponse(promptForTurn, finalContent);
+          continuations === 0 && isNoopConfirmationResponse(turnOwnText(), finalContent);
         // A gate pause is terminal for this task turn and must remain
         // visible regardless of the continuation budget or engagement
         // mode. Persist the warning before retry/inspector gating.

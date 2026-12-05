@@ -4459,6 +4459,9 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
     );
 
     if (!autoAdvance) return { status: 'ready', task: prepared };
+    if (!(await this.setupDeliverablePassesGate(projectId, prepared, step.id))) {
+      return { status: 'ready', task: prepared };
+    }
     if (cascadeDepth + 1 > STEP_CASCADE_CAP) {
       log.warn(`[tasks] cascade cap (${STEP_CASCADE_CAP}) hit for ${prepared.ref}; pausing task.`);
       const paused = await this.setStatus(projectId, prepared.num, 'paused');
@@ -4478,6 +4481,38 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       { cause: 'auto' },
     );
     return { status: 'advanced', task: cascaded.task };
+  }
+
+  /**
+   * Whether a step's setup may advance it: true unless its completion gate
+   * would reject what the setup produced. Judged before completing, because
+   * a rejection there is answered as if a live turn heard it: the gate loops
+   * the step back to itself and dispatches nobody, so the task sat active
+   * with no one working on it. A step that fails here goes to its worker as
+   * if the setup had not offered to advance, with no gate attempt spent.
+   */
+  private async setupDeliverablePassesGate(
+    projectId: string,
+    task: Task,
+    stepId: string,
+  ): Promise<boolean> {
+    const step = task.craftbook.steps.find((candidate) => candidate.id === stepId);
+    if (!step?.gate) return true;
+    const gate = normalizeStepGate(step.gate);
+    if (gate.at !== 'completion') return true;
+    const outcome = await this.evaluateCompletionGate(projectId, task, step, gate).catch(
+      (err: unknown) => {
+        log.warn(
+          `[tasks] ${task.ref} step "${stepId}": gate check after setup failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return null;
+      },
+    );
+    if (outcome?.decision === 'approve') return true;
+    log.info(
+      `[tasks] ${task.ref} step "${stepId}": setup offered to advance but the gate would reject — handing the step to its worker`,
+    );
+    return false;
   }
 
   private async pauseForStepEntranceFailure(

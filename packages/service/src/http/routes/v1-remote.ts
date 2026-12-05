@@ -775,6 +775,9 @@ export function v1RemoteRoutes(ctx: EngineContext): Hono {
           timeoutMs: REMOTE_INFER_TIMEOUT_MS,
           ...(continueFromToolResult ? { continueFromToolResult: true } : {}),
           ...(body.fileTurnIntent ? { fileTurnIntent: body.fileTurnIntent } : {}),
+          ...(body.classifierText !== undefined && !continueFromToolResult
+            ? { classifierText: body.classifierText }
+            : {}),
           ...(body.attachments && body.attachments.length > 0
             ? {
                 attachments: body.attachments.map((a) => ({

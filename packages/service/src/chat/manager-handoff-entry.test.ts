@@ -1006,6 +1006,64 @@ describe('handoff seed wording', () => {
     );
   });
 
+  it('opens a fresh session for the next stepwise step once the carried transcript is large', async () => {
+    const task = await tasks.create('p1', {
+      title: 'Write a report, then summarize it',
+      description: 'Two artifact steps; the summary re-reads the report it needs.',
+      assignee: { kind: 'gezel', gezelId: 'worker' },
+      steps: [
+        { name: 'Write the report', prompt: 'Write report.md with write_artifact.' },
+        {
+          name: 'Summarize',
+          prompt: 'Read report.md with read_artifact, then write one task note.',
+        },
+      ],
+      createdBy: { kind: 'user' },
+    });
+    const [reportStep, summaryStep] = task.craftbook.steps;
+    await tasks.completeStep('p1', task.num, reportStep!.id);
+
+    const prior = await manager.createSession({
+      gezelId: 'worker',
+      projectId: 'p1',
+      taskRef: task.ref,
+      stepId: reportStep!.id,
+    });
+    prior.messages.push({
+      role: 'assistant',
+      content: 'Wrote the report.',
+      at: new Date().toISOString(),
+    });
+    prior.lastActivityAt = new Date().toISOString();
+    await store.writeSession(prior);
+    // The report step read about 16k tokens of source on its way to the file.
+    await store.writeSessionWireTranscript('worker', {
+      version: 1,
+      sessionId: prior.id,
+      providerName: 'llama-cpp',
+      savedAt: new Date().toISOString(),
+      inTurn: false,
+      basis: { count: prior.messages.length, digest: 'test' },
+      transcript: [
+        { role: 'user', content: 'Write the report.' },
+        { role: 'tool', content: 'x'.repeat(64_000), toolCallId: 'read-1' },
+        { role: 'assistant', content: 'Wrote the report.' },
+      ],
+    });
+
+    mock.script('Summary noted.');
+    const handoff = await manager.startHandoffSession({
+      gezelId: 'worker',
+      projectId: 'p1',
+      taskRef: task.ref,
+      stepId: summaryStep!.id,
+    });
+    await manager.drainBackground();
+
+    expect(handoff.sessionId).not.toBe(prior.id);
+    expect((await store.getSession('worker', prior.id))?.stepId).toBe(reportStep!.id);
+  });
+
   it('falls back to the anonymous wording without a previous gezel', async () => {
     const seed = await seedFor({});
     expect(seed).toContain('The previous step has been completed and handed step `report`');

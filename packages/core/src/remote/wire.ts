@@ -123,6 +123,8 @@ export const RemoteInferRequestSchema = z.object({
   volatileContext: z.string().optional(),
   /** Current turn's user text — may be '' on a tool-result continuation. */
   prompt: z.string(),
+  /** `prompt` without its untrusted context, for B's turn classifiers (`SendAndWaitOpts.classifierText`). */
+  classifierText: z.string().optional(),
   priorMessages: z.array(PriorMessageWireSchema).default([]),
   /** A's local bridge tool schemas — B advertises them, A executes them. */
   tools: z.array(ExternalToolSpecWireSchema).optional(),

@@ -326,6 +326,14 @@ while they stream.
   block instead (`recallPortableMemories` in
   [runtime/memory-recall.ts](../packages/core/src/runtime/memory-recall.ts)),
   within the same `contextBudgetCeiling`.
+- **Classifiers read the turn, not the context in front of it.** Indexed
+  excerpts, saved pages and preview errors are untrusted text the model reads.
+  `runSend` sends the provider the same prompt without them as
+  `SendAndWaitOpts.classifierText`, and the local loops' lexical classifiers
+  (file-write turns, read inputs, target paths, the read-pace budget) read that
+  instead. A retrieved code comment, `Save whatever is pending now.`, once made
+  a pull-request synthesis step read as an urgent file write and armed the
+  six-read stop in the middle of its procedure.
 - **Memories are notes, not evidence.** Every memory a model sees — recalled
   with a turn on either host, or returned by `search`, `search_memory` or
   `save_memory` — goes through one renderer,

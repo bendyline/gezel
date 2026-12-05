@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { promptReadInputs, unreadRequiredInputs } from './required-input-reads.js';
+import {
+  opensOnlyRequiredInputs,
+  promptReadInputs,
+  unreadRequiredInputs,
+} from './required-input-reads.js';
 
 const paths = (prompt: string) => promptReadInputs(prompt).map((input) => input.path);
 
@@ -63,5 +67,36 @@ describe('promptReadInputs', () => {
     expect(
       unreadRequiredInputs(required, [{ path: 'a.md', artifact: false }]).map((i) => i.path),
     ).toEqual(['b.md']);
+  });
+});
+
+describe('opensOnlyRequiredInputs', () => {
+  const required = [
+    { path: 'tasks/44/pr-review/synthesis-data.json', artifact: true },
+    { path: './src/a.ts', artifact: false },
+  ];
+
+  it('is true only when every opened file is a declared input in its drawer', () => {
+    expect(
+      opensOnlyRequiredInputs(
+        [{ path: 'tasks/44/pr-review/synthesis-data.json', artifact: true }],
+        required,
+      ),
+    ).toBe(true);
+    expect(opensOnlyRequiredInputs([{ path: 'src/a.ts', artifact: false }], required)).toBe(true);
+    expect(
+      opensOnlyRequiredInputs(
+        [
+          { path: 'src/a.ts', artifact: false },
+          { path: 'src/b.ts', artifact: false },
+        ],
+        required,
+      ),
+    ).toBe(false);
+    expect(opensOnlyRequiredInputs([{ path: 'src/a.ts', artifact: true }], required)).toBe(false);
+  });
+
+  it('is false for a call that opened nothing', () => {
+    expect(opensOnlyRequiredInputs([], required)).toBe(false);
   });
 });

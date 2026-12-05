@@ -586,4 +586,51 @@ describe('advanceTaskStepText first paragraph', () => {
       'Finished "Draft the posts". It is complete.',
     );
   });
+
+  // pull-request-review's whole closing reply was "Finished "Deliver the
+  // verdict". It is complete." (2026-12-05).
+  it('names the verdict and where the result is when the task finishes', () => {
+    const review = {
+      projectId: 'squisq',
+      num: 44,
+      ref: 'squisq/44',
+      title: 'Pull Request Review',
+      status: 'complete',
+      craftbook: {
+        id: 'pull-request-review',
+        name: 'Pull Request Review',
+        steps: [
+          {
+            id: 'collect',
+            name: 'Merge the batch ledgers',
+            completedAt: '2026-12-05T01:13:52.968Z',
+            advanceWhen: { file: 'tasks/44/pr-review-coverage.json', artifact: true },
+          },
+          {
+            id: 'report',
+            name: 'Synthesize the review',
+            completedAt: '2026-12-05T01:16:12.157Z',
+            advanceWhen: { file: 'tasks/44/pr-review.md', artifact: true },
+          },
+          { id: 'done', name: 'Deliver the verdict', completedAt: '2026-12-05T01:19:26.686Z' },
+        ],
+      },
+    } as unknown as Task;
+    const note =
+      'PR #145 — Verdict: approve — 0 findings (0 critical, 0 major, 0 minor, 0 nit) — coverage 5/5\n\nThe PR adds a fallback.';
+
+    const line =
+      advanceTaskStepText('squisq/44', 'done', review, { closingNote: note }).split(/\n\s*\n/)[0] ??
+      '';
+
+    expect(line).toBe(
+      'Finished "Deliver the verdict". It is complete. PR #145 — Verdict: approve — 0 findings (0 critical, 0 major, 0 minor, 0 nit) — coverage 5/5. The result is in `tasks/44/pr-review.md` in the artifacts drawer.',
+    );
+    expect(line.length).toBeLessThanOrEqual(280);
+  });
+
+  it('adds nothing to a step that does not finish the task', () => {
+    const line = firstParagraph(advanced('active', 'publish'));
+    expect(line).toBe('Finished "Draft the posts". Next: "Publish".');
+  });
 });

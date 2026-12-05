@@ -155,6 +155,79 @@ describe('TaskManager phase hooks — onEnter with autoAdvanceOnSuccess', () => 
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  // A merge step's setup that says it is done, against a gate that checks
+  // what the setup wrote. pull-request-review's `collect` (2026-12-05).
+  async function createGatedSetupTask() {
+    const handoff = vi.fn(async () => {});
+    tasks.setStepActivatedHook(handoff);
+    const run = vi.fn(async () => ({
+      id: 'merge-ledger',
+      projectId: 'default',
+      scriptName: 'merge-ledger',
+      startedAt: new Date().toISOString(),
+      finishedAt: new Date().toISOString(),
+      status: 'ok' as const,
+      trigger: { kind: 'manual' as const, userInitiated: true as const },
+      inputs: {},
+      output: { ok: true, complete: true },
+      calls: [],
+      logs: '',
+    }));
+    tasks.setScriptRunner({ run } as unknown as ScriptRunner);
+    const task = await tasks.create('default', {
+      title: 'Merge then report',
+      assignee: { kind: 'user' },
+      steps: [
+        { id: 'scan', name: 'Scan', assignee: { kind: 'user' } },
+        {
+          id: 'collect',
+          name: 'Merge the ledger',
+          assignee: { kind: 'user' },
+          onEnter: {
+            name: 'merge-ledger',
+            scope: 'standard',
+            autoAdvanceWhen: { op: 'equals', field: 'complete', value: true },
+          },
+          gate: {
+            at: 'completion',
+            checks: [{ kind: 'minBytes', file: 'ledger.json', bytes: 2, artifact: true }],
+            onReject: 'collect',
+            maxAttempts: 3,
+          },
+        },
+        { id: 'report', name: 'Report', assignee: { kind: 'user' } },
+      ],
+    });
+    return { task, handoff };
+  }
+
+  it('advances on setup alone when the gate passes what the setup wrote', async () => {
+    const { task, handoff } = await createGatedSetupTask();
+    await store.writeProjectArtifact('default', 'ledger.json', '{"complete":true}');
+
+    const result = await tasks.completeStep('default', task.num, 'scan');
+
+    expect(result.activeStepId).toBe('report');
+    expect(handoff).toHaveBeenCalledWith(
+      expect.objectContaining({ newStep: expect.objectContaining({ id: 'report' }) }),
+    );
+  });
+
+  it('hands the step to its worker, with no gate attempt spent, when the gate would reject', async () => {
+    const { task, handoff } = await createGatedSetupTask();
+
+    const result = await tasks.completeStep('default', task.num, 'scan');
+
+    expect(result.status).toBe('active');
+    expect(result.activeStepId).toBe('collect');
+    const collect = result.craftbook.steps.find((s) => s.id === 'collect')!;
+    expect(collect.gateAttempts ?? 0).toBe(0);
+    expect(collect.onEnterCompletedAt).toBe(collect.lastActivatedAt);
+    expect(handoff).toHaveBeenCalledWith(
+      expect.objectContaining({ newStep: expect.objectContaining({ id: 'collect' }) }),
+    );
+  });
+
   it('pauses before handoff when entry-step setup fails', async () => {
     tasks.setScriptRunner({
       run: async () => ({
