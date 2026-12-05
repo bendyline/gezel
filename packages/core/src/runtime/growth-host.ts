@@ -154,10 +154,12 @@ export async function handlePortableGrowthRoute(
 /**
  * A growth proposal's model call: deferrable housekeeping in the background
  * lane, so it waits for a quiet engine and never holds up a person's turn.
+ * Memory extraction uses it too, under its own job label.
  */
 export async function portableGrowthCompletion(
   host: Pick<PortableGrowthHost, 'engine' | 'inference' | 'growthCalls' | 'resolveKlerkModel'>,
   prompt: string,
+  job = 'Scribe · growth',
 ): Promise<string> {
   const controller = new AbortController();
   host.growthCalls.add(controller);
@@ -166,7 +168,7 @@ export async function portableGrowthCompletion(
       lane: 'background',
       ambient: true,
       actorLabel: 'Scribe',
-      job: 'Scribe · growth',
+      job,
       signal: controller.signal,
     });
     try {

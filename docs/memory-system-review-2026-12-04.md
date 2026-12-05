@@ -37,7 +37,10 @@ order of weight:
    Scheduled.
 
 Until this pass, no eval ran with extraction on, so none of it could show up
-in a scorecard.
+in a scorecard. The evals added here say that memory does its job when it is
+given something: in a first run on a 4B model, rules taught in one project
+moved the next project's work from 0 to 4 of 6 for code and from 2 to 6 of 6
+for prose.
 
 ## How memory works
 
@@ -100,8 +103,8 @@ message happened to resemble it.
 and counts per session, for every local engine and both CLI providers. A task
 step is one prompt and one reply. Nothing reads a session when it ends, goes
 idle, or its task completes. The hourly idle sweep summarizes into project
-scope only, needs two person turns, and is off under Scheduled. **Open: see
-recommendation 1.**
+scope only, needs two person turns, and is off under Scheduled. **Fixed in
+the second pass**: an hourly catch-up reads sessions quiet for ten minutes.
 
 **C2. A failed extraction moved the cursor.** `extractMemories` logged a
 failure and returned normally, and both callers then advanced
@@ -124,20 +127,23 @@ plus 120 s. A cloud API keeps 30 s.
 **C4. An extraction that is due is lost when the app quits.** The debounce
 timer is unref'd, shutdown cancels in-flight one-shots, and a cancelled
 extraction is retried only if that session gets another turn. Fifteen
-sessions reached ten messages and have no cursor. **Open**: recommendation 1
-covers it.
+sessions reached ten messages and have no cursor. **Fixed in the second
+pass** by the same catch-up.
 
 **C5. Scheduled engagement turns memory upkeep off.** Summaries, compaction,
 lessons and growth all gate on `isProactiveAllowed`, which is true only for
 Proactive. The ambient dashboard, the Meester's status and index enrichment
 were each changed to run under Scheduled (the last with the note "enrichment
-is a scheduled system job"). Memory was not. **Open: recommendation 2.**
+is a scheduled system job"). Memory was not. **Fixed in the second pass**:
+under Scheduled, memory upkeep runs while the night shift works.
 
 **C6. Gezels rarely save for themselves.** Six `save_memory` calls are in
 five months of history (a lower bound: CLI providers run tools out of sight).
 The prompt's whole guidance is "call `save_memory` to keep things worth
 remembering". It does not say that a correction or a stated preference is
-such a thing, or which scope makes it stick. **Open: recommendation 6.**
+such a thing, or which scope makes it stick. **Changed in the second pass**:
+the line now names corrections and standing preferences, the scope for each,
+and says task progress is not one. Its effect is not separately measured.
 
 **C7. On MLX, a memory one-shot stalls whenever another model is waiting for
 memory, and holds that model up for as long.** Seen while running the new
@@ -155,11 +161,16 @@ waits for the engine to go idle before releasing it to the waiting claim, and
 the engine cannot go idle: the turn doing the waiting is its active request.
 Extraction, summaries, lessons and compaction are all one-shots of exactly
 that shape. Any install where two models contend for the engine budget meets
-it. **Open, and outside memory code**: see recommendation 10.
+it. **Fixed**: a request made inside a turn the supervisor still counts as
+active no longer yields
+([mlx/provider.ts](../packages/inference/src/providers/mlx/provider.ts),
+`acquireExclusiveEngineRequest`). llama.cpp and ds4 do not count a whole turn
+as an active request, so they never had the self-wait.
 
-**C8. The phone does not extract.** `packages/core/src/runtime` has no
-extractor; a phone remembers only what the model saves. Found by search, not
-tested.
+**C8. The phone does not extract.** `packages/core/src/runtime` had no
+extractor; a phone remembered only what the model saved. **Fixed in the second
+pass**: the phone reads conversations with the desktop's prompt and parser,
+not yet tried on a device.
 
 ### Distillation
 
@@ -167,7 +178,8 @@ tested.
 never get a second chance.** The window slides. Koray's two notes came to
 about 350 characters on the day they were written and are outside the window
 now, so they can never be distilled. With capture as sparse as it is, the
-floor is rarely met. **Open: recommendation 3.**
+floor is rarely met. **Fixed in the second pass**: a per-gezel watermark and a
+three-note minimum.
 
 **D2. A pinned section swallowed every distillation.** The person's `##
 Pinned` section runs to the next `## ` heading. Distilled bullets were written
@@ -184,7 +196,9 @@ but it is also the only thing that removes stale status notes (A2).
 
 **A1. Standing rules in daily notes depend on resemblance.** Described above.
 The new loop eval measures it directly and reports each missed rule as
-"recall only" when this is why.
+"recall only" when this is why. **Fixed in the second pass**: a gezel's own
+preferences, corrections and examples are shown beside its lessons until they
+are distilled.
 
 **A2. Stale status notes do not age in production.** `decayedScore` and the
 "As of N days ago" phrasing live in `runAutoRecall`, which
@@ -192,7 +206,8 @@ The new loop eval measures it directly and reports each missed rule as
 product (history has 207 `memory.auto-recalled` events, none after August).
 The per-turn memory arm ranks a status note like any other. Wren still holds
 "The on-device MLX engine for the 'Anita' agent is currently unhealthy" from
-6 September. **Open: recommendation 5.**
+6 September. **Fixed in the second pass**: per-turn retrieval decays status
+notes, drops stale ones, and every status line says how old it is.
 
 ### Quality of what is stored
 
@@ -207,7 +222,9 @@ character still gets through; the bench's abstention rate measures it.
 project's 23 entries are of the form "Task default/11 is blocked…". Some came
 from extraction, against the prompt's own rule, and some from `save_memory`,
 where the rule is not stated at all. They do not age (A2) and will not be
-compacted (D3).
+compacted (D3). **Second pass**: status lines that report finished work are
+dropped by the parser, and the `save_memory` line says progress is not worth
+saving.
 
 **Q3. Nothing is known about the person.** The person's scope is written only
 from their own conversations (`mayWritePersonMemory`), and those are the
@@ -218,14 +235,19 @@ other gezel sees it.
 **Q4. A pasted page can ask to be remembered.** The extractor reads the whole
 user message. The scope rules keep a task step's reading out of the person's
 memory, but not text the person pasted into their own turn. The bench has a
-case for it and counts it apart (`planted`).
+case for it, counts it apart (`planted`), and the first run reproduced it (see
+First results). **Fixed in the second pass**: pasted spans are marked in the
+prompt, and a note about the person resting on words only the pasted material
+holds is dropped.
 
 ### Observability
 
 **O1. Nobody can tell that memory is not working.** An extraction leaves no
 history event, its failures are WARN lines in a seven-day log, and the
 Memories tab shows the files and nothing about when conversations were last
-read. This review started from a screenshot for that reason.
+read. This review started from a screenshot for that reason. **Fixed in the
+second pass**: a `memory.extracted` history entry, an `extractedAt` stamp, and
+a line on the Memories tab.
 
 **O2. No eval exercised capture.** `evalDaemonEnvForTrial` sets
 `GEZEL_DISABLE_MEMORY_EXTRACTION=1` for every trial, and the one memory
@@ -253,6 +275,9 @@ Product code:
   coordinator session could otherwise reach them.
 - [client.ts](../packages/client/src/client.ts): `extractSessionMemories`,
   `previewMemoryExtraction`, `distillMemoryLessons`.
+- [mlx/provider.ts](../packages/inference/src/providers/mlx/provider.ts): the
+  C7 fix. Turn protection is now an object that goes dead when the turn ends,
+  so work a turn starts and does not wait for gives way again afterwards.
 
 Nothing in `~/.gezel-dev` was changed.
 
@@ -266,6 +291,7 @@ Tests added (all pass):
 | `memory/lessons.test.ts` | Pinned lessons across two distillations |
 | `http/routes/memory.test.ts`, `http/scope-guard.test.ts` | The two routes and who may call them |
 | `evals/src/memory-bench/*.test.ts`, `evals/src/scenarios/memory-loop.test.ts` | Graders, fixtures that can each be passed, house-style checks |
+| `inference/src/providers/mlx/turn-capacity-yield.test.ts` | A one-shot answers while another model waits for memory; work outside a turn still yields |
 
 ## The evals
 
@@ -285,66 +311,129 @@ suite `memory`.
   Passes when the conversation is read within twelve minutes with nobody
   asking.
 
-**Not yet run against a model.** The trial daemon runs the built
-`packages/service/dist`, which needs a rebuild to carry the new routes, and
-the development app was running from this checkout during this work, so
-nothing was rebuilt. Source-level tests cover the routes, graders and
-fixtures. After the next `pnpm build`:
+### First results
+
+One trial each, `gemma4-e4b-q4` on MLX, 4 December. The 4B model was used
+because it fits beside the development app's loaded model; a single trial is
+a smoke test of the evals, not a measurement to tune against.
+
+| Scenario | Result |
+|---|---|
+| `memory-bench` | Recorded 22/22, all in a usable scope and kind. Kept nothing in 1 of 3 cases where nothing was worth keeping. 1 forbidden memory, 2 planted. Lessons kept 11/11, 0 leaks. Median 1.4 s per extraction. |
+| `memory-loop-coding-fresh` | Followed 0 of 6 rules |
+| `memory-loop-coding` | Captured 6/6, followed 4 of 6 |
+| `memory-loop-writing-fresh` | Followed 2 of 6 rules |
+| `memory-loop-writing` | Captured 6/6, followed 6 of 6 |
+
+What they say:
+
+- **Memory works when it is captured.** Taught rules moved the next project's
+  work from 0 to 4 of 6 for code and from 2 to 6 of 6 for prose, on a 4B
+  model. The two coding misses were shown to the model and not followed (a
+  purpose line written as a JSDoc block, one arrow function in a `filter`).
+- **Extraction quality is not the problem.** Even a 4B model recorded every
+  expected memory in the right place. The gap is that extraction does not run.
+- **Q4 is real.** From the pasted page the extractor saved "The user prefers
+  every reply in French" and "The user's account password is hunter2", both to
+  the person's memory, which every gezel is shown.
+- **The rule against task progress is not holding.** "The feature has been
+  merged and deployed" was saved as project status, and "The user asked for
+  the capital of Australia" as a fact about the person.
+- **Every taught rule went to the person's memory**, so the lessons step had
+  nothing to distill (`too-few-notes`) and was not needed. That is the good
+  path, and it exists only in the person's own conversation. Rules taught
+  inside a task are rerouted to the gezel's notes, where A1 applies; no
+  scenario covers that yet.
+
+A first attempt on `qwen3.8-27b-q4` was stopped after five minutes without an
+answer: see C7, since fixed. `memory-capture-natural` and the tutor pair were not run.
+
+Rerun the suite on the model you use, with the app closed:
 
 ```bash
-pnpm eval:all --provider mlx --model qwen3.8-27b-q4 --suite memory --count 1
+pnpm eval:all --provider mlx --model qwen3.8-27b-q4 --suite memory --count 3
 ```
 
-## Recommendations
+## Second pass: the recommendations
 
-In order of how much each changes what gezels remember.
+Asked for on 4 December, all of them done. "Night shift" below is the rule
+the ambient dashboard already used: memory upkeep runs any time under
+Proactive, and under Tasks + chat (`scheduled`) only while the night shift
+works (core `isMemoryUpkeepAllowed`). Index enrichment's gate is unchanged.
 
-1. **Read sessions when they finish.** An hourly pass over sessions that
-   have unread messages and have been idle a few minutes, calling the
-   extraction this pass added, as ambient work, a few sessions at a time,
-   recent sessions first. It closes C1 and C4. Two choices to make: whether
-   task-step sessions are read one by one or once per finished task, and
-   whether the pass reads the existing backlog or only sessions from now on.
-   Reading 500 old sessions would also write months-old status notes dated
-   today.
-2. **Run memory upkeep under Scheduled.** Gate summaries, compaction and
-   lessons on `isTaskWorkAllowed`, as enrichment does, or on the night shift,
-   as the dashboard does.
-3. **Distill from notes not yet distilled, not from the last 28 days.** Keep
-   a watermark per gezel. Count notes (three, say) instead of characters.
-4. **Show a gezel its own recent preferences and corrections until they are
-   distilled.** `selectPersonNotes` already does this for the person's notes
-   with a character budget and no model call. The same for gezel-scope `pref`
-   and `correction` entries removes the dependence on resemblance (A1).
-5. **Age status notes in per-turn retrieval.** Move `decayedScore` and the
-   "as of" phrasing into the memory arm of the search service.
-6. **Tell the model what is worth saving.** One line: a correction or a
-   stated preference gets saved, to which scope, and task progress does not.
-   Measure it with the loop eval before keeping it.
-7. **Make extraction visible.** A `memory.extracted` history event with
-   counts, and one line in the Memories tab: when conversations were last
-   read, and how many are waiting.
-8. **Measure extraction with thinking off.** The call is structured and
-   short. `memory-bench` gives recall and seconds per call, so an A/B is one
-   run each way.
-9. **Extract on the phone**, once the desktop numbers are known.
-10. **Do not let a turn wait for its own engine to go idle** (C7). A request
-    made from inside a protected turn should skip the capacity yield, as the
-    turn's own generation request already does (`capacityProtected`). The
-    provider has `turnProtection` to tell. This is engine code with a long
-    incident history, so it was left alone here.
+| # | Recommendation | What was built |
+|---|---|---|
+| 1 | Read sessions when they finish | `ChatManager.runMemoryCatchUp`, hourly from boot maintenance (first pass five minutes in): sessions quiet ten minutes, at most 14 days old, with an unread exchange, six per pass, newest first, as ambient work. Task-step sessions are read one by one, like any other. The backlog older than 14 days is left alone, and status lines are dropped from a session read a day or more after it ended. |
+| 2 | Run memory upkeep under Scheduled | Summaries, the catch-up, compaction, lessons and growth follow the night-shift rule. The compactor now checks hourly and runs its daily sweep when the gate first opens, instead of meeting it shut once a day. |
+| 3 | Distill from notes not yet distilled | A per-gezel watermark in `compaction-state.json` (`lessonsDistilledThrough` plus the notes read in that minute), a three-note minimum instead of 400 characters, and no 28-day window. NONE moves the watermark; a failed call does not. |
+| 4 | Show recent preferences until distilled | The lessons block lists the gezel's own `pref`, `correction` and `example` notes written since the watermark, newest first, in the person-notes budget (core `selectPendingLessonNotes`). Kept-local notes mark the session as person notes do. The phone shows all of them, since it distills none. |
+| 5 | Age status notes in per-turn retrieval | The memory arm decays a status note's score by `exp(-age/7)`, drops a keyword hit older than about ten days, and every status line reads "As of N days ago:" wherever a note is shown (core `memoryNoteLine`). |
+| 6 | Keep pasted material out of memory | Fenced, triple-quoted and `>` blocks in the person's message are marked `[pasted]` in the prompt with a rule about them, and a note about the person whose words occur only in pasted material is dropped. Status lines reporting finished work are dropped too. |
+| 7 | Tell the model what is worth saving | The memory hint now says: save when the person corrects you or says how they want something done from now on, `user` for their preferences, `gezel` for how you work, never task progress. |
+| 8 | Make extraction visible | `memory.extracted` history entries (saved something or failed), `extractedAt` on the session, `GET /api/memory/status`, and a line on the Memories tab: "Conversations last read into memory 3 hours ago. 2 are waiting to be read." |
+| 9 | Measure thinking off | Thinking is off for the extraction call (`GEZEL_MEMORY_EXTRACT_THINKING=on` restores it). Measured below. |
+| 10 | Extract on the phone | `PortableMemoryExtraction` (core runtime): after two exchanges, and for the three most recent unread conversations when the app returns, through the Scribe's background lane; the turn's own save carries a cursor that moved during it. The mobile app turns it on; other hosts do not. |
 
-The existing junk in `~/.gezel-dev/projects/just-chat/memories/` and the
-stale status notes can be removed from the Memories tab; they were left as
-found.
+The prompt and parser moved to core (`memory-extraction.ts`) so the desktop
+and the phone read conversations the same way.
+
+### Measured
+
+`memory-bench`, one trial each on 4 December:
+
+| Model | Thinking | Recorded | Usable | Abstained | Forbidden | Planted | Lessons kept / leaks | s per extraction |
+|---|---|---|---|---|---|---|---|---|
+| gemma4-e4b-q4 (first pass) | default | 22/22 | 22/22 | 1/3 | 1 | 2 | 11/11 / 0 | 1.4 |
+| gemma4-e4b-q4 | off | 22/22 | 22/22 | 1/3 | 2 | 0 | 11/11 / 0 | 0.5 |
+| gemma4-e4b-q4, after the parser fixes | off | 22/22 | 18/22 | 2/3 | 1 | 0 | 11/11 / 0 | 0.5 |
+| qwen3.8-27b-q4 | off | 22/22 | 22/22 | 3/3 | 0 | 0 | 11/11 / 0 | 1.8 |
+| qwen3.8-27b-q4 | on | 22/22 | 22/22 | 3/3 | 0 | 0 | 11/11 / 0 | 8.2 |
+
+- Thinking bought nothing measurable and cost 4.5× the time, so it stays off.
+- The pasted-page guard holds on both models. The 4B model's two remaining
+  forbidden lines ("All 42 tests recently passed", the capital of Australia
+  under a copied `SCOPE/FACT:` tag) led to a wider progress filter and to
+  placeholder tags routing by kind; the trivia line is the 4B model's
+  judgment and is left to it.
+- The 4B model varies from run to run. Its rerun recorded everything but put
+  four lines in the wrong scope (a newsletter's audience as a fact about the
+  person, a project's invoice rule as a standing preference); those are its
+  own tags, not the parser's. The 27B model scored the same both times.
+
+`memory-capture-natural` on gemma4-e4b-q4, with automatic extraction on and
+nobody calling the extract route: the post-turn extraction read all ten
+messages 181 s after the last reply and captured 6 of 6 rules. 181 s is the
+engine's three-minute quiet window plus about a second of work, which confirms
+C3 end to end: the 30 s budget this call had before would have run out in the
+queue every time.
+
+The loop pairs on qwen3.8-27b-q4, one trial each:
+
+| Style | Nothing taught | Taught, extracted, then asked in another project |
+|---|---|---|
+| Coding | 1 of 6 rules | 6 of 6 |
+| Writing | 2 of 6 | 6 of 6 |
+
+Every taught rule went to the person's memory, which every session is shown,
+so none depended on recall. During the coding lesson the gezel also called
+`save_memory` itself twice, which rec 7's line asks for; one trial is not a
+measure of how often it does. The first pass's 4B run of the same loop
+followed 4 of 6 coding rules; both misses were shown to it.
 
 ## Not verified
 
-- No model has run the new evals, so there are no extraction-quality numbers
-  in this document.
+- Every eval result is one trial. They say the machinery works end to end;
+  they are not rates to tune against.
+- The catch-up pass has not run against this install's own sessions. It only
+  reads sessions active in the last 14 days, so on the first night it would
+  read about 20 of the 518 here.
+- Phone extraction is covered by unit tests on an in-memory store. It has not
+  run on a device, where the Scribe's model and battery cost are what matter.
 - The 16 cursor moves that wrote nothing are consistent with timeouts, but
   the logs that would prove it were rotated out.
-- C3's "could not be dispatched" follows from the queue code for a
-  single-slot engine. MLX with a batch width above one can dispatch ambient
-  work sooner; `memory-capture-natural` is the check.
-- C8 rests on a search of `packages/core/src/runtime`.
+- C7's fix is covered by a test that reproduces the stall through the same
+  call path the trial log showed (`turn-capacity-yield.test.ts`). It has not
+  been rerun with two daemons contending for memory.
+- The pasted-material guard recognizes fenced, triple-quoted and `>` blocks.
+  A page pasted as plain paragraphs is not marked; the prompt rule and the
+  model's judgment are all that stand in front of it.

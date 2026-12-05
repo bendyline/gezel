@@ -34,6 +34,7 @@ import {
   isAnswerEnvelope,
   isOwnerStep,
   leanSession,
+  lessonsWithPendingNotes,
   mainContentParamKey,
   plainRoleTitle,
   projectHoldsCode,
@@ -46,7 +47,9 @@ import {
   resolvePromptFootprint,
   resolveSocialMode,
   routingRequestText,
+  selectPendingLessonNotes,
   selectPersonNotes,
+  shownPendingLessonEntries,
   shownPersonNoteEntries,
   stateAnswerTool,
   stepDeliverableTarget,
@@ -90,6 +93,7 @@ import {
   type ChatMessage,
   type ChatMessageToolCall,
   type ChatSession,
+  type ChatSessionSummary,
   type ClaudePermissionMode,
   type CodexPermissionMode,
   type ExpectedDeliverable,
@@ -136,6 +140,7 @@ import {
   isEngagementAllowed,
   isItemFocus,
   isLocalProvider,
+  isMemoryUpkeepAllowed,
   isOutsideInInternalPath,
   isProactiveAllowed,
   isScheduledRunSession,
@@ -234,6 +239,7 @@ import {
   isCancelledExtraction,
   mayWritePersonMemory,
 } from '../memory/extractor.js';
+import { lessonsWatermark, readMemoryMaintenanceState } from '../memory/maintenance-state.js';
 import type { MemoryManager } from '../memory/manager.js';
 import { renderRecallBlock, runAutoRecall } from '../memory/recall.js';
 import { markSessionSummarized, summarizeSessionForMemory } from '../memory/summarizer.js';
@@ -1900,6 +1906,8 @@ export class ChatManager extends LocalEngineRuntime {
    * after every turn.
    */
   private readonly extractionRetryNotBefore = new Map<string, number>();
+  /** Whether the night shift is working; see {@link setNightShiftProbe}. */
+  private nightShiftActive: () => boolean = () => false;
   protected declare readonly store: Store;
   private readonly events: ChatEventBus;
   private readonly contextCompactor: ContextCompactor;
@@ -8164,7 +8172,7 @@ export class ChatManager extends LocalEngineRuntime {
       if (record.visitorAccess) return;
       const config = await this.store.readConfig();
       if (config.summarization?.enabled === false) return;
-      if (!isProactiveAllowed(config)) return;
+      if (!isMemoryUpkeepAllowed(config, { nightShiftActive: this.nightShiftActive() })) return;
       await summarizeSessionForMemory({
         record,
         ...keptTagOf(record),
@@ -8195,7 +8203,7 @@ export class ChatManager extends LocalEngineRuntime {
   async runIdleSummarizationSweep(): Promise<void> {
     const config = await this.store.readConfig();
     if (config.summarization?.enabled === false) return;
-    if (!isProactiveAllowed(config)) return;
+    if (!isMemoryUpkeepAllowed(config, { nightShiftActive: this.nightShiftActive() })) return;
     const idleHours = config.summarization?.idleHours ?? 24;
     const cutoffMs = Date.now() - idleHours * 60 * 60 * 1000;
     const summaries = await this.store.listSessions();
@@ -10999,7 +11007,7 @@ export class ChatManager extends LocalEngineRuntime {
             .then(async (result) => {
               // A failed extraction read nothing. Advancing the cursor over
               // it dropped those messages from memory for good.
-              if (!this.noteExtractionOutcome(sessionId, result)) {
+              if (!this.noteExtractionOutcome(snap, result, 'turn')) {
                 memLog.debug(`extract#${tag} END failed afterMs=${Date.now() - memT0}`);
                 return;
               }
@@ -14024,7 +14032,7 @@ export class ChatManager extends LocalEngineRuntime {
                 personMemory: false,
                 debug: this.debug,
               });
-              if (!this.noteExtractionOutcome(sessionId, result)) return;
+              if (!this.noteExtractionOutcome(snap, result, 'turn')) return;
               await this.store.mutateSession(snap.gezelId, snap.id, (fresh) => {
                 const freshFingerprint = createHash('sha256')
                   .update(JSON.stringify(fresh.messages.slice(0, messagesAtTime)))
@@ -14036,6 +14044,7 @@ export class ChatManager extends LocalEngineRuntime {
                   return false;
                 }
                 fresh.extractedUpTo = Math.min(messagesAtTime, fresh.messages.length);
+                fresh.extractedAt = nowIso();
                 return true;
               });
             } catch (err) {
@@ -14142,6 +14151,7 @@ export class ChatManager extends LocalEngineRuntime {
     of: { id?: string; gezelId: string; providerName: ProviderName; model?: string },
     opts: { ambient: boolean },
   ): OneShotRunner {
+    const thinking = memoryExtractionThinking();
     return (prompt, timeoutMs) =>
       this.oneShotCompletion(prompt, timeoutMs, {
         gezelId: of.gezelId,
@@ -14153,6 +14163,8 @@ export class ChatManager extends LocalEngineRuntime {
               ...(of.model ? { model: of.model } : {}),
             }),
         modelNeed: 'light',
+        // A short structured answer; see `memoryExtractionThinking`.
+        ...(thinking === 'off' ? { tuning: { reasoning: { enableThinking: false } } } : {}),
         jobLabel: `memory · ${of.id ? of.id.slice(0, 8) : 'preview'}`,
         ...(of.id ? { ofSessionId: of.id } : {}),
       });
@@ -14172,25 +14184,55 @@ export class ChatManager extends LocalEngineRuntime {
 
   /**
    * Record how an extraction went, and say whether its cursor may advance.
-   * A failed one holds the session back from another try for a while.
+   * A failed one holds the session back from another try for a while. One
+   * that saved something or failed leaves a `memory.extracted` history entry;
+   * one that read nothing worth keeping is only the cursor's `extractedAt`.
    */
-  private noteExtractionOutcome(sessionId: string, result: ExtractionResult): boolean {
+  private noteExtractionOutcome(
+    of: Pick<ChatSession, 'id' | 'gezelId' | 'projectId'>,
+    result: ExtractionResult,
+    trigger: MemoryExtractionTrigger,
+  ): boolean {
+    if (result.outcome === 'failed' || result.saved > 0) {
+      void this.historyManager
+        ?.log({
+          kind: 'memory.extracted',
+          gezelId: of.gezelId,
+          projectId: of.projectId,
+          summary:
+            result.outcome === 'failed'
+              ? `Could not read a conversation into memory: ${result.error ?? 'the model call failed'}`
+              : `Read a conversation into memory: ${result.saved} new ${result.saved === 1 ? 'note' : 'notes'}${result.duplicates > 0 ? `, ${result.duplicates} already known` : ''}`,
+          details: {
+            sessionId: of.id,
+            trigger,
+            outcome: result.outcome,
+            saved: result.saved,
+            duplicates: result.duplicates,
+            scopes: [...new Set(result.memories.map((m) => m.scope))],
+            ...(result.error ? { error: result.error } : {}),
+          },
+        })
+        .catch(() => {});
+    }
     if (result.outcome === 'failed') {
-      this.extractionRetryNotBefore.set(sessionId, Date.now() + EXTRACT_FAILURE_BACKOFF_MS);
+      this.extractionRetryNotBefore.set(of.id, Date.now() + EXTRACT_FAILURE_BACKOFF_MS);
       return false;
     }
-    this.extractionRetryNotBefore.delete(sessionId);
+    this.extractionRetryNotBefore.delete(of.id);
     return true;
   }
 
   /** Mark `snap`'s messages up to `messagesAtTime` as read into memory. */
   private async advanceExtractionCursor(snap: ChatSession, messagesAtTime: number): Promise<void> {
+    const at = nowIso();
     // Update the LIVE record first — the next turn's gate and window read
     // it, and the next turn-end writeSession of the live record would
     // otherwise clobber the disk persist below with a stale cursor.
     const live = this.states.get(snap.id);
     if (live) {
       live.record.extractedUpTo = Math.min(messagesAtTime, live.record.messages.length);
+      live.record.extractedAt = at;
     }
     // Persist the cursor so the cadence survives restart. `mutateSession`
     // rather than writing `snap` back — a concurrent read-modify-write (user
@@ -14202,9 +14244,56 @@ export class ChatManager extends LocalEngineRuntime {
     try {
       await this.store.mutateSession(snap.gezelId, snap.id, (fresh) => {
         fresh.extractedUpTo = Math.min(messagesAtTime, fresh.messages.length);
+        fresh.extractedAt = at;
       });
     } catch (err) {
       memLog.warn(`extractedUpTo persist failed: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  /**
+   * Read one session's unread messages into memory and move its cursor when
+   * they were read. Null when another extraction of the session is running.
+   */
+  private async extractRecord(
+    record: ChatSession,
+    opts: {
+      ambient: boolean;
+      timeoutMs: number;
+      dropStatus?: boolean;
+      trigger: MemoryExtractionTrigger;
+    },
+  ): Promise<ExtractionResult | null> {
+    if (this.activeMemoryExtractions.has(record.id)) return null;
+    const pending = this.pendingExtractions.get(record.id);
+    if (pending?.timer) clearTimeout(pending.timer);
+    this.pendingExtractions.delete(record.id);
+
+    const marker = { rerunRequested: false };
+    this.activeMemoryExtractions.set(record.id, marker);
+    try {
+      const messagesAtTime = record.messages.length;
+      const result = await extractMemories({
+        messages: record.messages,
+        extractedUpTo: record.extractedUpTo ?? 0,
+        oneShot: this.extractionOneShot(record, { ambient: opts.ambient }),
+        timeoutMs: opts.timeoutMs,
+        memory: this.memory,
+        gezelId: record.gezelId,
+        projectId: record.projectId,
+        personMemory: mayWritePersonMemory(record),
+        ...keptTagOf(record),
+        ...(opts.dropStatus ? { dropStatus: true } : {}),
+        debug: this.debug,
+      });
+      if (this.noteExtractionOutcome(record, result, opts.trigger)) {
+        await this.advanceExtractionCursor(record, messagesAtTime);
+      }
+      return result;
+    } finally {
+      if (this.activeMemoryExtractions.get(record.id) === marker) {
+        this.activeMemoryExtractions.delete(record.id);
+      }
     }
   }
 
@@ -14222,38 +14311,104 @@ export class ChatManager extends LocalEngineRuntime {
     const nothing: ExtractionResult = { outcome: 'nothing', memories: [], saved: 0, duplicates: 0 };
     // A visitor's words never become memory, however the pass is started.
     if (record.visitorAccess) return nothing;
-    if (this.activeMemoryExtractions.has(sessionId)) {
-      return { ...nothing, outcome: 'failed', error: 'an extraction of this session is running' };
-    }
-    const pending = this.pendingExtractions.get(sessionId);
-    if (pending?.timer) clearTimeout(pending.timer);
-    this.pendingExtractions.delete(sessionId);
+    const result = await this.extractRecord(record, {
+      ambient: false,
+      timeoutMs: EXTRACT_EXPLICIT_TIMEOUT_MS,
+      trigger: 'request',
+    });
+    return (
+      result ?? { ...nothing, outcome: 'failed', error: 'an extraction of this session is running' }
+    );
+  }
 
-    const marker = { rerunRequested: false };
-    this.activeMemoryExtractions.set(sessionId, marker);
-    try {
-      const messagesAtTime = record.messages.length;
-      const result = await extractMemories({
-        messages: record.messages,
-        extractedUpTo: record.extractedUpTo ?? 0,
-        oneShot: this.extractionOneShot(record, { ambient: false }),
-        timeoutMs: EXTRACT_EXPLICIT_TIMEOUT_MS,
-        memory: this.memory,
-        gezelId: record.gezelId,
-        projectId: record.projectId,
-        personMemory: mayWritePersonMemory(record),
-        ...keptTagOf(record),
-        debug: this.debug,
+  /**
+   * Read the conversations that finished without being read into memory.
+   * The post-turn pass on a local engine or a CLI provider waits for ten
+   * unread messages, and most sessions end with fewer (93% on one install),
+   * so without this they were never read at all. A session qualifies once it
+   * has been quiet for a while, holds an unread reply, and was active in the
+   * last fortnight; newest first, a few per pass, as background work that
+   * waits for the engine's quiet window. Memory upkeep's engagement rule
+   * applies ({@link isMemoryUpkeepAllowed}).
+   */
+  async runMemoryCatchUp(): Promise<{ read: number; failed: number; waiting: number }> {
+    const none = { read: 0, failed: 0, waiting: 0 };
+    if (this.shuttingDown || memoryExtractionDisabledByEnv()) return none;
+    const config = await this.store.readConfig();
+    if (config.memory?.maintenance?.enabled === false) return none;
+    if (!isMemoryUpkeepAllowed(config, { nightShiftActive: this.nightShiftActive() })) return none;
+
+    const now = Date.now();
+    const candidates = (await this.store.listSessions())
+      .filter((summary) => catchUpCandidate(summary, now))
+      .filter((summary) => !this.activeMemoryExtractions.has(summary.id))
+      .filter((summary) => !this.pendingExtractions.get(summary.id)?.timer)
+      .filter((summary) => !this.inflight.has(summary.id))
+      .filter((summary) => (this.extractionRetryNotBefore.get(summary.id) ?? 0) <= now)
+      .sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+
+    let read = 0;
+    let failed = 0;
+    for (const summary of candidates.slice(0, MEMORY_CATCH_UP_PER_PASS)) {
+      if (this.shuttingDown) break;
+      const record =
+        this.states.get(summary.id)?.record ??
+        (await this.store.getSession(summary.gezelId, summary.id).catch(() => null));
+      if (!record || record.visitorAccess) continue;
+      // The listing's stamp, the one this session was chosen by.
+      const quietFor = now - Date.parse(summary.lastActivityAt);
+      const result = await this.extractRecord(record, {
+        ambient: true,
+        timeoutMs: this.extractionTimeoutMs(record.providerName),
+        // Read a day or more after the fact, "true right now" is not.
+        ...(quietFor > MEMORY_CATCH_UP_STATUS_MAX_AGE_MS ? { dropStatus: true } : {}),
+        trigger: 'catch-up',
+      }).catch((err) => {
+        if (isCancelledExtraction(err)) return null;
+        throw err;
       });
-      if (this.noteExtractionOutcome(sessionId, result)) {
-        await this.advanceExtractionCursor(record, messagesAtTime);
+      if (!result) continue;
+      if (result.outcome === 'failed') failed++;
+      else read++;
+    }
+    if (read + failed > 0) {
+      memLog.info(
+        `catch-up read ${read} conversation(s) into memory, ${failed} failed, ${Math.max(0, candidates.length - read - failed)} waiting`,
+      );
+    }
+    return { read, failed, waiting: Math.max(0, candidates.length - read - failed) };
+  }
+
+  /**
+   * How far memory has read one gezel's conversations: when it last read
+   * one, and how many still wait. For the Memories tab.
+   */
+  async memoryStatus(gezelId: string): Promise<{
+    lastReadAt?: string;
+    waitingSessions: number;
+    waitingMessages: number;
+  }> {
+    const summaries = await this.store.listSessions({ gezelId });
+    let lastReadAt: string | undefined;
+    let waitingSessions = 0;
+    let waitingMessages = 0;
+    for (const summary of summaries) {
+      if (summary.extractedAt && (!lastReadAt || summary.extractedAt > lastReadAt)) {
+        lastReadAt = summary.extractedAt;
       }
-      return result;
-    } finally {
-      if (this.activeMemoryExtractions.get(sessionId) === marker) {
-        this.activeMemoryExtractions.delete(sessionId);
+      if (summary.visitorAccess) continue;
+      const unread = (summary.messageCount ?? 0) - (summary.extractedUpTo ?? 0);
+      if (unread >= 2) {
+        waitingSessions++;
+        waitingMessages += unread;
       }
     }
+    return { ...(lastReadAt ? { lastReadAt } : {}), waitingSessions, waitingMessages };
+  }
+
+  /** Whether the night shift is working now. Wired by the service once it exists. */
+  setNightShiftProbe(probe: () => boolean): void {
+    this.nightShiftActive = probe;
   }
 
   /**
@@ -16509,6 +16664,14 @@ export class ChatManager extends LocalEngineRuntime {
     const lessonsMd = record.visitorAccess
       ? ''
       : await this.store.readMemoryLessons(record.gezelId).catch(() => '');
+    // The gezel's own standing notes written since the lessons were last
+    // distilled, shown beside them until the next distillation folds them in.
+    const ownLessonEntries = record.visitorAccess
+      ? []
+      : ((await this.memory.allEntries?.('gezel', record.gezelId).catch(() => [])) ?? []);
+    const lessonsDistilled = record.visitorAccess
+      ? undefined
+      : lessonsWatermark(await readMemoryMaintenanceState(this.store, 'gezel', record.gezelId));
     // Social mode shows the gezel's character; off, the prompt is unchanged.
     const socialCharacter = resolveSocialMode(config, 'desktop')
       ? gezel?.parsed.frontmatter.character
@@ -17317,10 +17480,14 @@ export class ChatManager extends LocalEngineRuntime {
     const generalistKickoff: GeneralistMode =
       (await this.newProjectMode(config)) === 'solo' ? 'on' : 'off';
     const personNotesMaxChars = PROMPT_FOOTPRINT_POLICY[promptFootprint].personNotesMaxChars;
+    const ownLessons = ownLessonEntries.filter((entry) => runsHere || !entry.source?.kept);
     // Marked for the notes the prompt holds, not every note the person has:
     // the mark pins the session here and fences its task's folders.
     if (runsHere) {
-      const shown = shownPersonNoteEntries(personEntries, personNotesMaxChars);
+      const shown = [
+        ...shownPersonNoteEntries(personEntries, personNotesMaxChars),
+        ...shownPendingLessonEntries(ownLessons, lessonsDistilled, personNotesMaxChars),
+      ];
       await this.markRecordKeptLocal(
         record,
         await this.keptLocal.sourcesForTags(
@@ -17328,6 +17495,10 @@ export class ChatManager extends LocalEngineRuntime {
         ),
       );
     }
+    const lessonsForPrompt = lessonsWithPendingNotes(
+      lessonsMd,
+      selectPendingLessonNotes(ownLessons, lessonsDistilled, personNotesMaxChars),
+    );
     const systemInstructions = buildInstructions({
       name: gezel?.name ?? 'Agent',
       // Session stamp wins over the live config flag: a TUI-created
@@ -17335,7 +17506,7 @@ export class ChatManager extends LocalEngineRuntime {
       roleBasedNameOnlyMode: record.roleBasedNameOnlyMode ?? config.roleBasedNameOnlyMode ?? false,
       ...(gezel?.id ? { gezelId: gezel.id } : {}),
       about: aboutText,
-      ...(lessonsMd.trim() ? { lessons: lessonsMd.trim() } : {}),
+      ...(lessonsForPrompt ? { lessons: lessonsForPrompt } : {}),
       personNotes: selectPersonNotes(personEntries, personNotesMaxChars),
       ...((gezel?.parsed.frontmatter.traits?.length ?? 0) > 0
         ? { traits: gezel!.parsed.frontmatter.traits!.map((t) => t.text) }
@@ -19467,6 +19638,43 @@ const EXTRACT_EXPLICIT_TIMEOUT_MS = 5 * 60_000;
 
 /** How long a session whose extraction failed waits before it is tried again. */
 const EXTRACT_FAILURE_BACKOFF_MS = 5 * 60_000;
+
+/** What started a memory extraction, as its history entry records it. */
+type MemoryExtractionTrigger = 'turn' | 'catch-up' | 'request';
+
+/** Conversations the catch-up pass reads at most, per pass. It runs hourly. */
+const MEMORY_CATCH_UP_PER_PASS = 6;
+/** Quiet this long before the catch-up pass reads a conversation. */
+const MEMORY_CATCH_UP_IDLE_MS = 10 * 60_000;
+/**
+ * Conversations last active longer ago than this are left alone. Older ones
+ * would cost hours of engine time on an install with months of threads, and
+ * what they hold is mostly stale by now.
+ */
+const MEMORY_CATCH_UP_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+/** Status lines from a conversation quiet longer than this are dropped as stale. */
+const MEMORY_CATCH_UP_STATUS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+/** Whether a listed session is one the catch-up pass should read. */
+export function catchUpCandidate(summary: ChatSessionSummary, now: number): boolean {
+  if (summary.visitorAccess || summary.turnStartedAt) return false;
+  const last = Date.parse(summary.lastActivityAt);
+  if (!Number.isFinite(last)) return false;
+  const quiet = now - last;
+  if (quiet < MEMORY_CATCH_UP_IDLE_MS || quiet > MEMORY_CATCH_UP_MAX_AGE_MS) return false;
+  // A seed and its reply at the least: one message is a prompt with no answer.
+  return (summary.messageCount ?? 0) - (summary.extractedUpTo ?? 0) >= 2;
+}
+
+/**
+ * Whether the extraction one-shot may think first. Off unless
+ * `GEZEL_MEMORY_EXTRACT_THINKING=on`: the answer is a short tagged list, and
+ * on a local reasoning model thinking multiplies its cost (measured with
+ * `memory-bench`, see docs/memory-system-review-2026-12-04.md).
+ */
+function memoryExtractionThinking(): 'on' | 'off' {
+  return process.env.GEZEL_MEMORY_EXTRACT_THINKING?.toLowerCase() === 'on' ? 'on' : 'off';
+}
 
 function memoryExtractionDisabledByEnv(): boolean {
   const raw = process.env.GEZEL_DISABLE_MEMORY_EXTRACTION;

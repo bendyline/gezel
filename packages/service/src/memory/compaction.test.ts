@@ -44,8 +44,12 @@ beforeEach(async () => {
   await store.ensureDefaultProject();
   memory = new MemoryManager(store);
   await store.createGezel({ name: 'Compactee' });
-  // Small gate so fixtures stay readable; default is 30.
-  await store.writeConfig({ memory: { maintenance: { minEntries: 3 } } });
+  // Small gate so fixtures stay readable; default is 30. Lessons ride the
+  // same sweep; they have their own tests, and are off here so a fixture's
+  // notes are not distilled by the compaction stub.
+  await store.writeConfig({
+    memory: { maintenance: { minEntries: 3 }, lessons: { enabled: false } },
+  });
 });
 
 afterEach(async () => {
@@ -247,6 +251,52 @@ describe('MemoryCompactor', () => {
     const result = await c.sweep();
     expect(refreshed).toContain('compactee');
     expect(result.checked).toBeGreaterThan(0);
+  });
+
+  it('runs under Scheduled engagement only while the night shift works', async () => {
+    await seedAgedCorpus();
+    let calls = 0;
+    let night = false;
+    const c = new MemoryCompactor({
+      memory,
+      store,
+      oneShot: async () => {
+        calls++;
+        return 'NONE';
+      },
+      isNightShiftActive: () => night,
+    });
+    await store.writeConfig({
+      aiEngagementMode: 'scheduled',
+      memory: { maintenance: { minEntries: 3 }, lessons: { enabled: false } },
+    });
+    expect(await c.sweep()).toEqual({ compacted: 0, checked: 0, allowed: false });
+    expect(calls).toBe(0);
+    night = true;
+    expect((await c.sweep()).allowed).toBe(true);
+    expect(calls).toBe(1);
+  });
+
+  it('retries a due sweep the gate refused, and waits a day after one that ran', async () => {
+    await seedAgedCorpus();
+    let night = false;
+    const c = new MemoryCompactor({
+      memory,
+      store,
+      oneShot: async () => 'NONE',
+      isNightShiftActive: () => night,
+    });
+    await store.writeConfig({
+      aiEngagementMode: 'scheduled',
+      memory: { maintenance: { minEntries: 3 }, lessons: { enabled: false } },
+    });
+    const t0 = Date.parse('2026-12-04T09:00:00Z');
+    expect(await c.sweepIfDue(t0)).toMatchObject({ allowed: false });
+    night = true;
+    expect(await c.sweepIfDue(t0 + 60 * 60_000)).toMatchObject({ allowed: true });
+    // Ran: the next one is a day away, whatever the hourly check says.
+    expect(await c.sweepIfDue(t0 + 2 * 60 * 60_000)).toBeNull();
+    expect(await c.sweepIfDue(t0 + 26 * 60 * 60_000)).toMatchObject({ allowed: true });
   });
 
   it('no-ops when maintenance is disabled or engagement is not proactive', async () => {

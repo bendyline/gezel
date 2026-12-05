@@ -1241,7 +1241,14 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
           "call `search_memory` before asking the user something they may already have answered — it covers your own memories and this project's",
         );
       }
-      if (hasSaveMemory) memoryBits.push('call `save_memory` to keep things worth remembering');
+      // Gezels called save_memory six times in five months on one install,
+      // and the line never said what is worth it. A correction or a standing
+      // preference is; task progress is not (the task system keeps that).
+      if (hasSaveMemory) {
+        memoryBits.push(
+          'call `save_memory` when the person corrects you or says how they want something done from now on (scope `user` for their preferences, `gezel` for how you work), never for task progress',
+        );
+      }
       contextHints.push(
         `The project also has a shared memory store: ${memoryBits.join(', and ')}.`,
       );

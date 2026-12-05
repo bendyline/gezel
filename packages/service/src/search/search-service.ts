@@ -1,5 +1,7 @@
 import {
+  ageInDays,
   createLogger,
+  decayedScore,
   isSharedLibraryProject,
   legacyRoleKey,
   plainRoleTitle,
@@ -114,6 +116,14 @@ const PER_MEMORY_RESULTS = 3;
  * whenever the embedder changes.
  */
 const MEMORY_MIN_SIMILARITY = 0.45;
+/**
+ * A keyword match has no absolute score to decay below a floor, so a status
+ * note is dropped from keyword results once its weight falls under this:
+ * about ten days, by which time "true right now" is mostly not.
+ */
+const STATUS_KEYWORD_MIN_WEIGHT = 0.25;
+/** Extra rows fetched per memory scope so dropped stale status notes don't empty the arm. */
+const MEMORY_STATUS_HEADROOM = 2;
 /** Default merged result cap returned to the caller. */
 const DEFAULT_MAX_RESULTS = 30;
 
@@ -814,24 +824,39 @@ export class SearchService {
     // to retrieval's grounding check; the current project's entries rank first.
     const memoryTerms = vector ? [] : queryTerms(query);
     const preferProject = scope?.primaryProjectId;
+    // A status note says what is true right now, so it weighs less each day
+    // and leaves the results once it is stale: "the MLX engine is unhealthy"
+    // was still being offered three months after it was written.
+    const now = new Date();
+    const statusWeight = (row: MemorySearchResult) =>
+      decayedScore(1, row.kind, ageInDays(row.day, now));
+    const fetched = PER_MEMORY_RESULTS + MEMORY_STATUS_HEADROOM;
     const memoryHits = async (
       memoryScope: MemoryScope,
       id: string,
     ): Promise<Array<{ row: MemorySearchResult; arm: 'vector' | 'fts'; relevance: number }>> => {
       if (vector) {
-        const rows = await this.memory.searchVector(memoryScope, id, vector, PER_MEMORY_RESULTS);
+        const rows = await this.memory.searchVector(memoryScope, id, vector, fetched);
         return rows
-          .filter((row) => row.score >= MEMORY_MIN_SIMILARITY)
-          .map((row) => ({
+          .map((row) => ({ row, score: row.score * statusWeight(row) }))
+          .filter(({ score }) => score >= MEMORY_MIN_SIMILARITY)
+          .sort((a, b) => b.score - a.score)
+          .slice(0, PER_MEMORY_RESULTS)
+          .map(({ row, score }) => ({
             row,
             arm: 'vector' as const,
-            relevance: sameProjectMemoryScore(row.score, row.source, preferProject),
+            relevance: sameProjectMemoryScore(score, row.source, preferProject),
           }));
       }
-      const rows = await this.memory.searchTerms(memoryScope, id, memoryTerms, PER_MEMORY_RESULTS);
+      const rows = await this.memory.searchTerms(memoryScope, id, memoryTerms, fetched);
       return rows
-        .map((row) => ({ row, s: sameProjectMemoryScore(row.score, row.source, preferProject) }))
+        .filter((row) => statusWeight(row) >= STATUS_KEYWORD_MIN_WEIGHT)
+        .map((row) => ({
+          row,
+          s: sameProjectMemoryScore(row.score * statusWeight(row), row.source, preferProject),
+        }))
         .sort((a, b) => b.s - a.s)
+        .slice(0, PER_MEMORY_RESULTS)
         .map(({ row }, rank) => ({ row, arm: 'fts' as const, relevance: ftsRankRelevance(rank) }));
     };
 

@@ -702,6 +702,16 @@ export interface MemoryExtractionResult {
   error?: string;
 }
 
+export interface MemoryStatus {
+  /** When memory last read one of this gezel's conversations. */
+  lastReadAt?: string;
+  /** Conversations with at least one unread exchange. */
+  waitingSessions: number;
+  waitingMessages: number;
+  /** The `at` of the newest note folded into the gezel's lessons. */
+  lessonsDistilledThrough?: string;
+}
+
 export interface MemoryLessonsDistillResult {
   updated: boolean;
   /** The lessons document: as saved, or as drafted on a dry run. */
@@ -4569,6 +4579,11 @@ export class GezelClient {
     personMemory?: boolean;
   }): Promise<MemoryExtractionResult> {
     return this.request('POST', '/api/memory/extract', { ...body, dryRun: true });
+  }
+
+  /** How far memory has read a gezel's conversations, and how far its lessons are distilled. */
+  getMemoryStatus(gezelId: string): Promise<MemoryStatus> {
+    return this.request('GET', `/api/memory/status?gezelId=${encodeURIComponent(gezelId)}`);
   }
 
   /**

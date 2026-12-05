@@ -208,6 +208,23 @@ export async function searchMemories(
  * the standing "About the person" section. Bounded so a long history never
  * slows a turn; older notes still come back through recall.
  */
+/**
+ * One gezel's own notes with when each was written, newest days first, for
+ * the prompt's recent-notes block (core `selectPendingLessonNotes`).
+ */
+export async function gezelMemoryEntries(
+  repo: PortableRepository,
+  gezelId: string,
+  maxDays = 90,
+): Promise<{ text: string; kind: MemoryKind; day: string; at: string }[]> {
+  const entries: { text: string; kind: MemoryKind; day: string; at: string }[] = [];
+  for (const day of (await listMemoryDays(repo, 'gezel', gezelId)).slice(0, maxDays)) {
+    for (const block of parseMemoryDay(await readMemoryDay(repo, 'gezel', gezelId, day)))
+      entries.push({ text: block.text, kind: block.kind, day, at: `${day}T${block.time}` });
+  }
+  return entries;
+}
+
 export async function personMemoryEntries(
   repo: PortableRepository,
   maxDays = 90,

@@ -19,6 +19,10 @@ The trial daemon is the built `packages/service/dist`, so build the service
 before running: the bench calls `POST /api/memory/extract` and
 `POST /api/memory/lessons/distill`, which older builds lack.
 
+Close the desktop app first, or use a model small enough to fit beside the
+one it has loaded. Trial daemons and the app share one device-capacity
+ledger, and a 27B trial engine made the app wait for its own model.
+
 ## The scenarios
 
 | Scenario | Agent | What it measures |
@@ -85,7 +89,19 @@ The only scenario that leaves the automatic post-turn extraction on
 minutes for the extraction cursor to pass the last message. On a local engine
 this exercises the ten-message cadence, the fifteen-second debounce, the
 three-minute quiet window and the one-shot's budget together. A failure that
-says "no extraction finished" is one of those four, not the model.
+says "no extraction finished" is one of those four, not the model. The hourly
+catch-up pass (`ChatManager.runMemoryCatchUp`) is not what this measures: its
+first pass comes five minutes after the daemon starts, and a conversation must
+be quiet ten minutes before it qualifies.
+
+## Levers
+
+- `GEZEL_MEMORY_EXTRACT_THINKING=on` lets the extraction call think first. On
+  qwen3.8-27b-q4 it cost 4.5× the time (8.2 s against 1.8 s per extraction) for
+  the same score, so it is off by default. Set it in the shell that runs the
+  eval; the trial daemon inherits it.
+- `GEZEL_MEMORY_EVAL_EMBEDDINGS=1` makes recall in the loop and tutor
+  scenarios search by meaning instead of by keyword.
 
 ## Adding a case
 
@@ -103,6 +119,10 @@ says "no extraction finished" is one of those four, not the model.
 
 ## What is not measured
 
+- Rules taught inside a task. There the extractor's lines about the person are
+  rerouted to the gezel's own notes, which only recall brings back. Both loop
+  styles teach in the person's own conversation, where they land in the
+  person's memory and are always shown.
 - Whether a remembered rule is still followed many turns into a long session.
 - Compaction of old daily files (`memory/compaction.ts`).
 - Recall ranking against a large memory. The seeded tutor pair holds 20

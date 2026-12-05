@@ -286,6 +286,12 @@ const HistoryEventKinds = [
    */
   'prompt.compiled',
   'memory.auto-summarized',
+  /**
+   * A conversation read into memory that saved something, or failed to be
+   * read; details carry `{ sessionId, trigger, outcome, saved, duplicates }`.
+   * A read that found nothing worth keeping only stamps the session.
+   */
+  'memory.extracted',
   'memory.compacted',
   'memory.lessons-updated',
   'project.digest.generated',

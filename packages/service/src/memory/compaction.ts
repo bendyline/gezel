@@ -15,10 +15,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { type GezelConfig, createLogger, isProactiveAllowed } from '@bendyline/gezel';
-import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
+import { type GezelConfig, createLogger, isMemoryUpkeepAllowed } from '@bendyline/gezel';
 import { embeddingsDisabledReason } from '@bendyline/gezel-inference/internal/memory/embeddings';
 import type { Store } from '../fs/store.js';
 import type { HistoryManager } from '../history/manager.js';
@@ -35,12 +32,24 @@ import {
   renderMemorySource,
 } from './daily-markdown.js';
 import { runLessonsDistillation } from './lessons.js';
+import {
+  type MemoryMaintenanceState,
+  readMemoryMaintenanceState,
+  writeMemoryMaintenanceState,
+} from './maintenance-state.js';
 import type { MemoryManager } from './manager.js';
 
 const log = createLogger('memory');
 
 const STARTUP_DELAY_MS = 10 * 60_000;
+/** A full sweep runs at most this often. */
 const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+/**
+ * How often a due sweep is retried while upkeep is not allowed. Under
+ * Scheduled engagement upkeep waits for the night shift, and a sweep that
+ * found the gate shut once a day would rarely meet it open.
+ */
+const SWEEP_CHECK_MS = 60 * 60 * 1000;
 
 /**
  * Only days at least this old are eligible. The ≥2 floor is the
@@ -111,17 +120,14 @@ export interface MemoryCompactorOptions {
    * is the user-initiated escape hatch.
    */
   growth?: { refresh(gezelId: string, opts: { allowKlerk: boolean }): Promise<unknown> };
+  /** Whether the night shift is working now; Scheduled engagement runs upkeep only then. */
+  isNightShiftActive?: () => boolean;
   /** Override the periodic interval (used by tests). */
   intervalMs?: number;
+  /** Override how often a due sweep is retried (used by tests). */
+  checkIntervalMs?: number;
   /** Override the startup delay (used by tests). */
   startupDelayMs?: number;
-}
-
-interface CompactionState {
-  lastRunAt?: string;
-  inputHash?: string;
-  /** Set by the lessons distiller (lessons.ts) — shares this state file. */
-  lessonsInputHash?: string;
 }
 
 interface ScopeTarget {
@@ -142,11 +148,15 @@ export class MemoryCompactor {
   private readonly oneShot: CompactOneShot;
   private readonly history: HistoryManager | undefined;
   private readonly growth: MemoryCompactorOptions['growth'];
+  private readonly isNightShiftActive: () => boolean;
   private readonly intervalMs: number;
+  private readonly checkIntervalMs: number;
   private readonly startupDelayMs: number;
   private startupTimer: ReturnType<typeof setTimeout> | null = null;
   private periodicTimer: ReturnType<typeof setInterval> | null = null;
   private sweepInFlight = false;
+  /** When the last full sweep ran; null until one has, so the first check runs one. */
+  private lastSweepAt: number | null = null;
 
   constructor(opts: MemoryCompactorOptions) {
     this.memory = opts.memory;
@@ -154,25 +164,40 @@ export class MemoryCompactor {
     this.oneShot = opts.oneShot;
     this.history = opts.history;
     this.growth = opts.growth;
+    this.isNightShiftActive = opts.isNightShiftActive ?? (() => false);
     this.intervalMs = opts.intervalMs ?? SWEEP_INTERVAL_MS;
+    this.checkIntervalMs = opts.checkIntervalMs ?? SWEEP_CHECK_MS;
     this.startupDelayMs = opts.startupDelayMs ?? STARTUP_DELAY_MS;
   }
 
   start(): void {
     this.startupTimer = setTimeout(() => {
       this.startupTimer = null;
-      void this.sweep().catch((err) => {
+      void this.sweepIfDue().catch((err) => {
         log.warn('[compact] startup sweep failed:', err);
       });
     }, this.startupDelayMs);
     this.startupTimer.unref?.();
 
     this.periodicTimer = setInterval(() => {
-      void this.sweep().catch((err) => {
+      void this.sweepIfDue().catch((err) => {
         log.warn('[compact] periodic sweep failed:', err);
       });
-    }, this.intervalMs);
+    }, this.checkIntervalMs);
     this.periodicTimer.unref?.();
+  }
+
+  /**
+   * Run a full sweep when the last one is at least a day old. A sweep the
+   * gate refused does not count, so the next check tries again.
+   */
+  async sweepIfDue(
+    now: number = Date.now(),
+  ): Promise<{ compacted: number; checked: number } | null> {
+    if (this.lastSweepAt !== null && now - this.lastSweepAt < this.intervalMs) return null;
+    const result = await this.sweep();
+    if (result.allowed) this.lastSweepAt = now;
+    return result;
   }
 
   stop(): void {
@@ -191,13 +216,17 @@ export class MemoryCompactor {
    * window. Public so tests (and a future admin endpoint) can trigger
    * on demand. Per-target failures are isolated.
    */
-  async sweep(): Promise<{ compacted: number; checked: number }> {
-    if (this.sweepInFlight) return { compacted: 0, checked: 0 };
+  async sweep(): Promise<{ compacted: number; checked: number; allowed: boolean }> {
+    if (this.sweepInFlight) return { compacted: 0, checked: 0, allowed: false };
     this.sweepInFlight = true;
     try {
       const config = await this.store.readConfig();
-      if (config.memory?.maintenance?.enabled === false) return { compacted: 0, checked: 0 };
-      if (!isProactiveAllowed(config)) return { compacted: 0, checked: 0 };
+      if (config.memory?.maintenance?.enabled === false) {
+        return { compacted: 0, checked: 0, allowed: true };
+      }
+      if (!isMemoryUpkeepAllowed(config, { nightShiftActive: this.isNightShiftActive() })) {
+        return { compacted: 0, checked: 0, allowed: false };
+      }
 
       const [gezels, projects] = await Promise.all([
         this.store.listGezels(),
@@ -234,7 +263,7 @@ export class MemoryCompactor {
       if (compacted > 0) {
         log.info(`[compact] sweep compacted ${compacted}/${targets.length} scope(s)`);
       }
-      return { compacted, checked: targets.length };
+      return { compacted, checked: targets.length, allowed: true };
     } finally {
       this.sweepInFlight = false;
     }
@@ -279,7 +308,7 @@ export class MemoryCompactor {
     const inputHash = createHash('sha256')
       .update(eligibleDays.map((d) => `${d}\n${dayContents.get(d)}`).join('\n'))
       .digest('hex');
-    const state = await this.readState(scope, id);
+    const state = await readMemoryMaintenanceState(this.store, scope, id);
     if (state.inputHash === inputHash) return false;
 
     // Oldest whole days first within the budget; the remainder stays
@@ -351,7 +380,11 @@ export class MemoryCompactor {
     // (d) State, reindex, history. A concurrent save() landing during
     // the rebuild can drop one index row — the health monitor's count
     // check self-heals that within 24h.
-    await this.writeState(scope, id, { ...state, lastRunAt: new Date().toISOString(), inputHash });
+    await writeMemoryMaintenanceState(this.store, scope, id, {
+      ...(await readMemoryMaintenanceState(this.store, scope, id)),
+      lastRunAt: new Date().toISOString(),
+      inputHash,
+    } satisfies MemoryMaintenanceState);
     if (!embeddingsDisabledReason()) {
       await this.memory.reindex(scope, id);
     }
@@ -408,21 +441,13 @@ export class MemoryCompactor {
   }
 
   /**
-   * Refresh one gezel's lessons.md unless its inputs (recent gezel-scope
-   * notes + the current document) are unchanged since the last run —
-   * an unchanged corpus shouldn't burn a Klerk call every 24h.
+   * Distill the notes one gezel wrote since its last distillation. The
+   * watermark in its maintenance state makes a quiet gezel cost one read of
+   * its notes and no model call.
    */
   private async distillLessons(gezelId: string, config: GezelConfig): Promise<void> {
     if (config.memory?.lessons?.enabled === false) return;
-    const lookbackDays = config.memory?.lessons?.lookbackDays ?? 28;
-    const notes = await this.memory.getRecent('gezel', gezelId, lookbackDays);
-    if (!notes.trim()) return;
-    const current = await this.store.readMemoryLessons(gezelId);
-    const lessonsInputHash = createHash('sha256').update(`${notes}\n---\n${current}`).digest('hex');
-    const state = await this.readState('gezel', gezelId);
-    if (state.lessonsInputHash === lessonsInputHash) return;
-
-    const { updated } = await runLessonsDistillation({
+    await runLessonsDistillation({
       store: this.store,
       memory: this.memory,
       oneShot: this.oneShot,
@@ -430,26 +455,5 @@ export class MemoryCompactor {
       config,
       gezelId,
     });
-    if (updated) {
-      await this.writeState('gezel', gezelId, { ...state, lessonsInputHash });
-    }
-  }
-
-  private statePath(scope: MemoryScope, id: string): string {
-    // Sibling of daily/ — derived from the summary path's parent dir so
-    // we don't add another Store accessor for one file.
-    return join(this.store.memorySummaryPath(scope, id), '..', 'compaction-state.json');
-  }
-
-  private async readState(scope: MemoryScope, id: string): Promise<CompactionState> {
-    try {
-      return JSON.parse(await readFile(this.statePath(scope, id), 'utf8')) as CompactionState;
-    } catch {
-      return {};
-    }
-  }
-
-  private async writeState(scope: MemoryScope, id: string, state: CompactionState): Promise<void> {
-    await writeFileAtomic(this.statePath(scope, id), `${JSON.stringify(state, null, 2)}\n`);
   }
 }

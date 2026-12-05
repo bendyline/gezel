@@ -202,6 +202,7 @@ export * from './scripts/redact.js';
 export * from './scripts/runs.js';
 export * from './character/index.js';
 export * from './notifications/index.js';
+export * from './memory-extraction.js';
 export * from './memory-notes.js';
 export * from './scripts/memory.js';
 export * from './scripts/policy.js';

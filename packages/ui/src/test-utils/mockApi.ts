@@ -230,6 +230,7 @@ const DEFAULT_RESPONSES: Record<string, unknown> = {
   readMemoryDay: { content: '' },
   readMemorySummary: { content: '' },
   readMemoryLessons: { content: '' },
+  getMemoryStatus: { waitingSessions: 0, waitingMessages: 0 },
   writeMemoryLessons: { ok: true },
   updateMemoryDay: { ok: true, indexed: true },
   getSdkTypes: { version: 'v0', files: [] },

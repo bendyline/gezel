@@ -25,6 +25,7 @@ let store: Store;
 let manager: ChatManager;
 let mock: MockProvider;
 let saves: Array<{ scope: string; id: string; text: string; kind?: string }>;
+let historyEvents: Array<{ kind: string; details?: Record<string, unknown> }>;
 
 async function boot(providerName: 'ollama' | 'copilot'): Promise<void> {
   home = await mkdtemp(join(tmpdir(), 'gezel-mem-cursor-'));
@@ -34,6 +35,7 @@ async function boot(providerName: 'ollama' | 'copilot'): Promise<void> {
   await store.createGezel({ name: 'Ada', role: 'Developer' });
   await store.createProject({ name: 'Default' });
   saves = [];
+  historyEvents = [];
   const memory = {
     save: async (scope: string, id: string, text: string, kind?: string) => {
       saves.push({ scope, id, text, ...(kind ? { kind } : {}) });
@@ -55,6 +57,11 @@ async function boot(providerName: 'ollama' | 'copilot'): Promise<void> {
     providers: [[providerName, mock]],
     catalog: new CatalogService(),
     secrets: new FileSecretStore(home),
+    history: {
+      log: async (event: { kind: string; details?: Record<string, unknown> }) => {
+        historyEvents.push(event);
+      },
+    } as unknown as import('../history/manager.js').HistoryManager,
   });
 }
 
@@ -254,5 +261,172 @@ describe('ChatManager — extraction on request', () => {
       'project/decision',
     ]);
     expect(saves).toEqual([]);
+  });
+});
+
+/** Back-date a session so the catch-up pass sees it as quiet. */
+async function quietFor(sessionId: string, ms: number): Promise<void> {
+  const record = await store.findSessionById(sessionId);
+  if (!record) throw new Error('no session');
+  await store.mutateSession(record.gezelId, record.id, (fresh) => {
+    fresh.lastActivityAt = new Date(Date.now() - ms).toISOString();
+  });
+}
+
+describe('ChatManager — reading finished conversations into memory', () => {
+  beforeEach(async () => {
+    await boot('ollama');
+  });
+
+  it('reads a short conversation once it has been quiet a while', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    await quietTurn(session.id, 'Always run the tests before you say a fix works.');
+    // Too fresh: someone may still be typing.
+    expect(await manager.runMemoryCatchUp()).toEqual({ read: 0, failed: 0, waiting: 0 });
+
+    await quietFor(session.id, 30 * 60_000);
+    mock.script(LESSON);
+    expect(await manager.runMemoryCatchUp()).toEqual({ read: 1, failed: 0, waiting: 0 });
+    expect(saves.map((s) => s.text)).toEqual(['Run the test suite before saying a fix works.']);
+    const stored = await store.findSessionById(session.id);
+    expect(stored?.extractedUpTo).toBe(2);
+    expect(stored?.extractedAt).toBeDefined();
+    // It is housekeeping: it waits for the engine's quiet window.
+    expect(backgroundSends()[0]?.sendOpts?.queue?.ambient).toBe(true);
+    // Read once, never again.
+    expect(await manager.runMemoryCatchUp()).toEqual({ read: 0, failed: 0, waiting: 0 });
+  });
+
+  it('leaves conversations older than a fortnight alone', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    await quietTurn(session.id, 'Always run the tests first.');
+    await quietFor(session.id, 20 * 24 * 60 * 60_000);
+    expect(await manager.runMemoryCatchUp()).toEqual({ read: 0, failed: 0, waiting: 0 });
+    expect(backgroundSends()).toHaveLength(0);
+  });
+
+  it('drops status lines from a conversation read a day or more later', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    await quietTurn(session.id, 'Staging is down today. Also, always run the tests first.');
+    await quietFor(session.id, 3 * 24 * 60 * 60_000);
+    mock.script(['PROJECT/STATUS: Staging is down today.', LESSON].join('\n'));
+    await manager.runMemoryCatchUp();
+    expect(saves.map((s) => s.kind)).toEqual(['pref']);
+  });
+
+  it('runs under Scheduled engagement only while the night shift works', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    await quietTurn(session.id, 'Always run the tests first.');
+    await quietFor(session.id, 30 * 60_000);
+    await store.writeConfig({ aiEngagementMode: 'scheduled' });
+    let night = false;
+    manager.setNightShiftProbe(() => night);
+    expect((await manager.runMemoryCatchUp()).read).toBe(0);
+    night = true;
+    mock.script(LESSON);
+    expect((await manager.runMemoryCatchUp()).read).toBe(1);
+  });
+
+  it('summarizes idle sessions under Scheduled engagement only while the night shift works', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    await quietTurn(session.id, 'First question about the deploy.');
+    await quietTurn(session.id, 'Second question about the deploy.');
+    await quietFor(session.id, 2 * 24 * 60 * 60_000);
+    await store.writeConfig({ aiEngagementMode: 'scheduled' });
+    let night = false;
+    manager.setNightShiftProbe(() => night);
+    const summaries = () =>
+      backgroundSends().filter((c) => String(c.prompt).includes('session-summarization system'));
+    await manager.runIdleSummarizationSweep();
+    expect(summaries()).toHaveLength(0);
+    night = true;
+    mock.script('NONE');
+    await manager.runIdleSummarizationSweep();
+    expect(summaries()).toHaveLength(1);
+  });
+
+  it('does nothing under Reactive engagement or with memory upkeep switched off', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    await quietTurn(session.id, 'Always run the tests first.');
+    await quietFor(session.id, 30 * 60_000);
+    manager.setNightShiftProbe(() => true);
+    await store.writeConfig({ aiEngagementMode: 'reactive' });
+    expect((await manager.runMemoryCatchUp()).read).toBe(0);
+    await store.writeConfig({
+      aiEngagementMode: 'proactive',
+      memory: { maintenance: { enabled: false } },
+    });
+    expect((await manager.runMemoryCatchUp()).read).toBe(0);
+    expect(backgroundSends()).toHaveLength(0);
+  });
+
+  it('reads a few per pass, newest first', async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      const session = await manager.createSession({ gezelId: 'ada' });
+      await quietTurn(session.id, `Conversation number ${i} about tests.`);
+      await quietFor(session.id, (60 - i) * 60_000);
+      ids.push(session.id);
+    }
+    for (let i = 0; i < 8; i++) mock.script('NONE');
+    expect(await manager.runMemoryCatchUp()).toEqual({ read: 6, failed: 0, waiting: 2 });
+    // The two oldest wait for the next pass.
+    expect((await store.findSessionById(ids[0]!))?.extractedUpTo ?? 0).toBe(0);
+    expect((await store.findSessionById(ids[7]!))?.extractedUpTo).toBe(2);
+  });
+});
+
+describe('ChatManager — what memory extraction leaves behind', () => {
+  beforeEach(async () => {
+    await boot('ollama');
+  });
+
+  it('records a history entry when it saves something or fails, not when it finds nothing', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    await quietTurn(session.id, 'hello');
+    mock.script('NONE');
+    await manager.extractSessionMemoriesNow(session.id);
+    expect(historyEvents.filter((e) => e.kind === 'memory.extracted')).toEqual([]);
+
+    await quietTurn(session.id, 'Always run the tests first.');
+    mock.script(LESSON);
+    await manager.extractSessionMemoriesNow(session.id);
+    await quietTurn(session.id, 'And keep commits small.');
+    mock.scriptSendFailure('engine dropped the connection');
+    await manager.extractSessionMemoriesNow(session.id);
+    await manager.drainBackground();
+    expect(
+      historyEvents
+        .filter((e) => e.kind === 'memory.extracted')
+        .map((e) => [e.details?.outcome, e.details?.saved, e.details?.trigger]),
+    ).toEqual([
+      ['extracted', 1, 'request'],
+      ['failed', 0, 'request'],
+    ]);
+  });
+
+  it('says when it last read a gezel’s conversations and how many wait', async () => {
+    const read = await manager.createSession({ gezelId: 'ada' });
+    await quietTurn(read.id, 'Always run the tests first.');
+    mock.script(LESSON);
+    await manager.extractSessionMemoriesNow(read.id);
+    const waiting = await manager.createSession({ gezelId: 'ada' });
+    await quietTurn(waiting.id, 'Something else.');
+    const status = await manager.memoryStatus('ada');
+    expect(status.waitingSessions).toBe(1);
+    expect(status.waitingMessages).toBe(2);
+    expect(status.lastReadAt).toBe((await store.findSessionById(read.id))?.extractedAt);
+  });
+
+  it('asks the extraction one-shot not to think first', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    await quietTurn(session.id, 'Always run the tests first.');
+    mock.script('NONE');
+    await manager.extractSessionMemoriesNow(session.id);
+    const creates = mock.calls.filter((c) => c.kind === 'create');
+    const oneShot = creates.find((c) =>
+      String(c.opts?.systemMessage ?? '').includes('single self-contained prompt'),
+    );
+    expect(oneShot?.opts?.tuning?.reasoning?.enableThinking).toBe(false);
   });
 });

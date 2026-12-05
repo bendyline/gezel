@@ -5,6 +5,7 @@ import {
   getEngagementMode,
   getWorkshopTempo,
   isEngagementAllowed,
+  isMemoryUpkeepAllowed,
   isProactiveAllowed,
   isSchedulingAllowed,
   isTaskWorkAllowed,
@@ -99,5 +100,18 @@ describe('workshopTempoDefaults', () => {
     const b = workshopTempoDefaults('bedrijvig');
     expect(b.slowIntervalMs).toBe(6 * 60 * 60_000);
     expect(b.rapidAttemptsBeforeBackoff).toBe(3);
+  });
+});
+
+describe('isMemoryUpkeepAllowed', () => {
+  it('runs any time under Proactive, and under Scheduled only with the night shift', () => {
+    const at = (mode: 'proactive' | 'scheduled' | 'reactive' | 'off', night: boolean) =>
+      isMemoryUpkeepAllowed({ aiEngagementMode: mode }, { nightShiftActive: night });
+    expect(at('proactive', false)).toBe(true);
+    expect(at('scheduled', false)).toBe(false);
+    expect(at('scheduled', true)).toBe(true);
+    expect(at('reactive', true)).toBe(false);
+    expect(at('off', true)).toBe(false);
+    expect(isMemoryUpkeepAllowed({}, { nightShiftActive: false })).toBe(true);
   });
 });

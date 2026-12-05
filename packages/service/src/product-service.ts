@@ -893,6 +893,9 @@ async function bootProductService(
     },
     power: systemIdle,
   });
+  // Memory upkeep (reading finished conversations, summaries) runs under
+  // Scheduled engagement only while the night shift works.
+  chat.setNightShiftProbe(() => nightShift.isActive());
 
   // Per-project last-activity stamps, fed by the history + chat buses.
   // The nudge scheduler and the meester status generator both read it
@@ -2773,12 +2776,14 @@ async function bootProductService(
   // Periodic Klerk-driven memory compaction — dedups/merges aged daily
   // memory files (and refreshes each gezel's lessons.md) so the corpus
   // recall searches stays clean. Gated inside sweep() on
-  // config.memory.maintenance.enabled + proactive engagement mode.
+  // config.memory.maintenance.enabled and memory upkeep's engagement rule
+  // (Proactive, or Scheduled while the night shift works).
   const memoryCompactor = new MemoryCompactor({
     memory,
     store,
     history,
     growth,
+    isNightShiftActive: () => nightShift.isActive(),
     oneShot: (prompt, timeoutMs, opts) => chat.oneShotCompletion(prompt, timeoutMs, opts),
   });
   stopMaintenance.push(() => memoryCompactor.stop());

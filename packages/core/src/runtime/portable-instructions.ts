@@ -1,7 +1,12 @@
 import { renderCharacterBlock } from '../character/index.js';
 import { effectiveGeneralistModeSetting, resolveGeneralistKickoff } from '../generalist-mode.js';
 import { profileHasBehavior } from '../local-loop/profile.js';
-import { renderPersonNotesBlock, selectPersonNotes } from '../memory-notes.js';
+import {
+  lessonsWithPendingNotes,
+  renderPersonNotesBlock,
+  selectPendingLessonNotes,
+  selectPersonNotes,
+} from '../memory-notes.js';
 import type { LocalModelTier } from '../model-profile/local-model-tier.js';
 import type { ResolvedModelProfile } from '../model-profile/types.js';
 import { isOutsideInInternalPath } from '../outside-in-paths.js';
@@ -89,7 +94,7 @@ export async function buildPortableInstructions(
     ? context.crew.find((member) => member.id === project.voormanGezelId)
     : undefined;
   const sessionIsLibrary = isSharedLibraryProject(project);
-  const [workspace, documents, lessons, task, assignedTasks, person] = await Promise.all([
+  const [workspace, documents, lessons, task, assignedTasks, person, ownNotes] = await Promise.all([
     store
       .listFiles('workspace', project.id, '', true)
       .then(promptListing)
@@ -104,8 +109,12 @@ export async function buildPortableInstructions(
     input.task ? taskContext(store, session, input.task) : undefined,
     session.taskRef ? [] : assignedTo(store, session),
     store.personMemoryEntries().catch(() => []),
+    store.gezelMemoryEntries(gezel.id).catch(() => []),
   ]);
   const documentFiles = documents.entries.filter((entry) => !isOutsideInInternalPath(entry.path));
+  const notesMaxChars =
+    input.personNotesMaxChars ??
+    PROMPT_FOOTPRINT_POLICY[input.minimalContext ? 'minimal' : 'compact'].personNotesMaxChars;
   const traits = gezel.parsed.frontmatter.traits?.map((trait) => trait.text) ?? [];
   const step = task?.step;
   return buildInstructions({
@@ -113,12 +122,16 @@ export async function buildPortableInstructions(
     roleBasedNameOnlyMode: session.roleBasedNameOnlyMode ?? config.roleBasedNameOnlyMode ?? false,
     gezelId: gezel.id,
     about: gezel.about,
-    ...(lessons.trim() ? { lessons: lessons.trim() } : {}),
-    personNotes: selectPersonNotes(
-      person,
-      input.personNotesMaxChars ??
-        PROMPT_FOOTPRINT_POLICY[input.minimalContext ? 'minimal' : 'compact'].personNotesMaxChars,
-    ),
+    // The phone distills no lessons, so every standing note of the gezel's
+    // own competes for the room, newest first.
+    ...(() => {
+      const withNotes = lessonsWithPendingNotes(
+        lessons,
+        selectPendingLessonNotes(ownNotes, undefined, notesMaxChars),
+      );
+      return withNotes ? { lessons: withNotes } : {};
+    })(),
+    personNotes: selectPersonNotes(person, notesMaxChars),
     ...(traits.length ? { traits } : {}),
     ...(input.character ? { character: input.character } : {}),
     role: gezel.role,

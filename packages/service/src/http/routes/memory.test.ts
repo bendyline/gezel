@@ -1,5 +1,8 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Hono } from 'hono';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ServiceContext } from '../context.js';
 import { memoryRoutes } from './memory.js';
 
@@ -27,10 +30,20 @@ const post = (body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+let scratch: string;
+beforeAll(async () => {
+  scratch = await mkdtemp(join(tmpdir(), 'gezel-memory-routes-'));
+});
+afterAll(async () => {
+  await rm(scratch, { recursive: true, force: true });
+});
+
 /** A store that knows one gezel and one project, with AI switched on. */
 function storeWith(overrides: Record<string, unknown> = {}) {
   let lessons = '';
+  const dir = join(scratch, `store-${Math.random().toString(36).slice(2)}`);
   return {
+    memorySummaryPath: () => join(dir, 'memories', 'summary.md'),
     readConfig: async () => ({}),
     getGezel: async (id: string) => (id === 'ada' ? { id } : null),
     getProject: async (id: string) => (id === 'default' ? { id } : null),
@@ -212,18 +225,45 @@ describe('memory routes', () => {
     });
   });
 
+  describe('GET /status', () => {
+    it('says how far memory has read the gezel and its lessons', async () => {
+      const memoryStatus = vi.fn(async () => ({
+        lastReadAt: '2026-12-04T10:00:00.000Z',
+        waitingSessions: 2,
+        waitingMessages: 6,
+      }));
+      const app = routesFor(context({}, { store: storeWith(), chat: { memoryStatus } }));
+      const response = await app.request('/status?gezelId=ada');
+      expect(await response.json()).toEqual({
+        lastReadAt: '2026-12-04T10:00:00.000Z',
+        waitingSessions: 2,
+        waitingMessages: 6,
+      });
+      expect((await app.request('/status?gezelId=nobody')).status).toBe(404);
+    });
+  });
+
   describe('POST /lessons/distill', () => {
     const NOTES = Array.from(
       { length: 8 },
       (_, i) => `## 10:0${i} [pref]\n\nLesson number ${i}: run the whole suite before a claim.\n`,
     ).join('\n');
+    const entries = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        text: `Lesson number ${i}: run the whole suite before a claim.`,
+        scope: 'gezel',
+        id: 'ada',
+        day: '2026-12-04',
+        at: `2026-12-04T10:0${i}`,
+        kind: 'pref',
+      }));
 
     it('distills now and returns the saved document', async () => {
       const store = storeWith();
       const oneShotCompletion = vi.fn(async () => '- Run the whole suite before a claim.');
       const app = routesFor(
         context(
-          { getRecent: async () => NOTES },
+          { allEntries: async () => entries(8) },
           { store, chat: { oneShotCompletion }, history: { log: async () => {} } },
         ),
       );
@@ -240,7 +280,7 @@ describe('memory routes', () => {
       const oneShotCompletion = vi.fn();
       const app = routesFor(
         context(
-          { getRecent: async () => '## 10:00 [pref]\n\nOne short note.\n' },
+          { allEntries: async () => entries(1) },
           { store: storeWith(), chat: { oneShotCompletion }, history: { log: async () => {} } },
         ),
       );

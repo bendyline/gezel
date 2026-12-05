@@ -1227,6 +1227,7 @@ describe('consolidated MCP tools', () => {
           ref: 'project-a/7',
           title: 'Ship it',
           status: 'active',
+          assignee: { kind: 'user' },
           craftbook: { steps: [] },
         };
       }
@@ -1236,6 +1237,7 @@ describe('consolidated MCP tools', () => {
           ref: 'project-a/7',
           title: 'Ship it',
           status: 'paused',
+          assignee: { kind: 'user' },
           craftbook: { steps: [] },
         };
       }
@@ -1670,6 +1672,7 @@ describe('consolidated MCP tools', () => {
           ref: 'powerpoint-grounding-eval/1',
           title: 'Build the deck',
           status: 'active',
+          assignee: { kind: 'user' },
           craftbook: { steps: [] },
         };
       }

@@ -372,7 +372,13 @@ export class MlxProvider implements LLMProvider {
   /** Width-N gate over physical engine requests; see {@link MlxEngineGate}. */
   private readonly engineGate: MlxEngineGate;
   private readonly batchMaxConcurrency: number;
-  private readonly turnProtection = new AsyncLocalStorage<boolean>();
+  /**
+   * The turn this async context belongs to, for as long as the supervisor
+   * counts it as an active request. An object rather than a flag: work a turn
+   * starts and does not wait for (a detached warm, a timer) keeps the context
+   * after the turn ends, and must stop reading as part of it.
+   */
+  private readonly turnProtection = new AsyncLocalStorage<{ live: boolean }>();
 
   constructor(opts: {
     /** A fixed tower: true only when the engine behind `baseUrl` serves images. */
@@ -534,8 +540,20 @@ export class MlxProvider implements LLMProvider {
 
   /** Hold startup demand through the first request, before the engine gate exists. */
   async withEngineTurn<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (!this.supervisor?.coordinatesCapacity || this.turnProtection.getStore()) return run();
-    return this.supervisor.withRequest(() => this.turnProtection.run(true, run), signal);
+    if (!this.supervisor?.coordinatesCapacity || this.insideEngineTurn()) return run();
+    const turn = { live: true };
+    return this.supervisor.withRequest(
+      () =>
+        this.turnProtection.run(turn, run).finally(() => {
+          turn.live = false;
+        }),
+      signal,
+    );
+  }
+
+  /** Whether the caller runs inside a turn the supervisor still counts as active. */
+  private insideEngineTurn(): boolean {
+    return this.turnProtection.getStore()?.live === true;
   }
 
   engineLifecycleSnapshot(): NativeEngineLifecycleSnapshot | undefined {
@@ -551,7 +569,13 @@ export class MlxProvider implements LLMProvider {
   ): Promise<() => void> {
     if (signal?.aborted)
       throw new DOMException(`MLX engine request ${label} aborted`, 'AbortError');
-    if (this.supervisor?.coordinatesCapacity && !capacityProtected)
+    // The yield waits for the engine to go idle and then gives it to a model
+    // that is waiting for memory. A turn is the engine's active request from
+    // `withEngineTurn` on, so a request made inside one would wait for its own
+    // turn to end. A one-shot's prefix warm did: with another model waiting,
+    // it sat here until the turn's budget ran out, never reached the engine,
+    // and held the waiting model up for as long.
+    if (this.supervisor?.coordinatesCapacity && !capacityProtected && !this.insideEngineTurn())
       await this.supervisor.yieldForWaitingCapacity(signal);
     return this.engineGate.acquire(label, signal, onWait, priority);
   }

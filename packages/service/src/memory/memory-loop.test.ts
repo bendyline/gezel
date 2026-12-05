@@ -137,6 +137,17 @@ describe('feedback from one conversation reaches the next', () => {
     expect(await entryTexts('gezel', 'ada')).toHaveLength(SIX_LESSONS.length);
   });
 
+  it('shows the gezel its new standing notes before any distillation has run', async () => {
+    const session = await manager.createSession({ gezelId: 'ada', projectId: 'beta' });
+    mock.script('Sure.');
+    await manager.send(session.id, 'Write a function that adds two numbers.');
+    await manager.drainBackground();
+    const prompt = latestSystemPrompt();
+    expect(prompt).toContain('### Lessons from past work');
+    expect(prompt).toContain('Recent notes, not yet folded into your lessons:');
+    expect(prompt).toContain('- Write the failing test before changing the code it covers.');
+  });
+
   it('distills the gezel’s notes into lessons, leaving the project’s facts out of the input', async () => {
     let prompt = '';
     const result = await runLessonsDistillation({
@@ -171,6 +182,8 @@ describe('feedback from one conversation reaches the next', () => {
     expect(prompt).toContain('- Modules use named exports, never a default export.');
     expect(prompt).toContain('### About the person');
     expect(prompt).toContain('The user wants named exports, never a default export.');
+    // Distilled: the notes are in the lessons now, not listed beside them.
+    expect(prompt).not.toContain('Recent notes, not yet folded into your lessons:');
     // One project's decision is not another's.
     expect(prompt).not.toContain('Alpha keeps its parser free of dependencies.');
   });
@@ -181,6 +194,10 @@ describe('feedback from one conversation reaches the next', () => {
       'ada',
       `## Pinned\n\n- Tabs, not spaces.\n\n## Learned\n\n${current}`,
     );
+    // The next distillation needs notes it has not read.
+    for (const text of ['Keep diffs small.', 'Name the file in a review.', 'Run the linter.']) {
+      await memory.save('gezel', 'ada', text, 'pref');
+    }
     await runLessonsDistillation({
       store,
       memory,

@@ -93,6 +93,7 @@ import { portableInputLimitError } from './inference-limits.js';
 import { PORTABLE_HANDOFF_LIMITS } from './inference-limits.js';
 import { resolvePortableKlerkModel } from './klerk-model.js';
 import { PortableEngineHost } from './local-loop-host.js';
+import { PortableMemoryExtraction } from './memory-extraction-host.js';
 import {
   deliverPortableCrewMessage,
   portableFileTurnContext,
@@ -275,6 +276,8 @@ export class PortableProductService {
   /** Gezel growth: XP from the phone's own sources, level-ups through the Klerk. */
   private readonly growth: PortableGrowth;
   private readonly xpRefresher: XpRefresher;
+  /** Reads finished conversations into memory with the desktop's prompt and parser. */
+  private readonly memoryExtraction: PortableMemoryExtraction;
   /** Background growth completions in flight, stopped when the app suspends or stops all. */
   private readonly growthCalls = new Set<AbortController>();
   private scripts: PortableScripts | undefined;
@@ -392,6 +395,9 @@ export class PortableProductService {
       this.heldDrains.delete(sessionId);
       this.drainSession(sessionId);
     }
+    // Conversations whose reading the suspension stopped, or that ended short
+    // of being due, are read once the engine is quiet again.
+    void this.memoryExtraction.catchUp().catch(() => {});
   }
 
   /** A save failed; the session is kept here until {@link retrySave} writes it. */
@@ -423,6 +429,11 @@ export class PortableProductService {
       remote?: PortableRemoteHost;
       /** The page libraries the app bundles for its previews (docs/page-libraries.md). */
       pageLibraries?: readonly PageLibraryLine[];
+      /**
+       * Read finished conversations into memory with the Scribe. The app turns
+       * it on; a host that omits it (tests, previews) makes no such calls.
+       */
+      memoryExtraction?: boolean;
     } = {},
   ) {
     const pageLibraryLines = host.htmlPreview ? (host.pageLibraries ?? []) : [];
@@ -460,6 +471,12 @@ export class PortableProductService {
       announce: (gezelId, toLevel) => announcePortableGrowth(this.growthHost(), gezelId, toLevel),
       onUpdated: (gezelId, xp) =>
         this.eventBus.publishGlobalEvent({ type: 'growth_updated', gezelId, xp }),
+    });
+    this.memoryExtraction = new PortableMemoryExtraction({
+      store,
+      complete: (prompt) => portableGrowthCompletion(this.growthHost(), prompt, 'Scribe · memory'),
+      turnActive: (sessionId) => this.turns.has(sessionId),
+      enabled: host.memoryExtraction === true,
     });
     // A phone has no daily sweep, so finished work is also where a level-up
     // is offered; the Klerk call it makes waits for a quiet engine.
@@ -2284,10 +2301,12 @@ export class PortableProductService {
       session.lastTurnErrorDetail = { code: 'app-interrupted' };
     }
     try {
+      this.memoryExtraction.applyCursor(session);
       await this.store.writeSession(session);
       if (response) this.emit(session, { type: 'complete', message: response });
       if (turn.cancelled) this.emit(session, { type: 'cancelled' });
       else if (failure) this.emit(session, { type: 'error', error: failure });
+      else if (response) this.memoryExtraction.noteTurn(session);
     } catch (error) {
       this.holdUnsaved(session);
       this.emit(session, {

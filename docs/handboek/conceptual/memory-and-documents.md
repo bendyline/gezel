@@ -11,6 +11,8 @@ summary: What Gezel remembers, and where shared knowledge lives.
 
 Each crew member keeps a diary. As you work together they save notes — decisions you made, preferences you expressed, lessons learned — into daily memory files they can search later. Ask your copywriter for "that tagline direction we agreed on in March" and they can actually look it up.
 
+Gezel reads a conversation into memory once it has gone quiet for a few minutes, or sooner in a long one. Text you paste in, like a web page or an email, is treated as material you're working with, not as something you said about yourself. With AI engagement on **Tasks + chat**, the tidying-up (reading finished conversations, condensing old notes, refreshing lessons) waits for the night shift; on **Proactive** it happens whenever the computer is quiet, and on **Chat only** it doesn't happen.
+
 A note belongs to one of three places:
 
 - **A crew member's own** — how they do their work well. Your reviewer's notes about code style don't leak into your researcher's notes about sources.
@@ -19,7 +21,7 @@ A note belongs to one of three places:
 
 Gezel keeps the most recent things it knows about you in front of it all the time, so it doesn't have to ask again. Before answering a message, it also looks for older notes that bear on it, preferring ones from the project at hand. This works on phones too, and keeps working while the search model is still loading.
 
-Everything is editable. **Settings → About you** shows what Gezel knows about you; correct or remove anything there. Each crew member's **Memories** tab holds their own notes and their lessons — the short list of habits they carry into every conversation. Lines you put under a `## Pinned` heading in the lessons are kept exactly as you wrote them; the rest is refreshed as they learn.
+Everything is editable. **Settings → About you** shows what Gezel knows about you; correct or remove anything there. Each crew member's **Memories** tab holds their own notes and their lessons — the short list of habits they carry into every conversation — and says when their conversations were last read into memory. Habits they picked up since the lessons were last refreshed are shown to them alongside the lessons until then. Lines you put under a `## Pinned` heading in the lessons are kept exactly as you wrote them; the rest is refreshed as they learn.
 
 ## The document library
 

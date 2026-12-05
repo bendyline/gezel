@@ -458,6 +458,26 @@ describe('SearchService.search (full)', () => {
     expect(memories[0]?.id.startsWith('memory:')).toBe(true);
   });
 
+  it('weighs a status note less each day and leaves a stale one out', async () => {
+    const daysAgo = (n: number) =>
+      new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const svc = makeService({
+      projects: [{ id: 'p1', name: 'Space Shooter' }],
+      gezels: [{ id: 'g1', name: 'Ada' }],
+      memoryHits: [
+        { text: 'The MLX engine is unhealthy.', score: 0.9, day: daysAgo(30), kind: 'status' },
+        { text: 'The staging key is missing.', score: 0.7, day: daysAgo(0), kind: 'status' },
+        { text: 'The engine runs on MLX.', score: 0.6, day: daysAgo(30), kind: 'fact' },
+      ] as Array<{ text: string; score: number; day: string }>,
+    });
+    const { results } = await svc.search('mlx engine staging', { mode: 'full' });
+    const memories = results.filter((r) => r.kind === 'memory').map((r) => r.snippet);
+    // A month-old status falls under the floor; a fact of the same age does not.
+    expect(memories).not.toContain('The MLX engine is unhealthy.');
+    expect(memories).toContain('The staging key is missing.');
+    expect(memories).toContain('The engine runs on MLX.');
+  });
+
   it('surfaces session transcript hits with gezel/project display names', async () => {
     const svc = makeService({
       projects: [{ id: 'p1', name: 'Space Shooter' }],

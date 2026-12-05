@@ -15,6 +15,7 @@ import {
   withoutKeptMemories,
 } from '../../memory/daily-markdown.js';
 import { draftLessons, runLessonsDistillation } from '../../memory/lessons.js';
+import { readMemoryMaintenanceState } from '../../memory/maintenance-state.js';
 import { isOwnerCaller } from '../auth.js';
 import type { ServiceContext } from '../context.js';
 import { callerKeptTag, callerRunsHere, markKeptLocalTags } from '../kept-local-gate.js';
@@ -239,6 +240,26 @@ export function memoryRoutes(ctx: ServiceContext): Hono {
     const result = await ctx.chat.extractSessionMemoriesNow(body.sessionId);
     if (!result) return c.json({ error: 'session not found' }, 404);
     return c.json(result);
+  });
+
+  // How far memory has read one gezel's conversations, and how far its
+  // lessons have been distilled. For the Memories tab.
+  app.get('/status', async (c) => {
+    const gezelId = c.req.query('gezelId') ?? '';
+    if (!MEMORY_ID_PATTERN.test(gezelId)) return c.json({ error: 'missing ?gezelId=' }, 400);
+    if (!(await ctx.store.getGezel(gezelId).catch(() => null))) {
+      return c.json({ error: 'gezel not found' }, 404);
+    }
+    const [status, state] = await Promise.all([
+      ctx.chat.memoryStatus(gezelId),
+      readMemoryMaintenanceState(ctx.store, 'gezel', gezelId),
+    ]);
+    return c.json({
+      ...status,
+      ...(state.lessonsDistilledThrough
+        ? { lessonsDistilledThrough: state.lessonsDistilledThrough }
+        : {}),
+    });
   });
 
   // Distill a gezel's lessons now instead of on the daily sweep. With
