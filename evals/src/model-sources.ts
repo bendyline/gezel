@@ -18,7 +18,7 @@
  * not the runtime contract.
  */
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { ds4SsdStreamingSupported, normalizeChatModelCatalogId } from '@bendyline/gezel';
 import { gildeDataDir } from '@bendyline/gezel-catalog';
 import { type ChatProvider, isLocalEngine } from './providers.ts';
@@ -57,6 +57,9 @@ export interface ChatModelInstallIdentity {
 
 interface EngineBlock {
   files?: Array<{ name: string; sha256?: string }>;
+  /** A sharded llama.cpp GGUF, by repo-relative path (`UD-IQ4_XS/…-00001-of-00003.gguf`). */
+  shards?: Array<{ name: string; sha256?: string }>;
+  mmproj?: { filename?: string; sha256?: string };
   huggingfaceRepo?: string;
   filename?: string;
   sha256?: string;
@@ -154,11 +157,15 @@ export function chatModelInstallIdentity(
   const key = engine === 'llama-cpp' ? 'llamaCpp' : engine;
   const block = model.blocks[key];
   if (!block) return undefined;
+  const fileSha256 =
+    block.files?.length && block.files.every((file) => file.sha256)
+      ? Object.fromEntries(block.files.map((file) => [file.name, file.sha256!]))
+      : engine === 'llama-cpp'
+        ? shardedLlamaCppFileSha256(block)
+        : undefined;
   return {
     ...(model.version ? { catalogVersion: model.version } : {}),
-    ...(block.files?.length && block.files.every((file) => file.sha256)
-      ? { fileSha256: Object.fromEntries(block.files.map((file) => [file.name, file.sha256!])) }
-      : {}),
+    ...(fileSha256 ? { fileSha256 } : {}),
     ...(block.sha256 ? { sha256: block.sha256 } : {}),
     ...(block.huggingfaceRepo ? { huggingfaceRepo: block.huggingfaceRepo } : {}),
     ...(block.filename ? { weightsFilename: block.filename } : {}),
@@ -168,6 +175,27 @@ export function chatModelInstallIdentity(
       ? { visionEncoderFilename: block.visionEncoder.filename }
       : {}),
   };
+}
+
+/**
+ * A sharded llama.cpp entry pins no single `sha256`, so without this every
+ * catalog release of it, metadata-only ones included, read as new weights and
+ * evicted the install: a Qwen3.8 Flash Next release that only dropped its MLX
+ * source would have deleted and refetched 93 GB of unchanged shards. The
+ * installer flattens shards into the model folder and records each by
+ * basename, so they are keyed that way, with the vision projector beside them.
+ * The drafter is left out: a drafter a release adds is topped up as a
+ * sidecar, never treated as changed weights.
+ */
+function shardedLlamaCppFileSha256(block: EngineBlock): Record<string, string> | undefined {
+  if (!block.shards?.length || !block.shards.every((shard) => shard.sha256)) return undefined;
+  const out = Object.fromEntries(
+    block.shards.map((shard) => [basename(shard.name), shard.sha256!] as const),
+  );
+  if (block.mmproj?.filename && block.mmproj.sha256) {
+    out[basename(block.mmproj.filename)] = block.mmproj.sha256;
+  }
+  return out;
 }
 
 /** Test-only: drop the cached index so a test can rebuild it on disk first. */

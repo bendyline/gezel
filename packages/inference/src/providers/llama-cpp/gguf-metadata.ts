@@ -669,13 +669,65 @@ function isLazyTensorCandidate(tensorName: string): boolean {
 /** llama.cpp v0.4's LLAMA_LAZY_MODE_AUTO cutoff (strictly greater than 4 GiB). */
 export const LLAMA_CPP_LAZY_AUTO_MIN_BYTES = 4 * 1024 ** 3;
 
+/** What decides whether llama.cpp's `--lazy-mode auto` reads from disk on a host. */
+export interface LlamaCppLazyHost {
+  /** The llama-server build's backend (`cuda`, `rocm`, `vulkan`, `metal`, `cpu`). */
+  backend?: string | null;
+  /** `MemoryProfile.gpuMemoryKind`. */
+  gpuMemoryKind?: string | null;
+  platform?: string;
+}
+
+/**
+ * Whether `--lazy-mode auto` leaves row-addressable tensors on disk here.
+ * llama.cpp turns Auto off when any device reports no mmap support, which
+ * ggml sets for an integrated GPU on CUDA, ROCm and Vulkan (GB10, Strix Halo,
+ * Intel iGPUs): lazy reads halved an iGPU's prefill (upstream #28160), so
+ * there the table loads into RAM in full. Qwen4 35B's 10.7 GiB table and
+ * Flash Next's 26.8 GiB were budgeted as file-backed on a GB10 while
+ * llama.cpp held them in memory. Metal and the CPU backend map files, and an
+ * explicit `on` lazy-reads on every backend.
+ */
+export function llamaCppAutoLazyReads(host: LlamaCppLazyHost): boolean {
+  const backend = host.backend?.toLowerCase();
+  if (backend === 'metal' || backend === 'cpu' || host.platform === 'darwin') return true;
+  return host.gpuMemoryKind !== 'integrated' && host.gpuMemoryKind !== 'unified';
+}
+
+/**
+ * The lazy mode a launch uses: the person's setting, else the catalog's
+ * (whose `auto` is the engine default, not an opinion), else ours. On a CUDA
+ * integrated GPU ours is `on` for a table Auto would lazy-read elsewhere:
+ * llama.cpp's Auto turns lazy reads off there for an AMD Vulkan iGPU's sake,
+ * but on a GB10 they cost Flash Next nothing (12.5K-token prefill 760 vs 762
+ * t/s, decode 26.1 vs 26.0) and Qwen4 2% of prefill, while keeping 26.8 and
+ * 10.7 GiB out of memory. Small tables stay on Auto: llama.cpp skips them for
+ * the per-read overhead.
+ */
+export function resolveLlamaCppLazyMode(
+  configured: 'on' | 'auto' | 'off' | undefined,
+  catalog: 'on' | 'auto' | 'off' | undefined,
+  summary: Pick<GgufSummary, 'architecture' | 'lazyTensorBytesTotal'> | null | undefined,
+  host: LlamaCppLazyHost,
+): 'on' | 'auto' | 'off' {
+  const chosen = configured ?? (catalog === 'auto' ? undefined : catalog);
+  if (chosen) return chosen;
+  const cudaIntegrated =
+    host.backend?.toLowerCase() === 'cuda' &&
+    host.platform !== 'darwin' &&
+    (host.gpuMemoryKind === 'integrated' || host.gpuMemoryKind === 'unified');
+  return cudaIntegrated && summary && effectiveLazyTensorBytes(summary, 'auto') > 0 ? 'on' : 'auto';
+}
+
 /**
  * Bytes the engine will leave file-backed instead of treating as resident.
- * Unset is Auto because that is llama.cpp's own default.
+ * Unset is Auto because that is llama.cpp's own default. Without a `host`,
+ * Auto is taken to lazy-read, as on a discrete GPU.
  */
 export function effectiveLazyTensorBytes(
   summary: Pick<GgufSummary, 'architecture' | 'lazyTensorBytesTotal'>,
   mode: 'on' | 'auto' | 'off' | undefined,
+  host?: LlamaCppLazyHost,
 ): number {
   // Gemma 3n carries the same tensor name but does not mark it lazy. Split
   // GGUF data shards often omit architecture metadata, so the raw parser
@@ -685,6 +737,7 @@ export function effectiveLazyTensorBytes(
   const bytes = summary.lazyTensorBytesTotal ?? 0;
   if (mode === 'off') return 0;
   if (mode === 'on') return bytes;
+  if (host && !llamaCppAutoLazyReads(host)) return 0;
   return bytes > LLAMA_CPP_LAZY_AUTO_MIN_BYTES ? bytes : 0;
 }
 

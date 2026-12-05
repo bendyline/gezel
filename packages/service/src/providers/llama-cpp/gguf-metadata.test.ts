@@ -6,7 +6,9 @@ import {
   effectiveLazyTensorBytes,
   ggufQuantizationTag,
   ggufRequiresUnifiedKv,
+  llamaCppAutoLazyReads,
   readGgufSummary,
+  resolveLlamaCppLazyMode,
 } from '@bendyline/gezel-inference/internal/providers/llama-cpp/gguf-metadata';
 import { readGgufSummaryAsync } from '@bendyline/gezel-inference/internal/providers/llama-cpp/gguf-metadata-async';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -743,6 +745,79 @@ describe('effectiveLazyTensorBytes', () => {
         'on',
       ),
     ).toBe(0);
+  });
+
+  // On a GB10, Auto held Qwen4's 10.7 GiB and Flash Next's 26.8 GiB tables in
+  // RAM while gezel budgeted them as file-backed (load_mode = none).
+  it('budgets Auto as resident on an integrated GPU that cannot map files', () => {
+    const table = { architecture: 'qwen4exp', lazyTensorBytesTotal: 27 * 1024 ** 3 };
+    const gb10 = { backend: 'cuda', gpuMemoryKind: 'unified', platform: 'linux' };
+    expect(effectiveLazyTensorBytes(table, 'auto', gb10)).toBe(0);
+    expect(effectiveLazyTensorBytes(table, undefined, gb10)).toBe(0);
+    // An explicit `on` lazy-reads there too (measured: `lazy read enabled`).
+    expect(effectiveLazyTensorBytes(table, 'on', gb10)).toBe(table.lazyTensorBytesTotal);
+    expect(
+      effectiveLazyTensorBytes(table, 'auto', { backend: 'cuda', gpuMemoryKind: 'discrete' }),
+    ).toBe(table.lazyTensorBytesTotal);
+  });
+});
+
+describe('resolveLlamaCppLazyMode', () => {
+  const big = { architecture: 'qwen4exp', lazyTensorBytesTotal: 27 * 1024 ** 3 };
+  const gb10 = { backend: 'cuda', gpuMemoryKind: 'unified', platform: 'linux' };
+
+  it('reads a large table lazily on a CUDA integrated GPU, where it costs nothing measurable', () => {
+    expect(resolveLlamaCppLazyMode(undefined, undefined, big, gb10)).toBe('on');
+    // A catalog `auto` is the engine default, not an opinion.
+    expect(resolveLlamaCppLazyMode(undefined, 'auto', big, gb10)).toBe('on');
+  });
+
+  it("leaves the person's and the catalog's own choices alone", () => {
+    expect(resolveLlamaCppLazyMode('auto', undefined, big, gb10)).toBe('auto');
+    expect(resolveLlamaCppLazyMode('off', 'on', big, gb10)).toBe('off');
+    expect(resolveLlamaCppLazyMode(undefined, 'off', big, gb10)).toBe('off');
+  });
+
+  it("keeps llama.cpp's Auto elsewhere and for tables Auto would not lazy-read", () => {
+    const small = { architecture: 'gemma4', lazyTensorBytesTotal: 2 * 1024 ** 3 };
+    expect(resolveLlamaCppLazyMode(undefined, undefined, small, gb10)).toBe('auto');
+    expect(resolveLlamaCppLazyMode(undefined, undefined, null, gb10)).toBe('auto');
+    expect(
+      resolveLlamaCppLazyMode(undefined, undefined, big, {
+        backend: 'vulkan',
+        gpuMemoryKind: 'integrated',
+      }),
+    ).toBe('auto');
+    expect(
+      resolveLlamaCppLazyMode(undefined, undefined, big, {
+        backend: 'cuda',
+        gpuMemoryKind: 'discrete',
+      }),
+    ).toBe('auto');
+    expect(
+      resolveLlamaCppLazyMode(undefined, undefined, big, {
+        backend: 'metal',
+        gpuMemoryKind: 'unified',
+        platform: 'darwin',
+      }),
+    ).toBe('auto');
+  });
+});
+
+describe('llamaCppAutoLazyReads', () => {
+  it("follows ggml's mmap support: none on an integrated CUDA, ROCm or Vulkan device", () => {
+    expect(llamaCppAutoLazyReads({ backend: 'cuda', gpuMemoryKind: 'unified' })).toBe(false);
+    expect(llamaCppAutoLazyReads({ backend: 'rocm', gpuMemoryKind: 'integrated' })).toBe(false);
+    expect(llamaCppAutoLazyReads({ backend: 'vulkan', gpuMemoryKind: 'integrated' })).toBe(false);
+    expect(llamaCppAutoLazyReads({ gpuMemoryKind: 'unified', platform: 'linux' })).toBe(false);
+    expect(llamaCppAutoLazyReads({ backend: 'cuda', gpuMemoryKind: 'discrete' })).toBe(true);
+    expect(llamaCppAutoLazyReads({ backend: 'vulkan', gpuMemoryKind: 'unknown' })).toBe(true);
+  });
+
+  it('keeps lazy reads on Metal and the CPU backend', () => {
+    expect(llamaCppAutoLazyReads({ backend: 'metal', gpuMemoryKind: 'unified' })).toBe(true);
+    expect(llamaCppAutoLazyReads({ gpuMemoryKind: 'unified', platform: 'darwin' })).toBe(true);
+    expect(llamaCppAutoLazyReads({ backend: 'cpu', gpuMemoryKind: 'integrated' })).toBe(true);
   });
 });
 
