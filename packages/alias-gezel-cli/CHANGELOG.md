@@ -1,3 +1,10 @@
+## gezel-cli [1.0.11](https://github.com/bendyline/gezel/compare/gezel-cli%401.0.10...gezel-cli%401.0.11) (2026-12-05)
+
+
+### Dependencies
+
+* **@bendyline/gezel-cli:** upgraded to 1.3.9
+
 ## gezel-cli [1.0.10](https://github.com/bendyline/gezel/compare/gezel-cli%401.0.9...gezel-cli%401.0.10) (2026-12-01)
 
 
