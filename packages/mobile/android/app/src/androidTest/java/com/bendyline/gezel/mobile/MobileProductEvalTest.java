@@ -133,7 +133,9 @@ public final class MobileProductEvalTest {
         evaluate(source);
         JSONObject contracts = new JSONObject().put("passed", false);
         try {
-            contracts = asyncObject("return await window.__gezelMobileEval.prepareContracts();");
+            // Longer than the phase's own waits, as on iOS: a stall fails the named
+            // contract with its evidence instead of this budget.
+            contracts = asyncObject("return await window.__gezelMobileEval.prepareContracts();", 600);
             evaluate("window.__gezelEvalReloading=true");
             instrumentation.runOnMainSync(() -> webView.reload());
             waitForApp();
@@ -279,8 +281,12 @@ public final class MobileProductEvalTest {
     }
 
     private JSONObject asyncObject(String source) throws Exception {
+        return asyncObject(source, 180);
+    }
+
+    private JSONObject asyncObject(String source, int seconds) throws Exception {
         evaluate("window.__gezelEvalPhase=null;(async()=>{" + source + "})().then(value=>window.__gezelEvalPhase={value},error=>window.__gezelEvalPhase={error:String(error.stack||error)});true");
-        for (int attempt = 0; attempt < 1800; attempt++) {
+        for (int attempt = 0; attempt < seconds * 10; attempt++) {
             String encoded = evaluate("window.__gezelEvalPhase");
             if (!encoded.equals("null")) {
                 JSONObject result = new JSONObject(encoded);

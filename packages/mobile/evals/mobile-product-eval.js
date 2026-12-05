@@ -1175,7 +1175,9 @@
     globalThis.__gezelMobileEvalReport = report;
     if (options.contracts) {
       clock.startSuspendMonitor();
-      const contractArtifact = options.contracts.artifacts.find(
+      // A contracts phase that failed or timed out returns only `passed` and
+      // `error`; the report must still be written so the error reaches CI.
+      const contractArtifact = options.contracts.artifacts?.find(
         (file) => file.path === 'authored.txt',
       );
       if (contractArtifact?.content) {

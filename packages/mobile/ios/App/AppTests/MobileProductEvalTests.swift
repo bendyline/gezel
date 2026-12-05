@@ -287,7 +287,10 @@ final class MobileProductEvalTests: XCTestCase {
         var contracts: [String: Any] = ["passed": false]
         do {
             stage("preparing-contracts")
-            contracts = try await runAsync("return await window.__gezelMobileEval.prepareContracts();", seconds: 180) as? [String: Any] ?? contracts
+            // Longer than the phase's own waits (a 30 s task wait and up to 60 s per
+            // settle), so a stall fails the named contract with its evidence instead
+            // of this budget. It ran 75-97 s on CI and once passed 180 s.
+            contracts = try await runAsync("return await window.__gezelMobileEval.prepareContracts();", seconds: 600) as? [String: Any] ?? contracts
             stage("contracts-prepared-reloading")
             _ = try await view.evaluateJavaScript("window.__gezelEvalReloading=true")
             view.reload()
