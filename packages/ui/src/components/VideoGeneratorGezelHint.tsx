@@ -2,6 +2,7 @@ import { type GezelDetail, type GezelSummary, pickRandomName } from '@bendyline/
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Dialog } from '../primitives/index.js';
+import { GeneratorGezelLine } from './GeneratorGezelLine.js';
 
 const VIDEO_GENERATOR_TEMPLATE_ID = 'video-generator';
 const VIDEO_GENERATOR_TOOL = 'generate_video';
@@ -64,36 +65,7 @@ export function VideoGeneratorGezelHint() {
   return (
     <div className="ff-img-hint">
       {existing.length > 0 ? (
-        <div className="ff-img-hint-have">
-          <span className="muted small">Video generator</span>
-          {existing.length === 1 ? (
-            <button
-              type="button"
-              className="link-btn"
-              onClick={() => openGezelTab(existing[0]!.id)}
-              title={`Open ${existing[0]!.name}`}
-            >
-              {existing[0]!.name}
-            </button>
-          ) : (
-            <span>
-              {existing.map((g, i) => (
-                <span key={g.id}>
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => openGezelTab(g.id)}
-                    title={`Open ${g.name}`}
-                  >
-                    {g.name}
-                  </button>
-                  {i < existing.length - 1 && <span className="muted">, </span>}
-                </span>
-              ))}
-            </span>
-          )}
-          <span className="muted small">— @-mention them in chat to generate.</span>
-        </div>
+        <GeneratorGezelLine gezels={existing} what="a video" onOpen={openGezelTab} />
       ) : (
         <div className="ff-img-hint-empty">
           <p className="muted small">

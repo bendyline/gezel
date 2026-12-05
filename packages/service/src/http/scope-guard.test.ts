@@ -1085,6 +1085,20 @@ describe('sessionRouteGuard', () => {
     );
   });
 
+  it('keeps on-request memory extraction and lessons distillation off session tokens', async () => {
+    // Both spend model time and decide what the crew remembers; a gezel that
+    // could start them could distill its own prompt on demand.
+    for (const auth of [session('proj-a'), session('proj-a', true)]) {
+      const app = sessionPolicyApp(auth);
+      expect(
+        (await app.request('/api/memory/extract', jsonPost({ sessionId: 'sess-1' }))).status,
+      ).toBe(403);
+      expect(
+        (await app.request('/api/memory/lessons/distill', jsonPost({ gezelId: 'gz-1' }))).status,
+      ).toBe(403);
+    }
+  });
+
   describe('notes about the person', () => {
     // What lands in the person's memory is put in front of every gezel in
     // every project, so a worker that read something in a page, an email,

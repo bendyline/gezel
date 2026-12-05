@@ -40,6 +40,14 @@ Rules:
 Current document:
 `;
 
+/**
+ * The heading distilled lessons are written under when the document also has
+ * a pinned section. The pinned section runs to the next `## ` heading, so
+ * without one every distillation's bullets were read as pinned by the next:
+ * never refreshed, and one more batch longer each day.
+ */
+const LEARNED_HEADING = '## Learned';
+
 /** `## Pinned` — the heading of the lessons the person wrote and wants kept as written. */
 const PINNED_HEADING_RE = /^##\s+pinned\s*$/i;
 
@@ -71,38 +79,61 @@ export interface LessonsArgs {
 }
 
 /**
- * Distill one gezel's recent gezel-scope memories into lessons.md.
- * Failure-safe: NONE / empty / thrown one-shot leaves the previous
- * document untouched (the write is a single atomic swap).
+ * Why a distillation wrote nothing: lessons are switched off, the gezel has
+ * too few recent notes to distill, the model found no durable lesson in
+ * them, or the one-shot failed.
  */
-export async function runLessonsDistillation(args: LessonsArgs): Promise<{ updated: boolean }> {
-  const { store, memory, oneShot, history, config, gezelId } = args;
+export type LessonsSkipReason = 'disabled' | 'too-few-notes' | 'no-lessons' | 'failed';
 
-  const settings = config.memory?.lessons ?? {};
-  if (settings.enabled === false) return { updated: false };
-  const maxChars = settings.maxChars ?? DEFAULT_LESSONS_MAX_CHARS;
-  const lookbackDays = settings.lookbackDays ?? DEFAULT_LESSONS_LOOKBACK_DAYS;
+export interface LessonsResult {
+  updated: boolean;
+  reason?: LessonsSkipReason;
+}
 
-  // The Scribe who distills these may run on a cloud model.
-  const notes = withoutKeptMemories(await memory.getRecent('gezel', gezelId, lookbackDays));
-  if (notes.trim().length < LESSONS_MIN_INPUT_CHARS) return { updated: false };
-  const { pinned, rest: current } = splitPinnedLessons(await store.readMemoryLessons(gezelId));
+export interface LessonsDraftArgs {
+  oneShot: CompactOneShot;
+  /** The gezel's memory notes, as its daily files hold them. */
+  notes: string;
+  /** The lessons document as it stands, pinned section included. */
+  current?: string;
+  maxChars?: number;
+  lookbackDays?: number;
+  /** Names the job in the queue. */
+  label: string;
+}
+
+/**
+ * The lessons document `notes` distill to, with the person's pinned section
+ * kept as written, and nothing saved. `reason` says why there is none.
+ */
+export async function draftLessons(
+  args: LessonsDraftArgs,
+): Promise<{ content: string; reason?: never } | { content: null; reason: LessonsSkipReason }> {
+  const maxChars = args.maxChars ?? DEFAULT_LESSONS_MAX_CHARS;
+  const lookbackDays = args.lookbackDays ?? DEFAULT_LESSONS_LOOKBACK_DAYS;
+  if (args.notes.trim().length < LESSONS_MIN_INPUT_CHARS) {
+    return { content: null, reason: 'too-few-notes' };
+  }
+  const { pinned, rest: current } = splitPinnedLessons(args.current ?? '');
 
   let raw: string;
   try {
     raw = (
-      await oneShot(
-        `${LESSONS_PROMPT(maxChars, lookbackDays)}${current.trim() || '(empty)'}\n\n${pinned ? `Pinned by the person (kept as written; do not repeat it):\n${pinned}\n\n` : ''}Memory notes from the last ${lookbackDays} days:\n${notes}`,
+      await args.oneShot(
+        `${LESSONS_PROMPT(maxChars, lookbackDays)}${current.trim() || '(empty)'}\n\n${pinned ? `Pinned by the person (kept as written; do not repeat it):\n${pinned}\n\n` : ''}Memory notes from the last ${lookbackDays} days:\n${args.notes}`,
         120_000,
-        { useKlerk: true, modelNeed: 'light', jobLabel: `lessons · ${gezelId}` },
+        { useKlerk: true, modelNeed: 'light', jobLabel: `lessons · ${args.label}` },
       )
     ).trim();
   } catch (err) {
-    log.warn(`[lessons] ${gezelId} distillation failed:`, err instanceof Error ? err.message : err);
-    return { updated: false };
+    log.warn(
+      `[lessons] ${args.label} distillation failed:`,
+      err instanceof Error ? err.message : err,
+    );
+    return { content: null, reason: 'failed' };
   }
 
-  if (!raw || raw === 'NONE') return { updated: false };
+  if (!raw || raw === 'NONE') return { content: null, reason: 'no-lessons' };
 
   // Belt-and-braces over the prompt's stated cap: hard-truncate at 1.2×
   // on a line boundary so a runaway reply can't bloat the stable prompt.
@@ -113,14 +144,43 @@ export async function runLessonsDistillation(args: LessonsArgs): Promise<{ updat
     const lastNewline = cut.lastIndexOf('\n');
     content = lastNewline > 0 ? cut.slice(0, lastNewline) : cut;
   }
+  if (!pinned) return { content: `${content}\n` };
+  const learned = /^##\s/.test(content) ? content : `${LEARNED_HEADING}\n\n${content}`;
+  return { content: `${pinned}\n\n${learned}\n` };
+}
 
-  await store.writeMemoryLessons(gezelId, `${pinned ? `${pinned}\n\n` : ''}${content}\n`);
+/**
+ * Distill one gezel's recent gezel-scope memories into lessons.md.
+ * Failure-safe: NONE / empty / thrown one-shot leaves the previous
+ * document untouched (the write is a single atomic swap).
+ */
+export async function runLessonsDistillation(args: LessonsArgs): Promise<LessonsResult> {
+  const { store, memory, oneShot, history, config, gezelId } = args;
+
+  const settings = config.memory?.lessons ?? {};
+  if (settings.enabled === false) return { updated: false, reason: 'disabled' };
+  const lookbackDays = settings.lookbackDays ?? DEFAULT_LESSONS_LOOKBACK_DAYS;
+
+  // The Scribe who distills these may run on a cloud model.
+  const notes = withoutKeptMemories(await memory.getRecent('gezel', gezelId, lookbackDays));
+  const draft = await draftLessons({
+    oneShot,
+    notes,
+    current: await store.readMemoryLessons(gezelId),
+    ...(settings.maxChars !== undefined ? { maxChars: settings.maxChars } : {}),
+    lookbackDays,
+    label: gezelId,
+  });
+  if (draft.content === null) return { updated: false, reason: draft.reason };
+
+  await store.writeMemoryLessons(gezelId, draft.content);
+  const chars = splitPinnedLessons(draft.content).rest.length;
   await history?.log({
     kind: 'memory.lessons-updated',
     gezelId,
-    summary: `Distilled lessons.md for ${gezelId} (${content.length} chars)`,
-    details: { gezelId, chars: content.length },
+    summary: `Distilled lessons.md for ${gezelId} (${chars} chars)`,
+    details: { gezelId, chars },
   });
-  log.info(`[lessons] ${gezelId}: lessons.md updated (${content.length} chars)`);
+  log.info(`[lessons] ${gezelId}: lessons.md updated (${chars} chars)`);
   return { updated: true };
 }

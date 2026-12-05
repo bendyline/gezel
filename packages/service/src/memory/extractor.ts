@@ -100,8 +100,9 @@ function scopeForKind(kind: string): MemoryScope {
  * design — small local models routinely ignore the tag format, so:
  * leading bullets/numbering are stripped (despite the prompt forbidding
  * them), a kind-only tag routes by the same rule the prompt teaches
- * (PREF is transferable → gezel; everything else → project), and a fully
- * untagged line falls back to project/fact rather than being dropped.
+ * (PREF is the person's; a correction or example is the gezel's; everything
+ * else → project), and a fully untagged sentence falls back to project/fact
+ * rather than being dropped.
  */
 export function parseExtractedLine(raw: string): TaggedMemory | null {
   const line = raw.replace(/^[-*\d.\s]+/, '').trim();
@@ -127,7 +128,19 @@ export function parseExtractedLine(raw: string): TaggedMemory | null {
     };
   }
 
+  if (isFragment(line)) return null;
   return { scope: 'project', kind: 'fact', text: line };
+}
+
+/**
+ * An untagged line is kept as a project fact only when it reads as a
+ * statement. A model that answers in prose leaves labels and scraps between
+ * its sentences, and each one was stored as something the crew remembered:
+ * "Agent:", "Scope/kind", "Coin words" and "goodbye." all sat in one project's
+ * memory. A line the model tagged is kept whatever its length.
+ */
+function isFragment(line: string): boolean {
+  return line.split(/\s+/).filter(Boolean).length < 4 || /[:：]$/.test(line);
 }
 
 /** Normalized text of every few-shot example, for rejecting echoes of them. */
@@ -198,8 +211,43 @@ export interface ExtractMemoriesArgs {
   personMemory?: boolean;
   /** The conversation read data kept on models on this computer: its memory tag. */
   kept?: string;
+  /**
+   * Budget for the one-shot, queue wait included. The default suits a cloud
+   * API; an engine that holds housekeeping behind a quiet window needs the
+   * window plus the run (see `ChatManager.extractionTimeoutMs`).
+   */
+  timeoutMs?: number;
+  /** Parse and route the model's lines but save none of them. */
+  dryRun?: boolean;
   debug?: { isEnabled(): boolean };
 }
+
+/** The one-shot budget when the caller names none: a cloud API answers in about a second. */
+export const EXTRACT_DEFAULT_TIMEOUT_MS = 30_000;
+
+export interface ExtractionResult {
+  /**
+   * `extracted`: the model answered and its lines were saved or recognised as
+   * already known. `nothing`: no message past the cursor, or nothing in them
+   * worth keeping. `failed`: the one-shot or a save threw, so the messages
+   * were NOT read — the caller must leave its cursor where it was, or they
+   * are never read again.
+   */
+  outcome: 'extracted' | 'nothing' | 'failed';
+  /** Every line the reply yielded, routed to the scope it was (or would be) saved in. */
+  memories: TaggedMemory[];
+  saved: number;
+  duplicates: number;
+  /** Why a `failed` extraction failed. */
+  error?: string;
+}
+
+const NOTHING_EXTRACTED: ExtractionResult = {
+  outcome: 'nothing',
+  memories: [],
+  saved: 0,
+  duplicates: 0,
+};
 
 /** The session fields that decide whether an extraction may write person memory. */
 export type PersonMemorySession = Pick<
@@ -259,14 +307,14 @@ export function isCancelledExtraction(err: unknown): boolean {
 }
 
 /**
- * Extract and save memories from the messages past the cursor. A failure is
- * logged and swallowed; a cancellation rethrows, so the caller leaves the
- * cursor where it was and a later turn extracts the same messages.
+ * The prompt for the messages past the cursor, or null when there is nothing
+ * new to read. The two messages before the cursor ride along as context.
  */
-export async function extractMemories(args: ExtractMemoriesArgs): Promise<void> {
-  const { messages, oneShot, memory, gezelId, projectId, debug } = args;
-
-  const cursor = Math.min(Math.max(0, args.extractedUpTo), messages.length);
+export function buildExtractionPrompt(
+  messages: readonly ChatMessage[],
+  extractedUpTo: number,
+): string | null {
+  const cursor = Math.min(Math.max(0, extractedUpTo), messages.length);
   // A compaction summary sits in the thread after the turns it stands for,
   // and those turns were already read here: reading the summary as a new
   // message would draw the same memories from them a second time. One that
@@ -275,7 +323,7 @@ export async function extractMemories(args: ExtractMemoriesArgs): Promise<void> 
   const ownWords = (message: ChatMessage, index: number) =>
     !(message.synthetic === 'compaction-summary' && index > 0);
   const fresh = messages.slice(cursor).filter((m, offset) => ownWords(m, cursor + offset));
-  if (messages.length < 2 || fresh.length === 0) return;
+  if (messages.length < 2 || fresh.length === 0) return null;
   const contextStart = Math.max(0, cursor - EXTRACT_CONTEXT_MESSAGES);
   const context = messages
     .slice(contextStart, cursor)
@@ -290,55 +338,91 @@ export async function extractMemories(args: ExtractMemoriesArgs): Promise<void> 
   const conversationText = contextText
     ? `Earlier context (for reference only — do NOT extract memories from these messages):\n\n${contextText}\n\nNew messages:\n\n${freshText}`
     : `New messages:\n\n${freshText}`;
+  return `${EXTRACT_PROMPT}${conversationText}`;
+}
+
+/**
+ * The memories a model's reply holds, each routed to the scope it is saved
+ * in. `echoed` is a reply that handed the prompt back instead of answering.
+ */
+export function parseExtractionReply(
+  reply: string,
+  opts: { personMemory?: boolean } = {},
+): { memories: TaggedMemory[]; echoed: boolean } {
+  const content = reply.trim();
+  if (!content || content === 'NONE') return { memories: [], echoed: false };
+  if (looksLikePromptEcho(content)) return { memories: [], echoed: true };
+  const memories = content
+    .split('\n')
+    .map(parseExtractedLine)
+    .filter((m): m is TaggedMemory => m !== null)
+    // A partial echo still hands back the examples verbatim. They parse
+    // cleanly, so nothing downstream would catch them.
+    .filter((m) => !EXAMPLE_TEXTS.has(m.text.trim().toLowerCase()))
+    .map((m) => (m.scope === 'user' && !opts.personMemory ? { ...m, scope: 'gezel' as const } : m));
+  return { memories, echoed: false };
+}
+
+/**
+ * Extract and save memories from the messages past the cursor, and say how it
+ * went. A failure is logged and reported as `failed`, never thrown, so the
+ * caller can keep its cursor and read the same messages again later. A
+ * cancellation rethrows, for the same reason.
+ */
+export async function extractMemories(args: ExtractMemoriesArgs): Promise<ExtractionResult> {
+  const { messages, oneShot, memory, gezelId, projectId, debug } = args;
+
+  const prompt = buildExtractionPrompt(messages, args.extractedUpTo);
+  if (!prompt) return NOTHING_EXTRACTED;
 
   try {
-    const content = (await oneShot(`${EXTRACT_PROMPT}${conversationText}`, 30_000)).trim();
-    if (!content || content === 'NONE') return;
-    if (looksLikePromptEcho(content)) {
+    const reply = await oneShot(prompt, args.timeoutMs ?? EXTRACT_DEFAULT_TIMEOUT_MS);
+    const { memories, echoed } = parseExtractionReply(reply, {
+      ...(args.personMemory ? { personMemory: true } : {}),
+    });
+    if (echoed) {
+      // Read, and unusable: the same model would echo the same messages again.
       log.warn('[memory] extraction reply echoed the prompt; storing nothing for this turn');
-      return;
+      return NOTHING_EXTRACTED;
     }
+    if (memories.length === 0) return NOTHING_EXTRACTED;
 
-    const parsed = content
-      .split('\n')
-      .map(parseExtractedLine)
-      .filter((m): m is TaggedMemory => m !== null)
-      // A partial echo still hands back the examples verbatim. They parse
-      // cleanly, so nothing downstream would catch them.
-      .filter((m) => !EXAMPLE_TEXTS.has(m.text.trim().toLowerCase()))
-      .map((m) =>
-        m.scope === 'user' && !args.personMemory ? { ...m, scope: 'gezel' as const } : m,
-      );
     let saved = 0;
-    let deduped = 0;
-    for (const m of parsed) {
-      // Route by classification: the person's lines to their own memory,
-      // craft lessons to the gezel's, project lines to the shared project's.
-      const targetId =
-        m.scope === 'gezel' ? gezelId : m.scope === 'user' ? USER_MEMORY_ID : projectId;
-      const outcome = await memory.save(m.scope, targetId, m.text, m.kind, {
-        project: projectId,
-        gezel: gezelId,
-        ...(args.kept ? { kept: args.kept } : {}),
-      });
-      if (outcome?.status === 'duplicate') deduped++;
-      else saved++;
+    let duplicates = 0;
+    if (!args.dryRun) {
+      for (const m of memories) {
+        // Route by classification: the person's lines to their own memory,
+        // craft lessons to the gezel's, project lines to the shared project's.
+        const targetId =
+          m.scope === 'gezel' ? gezelId : m.scope === 'user' ? USER_MEMORY_ID : projectId;
+        const outcome = await memory.save(m.scope, targetId, m.text, m.kind, {
+          project: projectId,
+          gezel: gezelId,
+          ...(args.kept ? { kept: args.kept } : {}),
+        });
+        if (outcome?.status === 'duplicate') duplicates++;
+        else saved++;
+      }
+      log.info(`[memory] extracted ${saved} memories (${duplicates} duplicate(s) skipped)`);
     }
-    log.info(`[memory] extracted ${saved} memories (${deduped} duplicate(s) skipped)`);
     if (debug?.isEnabled()) {
-      for (const m of parsed) {
+      for (const m of memories) {
         const preview = m.text.length > 160 ? `${m.text.slice(0, 160)}…` : m.text;
         log.info(`[memory] · [${m.scope}/${m.kind}] ${preview}`);
       }
     }
+    return { outcome: 'extracted', memories, saved, duplicates };
   } catch (err) {
-    // Once the embedding pipeline is known-broken on this platform, stay
-    // silent — `getPipeline()` already printed the fix command on first
-    // failure, and we don't want one stack-trace per chat turn.
-    if (err instanceof EmbeddingsDisabledError) return;
     // Every one-shot `gezel run` stops its in-process service right after the
     // reply, mid-extraction; that printed this warning on each run.
     if (isCancelledExtraction(err)) throw err;
-    log.warn('[memory] extraction failed:', err instanceof Error ? err.message : err);
+    // Once the embedding pipeline is known-broken on this platform, stay
+    // silent — `getPipeline()` already printed the fix command on first
+    // failure, and we don't want one stack-trace per chat turn. Reading the
+    // same messages again would meet the same embedder.
+    if (err instanceof EmbeddingsDisabledError) return NOTHING_EXTRACTED;
+    const error = err instanceof Error ? err.message : String(err);
+    log.warn('[memory] extraction failed:', error);
+    return { outcome: 'failed', memories: [], saved: 0, duplicates: 0, error };
   }
 }

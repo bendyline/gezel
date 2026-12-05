@@ -1799,6 +1799,12 @@ label.gz-setting-inline {
   margin-bottom: 0.85rem;
 }
 
+/* The model list carries only a top margin, so a setting row after it (the
+   video card's Confirmation fieldset) would sit against its border. */
+.provider-card > .ollama-model-manager + .provider-row {
+  margin-top: 1rem;
+}
+
 /* Connection state of a CLI-backed provider. The row carries a short
    colored word; the callout beneath it carries the reason and the fix in
    body ink, so a not-yet-installed tool reads as a setup step rather than
@@ -1845,17 +1851,20 @@ label.gz-setting-inline {
   font-size: 0.85em;
 }
 
+/* A sentence, not a flex row: the names sit in running text with their
+   separators ("Chat or @mention ⟨face⟩ Ada or ⟨face⟩ Bo to generate…"). */
 .ff-img-hint-have {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  align-items: baseline;
+  margin: 0;
 }
 
-/* The row's gap already spaces the generator's name from its label; the
-   link key's own side padding doubled it. */
-.ff-img-hint-have .link-btn {
-  padding-inline: 0;
+.ff-img-hint-gezel {
+  padding: 0;
+  vertical-align: middle;
+}
+
+/* The label is inline-flex, which the button's underline does not reach. */
+.ff-img-hint-gezel .person-label-name {
+  text-decoration: underline;
 }
 
 .ff-img-hint-empty {

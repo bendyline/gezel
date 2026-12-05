@@ -227,6 +227,9 @@ import type { KeurmeesterManager } from '../keurmeester/manager.js';
 import { isSilentStallAbort, isTransportErrorMessage } from '../keurmeester/manager.js';
 import { USER_MEMORY_ID, keptMemoryTag } from '../memory/daily-markdown.js';
 import {
+  EXTRACT_DEFAULT_TIMEOUT_MS,
+  type ExtractionResult,
+  type OneShotRunner,
   extractMemories,
   isCancelledExtraction,
   mayWritePersonMemory,
@@ -321,7 +324,10 @@ import {
   ProviderDisposedError,
   ProviderDrainingError,
 } from '@bendyline/gezel-inference/internal/providers/provider-disposal';
-import type { Lane } from '@bendyline/gezel-inference/internal/providers/queue';
+import {
+  type Lane,
+  defaultAmbientQuietMs,
+} from '@bendyline/gezel-inference/internal/providers/queue';
 import {
   type ImageAttachment,
   type LLMProvider,
@@ -1887,6 +1893,13 @@ export class ChatManager extends LocalEngineRuntime {
    * enqueueing duplicate snapshots while the cursor is still stale.
    */
   private readonly activeMemoryExtractions = new Map<string, { rerunRequested: boolean }>();
+  /**
+   * Sessions whose last memory extraction failed, and when each may be tried
+   * again. A failure leaves the cursor where it was so the messages are read
+   * later; this keeps a provider that fails every time from being asked
+   * after every turn.
+   */
+  private readonly extractionRetryNotBefore = new Map<string, number>();
   protected declare readonly store: Store;
   private readonly events: ChatEventBus;
   private readonly contextCompactor: ContextCompactor;
@@ -10974,40 +10987,8 @@ export class ChatManager extends LocalEngineRuntime {
             // read-only context. The per-session active map coalesces
             // later turns until this cursor advances.
             extractedUpTo: snap.extractedUpTo ?? 0,
-            oneShot: (prompt, timeoutMs) =>
-              this.oneShotCompletion(prompt, timeoutMs, {
-                gezelId: snap.gezelId,
-                // Housekeeping — on local engines the ambient admission
-                // gate holds this until the user has been quiet for a
-                // window, so extraction can never camp on the lane
-                // right before their next move (the second half of the
-                // ds4 checkers fix; the reroute below is the first).
-                ambient: true,
-                // Local providers: do NOT pin provider/model. The pin
-                // used to force extraction onto the session's own engine
-                // — on ds4's single KV lane the ~2k-token chore prompt
-                // evicted the live conversation KV mid-game, so the next
-                // turn re-paid a full SSD-streamed prefill (minutes).
-                // Left unpinned, `oneShotCompletion`'s background routing
-                // (`selectEngineForTask`) moves the chore to a smaller
-                // resident model on another engine; with nothing better
-                // resident it falls back to the same provider — no worse
-                // than before. Gezels with a frontmatter model pin keep
-                // the pinned behavior (`pinnedByGezel`). Cloud providers
-                // keep the explicit pin: extraction there is ~1s and
-                // contention-free. No `useKlerk` — persona injection
-                // would dilute the structured EXTRACT_PROMPT (same
-                // reasoning as compaction above).
-                ...(isLocalProvider(snap.providerName)
-                  ? {}
-                  : {
-                      providerName: snap.providerName,
-                      ...(snap.model ? { model: snap.model } : {}),
-                    }),
-                modelNeed: 'light',
-                jobLabel: `memory · ${snap.id.slice(0, 8)}`,
-                ofSessionId: snap.id,
-              }),
+            oneShot: this.extractionOneShot(snap, { ambient: true }),
+            timeoutMs: this.extractionTimeoutMs(snap.providerName),
             memory: this.memory,
             gezelId: snap.gezelId,
             projectId: snap.projectId,
@@ -11015,33 +10996,14 @@ export class ChatManager extends LocalEngineRuntime {
             ...keptTagOf(snap),
             debug: this.debug,
           })
-            .then(async () => {
-              // Update the LIVE record first — the next turn's gate and
-              // window read it, and the next turn-end writeSession of
-              // the live record would otherwise clobber the disk
-              // persist below with a stale cursor.
-              const live = this.states.get(sessionId);
-              if (live) {
-                live.record.extractedUpTo = Math.min(messagesAtTime, live.record.messages.length);
+            .then(async (result) => {
+              // A failed extraction read nothing. Advancing the cursor over
+              // it dropped those messages from memory for good.
+              if (!this.noteExtractionOutcome(sessionId, result)) {
+                memLog.debug(`extract#${tag} END failed afterMs=${Date.now() - memT0}`);
+                return;
               }
-              // Persist the cursor so the cadence survives restart.
-              // `mutateSession` rather than writing `snap` back — a
-              // concurrent read-modify-write (user answering a
-              // question, stamping pendingQuestionId, compaction, etc.)
-              // must not lose either edit, and re-reading alone only
-              // orders us against writes that already landed. Use
-              // messagesAtTime rather than the current length since we
-              // shouldn't claim to have extracted messages that hadn't
-              // arrived when extraction started.
-              try {
-                await this.store.mutateSession(snap.gezelId, snap.id, (fresh) => {
-                  fresh.extractedUpTo = Math.min(messagesAtTime, fresh.messages.length);
-                });
-              } catch (err) {
-                memLog.warn(
-                  `extractedUpTo persist failed: ${err instanceof Error ? err.message : err}`,
-                );
-              }
+              await this.advanceExtractionCursor(snap, messagesAtTime);
               memLog.debug(`extract#${tag} END ok afterMs=${Date.now() - memT0}`);
             })
             .catch((err) => {
@@ -14049,23 +14011,11 @@ export class ChatManager extends LocalEngineRuntime {
             const marker = { rerunRequested: false };
             this.activeMemoryExtractions.set(sessionId, marker);
             try {
-              await extractMemories({
+              const result = await extractMemories({
                 messages: snap.messages,
                 extractedUpTo: snap.extractedUpTo ?? 0,
-                oneShot: (prompt, timeoutMs) =>
-                  this.oneShotCompletion(prompt, timeoutMs, {
-                    gezelId: snap.gezelId,
-                    ambient: true,
-                    ...(isLocalProvider(snap.providerName)
-                      ? {}
-                      : {
-                          providerName: snap.providerName,
-                          ...(snap.model ? { model: snap.model } : {}),
-                        }),
-                    modelNeed: 'light',
-                    jobLabel: `memory · ${snap.id.slice(0, 8)}`,
-                    ofSessionId: snap.id,
-                  }),
+                oneShot: this.extractionOneShot(snap, { ambient: true }),
+                timeoutMs: this.extractionTimeoutMs(snap.providerName),
                 memory: this.memory,
                 gezelId: snap.gezelId,
                 projectId: snap.projectId,
@@ -14074,6 +14024,7 @@ export class ChatManager extends LocalEngineRuntime {
                 personMemory: false,
                 debug: this.debug,
               });
+              if (!this.noteExtractionOutcome(sessionId, result)) return;
               await this.store.mutateSession(snap.gezelId, snap.id, (fresh) => {
                 const freshFingerprint = createHash('sha256')
                   .update(JSON.stringify(fresh.messages.slice(0, messagesAtTime)))
@@ -14153,6 +14104,8 @@ export class ChatManager extends LocalEngineRuntime {
     // Visitor sessions (app-serve sites) never feed memories — a hostile
     // stranger must not be able to poison what a gezel remembers.
     if (record.visitorAccess) return false;
+    const retryNotBefore = this.extractionRetryNotBefore.get(record.id);
+    if (retryNotBefore !== undefined && Date.now() < retryNotBefore) return false;
     const cursor = record.extractedUpTo ?? 0;
     const sinceLast = Math.max(0, record.messages.length - cursor);
     // Nothing new since the cursor — applies to ALL providers. Cloud is
@@ -14160,6 +14113,174 @@ export class ChatManager extends LocalEngineRuntime {
     if (sinceLast === 0) return false;
     if (!this.isHeavyExtractionProvider(record.providerName)) return true;
     return sinceLast >= EXTRACT_LOCAL_EVERY_N_MESSAGES;
+  }
+
+  /**
+   * The one-shot a memory extraction runs on. It MUST be a fresh one-shot,
+   * never the live chat session: sharing that pushes the extraction prompt
+   * and its reply into the conversation.
+   *
+   * `ambient` is post-turn housekeeping: on local engines the ambient
+   * admission gate holds it until the person has been quiet for a window, so
+   * extraction can never camp on the lane right before their next move (the
+   * second half of the ds4 checkers fix; the reroute below is the first).
+   *
+   * Local providers: do NOT pin provider/model. The pin used to force
+   * extraction onto the session's own engine — on ds4's single KV lane the
+   * ~2k-token chore prompt evicted the live conversation KV mid-game, so the
+   * next turn re-paid a full SSD-streamed prefill (minutes). Left unpinned,
+   * `oneShotCompletion`'s background routing (`selectEngineForTask`) moves
+   * the chore to a smaller resident model on another engine; with nothing
+   * better resident it falls back to the same provider — no worse than
+   * before. Gezels with a frontmatter model pin keep the pinned behavior
+   * (`pinnedByGezel`). Cloud providers keep the explicit pin: extraction
+   * there is ~1s and contention-free. No `useKlerk` — persona injection
+   * would dilute the structured extraction prompt (same reasoning as
+   * compaction).
+   */
+  private extractionOneShot(
+    of: { id?: string; gezelId: string; providerName: ProviderName; model?: string },
+    opts: { ambient: boolean },
+  ): OneShotRunner {
+    return (prompt, timeoutMs) =>
+      this.oneShotCompletion(prompt, timeoutMs, {
+        gezelId: of.gezelId,
+        ...(opts.ambient ? { ambient: true } : {}),
+        ...(isLocalProvider(of.providerName)
+          ? {}
+          : {
+              providerName: of.providerName,
+              ...(of.model ? { model: of.model } : {}),
+            }),
+        modelNeed: 'light',
+        jobLabel: `memory · ${of.id ? of.id.slice(0, 8) : 'preview'}`,
+        ...(of.id ? { ofSessionId: of.id } : {}),
+      });
+  }
+
+  /**
+   * How long a post-turn extraction may take, queue wait included. A cloud
+   * API answers in about a second. A heavy provider's one-shot is held behind
+   * the engine's quiet window (three minutes by default) and then runs for
+   * 30-90 s, so the 30 s every provider used to get ran out before a
+   * single-slot engine had dispatched it.
+   */
+  private extractionTimeoutMs(providerName: ProviderName): number {
+    if (!this.isHeavyExtractionProvider(providerName)) return EXTRACT_DEFAULT_TIMEOUT_MS;
+    return defaultAmbientQuietMs() + EXTRACT_HEAVY_RUN_BUDGET_MS;
+  }
+
+  /**
+   * Record how an extraction went, and say whether its cursor may advance.
+   * A failed one holds the session back from another try for a while.
+   */
+  private noteExtractionOutcome(sessionId: string, result: ExtractionResult): boolean {
+    if (result.outcome === 'failed') {
+      this.extractionRetryNotBefore.set(sessionId, Date.now() + EXTRACT_FAILURE_BACKOFF_MS);
+      return false;
+    }
+    this.extractionRetryNotBefore.delete(sessionId);
+    return true;
+  }
+
+  /** Mark `snap`'s messages up to `messagesAtTime` as read into memory. */
+  private async advanceExtractionCursor(snap: ChatSession, messagesAtTime: number): Promise<void> {
+    // Update the LIVE record first — the next turn's gate and window read
+    // it, and the next turn-end writeSession of the live record would
+    // otherwise clobber the disk persist below with a stale cursor.
+    const live = this.states.get(snap.id);
+    if (live) {
+      live.record.extractedUpTo = Math.min(messagesAtTime, live.record.messages.length);
+    }
+    // Persist the cursor so the cadence survives restart. `mutateSession`
+    // rather than writing `snap` back — a concurrent read-modify-write (user
+    // answering a question, stamping pendingQuestionId, compaction, etc.)
+    // must not lose either edit, and re-reading alone only orders us against
+    // writes that already landed. Use messagesAtTime rather than the current
+    // length since we shouldn't claim to have extracted messages that hadn't
+    // arrived when extraction started.
+    try {
+      await this.store.mutateSession(snap.gezelId, snap.id, (fresh) => {
+        fresh.extractedUpTo = Math.min(messagesAtTime, fresh.messages.length);
+      });
+    } catch (err) {
+      memLog.warn(`extractedUpTo persist failed: ${err instanceof Error ? err.message : err}`);
+    }
+  }
+
+  /**
+   * Read a session's unextracted messages into memory now, because someone
+   * asked: no cadence gate, no debounce and no quiet window, and the
+   * `GEZEL_DISABLE_MEMORY_EXTRACTION` switch (which stops the automatic
+   * pass) does not apply. Null when there is no such session.
+   */
+  async extractSessionMemoriesNow(sessionId: string): Promise<ExtractionResult | null> {
+    const record =
+      this.states.get(sessionId)?.record ??
+      (await this.store.findSessionById(sessionId).catch(() => null));
+    if (!record) return null;
+    const nothing: ExtractionResult = { outcome: 'nothing', memories: [], saved: 0, duplicates: 0 };
+    // A visitor's words never become memory, however the pass is started.
+    if (record.visitorAccess) return nothing;
+    if (this.activeMemoryExtractions.has(sessionId)) {
+      return { ...nothing, outcome: 'failed', error: 'an extraction of this session is running' };
+    }
+    const pending = this.pendingExtractions.get(sessionId);
+    if (pending?.timer) clearTimeout(pending.timer);
+    this.pendingExtractions.delete(sessionId);
+
+    const marker = { rerunRequested: false };
+    this.activeMemoryExtractions.set(sessionId, marker);
+    try {
+      const messagesAtTime = record.messages.length;
+      const result = await extractMemories({
+        messages: record.messages,
+        extractedUpTo: record.extractedUpTo ?? 0,
+        oneShot: this.extractionOneShot(record, { ambient: false }),
+        timeoutMs: EXTRACT_EXPLICIT_TIMEOUT_MS,
+        memory: this.memory,
+        gezelId: record.gezelId,
+        projectId: record.projectId,
+        personMemory: mayWritePersonMemory(record),
+        ...keptTagOf(record),
+        debug: this.debug,
+      });
+      if (this.noteExtractionOutcome(sessionId, result)) {
+        await this.advanceExtractionCursor(record, messagesAtTime);
+      }
+      return result;
+    } finally {
+      if (this.activeMemoryExtractions.get(sessionId) === marker) {
+        this.activeMemoryExtractions.delete(sessionId);
+      }
+    }
+  }
+
+  /**
+   * What an extraction of `messages` would remember, saving nothing: the
+   * real prompt on the model the gezel's chores run on, through the real
+   * parser. For the memory bench and for showing a person what a
+   * conversation would leave behind.
+   */
+  async previewMemoryExtraction(args: {
+    gezelId: string;
+    projectId: string;
+    messages: ChatMessage[];
+    personMemory?: boolean;
+  }): Promise<ExtractionResult> {
+    const providerName = await this.resolveProviderName(args.gezelId);
+    return extractMemories({
+      messages: args.messages,
+      extractedUpTo: 0,
+      oneShot: this.extractionOneShot({ gezelId: args.gezelId, providerName }, { ambient: false }),
+      timeoutMs: EXTRACT_EXPLICIT_TIMEOUT_MS,
+      memory: this.memory,
+      gezelId: args.gezelId,
+      projectId: args.projectId,
+      ...(args.personMemory ? { personMemory: true } : {}),
+      dryRun: true,
+      debug: this.debug,
+    });
   }
 
   /**
@@ -19334,6 +19455,18 @@ const EXTRACT_LOCAL_DEBOUNCE_MS = 15_000;
  * regardless of how recently the last turn ended.
  */
 const EXTRACT_LOCAL_DEFER_CAP_MS = 5 * 60_000;
+
+/**
+ * What a heavy provider's extraction may spend running, on top of the quiet
+ * window it waits out first. The comments above put a local run at 30–90 s.
+ */
+const EXTRACT_HEAVY_RUN_BUDGET_MS = 120_000;
+
+/** Budget for an extraction someone asked for: it queues behind real turns, not a quiet window. */
+const EXTRACT_EXPLICIT_TIMEOUT_MS = 5 * 60_000;
+
+/** How long a session whose extraction failed waits before it is tried again. */
+const EXTRACT_FAILURE_BACKOFF_MS = 5 * 60_000;
 
 function memoryExtractionDisabledByEnv(): boolean {
   const raw = process.env.GEZEL_DISABLE_MEMORY_EXTRACTION;
