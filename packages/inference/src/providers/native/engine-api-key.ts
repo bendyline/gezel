@@ -13,7 +13,7 @@
  *     `200` with `Access-Control-Allow-Origin: https://evil.example` and a
  *     full chat completion. The response body also leaks the absolute model
  *     path, which contains the account name. Passing `--cors-origins
- *     localhost` closes this; `--no-webui` drops the built-in chat page
+ *     localhost` closes this; `--no-ui` drops the built-in chat page
  *     nobody here uses. Since llama.cpp v1.0.0 that value refuses (403) any
  *     request whose `Origin` is not the server's own, other localhost ports
  *     included, and any loopback request whose `Host` is not a loopback name

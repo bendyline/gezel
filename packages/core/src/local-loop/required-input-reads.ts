@@ -93,6 +93,25 @@ export function promptReadInputs(prompt: string): RequiredInput[] {
   return [...inputs.values()];
 }
 
+/**
+ * True when a read call opened something and every file it opened is one
+ * of the required inputs. The read-pace budget leaves such reads uncounted:
+ * a procedure that names four inputs has not started gathering context when
+ * it opens them.
+ */
+export function opensOnlyRequiredInputs(
+  opened: ReadonlyArray<RequiredInput>,
+  required: ReadonlyArray<RequiredInput>,
+): boolean {
+  if (opened.length === 0) return false;
+  return opened.every((input) =>
+    required.some(
+      (r) =>
+        r.artifact === input.artifact && normalizeWorkspacePathForCompare(r.path) === input.path,
+    ),
+  );
+}
+
 export function unreadRequiredInputs(
   required: ReadonlyArray<RequiredInput> | undefined,
   read: ReadonlyArray<RequiredInput>,

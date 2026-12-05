@@ -101,7 +101,37 @@ describe('runLessonsDistillation', () => {
     expect(prompt).toContain('Pinned by the person');
     expect(prompt).toContain('- Old habit.');
     expect(await store.readMemoryLessons('learner')).toBe(
-      '## Pinned\n\n- Always answer in British English.\n\n- New habit.\n',
+      '## Pinned\n\n- Always answer in British English.\n\n## Learned\n\n- New habit.\n',
+    );
+  });
+
+  it('does not read one distillation’s bullets as pinned at the next', async () => {
+    await seedNotes();
+    await store.writeMemoryLessons('learner', '## Pinned\n\n- Always answer in British English.\n');
+    await runLessonsDistillation(args(async () => '- First habit.'));
+    let prompt = '';
+    await runLessonsDistillation(
+      args(async (p) => {
+        prompt = p;
+        return '- Second habit.';
+      }),
+    );
+    // The first batch is the current document to rewrite, not the person's own words.
+    expect(prompt).toMatch(/Current document:\n## Learned\n\n- First habit\./);
+    expect(prompt).toContain(
+      'Pinned by the person (kept as written; do not repeat it):\n## Pinned\n\n- Always answer in British English.\n\n',
+    );
+    expect(await store.readMemoryLessons('learner')).toBe(
+      '## Pinned\n\n- Always answer in British English.\n\n## Learned\n\n- Second habit.\n',
+    );
+  });
+
+  it('leaves a heading the model chose in place of its own', async () => {
+    await seedNotes();
+    await store.writeMemoryLessons('learner', '## Pinned\n\n- Tabs, not spaces.\n');
+    await runLessonsDistillation(args(async () => '## Reviews\n\n- Name the file and line.'));
+    expect(await store.readMemoryLessons('learner')).toBe(
+      '## Pinned\n\n- Tabs, not spaces.\n\n## Reviews\n\n- Name the file and line.\n',
     );
   });
 

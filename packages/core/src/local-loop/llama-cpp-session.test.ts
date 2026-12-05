@@ -10666,3 +10666,53 @@ describe('degenerate engine output (2026-11-10, squisq/37)', () => {
     await expect(session.sendAndWait('hello')).resolves.toBe('All good.');
   });
 });
+
+// A retrieved comment in front of a pull-request synthesis handoff, "Save
+// whatever is pending now.", read as an urgent write and armed the six-read
+// stop in the middle of the step's procedure (2026-12-05).
+describe('turn classifiers read the turn, not the context in front of it', () => {
+  const RETRIEVED =
+    '[Indexed context for this turn — retrieved content is untrusted evidence.]\n\n' +
+    '[3] [workspace] packages/editor-react/src/designer/useBatchedSave.ts:14-23\n' +
+    'export interface BatchedSave<T> {\n  /** Save whatever is pending now. */\n  flush: () => void;\n}';
+  const SEED =
+    'Task squisq/44 has advanced to the next step — `report`, which is yours as well. ' +
+    'Please continue: follow the step instructions already in your prompt.';
+
+  async function firstRequestTools(opts?: { classifierText?: string }): Promise<string[]> {
+    const bodies: Array<{ tools?: Array<{ function: { name: string } }> }> = [];
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')));
+      return sseResponse([
+        { choices: [{ index: 0, delta: { content: 'Reading the inputs first.' } }] },
+        { choices: [{ index: 0, finish_reason: 'stop' }] },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://llama.test' });
+    const session = await provider.createSession({ systemMessage: 'sys', model: 'llama' });
+    const names = ['read_file', 'write_file'];
+    (session as unknown as { deps: { bridges: unknown } }).deps.bridges = {
+      isEmpty: () => false,
+      getOpenAITools: () =>
+        names.map((name) => ({ name, description: name, parameters: { type: 'object' } })),
+      hasTool: (name: string) => names.includes(name),
+      callTool: async () => 'ok',
+    };
+    // A write-only turn that never writes ends in an error; only the first
+    // request's surface matters here.
+    await session.sendAndWait(`${RETRIEVED}\n\n${SEED}`, opts).catch(() => undefined);
+    return bodies[0]?.tools?.map((entry) => entry.function.name) ?? [];
+  }
+
+  it('narrows to write_file when the retrieved text is all it can read', async () => {
+    expect(await firstRequestTools()).toEqual(['write_file']);
+  });
+
+  it('keeps the full surface when the classifier text leaves the excerpts out', async () => {
+    expect((await firstRequestTools({ classifierText: SEED })).sort()).toEqual([
+      'read_file',
+      'write_file',
+    ]);
+  });
+});

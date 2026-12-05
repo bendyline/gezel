@@ -46,6 +46,8 @@ import { knowledgeEffectivenessScenarios } from './knowledge-effectiveness.ts';
 import { largePrReviewScenario } from './large-pr-review.ts';
 import { meesterEndToEndScenarios } from './meester-e2e.ts';
 import { meetingFollowupScenario } from './meeting-followup.ts';
+import { memoryBenchScenario } from './memory-bench.ts';
+import { memoryCaptureNaturalScenario, memoryLoopScenarios } from './memory-loop.ts';
 import { memoryTutorFreshScenario, memoryTutorRememberedScenario } from './memory-tutor.ts';
 import { nightInTheLifeScenario } from './night-in-the-life.ts';
 import { opsRunbookScenario } from './ops-runbook.ts';
@@ -185,6 +187,12 @@ export const SCENARIOS: Record<string, EvalScenario> = {
   [squisqCodebaseQaScenario.id]: squisqCodebaseQaScenario,
   [memoryTutorFreshScenario.id]: memoryTutorFreshScenario,
   [memoryTutorRememberedScenario.id]: memoryTutorRememberedScenario,
+  // What the automatic memory passes write (no agent), whether taught rules
+  // change the next project's work, and whether a conversation is read into
+  // memory with nobody asking (suite memory).
+  [memoryBenchScenario.id]: memoryBenchScenario,
+  ...Object.fromEntries(memoryLoopScenarios.map((s) => [s.id, s])),
+  [memoryCaptureNaturalScenario.id]: memoryCaptureNaturalScenario,
   [selfCorrectionScenario.id]: selfCorrectionScenario,
   [squisqReviewScenario.id]: squisqReviewScenario,
   [largePrReviewScenario.id]: largePrReviewScenario,

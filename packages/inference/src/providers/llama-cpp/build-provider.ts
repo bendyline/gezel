@@ -1857,13 +1857,14 @@ export async function buildLlamaCppProvider(opts: {
           // port. The `localhost` special value closes it: since v1.0.0 the
           // server answers 403 to any cross-origin request (other localhost
           // ports included) and to a loopback request whose Host is not a
-          // loopback name (DNS rebinding). `--no-webui` drops the built-in chat
-          // page; nothing in Gezel uses it. The matching bearer token goes in
-          // through the environment below — CORS is a browser policy and does
-          // nothing about a native process opening the port directly.
+          // loopback name (DNS rebinding). `--no-ui` drops the built-in chat
+          // page; nothing in Gezel uses it (`--no-webui` is its deprecated
+          // alias). The matching bearer token goes in through the environment
+          // below — CORS is a browser policy and does nothing about a native
+          // process opening the port directly.
           '--cors-origins',
           'localhost',
-          '--no-webui',
+          '--no-ui',
           // --jinja: use the chat template embedded in the GGUF (or
           // an override via --chat-template). Without it, llama-server
           // falls back to a generic template that doesn't match most

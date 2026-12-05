@@ -2444,122 +2444,124 @@ function DaemonSettingsView() {
                 title="Default provider"
                 hint="Which AI chat provider handles chat and one-shot generations. Individual crew members can override this in their detail pane."
               >
-                <div className="provider-switch" data-testid="default-provider-switch">
-                  <button
-                    type="button"
-                    className={`provider-pill${provider === onDeviceProvider ? ' provider-pill-active' : ''}`}
-                    onClick={() => void setProvider(onDeviceProvider)}
-                    title="Run models directly on this device — weights live on disk, no separate software, no cloud round-trip."
-                  >
-                    {onDeviceLabel}
-                  </button>
-                  {isDarwin && (
+                <SettingField label="AI Model Host">
+                  <div className="provider-switch" data-testid="default-provider-switch">
                     <button
                       type="button"
-                      className={`provider-pill${provider === 'llama-cpp' ? ' provider-pill-active' : ''}`}
-                      onClick={() => void setProvider('llama-cpp')}
-                      title="Cross-platform llama runtime — an alternative on-device engine on Mac for cases where MLX isn't a fit."
+                      className={`provider-pill${provider === onDeviceProvider ? ' provider-pill-active' : ''}`}
+                      onClick={() => void setProvider(onDeviceProvider)}
+                      title="Run models directly on this device — weights live on disk, no separate software, no cloud round-trip."
                     >
-                      {llamaCppTabLabel}
+                      {onDeviceLabel}
                     </button>
-                  )}
-                  {showDs4Provider && (
+                    {isDarwin && (
+                      <button
+                        type="button"
+                        className={`provider-pill${provider === 'llama-cpp' ? ' provider-pill-active' : ''}`}
+                        onClick={() => void setProvider('llama-cpp')}
+                        title="Cross-platform llama runtime — an alternative on-device engine on Mac for cases where MLX isn't a fit."
+                      >
+                        {llamaCppTabLabel}
+                      </button>
+                    )}
+                    {showDs4Provider && (
+                      <button
+                        type="button"
+                        className={`provider-pill${provider === 'ds4' ? ' provider-pill-active' : ''}`}
+                        onClick={() => void setProvider('ds4')}
+                        title="DwarfStar (ds4) — antirez's specialized engine for very large mixture-of-experts models (DeepSeek V4, GLM 5.2/5.3). Streams the experts from disk so a frontier-class model runs on this device."
+                      >
+                        {ds4TabLabel}
+                      </button>
+                    )}
+                    {showAppleProvider && (
+                      <button
+                        type="button"
+                        className={`provider-pill${provider === 'apple-foundation-models' ? ' provider-pill-active' : ''}`}
+                        onClick={() => void setProvider('apple-foundation-models')}
+                        title="Apple Intelligence on this Mac, managed by macOS. Works offline for chat, notes and short tasks."
+                      >
+                        {providerLabel('apple-foundation-models', uiPlatform)}
+                      </button>
+                    )}
+                    {showRemoteProvider && (
+                      <button
+                        type="button"
+                        className={`provider-pill${provider === 'remote' ? ' provider-pill-active' : ''}`}
+                        onClick={selectRemoteProvider}
+                        title={remoteProviderTitle}
+                      >
+                        {remoteProviderLabel}
+                      </button>
+                    )}
+                    {showCopilotProvider && (
+                      <button
+                        type="button"
+                        className={`provider-pill${provider === 'copilot' ? ' provider-pill-active' : ''}`}
+                        onClick={() => void setProvider('copilot')}
+                        disabled={providerBlocked('copilot')}
+                        title={
+                          providerBlocked('copilot') ? blockedProviderTitle('copilot') : undefined
+                        }
+                      >
+                        GitHub Copilot
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className={`provider-pill${provider === 'ds4' ? ' provider-pill-active' : ''}`}
-                      onClick={() => void setProvider('ds4')}
-                      title="DwarfStar (ds4) — antirez's specialized engine for very large mixture-of-experts models (DeepSeek V4, GLM 5.2/5.3). Streams the experts from disk so a frontier-class model runs on this device."
+                      className={`provider-pill${provider === 'openai' ? ' provider-pill-active' : ''}`}
+                      onClick={() => void setProvider('openai')}
+                      disabled={providerBlocked('openai')}
+                      title={providerBlocked('openai') ? blockedProviderTitle('openai') : undefined}
                     >
-                      {ds4TabLabel}
+                      OpenAI
                     </button>
-                  )}
-                  {showAppleProvider && (
                     <button
                       type="button"
-                      className={`provider-pill${provider === 'apple-foundation-models' ? ' provider-pill-active' : ''}`}
-                      onClick={() => void setProvider('apple-foundation-models')}
-                      title="Apple Intelligence on this Mac, managed by macOS. Works offline for chat, notes and short tasks."
-                    >
-                      {providerLabel('apple-foundation-models', uiPlatform)}
-                    </button>
-                  )}
-                  {showRemoteProvider && (
-                    <button
-                      type="button"
-                      className={`provider-pill${provider === 'remote' ? ' provider-pill-active' : ''}`}
-                      onClick={selectRemoteProvider}
-                      title={remoteProviderTitle}
-                    >
-                      {remoteProviderLabel}
-                    </button>
-                  )}
-                  {showCopilotProvider && (
-                    <button
-                      type="button"
-                      className={`provider-pill${provider === 'copilot' ? ' provider-pill-active' : ''}`}
-                      onClick={() => void setProvider('copilot')}
-                      disabled={providerBlocked('copilot')}
+                      className={`provider-pill${provider === 'codex-cli' ? ' provider-pill-active' : ''}`}
+                      onClick={() => void setProvider('codex-cli')}
+                      disabled={providerBlocked('codex-cli')}
                       title={
-                        providerBlocked('copilot') ? blockedProviderTitle('copilot') : undefined
+                        providerBlocked('codex-cli')
+                          ? blockedProviderTitle('codex-cli')
+                          : 'Drive a locally-installed `codex` CLI per turn. Auth is whatever the CLI is logged in with on this host — no API key needed here.'
                       }
                     >
-                      GitHub Copilot
+                      OpenAI Codex CLI
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className={`provider-pill${provider === 'openai' ? ' provider-pill-active' : ''}`}
-                    onClick={() => void setProvider('openai')}
-                    disabled={providerBlocked('openai')}
-                    title={providerBlocked('openai') ? blockedProviderTitle('openai') : undefined}
-                  >
-                    OpenAI
-                  </button>
-                  <button
-                    type="button"
-                    className={`provider-pill${provider === 'codex-cli' ? ' provider-pill-active' : ''}`}
-                    onClick={() => void setProvider('codex-cli')}
-                    disabled={providerBlocked('codex-cli')}
-                    title={
-                      providerBlocked('codex-cli')
-                        ? blockedProviderTitle('codex-cli')
-                        : 'Drive a locally-installed `codex` CLI per turn. Auth is whatever the CLI is logged in with on this host — no API key needed here.'
-                    }
-                  >
-                    OpenAI Codex CLI
-                  </button>
-                  <button
-                    type="button"
-                    className={`provider-pill${provider === 'anthropic' ? ' provider-pill-active' : ''}`}
-                    onClick={() => void setProvider('anthropic')}
-                    disabled={providerBlocked('anthropic')}
-                    title={
-                      providerBlocked('anthropic') ? blockedProviderTitle('anthropic') : undefined
-                    }
-                  >
-                    Anthropic Claude
-                  </button>
-                  <button
-                    type="button"
-                    className={`provider-pill${provider === 'anthropic-cli' ? ' provider-pill-active' : ''}`}
-                    onClick={() => void setProvider('anthropic-cli')}
-                    disabled={providerBlocked('anthropic-cli')}
-                    title={
-                      providerBlocked('anthropic-cli')
-                        ? blockedProviderTitle('anthropic-cli')
-                        : 'Drive a locally-installed `claude` CLI per turn. Auth is whatever the CLI is logged in with on this host — no API key needed here.'
-                    }
-                  >
-                    Anthropic Claude CLI
-                  </button>
-                  <button
-                    type="button"
-                    className={`provider-pill${provider === 'ollama' ? ' provider-pill-active' : ''}`}
-                    onClick={() => void setProvider('ollama')}
-                  >
-                    Ollama
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      className={`provider-pill${provider === 'anthropic' ? ' provider-pill-active' : ''}`}
+                      onClick={() => void setProvider('anthropic')}
+                      disabled={providerBlocked('anthropic')}
+                      title={
+                        providerBlocked('anthropic') ? blockedProviderTitle('anthropic') : undefined
+                      }
+                    >
+                      Anthropic Claude
+                    </button>
+                    <button
+                      type="button"
+                      className={`provider-pill${provider === 'anthropic-cli' ? ' provider-pill-active' : ''}`}
+                      onClick={() => void setProvider('anthropic-cli')}
+                      disabled={providerBlocked('anthropic-cli')}
+                      title={
+                        providerBlocked('anthropic-cli')
+                          ? blockedProviderTitle('anthropic-cli')
+                          : 'Drive a locally-installed `claude` CLI per turn. Auth is whatever the CLI is logged in with on this host — no API key needed here.'
+                      }
+                    >
+                      Anthropic Claude CLI
+                    </button>
+                    <button
+                      type="button"
+                      className={`provider-pill${provider === 'ollama' ? ' provider-pill-active' : ''}`}
+                      onClick={() => void setProvider('ollama')}
+                    >
+                      Ollama
+                    </button>
+                  </div>
+                </SettingField>
 
                 {externalChatBlocked && (
                   <p className="gz-setting-hint">

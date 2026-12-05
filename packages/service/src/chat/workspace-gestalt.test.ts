@@ -1,6 +1,6 @@
 import type { MapRepoResponse } from '@bendyline/gezel';
 import { describe, expect, it } from 'vitest';
-import { renderWorkspaceGestalt } from './workspace-gestalt.js';
+import { canLookAtWorkspace, renderWorkspaceGestalt } from './workspace-gestalt.js';
 
 function map(partial: Partial<MapRepoResponse>): MapRepoResponse {
   return {
@@ -70,5 +70,17 @@ describe('renderWorkspaceGestalt', () => {
     expect(block).not.toContain('dir8/');
     expect(block).toContain('e5/main.ts');
     expect(block).not.toContain('e6/main.ts');
+  });
+});
+
+describe('canLookAtWorkspace', () => {
+  it('is true only for a turn with a workspace-reading or code tool', () => {
+    expect(
+      canLookAtWorkspace(new Set(['read_artifact', 'write_task_note', 'advance_task_step'])),
+    ).toBe(false);
+    expect(canLookAtWorkspace(new Set())).toBe(false);
+    for (const name of ['read_file', 'grep_files', 'map_repo', 'outline_file', 'search']) {
+      expect(canLookAtWorkspace(new Set(['read_artifact', name]))).toBe(true);
+    }
   });
 });

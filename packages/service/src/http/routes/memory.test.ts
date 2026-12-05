@@ -1,9 +1,45 @@
+import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import type { ServiceContext } from '../context.js';
 import { memoryRoutes } from './memory.js';
 
-function context(memory: Record<string, unknown>): ServiceContext {
-  return { memory } as unknown as ServiceContext;
+function context(
+  memory: Record<string, unknown>,
+  rest: Record<string, unknown> = {},
+): ServiceContext {
+  return { memory, ...rest } as unknown as ServiceContext;
+}
+
+/** The routes as a caller holding `scopes` reaches them; the person's own app by default. */
+function routesFor(ctx: ServiceContext, scopes: string[] = ['root']): Hono {
+  const app = new Hono();
+  app.use('*', async (c, next) => {
+    c.set('auth' as never, { appId: scopes[0], scopes } as never);
+    await next();
+  });
+  app.route('/', memoryRoutes(ctx));
+  return app;
+}
+
+const post = (body: unknown): RequestInit => ({
+  method: 'POST',
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+/** A store that knows one gezel and one project, with AI switched on. */
+function storeWith(overrides: Record<string, unknown> = {}) {
+  let lessons = '';
+  return {
+    readConfig: async () => ({}),
+    getGezel: async (id: string) => (id === 'ada' ? { id } : null),
+    getProject: async (id: string) => (id === 'default' ? { id } : null),
+    readMemoryLessons: async () => lessons,
+    writeMemoryLessons: async (_id: string, content: string) => {
+      lessons = content;
+    },
+    ...overrides,
+  };
 }
 
 describe('memory routes', () => {
@@ -74,6 +110,165 @@ describe('memory routes', () => {
       status: 'saved',
       indexed: false,
       degraded: { code: 'semantic_index_unavailable' },
+    });
+  });
+
+  describe('POST /extract', () => {
+    const extracted = {
+      outcome: 'extracted' as const,
+      memories: [{ scope: 'gezel', kind: 'pref', text: 'Run the tests first.' }],
+      saved: 1,
+      duplicates: 0,
+    };
+
+    it('extracts a session on request and returns what it kept', async () => {
+      const extractSessionMemoriesNow = vi.fn(async () => extracted);
+      const app = routesFor(
+        context({}, { store: storeWith(), chat: { extractSessionMemoriesNow } }),
+      );
+      const response = await app.request('/extract', post({ sessionId: 'sess-1' }));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(extracted);
+      expect(extractSessionMemoriesNow).toHaveBeenCalledWith('sess-1');
+    });
+
+    it('answers 404 for a session that does not exist and 400 without one', async () => {
+      const app = routesFor(
+        context({}, { store: storeWith(), chat: { extractSessionMemoriesNow: async () => null } }),
+      );
+      expect((await app.request('/extract', post({ sessionId: 'gone' }))).status).toBe(404);
+      expect((await app.request('/extract', post({}))).status).toBe(400);
+    });
+
+    it('previews a transcript through the dry-run path', async () => {
+      const previewMemoryExtraction = vi.fn(async () => ({ ...extracted, saved: 0 }));
+      const app = routesFor(context({}, { store: storeWith(), chat: { previewMemoryExtraction } }));
+      const response = await app.request(
+        '/extract',
+        post({
+          dryRun: true,
+          gezelId: 'ada',
+          projectId: 'default',
+          personMemory: true,
+          messages: [
+            { role: 'user', content: 'Always run the tests first.' },
+            { role: 'assistant', content: 'Will do.' },
+          ],
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(previewMemoryExtraction).toHaveBeenCalledWith({
+        gezelId: 'ada',
+        projectId: 'default',
+        personMemory: true,
+        messages: [
+          expect.objectContaining({ role: 'user', content: 'Always run the tests first.' }),
+          expect.objectContaining({ role: 'assistant', content: 'Will do.' }),
+        ],
+      });
+    });
+
+    it('refuses a preview that is not a transcript or names no real gezel', async () => {
+      const app = routesFor(
+        context({}, { store: storeWith(), chat: { previewMemoryExtraction: vi.fn() } }),
+      );
+      const preview = (body: Record<string, unknown>) =>
+        app.request('/extract', post({ dryRun: true, projectId: 'default', ...body }));
+      const turns = [{ role: 'user', content: 'hi' }];
+      expect((await preview({ gezelId: 'ada', messages: [] })).status).toBe(400);
+      expect(
+        (await preview({ gezelId: 'ada', messages: [{ role: 'system', content: 'x' }] })).status,
+      ).toBe(400);
+      expect((await preview({ gezelId: 'nobody', messages: turns })).status).toBe(404);
+      expect(
+        (await preview({ gezelId: 'ada', projectId: 'nowhere', messages: turns })).status,
+      ).toBe(404);
+    });
+
+    it('is the person’s to start: any narrower caller is refused', async () => {
+      const extractSessionMemoriesNow = vi.fn();
+      const app = routesFor(
+        context({}, { store: storeWith(), chat: { extractSessionMemoriesNow } }),
+        ['inference'],
+      );
+      expect((await app.request('/extract', post({ sessionId: 'sess-1' }))).status).toBe(403);
+      expect((await app.request('/lessons/distill', post({ gezelId: 'ada' }))).status).toBe(403);
+      expect(extractSessionMemoriesNow).not.toHaveBeenCalled();
+    });
+
+    it('does nothing while AI is switched off', async () => {
+      const extractSessionMemoriesNow = vi.fn();
+      const app = routesFor(
+        context(
+          {},
+          {
+            store: storeWith({ readConfig: async () => ({ aiEngagementMode: 'off' }) }),
+            chat: { extractSessionMemoriesNow },
+          },
+        ),
+      );
+      expect((await app.request('/extract', post({ sessionId: 'sess-1' }))).status).toBe(409);
+      expect(extractSessionMemoriesNow).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /lessons/distill', () => {
+    const NOTES = Array.from(
+      { length: 8 },
+      (_, i) => `## 10:0${i} [pref]\n\nLesson number ${i}: run the whole suite before a claim.\n`,
+    ).join('\n');
+
+    it('distills now and returns the saved document', async () => {
+      const store = storeWith();
+      const oneShotCompletion = vi.fn(async () => '- Run the whole suite before a claim.');
+      const app = routesFor(
+        context(
+          { getRecent: async () => NOTES },
+          { store, chat: { oneShotCompletion }, history: { log: async () => {} } },
+        ),
+      );
+      const response = await app.request('/lessons/distill', post({ gezelId: 'ada' }));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        updated: true,
+        content: '- Run the whole suite before a claim.\n',
+      });
+      expect(await store.readMemoryLessons()).toBe('- Run the whole suite before a claim.\n');
+    });
+
+    it('says why nothing was written when the gezel has too few notes', async () => {
+      const oneShotCompletion = vi.fn();
+      const app = routesFor(
+        context(
+          { getRecent: async () => '## 10:00 [pref]\n\nOne short note.\n' },
+          { store: storeWith(), chat: { oneShotCompletion }, history: { log: async () => {} } },
+        ),
+      );
+      const response = await app.request('/lessons/distill', post({ gezelId: 'ada' }));
+      expect(await response.json()).toEqual({
+        updated: false,
+        reason: 'too-few-notes',
+        content: '',
+      });
+      expect(oneShotCompletion).not.toHaveBeenCalled();
+    });
+
+    it('drafts from supplied notes on a dry run and writes nothing', async () => {
+      const store = storeWith();
+      const app = routesFor(
+        context({}, { store, chat: { oneShotCompletion: async () => '- Draft lesson.' } }),
+      );
+      const response = await app.request(
+        '/lessons/distill',
+        post({ gezelId: 'ada', dryRun: true, notes: NOTES }),
+      );
+      expect(await response.json()).toEqual({ updated: false, content: '- Draft lesson.\n' });
+      expect(await store.readMemoryLessons()).toBe('');
+    });
+
+    it('answers 404 for a gezel that does not exist', async () => {
+      const app = routesFor(context({}, { store: storeWith(), chat: {} }));
+      expect((await app.request('/lessons/distill', post({ gezelId: 'nobody' }))).status).toBe(404);
     });
   });
 });

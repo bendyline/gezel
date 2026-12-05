@@ -178,6 +178,7 @@ import {
 } from './reasoning-depth.js';
 import {
   type RequiredInput,
+  opensOnlyRequiredInputs,
   promptReadInputs,
   requiredInputsRead,
   unreadRequiredInputs,
@@ -2351,10 +2352,14 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
   }
 
   private async sendAndWaitInner(
-    prompt: string,
+    sentPrompt: string,
     opts?: SendAndWaitOpts,
     lease: QueueLease = UNQUEUED_LEASE,
   ): Promise<string> {
+    // `sentPrompt` is what the model gets. Every lexical reading of the turn
+    // below (file-write turns, read inputs, target paths) uses `prompt`: the
+    // same text without the untrusted excerpts the chat layer prepended.
+    const prompt = opts?.classifierText ?? sentPrompt;
     const totalTimeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     // Awake-time budget — see the same construction in the MLX provider. A
     // host suspension freezes this process, llama-server, and the socket
@@ -2373,7 +2378,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     const attachments = opts?.attachments ?? [];
     const continueFromToolResult = opts?.continueFromToolResult === true;
     if (continueFromToolResult) {
-      if (prompt.length > 0 || attachments.length > 0) {
+      if (sentPrompt.length > 0 || attachments.length > 0) {
         throw new Error(
           '[llama.cpp] a tool-result continuation cannot include a new prompt or attachments',
         );
@@ -2385,7 +2390,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         throw new Error('[llama.cpp] a tool-result continuation requires a trailing tool result');
       }
     }
-    const userMsg: ChatMessage = { role: 'user', content: prompt };
+    const userMsg: ChatMessage = { role: 'user', content: sentPrompt };
     if (attachments.length > 0) {
       if (this.deps.visionEnabled) userMsg.attachments = [...attachments];
       else
@@ -2482,10 +2487,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     // Per-turn same-(name, args) repeat tracker. Catches the
     // narrative-spinning loop. See ToolRepeatTracker docstring.
     const repeatTracker = new ToolRepeatTracker();
-    const deliverableReadPaceTracker = DeliverableReadPaceTracker.fromUserText(
-      prompt,
-      opts?.fileTurnIntent,
-    );
+    const deliverableReadPaceTracker = DeliverableReadPaceTracker.forTurn({
+      text: prompt,
+      intent: opts?.fileTurnIntent,
+      knownTools: knownToolNamesForFailures,
+      step: this.deps.activeCraftbookStep,
+    });
     const deliverableReadySteer = DeliverableReadySteer.forStep(this.deps.activeCraftbookStep);
     // Per-turn ask_user_question dedup + post-question prose-fold
     // signal. See the matching block in MlxSession for the rationale.
@@ -6255,7 +6262,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               );
             }
           }
-          requiredInputReads.push(...requiredInputsRead(call.function.name, args, output));
+          const openedInputs = requiredInputsRead(call.function.name, args, output);
+          requiredInputReads.push(...openedInputs);
           const tracked = failureTracker.recordResult(call.function.name, output);
           writeRecovery.recordResult(call.function.name, output, tracked, tools);
           terminalActionClosing ??= terminalToolClosingText(
@@ -6266,7 +6274,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           );
           if (endTurn.text) terminalActionClosing ??= endTurn.text;
           const repeated = repeatTracker.recordCall(call.function.name, args, tracked.output);
-          const paced = deliverableReadPaceTracker?.recordCall(call.function.name, repeated.output);
+          const paced = deliverableReadPaceTracker?.recordCall(
+            call.function.name,
+            repeated.output,
+            {
+              requiredInput: opensOnlyRequiredInputs(openedInputs, requiredInputs),
+            },
+          );
           const readyFooter = await deliverableReadySteer?.footerFor(
             call.function.name,
             args,

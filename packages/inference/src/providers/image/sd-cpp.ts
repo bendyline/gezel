@@ -157,6 +157,7 @@ export const MODEL_SAMPLE_STEP_DEFAULTS = new Map<string, number>([
   ['krea-2-turbo-q6', 8],
   ['krea-2-turbo-q8', 8],
   ['ming-image-0.1-design-bf16', 12],
+  ['ming-image-0.2-design-q8', 12],
   ['moss-image-sft-q4', 50],
   // The publisher recommends 100; 50 renders the same at half the time
   // (300 s to 148 s per 1024px image on a DGX Spark, image bench 2026-10-19).
@@ -189,6 +190,7 @@ export const MODEL_CFG_DEFAULTS = new Map<string, number>([
   ['sdxl-turbo', 1],
   ['sdxl-lightning-4step', 1],
   ['ming-image-0.1-design-bf16', 1],
+  ['ming-image-0.2-design-q8', 1],
   ['moss-image-sft-q4', 3],
   ['iris-3b-f32', 3],
   // The model card's recommendation; the server's 7 over-saturates it.
@@ -210,6 +212,7 @@ export function sdCppHonorsNegativePrompt(modelId: string): boolean {
 /** Pin samplers validated with the native engine for these models. */
 export const MODEL_SAMPLER_DEFAULTS = new Map<string, string>([
   ['ming-image-0.1-design-bf16', 'Euler'],
+  ['ming-image-0.2-design-q8', 'Euler'],
   ['moss-image-sft-q4', 'Euler'],
   ['iris-3b-f32', 'Euler'],
   ['qwen-image-edit-2511-q4', 'Euler'],

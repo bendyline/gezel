@@ -515,6 +515,12 @@ describe('evalDaemonEnvForTrial', () => {
     });
   });
 
+  it('leaves memory extraction on only for a scenario that measures it', () => {
+    expect(evalDaemonEnvForTrial({ memoryExtraction: true })).not.toHaveProperty(
+      'GEZEL_DISABLE_MEMORY_EXTRACTION',
+    );
+  });
+
   it('enables embeddings only for a dedicated retrieval scenario', () => {
     const env = evalDaemonEnvForTrial({ enableEmbeddings: true });
     expect(env).not.toHaveProperty('GEZEL_DISABLE_EMBEDDINGS');

@@ -532,8 +532,17 @@ export function writeTaskNoteText(
   return `Appended note ${note.id} to ${ref}${stepId ? `/${stepId}` : ''} at ${note.at}.`;
 }
 
-/** A completed `advance_task_step`: one plain sentence, then the bookkeeping. */
-export function advanceTaskStepText(ref: string, stepId: string, task: Task): string {
+/**
+ * A completed `advance_task_step`: one plain sentence, then the bookkeeping.
+ * `closingNote` is the note the finished step wrote; when the call finishes
+ * the task, its first line and where the result lives join the sentence.
+ */
+export function advanceTaskStepText(
+  ref: string,
+  stepId: string,
+  task: Task,
+  opts: { closingNote?: string } = {},
+): string {
   const active = task.craftbook.steps.find((s) => s.id === task.activeStepId);
   const assigneeId =
     active?.assignee?.kind === 'gezel' ? active.assignee.gezelId : active?.suggestedGezelId;
@@ -549,7 +558,54 @@ export function advanceTaskStepText(ref: string, stepId: string, task: Task): st
     taskTitle: taskPersonName(task),
     ownerStep: isOwnerStep(active),
   });
-  return `${statusLine}\n\nCompleted step "${stepId}" on ${ref}. Active step is now "${active?.name ?? task.activeStepId ?? '(none)'}".${handoffNote}`;
+  const closing = task.status === 'complete' ? finishedTaskClosing(task, opts.closingNote) : '';
+  return `${statusLine}${closing}\n\nCompleted step "${stepId}" on ${ref}. Active step is now "${active?.name ?? task.activeStepId ?? '(none)'}".${handoffNote}`;
+}
+
+const CLOSING_HEADLINE_MAX_CHARS = 140;
+
+/**
+ * What a finished task's last word adds for the person. A local model's step
+ * turn ends on `advance_task_step` and the result's first sentence becomes
+ * its reply, so a pull-request review's whole closing was "Finished "Deliver
+ * the verdict". It is complete." while its procedure asked to name the
+ * verdict and the report (2026-12-05).
+ */
+function finishedTaskClosing(task: Task, closingNote: string | undefined): string {
+  const firstLine =
+    closingNote
+      ?.split(/\r?\n/)
+      .map((line) =>
+        line
+          .replace(/^\s*#+\s*/, '')
+          .replace(/\*\*/g, '')
+          .trim(),
+      )
+      .find((line) => line.length > 0) ?? '';
+  const clipped =
+    firstLine.length > CLOSING_HEADLINE_MAX_CHARS
+      ? `${firstLine.slice(0, CLOSING_HEADLINE_MAX_CHARS - 1).trimEnd()}…`
+      : firstLine;
+  const headline = clipped && !/[.!?…]$/.test(clipped) ? `${clipped}.` : clipped;
+  const where = taskResultLocation(task);
+  return [
+    headline ? ` ${headline}` : '',
+    where ? ` The result is in \`${where.path}\` in the ${where.drawer}.` : '',
+  ].join('');
+}
+
+/** The deliverable of the last finished step that declared one. */
+function taskResultLocation(task: Task): { path: string; drawer: string } | null {
+  let latest: { path: string; artifact: boolean; at: string } | null = null;
+  for (const step of task.craftbook.steps) {
+    const file = step.advanceWhen?.file;
+    if (!file || !step.completedAt || file.includes('{{')) continue;
+    if (!latest || step.completedAt >= latest.at) {
+      latest = { path: file, artifact: step.advanceWhen?.artifact === true, at: step.completedAt };
+    }
+  }
+  if (!latest) return null;
+  return { path: latest.path, drawer: latest.artifact ? 'artifacts drawer' : 'project folder' };
 }
 
 /** The gate outcome of an `advance_task_step` that did not complete the step. */

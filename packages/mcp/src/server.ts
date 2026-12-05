@@ -10362,7 +10362,18 @@ server.tool(
       };
     }
     sessionStepCompleted = true;
-    const text = advanceTaskStepText(ref, stepId, task);
+    // A task's last step usually ends on its closing note; its first line is
+    // what the person should read as the reply (advanceTaskStepText).
+    const closingNote =
+      task.status === 'complete'
+        ? (await api.listTaskNotes(parsed.projectId, parsed.num, stepId).catch(() => null))?.notes
+            .filter(
+              (note) =>
+                note.author.kind === 'gezel' && (!gezelId || note.author.gezelId === gezelId),
+            )
+            .at(-1)?.text
+        : undefined;
+    const text = advanceTaskStepText(ref, stepId, task, closingNote ? { closingNote } : {});
     return okResult(
       TaskToolOutputSchema,
       {

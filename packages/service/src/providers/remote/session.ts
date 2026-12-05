@@ -640,6 +640,9 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
       ...(this.deps.systemPromptLayers ? { systemPromptLayers: this.deps.systemPromptLayers } : {}),
       ...(this.deps.volatileContext ? { volatileContext: this.deps.volatileContext } : {}),
       prompt,
+      ...(prompt.length > 0 && opts?.classifierText !== undefined
+        ? { classifierText: opts.classifierText }
+        : {}),
       priorMessages,
       ...(tools ? { tools } : {}),
       ...(includeAttachments && opts?.attachments && opts.attachments.length > 0

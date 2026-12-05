@@ -243,6 +243,29 @@ export const SUITES: Record<string, EvalSuite> = {
     ],
   },
 
+  // Whether gezels remember. The bench measures what the automatic passes
+  // write; each loop pair measures whether taught rules reach the next
+  // project's work (read the taught arm against its fresh arm); the natural
+  // capture checks that a conversation is read with nobody asking; the tutor
+  // pair is judged post-hoc. See evals/src/memory-bench/MEMORY-BENCH.md.
+  memory: {
+    id: 'memory',
+    description:
+      'Memory efficacy: extraction and lessons quality on labeled fixtures, taught coding and ' +
+      'writing rules carried into another project (with fresh-arm baselines), automatic ' +
+      'capture with nobody asking, and the seeded tutor pair.',
+    scenarios: [
+      'memory-bench',
+      'memory-loop-coding-fresh',
+      'memory-loop-coding',
+      'memory-loop-writing-fresh',
+      'memory-loop-writing',
+      'memory-capture-natural',
+      'memory-tutor-fresh',
+      'memory-tutor-remembered',
+    ],
+  },
+
   // Deep dive on creative writing. Pass/fail measures brief-compliance
   // (the deterministic gates); the qualitative signal is the advisory
   // LLM judge, so judge this suite post-hoc (pnpm eval:judge-sweep) for the axis scores

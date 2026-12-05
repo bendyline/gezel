@@ -92,6 +92,7 @@ import {
 } from '../reasoning-depth.js';
 import {
   type RequiredInput,
+  opensOnlyRequiredInputs,
   promptReadInputs,
   requiredInputsRead,
   unreadRequiredInputs,
@@ -1144,7 +1145,11 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     );
   }
 
-  private async sendAndWaitInner(prompt: string, opts?: SendAndWaitOpts): Promise<string> {
+  private async sendAndWaitInner(sentPrompt: string, opts?: SendAndWaitOpts): Promise<string> {
+    // `sentPrompt` is what the model gets; every lexical reading of the turn
+    // below uses `prompt`, the same text without the untrusted excerpts the
+    // chat layer prepended (see SendAndWaitOpts.classifierText).
+    const prompt = opts?.classifierText ?? sentPrompt;
     // Fail fast if the supervisor already saw mlx_lm.server die at
     // startup. The httpd process can keep returning 200 on /health
     // after `_generate` raises, so without this check we'd spend the
@@ -1176,11 +1181,11 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     // pre-existing message count so the sequence in the log unambiguously
     // shows whether the prior assistant reply landed in `this.messages`
     // before this turn started.
-    log.info(`turn#${seq} START prompt=${prompt.length}c msgs=${this.messages.length}`);
+    log.info(`turn#${seq} START prompt=${sentPrompt.length}c msgs=${this.messages.length}`);
 
     const continueFromToolResult = opts?.continueFromToolResult === true;
     if (continueFromToolResult) {
-      if (prompt.length > 0 || (opts?.attachments?.length ?? 0) > 0) {
+      if (sentPrompt.length > 0 || (opts?.attachments?.length ?? 0) > 0) {
         throw new Error(
           '[Mac AI] a tool-result continuation cannot include a new prompt or attachments',
         );
@@ -1190,7 +1195,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         throw new Error('[Mac AI] a tool-result continuation requires a trailing tool result');
       }
     }
-    const userMsg: ChatMessage = { role: 'user', content: prompt };
+    const userMsg: ChatMessage = { role: 'user', content: sentPrompt };
     if (opts?.attachments && opts.attachments.length > 0) {
       if (!this.supportsImageInput)
         throw new Error(
@@ -1331,10 +1336,12 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     // never reaching write_file. See ToolRepeatTracker docstring for
     // the threshold rationale.
     const repeatTracker = new ToolRepeatTracker();
-    const deliverableReadPaceTracker = DeliverableReadPaceTracker.fromUserText(
-      prompt,
-      opts?.fileTurnIntent,
-    );
+    const deliverableReadPaceTracker = DeliverableReadPaceTracker.forTurn({
+      text: prompt,
+      intent: opts?.fileTurnIntent,
+      knownTools: knownToolNames,
+      step: this.deps.activeCraftbookStep,
+    });
     const deliverableReadySteer = DeliverableReadySteer.forStep(this.deps.activeCraftbookStep);
     // Per-turn `ask_user_question` guard. Once a question card lands
     // successfully, additional ask_user_question calls in the same
@@ -3379,7 +3386,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             }
           }
           this.turnPolicy.checkpoint();
-          requiredInputReads.push(...requiredInputsRead(call.function.name, args, output));
+          const openedInputs = requiredInputsRead(call.function.name, args, output);
+          requiredInputReads.push(...openedInputs);
           if (fileRepairTurn) {
             if (FILE_REPAIR_READ_TOOLS.has(call.function.name)) repairReadCalls++;
             repairReadPaths.push(...completeWorkspaceReadPaths(call.function.name, args, output));
@@ -3403,7 +3411,13 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           // same args while the model spins on planning prose" — the
           // narrative-spinning loop the user reported on Ada.
           const repeated = repeatTracker.recordCall(call.function.name, args, tracked.output);
-          const paced = deliverableReadPaceTracker?.recordCall(call.function.name, repeated.output);
+          const paced = deliverableReadPaceTracker?.recordCall(
+            call.function.name,
+            repeated.output,
+            {
+              requiredInput: opensOnlyRequiredInputs(openedInputs, requiredInputs),
+            },
+          );
           const readyFooter = await deliverableReadySteer?.footerFor(
             call.function.name,
             args,

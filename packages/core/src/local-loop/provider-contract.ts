@@ -86,6 +86,17 @@ export interface ImageAttachment {
 export interface SendAndWaitOpts {
   /** Structured intent from a caller that knows whether a file exists or failed checks. */
   fileTurnIntent?: FileTurnIntent;
+  /**
+   * The prompt without the untrusted context the chat layer put in front of
+   * it: indexed excerpts, saved pages, preview errors. Lexical turn
+   * classifiers (file-write turns, read inputs, target paths) read this
+   * instead of the prompt; the prompt is still what the model is sent.
+   * A retrieved comment, "Save whatever is pending now.", made a
+   * pull-request synthesis step read as an urgent file write and armed the
+   * six-read stop, which aborted the turn in the middle of its procedure
+   * (2026-12-05).
+   */
+  classifierText?: string;
   timeoutMs?: number;
   attachments?: ImageAttachment[];
   /**
