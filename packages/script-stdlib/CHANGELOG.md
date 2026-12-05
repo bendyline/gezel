@@ -1,3 +1,10 @@
+## @bendyline/gezel-script-stdlib [1.1.24](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-script-stdlib%401.1.23...%40bendyline%2Fgezel-script-stdlib%401.1.24) (2026-12-05)
+
+
+### Dependencies
+
+* **@bendyline/gezel-sdk:** upgraded to 1.1.24
+
 ## @bendyline/gezel-script-stdlib [1.1.23](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-script-stdlib%401.1.22...%40bendyline%2Fgezel-script-stdlib%401.1.23) (2026-12-01)
 
 
