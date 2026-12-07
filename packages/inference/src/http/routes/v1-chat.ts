@@ -35,7 +35,10 @@ import {
 } from '../openai-compat/chat-target.js';
 import type { ChatTarget } from '../openai-compat/chat-target.js';
 import { engineFailure } from '../openai-compat/engine-failure.js';
-import { overlayOpenAiRequestTuning } from '../openai-compat/request-tuning.js';
+import {
+  overlayOpenAiRequestTuning,
+  unrequestedReasoningAllowance,
+} from '../openai-compat/request-tuning.js';
 import {
   createStreamingDiagnostics,
   snapshotStreamingDiagnostics,
@@ -437,6 +440,7 @@ export function v1ChatRoutes(ctx: ServiceContext, opts: V1ChatRoutesOptions = {}
       // per-request max_tokens wins, else the resolved tuning cap.
       const lengthCapTokens = tuning?.sampling.maxTokens;
       const turnTimeoutMs = callerOwnedTurnTimeoutMs(target.provider);
+      const reasoningAllowanceTokens = unrequestedReasoningAllowance(parsed);
 
       const sessionOpts: SessionOpts = {
         systemMessage,
@@ -460,6 +464,7 @@ export function v1ChatRoutes(ctx: ServiceContext, opts: V1ChatRoutesOptions = {}
         ...(externalTools && externalTools.length > 0 ? { externalTools } : {}),
         ...(tuning ? { tuning } : {}),
         ...(parsed.reasoning_effort ? { reasoningEffort: parsed.reasoning_effort } : {}),
+        ...(reasoningAllowanceTokens !== undefined ? { reasoningAllowanceTokens } : {}),
         ...(defaults && supportingBehaviors
           ? { profile: profileForCallerOwnedInference(defaults.profile) }
           : {}),

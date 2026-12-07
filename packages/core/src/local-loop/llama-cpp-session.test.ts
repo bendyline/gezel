@@ -1821,7 +1821,7 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     });
   });
 
-  it('turns Inkling reasoning off with reasoning_effort=none on constrained turns', async () => {
+  it('turns Inkling reasoning down with reasoning_effort=minimal on constrained turns', async () => {
     // Inkling's template has no enable_thinking; its `low` is effort 0.2 and
     // still thinks, so only `none` reaches a tool call inside the limit.
     const bodies: Array<Record<string, unknown>> = [];
@@ -1880,7 +1880,7 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     expect(bodies).toHaveLength(1);
     expect(bodies[0]?.chat_template_kwargs).toEqual({
       enable_thinking: false,
-      reasoning_effort: 'none',
+      reasoning_effort: 'minimal',
     });
   });
 

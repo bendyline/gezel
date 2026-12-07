@@ -93,6 +93,26 @@ export function disablesThinking(effort: string | undefined): boolean {
 }
 
 /**
+ * Thinking a model may still do outside the reply cap of a request that
+ * switched thinking off, when its template cannot stop (llama-cpp only; see
+ * `applyUnrequestedReasoningAllowance`). The same ceiling a constrained turn
+ * gives these models, which on llama-server ends the thinking and lets the
+ * reply follow.
+ */
+export const UNREQUESTED_REASONING_ALLOWANCE_TOKENS = 1_024;
+
+/**
+ * The allowance for this request: only one that both switched thinking off and
+ * capped its reply. Without a cap there is nothing for the thinking to crowd.
+ */
+export function unrequestedReasoningAllowance(req: ChatCompletionRequest): number | undefined {
+  const replyCap = req.max_completion_tokens ?? req.max_tokens;
+  return disablesThinking(req.reasoning_effort) && replyCap !== undefined
+    ? UNREQUESTED_REASONING_ALLOWANCE_TOKENS
+    : undefined;
+}
+
+/**
  * Ollama's per-request `options` block, overlaid the same way. Only the
  * sampling-shaped keys are honored; engine-level knobs (`num_ctx`,
  * `num_thread`, …) are ignored — the engine pool owns those.

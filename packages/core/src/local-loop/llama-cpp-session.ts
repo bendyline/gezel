@@ -166,8 +166,10 @@ import { runOnLiveProvider } from './provider-disposal.js';
 import { buildRambleAbortMessage } from './ramble-abort-message.js';
 import { RambleDetector, inertRambleDetector, outputIsConstrained } from './ramble-detector.js';
 import {
+  VisibleReplyTokenCounter,
   applyLlamaCppReasoningBudgetOverride,
   applyReducedThinkingBudget,
+  applyUnrequestedReasoningAllowance,
   buildThinkingBudgetCorrective,
   clientThinkingBudgetForRequest,
   estimateReasoningTokens,
@@ -474,11 +476,11 @@ function isLfm25A2bModel(model: string | undefined): boolean {
 }
 
 // Inkling 2 Mini's template has no enable_thinking. Constrained turns pin its
-// reasoning_effort to `none` (reasoning-depth.ts), yet on a hard repair, or a
-// turn whose instructions pull two ways, it still writes 1-3K chars of
-// analysis before the call: with `none` on the wire, conflict-synthesis and
-// wikipedia-research-brief aborted 16 times at ~1,025 chars (2026-11-27).
-// Same engine-budgeted allowance as LFM2.5-24B.
+// reasoning_effort to its least-thinking value (reasoning-depth.ts), yet on a
+// hard repair, or a turn whose instructions pull two ways, it still writes
+// 1-3K chars of analysis before the call: with `none` on the wire,
+// conflict-synthesis and wikipedia-research-brief aborted 16 times at ~1,025
+// chars (2026-11-27). Same engine-budgeted allowance as LFM2.5-24B.
 function isInklingModel(model: string | undefined): boolean {
   return model?.startsWith('inkling') === true;
 }
@@ -1578,6 +1580,12 @@ export interface LlamaCppSessionDeps {
   /** Request-scoped reasoning effort selected for this session. */
   reasoningEffort?: string;
   /**
+   * For a caller that switched thinking off and capped its reply: thinking a
+   * model's template cannot stop may take up to this many tokens outside that
+   * cap. See {@link applyUnrequestedReasoningAllowance}.
+   */
+  reasoningAllowanceTokens?: number;
+  /**
    * Raw launch-time reasoning-budget override for controlled evals
    * (`GEZEL_LLAMA_REASONING_BUDGET_TOKENS` on the desktop), read per request.
    */
@@ -1713,6 +1721,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
    */
   private forcedToolChoiceTrapsProse = false;
   private flattenToolMessagesForStrictAlternation = false;
+  /**
+   * See `LLMSession.lastTurnFinish`. Reported only for a turn whose reply cap
+   * left thinking out ({@link applyUnrequestedReasoningAllowance}): there the
+   * engine's own token count includes the thinking, so a caller inferring
+   * truncation from usage would read a complete reply as cut off.
+   */
+  lastTurnFinish: { reason: 'stop' | 'length'; maxTokens?: number } | null = null;
   /**
    * Set when the engine could not build a grammar for this request's
    * `json_schema` / JSON mode (see {@link isLlamaCppStructuredOutputSamplerError}).
@@ -2101,6 +2116,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
 
   async sendAndWait(prompt: string, opts?: SendAndWaitOpts): Promise<string> {
     this.lastTurnBail = null;
+    this.lastTurnFinish = null;
     // Ask-spawned sub-sessions bypass the TS-side queue to avoid the
     // ask_specialist / ask_gezel deadlock (asker holds the only slot
     // while waiting on the consultation's reply). llama-server's own
@@ -3956,12 +3972,27 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // Resolved at the final request boundary, after every constrained-turn
         // rewrite that may have switched thinking off for this request.
         let clientThinkingBudget: number | null = null;
+        // The caller's reply cap, when thinking this model cannot stop is
+        // budgeted outside it; the stream then holds the reply to it.
+        let visibleReplyCap: number | null = null;
         try {
           // Constrained-turn rewrites above can lower the nested effort. Sync
           // only at the final boundary so the top-level field cannot retain a
           // stale, more expensive value.
           alignReasoningDepthWithThinkingSwitch(body);
           syncReasoningEffortRequest(body, this.deps.reasoningEffortRequestShape);
+          // Needs an engine that takes a request budget and reports a live
+          // decode count on every chunk, so the visible cap is exact.
+          if (
+            usesEngineBudgetedConstrainedReasoning(this.deps.model) &&
+            this.deps.disableThinkingRequestShape === 'chat-template' &&
+            this.wire.requestTimings
+          ) {
+            visibleReplyCap = applyUnrequestedReasoningAllowance(
+              body,
+              this.deps.reasoningAllowanceTokens,
+            );
+          }
           clientThinkingBudget = clientThinkingBudgetForRequest(body, unenforcedThinkingBudget);
           const reasoningDiagnostic = llamaCppReasoningRequestDiagnostic(body);
           if (reasoningDiagnostic) {
@@ -3970,6 +4001,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 model: this.deps.model,
                 iteration: turn,
                 ...reasoningDiagnostic,
+                ...(visibleReplyCap !== null
+                  ? { replyCap: visibleReplyCap, maxTokens: body.max_tokens }
+                  : {}),
               })}`,
             );
           }
@@ -4267,6 +4301,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         let iterationUsage: { prompt_tokens: number; completion_tokens: number } | null = null;
         let finishReason: string | null = null;
         let engineStreamError: string | null = null;
+        const visibleReplyTokens = visibleReplyCap !== null ? new VisibleReplyTokenCounter() : null;
+        let lastPromptTokens: number | null = null;
         // Estimated reasoning tokens at the moment this request was cut off
         // for overrunning `clientThinkingBudget`; null while within budget.
         let thinkingBudgetOverrunTokens: number | null = null;
@@ -4394,6 +4430,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             const hasToolCalls = Boolean(delta?.tool_calls && delta.tool_calls.length > 0);
             const reasoningChunk = reasoningDeltaOf(delta, this.wire);
             const hasReasoning = reasoningChunk !== null && reasoningChunk.length > 0;
+            if (visibleReplyTokens !== null) {
+              const live = (chunk as { timings?: { predicted_n?: unknown; prompt_n?: unknown } })
+                .timings;
+              visibleReplyTokens.observe(live?.predicted_n, hasReasoning);
+              if (typeof live?.prompt_n === 'number') lastPromptTokens = live.prompt_n;
+            }
             // TTFT means first model activity, not merely first user-visible
             // prose. Reasoning-only and structured-tool turns can spend the
             // entire generation without a `content` delta, so measuring only
@@ -4725,6 +4767,23 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             if (choice?.finish_reason) {
               finishReason = choice.finish_reason;
             }
+            // The reply reached the caller's cap: end it here, as the engine
+            // would have without the thinking, and keep what arrived.
+            if (
+              visibleReplyCap !== null &&
+              visibleReplyTokens !== null &&
+              finishReason === null &&
+              visibleReplyTokens.visibleTokens >= visibleReplyCap
+            ) {
+              finishReason = 'length';
+              iterationUsage = {
+                prompt_tokens: lastPromptTokens ?? 0,
+                completion_tokens: visibleReplyTokens.decodedTokens,
+              };
+              lastUsage = iterationUsage;
+              ctrl.abort();
+              break;
+            }
             // Wire pulse: a genuinely bare framing chunk — no content, no
             // reasoning, no tool args, no usage. Matches Ollama's behavior
             // so the UI shows "engine alive but silent" dots. Reasoning
@@ -5001,6 +5060,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         }
 
         thinkingOffRetryPending = false;
+        if (visibleReplyCap !== null) {
+          this.lastTurnFinish = {
+            reason: finishReason === 'length' ? 'length' : 'stop',
+            maxTokens: visibleReplyCap,
+          };
+        }
         if (!forcedProseTrapped && heldForcedProse) {
           this.emitDelta(heldForcedProse);
           heldForcedProse = '';

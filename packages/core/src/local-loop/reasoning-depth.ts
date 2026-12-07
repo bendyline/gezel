@@ -42,15 +42,19 @@ export const REASONING_DEPTH_TEMPLATE_KWARGS: ReadonlySet<string> = new Set([
 export const CONSTRAINED_TURN_REASONING_DEPTH = 'low';
 
 /**
- * Models whose depth dial has a value that means "no reasoning", matched by
- * catalog-id prefix so sibling quants inherit it. For these, `low` is the
- * wrong value for a constrained turn:
+ * Models whose depth dial has a value that thinks least, matched by catalog-id
+ * prefix so sibling quants inherit it. For these, `low` is the wrong value for
+ * a turn with thinking off:
  *
  *  - Inkling 2 Mini's template has no `enable_thinking` switch. It reads only
- *    `reasoning_effort`, maps `low` to 0.2, which still thinks, and `none` to
- *    0. With `low`, an immediate-write turn reasoned past the 1,024-character
- *    limit and was aborted six times in a row (wikipedia-research-brief,
- *    2026-11-27).
+ *    `reasoning_effort`, as a "Thinking effort level" line the model is free
+ *    to ignore: `none` 0, `minimal` 0.1, `low` 0.2. At 0 it thinks MORE than
+ *    at 0.1. On the same DocBlocks requests and seed, `minimal` thought
+ *    188-830 tokens (mean ~540), `low` 231-1,004, and `none` ran every review
+ *    past a 1,024-token budget; cut there, 6 of its replies came back empty
+ *    (docbench 0.5.0 A/B, 2026-12-07). With `low`, an immediate-write turn
+ *    reasoned past the 1,024-character limit and was aborted six times in a
+ *    row (wikipedia-research-brief, 2026-11-27).
  *  - Qwen4's template has the switch but raises "Conflicting thinking
  *    settings" when the depth disagrees with it: `enable_thinking=false`
  *    renders only beside `reasoning_effort` `off` or no effort at all. Its
@@ -58,24 +62,22 @@ export const CONSTRAINED_TURN_REASONING_DEPTH = 'low';
  */
 const REASONING_OFF_DEPTH_BY_MODEL_PREFIX: ReadonlyArray<readonly [prefix: string, depth: string]> =
   [
-    ['inkling', 'none'],
+    ['inkling', 'minimal'],
     ['qwen4-', 'off'],
   ];
 
-/**
- * Models whose template refuses a request where `enable_thinking` is false
- * and a depth dial still names a reasoning level (catalog-id prefixes).
- */
-const SWITCH_BOUND_DEPTH_MODEL_PREFIXES: readonly string[] = ['qwen4-'];
+/** This model's least-thinking depth value, when its template has one. */
+function reasoningOffDepth(model: string | undefined): string | undefined {
+  if (!model) return undefined;
+  for (const [prefix, depth] of REASONING_OFF_DEPTH_BY_MODEL_PREFIX) {
+    if (model.startsWith(prefix)) return depth;
+  }
+  return undefined;
+}
 
 /** The depth a constrained turn pins this model's declared dials to. */
 export function constrainedTurnReasoningDepth(model: string | undefined): string {
-  if (model) {
-    for (const [prefix, depth] of REASONING_OFF_DEPTH_BY_MODEL_PREFIX) {
-      if (model.startsWith(prefix)) return depth;
-    }
-  }
-  return CONSTRAINED_TURN_REASONING_DEPTH;
+  return reasoningOffDepth(model) ?? CONSTRAINED_TURN_REASONING_DEPTH;
 }
 
 /**
@@ -111,7 +113,7 @@ export function downgradeReasoningDepthKwargs(
 
 /**
  * When a request turns thinking off, move every declared depth dial to the
- * model's off value, for templates that raise on the disagreement (Qwen4).
+ * model's off value, for the templates whose dial has one (the list above).
  * Every other model is left exactly as the earlier layers wrote it.
  *
  * Call it at each engine's final request boundary. Several layers write these
@@ -120,7 +122,11 @@ export function downgradeReasoningDepthKwargs(
  * over the catalog base's `reasoning_effort`, the OpenAI facade's
  * `withoutReasoning` writes `low`, and a constrained turn flips the switch
  * on whatever profile is active. On Qwen4 each of those failed in the
- * template instead of answering.
+ * template instead of answering. On Inkling, which has no switch, the dial is
+ * the only way to turn thinking down: all 249 DocBlocks requests that asked
+ * for no reasoning went out at `low` and thought, and on the small reply caps
+ * (charts, design briefs, slide wording) the thinking left no room for the
+ * reply (docbench 0.5.0, 2026-12-06).
  *
  * Returns the keys it changed.
  */
@@ -128,9 +134,7 @@ export function alignReasoningDepthWithThinkingSwitch(
   body: Record<string, unknown>,
   model: string | undefined = typeof body.model === 'string' ? body.model : undefined,
 ): string[] {
-  if (!model || !SWITCH_BOUND_DEPTH_MODEL_PREFIXES.some((prefix) => model.startsWith(prefix))) {
-    return [];
-  }
+  if (reasoningOffDepth(model) === undefined) return [];
   const declared = body.chat_template_kwargs;
   if (!declared || typeof declared !== 'object' || Array.isArray(declared)) return [];
   if ((declared as Record<string, unknown>).enable_thinking !== false) return [];

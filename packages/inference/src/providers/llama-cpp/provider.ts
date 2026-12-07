@@ -938,6 +938,9 @@ export class LlamaCppProvider implements LLMProvider {
       disableThinkingRequestShape: this.disableThinkingRequestShape,
       reasoningEffortRequestShape: this.reasoningEffortRequestShape,
       ...(opts.reasoningEffort ? { reasoningEffort: opts.reasoningEffort } : {}),
+      ...(opts.reasoningAllowanceTokens
+        ? { reasoningAllowanceTokens: opts.reasoningAllowanceTokens }
+        : {}),
       reasoningBudgetOverride: () => process.env.GEZEL_LLAMA_REASONING_BUDGET_TOKENS,
       systemMessage: opts.systemMessage,
       ...(opts.systemPromptLayers ? { systemPromptLayers: opts.systemPromptLayers } : {}),

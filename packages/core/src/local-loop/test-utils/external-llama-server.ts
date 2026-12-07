@@ -43,6 +43,7 @@ export type ExternalLlamaSessionOptions = Partial<
   Pick<
     LlamaCppSessionDeps,
     | 'reasoningEffort'
+    | 'reasoningAllowanceTokens'
     | 'systemPromptLayers'
     | 'volatileContext'
     | 'priorMessages'
@@ -105,6 +106,9 @@ export class ExternalLlamaServer {
       disableThinkingRequestShape: opts.disableThinkingRequestShape ?? 'chat-template',
       reasoningEffortRequestShape: opts.reasoningEffortRequestShape ?? 'none',
       ...(session.reasoningEffort ? { reasoningEffort: session.reasoningEffort } : {}),
+      ...(session.reasoningAllowanceTokens
+        ? { reasoningAllowanceTokens: session.reasoningAllowanceTokens }
+        : {}),
       reasoningBudgetOverride: () => process.env.GEZEL_LLAMA_REASONING_BUDGET_TOKENS,
       systemMessage: session.systemMessage,
       ...(session.systemPromptLayers ? { systemPromptLayers: session.systemPromptLayers } : {}),

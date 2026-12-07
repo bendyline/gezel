@@ -72,6 +72,13 @@ export interface SessionOpts {
   /** Reasoning effort level — only honored by models that advertise support. */
   reasoningEffort?: string;
   /**
+   * For a caller that switched thinking off and capped its reply: thinking a
+   * model's template cannot stop (Inkling 2 Mini, LFM2.5-24B) may take up to
+   * this many tokens outside that cap, so the cap stays the reply's. Honored by
+   * llama-cpp; other providers ignore it.
+   */
+  reasoningAllowanceTokens?: number;
+  /**
    * OpenAI only: pre-seed the session with a `previous_response_id` so the
    * next turn continues a server-side conversation instead of starting fresh.
    */

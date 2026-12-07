@@ -47,15 +47,19 @@ describe('downgradeReasoningDepthKwargs', () => {
     expect(downgradeReasoningDepthKwargs(body)).toEqual([]);
   });
 
-  it('pins Inkling to its off value, read from body.model', () => {
-    // Inkling's template has no enable_thinking and maps `low` to effort 0.2,
-    // which still reasons; `none` is its only off.
+  it('pins Inkling to its least-thinking value, read from body.model', () => {
+    // Inkling's template has no enable_thinking; its effort line is a hint.
+    // `minimal` (0.1) thought least on the docbench A/B: `none` (0) thought
+    // past a 1,024-token budget on every review.
     const body: Record<string, unknown> = {
       model: 'inkling2-mini-26b-nvfp4',
       chat_template_kwargs: { enable_thinking: false, reasoning_effort: 'medium' },
     };
     expect(downgradeReasoningDepthKwargs(body)).toEqual(['reasoning_effort']);
-    expect(body.chat_template_kwargs).toEqual({ enable_thinking: false, reasoning_effort: 'none' });
+    expect(body.chat_template_kwargs).toEqual({
+      enable_thinking: false,
+      reasoning_effort: 'minimal',
+    });
   });
 
   it('lets an explicit model win over body.model', () => {
@@ -64,7 +68,7 @@ describe('downgradeReasoningDepthKwargs', () => {
       chat_template_kwargs: { reasoning_effort: 'xhigh' },
     };
     downgradeReasoningDepthKwargs(body, 'inkling2-mini-26b-q8');
-    expect(body.chat_template_kwargs).toEqual({ reasoning_effort: 'none' });
+    expect(body.chat_template_kwargs).toEqual({ reasoning_effort: 'minimal' });
   });
 
   it('keeps every other model at low', () => {
@@ -72,7 +76,7 @@ describe('downgradeReasoningDepthKwargs', () => {
     expect(constrainedTurnReasoningDepth('qwen3.8-flash-next-iq4')).toBe('low');
     expect(constrainedTurnReasoningDepth('muse-glimmer-30b-q4')).toBe('low');
     expect(constrainedTurnReasoningDepth(undefined)).toBe('low');
-    expect(constrainedTurnReasoningDepth('inkling2-mini-26b-nvfp4')).toBe('none');
+    expect(constrainedTurnReasoningDepth('inkling2-mini-26b-nvfp4')).toBe('minimal');
     expect(constrainedTurnReasoningDepth('qwen4-35b-a3b-q4')).toBe('off');
   });
 
@@ -152,10 +156,33 @@ describe('alignReasoningDepthWithThinkingSwitch', () => {
     expect(body.chat_template_kwargs).toEqual({ enable_thinking: false });
   });
 
+  it('turns Inkling down through its dial, its only control', () => {
+    // Inkling's template reads no enable_thinking, so the facade's `low`
+    // still thought, and on a 400-token chart request left no room to answer.
+    const body: Record<string, unknown> = {
+      model: 'inkling2-mini-26b-nvfp4',
+      chat_template_kwargs: { enable_thinking: false, reasoning_effort: 'low' },
+    };
+    expect(alignReasoningDepthWithThinkingSwitch(body)).toEqual(['reasoning_effort']);
+    expect(body.chat_template_kwargs).toEqual({
+      enable_thinking: false,
+      reasoning_effort: 'minimal',
+    });
+  });
+
+  it('leaves an Inkling request that is thinking untouched', () => {
+    const body: Record<string, unknown> = {
+      model: 'inkling2-mini-26b-nvfp4',
+      chat_template_kwargs: { enable_thinking: true, reasoning_effort: 'medium' },
+    };
+    expect(alignReasoningDepthWithThinkingSwitch(body)).toEqual([]);
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: true, reasoning_effort: 'medium' });
+  });
+
   it('leaves models whose templates accept the pairing exactly as written', () => {
     // Qwen 3.8 ignores reasoning_effort when thinking is off, and tuned
     // profiles there rely on the body staying as the layers wrote it.
-    for (const model of ['qwen3.8-27b-q4', 'qwen3.8-flash-next-iq4', 'inkling2-mini-26b-nvfp4']) {
+    for (const model of ['qwen3.8-27b-q4', 'qwen3.8-flash-next-iq4', 'gpt-oss-20b-q4']) {
       const body: Record<string, unknown> = {
         model,
         chat_template_kwargs: { enable_thinking: false, reasoning_effort: 'xhigh' },

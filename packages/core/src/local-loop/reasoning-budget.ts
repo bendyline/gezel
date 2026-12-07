@@ -101,6 +101,72 @@ function thinkingDisabledOnRequest(body: Record<string, unknown>): boolean {
 }
 
 /**
+ * Keep a reply cap for the reply when a model reasons that was asked not to.
+ *
+ * A caller that switches thinking off and sends `max_tokens` means the cap for
+ * what it will read. A model whose template cannot stop reasoning (Inkling 2
+ * Mini, LFM2.5-24B) thinks anyway, and on llama-server every thinking token
+ * counts against `max_tokens`: DocBlocks' 400-token chart and design-brief
+ * requests came back cut off inside the thinking, with no usable reply, in 14
+ * of Inkling's 18 chart cases and all 5 design briefs (docbench 0.5.0,
+ * 2026-12-06). So the thinking
+ * gets its own engine budget, at most `allowanceTokens`, the request grows by
+ * that budget, and the stream holds the visible reply to the caller's cap.
+ *
+ * Returns that visible cap, or null when the request is left as it was: no
+ * allowance, thinking not switched off, or no numeric `max_tokens`.
+ */
+export function applyUnrequestedReasoningAllowance(
+  body: Record<string, unknown>,
+  allowanceTokens: number | undefined,
+): number | null {
+  if (allowanceTokens === undefined || !Number.isSafeInteger(allowanceTokens)) return null;
+  if (allowanceTokens <= 0 || !thinkingDisabledOnRequest(body)) return null;
+  const replyCap = body.max_tokens;
+  if (typeof replyCap !== 'number' || !Number.isSafeInteger(replyCap) || replyCap <= 0) {
+    return null;
+  }
+  const current = body.reasoning_budget_tokens;
+  const budget =
+    typeof current === 'number' && Number.isSafeInteger(current) && current > 0
+      ? Math.min(current, allowanceTokens)
+      : allowanceTokens;
+  body.reasoning_budget_tokens = budget;
+  body.max_tokens = replyCap + budget;
+  return replyCap;
+}
+
+/**
+ * Counts the visible tokens of a reply whose thinking does not count against
+ * its cap, from llama-server's running `predicted_n` (sent on every chunk
+ * with `timings_per_token`). Each step of the count goes to the channel of
+ * the chunk it arrived on, so thinking that resumes after the reply started
+ * is still left out.
+ */
+export class VisibleReplyTokenCounter {
+  private decoded = 0;
+  private visible = 0;
+
+  /** Record one chunk's running count, sent with a thinking chunk or not. */
+  observe(predictedN: unknown, reasoningChunk: boolean): void {
+    if (typeof predictedN === 'number' && Number.isFinite(predictedN) && predictedN > this.decoded) {
+      if (!reasoningChunk) this.visible += predictedN - this.decoded;
+      this.decoded = predictedN;
+    }
+  }
+
+  /** The reply's tokens so far, thinking left out. */
+  get visibleTokens(): number {
+    return this.visible;
+  }
+
+  /** Every token decoded so far, thinking included. */
+  get decodedTokens(): number {
+    return this.decoded;
+  }
+}
+
+/**
  * The thinking budget the turn loop must enforce for this exact request, or
  * null when there is nothing to enforce: the engine honors its own budget,
  * none was resolved, or the request already runs with thinking off (a
