@@ -174,6 +174,7 @@ describe('portable ordinary task lifecycle', () => {
     });
     expect(result.project.gezelIds).toEqual([leadGezelId]);
     expect(result.project.voormanGezelId).toBe(leadGezelId);
+    expect(result.project.tabVisibility).toEqual({ workspace: true });
     expect(result.task.ref).toBe('atomic-workshop/1');
     expect(await store.getTask(result.task.ref)).toEqual(result.task);
   });

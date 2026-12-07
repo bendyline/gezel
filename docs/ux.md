@@ -2368,7 +2368,10 @@ code-category type, a coding type, or a linked repository) and in debug
 mode. The Views tab's Overview shows on every project; its other views show
 when one fits a codebase, a watched folder, a project that follows web
 sites, or debug mode. A bakery's invoice project showed `package.json` and a
-code-city map beside its board, neither of which it needed. Hiding is only a default:
+code-city map beside its board, neither of which it needed. A project the
+Meester starts to build something is the exception: its work lands in the
+workspace before anything there reads as a codebase, so `start_project` turns
+Workspace on explicitly. Hiding is only a default:
 an explicit choice in Project Settings → Project tabs always wins (the boxes
 show the default), and the tab a person is on stays visible, so opening a
 file into a hidden tab never lands on a missing one.

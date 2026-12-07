@@ -162,6 +162,7 @@ import { MemoryHealthMonitor } from './memory/health.js';
 import { MemoryManager } from './memory/manager.js';
 import { openModelWorkers, shutdownModelWorkers } from './model-workers.js';
 import { createPageLibraryManager } from './page-libraries/service.js';
+import { ModelServerRegistry } from './providers/openai-compatible/registry.js';
 
 import {
   buildChatModelInstallRegistries,
@@ -1090,6 +1091,10 @@ async function bootProductService(
   // The multimodal managers get the same wiring after they're constructed.
   chat.setRemotesRegistry(remotes);
   chat.setRemoteReachability(remoteReachability);
+  // Model servers: OpenAI-compatible servers the person added by address.
+  const modelServers = new ModelServerRegistry({ store, secrets, home });
+  modelServers.onChange(() => invalidateModelsCache('openai-compatible'));
+  chat.setModelServers(modelServers);
   // Observable-progress auto-advance: ChatManager advances a craftbook step
   // (when its `advanceWhen` deliverable appears) by calling back into the
   // TaskManager's normal completion path. Injected, not a direct handle, to
@@ -2208,6 +2213,7 @@ async function bootProductService(
     },
     deliverReaction: (args) => chat.deliverReaction(args),
     providerForGezel: (gezelId) => chat.providerForGezel(gezelId),
+    gezelRunsOnThisComputer: (gezelId) => chat.gezelRunsOnThisComputer(gezelId),
     gezelName: async (gezelId) =>
       (await store.getGezel(gezelId).catch(() => null))?.parsed.frontmatter.name,
     craftbookOwner: async (projectId, craftbookId) => {
@@ -2505,6 +2511,7 @@ async function bootProductService(
         : Promise.resolve(null),
     remotes,
     remoteReachability,
+    modelServers,
     lanBrowser,
     ...(machineEngine ? { machineEngine } : {}),
     remoteServing,
@@ -3002,6 +3009,7 @@ async function bootProductService(
     // budget twice when one fire-and-forget task never settled, consuming
     // Electron's complete 30-second graceful-quit window.
     await shutdownStep('chat manager', () => chat.shutdown().catch(() => {}));
+    await shutdownStep('model servers', () => modelServers.shutdown().catch(() => {}));
     await shutdownStep('HTTP server', () => closeListener(server));
     // After the listener: a streamed reply the bridge proxies to the UI
     // (Settings → About holds some open) ends only when its client hangs

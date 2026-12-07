@@ -105,6 +105,7 @@ const loadLlamaCppSettingsModule = () => import('./LlamaCppSettings.js');
 const loadMlxSettingsModule = () => import('./MlxSettings.js');
 const loadMicrophoneSettingsModule = () => import('./MicrophoneSettings.js');
 const loadOllamaSettingsModule = () => import('./OllamaSettings.js');
+const loadModelServersSettingsModule = () => import('./ModelServersSettings.js');
 const loadSecurityComplianceSettingsModule = () => import('./SecurityComplianceSettings.js');
 const loadVideoEngineSettingsModule = () => import('./VideoEngineSettings.js');
 
@@ -188,6 +189,11 @@ const MlxSettings = lazy(() =>
 const OllamaSettings = lazy(() =>
   loadOllamaSettingsModule().then(({ OllamaSettings }) => ({ default: OllamaSettings })),
 );
+const ModelServersSettings = lazy(() =>
+  loadModelServersSettingsModule().then(({ ModelServersSettings }) => ({
+    default: ModelServersSettings,
+  })),
+);
 const SecurityComplianceSettings = lazy(() =>
   loadSecurityComplianceSettingsModule().then(({ SecurityComplianceSettings }) => ({
     default: SecurityComplianceSettings,
@@ -229,6 +235,7 @@ type SectionId =
   | 'anthropic'
   | 'anthropicCli'
   | 'ollama'
+  | 'modelServers'
   | 'llamaCpp'
   | 'mlx'
   | 'ds4'
@@ -266,6 +273,7 @@ const SECTION_IDS: ReadonlySet<string> = new Set<SectionId>([
   'anthropic',
   'anthropicCli',
   'ollama',
+  'modelServers',
   'llamaCpp',
   'mlx',
   'ds4',
@@ -303,6 +311,9 @@ function preloadSettingsSection(section: SectionId): void {
       break;
     case 'ollama':
       loading = loadOllamaSettingsModule();
+      break;
+    case 'modelServers':
+      loading = loadModelServersSettingsModule();
       break;
     case 'llamaCpp':
       loading = loadLlamaCppSettingsModule();
@@ -427,6 +438,7 @@ function buildSections(platform: string | undefined): SettingsNavEntry[] {
     { id: 'anthropic', label: 'Anthropic Claude', group: 'ai' },
     { id: 'anthropicCli', label: 'Anthropic Claude CLI', group: 'ai' },
     { id: 'ollama', label: 'Ollama', group: 'ai' },
+    { id: 'modelServers', label: 'Model servers', group: 'ai' },
     { id: 'nightShift', label: 'Night Shift' },
     { id: 'connectedApps', label: 'Integrations' },
     { id: 'about', label: 'About' },
@@ -1227,7 +1239,8 @@ function DaemonSettingsView() {
         | 'llama-cpp'
         | 'mlx'
         | 'ds4'
-        | 'remote',
+        | 'remote'
+        | 'openai-compatible',
       value: string | undefined,
     ) => {
       setStatus('saving…');
@@ -1614,8 +1627,15 @@ function DaemonSettingsView() {
    * The daemon doesn't hold paired-server turns to the external-chat switch,
    * so greying that pill would claim a block that isn't there.
    */
+  // Paired servers and model servers are checked per server: one on this
+  // computer stays usable at the strictest level.
   const providerBlocked = (name: ProviderName) =>
-    externalChatBlocked && !isLocalProvider(name) && name !== 'remote';
+    externalChatBlocked &&
+    !isLocalProvider(name) &&
+    name !== 'remote' &&
+    name !== 'openai-compatible';
+  const showModelServerProvider =
+    Boolean(config?.hasModelServers) || provider === 'openai-compatible';
 
   // Subline under the "Artificial intelligence" nav header: which engine and
   // model a new chat gets by default. Answering that used to mean opening the
@@ -1702,6 +1722,9 @@ function DaemonSettingsView() {
       : []),
     ...(showRemoteProvider
       ? [{ id: 'remote' as const, label: remoteProviderLabel, title: remoteProviderTitle }]
+      : []),
+    ...(showModelServerProvider
+      ? [{ id: 'openai-compatible' as const, label: 'Model server' }]
       : []),
     ...(showCopilotProvider ? [{ id: 'copilot' as const, label: 'GitHub Copilot' }] : []),
     { id: 'openai', label: 'OpenAI' },
@@ -2494,6 +2517,16 @@ function DaemonSettingsView() {
                         {remoteProviderLabel}
                       </button>
                     )}
+                    {showModelServerProvider && (
+                      <button
+                        type="button"
+                        className={`provider-pill${provider === 'openai-compatible' ? ' provider-pill-active' : ''}`}
+                        onClick={() => void setProvider('openai-compatible')}
+                        title="Run on a model server you added in Model servers."
+                      >
+                        Model server
+                      </button>
+                    )}
                     {showCopilotProvider && (
                       <button
                         type="button"
@@ -2711,6 +2744,33 @@ function DaemonSettingsView() {
                       />
                     )}
                   </>
+                )}
+
+                {provider === 'openai-compatible' && (
+                  <SettingField
+                    label="Default model"
+                    hint={
+                      <>
+                        Only the model runs on the server; your files and chats stay here. Add or
+                        change servers in{' '}
+                        <button
+                          type="button"
+                          className="gz-link-button"
+                          onClick={() => setSection('modelServers')}
+                        >
+                          Model servers
+                        </button>
+                        .
+                      </>
+                    }
+                  >
+                    <ModelPicker
+                      provider="openai-compatible"
+                      value={config?.defaultModel?.['openai-compatible']}
+                      onChange={(v) => void saveDefaultModel('openai-compatible', v)}
+                      placeholder="Choose a model"
+                    />
+                  </SettingField>
                 )}
 
                 {provider === 'apple-foundation-models' && <AppleFoundationModelsStatus />}
@@ -3744,6 +3804,16 @@ function DaemonSettingsView() {
             <section className="provider-card">
               <OllamaSettings config={config} onConfigChanged={setConfig} />
             </section>
+          )}
+
+          {section === 'modelServers' && (
+            <ModelServersSettings
+              onOpenDefaults={() => {
+                setSection('defaults');
+                // The default-provider row reads hasModelServers from config.
+                refreshConfig();
+              }}
+            />
           )}
 
           {section === 'llamaCpp' && (

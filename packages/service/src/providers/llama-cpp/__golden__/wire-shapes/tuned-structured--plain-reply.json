@@ -1,0 +1,74 @@
+{
+  "requests": [
+    {
+      "url": "http://engine.test/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "model": "qwen3.8-27b-q4",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant."
+          },
+          {
+            "role": "user",
+            "content": "What does notes.md say?"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "timings_per_token": true,
+        "temperature": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        },
+        "response_format": {
+          "type": "json_object"
+        },
+        "json_schema": {
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "total"
+          ]
+        },
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read a workspace text file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "pattern": "^[^/].*"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ],
+        "cache_prompt": true
+      }
+    }
+  ],
+  "executed": [],
+  "result": "{\"total\":28}",
+  "deltas": "{\"total\":28}",
+  "reasoning": "",
+  "warnings": []
+}

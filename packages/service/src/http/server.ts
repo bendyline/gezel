@@ -98,6 +98,7 @@ import { mlxRoutes } from './routes/mlx.js';
 import { modelFitnessRoutes } from './routes/model-fitness.js';
 import { modelImportRoutes } from './routes/model-imports.js';
 import { modelMigrationRoutes } from './routes/model-migrations.js';
+import { modelServerRoutes } from './routes/model-servers.js';
 import { modelsRoutes } from './routes/models.js';
 import { molenRoutes } from './routes/molen.js';
 import { nightShiftRoutes } from './routes/night-shift.js';
@@ -610,6 +611,7 @@ export function buildApp(baseCtx: ServiceContext, options: BuildAppOptions = {})
   app.route('/api/credentials', credentialRoutes(ctx));
   // Bring-your-own OAuth apps (per-provider client id + keychain secret).
   app.route('/api/oauth-clients', oauthClientRoutes(ctx));
+  app.route('/api/model-servers', modelServerRoutes(ctx));
   app.route('/api/memory', memoryRoutes(ctx));
   app.route(
     '/api/projects',

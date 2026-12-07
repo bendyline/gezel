@@ -34,7 +34,7 @@ import {
   UNQUEUED_LEASE,
 } from '../runtime/provider-queue.js';
 import { AwakeBudget, createAwakeTimeout } from '../suspend-clock.js';
-import { LLAMA_CPP_TUNING_MAP, applyTuning } from '../tuning-apply.js';
+import { applyTuning } from '../tuning-apply.js';
 import type { ResolvedTuning } from '../tuning-resolve.js';
 import { turnCancelledMessage } from '../turn-cancel.js';
 import { isProjectStartingCall } from '../work-routing/project-macro.js';
@@ -206,6 +206,12 @@ import {
 import { ToolRepeatTracker } from './tool-repeat-tracker.js';
 import { TurnAbortError } from './turn-abort-error.js';
 import { buildTurnUsage } from './usage-builder.js';
+import {
+  type ChatWireProfile,
+  LLAMA_SERVER_WIRE_PROFILE,
+  applyWireProfileBodyFilter,
+  reasoningDeltaOf,
+} from './wire-profile.js';
 import { wireTranscriptOf } from './wire-transcript.js';
 
 const log = createLogger('llama-cpp');
@@ -1548,6 +1554,11 @@ interface ActiveTurnHandle {
 
 export interface LlamaCppSessionDeps {
   resolveBaseUrl: () => Promise<string>;
+  /**
+   * What the server accepts beyond the shared OpenAI shape. Absent: Gezel's
+   * own engines (llama-server, ds4, the phone), {@link LLAMA_SERVER_WIRE_PROFILE}.
+   */
+  wire?: ChatWireProfile;
   acquireGpuLease?: () => Promise<(() => void) | undefined>;
   markUsed: () => void;
   /** Correlate a transport teardown with a supervised child exit. */
@@ -1785,6 +1796,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
   private readonly externalToolNames: Set<string>;
   private capturedCalls: ExternalToolCall[] = [];
 
+  /** What this session's server accepts; see {@link ChatWireProfile}. */
+  private get wire(): ChatWireProfile {
+    return this.deps.wire ?? LLAMA_SERVER_WIRE_PROFILE;
+  }
+
   constructor(private readonly deps: LlamaCppSessionDeps) {
     super();
     this.externalToolNames = new Set((deps.externalTools ?? []).map((t) => t.name));
@@ -2016,7 +2032,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         messages: wireMessages,
         stream: false,
       };
-      if (this.deps.tuning) applyTuning(body, this.deps.tuning, LLAMA_CPP_TUNING_MAP);
+      if (this.deps.tuning) applyTuning(body, this.deps.tuning, this.wire.tuningMap);
       applySessionReasoningEffort(
         body,
         this.deps.reasoningEffortRequestShape,
@@ -2043,10 +2059,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
       }
       alignReasoningDepthWithThinkingSwitch(body);
       syncReasoningEffortRequest(body, this.deps.reasoningEffortRequestShape);
-      const res = await this.deps.fetchImpl(`${baseUrl}/v1/chat/completions`, {
+      const res = await this.deps.fetchImpl(`${baseUrl}${this.wire.chatPath}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(withWireMessages(body)),
+        body: JSON.stringify(applyWireProfileBodyFilter(withWireMessages(body), this.wire)),
         signal: requestSignal,
       });
       if (!res.ok) {
@@ -2700,7 +2716,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           // reachable solely by scraping stdout — which meant the product had
           // no decode rate to show at all. Unknown request fields are ignored
           // by servers that predate the option, so this is safe to always send.
-          timings_per_token: true,
+          ...(this.wire.requestTimings ? { timings_per_token: true } : {}),
         };
         // Per-model tuning. Writes temperature/top_p/top_k/min_p plus
         // DRY/XTC, grammar / json_schema, tool_choice, and
@@ -2708,7 +2724,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // request body. Catalog tuning blocks live on each chat-model
         // identity; gezel frontmatter `tuning` overrides apply on top.
         if (this.deps.tuning) {
-          applyTuning(body, this.deps.tuning, LLAMA_CPP_TUNING_MAP);
+          applyTuning(body, this.deps.tuning, this.wire.tuningMap);
         }
         if (this.structuredOutputUnsupported) {
           // A raw GBNF `grammar` still works on these models; only the
@@ -3553,7 +3569,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           Object.assign(body, adapter.buildRequestExtras(sessionId));
         } else if (adapter?.pinInMemory && opts?.cacheKey) {
           Object.assign(body, await adapter.pinInMemory(opts.cacheKey));
-        } else {
+        } else if (this.wire.promptCacheDefault) {
           body.cache_prompt = true;
         }
 
@@ -3957,10 +3973,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               })}`,
             );
           }
-          res = await this.deps.fetchImpl(`${baseUrl}/v1/chat/completions`, {
+          res = await this.deps.fetchImpl(`${baseUrl}${this.wire.chatPath}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(withWireMessages(body)),
+            body: JSON.stringify(applyWireProfileBodyFilter(withWireMessages(body), this.wire)),
             signal: ctrl.signal,
           });
         } catch (err) {
@@ -4017,8 +4033,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             }
             throw turnTimeoutError();
           }
+          // A transport that already says what went wrong in words a person
+          // can act on (a model server's refused key or unreachable address)
+          // keeps its message; Gezel's own engines never throw one.
+          if ((err as { isActionable?: unknown } | null)?.isActionable === true) throw err;
           throw new Error(
-            `[llama-cpp] /v1/chat/completions unreachable at ${baseUrl}: ${err instanceof Error ? err.message : String(err)}`,
+            `[llama-cpp] ${this.wire.chatPath} unreachable at ${baseUrl}: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
         if (!res.ok || !res.body) {
@@ -4215,7 +4235,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             return fullText;
           }
           throw new Error(
-            `[llama-cpp] /v1/chat/completions returned ${res.status} ${res.statusText}: ${txt.slice(0, 200)}`,
+            `[llama-cpp] ${this.wire.chatPath} returned ${res.status} ${res.statusText}: ${txt.slice(0, 200)}`,
           );
         }
 
@@ -4372,7 +4392,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             const delta = choice?.delta;
             const hasContent = Boolean(delta?.content);
             const hasToolCalls = Boolean(delta?.tool_calls && delta.tool_calls.length > 0);
-            const reasoningChunk = delta?.reasoning_content ?? null;
+            const reasoningChunk = reasoningDeltaOf(delta, this.wire);
             const hasReasoning = reasoningChunk !== null && reasoningChunk.length > 0;
             // TTFT means first model activity, not merely first user-visible
             // prose. Reasoning-only and structured-tool turns can spend the
@@ -4677,7 +4697,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                   ? t.prompt_per_second
                   : extendedUsage.prompt_tps;
               const cacheN =
-                typeof t?.cache_n === 'number' ? t.cache_n : extendedUsage.cached_tokens;
+                typeof t?.cache_n === 'number'
+                  ? t.cache_n
+                  : (extendedUsage.cached_tokens ??
+                    (this.wire.standardCachedTokens
+                      ? chunk.usage.prompt_tokens_details?.cached_tokens
+                      : undefined));
               if (typeof t?.draft_n === 'number' && typeof t.draft_n_accepted === 'number') {
                 iterationDraft = { drafted: t.draft_n, accepted: t.draft_n_accepted };
               }
@@ -6999,34 +7024,46 @@ export function tryParseSystemMessageOrderingError(body: string): boolean {
 export function tryParseContextOverflow(
   body: string,
 ): { promptTokens: number; nCtx: number } | null {
+  let parsed: {
+    error?: { type?: string; n_prompt_tokens?: number; n_ctx?: number; message?: string } | string;
+    message?: string;
+  };
   try {
-    const parsed = JSON.parse(body) as {
-      error?: {
-        type?: string;
-        n_prompt_tokens?: number;
-        n_ctx?: number;
-        message?: string;
-      };
-    };
-    if (parsed?.error?.type === 'exceed_context_size_error') {
-      const promptTokens = parsed.error.n_prompt_tokens;
-      const nCtx = parsed.error.n_ctx;
-      if (typeof promptTokens === 'number' && typeof nCtx === 'number') {
-        return { promptTokens, nCtx };
-      }
-      // Fall through to regex fallback on the message.
-      const msg = parsed.error.message ?? '';
-      const m = msg.match(/\((\d+)\s*tokens?\)[^(]*\((\d+)\s*tokens?\)/);
-      if (m) {
-        const p = Number.parseInt(m[1]!, 10);
-        const n = Number.parseInt(m[2]!, 10);
-        if (!Number.isNaN(p) && !Number.isNaN(n)) {
-          return { promptTokens: p, nCtx: n };
-        }
-      }
-    }
+    parsed = JSON.parse(body);
   } catch {
-    /* not JSON — fall through */
+    return null;
+  }
+  const error = parsed?.error && typeof parsed.error === 'object' ? parsed.error : undefined;
+  if (error?.type === 'exceed_context_size_error') {
+    const promptTokens = error.n_prompt_tokens;
+    const nCtx = error.n_ctx;
+    if (typeof promptTokens === 'number' && typeof nCtx === 'number') {
+      return { promptTokens, nCtx };
+    }
+    // A gateway in front of llama-server can keep the type and message but
+    // drop the counts: "request (150016 tokens) exceeds the available context
+    // size (131072 tokens)".
+    const m = (error.message ?? '').match(/\((\d+)\s*tokens?\)[^(]*\((\d+)\s*tokens?\)/);
+    if (m) {
+      const p = Number.parseInt(m[1]!, 10);
+      const n = Number.parseInt(m[2]!, 10);
+      if (!Number.isNaN(p) && !Number.isNaN(n)) return { promptTokens: p, nCtx: n };
+    }
+    return null;
+  }
+  // OpenAI's wording, which other servers copy: "This model's maximum context
+  // length is 32768 tokens. However, you requested 40000 tokens" or "your
+  // messages resulted in 40000 tokens"; vLLM's "your prompt contains 40000
+  // input tokens" (v0.15+) and "your request has 40000 input tokens" (up to
+  // v0.14). The message sits under `error` or, on older vLLM, at the top level.
+  const message =
+    error?.message ?? (typeof parsed?.error === 'string' ? parsed.error : parsed?.message) ?? '';
+  const nCtx = message.match(/maximum context length is (\d+) tokens/i)?.[1];
+  const prompt = message.match(
+    /(?:requested|resulted in|contains|has) (\d+)(?: input)? tokens/i,
+  )?.[1];
+  if (nCtx && prompt) {
+    return { promptTokens: Number.parseInt(prompt, 10), nCtx: Number.parseInt(nCtx, 10) };
   }
   return null;
 }
@@ -7048,6 +7085,8 @@ interface ChatCompletionChunk {
       // or the post-reasoning watchdog mistakes "engine ruminating" for
       // "engine wedged." See the chunk handler in `sendAndWaitInner`.
       reasoning_content?: string | null;
+      /** The same channel under the name vLLM and others use; read only when the wire profile lists it. */
+      reasoning?: string | null;
       tool_calls?: ToolCallDelta[];
     };
     finish_reason?: string | null;
@@ -7056,6 +7095,7 @@ interface ChatCompletionChunk {
     prompt_tokens: number;
     completion_tokens: number;
     total_tokens?: number;
+    prompt_tokens_details?: { cached_tokens?: number };
   };
 }
 

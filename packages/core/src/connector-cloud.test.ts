@@ -4,6 +4,7 @@ import {
   connectorAsksBeforeCloud,
   modelRunsOnThisComputer,
 } from './connector-cloud.js';
+import type { ModelServer } from './schemas/model-servers.js';
 
 describe('which connections stay on this computer', () => {
   it('asks for every Google account type, and nothing else', () => {
@@ -46,5 +47,56 @@ describe('modelRunsOnThisComputer', () => {
     expect(at('http://192.168.1.20:11434')).toBe(false);
     expect(at('https://ollama.com')).toBe(false);
     expect(at('http://127.0.0.1.example.com')).toBe(false);
+  });
+});
+
+describe('model servers and data kept on this computer', () => {
+  const servers: ModelServer[] = [
+    { id: 'lab', name: 'Lab', baseUrl: 'http://192.168.1.20:1234/v1', flavor: 'generic' },
+    { id: 'here', name: 'Here', baseUrl: 'http://127.0.0.1:1234/v1', flavor: 'generic' },
+    {
+      id: 'mine',
+      name: 'Mine',
+      baseUrl: 'https://box.local:3748/v1',
+      flavor: 'llama-cpp',
+      restrictPersonalData: false,
+    },
+    {
+      id: 'shared',
+      name: 'Shared',
+      baseUrl: 'http://localhost:1234/v1',
+      flavor: 'generic',
+      restrictPersonalData: true,
+    },
+  ];
+  const sees = (model: string | undefined, list: ModelServer[] = servers) =>
+    modelRunsOnThisComputer('openai-compatible', model, { modelServers: list });
+
+  it('follows the address until the person chooses', () => {
+    expect(sees('lab/qwen3')).toBe(false);
+    expect(sees('here/qwen3')).toBe(true);
+  });
+
+  it('follows the person’s choice either way', () => {
+    expect(sees('mine/ghost-local/qwen3.8:27b')).toBe(true);
+    expect(sees('shared/qwen3')).toBe(false);
+  });
+
+  it('keeps data from a server it cannot find', () => {
+    expect(sees('gone/qwen3')).toBe(false);
+    expect(sees(undefined)).toBe(false);
+    expect(sees('here/qwen3', [])).toBe(false);
+    expect(modelRunsOnThisComputer('openai-compatible', 'here/qwen3')).toBe(false);
+  });
+
+  it('leaves every other provider’s answer as it was', () => {
+    expect(modelRunsOnThisComputer('llama-cpp')).toBe(true);
+    expect(modelRunsOnThisComputer('ollama', 'qwen3:8b')).toBe(true);
+    expect(
+      modelRunsOnThisComputer('ollama', 'qwen3:8b', { ollamaBaseUrl: 'http://192.168.1.20:11434' }),
+    ).toBe(false);
+    expect(modelRunsOnThisComputer('openai')).toBe(false);
+    expect(modelRunsOnThisComputer('remote')).toBe(false);
+    expect(modelRunsOnThisComputer(undefined)).toBe(false);
   });
 });

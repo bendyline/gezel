@@ -19,6 +19,7 @@ import {
   type ReasoningEffortRequestShape,
   constrainedToolNoSignalMsForModel,
 } from '../llama-cpp-session.js';
+import type { ChatWireProfile } from '../wire-profile.js';
 
 export interface ExternalLlamaServerOptions {
   baseUrl: string;
@@ -34,6 +35,8 @@ export interface ExternalLlamaServerOptions {
   postReasoningWatchdogMs?: number;
   constrainedToolNoSignalMs?: number;
   fetchImpl?: typeof fetch;
+  /** A server other than llama-server; see {@link ChatWireProfile}. */
+  wire?: ChatWireProfile;
 }
 
 export type ExternalLlamaSessionOptions = Partial<
@@ -91,6 +94,7 @@ export class ExternalLlamaServer {
     const { opts } = this;
     return new LlamaCppSession({
       resolveBaseUrl: async () => this.baseUrl,
+      ...(opts.wire ? { wire: opts.wire } : {}),
       markUsed: () => {},
       fetchImpl: this.fetchImpl,
       model: session.model ?? this.defaultModel,

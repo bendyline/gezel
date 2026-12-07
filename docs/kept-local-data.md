@@ -19,6 +19,13 @@ there.
 `modelRunsOnThisComputer(provider, model, …)` in the same file is the only
 answer to "is this model here?". A paired computer is not. Neither is Ollama
 when the model is one of its hosted ones or its address is another machine.
+A model server ([model-servers.md](model-servers.md)) is here only while its
+"Restrict personal or cloud data from being sent to this server" switch is
+off, which it is by default only for a server on this computer. The same
+answer decides camera pictures, photo locations, private memories, lookouts
+and whether night work starts on its own (`ChatManager.recordRunsHere` and
+`gezelRunsOnThisComputer`); those used to go by the provider's name and let an
+Ollama at another address through.
 
 The person sets the switch when connecting or on the connection's row ("Let
 cloud AI read this"), never pre-ticked. Only the person's own app may set it

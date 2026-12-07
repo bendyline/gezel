@@ -1,0 +1,138 @@
+{
+  "requests": [
+    {
+      "url": "http://engine.test/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "model": "deepseek-v4-flash",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant."
+          },
+          {
+            "role": "user",
+            "content": "What does notes.md say?"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "timings_per_token": true,
+        "chat_template_kwargs": {
+          "reasoning_effort": "high"
+        },
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read a workspace text file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "pattern": "^[^/].*"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ],
+        "cache_prompt": true,
+        "reasoning_effort": "high"
+      }
+    },
+    {
+      "url": "http://engine.test/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "model": "deepseek-v4-flash",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant."
+          },
+          {
+            "role": "user",
+            "content": "What does notes.md say?"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call-1",
+                "type": "function",
+                "function": {
+                  "name": "read_file",
+                  "arguments": "{\"path\":\"notes.md\"}"
+                }
+              }
+            ],
+            "reasoning_content": "Read it before answering."
+          },
+          {
+            "role": "tool",
+            "content": "buy milk",
+            "tool_call_id": "call-1"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "timings_per_token": true,
+        "chat_template_kwargs": {
+          "reasoning_effort": "high"
+        },
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read a workspace text file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "pattern": "^[^/].*"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ],
+        "cache_prompt": true,
+        "reasoning_effort": "high"
+      }
+    }
+  ],
+  "executed": [
+    [
+      "read_file",
+      {
+        "path": "notes.md"
+      }
+    ]
+  ],
+  "result": "It says: buy milk.",
+  "deltas": "It says: buy milk.",
+  "reasoning": "Read it before answering.",
+  "warnings": []
+}

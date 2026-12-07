@@ -102,6 +102,8 @@ export interface LookoutActionDeps {
     standalone: boolean;
   }): Promise<{ sessionId: string } | null>;
   providerForGezel?(gezelId: string): Promise<ProviderName>;
+  /** Whether the gezel's turn runs on this computer (`chat.gezelRunsOnThisComputer`). */
+  gezelRunsOnThisComputer?(gezelId: string): Promise<boolean>;
   gezelName?(gezelId: string): Promise<string | undefined>;
   /** Who would own a run of this book (the entry role's gezel, else the lead). */
   craftbookOwner?(projectId: string, craftbookId: string): Promise<string | undefined>;
@@ -740,8 +742,11 @@ export class LookoutManager implements CameraLookoutSink {
     const provider = await this.opts.providerForGezel(gezelId).catch(() => null);
     if (!provider) return null;
     const name = await this.opts.gezelName?.(gezelId).catch(() => undefined);
+    const local = this.opts.gezelRunsOnThisComputer
+      ? await this.opts.gezelRunsOnThisComputer(gezelId).catch(() => false)
+      : isLocalProvider(provider);
     return {
-      local: isLocalProvider(provider),
+      local,
       label: provider,
       ...(name ? { gezelName: name } : {}),
     };

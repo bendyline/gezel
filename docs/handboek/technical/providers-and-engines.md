@@ -51,6 +51,14 @@ Sign in with your GitHub account from Settings; your Copilot plan's quota applie
 
 Gezel bundles and manages native engines that run models directly on your machine — llama.cpp and friends, with Ollama supported too if you already use it. Local means private and free per use; the trade is that model quality depends on what your hardware can lift. The [Models and tiers](../conceptual/local-models-and-tiers.md) article explains how gezel matches local models to roles, and a built-in fitness check verifies that a model actually behaves before any work relies on it.
 
+## Model servers
+
+If you run models on your own hardware with LM Studio, vLLM or llama.cpp's server, on this computer or another one on your network, add it in **Settings → Model servers** with its address and, if it needs one, its API key. **Test** checks it step by step: whether Gezel can reach it, its certificate, the address of its API, the key, the models it lists, and what kind of server it looks like. A server with a certificate it made for itself is shown to you first, and Gezel trusts only that certificate for that server once you confirm it. For each model you can also press **Try a short reply**, which checks that the model calls tools properly and how quickly it answers, and, for llama.cpp and vLLM servers, **Find context size**, which asks the server how much of a conversation the model can hold.
+
+Gezel keeps the conversation and runs its own tools, memory and tasks; only the model runs on the server. The key is sent only to that server's address.
+
+Each server has a switch, **Restrict personal or cloud data from being sent to this server**. It starts on for a server at another address and off for one on this computer. While it is on, the server is treated like a cloud model: data from connections kept on this computer, camera pictures, photo locations and private memories are not sent to it. At the strictest security level only servers on this computer can be used, whatever the switch says.
+
 ## Mixing
 
 Providers are set per crew member, not all-or-nothing. A common setup: a local model for everyday chat, a cloud model for the roles where judgment matters most (reviewer, developer). Set the install default in Settings and override it for one crew member from their detail page.

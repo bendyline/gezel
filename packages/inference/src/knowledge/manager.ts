@@ -756,7 +756,21 @@ export class KnowledgeManager {
         return;
       }
       const installer = this.opts.sharedInstaller;
-      if (plan.coordinate && plan.placement === 'auto' && installer?.available()) {
+      // The broker is found by its fixed system path, the shared store only
+      // through GEZEL_SHARED_ASSETS_DIR. A daemon started without it (an
+      // autostart unit before 2026-12-06) had the broker place a catalog it
+      // then recorded as shared and could never open.
+      const sharedReadable = sharedKnowledgeRoot(this.opts.env) !== null;
+      if (
+        plan.coordinate &&
+        plan.placement === 'auto' &&
+        installer?.available() &&
+        !sharedReadable
+      ) {
+        log.info(
+          `shared placement skipped for ${plan.coordinate.catalogId}: this daemon has no shared asset store; installing privately`,
+        );
+      } else if (plan.coordinate && plan.placement === 'auto' && installer?.available()) {
         const shared = yield* this.installShared(plan.coordinate, installer, abort.signal);
         if (shared.status === 'ready') {
           const ref: KnowledgeCatalogRef = {

@@ -163,6 +163,7 @@ import { TransformToolbarButton } from '../components/transform/TransformToolbar
 import { useCompactLayout } from '../components/useCompactLayout.js';
 import { useDebugMode } from '../components/useDebugMode.js';
 import { useNarrowWindow } from '../components/useNarrowWindow.js';
+import { useWorkspaceHtmlPages } from '../components/useWorkspaceHtmlPages.js';
 import {
   ViewLocationScope,
   useRestoredViewPart,
@@ -608,7 +609,9 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     if (tab !== 'artifacts') setArtifactsReveal(null);
   }, [tab]);
   const [workspaceFiles, setWorkspaceFiles] = useState<FileEntry[]>([]);
-  const [workspaceHtmlFiles, setWorkspaceHtmlFiles] = useState<string[]>([]);
+  const { pages: workspaceHtmlFiles, refresh: refreshOutputFiles } = useWorkspaceHtmlPages(
+    selected?.id ?? null,
+  );
   const [artifactFiles, setArtifactFiles] = useState<FileEntry[]>([]);
   const [workspaceTruncated, setWorkspaceTruncated] = useState(false);
   const [artifactsTruncated, setArtifactsTruncated] = useState(false);
@@ -1001,21 +1004,10 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     return () => window.removeEventListener('gezel:artifact-updated', onArtifactUpdated);
   }, [selected, refreshFiles]);
 
-  // Output discovery has deliberately tighter traversal rules than the full
-  // Workspace file tree: no node_modules/dot-folders, and at most four
-  // containing folders from the workspace root.
-  const refreshOutputFiles = useCallback(async (id: string) => {
-    if (!runtimeCapabilities().htmlPreview) {
-      setWorkspaceHtmlFiles([]);
-      return;
-    }
-    const res = await api.listProjectWorkspaceHtmlPages(id);
-    setWorkspaceHtmlFiles(res.files.map((file) => file.path));
-  }, []);
-
   const refreshProjectFiles = useCallback(
     async (id: string) => {
-      await Promise.all([refreshFiles(id), refreshOutputFiles(id)]);
+      refreshOutputFiles();
+      await refreshFiles(id);
     },
     [refreshFiles, refreshOutputFiles],
   );
@@ -1329,7 +1321,6 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       setOpenFile(null);
       setFileTreeFold(null);
       setWorkspaceFiles([]);
-      setWorkspaceHtmlFiles([]);
       setArtifactFiles([]);
       setWorkspaceIndexPaneOpen(false);
       // A link that names a section wins; otherwise Back's restored tab.
@@ -1347,7 +1338,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       setWorkingDirDraft(project.workingDir ?? '');
       setGitHubUrlDraft(project.github?.url ?? '');
       setGitStatus('');
-      await refreshOutputFiles(id);
+      refreshOutputFiles();
       // Emit a project-opened event so the top-nav MRU (see App.tsx)
       // can promote this project to the front of its recents list.
       window.dispatchEvent(
@@ -1545,14 +1536,13 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       setBrowsingProjects(false);
       setOpenFile(null);
       setWorkspaceFiles([]);
-      setWorkspaceHtmlFiles([]);
       setArtifactFiles([]);
       setWorkspaceIndexPaneOpen(false);
       setTab('chat');
       setWorkingDirDraft('');
       setGitHubUrlDraft('');
       setGitStatus('');
-      await refreshOutputFiles(created.id);
+      refreshOutputFiles();
     },
     [refresh, refreshOutputFiles],
   );

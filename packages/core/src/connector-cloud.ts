@@ -1,5 +1,14 @@
+import { modelServerRestrictsPersonalData, splitModelServerModelId } from './model-servers.js';
 import { isLocalProvider } from './schemas/gezel.js';
 import type { ProviderName } from './schemas/gezel.js';
+import type { ModelServer } from './schemas/model-servers.js';
+
+/** What decides whether a model runs here, beyond its provider's name. */
+export interface ThisComputerContext {
+  ollamaBaseUrl?: string | undefined;
+  /** The configured model servers (`config.modelServers`). */
+  modelServers?: readonly ModelServer[] | undefined;
+}
 
 /**
  * Which connections keep what they bring in on models that run on this
@@ -36,16 +45,32 @@ export function connectionKeepsLocal(binding: {
  * paired computer (`remote`) is somewhere else. Ollama can be too, behind a
  * provider name that reads as local: its hosted models (`gpt-oss:120b-cloud`)
  * answer from its servers through the local process, and its address can be
- * another machine's.
+ * another machine's. A model server counts as here only while its "Restrict
+ * personal or cloud data" switch is off.
  */
 export function modelRunsOnThisComputer(
   provider: ProviderName | undefined,
   model?: string | undefined,
-  opts: { ollamaBaseUrl?: string | undefined } = {},
+  opts: ThisComputerContext = {},
 ): boolean {
+  if (provider === 'openai-compatible')
+    return modelServerMaySeePersonalData(model, opts.modelServers);
   if (!provider || !isLocalProvider(provider)) return false;
   if (provider !== 'ollama') return true;
   return !isOllamaHostedModel(model) && isLoopbackUrl(opts.ollamaBaseUrl);
+}
+
+/**
+ * Whether the model server a `<serverId>/<model>` id names has its switch
+ * off. A server that is not configured, or an id that names none, does not.
+ */
+export function modelServerMaySeePersonalData(
+  model: string | undefined,
+  servers: readonly ModelServer[] | undefined,
+): boolean {
+  const ref = splitModelServerModelId(model);
+  const server = ref ? servers?.find((s) => s.id === ref.serverId) : undefined;
+  return server !== undefined && !modelServerRestrictsPersonalData(server);
 }
 
 /** Ollama names its hosted models with a `cloud` tag or tag suffix. */

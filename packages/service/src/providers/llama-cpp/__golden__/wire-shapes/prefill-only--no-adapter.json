@@ -1,0 +1,47 @@
+{
+  "requests": [
+    {
+      "url": "http://engine.test/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "model": "qwen3.8-27b-q4",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant."
+          }
+        ],
+        "stream": false,
+        "max_tokens": 1,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read a workspace text file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "pattern": "^[^/].*"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "executed": [],
+  "deltas": "",
+  "reasoning": "",
+  "warnings": []
+}

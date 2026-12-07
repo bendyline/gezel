@@ -622,7 +622,10 @@ export class LocalEngineRuntime {
         // save: MISSED`) — the only symptom was cold prefills and a 5-second
         // drip of `unauthorized: Invalid API Key` in the engine log, ~300 per
         // trial. Resolved per call, not captured: the key is generated lazily.
-        resolveAuthToken: () => engineApiKey(),
+        // Only to an engine this daemon launched with that key: a server at
+        // `llamaCppBaseUrl` is someone else's, often on another computer, and
+        // the key is this daemon's secret, not theirs.
+        resolveAuthToken: () => (llamaProvider.isExternal ? null : engineApiKey()),
         // The ENGINE slot count (`--parallel N`), not `queue.concurrency`:
         // the queue reserves a background lane above the engine slots, so
         // on a single-slot launch it reads 2 and the adapter would bind

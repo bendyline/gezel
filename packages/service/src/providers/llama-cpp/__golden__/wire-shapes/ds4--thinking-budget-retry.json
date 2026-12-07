@@ -1,0 +1,114 @@
+{
+  "requests": [
+    {
+      "url": "http://engine.test/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "model": "deepseek-v4-flash",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant."
+          },
+          {
+            "role": "user",
+            "content": "What does notes.md say?"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "timings_per_token": true,
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read a workspace text file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "pattern": "^[^/].*"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ],
+        "cache_prompt": true
+      }
+    },
+    {
+      "url": "http://engine.test/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "model": "deepseek-v4-flash",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant."
+          },
+          {
+            "role": "user",
+            "content": "What does notes.md say?"
+          },
+          {
+            "role": "user",
+            "content": "[runtime] Your thinking ran past its budget and was cut off. Thinking is off for this reply. Do not plan again: make your next tool call now, or give your answer if the work is done."
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "timings_per_token": true,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        },
+        "think": false,
+        "thinking": {
+          "type": "disabled"
+        },
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read a workspace text file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "pattern": "^[^/].*"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ],
+        "cache_prompt": true
+      }
+    }
+  ],
+  "executed": [],
+  "result": "Forty-two.",
+  "deltas": "Forty-two.",
+  "reasoning": "Let me think about this at some length before I answer anything.",
+  "warnings": []
+}

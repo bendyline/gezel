@@ -188,6 +188,15 @@ const HistoryEventKinds = [
   'ai-app.enabled',
   'ai-app.disabled',
   /**
+   * A model server was added, changed or removed (Settings → Model servers).
+   * `details` carries `{ serverId, changed?: string[] }`; a change to
+   * "Restrict personal or cloud data" names `restrictPersonalData` in
+   * `changed` and states the new choice in the summary. Never the key.
+   */
+  'model-server.added',
+  'model-server.changed',
+  'model-server.removed',
+  /**
    * An installed AI App was applied to a project. `details` carries
    * `{ appId, version }`; the project association rides `projectId`.
    */
@@ -504,6 +513,9 @@ export const PERSON_FACING_HISTORY_KINDS: ReadonlySet<HistoryEventKind> = new Se
     'ai-app.installed',
     'ai-app.removed',
     'ai-app.applied',
+    'model-server.added',
+    'model-server.changed',
+    'model-server.removed',
     'app-serve.started',
     'app-serve.stopped',
     'night-shift.window-settled',

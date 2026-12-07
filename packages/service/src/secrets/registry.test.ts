@@ -9,6 +9,7 @@ import {
   CredentialDeniedError,
   CredentialMissingError,
   DefaultCredentialRegistry,
+  collectProviderSecretValues,
   secretKeyForCredential,
 } from './registry.js';
 
@@ -188,5 +189,18 @@ describe('DefaultCredentialRegistry', () => {
       });
       expect(entries).toHaveLength(0);
     });
+  });
+});
+
+describe('collectProviderSecretValues', () => {
+  it('screens every stored provider key, the Google AI key included', async () => {
+    await secrets.set(
+      { kind: 'providerCredential', name: 'googleAiApiKey' },
+      'AIza-google-test-key',
+    );
+    await secrets.set({ kind: 'providerCredential', name: 'openaiApiKey' }, 'sk-openai-test-key');
+    const values = await collectProviderSecretValues(secrets);
+    expect(values).toContain('AIza-google-test-key');
+    expect(values).toContain('sk-openai-test-key');
   });
 });

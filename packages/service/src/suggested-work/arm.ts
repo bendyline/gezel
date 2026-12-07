@@ -36,6 +36,12 @@ const ARMABLE_BY_KIND: Record<FolderKind, ReadonlySet<string>> = {
 export interface ArmNightWorkDeps extends SuggestedWorkDeps {
   /** Night-aware provider resolution (`chat.providerForGezel`). */
   providerForGezel: (gezelId: string, opts?: { nightShift?: boolean }) => Promise<ProviderName>;
+  /**
+   * Whether the gezel's night turn runs on this computer
+   * (`chat.gezelRunsOnThisComputer`): Ollama by its address, a model server
+   * by its restriction switch. Absent: the provider's name decides.
+   */
+  gezelRunsOnThisComputer?: (gezelId: string, opts?: { nightShift?: boolean }) => Promise<boolean>;
 }
 
 export interface ArmNightWorkResult {
@@ -84,7 +90,11 @@ export async function armResidentNightWork(
     const provider = gezelId
       ? await deps.providerForGezel(gezelId, { nightShift: true }).catch(() => null)
       : null;
-    if (!provider || !isLocalProvider(provider)) {
+    const here =
+      provider && gezelId && deps.gezelRunsOnThisComputer
+        ? await deps.gezelRunsOnThisComputer(gezelId, { nightShift: true }).catch(() => false)
+        : Boolean(provider && isLocalProvider(provider));
+    if (!here) {
       needsOk.push(item);
       continue;
     }

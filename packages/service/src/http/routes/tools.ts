@@ -247,7 +247,7 @@ export function toolRoutes(ctx: ServiceContext): Hono {
     // headers, or body of an outbound request, refuse the fetch.
     // Deliberately generic error — revealing WHICH credential
     // matched would itself be a leak.
-    const storedSecrets = await collectProviderSecretValues(ctx.secrets);
+    const storedSecrets = await collectProviderSecretValues(ctx.secrets, ctx.store);
     const payloadScan = stringsContainingAnySecret(
       [body.url, body.body ?? '', ...Object.values(body.headers ?? {})],
       storedSecrets,
@@ -384,7 +384,7 @@ export function toolRoutes(ctx: ServiceContext): Hono {
 
     // Same outbound credential-leak screen as fetch-url. Generic error
     // by design — naming the matched credential would itself leak.
-    const storedSecrets = await collectProviderSecretValues(ctx.secrets);
+    const storedSecrets = await collectProviderSecretValues(ctx.secrets, ctx.store);
     if (stringsContainingAnySecret([body.query], storedSecrets)) {
       return c.json(
         {
@@ -449,7 +449,7 @@ export function toolRoutes(ctx: ServiceContext): Hono {
     const policyDenial = checkQueryPolicy(body.query, config.webSearch);
     if (policyDenial) return c.json({ error: policyDenial }, 403);
 
-    const storedSecrets = await collectProviderSecretValues(ctx.secrets);
+    const storedSecrets = await collectProviderSecretValues(ctx.secrets, ctx.store);
     if (stringsContainingAnySecret([body.query], storedSecrets)) {
       return c.json(
         {
@@ -528,7 +528,7 @@ export function toolRoutes(ctx: ServiceContext): Hono {
     const config = await ctx.store.readConfig();
     const denial = checkQueryPolicy(body.query, config.webSearch);
     if (denial) return c.json({ error: denial }, 403);
-    const secrets = await collectProviderSecretValues(ctx.secrets);
+    const secrets = await collectProviderSecretValues(ctx.secrets, ctx.store);
     if (stringsContainingAnySecret([body.query], secrets)) {
       return c.json(
         {
@@ -572,7 +572,7 @@ export function toolRoutes(ctx: ServiceContext): Hono {
     const policyDenial = checkQueryPolicy(body.title, config.webSearch);
     if (policyDenial) return c.json({ error: policyDenial }, 403);
 
-    const storedSecrets = await collectProviderSecretValues(ctx.secrets);
+    const storedSecrets = await collectProviderSecretValues(ctx.secrets, ctx.store);
     if (stringsContainingAnySecret([body.title], storedSecrets)) {
       return c.json(
         {

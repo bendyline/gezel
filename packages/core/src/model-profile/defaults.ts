@@ -16,7 +16,7 @@
  */
 
 import type { ProviderName } from '../schemas/gezel.js';
-import { isLocalProvider } from '../schemas/gezel.js';
+import { usesLocalTurnLoop } from '../schemas/gezel.js';
 import type { BehaviorEntry, ModelStyle } from '../schemas/model-profile.js';
 import type { ModelTier } from './local-model-tier.js';
 
@@ -83,7 +83,7 @@ export const TIER_DEFAULT_BEHAVIORS: Record<ModelTier, ReadonlyArray<BehaviorEnt
  * Any explicit style on a manifest wins.
  */
 export function defaultStyleForProvider(providerName: ProviderName): ModelStyle {
-  if (!isLocalProvider(providerName)) {
+  if (!usesLocalTurnLoop(providerName)) {
     return { family: 'other', reasoningFormat: 'none', toolCallFormat: 'function-call' };
   }
   return { family: 'other', reasoningFormat: 'think', toolCallFormat: 'function-call' };

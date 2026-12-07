@@ -361,6 +361,68 @@ export const LLAMA_CPP_TUNING_MAP: TuningMap = {
   toolChoice: { key: 'tool_choice' },
 };
 
+/**
+ * OpenAI Chat Completions, as any OpenAI-compatible server takes it: only the
+ * fields the public API defines. Reasoning effort is the top-level
+ * `reasoning_effort` (the Responses API's nested `reasoning` is
+ * {@link OPENAI_TUNING_MAP}). Samplers only llama.cpp, MLX or Ollama know stay
+ * off, because a strict server rejects a field it does not define.
+ */
+export const OPENAI_CHAT_COMPLETIONS_TUNING_MAP: TuningMap = {
+  'sampling.temperature': { key: 'temperature' },
+  'sampling.topP': { key: 'top_p' },
+  'sampling.topK': null,
+  'sampling.minP': null,
+  'sampling.maxTokens': { key: 'max_tokens' },
+  'sampling.seed': { key: 'seed' },
+  'sampling.repetitionPenalty': null,
+  'sampling.repetitionContext': null,
+  'sampling.frequencyPenalty': { key: 'frequency_penalty' },
+  'sampling.presencePenalty': { key: 'presence_penalty' },
+  'sampling.dry': null,
+  'sampling.xtc': null,
+  'reasoning.effort': { key: 'reasoning_effort' },
+  'reasoning.thinkingBudget': null,
+  'reasoning.enableThinking': null,
+  'reasoning.templateKwargs': null,
+  'output.responseFormat': { write: writeOpenAIResponseFormat },
+  'output.jsonSchema': { write: writeOpenAIJsonSchema },
+  'output.grammar': null,
+  toolChoice: { key: 'tool_choice' },
+};
+
+/**
+ * LM Studio's `/v1/chat/completions`: the public fields plus the samplers its
+ * docs list (`top_k`, `repeat_penalty`) and `reasoning_effort` (0.4.8+).
+ * `min_p` and `chat_template_kwargs` are not documented (the latter was
+ * accepted and ignored on 0.4.15), so they stay off. Read from
+ * lmstudio.ai/docs/developer/openai-compat 2026-12-06; not yet measured
+ * against a running LM Studio.
+ */
+export const LM_STUDIO_TUNING_MAP: TuningMap = {
+  ...OPENAI_CHAT_COMPLETIONS_TUNING_MAP,
+  'sampling.topK': { key: 'top_k' },
+  'sampling.repetitionPenalty': { key: 'repeat_penalty' },
+};
+
+/**
+ * vLLM's `/v1/chat/completions` (ChatCompletionRequest, v0.34): the public
+ * fields plus `top_k`, `min_p`, `repetition_penalty`, `chat_template_kwargs`
+ * (thinking on or off and a template's own dials) and `thinking_token_budget`.
+ * vLLM ignores fields it does not know, so an older server drops a newer one
+ * quietly. Read from vLLM's source 2026-12-06; not yet measured against a
+ * running vLLM.
+ */
+export const VLLM_TUNING_MAP: TuningMap = {
+  ...OPENAI_CHAT_COMPLETIONS_TUNING_MAP,
+  'sampling.topK': { key: 'top_k' },
+  'sampling.minP': { key: 'min_p' },
+  'sampling.repetitionPenalty': { key: 'repetition_penalty' },
+  'reasoning.thinkingBudget': { key: 'thinking_token_budget' },
+  'reasoning.enableThinking': { write: writeChatTemplateKwarg('enable_thinking') },
+  'reasoning.templateKwargs': { write: writeChatTemplateKwargs },
+};
+
 export const MLX_TUNING_MAP: TuningMap = {
   'sampling.temperature': { key: 'temperature' },
   'sampling.topP': { key: 'top_p' },
@@ -506,6 +568,10 @@ export function tuningMapFor(provider: ProviderName): TuningMap {
       // (Device B); A ships the ResolvedTuning verbatim on the wire and maps
       // nothing onto the request body locally. An empty map is the no-op.
       return {};
+    case 'openai-compatible':
+      // The public API's fields. A server's flavor can widen this (llama.cpp
+      // takes its own samplers); its session reads the flavor's wire profile.
+      return OPENAI_CHAT_COMPLETIONS_TUNING_MAP;
     default: {
       const _exhaustive: never = provider;
       return _exhaustive;

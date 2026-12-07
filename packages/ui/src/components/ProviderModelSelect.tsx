@@ -102,9 +102,21 @@ function providerLabelFor(provider: ProviderName): string {
       return 'Apple Intelligence';
     case 'remote':
       return providerLabel('remote');
+    case 'openai-compatible':
+      return providerLabel('openai-compatible');
     default:
       return provider;
   }
+}
+
+/** A model server's models, one row per server (the listing names it in `group`). */
+function groupByServer<T extends { group?: string }>(models: T[]): Array<[string, T[]]> {
+  const groups = new Map<string, T[]>();
+  for (const model of models) {
+    const server = model.group ?? providerLabel('openai-compatible');
+    groups.set(server, [...(groups.get(server) ?? []), model]);
+  }
+  return [...groups.entries()];
 }
 
 export function ProviderModelSelect({
@@ -218,7 +230,7 @@ export function ProviderModelSelect({
         candidates.push('ds4');
       }
 
-      const [settled, remoteServers] = await Promise.all([
+      const [settled, remoteServers, modelServerModels] = await Promise.all([
         Promise.all(
           candidates.map(async (p): Promise<ProviderEntry | null> => {
             try {
@@ -237,6 +249,13 @@ export function ProviderModelSelect({
         // Paired servers have no `/api/models` listing — `remote` is a family
         // of servers, each with its own row named after the server.
         loadRemoteServers(),
+        // Model servers list together; each model names its server in `group`.
+        cfg.hasModelServers
+          ? api
+              .listProviderModels('openai-compatible')
+              .then((res) => res.models)
+              .catch(() => [])
+          : Promise.resolve([]),
       ]);
       if (cancelled) return;
       const filtered = [
@@ -250,6 +269,13 @@ export function ProviderModelSelect({
               models: server.models,
             }),
           ),
+        ...groupByServer(modelServerModels).map(
+          ([server, models]): ProviderEntry => ({
+            provider: 'openai-compatible',
+            label: server,
+            models,
+          }),
+        ),
       ];
       // Stable order: on-device providers first (the local-first
       // story is "your computer is the default surface"), then
@@ -262,6 +288,7 @@ export function ProviderModelSelect({
         'apple-foundation-models',
         'ollama',
         'remote',
+        'openai-compatible',
         'copilot',
         'openai',
         'anthropic',

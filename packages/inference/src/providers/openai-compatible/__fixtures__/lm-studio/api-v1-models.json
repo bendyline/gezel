@@ -1,0 +1,1 @@
+{"models":[{"type":"llm","publisher":"qwen","key":"qwen/qwen3-30b-a3b","max_context_length":40960,"loaded_instances":[{"id":"qwen/qwen3-30b-a3b","config":{"context_length":16384}}]},{"type":"embedding","publisher":"nomic-ai","key":"text-embedding-nomic-embed-text-v1.5","max_context_length":2048,"loaded_instances":[]}]}

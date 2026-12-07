@@ -491,6 +491,44 @@ describe('KnowledgeManager — shared placement through the machine broker', () 
     });
     expect(calls).toEqual(['test-notes@2.0.0']);
   }, 60_000);
+
+  it('installs privately, without asking the broker, when this daemon cannot find the shared store', async () => {
+    const calls: string[] = [];
+    const installer: SharedKnowledgeInstaller = {
+      available: () => true,
+      ensure: async (coord) => {
+        calls.push(`${coord.catalogId}@${coord.version}`);
+        return { status: 'ready' };
+      },
+      cancel: async () => false,
+    };
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    delete env[SHARED_ASSETS_ENV];
+
+    await manager.remove('test-notes');
+    await manager.stop();
+    manager = new KnowledgeManager({
+      home,
+      host: await createInProcessCatalogHost(),
+      env,
+      catalog: new CatalogService([new BundledSource(gildeRoot)]),
+      readConfig: async () => ({}) as GezelConfig,
+      sharedInstaller: installer,
+    });
+    await manager.start();
+
+    const { jobId } = manager.startInstall({ kind: 'catalog', id: 'test-notes', version: '2.0.0' });
+    const events = await runJob(jobId);
+    expect(events.at(-1), JSON.stringify(events)).toMatchObject({
+      type: 'done',
+      storageScope: 'user',
+    });
+    expect(calls).toEqual([]);
+    expect((await manager.list())[0]).toMatchObject({
+      ref: { storageScope: 'user' },
+      mounted: true,
+    });
+  }, 60_000);
 });
 
 describe('KnowledgeManager — search model download size', () => {

@@ -43,6 +43,7 @@ export const ON_DEVICE_MODEL_PROVIDER_NAMES: ReadonlyArray<string> = [
   'ds4',
   'ollama',
   'remote',
+  'openai-compatible',
 ];
 
 export const TASK_STRATEGIES = ['stepwise', 'generalist', 'outcome'] as const;

@@ -188,6 +188,7 @@ export async function setUpAddedFolder(
       ...(deps.chatEvents ? { chatEvents: deps.chatEvents } : {}),
       ...(deps.history ? { history: deps.history } : {}),
       providerForGezel: (gezelId, o) => deps.chat.providerForGezel(gezelId, o),
+      gezelRunsOnThisComputer: (gezelId, o) => deps.chat.gezelRunsOnThisComputer(gezelId, o),
     },
     projectId,
   ).catch((err: unknown) => {

@@ -47,6 +47,12 @@ export async function resolveCatalogIdFromModelId(
   } catch {
     // Fall through.
   }
+  // A model server's id carries its server and often a namespace before the
+  // model's own name (`ghost/ghost-local/qwen3.8:27b`); the name is last.
+  const slash = modelId.lastIndexOf('/');
+  if (slash > 0 && slash < modelId.length - 1) {
+    return resolveCatalogIdFromModelId(catalog, modelId.slice(slash + 1));
+  }
   return undefined;
 }
 

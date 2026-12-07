@@ -46,6 +46,8 @@ export interface ConfigResponse {
   googleAiApiKey?: string;
   hasGoogleAiApiKey?: boolean;
   ollamaBaseUrl?: string;
+  /** Whether any model server is configured; the servers come from `/api/model-servers`. */
+  hasModelServers?: boolean;
   autoStartOllama?: boolean;
   ollamaNumCtx?: number;
   /** Max tokens generated per turn (Ollama's `options.num_predict`). */
@@ -196,6 +198,8 @@ export interface ConfigResponse {
     ds4?: string;
     /** Namespaced `remote:<remoteId>/<model>` default; rarely set. */
     remote?: string;
+    /** Namespaced `<serverId>/<model>` default for model servers. */
+    'openai-compatible'?: string;
   };
   defaultReasoningEffort?: {
     copilot?: string;
@@ -210,6 +214,7 @@ export interface ConfigResponse {
     mlx?: string;
     ds4?: string;
     remote?: string;
+    'openai-compatible'?: string;
   };
   /**
    * Install-wide per-model tuning overrides, keyed by catalog model id.

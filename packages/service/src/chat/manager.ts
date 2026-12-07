@@ -179,6 +179,7 @@ import {
   tierAtLeast,
   tuningForStepAction,
   turnCancelledMessage,
+  usesLocalTurnLoop,
   validateScriptInput,
   withEffectiveTaskStatuses,
 } from '@bendyline/gezel';
@@ -273,6 +274,7 @@ import {
   NON_SANDBOX_EXCLUDED_MCP_TOOLS,
 } from '../providers/copilot.js';
 import { resolveDefaultProviderName } from '../providers/default-provider.js';
+import type { ModelServerRegistry } from '../providers/openai-compatible/registry.js';
 import { type AnthropicCliPoolView, describeAnthropicCliPool } from './anthropic-cli-pool-view.js';
 import {
   promptAppSubjectFor,
@@ -2248,6 +2250,19 @@ export class ChatManager extends LocalEngineRuntime {
   setRemotesRegistry(remotes: RemotesRegistry): void {
     this.remotes = remotes;
   }
+  /** Model servers used to resolve `openai-compatible` `<serverId>/<model>` providers. */
+  setModelServers(modelServers: ModelServerRegistry): void {
+    this.modelServers = modelServers;
+  }
+  private modelServers?: ModelServerRegistry;
+
+  /** The provider for a model on a model server. */
+  private async modelServerProvider(modelId: string | undefined): Promise<LLMProvider> {
+    if (!this.modelServers) {
+      throw new Error('model servers are not available in this daemon');
+    }
+    return this.modelServers.providerFor(modelId);
+  }
   private remotes?: RemotesRegistry;
   /** Whether each paired server is reachable; unreachable ones fall back (see remote-fallback.ts). */
   setRemoteReachability(reachability: RemoteReachability): void {
@@ -3545,7 +3560,9 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   private async recordRunsHere(record: ChatSession, effectiveModel?: string): Promise<boolean> {
-    if (record.providerName !== 'ollama') return modelRunsOnThisComputer(record.providerName);
+    if (record.providerName !== 'ollama' && record.providerName !== 'openai-compatible') {
+      return modelRunsOnThisComputer(record.providerName);
+    }
     const config = await this.store.readConfig();
     const gezel = await this.store.getGezel(record.gezelId).catch(() => null);
     const models = effectiveModel
@@ -3558,21 +3575,49 @@ export class ChatManager extends LocalEngineRuntime {
             config,
           }),
         ];
-    return models.every((model) =>
-      modelRunsOnThisComputer('ollama', model, { ollamaBaseUrl: config.ollamaBaseUrl }),
+    // A model server is judged by the server each known model names; a
+    // session that has not served one yet has only its configured model.
+    const judged =
+      record.providerName === 'openai-compatible' ? models.filter((m) => m !== undefined) : models;
+    return (
+      judged.length > 0 &&
+      judged.every((model) =>
+        modelRunsOnThisComputer(record.providerName, model, {
+          ollamaBaseUrl: config.ollamaBaseUrl,
+          modelServers: config.modelServers,
+        }),
+      )
     );
   }
 
-  /** Whether a gezel's next turn would run on this computer. */
-  async gezelRunsOnThisComputer(gezelId: string): Promise<boolean> {
-    const provider = (await this.resolveProviderRoute(gezelId)).name;
-    if (provider !== 'ollama') return modelRunsOnThisComputer(provider);
+  /**
+   * Whether a gezel's next turn would run on this computer (its night turn,
+   * with `nightShift`). The one answer for what a turn may be shown: kept
+   * connection data, camera pictures, photo locations, private memories, and
+   * whether night work starts on its own. Ollama by its address and model, a
+   * model server by its restriction switch.
+   */
+  async gezelRunsOnThisComputer(
+    gezelId: string,
+    opts: { nightShift?: boolean } = {},
+  ): Promise<boolean> {
+    const provider = opts.nightShift
+      ? await this.providerForGezel(gezelId, { nightShift: true })
+      : (await this.resolveProviderRoute(gezelId)).name;
+    if (provider !== 'ollama' && provider !== 'openai-compatible') {
+      return modelRunsOnThisComputer(provider);
+    }
     const config = await this.store.readConfig();
     const gezel = await this.store.getGezel(gezelId).catch(() => null);
+    const override = config.nightShift?.modelOverride;
+    const nightModel =
+      opts.nightShift && override?.enabled && override.provider === provider
+        ? override.model
+        : undefined;
     return modelRunsOnThisComputer(
       provider,
-      gezel?.parsed.frontmatter.model ?? config.defaultModel?.ollama,
-      { ollamaBaseUrl: config.ollamaBaseUrl },
+      nightModel ?? gezel?.parsed.frontmatter.model ?? config.defaultModel?.[provider],
+      { ollamaBaseUrl: config.ollamaBaseUrl, modelServers: config.modelServers },
     );
   }
 
@@ -9111,7 +9156,10 @@ export class ChatManager extends LocalEngineRuntime {
         ...(turnProject?.connectors?.some((b) => b.driver === 'device')
           ? {
               withholdPixels: async (ref: string) => {
-                if (cameraPixelsWithheld(turnProject, state.record.providerName, ref)) return true;
+                const seesHere = await this.recordRunsHere(state.record);
+                if (cameraPixelsWithheld(turnProject, state.record.providerName, ref, seesHere)) {
+                  return true;
+                }
                 // `artifacts/<path>` reads through the artifact store: judge
                 // the file it opens, which the string check cannot see.
                 const artifact = /^artifacts\/(.+)$/.exec(ref)?.[1];
@@ -9127,6 +9175,7 @@ export class ChatManager extends LocalEngineRuntime {
                       state.record.providerName,
                       this.store.projectArtifactsDir(state.record.projectId),
                       file,
+                      seesHere,
                     )
                   : false;
               },
@@ -9644,7 +9693,7 @@ export class ChatManager extends LocalEngineRuntime {
         // "legitimately slow" profile as a local engine, so give it the
         // generous local ceiling, not the tight cloud one.
         let turnTimeoutMs =
-          isLocalProvider(state.record.providerName) || state.record.providerName === 'remote'
+          usesLocalTurnLoop(state.record.providerName) || state.record.providerName === 'remote'
             ? OLLAMA_TURN_TIMEOUT_MS
             : CHAT_TURN_TIMEOUT_MS;
         if (state.record.providerName === 'ollama') {
@@ -12072,6 +12121,7 @@ export class ChatManager extends LocalEngineRuntime {
         projectId: record.projectId,
         query: userText,
         providerName: record.providerName,
+        seesKeptMemories: await this.recordRunsHere(record),
         config,
         memory: this.memory,
         ...(this.contentIndexRef ? { contentIndex: this.contentIndexRef } : {}),
@@ -12186,7 +12236,7 @@ export class ChatManager extends LocalEngineRuntime {
     // overflow. Copilot and OpenAI manage history server-/SDK-side, so we
     // have nothing to do for them here.
     if (
-      !isLocalProvider(record.providerName) &&
+      !usesLocalTurnLoop(record.providerName) &&
       record.providerName !== 'remote' &&
       record.providerName !== 'anthropic'
     ) {
@@ -12906,6 +12956,10 @@ export class ChatManager extends LocalEngineRuntime {
       );
       return listed.flatMap(({ models }) => models);
     }
+    if (name === 'openai-compatible') {
+      // Like `remote`, one name for several servers: their models combined.
+      return (await this.modelServers?.listModelInfos(signal)) ?? [];
+    }
     const machineRemoteId = this.machineEngineRemoteId?.() ?? null;
     if (machineRemoteId && (name === 'llama-cpp' || name === 'mlx' || name === 'ds4')) {
       const prefix = `${name}:`;
@@ -13232,7 +13286,10 @@ export class ChatManager extends LocalEngineRuntime {
     const mustStayHere = (name: ProviderName, modelId: string | undefined) => {
       if (
         kept.length > 0 &&
-        !modelRunsOnThisComputer(name, modelId, { ollamaBaseUrl: config.ollamaBaseUrl })
+        !modelRunsOnThisComputer(name, modelId, {
+          ollamaBaseUrl: config.ollamaBaseUrl,
+          modelServers: config.modelServers,
+        })
       ) {
         throw new KeptLocalDataError(kept);
       }
@@ -14483,7 +14540,7 @@ export class ChatManager extends LocalEngineRuntime {
    * with no debounce.
    */
   private isHeavyExtractionProvider(name: ProviderName): boolean {
-    return isLocalProvider(name) || name === 'anthropic-cli' || name === 'codex-cli';
+    return usesLocalTurnLoop(name) || name === 'anthropic-cli' || name === 'codex-cli';
   }
 
   /**
@@ -14716,6 +14773,7 @@ export class ChatManager extends LocalEngineRuntime {
     if (name === 'remote') {
       return this.getRemoteProvider(modelId);
     }
+    if (name === 'openai-compatible') return this.modelServerProvider(modelId);
     const { isLocalProvider } = await import(
       '@bendyline/gezel-inference/internal/providers/native/engine-key'
     );
@@ -14839,6 +14897,11 @@ export class ChatManager extends LocalEngineRuntime {
   ): Promise<LLMProvider> {
     assertQualificationProvider(name);
     if (name === 'remote') return this.getRemoteProvider(modelId);
+    if (name === 'openai-compatible') {
+      const resolved =
+        modelId ?? (await this.store.readConfig()).defaultModel?.['openai-compatible'];
+      return this.modelServerProvider(resolved);
+    }
     const { isLocalProvider } = await import(
       '@bendyline/gezel-inference/internal/providers/native/engine-key'
     );
@@ -15062,6 +15125,13 @@ export class ChatManager extends LocalEngineRuntime {
         'remote provider must be resolved from a "remote:<remoteId>/<model>" id, not as a singleton',
       );
     }
+    if (name === 'openai-compatible') {
+      // Same reason as `remote`: each model server is its own instance, picked
+      // by the `<serverId>/<model>` id, so there is no singleton to build.
+      throw new Error(
+        'a model server must be resolved from a "<serverId>/<model>" id, not as a singleton',
+      );
+    }
     if (name === 'llama-cpp' || name === 'mlx' || name === 'ds4') {
       const machineRemoteId = this.machineEngineRemoteId?.() ?? null;
       if (machineRemoteId) {
@@ -15265,7 +15335,7 @@ export class ChatManager extends LocalEngineRuntime {
       ) as Error & { isActionable?: boolean };
       error.isActionable = true;
       throw error;
-    } else {
+    } else if (name === 'ollama') {
       provider = new OllamaProvider({
         baseUrl: config.ollamaBaseUrl,
         defaultModel: config.defaultModel?.ollama,
@@ -15282,6 +15352,11 @@ export class ChatManager extends LocalEngineRuntime {
         ...(config.ollamaNumPredict ? { numPredict: config.ollamaNumPredict } : {}),
         ...(config.ollamaThink !== undefined ? { think: config.ollamaThink } : {}),
       });
+    } else {
+      // Every name needs its own branch: before this check, a provider name
+      // with none was silently built as Ollama.
+      const unbuilt: never = name;
+      throw new Error(`no builder for provider "${String(unbuilt)}"`);
     }
     try {
       await provider.initialize(signal);
@@ -16029,8 +16104,8 @@ export class ChatManager extends LocalEngineRuntime {
     const kept = await this.inheritKeptLocal(record);
     const held =
       kept.length > 0 &&
-      !modelRunsOnThisComputer(route.name) &&
-      modelRunsOnThisComputer(record.providerName);
+      !(await this.gezelRunsOnThisComputer(record.gezelId)) &&
+      (await this.recordRunsHere(record));
     const currentProviderName = held ? record.providerName : route.name;
     const routeNotice = held
       ? this.keptLocalNotice(record.id, kept)
@@ -16853,7 +16928,11 @@ export class ChatManager extends LocalEngineRuntime {
     // per-model behavior the manifest declared.
     const resolvedCatalogId =
       (await resolveCatalogIdFromModelId(this.catalog, modelForTier)) ?? modelForTier;
-    const parameterSizeForTier = await resolveCatalogParameterSize(this.catalog, resolvedCatalogId);
+    const parameterSizeForTier =
+      (await resolveCatalogParameterSize(this.catalog, resolvedCatalogId)) ??
+      (record.providerName === 'openai-compatible'
+        ? await this.modelServers?.parameterSizeFor(modelForTier)
+        : undefined);
     const localModelTier = classifyLocalModelTier({
       providerName: record.providerName,
       modelId: modelForTier,
@@ -18051,7 +18130,7 @@ export class ChatManager extends LocalEngineRuntime {
     // OpenAI manage history server-side via resume tokens, so duplicating it
     // here would be wrong.
     const providerIsStateless =
-      isLocalProvider(record.providerName) ||
+      usesLocalTurnLoop(record.providerName) ||
       record.providerName === 'remote' ||
       record.providerName === 'anthropic';
     if (isLocalProvider(record.providerName)) {
@@ -19240,7 +19319,7 @@ export class ChatManager extends LocalEngineRuntime {
     // transcripts client-side. RemoteGezelProvider is the exception to its
     // cloud-like transport shape: B is stateless and A owns the transcript,
     // so it needs the same compaction callback as an in-process local.
-    if (isLocalProvider(record.providerName) || record.providerName === 'remote') {
+    if (usesLocalTurnLoop(record.providerName) || record.providerName === 'remote') {
       const sessionRef = record;
       opts.requestCompaction = async ({
         priorMessages,

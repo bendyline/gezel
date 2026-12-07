@@ -922,6 +922,9 @@ export async function startProject(
     updatedAt: repo.now(),
     gezelIds: [input.leadGezelId],
     voormanGezelId: input.leadGezelId,
+    // The work lands in the workspace, and that tab otherwise shows only for a
+    // codebase. Same as the desktop Meester's `seatKickoffLead`.
+    tabVisibility: { workspace: true },
   });
   if (!project.name) throw new Error('A project name is required');
   const stage = {

@@ -94,9 +94,10 @@ conditionals — it lives in behaviors
 the model's catalog manifest, or by tier defaults
 ([model-profile/defaults.ts](../packages/inference/src/model-profile/defaults.ts)) when the
 manifest declares none. Tier boundaries
-([chat/local-model-tier.ts](../packages/inference/src/chat/local-model-tier.ts)): non-local
-provider → `cloud`; else by parameter count — <5B `tiny`, <12B `small`, <45B `medium`,
-≥45B `large` (unknown local → `tiny`).
+([chat/local-model-tier.ts](../packages/inference/src/chat/local-model-tier.ts)): a provider
+that does not run Gezel's own turn loop (`usesLocalTurnLoop`) → `cloud`; else by parameter
+count — <5B `tiny`, <12B `small`, <45B `medium`, ≥45B `large` (unknown local → `tiny`;
+unknown on a [model server](model-servers.md) → `small`).
 
 Tier-default prompt text:
 

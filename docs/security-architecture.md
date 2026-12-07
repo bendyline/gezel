@@ -331,7 +331,7 @@ initiated actions (a human pulling a repo, the app's own npm/CLI processes) are 
 | Capability | `super-lockdown` | `lockdown` | `free` |
 |---|---|---|---|
 | `allowFileEdits` (model Git/GitHub + script `documents.write`) | ✗ | ✓ | ✓ |
-| `allowExternalChat` (cloud LLM providers) | ✗ | ✓ | ✓ |
+| `allowExternalChat` (cloud LLM providers, and model servers not on this computer) | ✗ | ✓ | ✓ |
 | `allowExternalServices` (web search, `fetch_url`, …) | ✗ | ✗ | ✓ |
 | `allowScriptExecution` (gate-scripts, code-exec) | ✗ | ✓ | ✓ |
 | `allowAppNetwork` (background app egress) | ✗ | ✓ | ✓ |

@@ -17,8 +17,18 @@
 
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type {
   KnowledgeCatalogRef,
   KnowledgeInstallEvent,
@@ -157,6 +167,8 @@ export function createKnowledgeAssetsBroker(
     await mkdir(dirname(inventoryFile), { recursive: true });
     const tmp = `${inventoryFile}.tmp`;
     await writeFile(tmp, `${JSON.stringify(inventory, null, 2)}\n`, 'utf8');
+    // User daemons read the inventory to list what this machine already holds.
+    if (env.GEZEL_SYSTEM_SCOPE === '1') await chmod(tmp, 0o644);
     await rename(tmp, inventoryFile);
   };
 
@@ -350,6 +362,9 @@ export function createKnowledgeAssetsBroker(
       storageScope: 'machine-shared',
     };
     if (await stat(join(target, 'manifest.json')).catch(() => null)) {
+      // Repairs a catalog published before its parent folders were: the
+      // requester's next Retry lands here and must be able to open it.
+      await publishSharedKnowledge(target, env, coordinate.catalogId);
       yield { type: 'done', ref, rootDir: target, storageScope: 'machine-shared' };
       return;
     }
@@ -461,12 +476,7 @@ export function createKnowledgeAssetsBroker(
       if (ephemeral && archive) await rm(archive, { force: true }).catch(() => {});
     }
 
-    // ACL publication — per-item, NEVER fatal (the SCM-1066 lesson).
-    await makeSharedKnowledgeReadable(target, env).catch((err) => {
-      log.warn(
-        `catalog ${coordinate.catalogId} installed but permission publish failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    });
+    await publishSharedKnowledge(target, env, coordinate.catalogId);
 
     const inventory = await readInventory();
     const bytes = await treeBytes(target);
@@ -564,16 +574,49 @@ export function createKnowledgeAssetsBroker(
   };
 }
 
-/** chmod 0o644/0o755 through the tree + Windows inherited-ACL reset. */
+/** ACL publication — per-item, NEVER fatal (the SCM-1066 lesson). */
+async function publishSharedKnowledge(
+  target: string,
+  env: NodeJS.ProcessEnv,
+  catalogId: string,
+): Promise<void> {
+  await makeSharedKnowledgeReadable(target, env).catch((err) => {
+    log.warn(
+      `catalog ${catalogId} is in the shared store but permission publish failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  });
+}
+
+/**
+ * chmod 0o755/0o644 on the folders from the store root down to the catalog,
+ * through the catalog tree, and on the inventory; then the Windows
+ * inherited-ACL reset. The service runs with umask 077 and creates
+ * `knowledge/<publisher>/<catalog>/<version>/` itself on first install, after
+ * the installer's own pass over `assets/` has run, so publishing only the
+ * catalog folder left every account but the service's stopped at
+ * `knowledge/` (EACCES on manifest.json, 2026-12-06).
+ */
 async function makeSharedKnowledgeReadable(target: string, env: NodeJS.ProcessEnv): Promise<void> {
   if (env.GEZEL_SYSTEM_SCOPE !== '1') return;
   const root = sharedKnowledgeRoot(env);
   if (!root) throw new Error('shared asset store not configured');
   await assertKnowledgePathContained(root, target);
-  const { chmod, lstat, readdir: readDir } = await import('node:fs/promises');
+  const parents = [root];
+  for (const part of relative(root, dirname(target)).split(sep).filter(Boolean)) {
+    parents.push(join(parents[parents.length - 1] as string, part));
+  }
+  for (const dir of parents) {
+    const info = await lstat(dir);
+    if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw new Error(`refusing to publish non-directory: ${dir}`);
+    }
+    await chmod(dir, 0o755);
+  }
+  const inventory = await lstat(join(root, 'inventory.json')).catch(() => null);
+  if (inventory?.isFile()) await chmod(join(root, 'inventory.json'), 0o644);
   const walk = async (dir: string): Promise<void> => {
     await chmod(dir, 0o755);
-    for (const entry of await readDir(dir, { withFileTypes: true })) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
       const abs = join(dir, entry.name);
       const info = await lstat(abs);
       if (info.isSymbolicLink()) throw new Error(`refusing to publish symlink: ${abs}`);

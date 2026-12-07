@@ -7525,6 +7525,20 @@ async function ensureMainGezel(templateId: string, role = templateId): Promise<M
   };
 }
 
+/**
+ * Seat a new build project's main gezel and show its Workspace tab. The work
+ * lands in the workspace, and by default that tab shows only for a codebase,
+ * which a new project is not until its files are recognized: a space war
+ * game's index.html could be reached only by turning the tab on in Project
+ * Settings. The person can still turn it off there.
+ */
+async function seatKickoffLead(projectId: string, gezelId: string): Promise<void> {
+  await api.updateProject(projectId, {
+    voormanGezelId: gezelId,
+    tabVisibility: { workspace: true },
+  });
+}
+
 /** "Recruited Dejan as crew lead", or "Dejan takes it on as crew lead" for someone already on the crew. */
 function mainGezelClause(gezel: MainGezel, as: string): string {
   return gezel.reused ? `${gezel.name} takes it on as ${as}` : `Recruited ${gezel.name} as ${as}`;
@@ -8014,7 +8028,7 @@ async function runPromotedStartJobAsProject(input: {
       lead: 'none',
     });
     const voorman = await ensureMainGezel('voorman');
-    await api.updateProject(project.id, { voormanGezelId: voorman.id });
+    await seatKickoffLead(project.id, voorman.id);
     const effectiveTaskDescription = buildKickoffTaskDescription({
       ...brief,
       ...(input.kickoffMessage ? { kickoffNote: input.kickoffMessage } : {}),
@@ -8442,7 +8456,7 @@ async function runStartProject(
       lead: 'none',
     });
     const voorman = await ensureMainGezel('voorman');
-    await api.updateProject(project.id, { voormanGezelId: voorman.id });
+    await seatKickoffLead(project.id, voorman.id);
     const effectiveTaskDescription = buildKickoffTaskDescription({
       ...brief,
       ...(kickoffMessage ? { kickoffNote: kickoffMessage } : {}),
@@ -8965,7 +8979,7 @@ async function runFlatProject(
       SPECIALIST_TEMPLATE_IDS[effectiveSpecialistRole] ?? effectiveSpecialistRole,
       effectiveSpecialistRole,
     );
-    await api.updateProject(project.id, { voormanGezelId: builder.id });
+    await seatKickoffLead(project.id, builder.id);
     const effectiveTaskDescription = buildKickoffTaskDescription({
       ...brief,
       ...(kickoffMessage ? { kickoffNote: kickoffMessage } : {}),

@@ -10,6 +10,7 @@ import {
   modelContextStart,
   nowIso,
   turnStartCompactRatio,
+  usesLocalTurnLoop,
 } from '@bendyline/gezel';
 import type { LLMSession, ProviderName } from '@bendyline/gezel-inference/internal/providers/types';
 import type { Store } from '../fs/store.js';
@@ -463,7 +464,9 @@ function cutMiddle(text: string, capChars: number): string {
  * copy of it.
  */
 function promptIsRebuiltFromTranscript(providerName: ProviderName): boolean {
-  return isLocalProvider(providerName) || providerName === 'remote' || providerName === 'anthropic';
+  return (
+    usesLocalTurnLoop(providerName) || providerName === 'remote' || providerName === 'anthropic'
+  );
 }
 
 /**

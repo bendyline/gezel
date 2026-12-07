@@ -68,6 +68,11 @@ const VISION_NATIVE: Record<ProviderName, 'always' | 'never' | 'per-model'> = {
   ds4: 'per-model',
   /** The far side's capability is unknown, and text is cheaper to relay. */
   remote: 'never',
+  /**
+   * A model server reports no per-model vision capability, and a text model
+   * given an image fails the whole request. Off until a per-model switch exists.
+   */
+  'openai-compatible': 'never',
 };
 
 /**

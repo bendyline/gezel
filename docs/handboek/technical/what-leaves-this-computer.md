@@ -21,6 +21,7 @@ You choose the level in **Settings → Security & compliance**, or with `gezel s
 | --- | --- | --- | --- | --- |
 | Local models (llama.cpp, MLX, DwarfStar, Ollama) | Nothing leaves; the model runs on this machine | Allowed | Allowed | Allowed |
 | Cloud model providers (API keys, Claude and Codex command-line tools, Copilot) | Your conversation, and any files Gezel reads in it, to the provider you chose | **Blocked** | Allowed | Allowed |
+| Model servers you added at another address (LM Studio, vLLM, llama.cpp's server) | Your conversation, and any files Gezel reads in it, to that server. Data kept on this computer only if you turn off its restriction switch | **Blocked** | Allowed | Allowed |
 | Web search, Wikipedia lookups, and pages a gezel opens on its own | What Gezel searches for or the address it opens | **Blocked** | **Blocked** | Allowed |
 | Saved web pages: sites a project follows, a web address in a message you send, and links a gezel asks for from a followed site | Requests for those pages, with your saved sign-in for a site you signed in to | **Blocked** | Allowed, and followed sites refresh on their own | Allowed, and followed sites refresh on their own |
 | Mail sync and sending | Your mailbox, to and from your mail provider | **Blocked** | **Blocked** | Allowed |

@@ -22,6 +22,7 @@ const VALID_PROVIDERS: readonly ProviderName[] = [
   'ds4',
   'apple-foundation-models',
   'remote',
+  'openai-compatible',
 ];
 
 /**

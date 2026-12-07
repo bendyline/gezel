@@ -845,6 +845,15 @@ export class LlamaCppProvider implements LLMProvider {
    * the cache adapter treats that as "engine not ready, return empty
    * usage."
    */
+  /**
+   * Whether this provider drives a llama-server someone else started, at
+   * `llamaCppBaseUrl`. Such a server was not launched with the daemon's
+   * engine key, so nothing may send it that key.
+   */
+  get isExternal(): boolean {
+    return this.externalBaseUrl !== undefined;
+  }
+
   currentBaseUrl(): string | null {
     if (this.externalBaseUrl) return this.externalBaseUrl;
     return this.supervisor?.currentBaseUrl() ?? null;

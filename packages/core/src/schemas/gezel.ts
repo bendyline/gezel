@@ -48,6 +48,12 @@ const ProviderNameEnum = z.enum([
   // the cloud providers, the turn loop + tools run locally — only the model
   // forward-pass is remoted — so `remote` is NOT a local provider.
   'remote',
+  // OpenAI-compatible servers the person adds by address ("model servers":
+  // LM Studio, vLLM, llama.cpp's server, a gateway). One arm fronts every
+  // configured server; the model id `<serverId>/<modelId>` picks one. The turn
+  // loop and tools run here. NOT a local provider: whether a server may see
+  // personal data is its own per-server switch (`modelServerRestrictsPersonalData`).
+  'openai-compatible',
 ]);
 // Retain this shared enum's name instead of expanding it in every declaration.
 export interface ProviderNameZodSchema extends z.ZodEnum<(typeof ProviderNameEnum)['enum']> {}
@@ -85,6 +91,21 @@ export const LOCAL_PROVIDER_NAMES: readonly ProviderName[] = [
   'apple-foundation-models',
   'android-mlkit',
 ];
+/**
+ * Providers whose turns Gezel runs from its own transcript, the way it runs an
+ * on-device engine's: the prompt is rebuilt from the local message history,
+ * compaction is Gezel's, turns get the long timeout, memory extraction is
+ * throttled, and prompt style follows the model's size. The local engines plus
+ * model servers (`openai-compatible`).
+ *
+ * Not a privacy test: a model server is not on this computer. Whether data may
+ * be sent somewhere is `isLocalProvider` / `modelRunsOnThisComputer` (and, for
+ * model servers, the per-server switch).
+ */
+export function usesLocalTurnLoop(name: ProviderName): boolean {
+  return isLocalProvider(name) || name === 'openai-compatible';
+}
+
 export function isLocalProvider(name: ProviderName): boolean {
   return LOCAL_PROVIDER_NAMES.includes(name);
 }

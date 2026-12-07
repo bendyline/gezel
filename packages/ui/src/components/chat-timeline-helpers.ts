@@ -218,6 +218,8 @@ export function formatProviderLabel(p: ProviderName): string {
       return 'DwarfStar';
     case 'remote':
       return 'Remote';
+    case 'openai-compatible':
+      return 'Model server';
   }
 }
 

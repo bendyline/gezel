@@ -58,7 +58,7 @@ export async function modelGitHubTextRefusal(
   if (isOwnerCaller(c)) return null;
   const present = texts.filter((text): text is string => Boolean(text));
   if (present.length === 0) return null;
-  const stored = await collectProviderSecretValues(ctx.secrets);
+  const stored = await collectProviderSecretValues(ctx.secrets, ctx.store);
   const secret =
     present.some((text) => stored.some((value) => value && text.includes(value))) ||
     present.some((text) => SECRET_SHAPES.some((shape) => shape.test(text)));

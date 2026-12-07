@@ -35,6 +35,9 @@ export function tuningSchemaForProvider(provider: ProviderName): SquisqAnnotated
       // Remote models surface a generic sampling/reasoning schema; the engine
       // running on the paired server owns the real tuning application.
       return CLOUD_TUNING_SCHEMA;
+    case 'openai-compatible':
+      // The public API's fields, which every model server takes.
+      return CLOUD_TUNING_SCHEMA;
     default: {
       const _exhaustive: never = provider;
       return _exhaustive;

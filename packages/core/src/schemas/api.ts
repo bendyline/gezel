@@ -137,6 +137,7 @@ import { GezelGrowthStateSchema } from './growth.js';
 import { HarnessToolsConfigSchema } from './harness-tools.js';
 import { ProjectKnowledgeCatalogsSchema } from './knowledge.js';
 import { LlamaCppV4ConfigResetSchema, LlamaCppV4ConfigSchema } from './llama-cpp-config.js';
+import { ModelServersSchema } from './model-servers.js';
 import { ChatModelTuningSchema } from './model-tuning.js';
 import { NativeEngineNameSchema } from './native-engines.js';
 import { NotificationsConfigSchema } from './notifications.js';
@@ -1396,6 +1397,8 @@ const GezelConfigObject = z.object({
       // models are normally pinned per-gezel — but present so the per-provider
       // default lookup stays total over ProviderName.
       remote: z.string().optional(),
+      // A namespaced `<serverId>/<model>` default for model servers.
+      'openai-compatible': z.string().optional(),
     })
     .optional(),
   /** Default reasoning effort per provider, for models that support it. */
@@ -1413,6 +1416,7 @@ const GezelConfigObject = z.object({
       mlx: z.string().optional(),
       ds4: z.string().optional(),
       remote: z.string().optional(),
+      'openai-compatible': z.string().optional(),
     })
     .optional(),
   /**
@@ -3102,6 +3106,7 @@ const GezelConfigObject = z.object({
       mlx: z.string().optional(),
       ds4: z.string().optional(),
       remote: z.string().optional(),
+      'openai-compatible': z.string().optional(),
     })
     .optional(),
   /**
@@ -3229,6 +3234,13 @@ const GezelConfigObject = z.object({
    * via the config PUT endpoint. See {@link ExternalFoldersSchema}.
    */
   externalFolders: ExternalFoldersSchema.optional(),
+  /**
+   * OpenAI-compatible servers the person added (Settings → Model servers).
+   * Written only by `/api/model-servers`; `PUT /api/config` refuses it. A list
+   * that does not parse reads as unset, and the routes then refuse to write
+   * over it rather than discard it. See {@link ModelServerSchema}.
+   */
+  modelServers: ModelServersSchema.optional().catch(undefined),
 });
 /**
  * Named so the declarations that build on the config ({@link

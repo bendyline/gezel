@@ -34,6 +34,7 @@ export * from './tool-budget.js';
 export * from './tool-evidence-replay.js';
 export * from './tool-failure-tracker.js';
 export * from './tool-grammar.js';
+export * from './wire-profile.js';
 export * from './tool-repeat-tracker.js';
 export * from './turn-abort-error.js';
 export * from './unresolved-tool-failure-ledger.js';

@@ -94,6 +94,8 @@ export function providerLabel(
       return deviceLabel(platform, { compact });
     case 'remote':
       return compact ? 'Remote' : 'Remote server';
+    case 'openai-compatible':
+      return compact ? 'Server' : 'Model server';
     default:
       return provider;
   }

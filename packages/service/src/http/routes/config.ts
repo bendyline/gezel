@@ -211,6 +211,17 @@ export function configRoutes(ctx: ServiceContext): Hono {
         409,
       );
     }
+    // A model server's address is where its key is sent, so its own routes
+    // own the list (first-party only, with the certificate and key rules).
+    if (body.modelServers !== undefined) {
+      return c.json(
+        {
+          error: 'wrong-route',
+          hint: 'Use /api/model-servers to add, change or remove model servers.',
+        },
+        409,
+      );
+    }
     // On machine installs the broker owns the LAN listener (it holds the
     // engines and serves headless); flipping this daemon's copy on would
     // double-bind 6229. Managed through /api/machine-serving instead.

@@ -8,6 +8,12 @@ import { GezelApiError, describeTransportError } from './api-error.js';
 import { withReadTransportRetry } from './read-retry.js';
 export { GezelApiError, apiErrorMessage } from './api-error.js';
 import type {
+  ModelServerFlavor,
+  ModelServerModelSettings,
+  ModelServerProbe,
+  ModelServerProbeStage,
+} from '@bendyline/gezel';
+import type {
   AppToolCallResultRequest,
   AppleFoundationModelsStatus,
   AudioEngineStatusResponse,
@@ -812,6 +818,72 @@ export interface ModelSpeed {
   turns: number;
 }
 
+/** A model server as Settings shows it. Never the key. */
+export interface ModelServerView {
+  id: string;
+  name: string;
+  baseUrl: string;
+  flavor: ModelServerFlavor;
+  concurrency?: number;
+  models?: Record<string, ModelServerModelSettings>;
+  probe?: ModelServerProbe;
+  certificate?: { fingerprint256: string; confirmedAt: string };
+  hasKey: boolean;
+  /** "Restrict personal or cloud data from being sent to this server", resolved. */
+  restrictsPersonalData: boolean;
+  /** Whether the person chose it, rather than it following the address. */
+  restrictPersonalDataChosen: boolean;
+  onThisComputer: boolean;
+  /** The strictest security level allows only servers on this computer. */
+  allowedBySecurityLevel: boolean;
+  /** Whether Test may find a model's context size (the server refuses an oversized prompt). */
+  canFindContextSize: boolean;
+}
+
+/** What one of Test's pressed stages found. */
+export interface ModelServerPressedResult {
+  stage: ModelServerProbeStage;
+  firstTokenSeconds?: number;
+  suggestedFlavor?: ModelServerFlavor;
+  /** Tokens, when finding the context size succeeded. */
+  contextWindow?: number;
+}
+
+export interface ModelServersResponse {
+  servers: ModelServerView[];
+  flavors: Array<{ id: ModelServerFlavor; label: string }>;
+}
+
+export interface ModelServerWriteRequest {
+  name: string;
+  baseUrl: string;
+  flavor?: ModelServerFlavor;
+  /** A new key; `null` clears it; absent leaves it. */
+  apiKey?: string | null;
+  concurrency?: number | null;
+  /** `null` returns the choice to following the address. */
+  restrictPersonalData?: boolean | null;
+  /** SHA-256 fingerprint of a self-signed certificate the person confirmed. */
+  confirmCertificate?: string | null;
+  models?: Record<string, ModelServerModelSettings | null>;
+}
+
+export interface ModelServerTestResult {
+  probe: ModelServerProbe;
+  certificate?: {
+    trusted: boolean;
+    untrustedReason?: string;
+    fingerprint256: string;
+    subject?: string;
+    issuer?: string;
+    validFrom?: string;
+    validTo?: string;
+  };
+  needsCertificateConfirmation?: boolean;
+  suggestedBaseUrl?: string;
+  models: Array<{ id: string; contextWindow?: number }>;
+}
+
 export interface UsageResponse {
   providers: {
     copilot?: ProviderUsage;
@@ -826,6 +898,7 @@ export interface UsageResponse {
     mlx?: ProviderUsage;
     ds4?: ProviderUsage;
     remote?: ProviderUsage;
+    'openai-compatible'?: ProviderUsage;
   };
   lastUpdated: string | null;
 }
@@ -2532,6 +2605,59 @@ export class GezelClient {
   }
 
   // ── Ollama-specific endpoints ──
+
+  /** Settings → Model servers: OpenAI-compatible servers added by address. */
+  listModelServers(): Promise<ModelServersResponse> {
+    return this.request('GET', '/api/model-servers');
+  }
+
+  addModelServer(body: ModelServerWriteRequest): Promise<ModelServerView> {
+    return this.request('POST', '/api/model-servers', body);
+  }
+
+  updateModelServer(id: string, body: Partial<ModelServerWriteRequest>): Promise<ModelServerView> {
+    return this.request('PUT', `/api/model-servers/${encodeURIComponent(id)}`, body);
+  }
+
+  removeModelServer(id: string): Promise<{ ok: boolean }> {
+    return this.request('DELETE', `/api/model-servers/${encodeURIComponent(id)}`);
+  }
+
+  /** Test an address before saving it. The key is used for this test only. */
+  testModelServerDraft(body: {
+    name?: string;
+    baseUrl: string;
+    flavor?: ModelServerFlavor;
+    apiKey?: string;
+    confirmCertificate?: string;
+  }): Promise<ModelServerTestResult> {
+    return this.request('POST', '/api/model-servers/test', body);
+  }
+
+  /**
+   * Test's pressed stages for one model on a saved server: a short reply
+   * with one tool, or finding the context size from the server's refusal of
+   * an oversized prompt (saved for the model when found).
+   */
+  testModelServerTurn(id: string, model: string): Promise<ModelServerPressedResult> {
+    return this.request('POST', `/api/model-servers/${encodeURIComponent(id)}/test/turn`, {
+      model,
+    });
+  }
+
+  findModelServerContextSize(id: string, model: string): Promise<ModelServerPressedResult> {
+    return this.request('POST', `/api/model-servers/${encodeURIComponent(id)}/test/context-size`, {
+      model,
+    });
+  }
+
+  /** Test a saved server; what it finds is stored on the server. */
+  testModelServer(
+    id: string,
+    body: { apiKey?: string; confirmCertificate?: string } = {},
+  ): Promise<ModelServerTestResult> {
+    return this.request('POST', `/api/model-servers/${encodeURIComponent(id)}/test`, body);
+  }
 
   ollamaStatus(): Promise<
     | { ok: true; baseUrl: string; modelCount: number }

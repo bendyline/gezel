@@ -29,6 +29,7 @@ export function configResponseFields(config: GezelConfig): Record<string, unknow
     efficientModel: config.efficientModel,
     ollamaBaseUrl: config.ollamaBaseUrl,
     autoStartOllama: config.autoStartOllama ?? true,
+    hasModelServers: (config.modelServers?.length ?? 0) > 0,
     ollamaNumCtx: config.ollamaNumCtx,
     ollamaNumPredict: config.ollamaNumPredict,
     ollamaThink: config.ollamaThink,
@@ -181,6 +182,7 @@ export const CONFIG_RESPONSE_OMITTED: Readonly<Record<string, string>> = {
   hosting: 'supervisor-owned hosting choice',
   service: 'remote daemon URL and bearer token — the token must not be echoed',
   externalFolders: 'owned by /api/folders (moves go through the move worker)',
+  modelServers: 'served by /api/model-servers; the response carries only hasModelServers',
   sharedProjectId: 'internal id of the shared-library project, resolved by the Store',
   harnessTools:
     'served by /api/harness-tools, which also revokes the harness tokens a change affects',
