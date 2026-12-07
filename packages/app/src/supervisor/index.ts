@@ -5,9 +5,10 @@ import { readFile, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { type HealthResponse, evaluateApiCompat } from '@bendyline/gezel';
+import type { HealthResponse } from '@bendyline/gezel';
 import {
   GezelClient,
+  type ManagedFetch,
   createTrustingFetch,
   discoverOrSpawn,
   electronNativeBinCandidates,
@@ -18,6 +19,7 @@ import {
   stopOwnedDaemon,
   systemSharedAssetsDir,
 } from '@bendyline/gezel-client/node';
+import { evaluateApiCompat } from '@bendyline/gezel/base';
 import {
   LLAMA_ENGINE_VERSION,
   type LlamaBackend,
@@ -246,6 +248,12 @@ export class SupervisedService extends EventEmitter {
   private healthTimer?: NodeJS.Timeout;
   private healthGeneration = 0;
   private healthProbe?: { generation: number; controller: AbortController };
+  private healthClient?: {
+    generation: number;
+    key: string;
+    client: GezelClient;
+    fetch?: ManagedFetch;
+  };
   private consecutiveHealthFailures = 0;
   private lastHealthSuccessAt: string;
   private lastHealthVersion?: string;
@@ -829,6 +837,33 @@ export class SupervisedService extends EventEmitter {
     }
     this.healthProbe?.controller.abort(new Error('Health watch stopped'));
     this.healthProbe = undefined;
+    this.dropHealthClient();
+  }
+
+  /**
+   * One probe client per connection generation. Each tick used to build a
+   * client and a TLS agent (an HTTP/2 session) it never closed, 240 an hour
+   * left for the collector (docs/footprint.md).
+   */
+  private healthClientFor(generation: number): GezelClient {
+    const key = `${this._baseUrl}\n${this._token}\n${this._cert ?? ''}`;
+    const cached = this.healthClient;
+    if (cached?.generation === generation && cached.key === key) return cached.client;
+    this.dropHealthClient();
+    const fetch = this._cert ? createTrustingFetch({ cert: this._cert }) : undefined;
+    const client = new GezelClient({
+      baseUrl: this._baseUrl,
+      token: this._token,
+      ...(fetch ? { fetch } : {}),
+    });
+    this.healthClient = { generation, key, client, ...(fetch ? { fetch } : {}) };
+    return client;
+  }
+
+  private dropHealthClient(): void {
+    const fetch = this.healthClient?.fetch;
+    this.healthClient = undefined;
+    if (typeof fetch?.destroy === 'function') void fetch.destroy().catch(() => {});
   }
 
   private async tick(generation = this.healthGeneration): Promise<void> {
@@ -839,13 +874,7 @@ export class SupervisedService extends EventEmitter {
     if (this.healthProbe?.generation === generation) return;
     const probe = { generation, controller: new AbortController() };
     this.healthProbe = probe;
-    const client = this._cert
-      ? new GezelClient({
-          baseUrl: this._baseUrl,
-          token: this._token,
-          fetch: createTrustingFetch({ cert: this._cert }),
-        })
-      : new GezelClient({ baseUrl: this._baseUrl, token: this._token });
+    const client = this.healthClientFor(generation);
     const probeStartedAt = Date.now();
     try {
       const health = await healthWithTimeout(client, HEALTH_REQUEST_TIMEOUT_MS, probe.controller);

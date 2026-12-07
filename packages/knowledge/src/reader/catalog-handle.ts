@@ -168,6 +168,11 @@ interface ShardMediaIndex {
   idSet: ReadonlySet<number>;
 }
 
+/** Approximate heap held by one media index: the vectors plus its id lists. */
+function mediaIndexBytes(index: ShardMediaIndex): number {
+  return index.int8.byteLength + index.ids.length * 16;
+}
+
 const CHUNK_COLUMNS = 'chunk_uid, document_id, title, heading_path, line_start, line_end, text';
 const MEDIA_COLUMNS =
   'modality, asset_path, mime_type, width, height, start_ms, end_ms, thumbnail_path, attribution_json';
@@ -276,6 +281,27 @@ export class CatalogHandle {
     for (const conn of this.connections.values()) conn.close();
     this.connections.clear();
     this.bitIndexes.clear();
+    this.mediaIndexes.clear();
+  }
+
+  /** Bytes of vector data held in memory: shard sign bits and media vectors. */
+  residentVectorBytes(): number {
+    let bytes = 0;
+    for (const index of this.bitIndexes.values()) bytes += index.bits.byteLength;
+    for (const index of this.mediaIndexes.values()) bytes += mediaIndexBytes(index);
+    return bytes;
+  }
+
+  /**
+   * Drop the in-memory vector data, keeping the catalog open. The next search
+   * loads what it needs again; a host calls this when the catalog has gone
+   * unsearched for a while. Returns the bytes released.
+   */
+  releaseVectors(): number {
+    const bytes = this.residentVectorBytes();
+    this.bitIndexes.clear();
+    this.mediaIndexes.clear();
+    return bytes;
   }
 
   /** Integrity check for the router connection, used by deep validation. */

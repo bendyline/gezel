@@ -4,10 +4,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HandboekArticle, HandboekNarrationResponse } from '@bendyline/gezel';
 import { createLogger } from '@bendyline/gezel';
-import { markdownToDoc } from '@bendyline/squisq/doc';
-import { parseMarkdown } from '@bendyline/squisq/markdown';
-import { buildNarrationScript } from '@bendyline/squisq/narration';
 import type { TextToSpeechProviderManager } from '../providers/audio/tts-manager.js';
+import { buildNarrationScript, markdownToDoc, parseMarkdown } from '../squisq-lazy.js';
 
 const log = createLogger('handboek');
 

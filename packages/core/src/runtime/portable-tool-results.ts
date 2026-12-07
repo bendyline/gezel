@@ -193,7 +193,9 @@ export async function portableToolResultText(
       return scriptRunValueText(value);
     case 'list_gezels':
       return ok(
-        listGezelsText((value.items ?? []) as { id: string; name: string; role?: string }[]),
+        listGezelsText((value.items ?? []) as { id: string; name: string; role?: string }[], {
+          selfId: session.gezelId,
+        }),
       );
     case 'list_projects':
       return ok(listProjectsText((value.items ?? []) as { id: string; name: string }[]));

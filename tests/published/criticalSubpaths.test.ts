@@ -148,6 +148,40 @@ const RUNTIME_RESOLVED: ReadonlyArray<{
     mode: 'import',
     usedBy: 'src/scripts/quickjs-worker.ts — the isolated portable script worker',
   },
+  // Loaded with require() on first use so the daemon does not load the
+  // TypeScript compiler at boot (docs/footprint.md); needs the `default` condition.
+  {
+    specifier: '@bendyline/gezel-script-runtime/meta',
+    from: 'service',
+    mode: 'require',
+    usedBy: 'src/scripts/script-runtime-lazy.ts — parseScriptMeta, loaded on first use',
+  },
+  {
+    specifier: '@bendyline/gezel-script-runtime/source',
+    from: 'service',
+    mode: 'require',
+    usedBy: 'src/scripts/script-runtime-lazy.ts — script diagnostics and scaffolds',
+  },
+  {
+    specifier: '@bendyline/gezel-script-runtime/preview-module',
+    from: 'service',
+    mode: 'require',
+    usedBy: 'src/scripts/script-runtime-lazy.ts — preview page module compilation',
+  },
+  // gezel's own tool server hosted in the daemon (GEZEL_MCP_HOST=inproc).
+  {
+    specifier: '@bendyline/gezel-mcp/session-server',
+    from: 'service',
+    mode: 'import',
+    usedBy: 'src/providers/in-process-tool-server.ts — without it, hosting falls back to the child',
+  },
+  {
+    specifier: '@bendyline/gezel-mcp/source-validation',
+    from: 'service',
+    mode: 'import',
+    usedBy:
+      'src/blocking/blocking-jobs.ts — the hosted tool server syntax check, off the event loop',
+  },
 ];
 
 /**

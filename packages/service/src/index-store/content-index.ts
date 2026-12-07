@@ -125,6 +125,7 @@ import { clusterNewFaces, mergeFaceClusters, syncPersonEntities } from './face/c
 import { buildFileContext } from './file-context.js';
 import { buildFileGraph } from './file-graph.js';
 import { buildFileInsight } from './file-insight.js';
+import { syncFindingLifecycle, syncFindingLifecycleOnOpen } from './finding-lifecycle-sync.js';
 import { type GalleryContext, buildGallery, buildGalleryShelf, emptyGallery } from './gallery.js';
 import { refreshGitStats } from './git-stats.js';
 import {
@@ -318,7 +319,7 @@ export class ContentIndex {
       // Scanner rows are rebuildable; lifecycle is durable Store state. A
       // completed refresh prunes lifecycle for findings that truly vanished,
       // then mirrors the surviving states back into SQLite for fast queries.
-      await this.syncFindingLifecycle(projectId, post.index, true);
+      await syncFindingLifecycle(this.store, projectId, post.index, true);
       // Deterministic meta-boekwachter: rebuild entities from the metadata the
       // scan just refreshed (cheap; no model).
       buildEntitiesFromMetadata(post.index);
@@ -2838,7 +2839,7 @@ export class ContentIndex {
     }
     if (index) {
       try {
-        await this.syncFindingLifecycle(projectId, index, false);
+        await syncFindingLifecycleOnOpen(this.home, this.store, projectId, index, dbPath);
       } catch (error) {
         // The lifecycle mirror is rebuilt from Store state on the next open, so
         // a busy write only skips it this time. Anything else fails the open,
@@ -2852,22 +2853,6 @@ export class ContentIndex {
     return index
       ? { index, workspaceDir, artifactsDir, dbPath, isLibrary, workspaceWritable }
       : null;
-  }
-
-  private async syncFindingLifecycle(
-    projectId: string,
-    index: IndexStore,
-    reconcile: boolean,
-  ): Promise<void> {
-    if (typeof this.store.readProjectFindingLifecycle !== 'function') return;
-    if (reconcile && typeof this.store.reconcileProjectFindingLifecycle === 'function') {
-      await this.store.reconcileProjectFindingLifecycle(
-        projectId,
-        index.securityFindingFingerprints(),
-      );
-    }
-    const lifecycle = await this.store.readProjectFindingLifecycle(projectId);
-    index.syncSecurityFindingLifecycle(lifecycle);
   }
 }
 

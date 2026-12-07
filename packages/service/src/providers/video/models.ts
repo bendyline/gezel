@@ -55,6 +55,7 @@ import {
   verifyReadOnlyModelPayload,
 } from '@bendyline/gezel-inference/internal/models/storage-roots';
 import { downloadWithRetry } from '@bendyline/gezel-inference/internal/utils/download-with-retry';
+import { sha256File } from '@bendyline/gezel-inference/internal/utils/sha256-file';
 import type { InstalledVideoModelInfo, VideoModelPullEvent } from './types.js';
 
 const log = createLogger('video');
@@ -583,16 +584,7 @@ export class VideoModelManager {
     }
 
     push({ type: 'verifying', file: file.name });
-    const hasher = createHash('sha256');
-    await new Promise<void>((resolve, reject) => {
-      // Big read buffer so the hash doesn't starve in the busy daemon event
-      // loop. See MODEL_HASH_READ_BUFFER_BYTES.
-      const stream = createReadStream(tmpPath, { highWaterMark: MODEL_HASH_READ_BUFFER_BYTES });
-      stream.on('data', (chunk) => hasher.update(chunk));
-      stream.on('end', () => resolve());
-      stream.on('error', reject);
-    });
-    const actual = hasher.digest('hex');
+    const actual = await sha256File(tmpPath);
     if (actual !== file.sha256.toLowerCase()) {
       await rm(tmpPath, { force: true });
       push({

@@ -9,7 +9,7 @@ import { gezelChatThemeForMode } from '../../components/chat-theme.js';
 import { navigateToTab } from '../../components/nav-actions.js';
 import { queueOpenKnowledge } from '../../components/pending-open-knowledge.js';
 import { useEffectiveTheme } from '../../theme.js';
-import { inlineBundledAssets } from '../handboek/HandboekMediaProvider.js';
+import { inlineBundledAssets } from '../handboek/bundled-assets.js';
 import { createKnowledgeMediaProvider } from '../knowledge/KnowledgeMediaProvider.js';
 import { IntroArticleControls } from './IntroArticleControls.js';
 import { IntroArticleDocument } from './IntroArticleDocument.js';

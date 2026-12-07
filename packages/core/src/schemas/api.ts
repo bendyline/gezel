@@ -166,7 +166,9 @@ import {
   RequestedPermissionSchema,
 } from './question.js';
 import { RecognitionModeSchema } from './recognition.js';
+import { ReferenceFileLocationRequestSchema } from './reference-file-location.js';
 import { RetrievalPolicySchema, RetrievalSourceSchema } from './retrieval.js';
+import { SecurityPolicySchema } from './security-policy.js';
 import { ExpectedDeliverableSchema, ExternalRequestDiagnosticsSchema } from './session.js';
 import { TaskRefSchema } from './task.js';
 import { TuningProfileIdSchema } from './tuning-profile-registry.js';
@@ -746,47 +748,7 @@ export const ExternalFoldersSchema = z.object({
 });
 export type ExternalFolders = z.infer<typeof ExternalFoldersSchema>;
 
-/**
- * Centralized security & compliance policy. The `level` is the
- * user-facing slider position; the capability booleans are the authoritative
- * capability set the rest of the system enforces. A preset level
- * (`super-lockdown` / `lockdown` / `free`) keeps the booleans in lockstep
- * with {@link SECURITY_PRESETS}; `custom` is set automatically when the
- * user flips an individual toggle off-preset.
- *
- * Resolution and the preset table live in
- * `packages/core/src/security/policy.ts` — when this field is **absent**,
- * `resolveSecurityPolicy` returns the fail-safe `lockdown` posture. The
- * first-run migration persists `free` for an existing configured install
- * that predates this field, and `lockdown` for a genuinely new install.
- */
-export const SecurityPolicySchema = z.object({
-  level: z.enum(['super-lockdown', 'lockdown', 'free', 'custom']),
-  /** Gate model Git/GitHub tools and script-declared shared-document writes. Managed project-workspace writes use the per-project managed-write policy; artifacts and builtin document tools remain available. */
-  allowFileEdits: z.boolean(),
-  /** Expose non-local (cloud) chat providers — Copilot, OpenAI, Anthropic, the CLIs. When false, only local engines are offered. */
-  allowExternalChat: z.boolean(),
-  /** Allow model-initiated outbound services — web/Wikipedia search, URL fetch, toolset downloads. User-initiated HF model pulls are exempt. */
-  allowExternalServices: z.boolean(),
-  /** Allow model-initiated script execution — `script.run`, the code-execution tools, and craftbook script steps. App-driven npm/node/CLI/MCP runs are exempt. */
-  allowScriptExecution: z.boolean(),
-  /** Desktop-shell network gate: updater/background traffic and renderer-originated off-daemon requests. */
-  allowAppNetwork: z.boolean(),
-  /**
-   * Allow gezels to change the `scripts` of a package manifest (`package.json`,
-   * `package.json5`, `package.yaml`) anywhere in a workspace. Absent on a
-   * policy saved before the switch existed; `resolveSecurityPolicy` derives it.
-   */
-  allowPackageScriptEdits: z.boolean().optional(),
-  /**
-   * Allow gezels to run package scripts and installed package binaries
-   * (`run_package_script`, `run_npx`). These run outside the script sandbox,
-   * as the person's account, with network access. Absent on a policy saved
-   * before the switch existed; `resolveSecurityPolicy` derives it.
-   */
-  allowPackageScriptExecution: z.boolean().optional(),
-});
-export type SecurityPolicy = z.infer<typeof SecurityPolicySchema>;
+export { type SecurityPolicy, SecurityPolicySchema } from './security-policy.js';
 
 /**
  * Admission policy for sustained native accelerator workloads.
@@ -4164,21 +4126,12 @@ export const TaskOpenQuestionsResponseSchema = z.object({
 });
 export type TaskOpenQuestionsResponse = z.infer<typeof TaskOpenQuestionsResponseSchema>;
 
-/**
- * Resolve a file shown in the References pane to its canonical path on the
- * daemon host. The desktop shell consumes this response directly so the
- * renderer never needs to construct or receive host filesystem paths.
- */
-export const ReferenceFileLocationRequestSchema = z.object({
-  kind: z.enum(['artifact', 'document', 'workspace']),
-  path: z.string().min(1).max(4096),
-});
-export type ReferenceFileLocationRequest = z.infer<typeof ReferenceFileLocationRequestSchema>;
-
-export const ReferenceFileLocationResponseSchema = z.object({
-  path: z.string().min(1),
-});
-export type ReferenceFileLocationResponse = z.infer<typeof ReferenceFileLocationResponseSchema>;
+export {
+  type ReferenceFileLocationRequest,
+  ReferenceFileLocationRequestSchema,
+  type ReferenceFileLocationResponse,
+  ReferenceFileLocationResponseSchema,
+} from './reference-file-location.js';
 
 /**
  * Classify and prepare a file for the References viewer without decoding

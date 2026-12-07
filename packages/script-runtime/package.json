@@ -39,7 +39,8 @@
     "./package.json": "./package.json",
     "./meta": {
       "types": "./dist/meta.d.ts",
-      "import": "./dist/meta.js"
+      "import": "./dist/meta.js",
+      "default": "./dist/meta.js"
     },
     "./web-worker": {
       "types": "./dist/web-worker.d.ts",
@@ -51,7 +52,8 @@
     },
     "./source": {
       "types": "./dist/source.d.ts",
-      "import": "./dist/source.js"
+      "import": "./dist/source.js",
+      "default": "./dist/source.js"
     },
     "./compile": {
       "types": "./dist/compile.d.ts",
@@ -59,7 +61,8 @@
     },
     "./preview-module": {
       "types": "./dist/preview-module.d.ts",
-      "import": "./dist/preview-module.js"
+      "import": "./dist/preview-module.js",
+      "default": "./dist/preview-module.js"
     }
   },
   "files": ["dist", "!dist/**/*.map"],

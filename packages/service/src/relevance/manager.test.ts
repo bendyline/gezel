@@ -64,3 +64,33 @@ describe('RelevanceModelManager.bootWarm', () => {
     expect(fetched).toEqual([]);
   });
 });
+
+describe('RelevanceModelManager.warmIfInstalled', () => {
+  it('neither loads nor downloads a model that is not on disk', async () => {
+    const warmed: string[] = [];
+    const fetched: string[] = [];
+    const manager = new RelevanceModelManager({
+      home,
+      readConfig: async () =>
+        ({
+          relevanceModel: { enabled: true },
+          securityPolicy: securityPolicyForLevel('lockdown'),
+        }) as GezelConfig,
+      scorer: {
+        ...idleScorer,
+        warm: async (model) => {
+          warmed.push(model.id);
+          return true;
+        },
+      },
+      fetchImpl: (async (url: string | URL) => {
+        fetched.push(String(url));
+        return new Response('not here', { status: 404 });
+      }) as typeof fetch,
+    });
+    await manager.warmIfInstalled();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(warmed).toEqual([]);
+    expect(fetched).toEqual([]);
+  });
+});

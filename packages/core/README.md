@@ -18,6 +18,8 @@ npm install @bendyline/gezel
 | Subpath | Contents |
 |---|---|
 | `@bendyline/gezel` | Logger, shared types, and the re-exported surface below |
+| `@bendyline/gezel/base` | The logger, the suspend clock, path rules, task refs and other small helpers, without loading Zod or the schemas. For worker threads and processes that import the root only for these |
+| `@bendyline/gezel/shell` | What a desktop shell needs beyond `base`: the security policy and its resolver, the startup-home and reference-file schemas, and the earned-notification policy. Loads Zod, but not the other schemas |
 | `@bendyline/gezel/schemas` | Every Zod schema and its inferred TypeScript type |
 | `@bendyline/gezel/paths` | `gezelPaths()` and every path helper for `~/.gezel/` |
 | `@bendyline/gezel/markdown` | The `gezel.md` frontmatter + sections parser |

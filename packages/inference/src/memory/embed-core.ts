@@ -15,19 +15,17 @@
 
 import { createHash } from 'node:crypto';
 import {
-  type KnowledgeEmbeddingProfile,
-  createLogger,
-  embeddingProfileArtifacts,
-} from '@bendyline/gezel';
-import {
   EmbedderUnavailableError,
   KNOWLEDGE_EMBEDDING_PROFILES,
+  type KnowledgeEmbeddingProfile,
   type ModelDownloadProgress,
   type ProfileEmbedder,
   createProfileEmbedder,
+  embeddingProfileArtifacts,
   resolveTransformersModelOptions,
   verifyProfileArtifacts,
 } from '@bendyline/gezel-knowledge';
+import { createLogger } from '@bendyline/gezel/base';
 import { disableOnnxRuntimeTelemetry } from '@bendyline/gezel/native';
 import {
   HF_CACHE_DIR_ENV,

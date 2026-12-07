@@ -409,6 +409,8 @@ export class EvidenceLedger {
   private sessionGiven = '';
   /** Whether the project holds code; see `setCodeProject`. */
   private codeProject = false;
+  /** Whether a write is refused for facts it does not cite; see `setStrict`. */
+  private strict = false;
   /** How much of each source file the session has been shown; see `shownInFull`. */
   private readonly delivered = new Map<
     string,
@@ -490,6 +492,20 @@ export class EvidenceLedger {
    */
   setCodeProject(holdsCode: boolean): void {
     this.codeProject = holdsCode;
+  }
+
+  /**
+   * Strict is the gezel's own "Always cite" setting: a write stating facts no
+   * evidence shows is refused, and the first one is sent to research when
+   * nothing was looked up yet. Otherwise (factual mode by role, task or
+   * document surface) a write is refused only when it misuses evidence: a
+   * citation number that does not exist, or a cited source that does not show
+   * the detail. Uncited facts go through and the reply lists them. Refusing
+   * them sent a topic-only deck on an install with no web research back to
+   * the person for source files twice (1.26339.116 release audit).
+   */
+  setStrict(strict: boolean): void {
+    this.strict = strict;
   }
 
   /** Number one piece of evidence; the same text from the same place keeps its number. */
@@ -828,6 +844,7 @@ export class EvidenceLedger {
       return null;
     }
     const refused = this.refusals.get(refusalKey) ?? 0;
+    if (!this.strict) return this.refuseMisusedEvidence(tool, problems, refusalKey, refused, words);
     const blocking = problems.filter(blocksWrite);
     // At zero evidence, a detailed sentence-by-sentence critique invites a
     // model to redraft from memory. Give the only productive next action on
@@ -873,6 +890,43 @@ export class EvidenceLedger {
     this.unverifiedWrites.push(...problems);
     this.unverifiedPlaces.add(words.place);
     return null;
+  }
+
+  /**
+   * The default write check: refuse once for evidence that was misused, and
+   * let everything else through as an unverified note on the reply.
+   */
+  private refuseMisusedEvidence(
+    tool: string,
+    problems: SentenceGrounding[],
+    refusalKey: string,
+    refused: number,
+    words: { verb: string; again: string; place: string },
+  ): { kind: 'reject'; error: string } | null {
+    const misused = problems.filter(
+      (s) => (s.status === 'bad-citation' || s.status === 'unsupported') && blocksWrite(s),
+    );
+    if (misused.length === 0 || refused >= MAX_WRITE_REFUSALS) {
+      if (misused.length > 0) {
+        log.warn(`${tool} wrote ${misused.length} miscited sentence(s) after ${refused} refusals`);
+      }
+      this.refusals.delete(refusalKey);
+      this.unverifiedWrites.push(...problems);
+      this.unverifiedPlaces.add(words.place);
+      return null;
+    }
+    this.refusals.set(refusalKey, refused + 1);
+    log.info(
+      `refused ${tool}: ${misused.length} miscited sentence(s) (refusal ${refused + 1}/${MAX_WRITE_REFUSALS})`,
+    );
+    return {
+      kind: 'reject',
+      error: [
+        `Not ${words.verb}: ${misused.length === 1 ? 'one sentence cites' : `${misused.length} sentences cite`} evidence that does not show what it says.`,
+        describeGroundingProblems(misused),
+        `Fix or remove those citations: cite only an [n] whose evidence shows the detail, or drop the citation and keep the sentence if you are sure of it. Then ${words.again.split(',')[0]}.`,
+      ].join('\n'),
+    };
   }
 
   /** Bridge hooks for every bridge in the session. */

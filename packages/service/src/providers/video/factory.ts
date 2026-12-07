@@ -29,7 +29,10 @@ import type { GpuArbiter } from '@bendyline/gezel-inference/internal/providers/g
 import { pressureIdleGraceMs } from '@bendyline/gezel-inference/internal/providers/native/capacity-budget';
 import { measuredCapacityBudget } from '@bendyline/gezel-inference/internal/providers/native/measured-budget';
 import { pickFreePort } from '@bendyline/gezel-inference/internal/providers/native/port';
-import { NativeEngineSupervisor } from '@bendyline/gezel-inference/internal/providers/native/supervisor';
+import {
+  MEDIA_ENGINE_IDLE_TIMEOUT_MS,
+  NativeEngineSupervisor,
+} from '@bendyline/gezel-inference/internal/providers/native/supervisor';
 import { patientFetch } from '@bendyline/gezel-inference/internal/providers/patient-fetch';
 import type { UvRuntime } from '@bendyline/gezel-inference/internal/python/uv-runtime';
 import { videoMediaPool } from '../../models/media-fit.js';
@@ -147,6 +150,7 @@ function createDiffusersEngine(
     // venv provisioning happens inside resolveLaunch (before this timer
     // starts), so this only needs to cover process boot.
     startupTimeoutMs: 5 * 60 * 1000,
+    idleTimeoutMs: MEDIA_ENGINE_IDLE_TIMEOUT_MS,
     resolveLaunch: async () => {
       const port = cachedPort ?? (await pickFreePort());
       cachedPort = port;
@@ -267,8 +271,7 @@ function createSdCppEngine(
     readinessPath: '/',
     readyOnAnyResponse: true,
     startupTimeoutMs: 5 * 60 * 1000,
-    // A video model holds many gigabytes; give them back sooner than a chat model.
-    idleTimeoutMs: 10 * 60 * 1000,
+    idleTimeoutMs: MEDIA_ENGINE_IDLE_TIMEOUT_MS,
     ...(opts.arbiter
       ? {
           memoryPressure: () => opts.arbiter!.getMemoryPressureStatus(),

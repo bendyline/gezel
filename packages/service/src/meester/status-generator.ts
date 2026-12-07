@@ -56,6 +56,8 @@ const DEFAULT_CHANGE_WINDOW_HOURS = 24;
 const MIN_RUN_GAP_MS = 2 * 60 * 60_000;
 const OS_IDLE_THRESHOLD_S = 300;
 const ONE_SHOT_TIMEOUT_MS = 180_000;
+/** After a question is answered or a task moves, look again this much later. */
+const SETTLE_SWEEP_DELAY_MS = 90_000;
 const PROMPT_INPUT_CAP = 12_000;
 const MAX_ACTIONS_PER_RUN = 3;
 const MAX_ACTION_KEYS = 50;
@@ -77,7 +79,7 @@ export interface MeesterStatusGeneratorOptions {
   isChatActive?: () => boolean;
   /** Null = unknown (headless) — treated as idle rather than blocking. */
   osIdleSeconds?: () => number | null;
-  events?: Pick<ChatEventBus, 'publishGlobalEvent'>;
+  events?: Pick<ChatEventBus, 'publishGlobalEvent'> & Partial<Pick<ChatEventBus, 'subscribeAll'>>;
   intervalMs?: number;
   startupDelayMs?: number;
   now?: () => Date;
@@ -92,13 +94,16 @@ export class MeesterStatusGenerator {
   private readonly isNightShiftActive: () => boolean;
   private readonly isChatActive: () => boolean;
   private readonly osIdleSeconds: () => number | null;
-  private readonly events?: Pick<ChatEventBus, 'publishGlobalEvent'>;
+  private readonly events?: Pick<ChatEventBus, 'publishGlobalEvent'> &
+    Partial<Pick<ChatEventBus, 'subscribeAll'>>;
   private readonly intervalMs: number;
   private readonly startupDelayMs: number;
   private readonly now: () => Date;
 
   private startupTimer: ReturnType<typeof setTimeout> | null = null;
   private sweepTimer: ReturnType<typeof setInterval> | null = null;
+  private settleTimer: ReturnType<typeof setTimeout> | null = null;
+  private unsubscribe: (() => void) | null = null;
   private running = false;
 
   constructor(opts: MeesterStatusGeneratorOptions) {
@@ -126,13 +131,64 @@ export class MeesterStatusGenerator {
       void this.sweep().catch((err) => log.warn(`sweep failed: ${describe(err)}`));
     }, this.intervalMs);
     this.sweepTimer.unref?.();
+    // An answered question can make the report wrong at once; look again soon
+    // rather than at the next half-hourly sweep.
+    this.unsubscribe =
+      this.events?.subscribeAll?.(({ event }) => {
+        if (event.type === 'question_answered' || event.type === 'task_event') this.soon();
+      }) ?? null;
   }
 
   stop(): void {
     if (this.startupTimer) clearTimeout(this.startupTimer);
     if (this.sweepTimer) clearInterval(this.sweepTimer);
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    this.unsubscribe?.();
     this.startupTimer = null;
     this.sweepTimer = null;
+    this.settleTimer = null;
+    this.unsubscribe = null;
+  }
+
+  /** A sweep shortly after things settle down, coalescing a burst of events. */
+  private soon(): void {
+    if (this.settleTimer) clearTimeout(this.settleTimer);
+    this.settleTimer = setTimeout(() => {
+      this.settleTimer = null;
+      void this.sweep().catch((err) => log.warn(`sweep failed: ${describe(err)}`));
+    }, SETTLE_SWEEP_DELAY_MS);
+    this.settleTimer.unref?.();
+  }
+
+  /**
+   * How many of what was waiting on the person when the report was written
+   * have been settled since: answered questions, tasks no longer paused.
+   */
+  async settledSince(report: MeesterStatusReport | null): Promise<number> {
+    const waiting = report?.waitingOn ?? [];
+    if (waiting.length === 0) return 0;
+    const pendingByProject = new Map<string, Set<string>>();
+    let settled = 0;
+    for (const key of waiting) {
+      if (key.startsWith('question:')) {
+        const [projectId, id] = splitOnce(key.slice('question:'.length), '/');
+        if (!projectId || !id) continue;
+        let pending = pendingByProject.get(projectId);
+        if (!pending) {
+          const questions = await this.store.listProjectQuestions(projectId).catch(() => []);
+          pending = new Set(questions.filter((q) => !q.answer).map((q) => q.id));
+          pendingByProject.set(projectId, pending);
+        }
+        if (!pending.has(id)) settled++;
+      } else if (key.startsWith('paused:')) {
+        const [projectId, num] = splitOnce(key.slice('paused:'.length), '/');
+        const task = await this.store
+          .readTask(projectId ?? '', Number.parseInt(num ?? '', 10))
+          .catch(() => null);
+        if (!task || task.status !== 'paused') settled++;
+      }
+    }
+    return settled;
   }
 
   isRunning(): boolean {
@@ -161,11 +217,13 @@ export class MeesterStatusGenerator {
 
     const now = this.now();
     const state = await this.store.readMeesterStatusState();
+    // A report about something already settled is wrong now, not merely old.
+    const settled = await this.settledSince(await this.store.readMeesterStatus().catch(() => null));
     const day = localDay(now);
     const runsToday = state.runDay === day ? (state.runsOnDay ?? 0) : 0;
     const maxRuns = config.meesterStatus?.maxRunsPerDay ?? DEFAULT_MAX_RUNS_PER_DAY;
     if (runsToday >= maxRuns) return false;
-    if (state.lastRunAt) {
+    if (state.lastRunAt && settled === 0) {
       const sinceLast = now.getTime() - Date.parse(state.lastRunAt);
       if (Number.isFinite(sinceLast) && sinceLast < MIN_RUN_GAP_MS) return false;
     }
@@ -179,10 +237,10 @@ export class MeesterStatusGenerator {
       if (!Number.isFinite(at)) return false;
       return now.getTime() - at <= windowMs && at > lastRunMs;
     });
-    if (changed.length === 0) return false;
+    if (changed.length === 0 && settled === 0) return false;
 
     const inputHash = hashProjectContexts(candidates);
-    if (inputHash === state.inputHash) return false;
+    if (inputHash === state.inputHash && settled === 0) return false;
 
     return this.generate(config, meesterId, candidates, {
       trigger: 'auto',
@@ -258,6 +316,7 @@ export class MeesterStatusGenerator {
         generatedAt: now.toISOString(),
         trigger: opts.trigger,
         actions,
+        waitingOn: waitingOnKeys(candidates),
       };
       await this.store.writeMeesterStatus(report);
       await this.writeState(opts, now, { actionKeys });
@@ -398,6 +457,21 @@ export class MeesterStatusGenerator {
 }
 
 /** Local-calendar day, so the daily budget resets at the user's midnight. */
+/** What is waiting on the person across the candidates; see `MeesterStatusReport.waitingOn`. */
+export function waitingOnKeys(candidates: readonly ProjectContext[]): string[] {
+  const keys: string[] = [];
+  for (const c of candidates) {
+    for (const id of c.pendingQuestionIds) keys.push(`question:${c.project.id}/${id}`);
+    for (const task of c.openTasks) if (task.status === 'paused') keys.push(`paused:${task.ref}`);
+  }
+  return keys;
+}
+
+function splitOnce(text: string, separator: string): [string | undefined, string | undefined] {
+  const at = text.indexOf(separator);
+  return at < 0 ? [text, undefined] : [text.slice(0, at), text.slice(at + separator.length)];
+}
+
 export function localDay(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');

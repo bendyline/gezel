@@ -13,6 +13,32 @@ export { monaco };
 
 let tsConfigured = false;
 let sdkTypesVersion: string | null = null;
+let workerReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** How long Monaco's TypeScript worker outlives the last script editor. */
+const TS_WORKER_IDLE_MS = 2 * 60_000;
+
+/**
+ * Stop Monaco's TypeScript worker once no TypeScript model is open. Monaco
+ * keeps the worker, with its own copy of the TypeScript compiler, for the
+ * life of the page; it stops it when the compiler options change and starts
+ * a new one on the next request, so setting the same options again is the
+ * release (docs/footprint.md). Waits a while, so moving between scripts does
+ * not restart it.
+ */
+export function releaseScriptTypescriptWhenUnused(): void {
+  if (!tsConfigured) return;
+  if (workerReleaseTimer) clearTimeout(workerReleaseTimer);
+  workerReleaseTimer = setTimeout(() => {
+    workerReleaseTimer = null;
+    const inUse = monaco.editor
+      .getModels()
+      .some((model) => !model.isDisposed() && model.getLanguageId() === 'typescript');
+    if (inUse) return;
+    const td = monaco.languages.typescript.typescriptDefaults;
+    td.setCompilerOptions(td.getCompilerOptions());
+  }, TS_WORKER_IDLE_MS);
+}
 
 /**
  * Configure the global TypeScript defaults for script editing and inject
@@ -30,6 +56,10 @@ let sdkTypesVersion: string | null = null;
  * diagnostics are where those get caught.
  */
 export async function ensureScriptTypescript(fetchTypes: () => Promise<SdkTypesResponse>) {
+  if (workerReleaseTimer) {
+    clearTimeout(workerReleaseTimer);
+    workerReleaseTimer = null;
+  }
   await ensureGezelMonacoBase();
   await monaco.loadMonacoLanguages('typescript', { languageServices: true });
   const td = monaco.languages.typescript.typescriptDefaults;

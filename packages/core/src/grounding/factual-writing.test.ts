@@ -135,7 +135,10 @@ describe('factualWritingGuidance', () => {
     expect(text).toContain('removes the markers');
     expect(text).toContain('In a file you write, name the source itself');
     const bare = factualWritingGuidance({ numbered: false, toolNames: [] });
-    expect(bare).toContain('Ask the person for a source');
+    // With nothing to look things up in, the person is not asked for files.
+    expect(bare).not.toContain('Ask the person for a source');
+    expect(bare).toContain('Do not ask the person for sources to state common knowledge');
+    expect(bare).toContain('Widely known facts you are sure of need no source');
     expect(bare).not.toContain('[1]');
   });
 
@@ -158,7 +161,7 @@ describe('factualWritingGuidance', () => {
     });
     expect(wikipedia).toContain('No local knowledge catalog is in scope');
     expect(wikipedia).toContain('Start factual research with `wikipedia_search`');
-    expect(wikipedia).toContain('Look it up first: `wikipedia_search`, `wikipedia_read`, `search`');
+    expect(wikipedia).toContain('Look it up: `wikipedia_search`, `wikipedia_read`, `search`');
     const knowledge = factualWritingGuidance({
       numbered: true,
       toolNames: tools,

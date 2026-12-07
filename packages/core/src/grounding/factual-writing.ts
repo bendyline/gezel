@@ -273,8 +273,8 @@ export function factualWritingGuidance(opts: {
   const savesFiles = [...PROSE_FILE_WRITE_TOOLS].some((t) => available.has(t));
   const lines = [
     '## Facts and sources',
-    'You state facts, not guesses. Memory of names, dates, numbers, places, relationships and quotes is often wrong, even when it feels certain.',
-    '- State a specific fact only when evidence in this conversation shows it: indexed context, a tool result, or what the person told you.',
+    'Memory of exact names, dates, numbers, places and quotes is often wrong, even when it feels certain.',
+    '- Use the evidence you have: indexed context, a tool result, or what the person told you.',
   ];
   if (opts.numbered) {
     lines.push(
@@ -293,21 +293,24 @@ export function factualWritingGuidance(opts: {
       '- A local knowledge catalog is in scope for this project. Start factual research with `search({ query, sources: ["knowledge"] })`, and preserve each returned `knowledge://` source URI in the file.',
     );
   }
+  if (lookups.length > 0) {
+    lines.push(
+      `- Unsure of a specific detail? Look it up: ${lookups.map((t) => `\`${t}\``).join(', ')}.`,
+    );
+  }
   lines.push(
-    lookups.length > 0
-      ? `- Not in your evidence? Look it up first: ${lookups.map((t) => `\`${t}\``).join(', ')}.`
-      : '- Not in your evidence? Ask the person for a source.',
-    '- Still not found? Leave it out, or say plainly that you could not verify it. Never fill a gap from memory, and never smooth over a gap with a plausible detail.',
+    '- Widely known facts you are sure of need no source. Leave out a specific detail you cannot check rather than guess it, and never invent a source.',
+    '- Do not ask the person for sources to state common knowledge, and do not tag each sentence as unverified.',
     '- Keep the source\'s certainty: if it says "about", "likely" or "disputed", so do you.',
   );
   if (writesDocuments && opts.numbered) {
     lines.push(
-      '- Text you insert into the document follows the same rule, with [n] markers. gezel checks each fact against the evidence you cite and removes the markers before the text reaches the document.',
+      '- Text you insert into the document cites with the same [n] markers. gezel checks each cited fact against the evidence you cite and removes the markers before the text reaches the document.',
     );
   }
   if (savesFiles && opts.numbered) {
     lines.push(
-      '- A prose file you save (.md, .txt) is checked too: research first, then write. A file stating facts no evidence shows is not saved.',
+      '- A prose file you save (.md, .txt) is checked too: a citation must point at evidence that shows what the sentence says.',
     );
   }
   return lines.join('\n');

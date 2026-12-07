@@ -22,6 +22,8 @@ import { Worker } from 'node:worker_threads';
 import { type KnowledgeEmbeddingProfile, createLogger, sameVectorSpace } from '@bendyline/gezel';
 import type { ModelDownloadProgress } from '@bendyline/gezel-knowledge';
 import { disableOnnxRuntimeTelemetry } from '@bendyline/gezel/native';
+import { registerWorkerProbe } from '../perf/footprint.js';
+import { createIdleRelease, idleMsFromEnv } from '../utils/idle-release.js';
 import { retireModelWorker } from '../utils/retire-model-worker.js';
 import { findServiceWorkerEntry } from '../utils/service-worker-entry.js';
 import {
@@ -154,6 +156,43 @@ let nextId = 1;
 const pending = new Map<number, Pending>();
 
 /**
+ * How long the embedding worker, and the model it holds, stays loaded with no
+ * request. The model costs a few seconds to reload from its cache; holding it
+ * costs 150-250 MB for as long as the daemon runs. Interactive callers already
+ * handle a cold embedder (they answer by keyword and start the load), and the
+ * app warms it when a chat is opened.
+ */
+const EMBED_WORKER_IDLE_MS = 15 * 60_000;
+const embedWorkerIdleMs = idleMsFromEnv('GEZEL_EMBED_IDLE_MS', EMBED_WORKER_IDLE_MS);
+
+const idleRelease = createIdleRelease({
+  idleMs: embedWorkerIdleMs,
+  isBusy: () => pending.size > 0,
+  release: () => retireIdleWorker(),
+});
+
+registerWorkerProbe('text-embedder', () => worker !== null);
+
+/**
+ * Let the idle worker go. Every request goes through `pending`, so an empty
+ * map means the worker is between runs and safe to terminate (see
+ * retire-model-worker.ts for why a busy one never is). It is detached first:
+ * its exit is then not a crash, and a request arriving now starts a new one.
+ */
+function retireIdleWorker(): void {
+  const w = worker;
+  if (!w || closed) return;
+  if (pending.size > 0) {
+    idleRelease.touch();
+    return;
+  }
+  worker = null;
+  if (pipelineStatus === 'ready') pipelineStatus = 'cold';
+  void w.terminate().catch(() => {});
+  log.info(`[memory] embedding model unloaded after ${Math.round(embedWorkerIdleMs / 1000)}s idle`);
+}
+
+/**
  * Locate the built worker from either service bundle shape. Under vitest there
  * is no dist build, so let the caller fall back to in-process.
  */
@@ -174,9 +213,12 @@ function ensureWorker(): Worker | null {
     disableOnnxRuntimeTelemetry();
     const w = new Worker(entry);
     w.on('message', onMessage);
-    w.on('error', (err) => onWorkerDown(err instanceof Error ? err.message : String(err)));
+    // A worker that was retired or replaced is no longer ours to report on.
+    w.on('error', (err) => {
+      if (worker === w) onWorkerDown(err instanceof Error ? err.message : String(err));
+    });
     w.on('exit', (code) => {
-      if (code !== 0) onWorkerDown(`worker exited with code ${code}`);
+      if (worker === w && code !== 0) onWorkerDown(`worker exited with code ${code}`);
     });
     // An idle embedder must never hold the event loop open; sendToWorker refs
     // it only while a request is in flight.
@@ -198,6 +240,7 @@ function onMessage(msg: WorkerReply): void {
     return;
   }
   pending.delete(msg.id);
+  idleRelease.touch();
   if (pending.size === 0) worker?.unref();
   if (msg.cancelled) {
     // Our own shutdown cancel: no cooldown, no profile outage, nothing disabled.
@@ -268,6 +311,7 @@ function sendToWorker(
     // awaited from a plain Node process exited mid-await (same failure as the
     // knowledge worker, see knowledge/worker-host.ts).
     w.ref();
+    idleRelease.touch();
     w.postMessage(
       profile
         ? {
@@ -347,6 +391,7 @@ function markDisabled(message: string, optionalPeerMissing = false): void {
  */
 export async function shutdownEmbeddings(drainMs: number): Promise<void> {
   closed = true;
+  idleRelease.cancel();
   const w = worker;
   if (!w) {
     // In-process fallback: any run in flight is on this thread.
@@ -538,18 +583,22 @@ export async function embedBatch(texts: string[]): Promise<number[][]> {
  * Load the embedding pipeline ahead of the first real caller.
  *
  * The model loads lazily on first use, and that load was measured at ~41s on
- * a fresh install. Whoever arrives first pays it — and the unified search sits
- * in the titlebar, so it was routinely the user's first keystroke, with the
- * search box appearing to ignore them. The first chat turn loads the same
- * pipeline for memory extraction anyway, so warming moves the cost off an
- * interactive path rather than adding one.
+ * a fresh install (mostly the download). Whoever arrives first pays it. The
+ * daemon used to warm it 20 s after every boot; it now warms when the person
+ * is about to need it (a chat is opened), and the worker unloads again after
+ * `GEZEL_EMBED_IDLE_MS` (15 min) without a request, so an idle daemon does not hold
+ * the model.
  *
  * Never throws: embeddings being disabled or unavailable is a supported
  * configuration, and the callers already degrade to keyword-only search.
  */
 export async function warmEmbeddings(): Promise<boolean> {
-  if (disabledByEnv() || disabledReason) return false;
+  if (closed || disabledByEnv() || disabledReason) return false;
   if (pipelineStatus === 'ready') return true;
+  // Warm only through the worker. Without one (tests, or a worker that keeps
+  // crashing) a warm would load the model on this thread, and in a process
+  // about to exit that load can abort it; real calls still fall back.
+  if (!ensureWorker()) return false;
   try {
     await embed('warm');
     return true;

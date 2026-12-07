@@ -371,7 +371,10 @@ describe('the task contract block', () => {
     const block = renderTaskContractBlock(contract as never);
     expect(block).toContain('Goal: A deck whose figures are cited to the brief.');
     expect(block).toContain('Written from `tasks/3/deck.md` (artifacts drawer)');
-    expect(block).toContain('- Every figure appears in the brief [checked]');
+    // A source check advises, so it is shown without [checked].
+    expect(block).toContain('- Every figure appears in the brief\n');
+    expect(block).not.toContain('- Every figure appears in the brief [checked]');
+    expect(block).not.toContain('fails the check');
     expect(block).toContain('- Ends with next actions');
     expect(block).toContain('list the sources under a Sources heading');
     expect(block).not.toContain('42%');

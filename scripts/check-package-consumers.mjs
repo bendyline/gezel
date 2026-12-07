@@ -109,6 +109,8 @@ const IMPORTABLE = [
   '@bendyline/gezk',
   '@bendyline/gezk/node',
   '@bendyline/gezel',
+  '@bendyline/gezel/base',
+  '@bendyline/gezel/shell',
   '@bendyline/gezel/paths',
   '@bendyline/gezel/schemas',
   '@bendyline/gezel/markdown',

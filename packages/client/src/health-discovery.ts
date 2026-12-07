@@ -3,7 +3,7 @@ import {
   createAwakeTimeout,
   evaluateApiCompat,
   readApiCompatEvidence,
-} from '@bendyline/gezel';
+} from '@bendyline/gezel/base';
 
 /** Discovery is a short probe; model/tool requests retain their own budgets. */
 export const DEFAULT_HEALTH_TIMEOUT_MS = 5_000;

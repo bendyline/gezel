@@ -28,7 +28,7 @@ import { existsSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createLogger } from '@bendyline/gezel';
+import { createLogger } from '@bendyline/gezel/base';
 import { readVerifiedMxcExecutor, windowsHeadlessSpawnOptions } from '@bendyline/gezel/native';
 
 const log = createLogger('sandbox');

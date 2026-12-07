@@ -4,7 +4,7 @@ import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { createLogger } from '@bendyline/gezel';
+import { createLogger } from '@bendyline/gezel/base';
 import { RAW_EXTS, rawPreviewJpeg, readHeifHeader } from './image-meta.js';
 
 const log = createLogger('index');

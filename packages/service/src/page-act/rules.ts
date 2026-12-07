@@ -8,7 +8,7 @@
  * leave without asking. They live in code, never in catalog content.
  */
 
-import { linkRefusal, sameSite } from '@bendyline/gezel';
+import { linkRefusal, sameSite } from '@bendyline/gezel/base';
 
 export type ActingVerdict = 'continue' | 'hold' | 'abort';
 

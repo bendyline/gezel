@@ -7,7 +7,8 @@ export {
   type DispatcherContext,
   type DispatcherDeps,
 } from './dispatcher.js';
-export { parseScriptMeta, readScriptMeta, ScriptMetaError } from './meta.js';
+export { parseScriptMeta, readScriptMeta } from './meta.js';
+export { ScriptMetaError } from '@bendyline/gezel-script-runtime/meta';
 export { validateScriptInput, ScriptInputError } from './input-validator.js';
 export { listProjectScripts, readProjectScriptRun } from './catalog.js';
 export { SDK_PACKAGE_NAME, readSdkTypes, resolveSdkDir } from './sdk.js';

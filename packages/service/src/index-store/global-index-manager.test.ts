@@ -377,8 +377,11 @@ describe('GlobalIndexManager contention recovery', () => {
       const start = performance.now();
       await manager.flush();
       expect(performance.now() - start).toBeLessThan(1_000);
-      // Read callers degrade transiently; queued writes must remain intact.
-      expect(await openGlobalCollection(home, 'sessions')).toBeNull();
+      // An open of a current index writes nothing, so a reader no longer waits
+      // for the writer; queued writes must remain intact.
+      const reader = await openGlobalCollection(home, 'sessions');
+      expect(reader).not.toBeNull();
+      reader?.close();
       writer!.exec('COMMIT');
       await manager.flush();
       expect(await globalIndex.searchSessions('frobnicate')).toHaveLength(1);

@@ -1,4 +1,4 @@
-import { createLogger, isTaskOrCraftbookSession } from '@bendyline/gezel';
+import { createLogger, isTaskOrCraftbookSession, parseEventTypeFilter } from '@bendyline/gezel';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { ServiceContext } from '../context.js';
@@ -41,6 +41,8 @@ export function serializeSseWrites<T>(
  *   GET /events/chat/all                     — ChatEventEnvelope for every
  *                                              session anywhere. Used by the
  *                                              global Meester timeline.
+ *                                              `?types=a,b` keeps only those
+ *                                              event types.
  */
 export function chatEventsRoutes(ctx: ServiceContext): Hono {
   const app = new Hono();
@@ -181,6 +183,7 @@ export function chatEventsRoutes(ctx: ServiceContext): Hono {
   });
 
   app.get('/all', async (c) => {
+    const types = parseEventTypeFilter(c.req.query('types'));
     return streamSSE(c, async (stream) => {
       let closed = false;
       let unsubscribe = () => {};
@@ -192,9 +195,12 @@ export function chatEventsRoutes(ctx: ServiceContext): Hono {
       const write = serializeSseWrites((frame: { event?: string; data: string }) =>
         stream.writeSSE(frame),
       );
-      unsubscribe = ctx.chatEvents.subscribeAll((envelope) =>
-        write({ data: JSON.stringify(envelope) }).catch(() => close()),
-      );
+      unsubscribe = ctx.chatEvents.subscribeAll((envelope) => {
+        // Tested before serializing: a filtered listener never pays for the
+        // token deltas it was going to drop.
+        if (types && !types.has(envelope.event.type)) return;
+        write({ data: JSON.stringify(envelope) }).catch(() => close());
+      });
 
       stream.onAbort(close);
 

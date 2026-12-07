@@ -20,6 +20,7 @@ import {
   formatWorkspaceRead,
   gateLoopBackTarget,
   listDirMissingText,
+  listGezelsText,
   listScriptsText,
   nearbyPathMatches,
   readArtifactText,
@@ -632,5 +633,24 @@ describe('advanceTaskStepText first paragraph', () => {
   it('adds nothing to a step that does not finish the task', () => {
     const line = firstParagraph(advanced('active', 'publish'));
     expect(line).toBe('Finished "Draft the posts". Next: "Publish".');
+  });
+});
+
+describe('list_gezels', () => {
+  const crew = [
+    { id: 'ida', name: 'Ida', role: 'Meester' },
+    { id: 'colm', name: 'Colm', role: 'Researcher' },
+  ];
+
+  it('marks the caller so a model does not take itself for a second member', () => {
+    const text = listGezelsText(crew, { selfId: 'ida' });
+    expect(text).toContain('• Ida (Meester) — id: ida (this is you)');
+    expect(text.endsWith('• Colm (Researcher) — id: colm')).toBe(true);
+    expect(text.match(/this is you/g)).toHaveLength(1);
+  });
+
+  it('marks no one when the caller is not known', () => {
+    expect(listGezelsText(crew)).not.toContain('this is you');
+    expect(listGezelsText(crew, { selfId: '' })).not.toContain('this is you');
   });
 });

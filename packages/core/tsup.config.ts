@@ -13,6 +13,12 @@ export default defineConfig({
     'src/index.ts',
     'src/schemas/app-models.ts',
     'src/browser.ts',
+    // `./base` — Zod-free helpers for workers, child processes and Electron's
+    // main process, which must not build the schema graph (docs/footprint.md).
+    'src/base.ts',
+    // `./shell` — the few schemas and policies Electron's main process uses on
+    // top of `./base`, without the root's whole schema graph.
+    'src/shell.ts',
     'src/paths.ts',
     'src/schemas/index.ts',
     'src/schemas/mobile-provider.ts',

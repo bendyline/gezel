@@ -281,9 +281,24 @@ export class KnowledgeManager {
         this.registry.quarantine(entry.ref.publisherId, entry.ref.catalogId, reason);
       });
     }
-    // After every mount, not between them: the worker runs one op at a time,
-    // and boot awaits start(), so a warm-up queued per mount would hold the
-    // next catalog's validation — and the service — behind it.
+    // Vectors are not loaded at boot: a daemon nobody is searching should not
+    // hold them. `prewarmAll` loads them when a search is likely (a chat is
+    // opened), and the worker drops a catalog's vectors once it sits
+    // unsearched (catalog-host.ts).
+  }
+
+  private lastPrewarmAllAt = 0;
+
+  /**
+   * Load every mounted catalog's vector bits ahead of a likely search, so the
+   * first one answers inside its budget. Cheap to call often: a catalog whose
+   * shards are already loaded returns at once, and calls within 30 s of the
+   * last are skipped.
+   */
+  prewarmAll(): void {
+    const now = Date.now();
+    if (now - this.lastPrewarmAllAt < 30_000) return;
+    this.lastPrewarmAllAt = now;
     for (const key of this.mountedByKey.keys()) this.prewarmVectors(key);
   }
 

@@ -84,11 +84,11 @@ import { releaseStaleNightFixes } from './diffpack/night-fix-planner.js';
 import { ProjectDigestGenerator } from './digest/generator.js';
 import { prepareNativeEngines } from './engine-discovery.js';
 import { LookoutManager } from './lookouts/manager.js';
+import { lookoutActionDeps } from './lookouts/product-wiring.js';
 import { SoundPlayer } from './lookouts/sound-player.js';
 import { FakePageCapturer } from './page-capture/fake-capturer.js';
 import { PageCaptureService } from './page-capture/service.js';
 import { startMemoryDiagnostics } from './perf/memory-diagnostics.js';
-import { resolveCraftbookOwner, startCraftbookRun } from './tasks/craftbook-run.js';
 
 import { KnowledgeManager } from '@bendyline/gezel-inference/internal/knowledge/manager';
 import { createWorkerCatalogHost } from '@bendyline/gezel-inference/internal/knowledge/worker-host';
@@ -167,6 +167,7 @@ import { ModelServerRegistry } from './providers/openai-compatible/registry.js';
 import {
   buildChatModelInstallRegistries,
   installCompanionRecognition,
+  resumeInterruptedInstallsSoon,
 } from './models/install-jobs.js';
 
 import { migrateLegacySystemModels } from '@bendyline/gezel-inference/internal/models/storage-roots';
@@ -1218,6 +1219,8 @@ async function bootProductService(
     recognition,
     onDone: (engine) => invalidateModelsCache(engine),
   });
+  // A download the app quit in the middle of starts again shortly after boot.
+  const stopResumingInstalls = resumeInterruptedInstallsSoon(chatInstalls);
   // Video-generation provider + pull registry. Same lazy-build / reset
   // shape as `imageProvider`; the bundled diffusers engine shares the
   // `uvRuntime` (Python venv) and `gpuArbiter` (VRAM tenancy).
@@ -2179,14 +2182,6 @@ async function bootProductService(
     publishGlobal: (event) => chatEvents.publishGlobalEvent(event),
   });
   liveConnectorsRef = liveConnectors;
-  const craftbookRunDeps = {
-    store,
-    tasks,
-    taskRunner,
-    history,
-    craftbookResolver,
-    resolveRole: roleResolverClosure,
-  };
   const lookouts = new LookoutManager({
     home,
     store,
@@ -2194,63 +2189,22 @@ async function bootProductService(
     publishProject: (projectId, event) => chatEvents.publishProjectEvent(projectId, event),
     publishGlobal: (event) => chatEvents.publishGlobalEvent(event),
     sound: soundPlayer,
-    push: (text) => channels.send(text, { source: 'lookout' }),
-    pushConfigured: async () => (await channels.list()).some((c) => c.configured),
-    speak: async (text, signal) =>
-      (await (await tts.providerForModel(undefined)).synthesize({ text, signal })).wav,
-    email: async ({ projectId, bindingId, recipients, subject, body }) => {
-      const project = await store.getProject(projectId);
-      if (!project) throw new Error(`project not found: ${projectId}`);
-      const { draftId } = await connectorActions.draft(project, {
-        bindingId,
-        action: 'send',
-        input: { to: recipients, subject, body },
-      });
-      const result = await connectorActions.commit(project, draftId, {
-        standingRecipients: recipients,
-      });
-      return result.status === 'committed' ? 'sent' : 'queued';
-    },
-    deliverReaction: (args) => chat.deliverReaction(args),
-    providerForGezel: (gezelId) => chat.providerForGezel(gezelId),
-    gezelRunsOnThisComputer: (gezelId) => chat.gezelRunsOnThisComputer(gezelId),
-    gezelName: async (gezelId) =>
-      (await store.getGezel(gezelId).catch(() => null))?.parsed.frontmatter.name,
-    craftbookOwner: async (projectId, craftbookId) => {
-      const resolved = await craftbookResolver
-        .resolve(craftbookId, { projectId })
-        .catch(() => null);
-      if (!resolved) return undefined;
-      const m = resolved.craftbook;
-      const role = m.steps.find((step) => step.id === m.entryStepId)?.suggestedRole;
-      const owner = await resolveCraftbookOwner(craftbookRunDeps, projectId, role);
-      return owner.kind === 'gezel' ? owner.gezelId : undefined;
-    },
-    craftbookExists: async (projectId, craftbookId) =>
-      Boolean(await craftbookResolver.resolve(craftbookId, { projectId }).catch(() => null)),
-    craftbookInputParam: async (projectId, craftbookId) => {
-      const resolved = await craftbookResolver
-        .resolve(craftbookId, { projectId })
-        .catch(() => null);
-      const props = (
-        resolved?.craftbook.paramSchema as { properties?: Record<string, unknown> } | undefined
-      )?.properties;
-      return Object.entries(props ?? {}).find(
-        ([, schema]) => !!schema && typeof schema === 'object' && 'input' in (schema as object),
-      )?.[0];
-    },
-    runCraftbook: async (input) => ({
-      taskRef: (await startCraftbookRun(craftbookRunDeps, input)).task.ref,
+    ...lookoutActionDeps({
+      store,
+      channels,
+      tts,
+      connectorActions,
+      chat,
+      tasks,
+      craftbookRun: {
+        store,
+        tasks,
+        taskRunner,
+        history,
+        craftbookResolver,
+        resolveRole: roleResolverClosure,
+      },
     }),
-    liveRunFor: async (projectId, lookoutId) => {
-      for (const status of ['active', 'paused'] as const) {
-        const live = await tasks.list({ projectId, status }).catch(() => []);
-        if (live.some((t) => t.origin?.kind === 'lookout' && t.origin.lookoutId === lookoutId)) {
-          return true;
-        }
-      }
-      return false;
-    },
   });
   cameras.setLookoutSink(lookouts);
   websiteSyncedHook = websiteLookoutFeed({ store, connectors, lookouts });
@@ -2970,6 +2924,7 @@ async function bootProductService(
     cacheController.stop();
     imagePulls.clear();
     imageLoraPulls.clear();
+    stopResumingInstalls();
     chatInstalls.llamaCpp.clear();
     chatInstalls.ds4.clear();
     chatInstalls.mlx.clear();

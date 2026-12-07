@@ -50,6 +50,12 @@ export const MeesterStatusReportSchema = z.object({
   generatedAt: z.string(),
   trigger: z.enum(['auto', 'manual']),
   actions: z.array(MeesterStatusActionSchema).default([]),
+  /**
+   * What was waiting on the person when it was written: `question:<projectId>/<id>`
+   * and `paused:<taskRef>`. Once one of them is settled the report is out of
+   * date, whatever its age (see `MeesterStatusResponse.settledSince`).
+   */
+  waitingOn: z.array(z.string()).optional(),
 });
 export type MeesterStatusReport = z.infer<typeof MeesterStatusReportSchema>;
 
@@ -111,5 +117,12 @@ export const MeesterStatusResponseSchema = z.object({
     lastRunAt: z.string().nullable(),
   }),
   running: z.boolean(),
+  /**
+   * How many of the report's `waitingOn` items have been settled since it was
+   * written. Above zero, its headline and body describe a state that is gone:
+   * "Your lighthouse PowerPoint needs a quick source check" stayed up after
+   * both questions were answered (1.26339.116 release audit).
+   */
+  settledSince: z.number().int().nonnegative().optional(),
 });
 export type MeesterStatusResponse = z.infer<typeof MeesterStatusResponseSchema>;

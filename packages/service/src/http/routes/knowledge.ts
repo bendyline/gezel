@@ -72,6 +72,8 @@ export function knowledgeRoutes(ctx: ServiceContext): Hono {
 
   app.get('/catalogs', async (c) => {
     const catalogs = await manager().list();
+    // The Knowledge view lists catalogs as it opens; a search follows.
+    manager().prewarmAll();
     // An outside AI app never sees Gezel's own documentation.
     const harness = c.get('auth')?.scopes.includes('harness') === true;
     return c.json({

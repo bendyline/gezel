@@ -164,6 +164,9 @@ export default defineConfig({
     // Acting on a signed-in site for a gezel (ADR 0037): the same contained
     // browser, driven only through fixed commands, in its own child process.
     'page-act/act-worker': 'src/page-act/act-worker.ts',
+    // Short synchronous work (image decoding and encoding) off the event loop:
+    // the threads of `blocking/pool.ts`, started on demand, ended when idle.
+    'blocking/blocking-worker': 'src/blocking/blocking-worker.ts',
     // Standalone subpath (`@bendyline/gezel-service/handboek`) so the CLI's
     // static-site export can run the documentation engine without importing
     // the whole daemon.

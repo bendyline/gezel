@@ -6,6 +6,7 @@ import {
   type SseStreamOptions,
   SseStreamStaleError,
   consumeSseJson,
+  streamChatEnvelopesOfTypes,
 } from './sse.js';
 
 // Reach the internal generator via the same import path consumers
@@ -148,5 +149,49 @@ describe('finite SSE operations', () => {
         isTerminal: (event) => event.type === 'done',
       }),
     ).rejects.toBeInstanceOf(SsePayloadError);
+  });
+});
+
+describe('streamChatEnvelopesOfTypes', () => {
+  const envelope = (type: string, extra: Record<string, unknown> = {}) =>
+    `data: ${JSON.stringify({
+      sessionId: 's1',
+      gezelId: 'g1',
+      projectId: 'p1',
+      event: { type, ...extra },
+    })}\n\n`;
+
+  it('asks for its types and drops the rest quietly when the daemon sends them anyway', async () => {
+    let requested = '';
+    const fetchImpl = (async (url: string) => {
+      requested = url;
+      return new Response(
+        [
+          envelope('delta', { content: 'tok' }),
+          envelope('user_message', { content: 'hi' }),
+          'data: {"sessionId":"s1","event":{"type":"done"}}\n\n',
+          envelope('done'),
+        ].join(''),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+    const errors: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => errors.push(args);
+    try {
+      const seen: string[] = [];
+      for await (const env of streamChatEnvelopesOfTypes(
+        { url: 'http://test/events/chat/all', fetch: fetchImpl, keepaliveTimeoutMs: 0 },
+        ['user_message', 'done'],
+      )) {
+        seen.push(env.event.type);
+      }
+      expect(new URL(requested).searchParams.get('types')).toBe('user_message,done');
+      expect(seen).toEqual(['user_message', 'done']);
+      // Only the envelope missing its ids is reported; skipped types are not.
+      expect(errors).toHaveLength(1);
+    } finally {
+      console.error = original;
+    }
   });
 });

@@ -59,8 +59,45 @@ export function machineSharedMarkerFile(
     : posix.join(root, MACHINE_SHARED_MARKER);
 }
 
-/** A shared root is trusted only after the installer publishes its marker. */
+const SHARED_HOME_REUSE_MS = 5_000;
+let sharedHomeReading: { key: string; at: number; home: string | null } | null = null;
+
+/** Forget the cached shared-home answer (tests that publish a marker mid-test). */
+export function resetMachineSharedHomeCache(): void {
+  sharedHomeReading = null;
+}
+
+/**
+ * A shared root is trusted only after the installer publishes its marker.
+ *
+ * The answer is reused for five seconds: every storage path the daemon
+ * computes asks it, and finding the marker reads two files (docs/footprint.md).
+ * Not reused under Vitest, where tests publish a marker between calls.
+ */
 export function activeMachineSharedHome(env: NodeJS.ProcessEnv = process.env): string | null {
+  if (env.GEZEL_DISABLE_MACHINE_SHARED === '1') return null;
+  if (process.env.VITEST) return readActiveMachineSharedHome(env);
+  const key = [
+    process.platform,
+    env.GEZEL_MACHINE_SHARED_HOME ?? '',
+    env.ProgramData ?? env.PROGRAMDATA ?? '',
+  ].join('\n');
+  const now = Date.now();
+  const cached = sharedHomeReading;
+  if (
+    cached &&
+    cached.key === key &&
+    now - cached.at >= 0 &&
+    now - cached.at < SHARED_HOME_REUSE_MS
+  ) {
+    return cached.home;
+  }
+  const home = readActiveMachineSharedHome(env);
+  sharedHomeReading = { key, at: now, home };
+  return home;
+}
+
+function readActiveMachineSharedHome(env: NodeJS.ProcessEnv): string | null {
   // A home kept apart from the machine install (`gezel --home <dir>` sets
   // this) must neither show nor write the machine's shared gezels/projects.
   if (env.GEZEL_DISABLE_MACHINE_SHARED === '1') return null;
@@ -164,18 +201,22 @@ export function gezelStorageScope(
   external?: ExternalFolders,
 ): MachineStorageScope {
   const local = userGezelDir(root, gezelId, external);
-  if (existsSync(join(local, 'gezel.md'))) return 'user';
+  // Without a shared root the answer is `user` either way; asking it first
+  // spares a file probe on every path the daemon computes.
   const shared = machineSharedGezelDir(gezelId);
-  if (shared && shared !== local && existsSync(join(shared, 'gezel.md'))) return 'machine-shared';
+  if (!shared) return 'user';
+  if (existsSync(join(local, 'gezel.md'))) return 'user';
+  if (shared !== local && existsSync(join(shared, 'gezel.md'))) return 'machine-shared';
   return 'user';
 }
 
 /** `project.json` is the project definition/ownership signal. */
 export function projectStorageScope(root: string, projectId: string): MachineStorageScope {
   const local = userProjectDir(root, projectId);
-  if (existsSync(join(local, 'project.json'))) return 'user';
   const shared = machineSharedProjectDir(projectId);
-  if (shared && shared !== local && existsSync(join(shared, 'project.json'))) {
+  if (!shared) return 'user';
+  if (existsSync(join(local, 'project.json'))) return 'user';
+  if (shared !== local && existsSync(join(shared, 'project.json'))) {
     return 'machine-shared';
   }
   return 'user';

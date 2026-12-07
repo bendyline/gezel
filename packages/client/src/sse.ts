@@ -1,20 +1,14 @@
-import {
-  type AppToolRelayEvent,
-  AppToolRelayEventSchema,
-  type ChatEvent,
-  type ChatEventEnvelope,
-  ChatEventEnvelopeSchema,
-  ChatEventSchema,
-  type CopilotLoginEvent,
-  CopilotLoginEventSchema,
-  type MlxRuntimeStatus,
-  MlxRuntimeStatusSchema,
-  type SystemBootstrapStatus,
-  SystemBootstrapStatusSchema,
-  type TerminalEventEnvelope,
-  TerminalEventEnvelopeSchema,
+import type {
+  AppToolRelayEvent,
+  ChatEvent,
+  ChatEventEnvelope,
+  CopilotLoginEvent,
+  MlxRuntimeStatus,
+  SystemBootstrapStatus,
+  TerminalEventEnvelope,
 } from '@bendyline/gezel/schemas';
-import type { ZodType } from 'zod';
+import { type SchemaSource, resolveSchemaSource, wireSchema } from './lazy-schemas.js';
+import { looseEnvelopeParser } from './sse-loose.js';
 
 const FINITE_OPERATION_STALL_TIMEOUT_MS = 2 * 60_000;
 
@@ -96,11 +90,14 @@ interface SseParsePolicy {
  */
 async function* sseStream<T>(
   opts: SseStreamOptions,
-  schema: ZodType<T>,
+  schemaSource: SchemaSource<T>,
   isTerminal?: (event: T) => boolean,
   policy: SseParsePolicy = {},
 ): AsyncGenerator<T> {
   const fetchImpl = (opts.fetch ?? fetch).bind(globalThis);
+  // Load the schema beside the request rather than after it.
+  const schemaReady = resolveSchemaSource(schemaSource);
+  schemaReady.catch(() => {});
   const res = await fetchImpl(opts.url, {
     method: opts.method ?? 'GET',
     headers: { Accept: 'text/event-stream', ...opts.headers },
@@ -110,6 +107,7 @@ async function* sseStream<T>(
   if (!res.ok || !res.body) {
     throw new SseResponseError(res.ok ? 0 : res.status, res.statusText);
   }
+  const schema = await schemaReady;
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -135,6 +133,9 @@ async function* sseStream<T>(
     }
     const result = schema.safeParse(json);
     if (!result.success) {
+      // A failure with no issues is a parser skipping an event it was not
+      // asked for (looseEnvelopeParser); Zod never fails without one.
+      if (result.error.issues.length === 0) return null;
       const eventType =
         json && typeof json === 'object' && 'type' in json
           ? String((json as { type: unknown }).type)
@@ -221,7 +222,7 @@ async function readWithTimeout(
 }
 
 export interface ConsumeSseJsonOptions<T> extends SseStreamOptions {
-  schema: ZodType<T>;
+  schema: SchemaSource<T>;
   onEvent: (event: T) => void;
   isTerminal: (event: T) => boolean;
   label?: string;
@@ -245,10 +246,15 @@ export async function consumeSseJson<T>(opts: ConsumeSseJsonOptions<T>): Promise
 }
 
 export function streamChatEvents(opts: SseStreamOptions): AsyncGenerator<ChatEvent> {
-  return sseStream<ChatEvent>(opts, ChatEventSchema, (e) => e.type === 'done', {
-    requireTerminal: true,
-    label: 'Chat stream',
-  });
+  return sseStream<ChatEvent>(
+    opts,
+    wireSchema((m) => m.ChatEventSchema),
+    (e) => e.type === 'done',
+    {
+      requireTerminal: true,
+      label: 'Chat stream',
+    },
+  );
 }
 
 /**
@@ -264,7 +270,7 @@ export function streamChatEvents(opts: SseStreamOptions): AsyncGenerator<ChatEve
 export function streamProjectChatEvents(opts: SseStreamOptions): AsyncGenerator<ChatEventEnvelope> {
   return sseStream<ChatEventEnvelope>(
     { keepaliveTimeoutMs: 10_000, ...opts },
-    ChatEventEnvelopeSchema,
+    wireSchema((m) => m.ChatEventEnvelopeSchema),
   );
 }
 
@@ -272,7 +278,26 @@ export function streamProjectChatEvents(opts: SseStreamOptions): AsyncGenerator<
 export function streamAllChatEvents(opts: SseStreamOptions): AsyncGenerator<ChatEventEnvelope> {
   return sseStream<ChatEventEnvelope>(
     { keepaliveTimeoutMs: 10_000, ...opts },
-    ChatEventEnvelopeSchema,
+    wireSchema((m) => m.ChatEventEnvelopeSchema),
+  );
+}
+
+/**
+ * The global envelope stream narrowed to a few event types, checked for
+ * structure only. Asks the daemon to send just those types (`?types=`), and
+ * drops the rest itself when talking to one that predates the filter. For a
+ * listener that must not load every wire schema to read a handful of events:
+ * Electron's main process. Same keepalive default as the full stream.
+ */
+export function streamChatEnvelopesOfTypes(
+  opts: SseStreamOptions,
+  types: readonly ChatEvent['type'][],
+): AsyncGenerator<ChatEventEnvelope> {
+  const url = new URL(opts.url);
+  url.searchParams.set('types', types.join(','));
+  return sseStream<ChatEventEnvelope>(
+    { keepaliveTimeoutMs: 10_000, ...opts, url: url.toString() },
+    looseEnvelopeParser(new Set(types)),
   );
 }
 
@@ -287,7 +312,7 @@ export function streamTerminalEvents(
 ): AsyncGenerator<TerminalEventEnvelope> {
   return sseStream<TerminalEventEnvelope>(
     { keepaliveTimeoutMs: 10_000, ...opts },
-    TerminalEventEnvelopeSchema,
+    wireSchema((m) => m.TerminalEventEnvelopeSchema),
   );
 }
 
@@ -303,7 +328,10 @@ export function streamTerminalEvents(
 export function streamAppToolRelayEvents(
   opts: SseStreamOptions,
 ): AsyncGenerator<AppToolRelayEvent> {
-  return sseStream<AppToolRelayEvent>(opts, AppToolRelayEventSchema);
+  return sseStream<AppToolRelayEvent>(
+    opts,
+    wireSchema((m) => m.AppToolRelayEventSchema),
+  );
 }
 
 /**
@@ -313,7 +341,10 @@ export function streamAppToolRelayEvents(
 export function streamSystemToolsetStatus(
   opts: SseStreamOptions,
 ): AsyncGenerator<SystemBootstrapStatus> {
-  return sseStream<SystemBootstrapStatus>(opts, SystemBootstrapStatusSchema);
+  return sseStream<SystemBootstrapStatus>(
+    opts,
+    wireSchema((m) => m.SystemBootstrapStatusSchema),
+  );
 }
 
 /**
@@ -321,7 +352,10 @@ export function streamSystemToolsetStatus(
  * error). Lives forever; caller aborts via `signal`.
  */
 export function streamMlxRuntimeStatus(opts: SseStreamOptions): AsyncGenerator<MlxRuntimeStatus> {
-  return sseStream<MlxRuntimeStatus>(opts, MlxRuntimeStatusSchema);
+  return sseStream<MlxRuntimeStatus>(
+    opts,
+    wireSchema((m) => m.MlxRuntimeStatusSchema),
+  );
 }
 
 /**
@@ -334,7 +368,7 @@ export function streamMlxRuntimeStatus(opts: SseStreamOptions): AsyncGenerator<M
 export function streamCopilotLogin(opts: SseStreamOptions): AsyncGenerator<CopilotLoginEvent> {
   return sseStream<CopilotLoginEvent>(
     { method: 'POST', ...opts },
-    CopilotLoginEventSchema,
+    wireSchema((m) => m.CopilotLoginEventSchema),
     (e) => e.kind === 'exit' || e.kind === 'error',
     { requireTerminal: true, label: 'Copilot login stream' },
   );

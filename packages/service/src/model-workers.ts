@@ -7,12 +7,15 @@ import {
   shutdownRelevanceScorer,
 } from '@bendyline/gezel-inference/internal/relevance/relevance-model';
 import { MODEL_WORKER_DRAIN_MS } from '@bendyline/gezel-inference/internal/utils/retire-model-worker';
+import { shutdownBlockingPool } from './blocking/pool.js';
+import { shutdownStaticIndexWorker } from './index-store/static-index-runner.js';
 import { openImageEmbeddings, shutdownImageEmbeddings } from './memory/image-embeddings.js';
 
 /**
- * The process-wide onnxruntime worker hosts: text embeddings, image and media
- * embeddings, and the relevance model. They are singletons shared by whichever
- * service runs in this process — one at a time.
+ * The process-wide worker hosts: text embeddings, image and media embeddings,
+ * the relevance model (all onnxruntime), and the static index. They are
+ * singletons shared by whichever service runs in this process — one at a
+ * time. Each also lets its worker go when it sits idle (docs/footprint.md).
  */
 
 /** Accept model work. Called as a service starts: an embedded one can restart in-process. */
@@ -32,5 +35,7 @@ export async function shutdownModelWorkers(drainMs = MODEL_WORKER_DRAIN_MS): Pro
     shutdownEmbeddings(drainMs),
     shutdownImageEmbeddings(drainMs),
     shutdownRelevanceScorer(drainMs),
+    shutdownStaticIndexWorker(drainMs),
+    shutdownBlockingPool(),
   ]);
 }

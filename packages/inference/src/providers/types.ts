@@ -835,6 +835,12 @@ export interface LLMProvider {
    */
   engineLaunchSnapshot?(): EngineLaunchSnapshot | undefined;
   /**
+   * Apply a new "keep model loaded" window to the provider's live engine
+   * without restarting it. Supervised native providers delegate to their
+   * supervisor; others have nothing to change.
+   */
+  setEngineIdleTimeout?(idleMs: number): void;
+  /**
    * Broker-ledger reservation this provider's engine actually needs:
    * resident weights plus KV at the granted context window and cache
    * mode, computed by the build-time admission pass. The pool builder

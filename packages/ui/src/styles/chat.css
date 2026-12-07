@@ -645,6 +645,13 @@
 .thinking-tool-image-loading {
   background: rgba(255, 255, 255, 0.04);
 }
+/* PhotoThumb inside the 96x64 tool tile: fill the tile, not a square. */
+.thinking-tool-image .thinking-tool-thumb {
+  height: 100%;
+  aspect-ratio: auto;
+  background: transparent;
+  border-radius: 3px;
+}
 
 /* Inline video player(s) under a tool row (generate_video). */
 .thinking-tool-videos {
@@ -672,6 +679,41 @@
   height: 158px;
   border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.04);
+}
+/* A clip before it is played: its poster with a play mark; the video loads on press. */
+.thinking-tool-video-start {
+  position: relative;
+  display: block;
+  width: 280px;
+  height: 158px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-md);
+  background: #000;
+  cursor: pointer;
+}
+.thinking-tool-video-start img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.thinking-tool-video-play {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.55);
+  transform: translate(-50%, -50%);
+}
+.thinking-tool-video-start:hover .thinking-tool-video-play {
+  background: rgba(176, 114, 76, 0.85);
 }
 .thinking-tool-video-error {
   display: block;

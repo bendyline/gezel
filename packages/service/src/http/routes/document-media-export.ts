@@ -5,8 +5,6 @@ import {
   type DocumentMediaExportRequest,
   DocumentMediaExportRequestSchema,
 } from '@bendyline/gezel';
-import { markdownToDoc, resolveAudioMapping } from '@bendyline/squisq/doc';
-import { parseMarkdown } from '@bendyline/squisq/markdown';
 import type { Doc } from '@bendyline/squisq/schemas';
 import type { ContentContainer, ContentEntry } from '@bendyline/squisq/storage';
 import { Hono } from 'hono';
@@ -16,6 +14,7 @@ import {
   type ManagedBrowserRunner,
   runWithManagedBrowser,
 } from '../../rendering/managed-browser.js';
+import { markdownToDoc, parseMarkdown, resolveAudioMapping } from '../../squisq-lazy.js';
 import type { ServiceContext } from '../context.js';
 
 interface NativeDocumentMediaRenderer {

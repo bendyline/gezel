@@ -4082,9 +4082,17 @@ function parseChatDoc(markdown: string): ReturnType<typeof markdownToChatDoc> | 
  * that opens again (a project switch and back, a remount) reuses its parses
  * instead of parsing every message on the way in. Streaming text is never
  * kept: each frame's text is new and would only push settled entries out.
+ *
+ * Bounded by text as well as count: four hundred long replies or pastes,
+ * with their parsed trees, held well over a hundred megabytes for the life
+ * of the window (docs/footprint.md). A text past the per-entry cap is parsed
+ * each time rather than pushing everything else out.
  */
 const PARSED_DOC_LIMIT = 400;
+const PARSED_DOC_CHAR_BUDGET = 2_000_000;
+const PARSED_DOC_MAX_CHARS = 200_000;
 const parsedDocs = new Map<string, ReturnType<typeof parseChatDoc>>();
+let parsedDocChars = 0;
 
 function cachedChatDoc(markdown: string): ReturnType<typeof parseChatDoc> {
   const hit = parsedDocs.get(markdown);
@@ -4094,8 +4102,14 @@ function cachedChatDoc(markdown: string): ReturnType<typeof parseChatDoc> {
     return hit ?? null;
   }
   const doc = parseChatDoc(markdown);
+  if (markdown.length > PARSED_DOC_MAX_CHARS) return doc;
   parsedDocs.set(markdown, doc);
-  if (parsedDocs.size > PARSED_DOC_LIMIT) parsedDocs.delete(parsedDocs.keys().next().value!);
+  parsedDocChars += markdown.length;
+  while (parsedDocs.size > PARSED_DOC_LIMIT || parsedDocChars > PARSED_DOC_CHAR_BUDGET) {
+    const oldest = parsedDocs.keys().next().value!;
+    parsedDocs.delete(oldest);
+    parsedDocChars -= oldest.length;
+  }
   return doc;
 }
 

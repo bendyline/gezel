@@ -79,7 +79,7 @@ it documents where each concern in the connector core came from. Each row genera
 | Secrets | SecretStore keyed `{toolset: mail-<provider>, field: accountId}`, OAuth re-persist on refresh | SecretStore keyed by connector type + binding |
 | Write-back | `_drafts/` → `_outbox/` → `_sent/` with a deny-by-default allowlist (mail's outbox, since folded into the consent registry) | connector **outbox** contract |
 | AI read path | **none** — the AI reads synced markdown as ordinary files | unchanged: read = files |
-| AI write path | `draft_email` / `queue_email` / `send_email` MCP tools → `/api/projects/:id/mail/*` ([mcp/server.ts](../packages/mcp/src/server.ts)) | type-declared actions, same 3-step stage/gate |
+| AI write path | `draft_email` / `queue_email` / `send_email` MCP tools → `/api/projects/:id/mail/*` ([mcp/server.ts](../packages/mcp/src/session-server.ts)) | type-declared actions, same 3-step stage/gate |
 | Posture gate | autonomous sync rides `resolveSecurityPolicy(cfg).allowMail` | `allowExternalServices` per source |
 
 The point of the table: **codifying connectors is mostly a refactor of a shape we've already

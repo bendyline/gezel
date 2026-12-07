@@ -394,6 +394,7 @@ import { reviewTaskFigures } from '../tasks/figure-review.js';
 import { aggregateModelGateEvidence } from '../tasks/gate-telemetry.js';
 import { findOwnerThread, findTaskLaunchSessionId } from '../tasks/owner-thread.js';
 import { taskReferencesAsRetrieval } from '../tasks/references.js';
+import { staleStepSessionRefusal } from '../tasks/stale-step-session.js';
 import { TaskFolderHandoffError, taskFolderHandoffRefusal } from '../tasks/task-folder-handoff.js';
 import {
   BUNDLED_DOCBLOCKS_TOOLSET_ID,
@@ -744,6 +745,15 @@ const STEPWISE_CARRIED_TRANSCRIPT_MAX_TOKENS = 8_000;
  * the user is still having keeps its warm session.
  */
 export const IDLE_SESSION_RELEASE_MS = 20 * 60 * 1000;
+/**
+ * A task session whose pass is over (its task finished, or moved past the
+ * step it served) takes no more turns for that pass, so it is released after
+ * this much quiet instead of the full idle window. A 6-step task used to hold
+ * six tool-server children for 25 minutes after it finished.
+ */
+export const FINISHED_PASS_RELEASE_MS = 2 * 60 * 1000;
+/** Tool bridges outside a provider session (terminal, CLI tools, fixed-function chats). */
+export const IDLE_TOOL_BRIDGE_RELEASE_MS = 10 * 60 * 1000;
 
 export function resolveInteractiveRecallDeadlineMs(env: NodeJS.ProcessEnv = process.env): number {
   const raw = Number.parseInt(env.GEZEL_AUTO_RECALL_INTERACTIVE_DEADLINE_MS ?? '', 10);
@@ -1633,6 +1643,16 @@ export class ChatManager extends LocalEngineRuntime {
    * tool surface. Disposed in {@link resetClient}.
    */
   private readonly projectToolBridges = new Map<string, McpBridgePool>();
+  /**
+   * When each of the three bridge maps above was last used, keyed
+   * `fixed:<sessionId>`, `cli:<sessionId>` or `project:<projectId>`, so
+   * {@link releaseIdleSessions} can stop the ones nobody is using.
+   */
+  private readonly toolBridgeUsedAt = new Map<string, number>();
+  /** Tool calls running on a CLI or project bridge, keyed like `toolBridgeUsedAt`. */
+  private readonly toolBridgeBusy = new Map<string, number>();
+  /** Bridges being built, so two first calls share one set of tool servers. */
+  private readonly toolBridgeBuilds = new Map<string, Promise<McpBridgePool>>();
   /**
    * Sessions with a `send()` turn currently running. Keyed by sessionId;
    * the value records what's running so the "already in flight" error
@@ -8118,12 +8138,31 @@ export class ChatManager extends LocalEngineRuntime {
     // Drop any cached prompt state — archived sessions don't need
     // their KV cache pinned in engine memory.
     this.cacheController?.invalidate(sessionId);
+    // Nor their provider session and tool servers: give them back now rather
+    // than after the idle window, once any turn still running has ended.
+    const release = () => {
+      void this.releaseArchivedSession(sessionId).catch(() => {});
+    };
+    if (this.isSessionTurnPending(sessionId)) this.runAfterSessionIdle(sessionId, release);
+    else release();
     // Fire-and-forget summarization into project memory. We don't await
     // so the HTTP handler returns promptly; failures are logged inside.
     if (opts.summarize !== false) {
       this.trackBackground(this.summarizeInBackground(record, 'archive'));
     }
     return record;
+  }
+
+  /** Release an archived session's live state, unless it was unarchived and used meanwhile. */
+  private async releaseArchivedSession(sessionId: string): Promise<void> {
+    const state = this.states.get(sessionId);
+    if (state && !state.record.archived) return;
+    await this.reset(sessionId);
+    const after = this.states.get(sessionId);
+    if (!after || after.session || this.isSessionTurnPending(sessionId)) return;
+    if (!after.record.archived) return;
+    this.states.delete(sessionId);
+    this.evidenceLedgers.delete(sessionId);
   }
 
   /**
@@ -8305,6 +8344,7 @@ export class ChatManager extends LocalEngineRuntime {
     await this.reset(sessionId);
     await this.store.deleteSession(record.gezelId, sessionId);
     this.states.delete(sessionId);
+    this.evidenceLedgers.delete(sessionId);
     this.telemetry.delete(sessionId);
     this.rejectQueuedForSession(sessionId, 'session deleted');
     // Drop the cached prompt state — the session no longer exists.
@@ -11860,24 +11900,67 @@ export class ChatManager extends LocalEngineRuntime {
     record: ChatSession,
     gezel: GezelDetail,
   ): Promise<McpBridgePool> {
-    const cached = this.fixedFunctionBridges.get(record.id);
-    if (cached) return cached;
-    // Reuse the existing buildSessionOpts machinery so the bridge
-    // sees the same env (project id, session id, secrets) the LLM
-    // path provides. The systemMessage / model / priorMessages it
-    // returns are unused by the bridge — McpBridgePool reads only
-    // `mcpServer`, `extraMcpServers`, and the persister fields.
-    const sessionOpts = await this.buildSessionOpts(
-      record,
-      gezel.about,
-      undefined,
-      undefined,
-      undefined,
-      gezel.parsed.frontmatter.fixedFunction?.tool,
+    return this.cachedToolBridge(
+      this.fixedFunctionBridges,
+      record.id,
+      `fixed:${record.id}`,
+      async () => {
+        // Reuse the existing buildSessionOpts machinery so the bridge
+        // sees the same env (project id, session id, secrets) the LLM
+        // path provides. The systemMessage / model / priorMessages it
+        // returns are unused by the bridge — McpBridgePool reads only
+        // `mcpServer`, `extraMcpServers`, and the persister fields.
+        const sessionOpts = await this.buildSessionOpts(
+          record,
+          gezel.about,
+          undefined,
+          undefined,
+          undefined,
+          gezel.parsed.frontmatter.fixedFunction?.tool,
+        );
+        return McpBridgePool.fromSessionOpts(sessionOpts, '[fixed-function]');
+      },
     );
-    const pool = await McpBridgePool.fromSessionOpts(sessionOpts, '[fixed-function]');
-    this.fixedFunctionBridges.set(record.id, pool);
-    return pool;
+  }
+
+  /**
+   * The cached bridge for `mapKey`, built once by `build` when missing. Two
+   * first calls share one build, so neither spawns a second set of tool
+   * servers that nothing would stop. Every call stamps the bridge as used.
+   */
+  private async cachedToolBridge(
+    bridges: Map<string, McpBridgePool>,
+    mapKey: string,
+    usageKey: string,
+    build: () => Promise<McpBridgePool>,
+  ): Promise<McpBridgePool> {
+    this.toolBridgeUsedAt.set(usageKey, Date.now());
+    const cached = bridges.get(mapKey);
+    if (cached) return cached;
+    let building = this.toolBridgeBuilds.get(usageKey);
+    if (!building) {
+      building = build()
+        .then((pool) => {
+          bridges.set(mapKey, pool);
+          return pool;
+        })
+        .finally(() => this.toolBridgeBuilds.delete(usageKey));
+      this.toolBridgeBuilds.set(usageKey, building);
+    }
+    return building;
+  }
+
+  /** Run one direct tool call on a bridge, keeping it from being released meanwhile. */
+  private async withToolBridgeCall<T>(usageKey: string, run: () => Promise<T>): Promise<T> {
+    this.toolBridgeBusy.set(usageKey, (this.toolBridgeBusy.get(usageKey) ?? 0) + 1);
+    try {
+      return await run();
+    } finally {
+      const left = (this.toolBridgeBusy.get(usageKey) ?? 1) - 1;
+      if (left > 0) this.toolBridgeBusy.set(usageKey, left);
+      else this.toolBridgeBusy.delete(usageKey);
+      this.toolBridgeUsedAt.set(usageKey, Date.now());
+    }
   }
 
   /**
@@ -12500,6 +12583,11 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   async reset(sessionId: string): Promise<void> {
+    // A fixed-function chat and the CLI tool surface hold bridges without any
+    // live state, so these go first: returning on a missing state left them
+    // running until the daemon stopped.
+    await this.disposeFixedFunctionBridge(sessionId);
+    await this.disposeCliToolBridge(sessionId);
     const existing = this.states.get(sessionId);
     if (!existing) return;
     if (existing.session) {
@@ -12510,11 +12598,30 @@ export class ChatManager extends LocalEngineRuntime {
       }
     }
     existing.session = null;
-    await this.disposeFixedFunctionBridge(sessionId);
-    await this.disposeCliToolBridge(sessionId);
     // The MCP subprocess that held this session's scoped token is gone;
     // drop the ephemeral token. A later re-send re-mints it (upsert).
     this.revokeSessionToken?.(`session:${sessionId}`);
+  }
+
+  /** What this manager holds right now, for the perf snapshot (docs/footprint.md). */
+  footprintCounts(): {
+    cachedSessions: number;
+    liveSessions: number;
+    toolBridges: { fixedFunction: number; cliTool: number; projectTerminal: number };
+    evidenceLedgers: number;
+  } {
+    let liveSessions = 0;
+    for (const state of this.states.values()) if (state.session) liveSessions++;
+    return {
+      cachedSessions: this.states.size,
+      liveSessions,
+      toolBridges: {
+        fixedFunction: this.fixedFunctionBridges.size,
+        cliTool: this.cliToolBridges.size,
+        projectTerminal: this.projectToolBridges.size,
+      },
+      evidenceLedgers: this.evidenceLedgers.size,
+    };
   }
 
   /**
@@ -12525,14 +12632,21 @@ export class ChatManager extends LocalEngineRuntime {
    *
    * Nothing else releases a session whose task has finished: a 27-task
    * story round left 29 gezel-mcp children (~1.5 GB) alive until the daemon
-   * stopped, and a batch of hundreds of tasks would hold hundreds.
+   * stopped, and a batch of hundreds of tasks would hold hundreds. A task
+   * session whose pass is over goes after {@link FINISHED_PASS_RELEASE_MS};
+   * tool bridges held outside a session go after
+   * {@link IDLE_TOOL_BRIDGE_RELEASE_MS}.
    */
   async releaseIdleSessions(idleMs = IDLE_SESSION_RELEASE_MS, now = Date.now()): Promise<string[]> {
     const released: string[] = [];
     for (const [sessionId, state] of Array.from(this.states)) {
       if (this.isSessionTurnPending(sessionId) || this.afterSessionIdle.has(sessionId)) continue;
       const lastActivity = Date.parse(state.record.lastActivityAt);
-      if (Number.isFinite(lastActivity) && now - lastActivity < idleMs) continue;
+      const quietMs = Number.isFinite(lastActivity) ? now - lastActivity : Number.POSITIVE_INFINITY;
+      if (quietMs < idleMs) {
+        if (quietMs < FINISHED_PASS_RELEASE_MS) continue;
+        if (!(await this.taskPassIsOver(state.record))) continue;
+      }
       await this.reset(sessionId);
       // Disconnecting the provider alone retained every transcript, prompt and
       // tool snapshot forever. Batch tasks create thousands of these records.
@@ -12547,9 +12661,60 @@ export class ChatManager extends LocalEngineRuntime {
       )
         continue;
       this.states.delete(sessionId);
+      // The ledger rebuilds from the transcript if the session is used again.
+      this.evidenceLedgers.delete(sessionId);
       released.push(sessionId);
     }
     if (released.length > 0) log.info(`released ${released.length} idle live session(s)`);
+    const bridges = await this.releaseIdleToolBridges(now);
+    if (bridges > 0) log.info(`released ${bridges} idle tool bridge(s)`);
+    return released;
+  }
+
+  /**
+   * True when a task session's work is done: its task finished, was canceled
+   * or is gone, or the task moved past the step pass this session served (the
+   * binding `staleStepSessionRefusal` judges). A paused task's sessions are
+   * kept, since Try again resumes them. A consultation for an outcome task is
+   * released only once that task is done.
+   */
+  private async taskPassIsOver(record: ChatSession): Promise<boolean> {
+    const taskRef = record.taskRef ?? record.subagentFor?.taskRef;
+    if (!taskRef) return false;
+    const ref = parseTaskRef(taskRef);
+    if (!ref) return false;
+    const task = await this.store.readTask(ref.projectId, ref.num).catch(() => null);
+    if (!task) return true;
+    if (task.status !== 'active' && task.status !== 'paused') return true;
+    if (record.subagentFor || task.status === 'paused') return false;
+    return staleStepSessionRefusal(record, task) !== null;
+  }
+
+  /**
+   * Stop the fixed-function, CLI-tool and project terminal bridges that have
+   * not been used for {@link IDLE_TOOL_BRIDGE_RELEASE_MS}. Each is rebuilt on
+   * its next use. Returns how many were stopped.
+   */
+  private async releaseIdleToolBridges(now: number): Promise<number> {
+    const idle = (usageKey: string): boolean =>
+      !this.toolBridgeBusy.has(usageKey) &&
+      now - (this.toolBridgeUsedAt.get(usageKey) ?? 0) >= IDLE_TOOL_BRIDGE_RELEASE_MS;
+    let released = 0;
+    for (const sessionId of [...this.fixedFunctionBridges.keys()]) {
+      if (this.isSessionTurnPending(sessionId) || !idle(`fixed:${sessionId}`)) continue;
+      await this.disposeFixedFunctionBridge(sessionId);
+      released++;
+    }
+    for (const sessionId of [...this.cliToolBridges.keys()]) {
+      if (!idle(`cli:${sessionId}`)) continue;
+      await this.disposeCliToolBridge(sessionId);
+      released++;
+    }
+    for (const projectId of [...this.projectToolBridges.keys()]) {
+      if (!idle(`project:${projectId}`)) continue;
+      await this.disposeProjectToolBridge(projectId);
+      released++;
+    }
     return released;
   }
 
@@ -12587,6 +12752,7 @@ export class ChatManager extends LocalEngineRuntime {
     const pool = this.fixedFunctionBridges.get(sessionId);
     if (!pool) return;
     this.fixedFunctionBridges.delete(sessionId);
+    this.toolBridgeUsedAt.delete(`fixed:${sessionId}`);
     try {
       await pool.stop();
     } catch {
@@ -12619,8 +12785,10 @@ export class ChatManager extends LocalEngineRuntime {
     name: string,
     args: Record<string, unknown>,
   ): Promise<{ text: string; images: Array<{ base64: string; mimeType: string }> }> {
-    const pool = await this.ensureCliToolBridge(sessionId);
-    return pool.callToolRich(name, args);
+    return this.withToolBridgeCall(`cli:${sessionId}`, async () => {
+      const pool = await this.ensureCliToolBridge(sessionId);
+      return pool.callToolRich(name, args);
+    });
   }
 
   /**
@@ -12631,16 +12799,14 @@ export class ChatManager extends LocalEngineRuntime {
    * are unused (the bridge is the entire runtime here).
    */
   private async ensureCliToolBridge(sessionId: string): Promise<McpBridgePool> {
-    const cached = this.cliToolBridges.get(sessionId);
-    if (cached) return cached;
-    const record = await this.getSessionRecord(sessionId);
-    if (!record) throw new Error(`session not found: ${sessionId}`);
-    const gezel = await this.store.getGezel(record.gezelId);
-    if (!gezel) throw new Error(`gezel not found for session: ${sessionId}`);
-    const sessionOpts = await this.buildSessionOpts(record, gezel.about);
-    const pool = await McpBridgePool.fromSessionOpts(sessionOpts, '[cli-tools]');
-    this.cliToolBridges.set(sessionId, pool);
-    return pool;
+    return this.cachedToolBridge(this.cliToolBridges, sessionId, `cli:${sessionId}`, async () => {
+      const record = await this.getSessionRecord(sessionId);
+      if (!record) throw new Error(`session not found: ${sessionId}`);
+      const gezel = await this.store.getGezel(record.gezelId);
+      if (!gezel) throw new Error(`gezel not found for session: ${sessionId}`);
+      const sessionOpts = await this.buildSessionOpts(record, gezel.about);
+      return McpBridgePool.fromSessionOpts(sessionOpts, '[cli-tools]');
+    });
   }
 
   /** Tear down a session's CLI-mode tool bridge pool, if any. */
@@ -12648,6 +12814,7 @@ export class ChatManager extends LocalEngineRuntime {
     const pool = this.cliToolBridges.get(sessionId);
     if (!pool) return;
     this.cliToolBridges.delete(sessionId);
+    this.toolBridgeUsedAt.delete(`cli:${sessionId}`);
     try {
       await pool.stop();
     } catch {
@@ -12679,8 +12846,10 @@ export class ChatManager extends LocalEngineRuntime {
     name: string,
     args: Record<string, unknown>,
   ): Promise<{ text: string; images: Array<{ base64: string; mimeType: string }> }> {
-    const pool = await this.ensureProjectToolBridge(projectId);
-    return pool.callToolRich(name, args);
+    return this.withToolBridgeCall(`project:${projectId}`, async () => {
+      const pool = await this.ensureProjectToolBridge(projectId);
+      return pool.callToolRich(name, args);
+    });
   }
 
   /**
@@ -12690,19 +12859,22 @@ export class ChatManager extends LocalEngineRuntime {
    * project-wide tool surface is exposed.
    */
   private async ensureProjectToolBridge(projectId: string): Promise<McpBridgePool> {
-    const cached = this.projectToolBridges.get(projectId);
-    if (cached) return cached;
-    const gezelId = await this.resolveProjectToolGezel(projectId);
-    if (!gezelId) throw new Error(`no gezel available to scope tools for project ${projectId}`);
-    const gezel = await this.store.getGezel(gezelId);
-    if (!gezel) throw new Error(`gezel not found for project tools: ${gezelId}`);
-    const record = await this.buildEphemeralToolSessionRecord(gezelId, projectId);
-    const sessionOpts = await this.buildSessionOpts(record, gezel.about);
-    // Human-operated terminal → drop role filtering; expose the full surface.
-    sessionOpts.toolAllowlist = undefined;
-    const pool = await McpBridgePool.fromSessionOpts(sessionOpts, '[project-tools]');
-    this.projectToolBridges.set(projectId, pool);
-    return pool;
+    return this.cachedToolBridge(
+      this.projectToolBridges,
+      projectId,
+      `project:${projectId}`,
+      async () => {
+        const gezelId = await this.resolveProjectToolGezel(projectId);
+        if (!gezelId) throw new Error(`no gezel available to scope tools for project ${projectId}`);
+        const gezel = await this.store.getGezel(gezelId);
+        if (!gezel) throw new Error(`gezel not found for project tools: ${gezelId}`);
+        const record = await this.buildEphemeralToolSessionRecord(gezelId, projectId);
+        const sessionOpts = await this.buildSessionOpts(record, gezel.about);
+        // Human-operated terminal → drop role filtering; expose the full surface.
+        sessionOpts.toolAllowlist = undefined;
+        return McpBridgePool.fromSessionOpts(sessionOpts, '[project-tools]');
+      },
+    );
   }
 
   /** Tear down a project's tool bridge pool, if any. */
@@ -12710,6 +12882,7 @@ export class ChatManager extends LocalEngineRuntime {
     const pool = this.projectToolBridges.get(projectId);
     if (!pool) return;
     this.projectToolBridges.delete(projectId);
+    this.toolBridgeUsedAt.delete(`project:${projectId}`);
     try {
       await pool.stop();
     } catch {
@@ -17450,6 +17623,8 @@ export class ChatManager extends LocalEngineRuntime {
       }),
     );
     evidenceLedger?.setCodeProject(Boolean(project && projectHoldsCode(project)));
+    // Only the person's own "Always cite" choice refuses uncited facts.
+    evidenceLedger?.setStrict(factualWriting.reason === 'override');
     // Read once for both surfaces below, so the prompt and the bridge agree.
     const liveLaunchedTask = await this.sessionLaunchedLiveTask(record);
     const promptSurface = await resolveSessionToolSurface({

@@ -19,7 +19,7 @@ import type { ProjectViewProps } from '../types.js';
 import { type DiagramKind, type DiagramMode, DiagramToolbar } from './DiagramToolbar.js';
 import { readDiagramExpansion, writeDiagramExpansion } from './diagram-memory.js';
 import { DIAGRAM_LAYOUT_OPTIONS, type DiagramDrawing, drawingFor } from './diagram-model.js';
-import { diagramLayoutEngine } from './layout-engine.js';
+import { useDiagramLayoutEngine } from './layout-engine.js';
 import '../../../styles/diagram-view.css';
 
 const FOLDER_PREFIX = 'folder:';
@@ -99,8 +99,9 @@ export default function DiagramProjectView({
     () => (shape ? drawingFor(shape, focusing ? focusPath : null) : null),
     [shape, focusing, focusPath],
   );
+  const layoutEngine = useDiagramLayoutEngine();
   const laid = useGraphLayout(drawing?.graph ?? null, DIAGRAM_LAYOUT_OPTIONS, {
-    engine: diagramLayoutEngine(),
+    engine: layoutEngine,
   });
 
   // Draw a layout only with the presentation it was computed for.

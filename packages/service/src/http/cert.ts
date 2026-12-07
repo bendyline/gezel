@@ -14,7 +14,6 @@
  */
 
 import { createHash } from 'node:crypto';
-import { generate as selfsignedGenerate } from 'selfsigned';
 
 export interface LoopbackCert {
   /** PEM-encoded X.509 cert. Public material — safe to write to disk. */
@@ -49,6 +48,8 @@ const CERT_VALIDITY_DAYS = 90;
 export async function generateLoopbackCert(): Promise<LoopbackCert> {
   const now = new Date();
   const notAfter = new Date(now.getTime() + CERT_VALIDITY_DAYS * 24 * 60 * 60 * 1000);
+  // Loaded here: a daemon serving plain loopback HTTP never needs it.
+  const { generate: selfsignedGenerate } = await import('selfsigned');
   const pems = await selfsignedGenerate([{ name: 'commonName', value: 'gezel-loopback' }], {
     keyType: 'rsa',
     keySize: 2048,

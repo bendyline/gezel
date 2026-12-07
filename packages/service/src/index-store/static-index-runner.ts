@@ -1,5 +1,10 @@
 import { Worker } from 'node:worker_threads';
 import { createLogger } from '@bendyline/gezel';
+import { registerWorkerProbe } from '@bendyline/gezel-inference/internal/perf/footprint';
+import {
+  createIdleRelease,
+  idleMsFromEnv,
+} from '@bendyline/gezel-inference/internal/utils/idle-release';
 import { findServiceWorkerEntry } from '@bendyline/gezel-inference/internal/utils/service-worker-entry';
 import { type ContentIndexStats, indexWorkspaceContent } from './content-indexer.js';
 import { IndexStore } from './index-store.js';
@@ -40,6 +45,40 @@ let nextId = 1;
 const pending = new Map<number, PendingRequest>();
 
 /**
+ * How long the worker, with its tree-sitter grammars and SQLite connection
+ * code, stays up between scans. A scan comes with every file change burst, so
+ * a busy project keeps it; a quiet one gives it back.
+ */
+const STATIC_INDEX_IDLE_MS = 5 * 60_000;
+
+const idleRelease = createIdleRelease({
+  idleMs: idleMsFromEnv('GEZEL_STATIC_INDEX_IDLE_MS', STATIC_INDEX_IDLE_MS),
+  isBusy: () => pending.size > 0,
+  release: () => {
+    const idle = worker;
+    if (!idle || pending.size > 0) return;
+    // Detached first, so its exit is not reported as a crash.
+    worker = null;
+    void idle.terminate().catch(() => {});
+  },
+});
+
+registerWorkerProbe('static-index', () => worker !== null);
+
+/** End the worker at service shutdown once its scan (if any) has replied. */
+export async function shutdownStaticIndexWorker(drainMs: number): Promise<void> {
+  idleRelease.cancel();
+  const current = worker;
+  if (!current) return;
+  const deadline = Date.now() + drainMs;
+  while (pending.size > 0 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  if (worker === current) worker = null;
+  await current.terminate().catch(() => {});
+}
+
+/**
  * Run the deterministic file/classification/symbol/SQLite tier away from the
  * service event loop. In embedded dev mode that event loop is Electron's main
  * thread, so an in-process repository refresh freezes window chrome and IPC.
@@ -59,6 +98,7 @@ export async function runStaticIndex(request: StaticIndexRequest): Promise<Conte
   const id = nextId++;
   return new Promise<ContentIndexStats>((resolve, reject) => {
     pending.set(id, { resolve, reject });
+    idleRelease.touch();
     target.postMessage({ id, ...request } satisfies WorkerRequest);
   });
 }
@@ -86,10 +126,14 @@ function ensureWorker(): Worker | null {
   try {
     const next = new Worker(entry);
     next.on('message', onMessage);
-    next.on('error', (error) => onWorkerDown(error.message));
+    // A worker that was retired is no longer ours to report on.
+    next.on('error', (error) => {
+      if (worker === next) onWorkerDown(error.message);
+    });
     next.on('exit', (code) => {
+      if (worker !== next) return;
       if (code !== 0) onWorkerDown(`worker exited with code ${code}`);
-      else if (worker === next) worker = null;
+      else worker = null;
     });
     next.unref();
     worker = next;
@@ -108,6 +152,7 @@ function onMessage(reply: WorkerReply): void {
   const request = pending.get(reply.id);
   if (!request) return;
   pending.delete(reply.id);
+  idleRelease.touch();
   if (reply.error) request.reject(new Error(reply.error));
   else if (reply.stats) request.resolve(reply.stats);
   else request.reject(new Error('static index worker returned no result'));

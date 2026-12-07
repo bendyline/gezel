@@ -459,6 +459,13 @@ export function configRoutes(ctx: ServiceContext): Hono {
         JSON.stringify(updated.nightShift?.modelOverride ?? null);
     const hardReset =
       changedCredentials.length > 0 || hardResetFields.some((f) => body[f] !== undefined);
+    if (
+      updated.localEngineIdleTimeoutMs !== undefined &&
+      updated.localEngineIdleTimeoutMs !== previous.localEngineIdleTimeoutMs
+    ) {
+      // A running engine keeps the window it was built with unless told.
+      ctx.chat.applyEngineIdleTimeout(updated.localEngineIdleTimeoutMs);
+    }
     if (hardReset) {
       await ctx.chat.resetClient();
       invalidateModelsCache();

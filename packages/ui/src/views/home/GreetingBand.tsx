@@ -95,6 +95,7 @@ export function GreetingBand({
   onLeaveStartupReading,
   onTabChange,
   statusReport,
+  statusOutOfDate,
   statusRunning,
   onRunStatusReport,
   nightReview,
@@ -116,6 +117,12 @@ export function GreetingBand({
   onLeaveStartupReading?: () => void;
   onTabChange: (tab: HomeGreetingTab) => void;
   statusReport?: MeesterStatusReport | null;
+  /**
+   * Something the report describes as waiting on the person has been settled
+   * since it was written. Its headline gives way to the greeting, and the
+   * panel says it is out of date until the next report.
+   */
+  statusOutOfDate?: boolean;
   statusRunning?: boolean;
   onRunStatusReport?: () => void;
   /** Last night's review, when fresh and non-empty (parent applies decay). */
@@ -339,13 +346,14 @@ export function GreetingBand({
                   <>
                     <HomeIntroDate now={now} />
                     <HomeHeadline
-                      statusReport={report}
+                      statusReport={statusOutOfDate ? null : report}
                       greeting={greeting}
                       onCtaClick={handleCta}
                     />
                     {report ? (
                       <StatusReportPanel
                         report={report}
+                        outOfDate={statusOutOfDate ?? false}
                         running={statusRunning ?? false}
                         {...(onRunStatusReport ? { onRefresh: onRunStatusReport } : {})}
                       />

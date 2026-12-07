@@ -30,6 +30,8 @@ export interface ProjectContext {
   voormanName: string | null;
   openTasks: Task[];
   pendingQuestions: number;
+  /** Ids of the pending questions counted in `pendingQuestions`. */
+  pendingQuestionIds: string[];
   events: HistoryEvent[];
   sessionTitles: string[];
 }
@@ -74,6 +76,8 @@ export async function collectProjectContexts(
         .catch(() => [] as HistoryEvent[]),
       deps.store.listSessions({ projectId: project.id }).catch(() => []),
     ]);
+    // "Your work is ready" cards ask nothing of anyone.
+    const pending = questions.filter((q) => !q.answer && q.intent?.kind !== 'task-finished');
     const voorman = project.voormanGezelId
       ? await deps.store.getGezel(project.voormanGezelId).catch(() => null)
       : null;
@@ -90,9 +94,8 @@ export async function collectProjectContexts(
             unattendedNightWork(t, tasks.find((p) => p.ref === t.parentTaskRef) ?? null) === null,
         )
         .slice(0, MAX_TASKS_PER_PROJECT),
-      // "Your work is ready" cards ask nothing of anyone.
-      pendingQuestions: questions.filter((q) => !q.answer && q.intent?.kind !== 'task-finished')
-        .length,
+      pendingQuestions: pending.length,
+      pendingQuestionIds: pending.map((q) => q.id),
       events: rawEvents
         .filter((e) => !opts.excludeEventKinds.includes(e.kind))
         .filter((e) => {

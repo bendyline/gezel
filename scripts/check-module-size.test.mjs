@@ -31,6 +31,7 @@ test('fails on a synthetic oversized file and passes a small one', async () => {
     const failures = await checkModuleSizes({
       rootDir,
       threshold: 50,
+      raised: new Map(),
       grandfathered: new Map(),
     });
     assert.equal(failures.length, 1);
@@ -50,6 +51,7 @@ test('enforces the grandfathered ceiling instead of the flat threshold', async (
       rootDir,
       threshold: 50,
       headroom: 1.1,
+      raised: new Map(),
       grandfathered: new Map([
         ['packages/demo/src/legacy.ts', 100],
         ['packages/demo/src/runaway.ts', 100],
@@ -69,6 +71,7 @@ test('ratchets down: a shrunken grandfathered file must lower its baseline', asy
       rootDir,
       threshold: 50,
       headroom: 1.1,
+      raised: new Map(),
       grandfathered: new Map([['packages/demo/src/improved.ts', 100]]),
     });
     assert.equal(failures.length, 1);
@@ -87,6 +90,7 @@ test('a grandfathered file that drops under the threshold must lose its entry', 
     const failures = await checkModuleSizes({
       rootDir,
       threshold: 50,
+      raised: new Map(),
       grandfathered: new Map([['packages/demo/src/graduated.ts', 100]]),
     });
     assert.equal(failures.length, 1);
@@ -99,12 +103,53 @@ test('a grandfathered file that drops under the threshold must lose its entry', 
   }
 });
 
+test('a raised limit replaces the threshold and never ratchets', async () => {
+  const rootDir = await makeFixture({
+    'packages/demo/src/root.ts': 80,
+    'packages/demo/src/slim-root.ts': 10,
+    'packages/demo/src/runaway-root.ts': 101,
+  });
+  try {
+    const failures = await checkModuleSizes({
+      rootDir,
+      threshold: 50,
+      grandfathered: new Map(),
+      raised: new Map([
+        ['packages/demo/src/root.ts', 100],
+        ['packages/demo/src/slim-root.ts', 100],
+        ['packages/demo/src/runaway-root.ts', 100],
+      ]),
+    });
+    assert.equal(failures.length, 1);
+    assert.match(failures[0], /runaway-root\.ts: 101 lines exceeds its raised limit 100/);
+  } finally {
+    await rm(rootDir, { recursive: true, force: true });
+  }
+});
+
+test('a stale raised limit for a deleted file fails', async () => {
+  const rootDir = await makeFixture({ 'packages/demo/src/present.ts': 10 });
+  try {
+    const failures = await checkModuleSizes({
+      rootDir,
+      threshold: 50,
+      grandfathered: new Map(),
+      raised: new Map([['packages/demo/src/deleted.ts', 100]]),
+    });
+    assert.equal(failures.length, 1);
+    assert.match(failures[0], /deleted\.ts: has a raised limit but no longer exists/);
+  } finally {
+    await rm(rootDir, { recursive: true, force: true });
+  }
+});
+
 test('a stale grandfather entry for a deleted file fails', async () => {
   const rootDir = await makeFixture({ 'packages/demo/src/present.ts': 10 });
   try {
     const failures = await checkModuleSizes({
       rootDir,
       threshold: 50,
+      raised: new Map(),
       grandfathered: new Map([['packages/demo/src/deleted.ts', 100]]),
     });
     assert.equal(failures.length, 1);

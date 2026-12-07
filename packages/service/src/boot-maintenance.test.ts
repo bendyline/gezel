@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type BootMaintenanceDeps, startBootMaintenance } from './boot-maintenance.js';
 
-vi.mock('@bendyline/gezel-inference/internal/memory/embeddings', () => ({
-  warmEmbeddings: vi.fn(async () => false),
-}));
-
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
@@ -44,8 +40,10 @@ describe('boot maintenance', () => {
     vi.advanceTimersByTime(40_000);
     expect(deps.store.refreshStartupHome).toHaveBeenCalledOnce();
     expect(deps.chat.runIdleSummarizationSweep).toHaveBeenCalledOnce();
-    vi.advanceTimersByTime(4 * 60_000);
+    // Idle sessions and tool bridges are swept every minute.
     expect(deps.chat.releaseIdleSessions).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(4 * 60_000);
+    expect(deps.chat.releaseIdleSessions).toHaveBeenCalledTimes(5);
     // Finished conversations are read into memory five minutes in, then hourly.
     expect(deps.chat.runMemoryCatchUp).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(60 * 60_000);

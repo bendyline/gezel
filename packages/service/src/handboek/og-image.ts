@@ -1,7 +1,7 @@
-import { type Theme, markdownToDoc } from '@bendyline/squisq/doc';
-import { parseMarkdown } from '@bendyline/squisq/markdown';
+import type { Theme } from '@bendyline/squisq/doc';
 import type { ContentContainer } from '@bendyline/squisq/storage';
 import { runWithManagedBrowser } from '../rendering/managed-browser.js';
+import { markdownToDoc, parseMarkdown } from '../squisq-lazy.js';
 
 /**
  * Open Graph cards for Handboek pages: one poster-shaped PNG per article,

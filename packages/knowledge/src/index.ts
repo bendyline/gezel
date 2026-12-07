@@ -50,5 +50,8 @@ export type {
   KnowledgeRegistryEntry,
   KnowledgeRegistryIndex,
 } from '@bendyline/gezk';
+// The files a profile's model needs, for consumers that verify or prune them
+// without loading another copy of the gezk schemas through @bendyline/gezel.
+export { embeddingProfileArtifacts } from '@bendyline/gezk';
 
 export type { SpatialMatch, DocumentLocationRow } from './reader/spatial-index.js';

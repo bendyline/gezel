@@ -172,18 +172,30 @@ export function KeepAliveHost({
     setKept(arrangeFor(kept, showing, { hiddenLimit, now: Date.now() }));
   }
 
-  useEffect(
-    () =>
-      setVisibleInterval(
-        () =>
-          setKept((current) => {
-            const views = withoutExpired(current.views, Date.now());
-            return views === current.views ? current : { ...current, views };
-          }),
-        60_000,
-      ),
-    [],
-  );
+  useEffect(() => {
+    const expire = () =>
+      setKept((current) => {
+        const views = withoutExpired(current.views, Date.now());
+        return views === current.views ? current : { ...current, views };
+      });
+    const stopTicking = setVisibleInterval(expire, 60_000);
+    // The interval does not tick while the window is hidden, so a window
+    // closed to the tray kept every hidden view until it was opened again.
+    // One timeout covers that: every view hidden before the window was is
+    // past its time when it fires (docs/footprint.md).
+    let whileHidden: ReturnType<typeof setTimeout> | null = null;
+    const onVisibility = () => {
+      if (whileHidden) clearTimeout(whileHidden);
+      whileHidden =
+        document.visibilityState === 'hidden' ? setTimeout(expire, HIDDEN_FOR_MS) : null;
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stopTicking();
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (whileHidden) clearTimeout(whileHidden);
+    };
+  }, []);
 
   useEffect(() => {
     const onDeleted = (event: Event) =>

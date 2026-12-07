@@ -1,3 +1,4 @@
+import { parseEventTypeFilter } from '../event-type-filter.js';
 import type { ChatEventBus } from './chat-events.js';
 import { encodeText } from './files.js';
 
@@ -15,6 +16,7 @@ export function portableEventStream(
         if (!closed) controller.enqueue(encodeText(value));
       };
       const sendEvent = (event: unknown) => send(`data: ${JSON.stringify(event)}\n\n`);
+      const types = parseEventTypeFilter(url.searchParams.get('types'));
       const unsubscribe =
         url.pathname === '/events/chat'
           ? eventBus.subscribe(url.searchParams.get('session') ?? '', sendEvent)
@@ -22,7 +24,10 @@ export function portableEventStream(
             ? eventBus.subscribeProject(url.searchParams.get('project') ?? '', sendEvent)
             : url.pathname === '/events/chat/gezel'
               ? eventBus.subscribeGezel(url.searchParams.get('gezel') ?? '', sendEvent)
-              : eventBus.subscribeAll(sendEvent);
+              : eventBus.subscribeAll((envelope) => {
+                  if (types && !types.has(envelope.event.type)) return;
+                  sendEvent(envelope);
+                });
       const ping = setInterval(() => send(': heartbeat\n\n'), 2000);
       const abort = () => stop();
       stop = (close = true) => {

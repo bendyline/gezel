@@ -5,9 +5,10 @@ import { api } from '../api.js';
  * Inline audio player for tool-call attachments.
  *
  * Loads the artifact blob via the authenticated client (same auth
- * fence as ToolImageThumbnail), wires it to a hidden `<audio>`
- * element, and renders a play/pause + scrubber UI. Revokes the
- * object URL on unmount so we don't leak per-render.
+ * fence as ToolImageThumbnail) when Play is first pressed, wires it to a
+ * hidden `<audio>` element, and renders a play/pause + scrubber UI.
+ * Loading on play keeps a history full of narration from holding every
+ * clip at once (docs/footprint.md). Revokes the object URL on unmount.
  */
 export function AudioPlayer({
   projectId,
@@ -26,8 +27,10 @@ export function AudioPlayer({
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [resolvedDuration, setResolvedDuration] = useState<number | undefined>(durationSeconds);
+  const [requested, setRequested] = useState(false);
 
   useEffect(() => {
+    if (!requested) return;
     let revoked = false;
     let url: string | null = null;
     void (async () => {
@@ -44,11 +47,20 @@ export function AudioPlayer({
       revoked = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [projectId, path]);
+  }, [requested, projectId, path]);
+
+  // The first press loads the clip; it starts as soon as the element has it.
+  useEffect(() => {
+    if (src) void audioRef.current?.play().catch(() => {});
+  }, [src]);
 
   const togglePlay = () => {
+    if (!requested) {
+      setRequested(true);
+      return;
+    }
     const el = audioRef.current;
-    if (!el) return;
+    if (!el || !src) return;
     if (el.paused) {
       void el.play().catch(() => {});
     } else {
@@ -70,9 +82,10 @@ export function AudioPlayer({
       <button
         type="button"
         className="tool-audio-play"
-        aria-label={playing ? 'Pause' : 'Play'}
+        aria-label={playing ? 'Pause' : requested && !src ? 'Loading' : 'Play'}
+        aria-busy={requested && !src}
         onClick={togglePlay}
-        disabled={!src}
+        disabled={requested && !src}
       >
         {playing ? (
           <svg

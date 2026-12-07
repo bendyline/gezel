@@ -51,6 +51,20 @@ export function reconcileEmbedModel(db: SqliteDriver, vecAvailable: boolean): vo
  * image_embed_state gate (the tier re-embeds lazily). Face vectors are NOT
  * touched — the face embedder is a separate pinned model with its own catalog.
  */
+/** Whether both reconciles below would find nothing to do; reads only. */
+export function embedModelsCurrent(db: SqliteDriver): boolean {
+  const stored = new Map(
+    db
+      .prepare("SELECT key, value FROM meta WHERE key IN ('embed_model', 'image_embed_model')")
+      .all<{ key: string; value: string }>()
+      .map((row) => [row.key, row.value]),
+  );
+  return (
+    stored.get('embed_model') === embedProfileId() &&
+    stored.get('image_embed_model') === imageEmbedModelId()
+  );
+}
+
 export function reconcileImageEmbedModel(db: SqliteDriver): void {
   const current = imageEmbedModelId();
   const stored = db

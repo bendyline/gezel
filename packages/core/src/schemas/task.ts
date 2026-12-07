@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MIN_TASK_DESCRIPTION_LENGTH } from '../craftbook-launch.js';
 import { TASK_EXECUTION_MODES } from '../generalist-mode.js';
+import { parseTaskRef } from '../task-ref.js';
 import { TASK_STRATEGIES } from '../task-strategy.js';
 import { TaskAssigneeSchema } from './assignee.js';
 import { CraftbookContractSchema } from './craftbook-contract.js';
@@ -1326,22 +1327,7 @@ export type UpdateTaskNoteResponse = z.infer<typeof UpdateTaskNoteResponseSchema
 
 /* ─── Helpers ─────────────────────────────────────────────────────────── */
 
-/** Build the stable `projectId/num` ref string used across UI, MCP, HTTP. */
-export function taskRef(projectId: string, num: number): string {
-  return `${projectId}/${num}`;
-}
-
-/** Parse a `projectId/num` ref. Returns null if the shape doesn't match. */
-export function parseTaskRef(ref: string): { projectId: string; num: number } | null {
-  const idx = ref.lastIndexOf('/');
-  if (idx < 0 || idx === ref.length - 1) return null;
-  const projectId = ref.slice(0, idx);
-  const numStr = ref.slice(idx + 1);
-  if (!projectId) return null;
-  const num = Number.parseInt(numStr, 10);
-  if (!Number.isFinite(num) || num <= 0 || String(num) !== numStr) return null;
-  return { projectId, num };
-}
+export { parseTaskRef, taskRef } from '../task-ref.js';
 
 /** Canonical `projectId/num` task reference accepted at API/tool boundaries. */
 export const TaskRefSchema = z.string().refine((ref) => parseTaskRef(ref) !== null, {

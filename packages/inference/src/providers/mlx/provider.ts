@@ -604,6 +604,11 @@ export class MlxProvider implements LLMProvider {
     return this.numCtx;
   }
 
+  /** See `LLMProvider.setEngineIdleTimeout`; the freeze stage stays at half. */
+  setEngineIdleTimeout(idleMs: number): void {
+    this.supervisor?.setIdleTimeouts({ idleMs, freezeMs: Math.floor(idleMs / 2) });
+  }
+
   /** See `LLMProvider.plannedReservationBytes`. */
   plannedReservationBytes(): number | undefined {
     return this.plannedReservation;

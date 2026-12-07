@@ -525,7 +525,24 @@ export class SearchService {
 
   // ── catalog ────────────────────────────────────────────────────────────
 
+  private catalogDropTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * Forget the catalog a minute after the last search. It holds three strings
+   * per indexed file across every project, and a search box typed into once
+   * an hour ago should not keep it; the next search rebuilds it.
+   */
+  private scheduleCatalogDrop(): void {
+    if (this.catalogDropTimer) clearTimeout(this.catalogDropTimer);
+    this.catalogDropTimer = setTimeout(() => {
+      this.catalogDropTimer = null;
+      if (!this.catalogBuilding) this.catalog = null;
+    }, 60_000);
+    this.catalogDropTimer.unref?.();
+  }
+
   private async getCatalog(): Promise<CatalogEntry[]> {
+    this.scheduleCatalogDrop();
     const fresh = this.catalog && Date.now() - this.catalogBuiltAt < CATALOG_TTL_MS;
     if (fresh) return this.catalog!;
     if (this.catalogBuilding) return this.catalogBuilding;

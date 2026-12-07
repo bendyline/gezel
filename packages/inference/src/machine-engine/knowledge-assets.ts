@@ -56,6 +56,7 @@ import { loadKnowledgeTrustAnchors } from '../knowledge/trust-anchors.js';
 import { ChatModelInstallRegistry } from '../models/install-registry.js';
 import { SHARED_ASSETS_ENV } from '../models/storage-roots.js';
 import { downloadWithRetry } from '../utils/download-with-retry.js';
+import { sha256File } from '../utils/sha256-file.js';
 
 const log = createLogger('knowledge-assets');
 
@@ -660,13 +661,6 @@ async function assertKnowledgePathContained(root: string, target: string): Promi
   }
 }
 
-async function hashFile(path: string): Promise<string> {
-  const hasher = createHash('sha256');
-  await new Promise<void>((resolveHash, reject) => {
-    const stream = createReadStream(path, { highWaterMark: 16 * 1024 * 1024 });
-    stream.on('data', (chunk) => hasher.update(chunk));
-    stream.on('end', () => resolveHash());
-    stream.on('error', reject);
-  });
-  return hasher.digest('hex');
+function hashFile(path: string): Promise<string> {
+  return sha256File(path);
 }

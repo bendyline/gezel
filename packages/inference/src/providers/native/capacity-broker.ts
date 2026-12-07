@@ -650,8 +650,7 @@ export function availableSystemRamBytes(): number {
   const cap = totalMemoryBytes() * 0.9;
   try {
     if (process.platform === 'darwin') {
-      const out = execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 3_000 });
-      const parsed = parseVmStatAvailableBytes(out);
+      const parsed = recentVmStatAvailableBytes();
       if (parsed !== null)
         return capToContainer(Math.max(Math.min(parsed, cap), freeMemoryBytes()));
     } else if (process.platform === 'linux') {
@@ -663,6 +662,24 @@ export function availableSystemRamBytes(): number {
     // Probe failure falls through to the conservative number.
   }
   return freeMemoryBytes();
+}
+
+const VM_STAT_REUSE_MS = 1_000;
+let vmStatReading: { at: number; bytes: number | null } | null = null;
+
+/**
+ * `vm_stat` runs synchronously on the daemon's thread, and an admission
+ * decision reads capacity several times in a row. One reading serves a
+ * second (docs/footprint.md).
+ */
+function recentVmStatAvailableBytes(): number | null {
+  const now = Date.now();
+  if (vmStatReading && now - vmStatReading.at >= 0 && now - vmStatReading.at < VM_STAT_REUSE_MS) {
+    return vmStatReading.bytes;
+  }
+  const out = execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 3_000 });
+  vmStatReading = { at: now, bytes: parseVmStatAvailableBytes(out) };
+  return vmStatReading.bytes;
 }
 
 /** Pure vm_stat parser (exported for tests). Returns null when the output

@@ -25,6 +25,17 @@ import type { SpatialMatch } from '@bendyline/gezel-knowledge';
 
 type OpenHandle = CatalogHandle & { catalogId: string };
 
+/**
+ * Vector data a prewarm may load across every mounted catalog together. A
+ * search can still load a shard it needs beyond this (each catalog keeps its
+ * own cap), but warming ahead of time never holds more than this in total.
+ */
+const PREWARM_BUDGET_BYTES = 256 * 1024 * 1024;
+
+/** A catalog unsearched this long gives its vector data back. */
+const VECTOR_IDLE_MS = 15 * 60_000;
+const VECTOR_IDLE_CHECK_MS = 60_000;
+
 export interface MountSpec {
   /** `publisherId/catalogId` — stable across versions. */
   key: string;
@@ -134,12 +145,46 @@ export async function createInProcessCatalogHost(): Promise<KnowledgeCatalogHost
     '@bendyline/gezel-knowledge'
   );
   const handles = new Map<string, OpenHandle>();
+  /** When each catalog last served a search or warm-up, wall clock. */
+  const lastUsed = new Map<string, number>();
+  let idleTimer: ReturnType<typeof setInterval> | null = null;
+
+  const residentBytes = (): number => {
+    let bytes = 0;
+    for (const handle of handles.values()) bytes += handle.residentVectorBytes();
+    return bytes;
+  };
+
+  // Plain wall clock: this runs in the knowledge worker, which loads none of
+  // core, and a nap only releases vectors that a later search reloads.
+  const releaseIdleVectors = (): void => {
+    const now = Date.now();
+    let held = 0;
+    for (const [key, handle] of handles) {
+      const resident = handle.residentVectorBytes();
+      if (resident === 0) continue;
+      if (now - (lastUsed.get(key) ?? 0) >= VECTOR_IDLE_MS) handle.releaseVectors();
+      else held += resident;
+    }
+    if (held === 0 && idleTimer) {
+      clearInterval(idleTimer);
+      idleTimer = null;
+    }
+  };
+
+  const markUsed = (key: string): void => {
+    lastUsed.set(key, Date.now());
+    if (idleTimer) return;
+    idleTimer = setInterval(releaseIdleVectors, VECTOR_IDLE_CHECK_MS);
+    idleTimer.unref?.();
+  };
 
   const searchImpl = (request: GlobalSearchRequest): GlobalSearchResponse => {
     const keys = request.catalogKeys ?? [...handles.keys()];
     const active = keys
       .map((key) => ({ key, handle: handles.get(key) }))
       .filter((e): e is { key: string; handle: OpenHandle } => Boolean(e.handle));
+    for (const { key } of active) markUsed(key);
 
     const spatial = new Map(
       active.map(({ key, handle }) => [
@@ -277,14 +322,21 @@ export async function createInProcessCatalogHost(): Promise<KnowledgeCatalogHost
     unmount: async (key) => {
       handles.get(key)?.close();
       handles.delete(key);
+      lastUsed.delete(key);
     },
     mounted: async () => [...handles.keys()],
     prewarm: async (key) => {
       const handle = mustGet(handles, key);
+      markUsed(key);
       let loaded = 0;
       // Stop if the catalog is unmounted mid-warm: a closed handle would
-      // reopen its shard connections to load the next one.
-      while (handles.get(key) === handle && handle.prewarmNextShard()) {
+      // reopen its shard connections to load the next one. Stop too once the
+      // catalogs together hold the prewarm budget.
+      while (
+        handles.get(key) === handle &&
+        residentBytes() < PREWARM_BUDGET_BYTES &&
+        handle.prewarmNextShard()
+      ) {
         loaded++;
         // Yield between shards so searches queued behind a large catalog's
         // warm-up are answered instead of waiting for all of it.
@@ -308,8 +360,11 @@ export async function createInProcessCatalogHost(): Promise<KnowledgeCatalogHost
     assetFile: async (key, path) => mustGet(handles, key).assetFile(path),
     search: async (request) => searchImpl(request),
     dispose: async () => {
+      if (idleTimer) clearInterval(idleTimer);
+      idleTimer = null;
       for (const handle of handles.values()) handle.close();
       handles.clear();
+      lastUsed.clear();
     },
   };
 }

@@ -38,9 +38,9 @@ import {
   valuesSubsetOf,
   wrapperReturnHint,
 } from '@bendyline/gezel/checks';
-import ts from 'typescript';
 import { parseFrontmatter } from '../index-store/frontmatter.js';
 import { MOLEN_CHECK_UNAVAILABLE, checkMolenDocument } from '../molen/documents.js';
+import { typescript } from '../typescript-lazy.js';
 import { lineReviewVerdictOutcome } from './review-verdict.js';
 
 /**
@@ -684,6 +684,7 @@ async function evalCheckInner(
           ...(v.firstError ? { evidence: { firstError: v.firstError } } : {}),
         };
       }
+      const ts = typescript();
       const out = ts.transpileModule(content, {
         reportDiagnostics: true,
         fileName: c.file,

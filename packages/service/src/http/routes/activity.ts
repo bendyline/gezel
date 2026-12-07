@@ -33,7 +33,7 @@ export function activityRoutes(ctx: ServiceContext): Hono {
         [...sessionIds]
           .filter((id) => !knownSessions.has(id))
           .map(async (id) => {
-            const session = await ctx.store.findSessionById(id);
+            const session = await ctx.store.readSessionSnapshot(id);
             return session
               ? {
                   sessionId: session.id,

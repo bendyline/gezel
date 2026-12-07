@@ -10,7 +10,6 @@
  * security policy, so an index pass can never start a 500 MB fetch.
  */
 
-import { createLogger } from '@bendyline/gezel';
 import {
   PipelineLoadError,
   isRetryablePipelineLoadFailure,
@@ -21,6 +20,7 @@ import {
   isMissingModule,
 } from '@bendyline/gezel-inference/internal/transformers-cache';
 import { profileUnitVector } from '@bendyline/gezel-knowledge';
+import { createLogger } from '@bendyline/gezel/base';
 import { MEDIA_SEARCH_PROFILE } from '../media-search/profile.js';
 import { ImageDecodeError, decodeImage, readBoundedImageFile, rgbaToRgb } from './image-pixels.js';
 import { type MediaEncoder, type MediaModality, loadMediaEncoder } from './media-embed-core.js';

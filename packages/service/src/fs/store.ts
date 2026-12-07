@@ -3895,7 +3895,16 @@ export class Store {
     removedWorkspace: boolean;
     workspaceSource: 'workingDir' | 'githubCheckout' | 'internal';
   }> {
-    return this.projectUpdateLocks.run(id, () => this.deleteProjectUnlocked(id, opts));
+    try {
+      return await this.projectUpdateLocks.run(id, () => this.deleteProjectUnlocked(id, opts));
+    } finally {
+      this.taskFiles.invalidateTaskListing();
+    }
+  }
+
+  /** The task folders changed outside the task store (a restore, a move): list them again. */
+  invalidateTaskListing(): void {
+    this.taskFiles.invalidateTaskListing();
   }
 
   private async deleteProjectUnlocked(
@@ -5793,6 +5802,7 @@ export class Store {
     // new one is at the target path, never an in-between zeroed file.
     await writeFileAtomic(path, `${JSON.stringify(session, null, 2)}\n`);
     this.taskSessions.note(session.gezelId, session.id, session.taskRef);
+    this.sessionOwners.set(session.id, session.gezelId);
     this.notifySessionChange({ type: 'write', gezelId: session.gezelId, sessionId: session.id });
     if (!this.engineOnly) await this.startupHome.cacheSession(session).catch(() => {});
   }
@@ -5949,14 +5959,47 @@ export class Store {
   }
 
   /**
-   * Locate a session by id without knowing which gezel owns it. Scans every
-   * gezel's `sessions/` directory. Acceptable for a local app.
+   * Locate a session by id without knowing which gezel owns it: the owner
+   * remembered for that id when its file is still there, else a look in
+   * every gezel's `sessions/` folder.
    */
   async findSessionById(sessionId: string): Promise<ChatSession | null> {
-    const gezelIds = await safeReaddir(gezelPaths(this.home, this.external).gezels);
-    for (const gezelId of gezelIds) {
-      const hit = await this.getSession(gezelId, sessionId);
-      if (hit) return hit;
+    const owner = await this.sessionOwner(sessionId);
+    return owner ? this.getSession(owner, sessionId) : null;
+  }
+
+  /**
+   * A session for reading only. An unchanged file is not read or parsed
+   * again, which matters because Activity and the request tracker look up
+   * every thread they show on each poll (docs/footprint.md). The record is
+   * shared with other readers: never change it; use {@link getSession} for a
+   * copy to edit and write back.
+   */
+  async readSessionSnapshot(sessionId: string): Promise<ChatSession | null> {
+    const owner = await this.sessionOwner(sessionId);
+    if (!owner) return null;
+    const path = gezelSessionFile(this.home, owner, sessionId, this.external);
+    return this.timelineSessionCache.read(path, () =>
+      this.readSessionFile(path, `${owner}/${sessionId}`),
+    );
+  }
+
+  /** Which gezel's folder holds each session id seen; a hint, checked before use. */
+  private readonly sessionOwners = new Map<string, string>();
+
+  private async sessionOwner(sessionId: string): Promise<string | null> {
+    const exists = (gezelId: string) =>
+      stat(gezelSessionFile(this.home, gezelId, sessionId, this.external)).then(
+        (info) => info.isFile(),
+        () => false,
+      );
+    const known = this.sessionOwners.get(sessionId);
+    if (known && (await exists(known))) return known;
+    if (known) this.sessionOwners.delete(sessionId);
+    for (const gezelId of await safeReaddir(gezelPaths(this.home, this.external).gezels)) {
+      if (!(await exists(gezelId))) continue;
+      this.sessionOwners.set(sessionId, gezelId);
+      return gezelId;
     }
     return null;
   }
@@ -5970,6 +6013,7 @@ export class Store {
     }
     await this.deleteSessionWireTranscript(gezelId, sessionId);
     this.taskSessions.forget(gezelId, sessionId);
+    if (this.sessionOwners.get(sessionId) === gezelId) this.sessionOwners.delete(sessionId);
     this.notifySessionChange({ type: 'delete', gezelId, sessionId });
   }
 

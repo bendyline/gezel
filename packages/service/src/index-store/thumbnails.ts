@@ -11,25 +11,17 @@ import {
   utimes,
   writeFile,
 } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { createLogger } from '@bendyline/gezel';
-import {
-  MAX_IMAGE_BYTES,
-  type RgbImage,
-  decodeImage,
-  resizeBicubic,
-  resizeBilinear,
-  rgbaToRgb,
-} from '../memory/image-pixels.js';
+import { jpegFromImage } from '../blocking/pool.js';
+import { MAX_IMAGE_BYTES } from '../memory/image-pixels.js';
 import { readImageMeta } from './image-meta.js';
 import { toDecodableRaster } from './raster-normalize.js';
 
 const log = createLogger('index');
 const execFileAsync = promisify(execFile);
-const jpeg = createRequire(import.meta.url)('jpeg-js') as typeof import('jpeg-js');
 
 /** Thumbnail widths served; a request snaps up to the next one so the cache stays small. */
 export const THUMB_WIDTHS = [160, 320, 640] as const;
@@ -145,12 +137,14 @@ async function makeThumbnail(
   if (!raster) return null;
   try {
     if ((await stat(raster.path)).size > MAX_IMAGE_BYTES) return null;
-    const image = rgbaToRgb(decodeImage(await readFile(raster.path)));
-    const scale = Math.min(1, width / Math.max(image.width, image.height));
-    const w = Math.max(1, Math.round(image.width * scale));
-    const h = Math.max(1, Math.round(image.height * scale));
-    const small = scale < 1 ? resizeBilinear(image, w, h) : image;
-    return { bytes: encodeJpeg(small, JPEG_QUALITY), mimeType: 'image/jpeg', cache: true };
+    // Decoding and encoding in JavaScript held the event loop for a quarter
+    // second or more per photo, so it runs on a pool thread (docs/footprint.md).
+    const bytes = await jpegFromImage(await readFile(raster.path), {
+      maxEdge: width,
+      quality: JPEG_QUALITY,
+      filter: 'bilinear',
+    });
+    return { bytes, mimeType: 'image/jpeg', cache: true };
   } catch (err) {
     log.debug(
       `[index] thumbnail decode failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -200,28 +194,15 @@ export async function makePhotoRendition(
     }
   }
   try {
-    const image = rgbaToRgb(decodeImage(source));
-    const scale = Math.min(1, maxEdge / Math.max(image.width, image.height));
-    const w = Math.max(1, Math.round(image.width * scale));
-    const h = Math.max(1, Math.round(image.height * scale));
-    return encodeJpeg(scale < 1 ? resizeBicubic(image, w, h) : image, ALBUM_JPEG_QUALITY);
+    return await jpegFromImage(source, {
+      maxEdge,
+      quality: ALBUM_JPEG_QUALITY,
+      filter: 'bicubic',
+    });
   } catch (err) {
     log.debug(`[index] photo copy failed: ${err instanceof Error ? err.message : String(err)}`);
     return null;
   }
-}
-
-/** RGB pixels to a baseline JPEG; no EXIF, so no rotation flag or location. */
-function encodeJpeg(image: RgbImage, quality: number): Buffer {
-  const { width: w, height: h } = image;
-  const rgba = new Uint8Array(w * h * 4);
-  for (let i = 0, j = 0; i < w * h; i++, j += 3) {
-    rgba[i * 4] = image.data[j]!;
-    rgba[i * 4 + 1] = image.data[j + 1]!;
-    rgba[i * 4 + 2] = image.data[j + 2]!;
-    rgba[i * 4 + 3] = 255;
-  }
-  return Buffer.from(jpeg.encode({ data: rgba, width: w, height: h }, quality).data);
 }
 
 /** `sips` resamples on the long edge and upscales, so callers pass only photos larger than `edge`. */

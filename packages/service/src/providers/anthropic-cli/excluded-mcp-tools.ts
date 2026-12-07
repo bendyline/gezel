@@ -23,7 +23,7 @@
  *
  * Filtering happens at MCP-registration time via `GEZEL_MCP_EXCLUDE` —
  * the gezel-mcp server's `server.tool` patcher in
- * `packages/mcp/src/server.ts` returns no-op stubs for excluded names so
+ * `packages/mcp/src/session-server.ts` returns no-op stubs for excluded names so
  * they never appear in the `tools/list` response.
  */
 export const CLAUDE_CLI_EXCLUDED_MCP_TOOLS = [

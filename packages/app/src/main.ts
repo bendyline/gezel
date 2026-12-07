@@ -20,27 +20,28 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import {
-  type FatalProcessErrorSource,
-  GEZEL_URL_SCHEME,
-  GEZEL_VERSION,
-  type GezelDeepLink,
-  type GezmodelImportProgress,
-  type ReferenceFileLocationRequest,
-  ReferenceFileLocationRequestSchema,
-  installProcessErrorHandlers,
-  saveCopyFileName,
-  writeProcessOutput,
+import type {
+  FatalProcessErrorSource,
+  GezelDeepLink,
+  GezmodelImportProgress,
+  ReferenceFileLocationRequest,
 } from '@bendyline/gezel';
 import {
   GezelClient,
   createTrustingFetch,
   modelBytesFromResponse,
   portableGezmodelFilename,
-  streamAllChatEvents,
+  streamChatEnvelopesOfTypes,
   writeModelBundleResponse,
 } from '@bendyline/gezel-client/node';
+import {
+  GEZEL_URL_SCHEME,
+  installProcessErrorHandlers,
+  saveCopyFileName,
+  writeProcessOutput,
+} from '@bendyline/gezel/base';
 import { gezelPaths } from '@bendyline/gezel/paths';
+import { ReferenceFileLocationRequestSchema } from '@bendyline/gezel/shell';
 import { devDependencies } from '../package.json';
 import {
   registerAmbientDisplayIpc,
@@ -67,6 +68,7 @@ import {
   normalizedDocumentUrl,
   previewExternalServicesForFrame,
 } from './electron-boundaries.js';
+import { createHiddenWindowRelease, hiddenWindowReleaseMs } from './hidden-window-release.js';
 import { createLoopbackCertificatePin } from './loopback-certificate-pin.js';
 import { mainProcessIssueUrl } from './main-process-errors.js';
 import { publishExportedBundle, verifyUnlessSkipped } from './model-bundle-export.js';
@@ -88,7 +90,11 @@ import { StartupHomeHost } from './startup-home.js';
 import { type StoreBuildInfo, detectStoreBuild } from './store-build.js';
 import { redirectAsarToUnpacked } from './supervisor/extract-bundle.js';
 import { type Connection, autostartDefinition, connectOrStart } from './supervisor/index.js';
-import { updateActiveTraySessions, waitForTrayActivityRetry } from './tray-activity.js';
+import {
+  TRAY_ACTIVITY_EVENT_TYPES,
+  updateActiveTraySessions,
+  waitForTrayActivityRetry,
+} from './tray-activity.js';
 import { type EngagementMode, TrayController } from './tray.js';
 import { createTrustedIpc } from './trusted-ipc.js';
 import { parseMacUninstallSelection, scheduleMacUninstall } from './uninstaller/macos.js';
@@ -232,6 +238,36 @@ let startupWindowRequested = false;
 // Set true once a real quit is underway (tray "Quit", app menu, before-quit)
 // so the close-to-tray handler lets the window actually close.
 let isQuitting = false;
+/** Set while a window hidden in the tray is being released, so its close proceeds. */
+let releasingHiddenWindow = false;
+/** Holds the page reported over `gezel:release-hold`. */
+const windowReleaseHolds = new Set<string>();
+const hiddenWindowRelease = (() => {
+  const releaseAfterMs = hiddenWindowReleaseMs();
+  if (releaseAfterMs === null) return null;
+  return createHiddenWindowRelease({
+    releaseAfterMs,
+    isHeld: () =>
+      !mainWindow ||
+      mainWindow.isDestroyed() ||
+      mainWindow.isVisible() ||
+      windowReleaseHolds.size > 0 ||
+      mainWindow.webContents.isCurrentlyAudible(),
+    release: releaseHiddenWindow,
+  });
+})();
+
+/**
+ * Close a window that sat hidden in the tray, keeping the app, the tray and
+ * the daemon. Opening Gezel again builds a new window (`ensureWindow`), which
+ * restores the view it showed (docs/footprint.md).
+ */
+function releaseHiddenWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isVisible()) return;
+  console.info('[window] released the window hidden in the tray');
+  releasingHiddenWindow = true;
+  mainWindow.close();
+}
 // When the tray is enabled, whether the window's close button quits the whole
 // app (removing the tray icon) instead of hiding to the tray. Off by default
 // (close-to-tray). Mirrors the `quitOnClose` preference; synced from config.
@@ -242,6 +278,12 @@ let macUninstallInFlight = false;
 let macUninstallDialogRequested = false;
 // Held so the tray's "Check for updates" item can re-trigger a check.
 let autoUpdaterRef: import('electron-updater').AppUpdater | null = null;
+/** Core's `GEZEL_VERSION`, set by tsup.config.ts so main never imports the core root. */
+declare const __GEZEL_CORE_VERSION__: string | undefined;
+const DEV_CORE_VERSION =
+  typeof __GEZEL_CORE_VERSION__ === 'string' ? __GEZEL_CORE_VERSION__ : '0.0.0';
+/** How long after launch the automatic update check starts. */
+const LAUNCH_UPDATE_CHECK_DELAY_MS = 60_000;
 /** The exact app-tagged release selected for the current update check. */
 let appUpdateRelease: PublishedAppRelease | null = null;
 /** Latest updater lifecycle snapshot pushed to every renderer over IPC. */
@@ -402,11 +444,9 @@ app.on('second-instance', (_event, commandLine, workingDirectory) => {
     void queueOpenedModelBundle(path);
   }
   for (const link of findDeepLinkArguments(commandLine)) queueDeepLink(link);
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  }
+  // Launching Gezel again opens it, building a window when a login launch
+  // or a release left none. Before startup there is nothing to show yet.
+  if (startupWindowRequested) void ensureWindow();
 });
 
 // macOS sends Finder double-clicks through open-file, sometimes before ready.
@@ -723,8 +763,8 @@ async function createWindow(): Promise<void> {
     backgroundColor: BRAND_SAGE,
     // Auto-show activates the window on creation (→ focus theft). In E2E we
     // suppress it and call `showInactive()` after construction instead. A
-    // login launch stays hidden until the person opens it from the tray.
-    show: !e2e && !launchHidden,
+    // login launch builds no window until the person opens Gezel.
+    show: !e2e,
     // Park the window off every display in E2E so it's never visible.
     ...(e2e ? { x: -32000, y: -32000 } : {}),
     ...(icon ? { icon } : {}),
@@ -966,14 +1006,20 @@ async function createWindow(): Promise<void> {
   // and drop the tray icon, so we let the close proceed (window-all-closed
   // then quits the app, removing the tray when the process exits).
   mainWindow.on('close', (event) => {
+    if (releasingHiddenWindow) return;
     if (!isQuitting && tray?.active && !quitOnClose && process.platform !== 'darwin') {
       event.preventDefault();
       mainWindow?.hide();
+      hiddenWindowRelease?.hidden();
     }
   });
+  mainWindow.on('show', () => hiddenWindowRelease?.shown());
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    releasingHiddenWindow = false;
+    windowReleaseHolds.clear();
+    hiddenWindowRelease?.shown();
   });
 
   // Open the local Home before the service starts. Fails
@@ -1355,6 +1401,15 @@ appIpc.on('gezel:startup-home:finish', (event, draft: unknown) => {
 // Update IPC. `gezel:update-state` is pushed on every transition; this pull
 // covers a renderer that mounted (or reloaded after a supervisor restart)
 // while an update was already staged.
+// The page holds a hidden window while it does something a person would miss
+// if the window were released (a recording, an export). Named holds, so a
+// component that unmounts releases only its own.
+appIpc.on('gezel:release-hold', (_event, name: unknown, held: unknown) => {
+  if (typeof name !== 'string' || name.length === 0 || name.length > 64) return;
+  if (held === true) windowReleaseHolds.add(name);
+  else windowReleaseHolds.delete(name);
+});
+
 appIpc.handle('gezel:update:state', () => updateState);
 appIpc.handle('gezel:update:install', async () => {
   const delivery = appUpdateDeliveryPolicy(process.platform, {
@@ -1418,13 +1473,6 @@ appIpc.handle('gezel:update:restart', () => {
   relaunchIntoInstalledUpdate();
   return { ok: true as const };
 });
-
-/**
- * Launched by the login item: the first window is created hidden and the app
- * stays in the tray, so the night shift has a running app without a window
- * appearing at every login. Cleared once that window exists.
- */
-let launchHidden = false;
 
 function startAtLoginDeps() {
   return {
@@ -2367,12 +2415,15 @@ function stopTrayActivityMonitoring(): void {
 async function monitorTrayActivity(client: GezelClient, signal: AbortSignal): Promise<void> {
   while (!signal.aborted) {
     try {
-      for await (const envelope of streamAllChatEvents({
-        url: client.allEventsUrl(),
-        headers: client.authHeader(),
-        fetch: client.getFetch(),
-        signal,
-      })) {
+      for await (const envelope of streamChatEnvelopesOfTypes(
+        {
+          url: client.allEventsUrl(),
+          headers: client.authHeader(),
+          fetch: client.getFetch(),
+          signal,
+        },
+        TRAY_ACTIVITY_EVENT_TYPES,
+      )) {
         if (updateActiveTraySessions(trayActiveSessions, envelope)) syncTrayActivity();
       }
     } catch {
@@ -3378,11 +3429,14 @@ app.whenReady().then(async () => {
   // the service bundle and provisions the bundled runtimes on first launch,
   // which is minutes of work on a cold machine; doing this afterwards is what
   // made a fresh install look like it had failed to launch.
-  launchHidden = app.isPackaged && launchedAtLogin(startAtLoginDeps(), process.argv);
+  //
+  // A login launch builds no window at all: the tray, notifications and the
+  // daemon start as usual, and the window is built when the person opens
+  // Gezel. A hidden window would hold a renderer they never asked for
+  // (docs/footprint.md).
+  const startedHidden = app.isPackaged && launchedAtLogin(startAtLoginDeps(), process.argv);
   startupWindowRequested = true;
-  await createWindow();
-  const startedHidden = launchHidden;
-  launchHidden = false;
+  if (!startedHidden) await createWindow();
 
   if (!app.isPackaged && process.env.GEZEL_E2E === '1') {
     const delay = Math.min(
@@ -3406,7 +3460,7 @@ app.whenReady().then(async () => {
         (!app.isPackaged && process.env.GEZEL_SPAWN !== '1'),
       ...(storeBuild.channel ? { storeProfile: true } : {}),
       uiDir: resolveBundledUi(),
-      appVersion: app.isPackaged ? app.getVersion() : GEZEL_VERSION,
+      appVersion: app.isPackaged ? app.getVersion() : DEV_CORE_VERSION,
       logger: {
         info: (m) => {
           console.log(m);
@@ -3427,7 +3481,12 @@ app.whenReady().then(async () => {
     // was created *after* connectOrStart — the user saw nothing appear and
     // read it as a launch that failed. Now the splash is already on screen,
     // so a bare app.quit() looks exactly like a crash a few seconds in. Paint
-    // the failure instead and let the user close it themselves.
+    // the failure instead and let the user close it themselves. A login
+    // launch has no window yet; build one so the failure is seen.
+    if (startedHidden) {
+      await createWindow();
+      mainWindow?.show();
+    }
     if (mainWindow && !mainWindow.isDestroyed()) {
       splashShowing = false;
       await showStartupError(mainWindow, err as Error);
@@ -3583,8 +3642,16 @@ app.whenReady().then(async () => {
   // Resolve the latest exact `v<semver>` app release, then point
   // electron-updater at that immutable release's metadata. This deliberately
   // excludes the repository's `native-v*` releases. Packaged builds only —
-  // dev launches have no signed installer to update from.
-  await setupAutoUpdater();
+  // dev launches have no signed installer to update from. Started a minute
+  // after launch, so loading electron-updater and its network check never
+  // compete with the first window (docs/footprint.md).
+  if (app.isPackaged) {
+    setTimeout(() => {
+      void setupAutoUpdater().catch((err: unknown) => {
+        console.warn('[updater] launch check failed:', err);
+      });
+    }, LAUNCH_UPDATE_CHECK_DELAY_MS).unref();
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow();
@@ -3601,13 +3668,16 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  // Non-macOS always quits when the last window closes. macOS keeps the app
-  // resident by convention — unless the user opts into `quitOnClose`, which
-  // makes the red X terminate Gezel outright (Windows-style). Off by default.
-  if (process.platform !== 'darwin' || quitOnClose) {
-    isQuitting = true;
-    app.quit();
-  }
+  // macOS keeps the app resident by convention, unless the user opts into
+  // `quitOnClose`, which makes the red X terminate Gezel outright
+  // (Windows-style). Off by default. Windows and Linux quit when the last
+  // window closes, except while the tray keeps Gezel resident: there the X
+  // only hides the window, so the last window closing means a hidden window
+  // was released, and the tray, notifications and daemon carry on.
+  if (process.platform === 'darwin' && !quitOnClose) return;
+  if (process.platform !== 'darwin' && !isQuitting && tray?.active && !quitOnClose) return;
+  isQuitting = true;
+  app.quit();
 });
 
 app.on('before-quit', (event) => {

@@ -500,6 +500,46 @@ not a process row
     expect(logs.some((l) => /idle timeout — stopping/.test(l))).toBe(true);
   });
 
+  it('applies a shorter keep-loaded window to a running engine without a restart', async () => {
+    let spawns = 0;
+    const fakeSpawn = (() => {
+      spawns++;
+      return makeFakeChild(4249) as unknown as ReturnType<
+        typeof import('node:child_process').spawn
+      >;
+    }) as unknown as typeof import('node:child_process').spawn;
+    const fakeFetch: typeof fetch = async () => new Response('ok', { status: 200 });
+    const logs: string[] = [];
+    const sup = new NativeEngineSupervisor({
+      resolveLaunch: async () => ({
+        command: 'fake-engine',
+        args: [],
+        baseUrl: 'http://127.0.0.1:9995',
+      }),
+      spawn: fakeSpawn,
+      fetchImpl: fakeFetch,
+      startupTimeoutMs: 2_000,
+      healthIntervalMs: 10_000_000,
+      idleTimeoutMs: 60_000,
+      freezeTimeoutMs: 0,
+      isBusy: () => false,
+      onLog: (l) => logs.push(l),
+    });
+    try {
+      await sup.ensureRunning();
+      sup.markUsed();
+      expect(sup.lifecycleSnapshot().idleTimeoutMs).toBe(60_000);
+      sup.setIdleTimeouts({ idleMs: 40 });
+      expect(sup.lifecycleSnapshot().idleTimeoutMs).toBe(40);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(sup.currentBaseUrl()).toBeUndefined();
+      expect(logs.some((l) => /idle timeout — stopping/.test(l))).toBe(true);
+      expect(spawns).toBe(1);
+    } finally {
+      await sup.stop('stop');
+    }
+  });
+
   it('does not count host sleep as idle time when releasing VRAM', async () => {
     const fakeSpawn = (() =>
       makeFakeChild(4247) as unknown as ReturnType<

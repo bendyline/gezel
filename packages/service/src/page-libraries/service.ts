@@ -8,7 +8,6 @@ import {
   PageLibraryManager,
 } from '@bendyline/gezel-inference/internal/page-libraries/manager';
 import { PageLibraryStore } from '@bendyline/gezel-inference/internal/page-libraries/store';
-import { scanPreviewModuleImports } from '@bendyline/gezel-script-runtime/preview-module';
 import {
   type CollectedPageLibraries,
   type PageLibraryLine,
@@ -17,6 +16,7 @@ import {
   pinsForUses,
 } from '@bendyline/gezel/pages';
 import type { Store } from '../fs/store.js';
+import { scanPreviewModuleImports } from '../scripts/script-runtime-lazy.js';
 
 /** A project file larger than this is not read to find the libraries it imports. */
 const MAX_COLLECTED_FILE_BYTES = 2 * 1024 * 1024;

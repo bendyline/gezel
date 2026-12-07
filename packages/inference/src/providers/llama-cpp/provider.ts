@@ -984,6 +984,11 @@ export class LlamaCppProvider implements LLMProvider {
     return this.supervisor?.launchSnapshot();
   }
 
+  /** See `LLMProvider.setEngineIdleTimeout`; the freeze stage stays at half. */
+  setEngineIdleTimeout(idleMs: number): void {
+    this.supervisor?.setIdleTimeouts({ idleMs, freezeMs: Math.floor(idleMs / 2) });
+  }
+
   /**
    * Weights + KV at the granted window/cache mode, from the launch
    * admission pass. See `LLMProvider.plannedReservationBytes`.

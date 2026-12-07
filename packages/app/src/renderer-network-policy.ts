@@ -1,4 +1,4 @@
-import { SecurityPolicySchema, resolveSecurityPolicy } from '@bendyline/gezel';
+import { SecurityPolicySchema, resolveSecurityPolicy } from '@bendyline/gezel/shell';
 
 export type RendererNetworkPermission =
   | { allowed: true; reason: 'allowed' }

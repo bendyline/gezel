@@ -918,6 +918,17 @@ export class LocalEngineRuntime {
   }
 
   /**
+   * Apply a changed "keep model loaded" window to engines already running,
+   * pooled or singleton, without restarting them or building the router.
+   * Engines built later read the setting from config as before.
+   */
+  applyEngineIdleTimeout(idleMs: number): void {
+    const router = this.engineRouter ?? this.engineRouterCache;
+    router?.pool.applyEngineIdleTimeout(idleMs);
+    for (const provider of this.providers.values()) provider.setEngineIdleTimeout?.(idleMs);
+  }
+
+  /**
    * Snapshot of the live pool — committed bytes, budget, per-key
    * resident set. Surfaced via `GET /api/engines/status`. Returns
    * `null` for installs without a pool wired.

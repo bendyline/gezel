@@ -190,6 +190,12 @@ export const ScriptCodeEditor = forwardRef<ScriptCodeEditorHandle, ScriptCodeEdi
         editorRef.current = null;
         modelRef.current?.dispose();
         modelRef.current = null;
+        // Only once Monaco loaded, so an editor closed early loads nothing.
+        if (monacoRef.current) {
+          void import('./monaco-setup.js')
+            .then((setup) => setup.releaseScriptTypescriptWhenUnused())
+            .catch(() => {});
+        }
       };
     }, [projectId, scriptName, readOnly]);
 

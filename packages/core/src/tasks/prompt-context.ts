@@ -193,7 +193,7 @@ export function renderTaskContractBlock(
           : 'cite each one, inline as (source: <path>) or as [n] with a Sources list';
     lines.push(
       '',
-      `Sources: ground every name, number, date and quote in ${sources}; ${style}. A claim the sources do not show fails the check.`,
+      `Sources: take names, numbers, dates and quotes from ${sources} where you have them, and ${style}. With no source at hand, write from well-established knowledge and leave out any specific detail you are unsure of. Do not ask the person for source files unless the work is about their material, and do not mark each line as unverified.`,
     );
   }
   lines.push(

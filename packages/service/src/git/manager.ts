@@ -34,12 +34,14 @@ import {
   MAX_CONFLICT_SIDE_CHARS,
   MAX_UNTRACKED_STAT_BYTES,
   type NumstatEntry,
+  type PorcelainV2Snapshot,
   REVIEW_DIFF_MAX_CHARS,
   classifyNameStatus,
   countLines,
   parseLog,
   parseNumstatLines,
   parseNumstatZ,
+  parseStatusV2Z,
   parseStatusZ,
   sniffBinary,
   truncateDiff,
@@ -83,6 +85,16 @@ export interface CheckoutResolution {
   originMatches: boolean;
   /** True iff `dir` is the project's own workingDir (vs a `gh/` subfolder). */
   isAtWorkingDir: boolean;
+}
+
+/** What a status read learns from a checkout, however many git runs it took. */
+interface CheckoutStatusFields {
+  branch: string | undefined;
+  working: { dirty: boolean; changesCount: number; conflictedCount: number } | undefined;
+  mergeInProgress: boolean;
+  counts: { ahead: number; behind: number } | undefined;
+  hasUpstream: boolean;
+  fetchedAt: number | undefined;
 }
 
 /** Where GitHub API/auth credentials come from, in precedence order. */
@@ -1701,6 +1713,9 @@ export class GitManager {
     return { name: 'gezel-bot', email: 'noreply@gezel.local' };
   }
 
+  /** Status reads in flight, so callers that ask at once share one set of git runs. */
+  private readonly statusInFlight = new Map<string, Promise<GitStatus>>();
+
   async status(project: ProjectDetail): Promise<GitStatus> {
     // A project with no GitHub link never asks the GitHub CLI for its token:
     // craftbook listings and searches call this for every project.
@@ -1708,32 +1723,39 @@ export class GitManager {
       const hasPat = await this.hasPat();
       return { exists: false, hasPat, credentialSource: hasPat ? 'pat' : 'none' };
     }
+    const key = `${project.id}\n${project.github.url}\n${project.github.lastSyncedAt ?? ''}`;
+    const inFlight = this.statusInFlight.get(key);
+    if (inFlight) return inFlight;
+    const read = this.readStatus(project, project.github).finally(() =>
+      this.statusInFlight.delete(key),
+    );
+    this.statusInFlight.set(key, read);
+    return read;
+  }
+
+  private async readStatus(
+    project: ProjectDetail,
+    github: NonNullable<ProjectDetail['github']>,
+  ): Promise<GitStatus> {
     const credentialSource = await this.credentialSource();
     const hasPat = credentialSource === 'pat';
     const resolved = await this.resolveCheckout(project);
     if (!resolved.exists) {
       return {
-        github: project.github,
+        github,
         exists: false,
         originMatches: resolved.originMatches,
         hasPat,
         credentialSource,
       };
     }
-    const [branch, working, mergeInProgress] = await Promise.all([
-      this.currentBranch(resolved.dir),
-      this.workingState(resolved.dir).catch(() => undefined),
-      this.isMergeInProgress(resolved.dir),
-    ]);
-    // Resolve the upstream the way sync does (configured upstream, else
-    // origin/<branch>) so ahead/behind also works for worktree checkouts
-    // that never had branch tracking configured.
-    const upstreamRef = branch ? await this.resolveUpstreamRef(resolved.dir, branch) : undefined;
-    const hasUpstream = upstreamRef !== undefined;
-    const counts = upstreamRef ? await this.aheadBehindRefs(resolved.dir, upstreamRef) : undefined;
-    const freshness = await this.syncFreshness(project, resolved.dir, hasUpstream);
+    const fields =
+      (await this.checkoutStatusInOneRun(resolved.dir)) ??
+      (await this.checkoutStatusRunByRun(resolved.dir));
+    const { branch, working, mergeInProgress, counts, hasUpstream, fetchedAt } = fields;
+    const freshness = this.syncFreshnessFrom(project, fetchedAt, hasUpstream);
     return {
-      github: project.github,
+      github,
       exists: true,
       originMatches: resolved.originMatches,
       branch,
@@ -1748,6 +1770,114 @@ export class GitManager {
       hasPat,
       credentialSource,
     };
+  }
+
+  /**
+   * Branch, upstream, ahead/behind and working-tree counts from one
+   * `git status --porcelain=v2 --branch`, plus a stat each of FETCH_HEAD and
+   * MERGE_HEAD at paths git names once per checkout. The per-question runs
+   * below were seven to nine git processes for every status read, polled every
+   * 30 seconds per open project (docs/footprint.md). Null when the run fails,
+   * so the caller falls back to them.
+   */
+  private async checkoutStatusInOneRun(dir: string): Promise<CheckoutStatusFields | null> {
+    let snapshot: PorcelainV2Snapshot;
+    try {
+      const { stdout } = await runGit(['status', '--porcelain=v2', '--branch', '-z'], { cwd: dir });
+      snapshot = parseStatusV2Z(stdout);
+    } catch {
+      return null;
+    }
+    const branch = snapshot.initial || snapshot.head === undefined ? undefined : snapshot.head;
+    let upstreamRef: string | undefined;
+    let counts: { ahead: number; behind: number } | undefined;
+    if (snapshot.upstream && snapshot.ab) {
+      upstreamRef = snapshot.upstream;
+      counts = snapshot.ab;
+    } else if (branch) {
+      // No upstream configured, or its ref is gone: sync integrates from
+      // origin/<branch> then, and status must count against the same ref.
+      upstreamRef = await this.resolveUpstreamRef(dir, branch);
+      counts = upstreamRef ? await this.aheadBehindRefs(dir, upstreamRef) : undefined;
+    }
+    const paths = await this.gitPathsFor(dir);
+    const [mergeInProgress, fetchedAt] = await Promise.all([
+      paths
+        ? stat(paths.mergeHead).then(
+            () => true,
+            () => false,
+          )
+        : this.isMergeInProgress(dir),
+      paths
+        ? stat(paths.fetchHead).then(
+            (s) => s.mtimeMs,
+            () => undefined,
+          )
+        : this.lastFetchAt(dir),
+    ]);
+    return {
+      branch,
+      working: {
+        dirty: snapshot.changes > 0,
+        changesCount: snapshot.changes,
+        conflictedCount: snapshot.conflicts,
+      },
+      mergeInProgress,
+      counts,
+      hasUpstream: upstreamRef !== undefined,
+      fetchedAt,
+    };
+  }
+
+  /** The same fields one question at a time, for a checkout where v2 status fails. */
+  private async checkoutStatusRunByRun(dir: string): Promise<CheckoutStatusFields> {
+    const [branch, working, mergeInProgress] = await Promise.all([
+      this.currentBranch(dir),
+      this.workingState(dir).catch(() => undefined),
+      this.isMergeInProgress(dir),
+    ]);
+    // Resolve the upstream the way sync does (configured upstream, else
+    // origin/<branch>) so ahead/behind also works for worktree checkouts
+    // that never had branch tracking configured.
+    const upstreamRef = branch ? await this.resolveUpstreamRef(dir, branch) : undefined;
+    const counts = upstreamRef ? await this.aheadBehindRefs(dir, upstreamRef) : undefined;
+    return {
+      branch,
+      working,
+      mergeInProgress,
+      counts,
+      hasUpstream: upstreamRef !== undefined,
+      fetchedAt: await this.lastFetchAt(dir),
+    };
+  }
+
+  /** Where this checkout keeps FETCH_HEAD and MERGE_HEAD, asked of git once per checkout. */
+  private readonly gitPaths = new Map<
+    string,
+    Promise<{ fetchHead: string; mergeHead: string } | null>
+  >();
+
+  private gitPathsFor(dir: string): Promise<{ fetchHead: string; mergeHead: string } | null> {
+    let paths = this.gitPaths.get(dir);
+    if (!paths) {
+      paths = runGit(['rev-parse', '--git-path', 'FETCH_HEAD', '--git-path', 'MERGE_HEAD'], {
+        cwd: dir,
+      }).then(
+        ({ stdout }) => {
+          const [fetchHead, mergeHead] = stdout.split(/\r?\n/).map((line) => line.trim());
+          if (!fetchHead || !mergeHead) return null;
+          const absolute = (raw: string) => (isAbsolute(raw) ? raw : resolve(dir, raw));
+          return { fetchHead: absolute(fetchHead), mergeHead: absolute(mergeHead) };
+        },
+        () => null,
+      );
+      // A failed answer is asked again next time rather than remembered.
+      void paths.then((value) => {
+        if (value === null) this.gitPaths.delete(dir);
+      });
+      this.gitPaths.set(dir, paths);
+    }
+    return paths;
   }
 
   /** Recursive list of working-tree files (skipping .git and node_modules). */
@@ -2064,13 +2194,12 @@ export class GitManager {
    * and counting that as staleness kept a fully synced checkout stuck on
    * "Sync to update".
    */
-  private async syncFreshness(
+  private syncFreshnessFrom(
     project: ProjectDetail,
-    dir: string,
+    fetchedAt: number | undefined,
     hasUpstream: boolean,
-  ): Promise<Pick<GitStatus, 'syncStale' | 'syncStaleReason' | 'remoteCheckedAt'>> {
+  ): Pick<GitStatus, 'syncStale' | 'syncStaleReason' | 'remoteCheckedAt'> {
     const lastSyncedAt = Date.parse(project.github?.lastSyncedAt ?? '');
-    const fetchedAt = await this.lastFetchAt(dir);
     const checks = [lastSyncedAt, fetchedAt ?? Number.NaN].filter(Number.isFinite);
     if (checks.length === 0) {
       return { syncStale: true, syncStaleReason: 'never-synced' };

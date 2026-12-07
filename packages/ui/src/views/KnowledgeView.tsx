@@ -26,7 +26,7 @@ import type { ViewPart } from '../components/view-history/view-history.js';
 import { MODEL_INVENTORY_CHANGED_EVENT, changedInventoryKey } from '../model-inventory.js';
 import { Select } from '../primitives/index.js';
 import { useEffectiveTheme } from '../theme.js';
-import { inlineBundledAssets } from './handboek/HandboekMediaProvider.js';
+import { inlineBundledAssets } from './handboek/bundled-assets.js';
 import { KnowledgeDocumentListing } from './knowledge/KnowledgeDocumentListing.js';
 import { createKnowledgeMediaProvider } from './knowledge/KnowledgeMediaProvider.js';
 import { withoutRepeatedTitle } from './knowledge/article-title.js';

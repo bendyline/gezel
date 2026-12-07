@@ -1,4 +1,4 @@
-import { SecurityPolicySchema, resolveSecurityPolicy } from '@bendyline/gezel';
+import { SecurityPolicySchema, resolveSecurityPolicy } from '@bendyline/gezel/shell';
 
 export type UpdaterPermission =
   | { allowed: true; reason: 'allowed' }

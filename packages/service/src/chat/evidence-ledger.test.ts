@@ -9,12 +9,22 @@ import {
   removeCitationMarkers,
 } from './evidence-ledger.js';
 
+/**
+ * Most of this suite holds the strict check, the gezel's "Always cite"
+ * setting. The default, which refuses only misused citations, is tested at
+ * the end.
+ */
+function strictLedger(ledger = new EvidenceLedger()): EvidenceLedger {
+  ledger.setStrict(true);
+  return ledger;
+}
+
 const article =
   'George Washington was born on February 22, 1732, in Westmoreland County, Virginia. His father Augustine Washington died in 1743. He married Martha Dandridge Custis on January 6, 1759.';
 
 describe('EvidenceLedger', () => {
   it('numbers evidence tool results once and leaves other tools alone', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     const label = ledger.labelToolResult('wikipedia_read', { title: 'George Washington' }, article);
     expect(label).toBe(
       '[1] Evidence from `wikipedia_read` — Wikipedia: George Washington. Cite facts from it as [1].',
@@ -33,7 +43,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('keeps the address of a page it read so the citation can open it', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.labelToolResult(
       'wikipedia_read',
       { title: 'Mount Vernon' },
@@ -46,7 +56,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('turns Wikipedia search results into distinct citation-ready evidence cards', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     const label = ledger.labelToolResult(
       'wikipedia_search',
       { query: 'carbohydrates nutrition' },
@@ -76,7 +86,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('turns knowledge search rows into distinct source cards with stable URIs', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     const label = ledger.labelToolResult(
       'search',
       { query: 'carbohydrates' },
@@ -100,7 +110,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('refuses a document insert that states an unsourced fact, then lets it through with a warning', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('Write about Washington.');
     ledger.setLookupTools(['wikipedia_search', 'wikipedia_read'], 'wikipedia');
     ledger.labelToolResult('wikipedia_read', { title: 'George Washington' }, article);
@@ -135,7 +145,7 @@ describe('EvidenceLedger', () => {
   // 2026-10-21 sweep: refusals of "Report", "Status", "Does" and a dashboard
   // called Grafana cost whole rewrites. A few unsourced names are noted.
   it('notes a write with only a few unsourced names instead of refusing it', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('Write about Washington.');
     ledger.setLookupTools(['wikipedia_search', 'wikipedia_read'], 'wikipedia');
     ledger.labelToolResult('wikipedia_read', { title: 'George Washington' }, article);
@@ -166,7 +176,7 @@ describe('EvidenceLedger', () => {
       ].join('\n'),
     };
     const reviewer = (names: boolean) => {
-      const ledger = new EvidenceLedger();
+      const ledger = strictLedger();
       ledger.beginTurn('Audit the test suite.');
       ledger.labelToolResult(
         'read_file',
@@ -202,7 +212,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('tells a refused writer which lookup to call next, or to cut when it has none', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('');
     const write = { path: 'notes.md', content: 'Patsy Custis died in 1778.' };
     const bare = ledger.checkProseFileWrite('write_file', write);
@@ -215,7 +225,7 @@ describe('EvidenceLedger', () => {
   });
 
   it("labels a third-party server's lookups, but not its writes or gezel's own notes", () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('');
     const page = 'Ada Lovelace published her Notes in 1843.';
     expect(
@@ -226,7 +236,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('numbers each file of a batch read as its own evidence', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('');
     const label = ledger.labelToolResult(
       'read_files',
@@ -255,7 +265,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('sends a writer whose sources are project files back to the reader, not to search', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('Reconcile the memos.');
     ledger.setLookupTools(['read_file', 'read_files', 'search', 'write_file']);
     ledger.labelToolResult(
@@ -300,7 +310,7 @@ describe('EvidenceLedger', () => {
         ),
       ].join('\n');
     const reviewer = () => {
-      const ledger = new EvidenceLedger();
+      const ledger = strictLedger();
       ledger.setCodeProject(true);
       ledger.setLookupTools(['read_artifact', 'read_artifacts', 'write_artifact']);
       return ledger;
@@ -391,7 +401,7 @@ describe('EvidenceLedger', () => {
     });
 
     it('reads a whole file from a single reader, and names a lookup for what files cannot hold', () => {
-      const ledger = new EvidenceLedger();
+      const ledger = strictLedger();
       ledger.beginTurn('Reconcile the memos.');
       ledger.setLookupTools(['read_file', 'search', 'write_file']);
       ledger.labelToolResult(
@@ -447,7 +457,7 @@ describe('EvidenceLedger', () => {
       expect(code.checkProseFileWrite('write_artifact', review)).toBeNull();
       expect(code.takeUnverifiedWrites().sentences).toEqual([]);
 
-      const prose = new EvidenceLedger();
+      const prose = strictLedger();
       prose.setLookupTools(['read_artifact', 'read_artifacts', 'write_artifact']);
       read(prose);
       const error = refusal(prose, review);
@@ -461,7 +471,7 @@ describe('EvidenceLedger', () => {
   // incident-postmortem on GLM 5.3, 2026-10-20: the project about said
   // "500-rate spike", every session read it, and restating it was refused.
   it("takes the project's about and mission as the person's own words", () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn(
       personGivenText({
         messages: ['Write the postmortem.'],
@@ -482,7 +492,7 @@ describe('EvidenceLedger', () => {
     };
     expect(ledger.checkProseFileWrite('write_file', write)).toBeNull();
 
-    const briefless = new EvidenceLedger();
+    const briefless = strictLedger();
     briefless.beginTurn(personGivenText({ messages: ['Write the postmortem.'], clockLines: [] }));
     briefless.setLookupTools(['read_file', 'write_file']);
     briefless.labelToolResult(
@@ -502,12 +512,12 @@ describe('EvidenceLedger', () => {
       title: 'A story about ponies and unicorns',
       craftbook: { name: 'Word Document from Content or Research', steps: [{ name: 'Finish' }] },
     };
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.setSessionGiven(personGivenText({ messages: [], clockLines: [], task }));
     ledger.add('retrieval', 'Every pony in the valley had a name.', { title: 'notes.md' });
     expect(ledger.grounding(reply)?.problems).toEqual([]);
 
-    const untold = new EvidenceLedger();
+    const untold = strictLedger();
     untold.add('retrieval', 'Every pony in the valley had a name.', { title: 'notes.md' });
     expect(untold.grounding(reply)?.problems.map((p) => p.missing)).toEqual([
       ['A story about ponies and unicorns'],
@@ -515,7 +525,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('names the source files the conversation mentions when nothing was read yet', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('Reconcile memo-product.md and finance.csv into synthesis.md.');
     ledger.setLookupTools(['read_file', 'search', 'write_file']);
     const refused = ledger.checkProseFileWrite('write_file', {
@@ -530,7 +540,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('names a mentioned source by its workspace path when the request gave only its name', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn(
       'The memos are in evidence/: memo-product.md, finance.csv, notes.md. Write synthesis.md.',
     );
@@ -554,7 +564,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('does not fail open while lookup tools exist but no evidence was collected', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('Write a sourced report.');
     ledger.setLookupTools(['write_file', 'wikipedia_read', 'wikipedia_search'], 'wikipedia');
     const write = { path: 'report.md', content: 'Patsy Custis died in 1778.' };
@@ -570,7 +580,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('routes the first zero-evidence write directly to the configured research source', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('Write a sourced report.');
     ledger.setLookupTools(['write_file', 'wikipedia_read', 'wikipedia_search'], 'wikipedia');
 
@@ -586,7 +596,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('keeps the bounded write guard across continuation turns, then resets after an allowed write', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.setLookupTools(['write_file', 'wikipedia_read', 'wikipedia_search'], 'wikipedia');
     const write = {
       path: 'report.md',
@@ -633,7 +643,7 @@ describe('EvidenceLedger', () => {
         ],
       },
     ];
-    const restored = EvidenceLedger.fromMessages(messages);
+    const restored = strictLedger(EvidenceLedger.fromMessages(messages));
     restored.beginTurn('Continue the report.');
     restored.setLookupTools(['wikipedia_search'], 'wikipedia');
     restored.labelToolResult('wikipedia_read', { title: 'George Washington' }, article);
@@ -649,7 +659,7 @@ describe('EvidenceLedger', () => {
       durationMs: 1,
       success: true,
     });
-    const reset = EvidenceLedger.fromMessages(messages);
+    const reset = strictLedger(EvidenceLedger.fromMessages(messages));
     reset.beginTurn('Revise the report.');
     reset.setLookupTools(['wikipedia_search'], 'wikipedia');
     reset.labelToolResult('wikipedia_read', { title: 'George Washington' }, article);
@@ -657,7 +667,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('uses a source-scoped catalog call when project knowledge is selected', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('');
     ledger.setLookupTools(['search', 'read_document', 'wikipedia_search'], 'knowledge');
     const rejected = ledger.checkProseFileWrite('write_file', {
@@ -670,7 +680,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('holds a saved prose file to the evidence, and leaves code and data files alone', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('Write a paragraph about Martha Washington.');
     const fromMemory = {
       path: 'martha_washington_children.md',
@@ -723,7 +733,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('writes out the numbers a file with its own source list does not define', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('');
     ledger.labelToolResult('read_file', { path: 'data/stats.json' }, '{"delta_pp": 0.23}');
     ledger.labelToolResult('read_file', { path: 'source/brief.md' }, 'The limit is 0.20 points.');
@@ -760,7 +770,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('passes a grounded insert with its markers removed, and ignores non-document tools', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('');
     ledger.labelToolResult('wikipedia_read', { title: 'George Washington' }, article);
     expect(
@@ -786,7 +796,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('accepts what the person said without a source', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('My great-aunt Ilse Brandt emigrated in 1951.');
     expect(
       ledger.checkDocumentWrite('doc_insert_text', { text: 'Ilse Brandt emigrated in 1951.' })
@@ -814,7 +824,7 @@ describe('EvidenceLedger', () => {
         },
       },
     ] as ChatMessage[];
-    const ledger = EvidenceLedger.fromMessages(messages);
+    const ledger = strictLedger(EvidenceLedger.fromMessages(messages));
     expect(
       ledger.labelToolResult('search', { query: 'Mount Vernon' }, 'Mount Vernon is an estate.'),
     ).toContain('[5]');
@@ -824,7 +834,7 @@ describe('EvidenceLedger', () => {
   });
 
   it('records the evidence a reply cites with a short excerpt', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.beginTurn('');
     ledger.labelToolResult('wikipedia_read', { title: 'George Washington' }, article);
     const g = ledger.grounding(
@@ -865,7 +875,7 @@ describe('a calculated number', () => {
     '2 row(s).\n\n| day | revenue |\n| --- | --- |\n| Saturday | 15279.50 |\n| Sunday | 12330.50 |';
 
   it('is checked against the query that calculated it, which the reply keeps', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     const label = ledger.labelToolResult('query_table', { sql }, result);
     expect(label).toContain('[1]');
     expect(label).toContain('Calculated from sales_october_2026');
@@ -879,7 +889,7 @@ describe('a calculated number', () => {
   });
 
   it('still flags a number the query did not produce', () => {
-    const ledger = new EvidenceLedger();
+    const ledger = strictLedger();
     ledger.labelToolResult('query_table', { sql }, result);
     const g = ledger.grounding('Sunday brought in 4,182.50 [1].');
     expect(g?.problems.map((p) => p.missing)).toEqual([['4182.50']]);
@@ -892,5 +902,63 @@ describe('a calculated number', () => {
       'days',
     ]);
     expect(queriedTables('SELECT 1')).toEqual([]);
+  });
+});
+
+// The default check (factual mode by role, task or document surface) refuses
+// only misused citations. A topic-only deck on an install with no web research
+// was sent back to the person for source files twice (1.26339.116 audit).
+describe('the default write check', () => {
+  it('lets a write from general knowledge through and lists it as unverified', () => {
+    const ledger = new EvidenceLedger();
+    ledger.beginTurn('Make a short deck about the history of lighthouses.');
+    const deck = {
+      path: 'powerpoint/task-2/deck.md',
+      content: '# The Pharos\n\nThe Pharos of Alexandria was built around 280 BCE.',
+    };
+    expect(ledger.checkProseFileWrite('write_file', deck)).toBeNull();
+    const unverified = ledger.takeUnverifiedWrites();
+    expect(unverified.places).toEqual(['powerpoint/task-2/deck.md']);
+    expect(unverified.sentences.length).toBeGreaterThan(0);
+  });
+
+  it('does not send the first write to research when nothing was looked up', () => {
+    const ledger = new EvidenceLedger();
+    ledger.beginTurn('Write about Washington.');
+    ledger.setLookupTools(['wikipedia_search', 'wikipedia_read'], 'wikipedia');
+    const verdict = ledger.checkDocumentWrite('doc_insert_text', {
+      text: 'Washington was born in 1732.',
+      format: 'markdown',
+    });
+    expect(verdict?.kind).toBe('allow');
+  });
+
+  it('refuses a citation that points at evidence without the detail, once', () => {
+    const ledger = new EvidenceLedger();
+    ledger.beginTurn('Write about Washington.');
+    ledger.labelToolResult('wikipedia_read', { title: 'George Washington' }, article);
+    const miscited = {
+      text: 'Washington was born in 1732 [1]. He had a son named Samuel in 1741 [1].',
+      format: 'markdown',
+    };
+    const first = ledger.checkDocumentWrite('doc_insert_text', miscited);
+    expect(first?.kind).toBe('reject');
+    if (first?.kind === 'reject') {
+      expect(first.error).toContain('evidence that does not show what it says');
+      expect(first.error).toContain('"1741"');
+      expect(first.error).toContain('Then insert again.');
+    }
+    expect(ledger.checkDocumentWrite('doc_insert_text', miscited)?.kind).toBe('allow');
+  });
+
+  it('refuses a citation number that is not in the evidence list', () => {
+    const ledger = new EvidenceLedger();
+    ledger.beginTurn('Write about Washington.');
+    ledger.labelToolResult('wikipedia_read', { title: 'George Washington' }, article);
+    const verdict = ledger.checkDocumentWrite('doc_insert_text', {
+      text: 'Washington was born in 1732 [7].',
+      format: 'markdown',
+    });
+    expect(verdict?.kind).toBe('reject');
   });
 });

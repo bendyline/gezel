@@ -5,7 +5,7 @@ import {
   findPathRuleViolation,
   isReservedWindowsName,
   unresolvedTemplatePlaceholders,
-} from '@bendyline/gezel';
+} from '@bendyline/gezel/base';
 
 export { isReservedWindowsName, unresolvedTemplatePlaceholders };
 

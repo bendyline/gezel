@@ -76,6 +76,7 @@ import {
 } from '../../models/storage-roots.js';
 import { checkDiskSpace, describeDiskShortfall } from '../../utils/disk-space.js';
 import { downloadWithRetry } from '../../utils/download-with-retry.js';
+import { sha256File } from '../../utils/sha256-file.js';
 import { readMlxSummary } from './config-parser.js';
 
 export interface InstalledMlxModel {
@@ -1086,14 +1087,7 @@ export class MlxModelManager {
             done = true;
           }
         }
-        const hasher = createHash('sha256');
-        await new Promise<void>((resolveHash, reject) => {
-          const stream = createReadStream(tmpPath, { highWaterMark: MODEL_HASH_READ_BUFFER_BYTES });
-          stream.on('data', (chunk) => hasher.update(chunk));
-          stream.on('end', () => resolveHash());
-          stream.on('error', reject);
-        });
-        const actual = hasher.digest('hex');
+        const actual = await sha256File(tmpPath);
         if (actual !== file.sha256.toLowerCase()) {
           await rm(tmpPath, { force: true });
           throw new Error(
@@ -1215,16 +1209,7 @@ export class MlxModelManager {
     // sha256 verify by streaming the .partial through a fresh hasher.
     // Correct across resumed downloads (a chunk-time hasher would
     // miss the resumed prefix).
-    const hasher = createHash('sha256');
-    await new Promise<void>((resolve, reject) => {
-      // Big read buffer so the hash doesn't starve inside the busy daemon
-      // event loop. See MODEL_HASH_READ_BUFFER_BYTES.
-      const stream = createReadStream(tmpPath, { highWaterMark: MODEL_HASH_READ_BUFFER_BYTES });
-      stream.on('data', (chunk) => hasher.update(chunk));
-      stream.on('end', () => resolve());
-      stream.on('error', reject);
-    });
-    const actual = hasher.digest('hex');
+    const actual = await sha256File(tmpPath);
     verifiedDigests[file.name] = actual;
     if (actual !== file.sha256.toLowerCase()) {
       if (skipSha) {

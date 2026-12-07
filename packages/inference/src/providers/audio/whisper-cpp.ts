@@ -43,6 +43,7 @@ import {
   verifyReadOnlyModelPayload,
 } from '../../models/storage-roots.js';
 import { downloadWithRetry } from '../../utils/download-with-retry.js';
+import { sha256File } from '../../utils/sha256-file.js';
 import type { NativeEngineSupervisor } from '../native/supervisor.js';
 import {
   ensureSpeechModel,
@@ -492,16 +493,7 @@ export async function* downloadWithSha256(
     }
   }
 
-  const hasher = createHash('sha256');
-  await new Promise<void>((resolve, reject) => {
-    // Big read buffer so the hash doesn't starve in the busy daemon event
-    // loop. See MODEL_HASH_READ_BUFFER_BYTES.
-    const stream = createReadStream(tmpPath, { highWaterMark: MODEL_HASH_READ_BUFFER_BYTES });
-    stream.on('data', (chunk) => hasher.update(chunk));
-    stream.on('end', resolve);
-    stream.on('error', reject);
-  });
-  const actual = hasher.digest('hex');
+  const actual = await sha256File(tmpPath);
   if (actual !== expectedSha256.toLowerCase()) {
     await rm(tmpPath, { force: true });
     return {

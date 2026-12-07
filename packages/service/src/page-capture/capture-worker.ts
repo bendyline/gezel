@@ -22,7 +22,7 @@ import { mkdirSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { type SiteScope, sameSite, scopeOfUrl } from '@bendyline/gezel';
+import { type SiteScope, sameSite, scopeOfUrl } from '@bendyline/gezel/base';
 import type { BrowserContext, CDPSession, Page, Request, Response, Route } from 'playwright-core';
 import { LAUNCH_ARGS, seedProfile, verifySandbox } from './browser-launch.js';
 import {

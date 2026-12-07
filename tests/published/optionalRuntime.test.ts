@@ -50,6 +50,53 @@ describe('optional service runtimes', () => {
   });
 });
 
+describe('modules the daemon loads on first use', () => {
+  // Each costs megabytes in every daemon, for features most sessions never
+  // touch, so they load when first used (docs/footprint.md). Structural rather
+  // than a size budget: one static import puts a module back at boot.
+  const LAZY = [
+    'typescript',
+    '@bendyline/squisq/doc',
+    '@bendyline/squisq/markdown',
+    '@bendyline/squisq/narration',
+    '@bendyline/gezel-script-runtime/meta',
+    '@bendyline/gezel-script-runtime/source',
+    '@bendyline/gezel-script-runtime/preview-module',
+    'imapflow',
+    'mailparser',
+    'nodemailer',
+    '@peculiar/x509',
+    'selfsigned',
+  ];
+
+  it('imports the built service module without resolving any of them', () => {
+    const entryUrl = pathToFileURL(resolve(service.dist, 'index.js')).href;
+    const probe = [
+      "import { registerHooks } from 'node:module';",
+      `const lazy = new Set(${JSON.stringify(LAZY)});`,
+      'const seen = [];',
+      'registerHooks({',
+      '  resolve(specifier, context, nextResolve) {',
+      '    if (lazy.has(specifier)) seen.push(specifier);',
+      '    return nextResolve(specifier, context);',
+      '  },',
+      '});',
+      `await import(${JSON.stringify(entryUrl)});`,
+      "if (seen.length > 0) throw new Error('loaded at import: ' + [...new Set(seen)].join(', '));",
+    ].join('\n');
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', probe], {
+      cwd: service.path,
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    });
+
+    expect(
+      result.status,
+      [result.error?.stack, result.stderr, result.stdout].filter(Boolean).join('\n'),
+    ).toBe(0);
+  });
+});
+
 describe('optional app-SDK host runtime', () => {
   it('declares the service as an optional peer, not an installed dependency', () => {
     // An app that only connects to the user's Gezel must be able to install

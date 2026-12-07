@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
-import { createLogger } from '@bendyline/gezel';
 import { safeJoin } from '@bendyline/gezel-inference/internal/fs/safe-paths';
+import { createLogger } from '@bendyline/gezel/base';
 import { jsoncToJson } from '../../utils/jsonc.js';
 import type { IndexStore } from '../index-store.js';
 import { cargoPackageName, isRecord } from './context.js';

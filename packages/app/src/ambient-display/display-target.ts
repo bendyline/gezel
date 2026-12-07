@@ -1,9 +1,9 @@
+import type { AmbientDashboardDisplayTarget } from '@bendyline/gezel';
 import {
   AMBIENT_DASHBOARD_MAX_DIMENSION,
   AMBIENT_DASHBOARD_MAX_PIXELS,
   AMBIENT_DASHBOARD_MIN_DIMENSION,
-  type AmbientDashboardDisplayTarget,
-} from '@bendyline/gezel';
+} from '@bendyline/gezel/base';
 
 /** Extra space inside the OS-reported work area so content does not kiss chrome. */
 export const AMBIENT_DASHBOARD_SAFE_MARGIN_DIP = 12;

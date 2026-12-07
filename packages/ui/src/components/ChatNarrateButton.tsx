@@ -12,6 +12,7 @@ import {
   normalizeSpeechTranscript,
 } from './progressive-speech-to-text.js';
 import { microphoneTakeAsWav } from './speech-audio-wav.js';
+import { useWindowReleaseHold } from './useWindowReleaseHold.js';
 
 type NarrateStatus = 'idle' | 'requesting' | 'recording' | 'transcribing';
 const WAVEFORM_BAR_COUNT = 12;
@@ -169,6 +170,7 @@ export function ChatNarrateButton({
   }, [disabled, onError, onTranscript, projectId, stop, supported]);
 
   const recording = status === 'recording';
+  useWindowReleaseHold(recording || status === 'transcribing');
   const unavailable = !supported;
   const buttonDisabled =
     status === 'requesting' ||

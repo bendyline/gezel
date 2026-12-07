@@ -33,10 +33,25 @@ interface SharedStream {
    * hand the cache to every new subscriber before live delivery starts.
    */
   replay: Map<string, ChatEventEnvelope[]>;
+  /** When each session's replay last grew, for `pruneIdleReplays`. */
+  replayAt: Map<string, number>;
 }
 
 /** Mirror of the service bus's per-session history cap. */
 const REPLAY_CAP = 500;
+/**
+ * A turn that never reached `done` (an engine crash, a daemon restart) left
+ * its replay for the life of the window. One quiet for this long is over.
+ */
+const REPLAY_IDLE_MS = 60 * 60_000;
+
+function pruneIdleReplays(shared: SharedStream, now: number): void {
+  for (const [sessionId, at] of shared.replayAt) {
+    if (now - at < REPLAY_IDLE_MS) continue;
+    shared.replay.delete(sessionId);
+    shared.replayAt.delete(sessionId);
+  }
+}
 
 function recordForReplay(shared: SharedStream, envelope: ChatEventEnvelope): void {
   if (!envelope.sessionId) return;
@@ -44,8 +59,12 @@ function recordForReplay(shared: SharedStream, envelope: ChatEventEnvelope): voi
   if (event.type === 'heartbeat' || event.type === 'wire_pulse') return;
   if (event.type === 'done') {
     shared.replay.delete(envelope.sessionId);
+    shared.replayAt.delete(envelope.sessionId);
     return;
   }
+  const now = Date.now();
+  if (!shared.replayAt.has(envelope.sessionId)) pruneIdleReplays(shared, now);
+  shared.replayAt.set(envelope.sessionId, now);
   let cached = shared.replay.get(envelope.sessionId);
   if (!cached) {
     cached = [];
@@ -206,6 +225,7 @@ async function* subscribeShared(
       subscribers: new Set(),
       started: false,
       replay: new Map(),
+      replayAt: new Map(),
     };
     sharedStreams.set(key, shared);
   }

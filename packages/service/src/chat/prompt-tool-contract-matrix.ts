@@ -498,7 +498,7 @@ export async function buildPromptContractMatrix(): Promise<PromptContractMatrixR
     );
   }
   let mcpSourceStringCount = 0;
-  for (const file of ['server.ts', 'github-tools.ts']) {
+  for (const file of ['session-server.ts', 'github-tools.ts']) {
     const mcpSource = await readFile(new URL(`../../../mcp/src/${file}`, import.meta.url), 'utf8');
     const mcpSourceCorpus = extractToolCallStringCorpus({
       sourceText: mcpSource,

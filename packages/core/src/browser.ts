@@ -187,12 +187,7 @@ export * from './api-compat.js';
  */
 export const GEZEL_CONTENT_COMPAT: string = '0.0.0';
 
-/**
- * Default ISO-timestamp helper so every package produces the same shape.
- */
-export function nowIso(): string {
-  return new Date().toISOString();
-}
+export { nowIso } from './now-iso.js';
 
 export * from './schemas/runtime-capabilities.js';
 
@@ -258,6 +253,7 @@ export * from './craftbook-params.js';
 export * from './craftbook-inputs.js';
 export * from './craftbook-launch.js';
 export * from './deep-links.js';
+export * from './event-type-filter.js';
 export * from './starter-craftbooks.js';
 export * from './craftbook-setup.js';
 export * from './craftbook-invocation-key.js';

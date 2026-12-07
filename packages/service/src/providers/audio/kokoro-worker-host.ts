@@ -22,6 +22,11 @@
 
 import { Worker } from 'node:worker_threads';
 import { createLogger } from '@bendyline/gezel';
+import { registerWorkerProbe } from '@bendyline/gezel-inference/internal/perf/footprint';
+import {
+  createIdleRelease,
+  idleMsFromEnv,
+} from '@bendyline/gezel-inference/internal/utils/idle-release';
 import { findServiceWorkerEntry } from '@bendyline/gezel-inference/internal/utils/service-worker-entry';
 import { disableOnnxRuntimeTelemetry } from '@bendyline/gezel/native';
 import {
@@ -62,6 +67,13 @@ const MAX_CRASHES = 3;
 
 /** How long shutdown waits for a cancelled sentence to finish. One takes a few seconds at most. */
 const SHUTDOWN_DRAIN_MS = 10_000;
+
+/**
+ * How long the worker, with the model and onnxruntime it holds, stays up with
+ * nothing to say. The next reply read aloud after that waits a few seconds
+ * for the model to load again (`kokoro.ts` loads before every synthesis).
+ */
+const KOKORO_IDLE_MS = 10 * 60_000;
 
 interface Call {
   onReply(reply: KokoroWorkerReply): void;
@@ -113,12 +125,15 @@ export interface KokoroWorkerBackendOptions {
   resolveEntry?: () => string | null;
   watchdogGraceMs?: number;
   shutdownDrainMs?: number;
+  /** Idle time before the worker is retired; 0 keeps it for good. */
+  idleMs?: number;
 }
 
 export class KokoroWorkerBackend implements KokoroBackend {
   private readonly resolveEntry: () => string | null;
   private readonly watchdogGraceMs: number;
   private readonly shutdownDrainMs: number;
+  private readonly idle: ReturnType<typeof createIdleRelease>;
   private slot: Slot | null = null;
   private fallback: InProcessKokoroBackend | null = null;
   private crashes = 0;
@@ -135,6 +150,25 @@ export class KokoroWorkerBackend implements KokoroBackend {
       opts.resolveEntry ?? (() => findServiceWorkerEntry(import.meta.url, 'kokoro'));
     this.watchdogGraceMs = opts.watchdogGraceMs ?? WATCHDOG_GRACE_MS;
     this.shutdownDrainMs = opts.shutdownDrainMs ?? SHUTDOWN_DRAIN_MS;
+    this.idle = createIdleRelease({
+      idleMs: opts.idleMs ?? idleMsFromEnv('GEZEL_KOKORO_IDLE_MS', KOKORO_IDLE_MS),
+      isBusy: () => (this.slot?.outstanding.size ?? 0) > 0,
+      release: () => this.releaseIdle(),
+    });
+    registerWorkerProbe('kokoro-speech', () => this.slot !== null);
+  }
+
+  /** Whether a worker is up now. */
+  hasWorker(): boolean {
+    return this.slot !== null;
+  }
+
+  /** Retire a worker that has had nothing to do for the idle window. */
+  private releaseIdle(): void {
+    const slot = this.slot;
+    if (!slot || slot.outstanding.size > 0) return;
+    this.retire(slot, new Error('The Kokoro speech engine was unloaded while idle.'));
+    log.info('[kokoro] speech model unloaded while idle');
   }
 
   load(opts: { deadline: boolean }): Promise<KokoroVoiceTable | undefined> {
@@ -257,6 +291,7 @@ export class KokoroWorkerBackend implements KokoroBackend {
   }
 
   async shutdown(): Promise<void> {
+    this.idle.cancel();
     await this.fallback?.shutdown();
     const slot = this.slot;
     if (!slot) return;
@@ -285,6 +320,7 @@ export class KokoroWorkerBackend implements KokoroBackend {
     this.calls.set(id, call);
     this.callSlot.set(id, slot);
     slot.outstanding.add(id);
+    this.idle.touch();
     slot.worker.postMessage({ id, ...message } satisfies KokoroWorkerRequest);
     return id;
   }
@@ -328,6 +364,7 @@ export class KokoroWorkerBackend implements KokoroBackend {
     if (isTerminal(reply)) this.forget(reply.id);
     call?.onReply(reply);
     if (!isTerminal(reply)) return;
+    this.idle.touch();
     slot.settled(reply.id);
     if (slot.retired && slot.outstanding.size === 0) void slot.worker.terminate().catch(() => {});
   }

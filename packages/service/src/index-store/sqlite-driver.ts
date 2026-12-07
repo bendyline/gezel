@@ -2,7 +2,7 @@ import { mkdir, rename } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
 import { isMainThread } from 'node:worker_threads';
-import { createLogger } from '@bendyline/gezel';
+import { createLogger } from '@bendyline/gezel/base';
 
 // Load native/builtin modules through the real Node `require`, not a bundler's
 // or test runner's import pipeline. vite-node (vitest) intercepts dynamic

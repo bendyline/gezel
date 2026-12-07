@@ -1,7 +1,7 @@
 import type { Dirent } from 'node:fs';
 import { open, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { createLogger, nowIso } from '@bendyline/gezel';
+import { createLogger, nowIso } from '@bendyline/gezel/base';
 import { PROJECT_SHADOW_DIR_NAME, projectLocalIndexDbFile } from '@bendyline/gezel/paths';
 import { isLibraryInternalPath } from '../fs/sync-junk.js';
 import { indexFileSecurity } from '../security/extract.js';

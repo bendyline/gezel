@@ -1102,6 +1102,12 @@ the menu never offers what the next message would turn away. It fills the
 composer with the video gezel's mention and the picture and leaves the
 words to the person, who says how it should move.
 
+**Media in a chat loads when it is looked at.** A picture a tool made shows
+as a small cached thumbnail, and the original loads only in the preview. A
+clip shows as its poster in a 280 by 158 tile with a play mark (a sanctioned
+true circle) at its center; pressing it loads the video and plays it. A long
+history therefore costs what is on screen, not every file it ever made.
+
 ## Foundation
 
 Gezel has one responsive product UX. Window width determines its layout; the

@@ -174,3 +174,118 @@ describe('ChatModelInstallRegistry — polled views', () => {
     expect(registry.describe('m')).toBeNull();
   });
 });
+
+// Quitting mid-download left a 9.5 GB `.partial` waiting for the person to
+// find Resume in Settings (1.26339.116 release audit).
+describe('the install journal', () => {
+  function memoryJournal() {
+    const rows = new Map<string, { opts: { n: number }; attempts: number }>();
+    return {
+      rows,
+      journal: {
+        list: async () => [...rows].map(([id, row]) => ({ id, ...row })),
+        record: async (id: string, opts: { n: number }, attempts: number) => {
+          rows.set(id, { opts, attempts });
+        },
+        forget: async (id: string) => {
+          rows.delete(id);
+        },
+      },
+    };
+  }
+
+  it('keeps a running install across a shutdown and resumes it with its options', async () => {
+    const gate = deferred();
+    const { rows, journal } = memoryJournal();
+    const started: Array<{ id: string; n: number }> = [];
+    const make = () =>
+      new ChatModelInstallRegistry<TestEvent, { n: number }>({
+        engine: 'test',
+        journal,
+        run: async function* (id, opts) {
+          started.push({ id, n: opts.n });
+          yield { type: 'progress' };
+          await gate.promise;
+          yield { type: 'done' };
+        },
+      });
+    const before = make();
+    before.start('qwen', { n: 7 });
+    await tick();
+    expect(rows.get('qwen')).toEqual({ opts: { n: 7 }, attempts: 0 });
+    before.clear();
+    await tick();
+    expect(rows.has('qwen')).toBe(true);
+
+    const after = make();
+    expect(await after.resumeJournaled()).toEqual(['qwen']);
+    expect(started.at(-1)).toEqual({ id: 'qwen', n: 7 });
+    await tick();
+    expect(rows.get('qwen')?.attempts).toBe(1);
+    gate.resolve();
+    await tick();
+    await tick();
+    expect(rows.has('qwen')).toBe(false);
+  });
+
+  it('forgets an install the person cancels, and one that fails', async () => {
+    const { rows, journal } = memoryJournal();
+    const gate = deferred();
+    const registry = new ChatModelInstallRegistry<TestEvent, { n: number }>({
+      engine: 'test',
+      journal,
+      run: async function* (id) {
+        yield { type: 'progress' };
+        if (id === 'broken') {
+          yield { type: 'error', error: 'sha256 mismatch' };
+          return;
+        }
+        await gate.promise;
+      },
+    });
+    registry.start('kept', { n: 1 });
+    registry.start('broken', { n: 2 });
+    await tick();
+    registry.cancel('kept');
+    // A cancel lands at the installer's next step; real ones yield progress
+    // several times a second.
+    gate.resolve();
+    await tick();
+    await tick();
+    expect([...rows.keys()]).toEqual([]);
+  });
+
+  it('gives up on an install interrupted too many times', async () => {
+    const { rows, journal } = memoryJournal();
+    rows.set('stuck', { opts: { n: 1 }, attempts: 3 });
+    const registry = new ChatModelInstallRegistry<TestEvent, { n: number }>({
+      engine: 'test',
+      journal,
+      run: async function* () {
+        yield { type: 'done' };
+      },
+    });
+    expect(await registry.resumeJournaled()).toEqual([]);
+    expect(rows.has('stuck')).toBe(false);
+  });
+});
+
+describe('fileInstallJournal', () => {
+  it('records, lists and forgets in order on disk', async () => {
+    const { mkdtemp, rm } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { fileInstallJournal } = await import('./install-journal.js');
+    const dir = await mkdtemp(join(tmpdir(), 'gezel-journal-'));
+    try {
+      const journal = fileInstallJournal<{ skipSha: boolean }>(join(dir, 'engines', 'p.json'));
+      expect(await journal.list()).toEqual([]);
+      void journal.record('a', { skipSha: false }, 0);
+      void journal.record('b', { skipSha: true }, 2);
+      void journal.forget('a');
+      expect(await journal.list()).toEqual([{ id: 'b', opts: { skipSha: true }, attempts: 2 }]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

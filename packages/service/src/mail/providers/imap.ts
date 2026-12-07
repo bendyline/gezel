@@ -14,9 +14,8 @@
  * provider against in-memory fakes (`connectors/testing/fake-imap.ts`).
  */
 
+import { createRequire } from 'node:module';
 import { createLogger } from '@bendyline/gezel';
-import { ImapFlow } from 'imapflow';
-import nodemailer from 'nodemailer';
 import { RecordGoneError } from '../../connectors/types.js';
 import { composeMime, normalizeMessageId } from '../compose.js';
 import { parseRawMessage } from '../mime.js';
@@ -99,10 +98,19 @@ export interface SmtpTransportOptions {
 }
 export type SmtpTransportFactory = (options: SmtpTransportOptions) => SmtpTransport;
 
-export const defaultImapClientFactory: ImapClientFactory = (options) => new ImapFlow(options);
+// The IMAP and SMTP clients load when a mail connection first connects, not
+// with the daemon: most installs never connect one (docs/footprint.md).
+const requireMail = createRequire(import.meta.url);
 
-export const defaultSmtpTransportFactory: SmtpTransportFactory = (options) =>
-  nodemailer.createTransport(options) as unknown as SmtpTransport;
+export const defaultImapClientFactory: ImapClientFactory = (options) => {
+  const { ImapFlow } = requireMail('imapflow') as typeof import('imapflow');
+  return new ImapFlow(options);
+};
+
+export const defaultSmtpTransportFactory: SmtpTransportFactory = (options) => {
+  const nodemailer = requireMail('nodemailer') as typeof import('nodemailer');
+  return nodemailer.createTransport(options) as unknown as SmtpTransport;
+};
 
 export interface ImapProviderOptions extends MailSyncOptions {
   createClient?: ImapClientFactory;

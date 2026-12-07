@@ -7,11 +7,10 @@ import type {
   AmbientDashboardTheme,
 } from '@bendyline/gezel';
 import { findServiceWorkerEntry } from '@bendyline/gezel-inference/internal/utils/service-worker-entry';
-import { markdownToDoc } from '@bendyline/squisq/doc';
-import { parseMarkdown } from '@bendyline/squisq/markdown';
 import { resolveTheme } from '@bendyline/squisq/schemas';
 import type { ContentContainer } from '@bendyline/squisq/storage';
 import { runWithManagedBrowser } from '../rendering/managed-browser.js';
+import { markdownToDoc, parseMarkdown } from '../squisq-lazy.js';
 
 /**
  * Render an LLM-authored squisq dashboard document to a PNG via

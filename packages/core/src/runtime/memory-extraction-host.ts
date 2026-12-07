@@ -5,6 +5,7 @@ import {
   mayWritePersonMemory,
   parseExtractionReply,
   pastedOnlyWords,
+  personSpokeIn,
   unreadMessages,
 } from '../memory-extraction.js';
 import type { ChatSession } from '../schemas/session.js';
@@ -153,6 +154,7 @@ export class PortableMemoryExtraction {
     const quietFor = this.now() - Date.parse(session.lastActivityAt);
     const { memories } = parseExtractionReply(reply, {
       personMemory: mayWritePersonMemory({ ...session, extractedUpTo }),
+      personSpoke: personSpokeIn(session.messages, extractedUpTo),
       pastedOnly: pastedOnlyWords(unreadMessages(session.messages, extractedUpTo)),
       ...(quietFor > STATUS_MAX_AGE_MS ? { dropStatus: true } : {}),
     });

@@ -36,7 +36,10 @@ import { buildEngineApp } from './http/engine-server.js';
 import { closeLoopbackListener, listenLoopback } from './http/loopback-listener.js';
 import { buildRemoteApp } from './http/remote-server.js';
 import { createTokenStore } from './http/token-store.js';
-import { buildChatModelInstallRegistries } from './models/install-jobs.js';
+import {
+  buildChatModelInstallRegistries,
+  resumeInterruptedInstallsSoon,
+} from './models/install-jobs.js';
 import {
   migrateInstalledModelIds,
   reclaimStaleModelDownloads,
@@ -229,7 +232,9 @@ export async function startEngineService(
       recognition,
       onDone: () => chat.invalidateResidentBytesCache(),
     });
+    const stopResumingInstalls = resumeInterruptedInstallsSoon(chatInstalls);
     cleanup.push(() => {
+      stopResumingInstalls();
       imagePulls.clear();
       imageLoraPulls.clear();
       videoPulls.clear();

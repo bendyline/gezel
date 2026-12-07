@@ -4,7 +4,6 @@
  * as shutdown begins.
  */
 import { createLogger } from '@bendyline/gezel';
-import { warmEmbeddings } from '@bendyline/gezel-inference/internal/memory/embeddings';
 import type { RelevanceModelManager } from '@bendyline/gezel-inference/internal/relevance/manager';
 import { deferBootWork } from './boot-work.js';
 import type { ChatEventBus } from './chat/events.js';
@@ -61,15 +60,15 @@ export function startBootMaintenance(deps: BootMaintenanceDeps): { stop: () => v
   const memoryCatchUpTimer = setInterval(memoryCatchUp, 60 * 60 * 1000);
   memoryCatchUpTimer.unref();
   // Give back the provider sessions and MCP subprocesses of quiet sessions;
-  // finished task sessions otherwise hold theirs until the daemon stops.
-  const idleSessionTimer = setInterval(
-    () => {
-      chat.releaseIdleSessions().catch((err) => {
-        log.warn('[chat] idle session release failed:', err instanceof Error ? err.message : err);
-      });
-    },
-    5 * 60 * 1000,
-  );
+  // finished task sessions otherwise hold theirs until the daemon stops. Every
+  // minute, so a finished task's tool servers go about two minutes after it
+  // ends (FINISHED_PASS_RELEASE_MS). The sweep reads memory, plus one task
+  // file per quiet task session.
+  const idleSessionTimer = setInterval(() => {
+    chat.releaseIdleSessions().catch((err) => {
+      log.warn('[chat] idle session release failed:', err instanceof Error ? err.message : err);
+    });
+  }, 60 * 1000);
   idleSessionTimer.unref();
   // Cancelled by stop(): deferred work that starts during shutdown can load a
   // model worker that process.exit then aborts mid-load (see boot-work.ts).
@@ -115,17 +114,15 @@ export function startBootMaintenance(deps: BootMaintenanceDeps): { stop: () => v
   cancelBootWork.push(
     deferBootWork(2_000, () => deps.projectTypeUpgrader.requestSweep('startup'), isStopping),
   );
-  // Load the embedding pipeline before an interactive caller needs it. The
-  // titlebar search fans out over content on every query, so without this
-  // the model's one-time load lands on somebody's first keystroke. Deferred
-  // so it never competes with boot or the first-run model download.
+  // Settle the retrieval models' installs. Nothing is loaded here: the text
+  // embedder and the relevance model load when a chat is opened
+  // (POST /api/cache/warm) or a search needs them, and unload when idle, so a
+  // daemon nobody is using does not hold them (docs/footprint.md). Deferred so
+  // it never competes with boot or the first-run model download.
   cancelBootWork.push(
     deferBootWork(
       20_000,
       () => {
-        void warmEmbeddings().then((warmed) => {
-          if (warmed) log.debug('[memory] embedding pipeline warmed');
-        });
         void deps.relevance.bootWarm().catch(() => {});
         void deps.mediaSearch
           .bootWarm({ install: false })

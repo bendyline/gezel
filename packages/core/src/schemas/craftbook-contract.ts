@@ -155,10 +155,25 @@ export interface CraftbookContractZodSchema
 export const CraftbookContractSchema: CraftbookContractZodSchema = CraftbookContractObject;
 export type CraftbookContract = z.infer<typeof CraftbookContractSchema>;
 
+/** Checks that hold a deliverable's facts to sources rather than check the work itself. */
+const GROUNDING_CHECK_KINDS: ReadonlySet<string> = new Set(['claimsGrounded', 'citationsResolve']);
+
+/**
+ * A criterion made only of source checks advises unless its book sets
+ * `enforce: 'gate'`. Gated, a topic-only deck on an install with no web
+ * research could never finish: its worker asked the person for source files
+ * twice, then tagged every bullet "(not independently verified)" and paused
+ * (1.26339.116 release audit).
+ */
 export function criterionEnforce(
-  criterion: Pick<ContractCriterion, 'enforce'>,
+  criterion: Pick<ContractCriterion, 'enforce'> & { checks?: readonly { kind: string }[] },
 ): 'gate' | 'advisory' | 'eval-only' {
-  return criterion.enforce ?? 'gate';
+  if (criterion.enforce) return criterion.enforce;
+  const checks = criterion.checks ?? [];
+  if (checks.length > 0 && checks.every((check) => GROUNDING_CHECK_KINDS.has(check.kind))) {
+    return 'advisory';
+  }
+  return 'gate';
 }
 
 export function deliverableRole(

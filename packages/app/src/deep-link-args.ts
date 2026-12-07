@@ -1,4 +1,5 @@
-import { type GezelDeepLink, parseGezelDeepLink } from '@bendyline/gezel';
+import type { GezelDeepLink } from '@bendyline/gezel';
+import { parseGezelDeepLink } from '@bendyline/gezel/base';
 
 /**
  * `gezel://` links from first-launch and second-instance command lines. Windows

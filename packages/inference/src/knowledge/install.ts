@@ -34,6 +34,7 @@ import {
 import { isPathInside, realpathContained } from '../fs/safe-paths.js';
 import { checkDiskSpace, describeDiskShortfall } from '../utils/disk-space.js';
 import { downloadWithRetry } from '../utils/download-with-retry.js';
+import { sha256File } from '../utils/sha256-file.js';
 import type { KnowledgeRegistry } from './registry.js';
 
 const log = createLogger('knowledge');
@@ -331,13 +332,6 @@ async function assertKnowledgePathContained(root: string, target: string): Promi
   }
 }
 
-async function hashFile(path: string): Promise<string> {
-  const hasher = createHash('sha256');
-  await new Promise<void>((resolveHash, reject) => {
-    const stream = createReadStream(path, { highWaterMark: 16 * 1024 * 1024 });
-    stream.on('data', (chunk) => hasher.update(chunk));
-    stream.on('end', () => resolveHash());
-    stream.on('error', reject);
-  });
-  return hasher.digest('hex');
+function hashFile(path: string): Promise<string> {
+  return sha256File(path);
 }

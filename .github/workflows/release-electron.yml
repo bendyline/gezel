@@ -1018,11 +1018,43 @@ jobs:
         shell: pwsh
         run: |
           $uninstaller = "$env:ProgramFiles\gezel\Uninstall gezel.exe"
+          $dataRoot = 'C:\ProgramData\Gezel'
+          # What a real uninstall must keep: models other accounts' installs
+          # use, and the shared projects. Planted only when a machine install
+          # left a data root to plant in.
+          $keep = @(
+            (Join-Path $dataRoot 'assets\models\uninstall-smoke\keep.bin'),
+            (Join-Path $dataRoot 'shared\projects\uninstall-smoke\keep.txt')
+          )
+          $planted = $false
+          if ((Test-Path -LiteralPath $uninstaller -PathType Leaf) -and (Test-Path -LiteralPath $dataRoot -PathType Container)) {
+            foreach ($file in $keep) {
+              New-Item -ItemType Directory -Path (Split-Path $file) -Force | Out-Null
+              Set-Content -LiteralPath $file -Value 'keep' -NoNewline
+            }
+            $planted = $true
+          }
           if (Test-Path -LiteralPath $uninstaller -PathType Leaf) {
             $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
             if ($process.ExitCode -ne 0) {
               throw "Windows uninstaller smoke failed with exit code $($process.ExitCode)"
             }
+          }
+          if ($planted) {
+            # A real uninstall removes the daemon code it placed under the data
+            # root (RemoveCodeTree in nsis-hooks.nsh) and nothing else there.
+            foreach ($tree in @('service', 'service.previous')) {
+              $path = Join-Path $dataRoot $tree
+              if (Test-Path -LiteralPath $path) {
+                Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue | Select-Object -First 10 | Format-Table -AutoSize | Out-String | Write-Host
+                throw "$path is still there after uninstall"
+              }
+            }
+            foreach ($file in $keep) {
+              if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "$file did not survive uninstall" }
+              Remove-Item -LiteralPath (Split-Path $file) -Recurse -Force
+            }
+            Write-Host '[uninstall-smoke] removed the service code tree and kept models and shared projects'
           }
 
           # SCM deletion is asynchronous when the stopped service process or a
@@ -1044,6 +1076,87 @@ jobs:
             & sc.exe qc GezelService 2>&1 | Write-Host
             Write-Host '::endgroup::'
             throw "GezelService remained registered after uninstall smoke (last status: $lastStatus)"
+          }
+
+      # The steps above upgrade this build over itself. People upgrade from the
+      # release they run, so start from the newest published one, upgrade it
+      # the way electron-updater does, and check the service comes back on this
+      # version.
+      - name: Smoke-test upgrade from the published release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GEZEL_EXPECTED_VERSION: ${{ needs.release-preflight.outputs.version }}
+          GEZEL_ARCH: ${{ matrix.arch }}
+        run: |
+          $installer = Get-ChildItem 'packages/app/dist/installers/*.exe' | Select-Object -First 1
+          if (-not $installer) { throw 'No Windows installer produced' }
+          $tag = & gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
+          if ($LASTEXITCODE -ne 0 -or -not $tag) { throw 'Could not find the latest published release' }
+          $tag = "$tag".Trim()
+          $from = $tag -replace '^v', ''
+          if ($from -eq $env:GEZEL_EXPECTED_VERSION) {
+            Write-Host "::notice::$tag is this build; nothing to upgrade from"
+            exit 0
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'gezel-published'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          & gh release download $tag --repo $env:GITHUB_REPOSITORY --dir $dir --clobber `
+            --pattern "Gezel-$from-windows-$env:GEZEL_ARCH.exe" --pattern 'SHA256SUMS'
+          if ($LASTEXITCODE -ne 0) { throw "Could not download the $tag installer" }
+          $published = Join-Path $dir "Gezel-$from-windows-$env:GEZEL_ARCH.exe"
+          if (-not (Test-Path -LiteralPath $published -PathType Leaf)) {
+            Write-Host "::notice::$tag has no windows-$env:GEZEL_ARCH installer; skipping"
+            exit 0
+          }
+          $sum = (Get-Content -LiteralPath (Join-Path $dir 'SHA256SUMS') | Where-Object { $_ -match " \*?Gezel-$([regex]::Escape($from))-windows-$env:GEZEL_ARCH\.exe$" } | Select-Object -First 1) -replace '\s.*$', ''
+          $actual = (Get-FileHash -LiteralPath $published -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($sum -ne $actual) { throw "$tag installer does not match its SHA256SUMS ($actual vs $sum)" }
+
+          function Install-Gezel([string]$path, [string[]]$arguments, [string]$label) {
+            $process = Start-Process -FilePath $path -ArgumentList $arguments -PassThru
+            $null = $process.Handle
+            if (-not $process.WaitForExit(1200000)) {
+              Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+              throw "$label did not finish within 20 minutes"
+            }
+            if ($process.ExitCode -ne 0) { throw "$label failed with exit code $($process.ExitCode)" }
+          }
+          function Wait-ServiceVersion([string]$version) {
+            $runtime = 'C:\ProgramData\Gezel\runtime'
+            $deadline = (Get-Date).AddSeconds(120)
+            $seen = $null
+            do {
+              $portFile = Join-Path $runtime 'port'
+              $cert = Join-Path $runtime 'cert.pem'
+              if ((Test-Path -LiteralPath $portFile) -and (Test-Path -LiteralPath $cert)) {
+                $port = (Get-Content -LiteralPath $portFile -Raw).Trim()
+                if ($port -match '^\d+$') {
+                  $json = & curl.exe --fail --silent --show-error --connect-timeout 2 --max-time 5 `
+                    --cacert $cert "https://127.0.0.1:$port/api/health" 2>$null
+                  if ($LASTEXITCODE -eq 0) {
+                    try { $seen = $json | ConvertFrom-Json } catch { $seen = $null }
+                    if ($seen.ok -eq $true -and $seen.version -eq $version) { return }
+                  }
+                }
+              }
+              Start-Sleep -Seconds 1
+            } while ((Get-Date) -lt $deadline)
+            throw "GezelService did not come up healthy on $version (last: $($seen | ConvertTo-Json -Compress))"
+          }
+
+          $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+          Install-Gezel $published @('/S') "Installing $tag"
+          Wait-ServiceVersion $from
+          Write-Host "[published-upgrade] $tag installed in $([int]$stopwatch.Elapsed.TotalSeconds)s"
+          $stopwatch.Restart()
+          Install-Gezel $installer.FullName @('--updated', '/S') "Upgrading $tag to $env:GEZEL_EXPECTED_VERSION"
+          Wait-ServiceVersion $env:GEZEL_EXPECTED_VERSION
+          Write-Host "[published-upgrade] upgraded $tag to $env:GEZEL_EXPECTED_VERSION in $([int]$stopwatch.Elapsed.TotalSeconds)s"
+
+          $uninstaller = "$env:ProgramFiles\gezel\Uninstall gezel.exe"
+          if (Test-Path -LiteralPath $uninstaller -PathType Leaf) {
+            Install-Gezel $uninstaller @('/S') 'Uninstalling after the upgrade smoke'
           }
 
   # ── macOS ─────────────────────────────────────────────────────────────

@@ -133,9 +133,16 @@ export function EngineStatusPill() {
   // so the pill does not redraw on every tick.
   const gezels =
     useApiRead('listGezels', [], { pollMs: 10_000, select: gezelsById }).data ?? NO_GEZELS;
-  const queueStatus = useApiRead('getQueueStatus', [], { pollMs: 3_000 }).data ?? null;
+  // Stream events mark both reads stale as turns start and end, so polling
+  // only fills in what changes mid-turn (load and prefill progress): quickly
+  // while something runs, slowly while nothing does.
+  const [busy, setBusy] = useState(false);
+  const livePollMs = busy ? 3_000 : 15_000;
+  const queueStatus = useApiRead('getQueueStatus', [], { pollMs: livePollMs }).data ?? null;
   const inflightTurns =
-    useApiRead('listInflightTurns', [], { pollMs: 3_000, select: inflightOf }).data ?? NO_TURNS;
+    useApiRead('listInflightTurns', [], { pollMs: livePollMs, select: inflightOf }).data ??
+    NO_TURNS;
+  if (busy !== inflightTurns.length > 0) setBusy(inflightTurns.length > 0);
   const [deviceSafetySaving, setDeviceSafetySaving] = useState(false);
   const [deviceSafetyError, setDeviceSafetyError] = useState<string | null>(null);
   const [retentionSaving, setRetentionSaving] = useState(false);

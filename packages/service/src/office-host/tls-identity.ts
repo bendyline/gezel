@@ -24,11 +24,23 @@ import { X509Certificate as NodeX509, createHash, randomBytes, type webcrypto } 
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
-import * as x509 from '@peculiar/x509';
 import type { LoopbackCert } from '../http/cert.js';
 import { ensurePrivateDir } from '../local-harness/base.js';
 
-x509.cryptoProvider.set(globalThis.crypto);
+let x509Module: Promise<typeof import('@peculiar/x509')> | null = null;
+
+/**
+ * @peculiar/x509, loaded the first time a certificate is made or read rather
+ * than with the daemon: most installs never set up the Office integration
+ * (docs/footprint.md).
+ */
+function x509Lib(): Promise<typeof import('@peculiar/x509')> {
+  x509Module ??= import('@peculiar/x509').then((lib) => {
+    lib.cryptoProvider.set(globalThis.crypto);
+    return lib;
+  });
+  return x509Module;
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A root the user installs once should outlive many app versions. */
@@ -114,11 +126,13 @@ function randomSerial(): string {
 }
 
 async function exportPrivateKeyPem(key: webcrypto.CryptoKey): Promise<string> {
+  const x509 = await x509Lib();
   const pkcs8 = await globalThis.crypto.subtle.exportKey('pkcs8', key);
   return x509.PemConverter.encode(pkcs8, 'PRIVATE KEY');
 }
 
 async function importPrivateKeyPem(pem: string): Promise<webcrypto.CryptoKey> {
+  const x509 = await x509Lib();
   const [der] = x509.PemConverter.decode(pem);
   if (!der) throw new Error('private key PEM is empty');
   return globalThis.crypto.subtle.importKey('pkcs8', der, RSA_SIGNING, true, ['sign']);
@@ -145,6 +159,7 @@ export interface GeneratedPem {
 
 /** A name-constrained root. `label` distinguishes homes in the user's trust store. */
 export async function generateOfficeCa(opts: { now: Date; label: string }): Promise<GeneratedPem> {
+  const x509 = await x509Lib();
   const keys = await globalThis.crypto.subtle.generateKey(RSA_SIGNING, true, ['sign', 'verify']);
   const name = `CN=${OFFICE_CA_COMMON_NAME_PREFIX} (${opts.label}), O=Gezel`;
   const cert = await x509.X509CertificateGenerator.createSelfSigned({
@@ -172,6 +187,7 @@ export async function issueOfficeLeaf(opts: {
   now: Date;
   ca: GeneratedPem;
 }): Promise<GeneratedPem> {
+  const x509 = await x509Lib();
   const caCert = new x509.X509Certificate(opts.ca.certPem);
   const caKey = await importPrivateKeyPem(opts.ca.keyPem);
   const keys = await globalThis.crypto.subtle.generateKey(RSA_SIGNING, true, ['sign', 'verify']);

@@ -1,13 +1,12 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import type { StartupHomeSnapshot, StartupHomeView } from '@bendyline/gezel';
 import {
   DEFAULT_SIDEBAR_SIDE,
-  type StartupHomeSnapshot,
   StartupHomeSnapshotSchema,
-  type StartupHomeView,
   StartupHomeViewSchema,
-} from '@bendyline/gezel';
+} from '@bendyline/gezel/shell';
 
 async function readSmallJson(path: string): Promise<unknown> {
   if ((await stat(path)).size > 256_000) throw new Error('Startup cache is too large');

@@ -191,6 +191,10 @@ export function enginesRoutes(ctx: EngineContext): Hono {
       DEFAULT_LOCAL_ENGINE_IDLE_TIMEOUT_MS;
     await ctx.store.writeConfig({ localEngineIdleTimeoutMs: body.idleTimeoutMs });
     if (body.idleTimeoutMs !== previous) {
+      // Engines already running keep the supervisor they were built with, so
+      // tell them; the reset rebuilds whatever is idle. Optional: a host's
+      // chat may predate the call.
+      ctx.chat.applyEngineIdleTimeout?.(body.idleTimeoutMs);
       await ctx.chat.resetClient({ deferBusy: true });
     }
     return c.json({ idleTimeoutMs: body.idleTimeoutMs });

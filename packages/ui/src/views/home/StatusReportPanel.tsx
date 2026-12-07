@@ -16,10 +16,13 @@ import { timeAgo } from './utils.js';
  */
 export function StatusReportPanel({
   report,
+  outOfDate = false,
   running,
   onRefresh,
 }: {
   report: MeesterStatusReport;
+  /** Something it describes as waiting on the person has been settled since. */
+  outOfDate?: boolean;
   running: boolean;
   onRefresh?: () => void;
 }) {
@@ -48,6 +51,7 @@ export function StatusReportPanel({
       <div className="home-workshop-status-foot">
         <span className="home-workshop-status-meta" title={formatAbsoluteTime(report.generatedAt)}>
           Written {timeAgo(report.generatedAt)}
+          {outOfDate ? ' · Some of this has changed since' : ''}
         </span>
         {onRefresh && (
           <button

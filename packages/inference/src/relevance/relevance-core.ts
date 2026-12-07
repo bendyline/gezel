@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { join } from 'node:path';
-import { createLogger } from '@bendyline/gezel';
 import { transformersGraphOptions } from '@bendyline/gezel-knowledge';
+import { createLogger } from '@bendyline/gezel/base';
 import { disableOnnxRuntimeTelemetry } from '@bendyline/gezel/native';
 import { PipelineLoadError } from '../memory/embed-core.js';
 

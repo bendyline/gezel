@@ -16,6 +16,11 @@
 import { Worker } from 'node:worker_threads';
 import { createLogger } from '@bendyline/gezel';
 import { PipelineLoadError } from '@bendyline/gezel-inference/internal/memory/embed-core';
+import { registerWorkerProbe } from '@bendyline/gezel-inference/internal/perf/footprint';
+import {
+  createIdleRelease,
+  idleMsFromEnv,
+} from '@bendyline/gezel-inference/internal/utils/idle-release';
 import { retireModelWorker } from '@bendyline/gezel-inference/internal/utils/retire-model-worker';
 import { findServiceWorkerEntry } from '@bendyline/gezel-inference/internal/utils/service-worker-entry';
 import { disableOnnxRuntimeTelemetry } from '@bendyline/gezel/native';
@@ -161,6 +166,39 @@ let crashCount = 0;
 let nextId = 1;
 const pending = new Map<number, Pending>();
 
+/**
+ * How long the worker stays up after its last photo, video window or face.
+ * Its models (the media-search encoders, the face models) are hundreds of
+ * megabytes and are reloaded from disk in seconds; an index pass keeps the
+ * worker busy, so this only releases it between passes.
+ */
+const IMAGE_EMBED_IDLE_MS = 10 * 60_000;
+
+const idleRelease = createIdleRelease({
+  idleMs: idleMsFromEnv('GEZEL_IMAGE_EMBED_IDLE_MS', IMAGE_EMBED_IDLE_MS),
+  isBusy: () => pending.size > 0,
+  release: () => retireIdleWorker(),
+});
+
+registerWorkerProbe('image-embedder', () => worker !== null);
+
+/**
+ * Let an idle worker go. Every request goes through `pending`, so an empty map
+ * means the worker is between runs and safe to terminate. Detached first, so
+ * its exit is not counted as a crash.
+ */
+function retireIdleWorker(): void {
+  const w = worker;
+  if (!w || closed) return;
+  if (pending.size > 0) {
+    idleRelease.touch();
+    return;
+  }
+  worker = null;
+  void w.terminate().catch(() => {});
+  log.info('[memory] image analysis models unloaded while idle');
+}
+
 function workerEntry(): string | null {
   if (process.env.VITEST) return null;
   return findServiceWorkerEntry(import.meta.url, 'image-embeddings');
@@ -179,9 +217,12 @@ function ensureWorker(): Worker | null {
     disableOnnxRuntimeTelemetry();
     const w = new Worker(entry);
     w.on('message', onMessage);
-    w.on('error', (err) => onWorkerDown(err instanceof Error ? err.message : String(err)));
+    // A worker that was retired or replaced is no longer ours to report on.
+    w.on('error', (err) => {
+      if (worker === w) onWorkerDown(err instanceof Error ? err.message : String(err));
+    });
     w.on('exit', (code) => {
-      if (code !== 0) onWorkerDown(`worker exited with code ${code}`);
+      if (worker === w && code !== 0) onWorkerDown(`worker exited with code ${code}`);
     });
     w.unref();
     worker = w;
@@ -200,6 +241,7 @@ function onMessage(msg: WorkerReply): void {
   const p = pending.get(msg.id);
   if (!p) return;
   pending.delete(msg.id);
+  idleRelease.touch();
   if (msg.error) {
     if (p.kind === 'media') {
       // Video/audio failures (no ffmpeg, a missing audio encoder) cool down
@@ -262,6 +304,7 @@ const SHUTTING_DOWN = 'the service is shutting down';
  */
 export async function shutdownImageEmbeddings(drainMs: number): Promise<void> {
   closed = true;
+  idleRelease.cancel();
   const w = worker;
   if (!w) return;
   if (await retireModelWorker(w, () => pending.size === 0, drainMs)) {
@@ -280,6 +323,7 @@ function sendToWorker(w: Worker, images: ImageEmbedJob[]): Promise<ImageEmbedOut
   const id = nextId++;
   return new Promise<AnyOutcomes>((resolve, reject) => {
     pending.set(id, { kind: 'image', resolve, reject });
+    idleRelease.touch();
     w.postMessage({ id, kind: 'image', images, budget: imageTokenBudget() });
   }) as Promise<ImageEmbedOutcome[]>;
 }
@@ -288,6 +332,7 @@ function sendMediaToWorker(w: Worker, media: MediaEmbedJob[]): Promise<MediaEmbe
   const id = nextId++;
   return new Promise<AnyOutcomes>((resolve, reject) => {
     pending.set(id, { kind: 'media', resolve, reject });
+    idleRelease.touch();
     w.postMessage({ id, kind: 'media', media, budget: imageTokenBudget() });
   }) as Promise<MediaEmbedOutcome[]>;
 }
@@ -321,6 +366,7 @@ function sendFacesToWorker(
   const id = nextId++;
   return new Promise<AnyOutcomes>((resolve, reject) => {
     pending.set(id, { kind: 'faces', resolve, reject });
+    idleRelease.touch();
     w.postMessage({ id, kind: 'faces', images, models });
   }) as Promise<FaceDetectOutcome[]>;
 }

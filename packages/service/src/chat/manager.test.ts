@@ -1479,6 +1479,73 @@ describe('ChatManager — idle session release', () => {
     expect(reply.content).toBe('three');
     expect(mock.calls.some((c) => c.kind === 'resume')).toBe(true);
   });
+
+  async function taskWithSession(status: 'active' | 'complete' | 'paused', num = 31) {
+    const now = new Date().toISOString();
+    await store.writeTask({
+      projectId: 'default',
+      num,
+      ref: `default/${num}`,
+      title: 'Weekly admin',
+      status,
+      assignee: { kind: 'gezel', gezelId: 'ada' },
+      craftbook: {
+        id: 'admin',
+        name: 'Weekly admin',
+        steps: [{ id: 'scope', name: 'Scope', createdAt: now, lastActivatedAt: now }],
+        entryStepId: 'scope',
+        createdAt: now,
+        updatedAt: now,
+      },
+      activeStepId: 'scope',
+      createdAt: now,
+      updatedAt: now,
+      createdBy: { kind: 'user' },
+    });
+    const session = await manager.createSession({ gezelId: 'ada', taskRef: `default/${num}` });
+    mock.script('done');
+    await manager.send(session.id, 'work');
+    const at = Date.parse((await store.getSession('ada', session.id))!.lastActivityAt);
+    return { session, at };
+  }
+
+  it('releases a finished task session after the short window, not the idle one', async () => {
+    const { session, at } = await taskWithSession('complete');
+    // One minute in: inside both windows.
+    expect(await manager.releaseIdleSessions(20 * 60_000, at + 60_000)).toEqual([]);
+    // Three minutes in: past the finished-pass window, well inside the idle one.
+    expect(await manager.releaseIdleSessions(20 * 60_000, at + 3 * 60_000)).toContain(session.id);
+    expect(manager.footprintCounts().cachedSessions).toBe(0);
+  });
+
+  it('keeps an active or paused task session for the full idle window', async () => {
+    for (const [num, status] of [
+      [32, 'active'],
+      [33, 'paused'],
+    ] as const) {
+      const { session, at } = await taskWithSession(status, num);
+      expect(await manager.releaseIdleSessions(20 * 60_000, at + 3 * 60_000)).not.toContain(
+        session.id,
+      );
+      await manager.deleteSession(session.id);
+    }
+  });
+
+  it('stops a terminal tool bridge that sits unused, and rebuilds it on the next use', async () => {
+    await manager.listProjectTools('default');
+    expect(manager.footprintCounts().toolBridges.projectTerminal).toBe(1);
+    expect(await manager.releaseIdleSessions(20 * 60_000, Date.now() + 60_000)).toEqual([]);
+    expect(manager.footprintCounts().toolBridges.projectTerminal).toBe(1);
+    await manager.releaseIdleSessions(20 * 60_000, Date.now() + 11 * 60_000);
+    expect(manager.footprintCounts().toolBridges.projectTerminal).toBe(0);
+    await manager.listProjectTools('default');
+    expect(manager.footprintCounts().toolBridges.projectTerminal).toBe(1);
+  });
+
+  it('builds one terminal tool bridge for two concurrent first calls', async () => {
+    await Promise.all([manager.listProjectTools('default'), manager.listProjectTools('default')]);
+    expect(manager.footprintCounts().toolBridges.projectTerminal).toBe(1);
+  });
 });
 
 describe('ChatManager — resume', () => {

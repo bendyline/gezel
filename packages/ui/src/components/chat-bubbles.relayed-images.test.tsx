@@ -4,6 +4,7 @@ import { MessageBubble } from './chat-bubbles.js';
 
 const apiMocks = vi.hoisted(() => ({
   fetchProjectArtifactBlob: vi.fn(),
+  fetchProjectThumbnail: vi.fn(),
 }));
 
 vi.mock('../api.js', () => ({ api: apiMocks }));
@@ -13,6 +14,8 @@ describe('a relayed reply with pictures', () => {
   beforeEach(() => {
     apiMocks.fetchProjectArtifactBlob.mockReset();
     apiMocks.fetchProjectArtifactBlob.mockResolvedValue(new Blob(['png'], { type: 'image/png' }));
+    apiMocks.fetchProjectThumbnail.mockReset();
+    apiMocks.fetchProjectThumbnail.mockResolvedValue(new Blob(['jpg'], { type: 'image/jpeg' }));
     Object.defineProperty(URL, 'createObjectURL', {
       configurable: true,
       value: vi.fn(() => 'blob:relayed'),
@@ -43,9 +46,12 @@ describe('a relayed reply with pictures', () => {
       'generated/image-7.png',
     );
     await waitFor(() =>
-      expect(apiMocks.fetchProjectArtifactBlob).toHaveBeenCalledWith(
+      expect(apiMocks.fetchProjectThumbnail).toHaveBeenCalledWith(
         'winter-towns',
         'generated/image-7.png',
+        320,
+        expect.anything(),
+        'artifact',
       ),
     );
   });

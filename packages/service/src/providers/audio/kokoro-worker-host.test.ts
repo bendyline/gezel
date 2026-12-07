@@ -76,7 +76,7 @@ describe('KokoroWorkerBackend', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  function backend(fake: Fake = {}, opts: { inferenceTimeoutMs?: number } = {}) {
+  function backend(fake: Fake = {}, opts: { inferenceTimeoutMs?: number; idleMs?: number } = {}) {
     const config = {
       cacheDir: dir,
       dtype: 'q8',
@@ -88,6 +88,7 @@ describe('KokoroWorkerBackend', () => {
       resolveEntry: () => entry,
       watchdogGraceMs: 0,
       shutdownDrainMs: 2_000,
+      ...(opts.idleMs !== undefined ? { idleMs: opts.idleMs } : {}),
     });
     backends.push(created);
     return created;
@@ -145,6 +146,29 @@ describe('KokoroWorkerBackend', () => {
       seen.push(audio.pcm[0]!);
     });
     expect(seen).toEqual([0, 1, 2]);
+  });
+
+  it('retires an idle worker and serves the next request from a fresh one', async () => {
+    const b = backend({}, { idleMs: 150 });
+    await b.load({ deadline: true });
+    expect(b.hasWorker()).toBe(true);
+    await new Promise((r) => setTimeout(r, 400));
+    expect(b.hasWorker()).toBe(false);
+    const seen: number[] = [];
+    await b.load({ deadline: true });
+    await b.synthesize(request, undefined, (audio) => {
+      seen.push(audio.pcm[0]!);
+    });
+    expect(seen).toEqual([0, 1, 2]);
+  });
+
+  it('never retires a worker in the middle of a synthesis', async () => {
+    const b = backend({ utterances: 4, perUtteranceMs: 120 }, { idleMs: 100 });
+    const seen: number[] = [];
+    await b.synthesize(request, undefined, (audio) => {
+      seen.push(audio.pcm[0]!);
+    });
+    expect(seen).toEqual([0, 1, 2, 3]);
   });
 
   it('lets an in-flight sentence finish before shutting the worker down', async () => {

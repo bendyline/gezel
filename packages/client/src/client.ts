@@ -522,7 +522,8 @@ import type {
   WritableReportKind,
   WritePromptDraftContentResponse,
 } from '@bendyline/gezel';
-import { type ChatEvent, KnowledgeInstallEventSchema, parseTaskRef } from '@bendyline/gezel';
+import type { ChatEvent } from '@bendyline/gezel';
+import { parseTaskRef } from '@bendyline/gezel/base';
 import type {
   EvalCatalog,
   EvalJob,
@@ -543,21 +544,14 @@ import type {
   TaskHandoffBucket,
   TaskRunnerState,
 } from '@bendyline/gezel/queue-status';
-import {
-  AudioModelPullEventSchema,
-  AudioSynthesizeEventSchema,
-  ImageModelPullEventSchema,
-  type ImageRecognition,
-  type ImageStaticMeta,
-  type ListInstalledRecognitionModelsResponse,
-  type ListRecognitionCatalogResponse,
-  NativeEngineResolveEventSchema,
-  type RecognitionHealth,
-  type RecognitionPullEvent,
-  RecognitionPullEventSchema,
-  type RecognitionRequest,
-  SystemToolsetInstallEventSchema,
-  VideoModelPullEventSchema,
+import type {
+  ImageRecognition,
+  ImageStaticMeta,
+  ListInstalledRecognitionModelsResponse,
+  ListRecognitionCatalogResponse,
+  RecognitionHealth,
+  RecognitionPullEvent,
+  RecognitionRequest,
 } from '@bendyline/gezel/schemas';
 import { AccountsClient } from './accounts.js';
 import {
@@ -584,6 +578,7 @@ import type {
   FoldersStatusResponse,
 } from './folders.js';
 import { IssueTriageClient } from './issue-triage.js';
+import { wireSchema } from './lazy-schemas.js';
 import type { LlamaCppInstalledModel } from './llama-cpp-model.js';
 import type {
   Ds4ContextPlan,
@@ -1730,7 +1725,7 @@ export class GezelClient {
       headers: { Authorization: `Bearer ${this.token}` },
       signal,
       fetch: this.fetchImpl,
-      schema: KnowledgeInstallEventSchema,
+      schema: wireSchema((m) => m.KnowledgeInstallEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: `Knowledge install stream for "${catalogId}"`,
@@ -1749,7 +1744,7 @@ export class GezelClient {
       headers: { Authorization: `Bearer ${this.token}` },
       signal,
       fetch: this.fetchImpl,
-      schema: KnowledgeInstallEventSchema,
+      schema: wireSchema((m) => m.KnowledgeInstallEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: `Knowledge install stream for job "${jobId}"`,
@@ -3530,7 +3525,7 @@ export class GezelClient {
       },
       signal,
       fetch: this.fetchImpl,
-      schema: NativeEngineResolveEventSchema,
+      schema: wireSchema((m) => m.NativeEngineResolveEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: `Native engine install stream for "${engine}"`,
@@ -3719,7 +3714,7 @@ export class GezelClient {
       },
       signal,
       fetch: this.fetchImpl,
-      schema: ImageModelPullEventSchema,
+      schema: wireSchema((m) => m.ImageModelPullEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: 'Image model pull stream',
@@ -3823,7 +3818,7 @@ export class GezelClient {
       },
       signal,
       fetch: this.fetchImpl,
-      schema: VideoModelPullEventSchema,
+      schema: wireSchema((m) => m.VideoModelPullEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: 'Video model pull stream',
@@ -3865,7 +3860,7 @@ export class GezelClient {
       body: JSON.stringify(body),
       signal,
       fetch: this.fetchImpl,
-      schema: AudioSynthesizeEventSchema,
+      schema: wireSchema((m) => m.AudioSynthesizeEventSchema),
       onEvent: (event) => {
         if (event.type === 'progress') callbacks.onProgress(event.progress);
         if (event.type === 'chunk' && callbacks.onChunk) {
@@ -3934,7 +3929,7 @@ export class GezelClient {
       headers: { Authorization: `Bearer ${this.token}` },
       signal,
       fetch: this.fetchImpl,
-      schema: AudioModelPullEventSchema,
+      schema: wireSchema((m) => m.AudioModelPullEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: 'Audio model pull stream',
@@ -4006,7 +4001,7 @@ export class GezelClient {
       headers: { Authorization: `Bearer ${this.token}` },
       signal,
       fetch: this.fetchImpl,
-      schema: RecognitionPullEventSchema,
+      schema: wireSchema((m) => m.RecognitionPullEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: 'Recognition model pull stream',
@@ -6443,7 +6438,7 @@ export class GezelClient {
       },
       signal,
       fetch: this.fetchImpl,
-      schema: SystemToolsetInstallEventSchema,
+      schema: wireSchema((m) => m.SystemToolsetInstallEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: `System toolset install stream for "${toolsetId}"`,

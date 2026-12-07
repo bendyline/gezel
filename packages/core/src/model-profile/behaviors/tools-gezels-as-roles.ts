@@ -11,7 +11,7 @@
  * reliably than they fill a polymorphic `gezel`/`role` argument — the
  * same principle as the cookbook discovery nudge. The 20 role tools
  * (10 roles × {delegate, consult}) are registered statically in the MCP
- * server ([packages/mcp/src/server.ts]); this behavior only controls
+ * server ([packages/mcp/src/session-server.ts]); this behavior only controls
  * which of them the model SEES + can call, via the allowlist.
  *
  * No hooks — the logic lives in `computeToolAllowlist`

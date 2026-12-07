@@ -2,8 +2,10 @@ import type { HandboekFigure } from '@bendyline/gezel';
 import type { MediaEntry, MediaProvider } from '@bendyline/squisq';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import gezelMarkUrl from '../../assets/gezel-mark.png';
 import { Poppetje, type PoppetjeVariant } from '../../poppetje/index.js';
+import { bundledAssetUrl } from './bundled-assets.js';
+
+export { inlineBundledAssets } from './bundled-assets.js';
 
 /**
  * Media provider for Handboek articles. Expanded article markdown
@@ -18,36 +20,6 @@ import { Poppetje, type PoppetjeVariant } from '../../poppetje/index.js';
  */
 const FIGURE_RE = /^poppetje\/(.+)\.(full|headshot|icon)\.svg$/;
 
-/**
- * Brand images referenced by curated articles as `../assets/<name>`
- * (file-relative, so the markdown reads on GitHub and passes the repo
- * link checker) — the same paths the static-site export serves by
- * copying the content tree's `assets/` folder. In-app they resolve to
- * the already-bundled originals so no HTTP round-trip (or new service
- * route) is needed. Keyed content-root-relative; leading `../` segments
- * are stripped before lookup, mirroring the exporter's rewrite.
- */
-const BUNDLED_ASSETS: Record<string, string> = {
-  'assets/gezel-mark.png': gezelMarkUrl,
-};
-
-/**
- * Point curated markdown's brand images at the bundled originals before
- * the doc is built. `resolveUrl` answers the same paths, but squisq's
- * `useMediaUrl` paints the unresolved relative path first and swaps in
- * the provider's answer a microtask later — long enough for the browser
- * to request `/assets/<name>`, which no service route serves (404 in the
- * console on every Handboek open). Rewriting up front means the first
- * paint is already correct. Only the image target changes, so block
- * structure — and the narration segments aligned to it — is untouched.
- */
-export function inlineBundledAssets(markdown: string): string {
-  return markdown.replace(/(!\[[^\]]*\]\()([^)\s]+)/g, (match, prefix: string, target: string) => {
-    const bundled = BUNDLED_ASSETS[target.replace(/^(\.\.?\/)+/, '')];
-    return bundled ? `${prefix}${bundled}` : match;
-  });
-}
-
 export function createHandboekMediaProvider(figures: HandboekFigure[]): MediaProvider {
   const byPath = new Map(figures.map((f) => [f.path, f]));
   const blobUrlCache = new Map<string, string>();
@@ -58,7 +30,7 @@ export function createHandboekMediaProvider(figures: HandboekFigure[]): MediaPro
     },
 
     async resolveUrl(relPath: string): Promise<string> {
-      const bundled = BUNDLED_ASSETS[relPath.replace(/^(\.\.?\/)+/, '')];
+      const bundled = bundledAssetUrl(relPath);
       if (bundled) return bundled;
       const cached = blobUrlCache.get(relPath);
       if (cached) return cached;

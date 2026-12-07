@@ -533,7 +533,7 @@ export class McpBridge {
   }
 
   async start(spec: McpServerSpec): Promise<void> {
-    const transport = buildTransport(spec);
+    const transport = await buildTransport(spec);
     const client = new Client(
       { name: 'gezel-openai-bridge', version: '1.0.0' },
       { capabilities: {} },
@@ -1303,8 +1303,10 @@ export class McpBridge {
  * bridge's `start()` stays transport-agnostic and so unit tests can
  * exercise the branching without spinning up a real server.
  */
-export function buildTransport(spec: McpServerSpec): Transport {
-  if (isInMemorySpec(spec)) return spec.connect() as Transport;
+export function buildTransport(spec: McpServerSpec): Transport | Promise<Transport> {
+  // An in-memory server may need to load before it can connect (gezel's own
+  // tool server hosted in the daemon), so its transport can arrive later.
+  if (isInMemorySpec(spec)) return spec.connect() as Transport | Promise<Transport>;
   if (isHttpSpec(spec)) {
     const url = new URL(spec.url);
     const requestInit: RequestInit = {

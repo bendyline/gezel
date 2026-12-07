@@ -135,4 +135,57 @@ describe('TaskFilesStore.listAllTasks', () => {
     const tasks = await new TaskFilesStore({ home }).listAllTasks();
     expect(tasks.map((task) => task.ref)).toEqual(['alpha/1']);
   });
+
+  it('reuses a listing until a task is written through the store or it is invalidated', async () => {
+    const raw = (projectId: string, num: number, revision?: number) => ({
+      projectId,
+      num,
+      ref: `${projectId}/${num}`,
+      title: 'Listing fixture',
+      status: 'active',
+      assignee: { kind: 'user' },
+      createdBy: { kind: 'user' },
+      craftbook: {
+        id: 'fixture',
+        name: 'Fixture',
+        entryStepId: 'work',
+        steps: [{ id: 'work', name: 'Work', createdAt: '2026-08-25T00:00:00.000Z' }],
+        createdAt: '2026-08-25T00:00:00.000Z',
+        updatedAt: '2026-08-25T00:00:00.000Z',
+      },
+      createdAt: '2026-08-25T00:00:00.000Z',
+      updatedAt: `2026-08-25T00:00:0${num}.000Z`,
+      ...(revision !== undefined ? { revision } : {}),
+    });
+    const writeRaw = async (projectId: string, num: number) => {
+      const taskFile = projectTaskFile(home, projectId, num);
+      await mkdir(dirname(taskFile), { recursive: true });
+      await writeFile(taskFile, `${JSON.stringify(raw(projectId, num))}\n`);
+    };
+    const store = new TaskFilesStore({ home });
+    store.reuseListingInTests = true;
+    await writeRaw('alpha', 1);
+    expect((await store.listAllTasks()).map((t) => t.ref)).toEqual(['alpha/1']);
+
+    // Written behind the store's back: the reused listing does not see it yet.
+    await writeRaw('alpha', 2);
+    expect((await store.listAllTasks()).map((t) => t.ref)).toEqual(['alpha/1']);
+
+    // A write through the store makes the next listing read the folders again.
+    await store.createTask(raw('alpha', 3) as unknown as Parameters<typeof store.createTask>[0]);
+    expect((await store.listAllTasks()).map((t) => t.ref)).toEqual([
+      'alpha/3',
+      'alpha/2',
+      'alpha/1',
+    ]);
+
+    await writeRaw('beta', 4);
+    store.invalidateTaskListing();
+    expect((await store.listAllTasks()).map((t) => t.ref)).toContain('beta/4');
+
+    // The caller owns the array it gets.
+    const first = await store.listAllTasks();
+    first.pop();
+    expect((await store.listAllTasks()).length).toBe(4);
+  });
 });

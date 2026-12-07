@@ -25,6 +25,7 @@ export function meesterStatusRoutes(ctx: ServiceContext): Hono {
       ctx.store.readConfig().catch(() => null),
     ]);
     const today = localDay(new Date());
+    const settledSince = await ctx.meesterStatus.settledSince(report).catch(() => 0);
     const response: MeesterStatusResponse = {
       report,
       budget: {
@@ -33,6 +34,7 @@ export function meesterStatusRoutes(ctx: ServiceContext): Hono {
         lastRunAt: state.lastRunAt ?? null,
       },
       running: ctx.meesterStatus.isRunning(),
+      ...(settledSince > 0 ? { settledSince } : {}),
     };
     return c.json(response);
   });

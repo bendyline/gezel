@@ -1,13 +1,12 @@
+import type { ErrorReportInput, FatalProcessErrorSource } from '@bendyline/gezel';
 import {
-  type ErrorReportInput,
-  type FatalProcessErrorSource,
   URL_BUDGET_DEFAULT,
   URL_BUDGET_WIN32,
   deriveIssueTitle,
   fitIssueUrl,
   formatErrorReport,
   redactSensitive,
-} from '@bendyline/gezel';
+} from '@bendyline/gezel/base';
 
 export interface MainProcessIssueInput {
   error: Error;

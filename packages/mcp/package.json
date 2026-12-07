@@ -40,6 +40,14 @@
       "types": "./dist/lint-contracts.d.ts",
       "import": "./dist/lint-contracts.js"
     },
+    "./session-server": {
+      "types": "./dist/session-server.d.ts",
+      "import": "./dist/session-server.js"
+    },
+    "./source-validation": {
+      "types": "./dist/source-validation.d.ts",
+      "import": "./dist/source-validation.js"
+    },
     "./dist/server.js": "./dist/server.js",
     "./dist/harness.js": "./dist/harness.js",
     "./package.json": "./package.json"

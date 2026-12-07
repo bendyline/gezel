@@ -20,12 +20,29 @@ type Listing = Awaited<ReturnType<typeof api.listProjectCraftbooks>>;
  * transcript can hold many receipt cards for the same project, and the
  * composer's attached-task strip reads the same listing; each needs only a
  * manifest lookup.
+ *
+ * Each listing carries every craftbook's manifest, so only the most recently
+ * read projects are kept (docs/footprint.md).
  */
 const projectCraftbooksCache = new Map<string, Promise<Listing>>();
+const LISTINGS_KEPT = 8;
+
+function cachedListing(projectId: string): Promise<Listing> | undefined {
+  const listing = projectCraftbooksCache.get(projectId);
+  if (listing) {
+    projectCraftbooksCache.delete(projectId);
+    projectCraftbooksCache.set(projectId, listing);
+  }
+  return listing;
+}
 
 function fetchListing(projectId: string): Promise<Listing> {
   const listing = api.listProjectCraftbooks(projectId);
+  projectCraftbooksCache.delete(projectId);
   projectCraftbooksCache.set(projectId, listing);
+  while (projectCraftbooksCache.size > LISTINGS_KEPT) {
+    projectCraftbooksCache.delete(projectCraftbooksCache.keys().next().value!);
+  }
   // A failed fetch must not poison the cache for every later lookup.
   listing.catch(() => {
     if (projectCraftbooksCache.get(projectId) === listing) projectCraftbooksCache.delete(projectId);
@@ -61,7 +78,7 @@ export function useCraftbookCatalogLookup(
     setLookup((prev) =>
       prev.art?.manifest.id === craftbookId ? prev : { art: null, status: 'loading' },
     );
-    const cached = projectCraftbooksCache.get(projectId);
+    const cached = cachedListing(projectId);
     const settle = (art: CraftbookCatalogArt | null) => {
       if (!cancelled) setLookup({ art, status: art ? 'found' : 'missing' });
     };
