@@ -253,6 +253,9 @@ export default defineConfig({
       // the same thing on a workstation and on the runner; the tests that
       // exercise the constrained floor set it themselves.
       GEZEL_MIN_CONTEXT_TOKENS: '65536',
+      // Same reason: the automatic window's 64K ceiling applies to a host
+      // with no discrete card and 24 GB or less, which a CI runner is.
+      GEZEL_AUTO_CONTEXT_CEILING_TOKENS: 'off',
       // Every test home is fresh; without this each one would be a new install
       // whose background indexing waits half an hour. The first-use tests
       // unset it themselves.

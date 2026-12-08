@@ -6,6 +6,7 @@ import { NOT_ENOUGH_MEMORY_MESSAGE } from '@bendyline/gezel-inference/internal/p
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../fs/store.js';
 import type { MemoryManager } from '../memory/manager.js';
+import { chatGguf } from '../models/model-import-fixture.js';
 import { writeSyntheticGguf } from '../providers/llama-cpp/gguf-test-fixture.js';
 import { FileSecretStore } from '../secrets/file-store.js';
 import { ChatEventBus } from './events.js';
@@ -367,5 +368,66 @@ describe('previewLocalEnginePlan — before an engine router exists', () => {
         liveSystemPressure: true,
       }),
     ).rejects.toThrow(NOT_ENOUGH_MEMORY_MESSAGE);
+  });
+});
+
+describe('previewLocalEnginePlan — a running llama.cpp engine', () => {
+  /**
+   * A running engine is described by its own launch. The preview used to
+   * keep the running window but re-derive slots and cache type from static
+   * defaults, so Settings showed q8_0 at 3 chats beside an engine running
+   * f16 at 2 (Spark-X2.6, 2026-12-08).
+   */
+  const useRunning = async (launch: { slots: number; kvCacheType: string }) => {
+    const gguf = join(modelDir, 'geometry.gguf');
+    await writeFile(gguf, chatGguf());
+    Object.defineProperty(manager, 'engineRouter', {
+      configurable: true,
+      value: discreteGpuRouter(),
+    });
+    Object.defineProperty(manager, 'llamaCppModels', {
+      configurable: true,
+      value: {
+        resolveModel: async () => ({
+          id: 'local-running',
+          name: 'Local Running',
+          approxSizeBytes: 2 * GIB,
+          contextWindow: 262_144,
+          weightsPath: gguf,
+          architecture: 'qwen3',
+        }),
+      },
+    });
+    Object.defineProperty(manager, 'peekResidentLocalProviders', {
+      configurable: true,
+      value: () => [
+        {
+          getEffectiveModelId: () => 'local-running',
+          getContextWindow: () => 146_432,
+          engineLaunchSnapshot: () => ({ startedAt: 0, diagnostics: launch }),
+        },
+      ],
+    });
+  };
+
+  it("reports the running engine's slots and cache type, not a fresh guess", async () => {
+    await useRunning({ slots: 2, kvCacheType: 'f16' });
+    const f16 = await manager.previewLocalEnginePlan('llama-cpp', 'local-running', {
+      standalone: true,
+    });
+    await useRunning({ slots: 3, kvCacheType: 'q8_0' });
+    const q8 = await manager.previewLocalEnginePlan('llama-cpp', 'local-running', {
+      standalone: true,
+    });
+
+    expect(f16.contextWindow).toBe(146_432);
+    expect(f16.plannedSlots).toBe(2);
+    expect(q8.plannedSlots).toBe(3);
+    // The same window costs more per token in a full-size cache.
+    expect(f16.kvBytesPerTokenPerSlot).toBeGreaterThan(q8.kvBytesPerTokenPerSlot ?? 0);
+    const kvPerSlot = (plan: typeof f16) =>
+      ((plan.reservedResidentBytes ?? 0) - (plan.weightsResidentBytes ?? 0)) /
+      (plan.plannedSlots ?? 1);
+    expect(kvPerSlot(f16)).toBeGreaterThan(kvPerSlot(q8));
   });
 });

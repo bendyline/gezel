@@ -85,7 +85,11 @@ describe('MeesterStatusGenerator', () => {
 
     expect(await gen.sweep()).toBe(true);
     expect(oneShot).toHaveBeenCalledTimes(1);
-    expect(oneShot.mock.calls[0]?.[2]).toMatchObject({ gezelId: meesterId });
+    expect(oneShot.mock.calls[0]?.[2]).toMatchObject({
+      gezelId: meesterId,
+      // A thinking model on a CPU build spent the whole budget thinking.
+      tuning: { reasoning: { enableThinking: false } },
+    });
     expect(oneShot.mock.calls[0]?.[0]).toContain(projectId);
 
     const report = await store.readMeesterStatus();

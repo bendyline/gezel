@@ -495,6 +495,14 @@ export async function runFitnessProbe(
       };
 
       const queue = { lane: 'background' as const, job: `fitness check · ${args.modelId}` };
+      // The probe has no session id, so without a key llama-server picks a
+      // slot per request: on a two-slot engine the tool turn landed on the
+      // idle slot and read the 20K-token conversation again, 95 s on a CPU
+      // build (2026-12-08). The key pins all three turns to one slot, in
+      // memory only, so nothing is saved for a conversation that ends here.
+      // A template that renders thinking on/off in its system block (Spark)
+      // still rereads on the tool turn, which runs with thinking off.
+      const cacheKey = `fitness:${args.provider}:${args.modelId}:${startedAt}`;
 
       let turnStartedAt = now();
       try {
@@ -503,6 +511,7 @@ export async function runFitnessProbe(
         evidence.generationText = await session.sendAndWait(GENERATION_PROMPT, {
           timeoutMs: generationMs,
           queue,
+          cacheKey,
         });
       } catch (err) {
         const unfinished = unfinishedTurn(err, 'short', turnStartedAt);
@@ -526,6 +535,7 @@ export async function runFitnessProbe(
           await session.sendAndWait(buildRepresentativeContextPrompt(representativeTargetTokens), {
             timeoutMs: representativeMs,
             queue,
+            cacheKey,
           });
         } catch (err) {
           const unfinished = unfinishedTurn(err, 'representative', turnStartedAt);
@@ -545,7 +555,11 @@ export async function runFitnessProbe(
       try {
         activeTurn = 'tool';
         turnStartedAt = now();
-        toolTurnText = await session.sendAndWait(TOOL_PROMPT, { timeoutMs: toolMs, queue });
+        toolTurnText = await session.sendAndWait(TOOL_PROMPT, {
+          timeoutMs: toolMs,
+          queue,
+          cacheKey,
+        });
       } catch (err) {
         if (isProseInsteadOfCall(err)) {
           // The runtime ended the turn: the engine was serving fine and the

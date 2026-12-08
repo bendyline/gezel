@@ -116,6 +116,22 @@ describe('resolveMlxEffectiveNumCtx', () => {
     ).toBe(32_768);
     expect(resolveMlxEffectiveNumCtx({ minViableContextTokens: 32_768 })).toBe(32_768);
   });
+
+  it('stops the automatic window at the host ceiling but not a chosen limit', () => {
+    expect(
+      resolveMlxEffectiveNumCtx({ modelContextWindow: 262_144, automaticCeilingTokens: 65_536 }),
+    ).toBe(65_536);
+    expect(
+      resolveMlxEffectiveNumCtx({
+        modelContextWindow: 262_144,
+        configuredLimit: 131_072,
+        automaticCeilingTokens: 65_536,
+      }),
+    ).toBe(131_072);
+    expect(
+      resolveMlxEffectiveNumCtx({ modelContextWindow: 32_768, automaticCeilingTokens: 65_536 }),
+    ).toBe(32_768);
+  });
 });
 
 describe('ChatManager — clamped first-turn context', () => {

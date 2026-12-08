@@ -54,6 +54,7 @@ export type DigestOneShot = (
     providerName: ProviderName;
     model: string;
     jobLabel: string;
+    tuning?: { reasoning?: { enableThinking?: boolean } };
   },
 ) => Promise<string>;
 
@@ -241,6 +242,9 @@ export class ProjectDigestGenerator {
         providerName: target.providerName,
         model: target.model,
         jobLabel: `weekly digest · ${project.name}`,
+        // A few paragraphs inside a fixed budget; thinking first timed out on
+        // a CPU build (Spark-X2.6, 2026-12-08).
+        tuning: { reasoning: { enableThinking: false } },
       })
     ).trim();
     if (!narrative) return false;

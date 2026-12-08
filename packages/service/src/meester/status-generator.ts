@@ -65,7 +65,12 @@ const MAX_ACTION_KEYS = 50;
 export type StatusOneShot = (
   prompt: string,
   timeoutMs: number,
-  opts: { gezelId: string; jobLabel: string; modelNeed?: 'light' },
+  opts: {
+    gezelId: string;
+    jobLabel: string;
+    modelNeed?: 'light';
+    tuning?: { reasoning?: { enableThinking?: boolean } };
+  },
 ) => Promise<string>;
 
 export interface MeesterStatusGeneratorOptions {
@@ -290,6 +295,9 @@ export class MeesterStatusGenerator {
         gezelId: meesterId,
         jobLabel: 'meester status report',
         modelNeed: 'light',
+        // A short structured answer inside a fixed budget. Spark-X2.6 on a
+        // CPU build thought for 2,000+ tokens and timed out (2026-12-08).
+        tuning: { reasoning: { enableThinking: false } },
       });
 
       const output = parseModelOutput(raw);
