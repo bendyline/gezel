@@ -176,7 +176,10 @@ describe('alignReasoningDepthWithThinkingSwitch', () => {
       chat_template_kwargs: { enable_thinking: true, reasoning_effort: 'medium' },
     };
     expect(alignReasoningDepthWithThinkingSwitch(body)).toEqual([]);
-    expect(body.chat_template_kwargs).toEqual({ enable_thinking: true, reasoning_effort: 'medium' });
+    expect(body.chat_template_kwargs).toEqual({
+      enable_thinking: true,
+      reasoning_effort: 'medium',
+    });
   });
 
   it('leaves models whose templates accept the pairing exactly as written', () => {

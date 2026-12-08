@@ -149,7 +149,11 @@ export class VisibleReplyTokenCounter {
 
   /** Record one chunk's running count, sent with a thinking chunk or not. */
   observe(predictedN: unknown, reasoningChunk: boolean): void {
-    if (typeof predictedN === 'number' && Number.isFinite(predictedN) && predictedN > this.decoded) {
+    if (
+      typeof predictedN === 'number' &&
+      Number.isFinite(predictedN) &&
+      predictedN > this.decoded
+    ) {
       if (!reasoningChunk) this.visible += predictedN - this.decoded;
       this.decoded = predictedN;
     }

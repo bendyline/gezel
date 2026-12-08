@@ -1,6 +1,7 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { safeJoin } from '@bendyline/gezel-inference/internal/fs/safe-paths';
 import { type Context, Hono } from 'hono';
@@ -61,6 +62,71 @@ export function shouldServeUiShell(relativePath: string): boolean {
   return relativePath === 'index.html' || extname(relativePath) === '';
 }
 
+async function serveStaticFile(
+  c: Context,
+  path: string,
+  cacheControl: string,
+  file: { size: number; mtimeMs: number },
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    'content-type': mimeTypeForPath(path),
+    'cache-control': cacheControl,
+  };
+  if (cacheControl !== UI_IMMUTABLE_ASSET_CACHE_CONTROL) {
+    const etag = uiFileEtag(file);
+    headers.etag = etag;
+    if (ifNoneMatchHits(c.req.header('if-none-match'), etag)) return c.body(null, 304, headers);
+  }
+  if (file.size > UI_STREAM_THRESHOLD_BYTES) {
+    headers['content-length'] = String(file.size);
+    return c.body(Readable.toWeb(createReadStream(path)) as ReadableStream, 200, headers);
+  }
+  return c.body(await readFile(path), 200, headers);
+}
+
+/**
+ * Where the UI fetches the fonts `@bendyline/squisq-formats` embeds in the
+ * PDFs it exports. packages/ui/scripts/vite-squisq-fonts.ts points squisq's
+ * loader here instead of letting Vite emit a second ~20 MB copy into dist/ui.
+ */
+export const SQUISQ_FONTS_PATH = '/squisq-fonts';
+
+const SQUISQ_FONT_FILE = /^[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:ttf|otf)$/;
+
+/**
+ * squisq-formats' own `dist/fonts`, which the daemon installs for its own
+ * document conversions. Undefined when the package or its fonts are missing.
+ */
+export function squisqFormatsFontsDir(): string | undefined {
+  try {
+    const entry = createRequire(import.meta.url).resolve('@bendyline/squisq-formats');
+    const dir = join(dirname(entry), 'fonts');
+    return existsSync(dir) ? dir : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The font files in `fontsDir`, by name only: no subfolders, no other kinds of file. */
+export function squisqFontRoutes(fontsDir: string): Hono {
+  const app = new Hono();
+  app.get('/:file', async (c) => {
+    const name = c.req.param('file');
+    if (!SQUISQ_FONT_FILE.test(name)) return c.notFound();
+    const path = safeJoin(fontsDir, name);
+    if (!path) return c.notFound();
+    let found: Awaited<ReturnType<typeof stat>>;
+    try {
+      found = await stat(path);
+    } catch {
+      return c.notFound();
+    }
+    if (!found.isFile()) return c.notFound();
+    return serveStaticFile(c, path, UI_DOCUMENT_CACHE_CONTROL, found);
+  });
+  return app;
+}
+
 /**
  * The bundled web UI at `/`: hashed assets cached forever, everything else
  * revalidated with a validator (304 when unchanged), large files streamed,
@@ -68,27 +134,12 @@ export function shouldServeUiShell(relativePath: string): boolean {
  */
 export function staticUiRoutes(uiDir: string): Hono {
   const app = new Hono();
-  const serveFile = async (
+  const serveFile = (
     c: Context,
     path: string,
     servedRel: string,
     file: { size: number; mtimeMs: number },
-  ) => {
-    const headers: Record<string, string> = {
-      'content-type': mimeTypeForPath(path),
-      'cache-control': staticUiCacheControl(servedRel),
-    };
-    if (!isImmutableUiAsset(servedRel)) {
-      const etag = uiFileEtag(file);
-      headers.etag = etag;
-      if (ifNoneMatchHits(c.req.header('if-none-match'), etag)) return c.body(null, 304, headers);
-    }
-    if (file.size > UI_STREAM_THRESHOLD_BYTES) {
-      headers['content-length'] = String(file.size);
-      return c.body(Readable.toWeb(createReadStream(path)) as ReadableStream, 200, headers);
-    }
-    return c.body(await readFile(path), 200, headers);
-  };
+  ) => serveStaticFile(c, path, staticUiCacheControl(servedRel), file);
   const serveShell = async (c: Context) => {
     const shell = join(uiDir, 'index.html');
     try {

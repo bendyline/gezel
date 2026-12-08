@@ -17,9 +17,9 @@
   },
   "dependencies": {
     "@bendyline/docblocks": "2.8.5",
-    "@bendyline/squisq": "2.14.6",
-    "@bendyline/squisq-formats": "2.8.29",
-    "@bendyline/squisq-react": "2.12.40",
+    "@bendyline/squisq": "2.14.9",
+    "@bendyline/squisq-formats": "2.8.32",
+    "@bendyline/squisq-react": "2.12.43",
     "pdfjs-dist": "4.10.38",
     "@bendyline/gezel-capacitor": "workspace:*",
     "@bendyline/gezel": "workspace:*",

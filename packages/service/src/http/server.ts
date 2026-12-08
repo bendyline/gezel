@@ -195,7 +195,12 @@ import {
   sessionRouteGuard,
   teamRouteGuard,
 } from './scope-guard.js';
-import { staticUiRoutes } from './static-ui.js';
+import {
+  SQUISQ_FONTS_PATH,
+  squisqFontRoutes,
+  squisqFormatsFontsDir,
+  staticUiRoutes,
+} from './static-ui.js';
 
 interface BuildAppOptions {
   onUnexpectedHttpError?: UnexpectedHttpErrorHandler;
@@ -934,6 +939,9 @@ export function buildApp(baseCtx: ServiceContext, options: BuildAppOptions = {})
   // serve it at `/`. Otherwise return a friendly placeholder so browsers
   // hitting the daemon directly see something sensible.
   if (ctx.uiDir) {
+    const squisqFonts = squisqFormatsFontsDir();
+    if (squisqFonts) app.route(SQUISQ_FONTS_PATH, squisqFontRoutes(squisqFonts));
+    else httpLog.warn('@bendyline/squisq-formats fonts not found; PDF export in the app will fail');
     app.route('/', staticUiRoutes(ctx.uiDir));
   } else {
     app.get('/', (c) =>

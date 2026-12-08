@@ -187,9 +187,12 @@ describe('ChatManager + app tools', () => {
       { name: 'doc_read', arguments: {} },
       {
         name: 'doc_insert_text',
-        // An invented year is refused; an unsourced name alone would only be
-        // noted (docs/factual-writing.md).
-        arguments: { text: 'His father died in 1743 [1]. His brother Ezekiel was born in 1745.' },
+        // A year its cited evidence does not show is refused; an uncited one
+        // would only be noted, unless the gezel is set to "Always cite"
+        // (docs/factual-writing.md).
+        arguments: {
+          text: 'His father died in 1743 [1]. His brother Ezekiel was born in 1745 [1].',
+        },
       },
       {
         name: 'doc_insert_text',

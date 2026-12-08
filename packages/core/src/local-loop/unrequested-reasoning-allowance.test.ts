@@ -117,7 +117,10 @@ async function startSession(
   model: string,
   response: () => Response,
   allowance: number | undefined,
-): Promise<{ session: Awaited<ReturnType<ExternalLlamaServer['createSession']>>; requests: Array<Record<string, unknown>> }> {
+): Promise<{
+  session: Awaited<ReturnType<ExternalLlamaServer['createSession']>>;
+  requests: Array<Record<string, unknown>>;
+}> {
   const requests: Array<Record<string, unknown>> = [];
   const provider = new ExternalLlamaServer({
     baseUrl: 'http://llama.test',
