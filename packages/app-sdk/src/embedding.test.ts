@@ -89,6 +89,41 @@ describe('optional embedding lifecycle', () => {
     expect(events.filter((event) => event.type !== 'delta')).toHaveLength(1);
     await host.close();
   });
+  it('resolves a stopped turn with what it had done, as GezelApp.runTurn does', async () => {
+    const { connection } = fixture();
+    const transcript = [{ role: 'user' as const, content: 'hello' }];
+    vi.spyOn(connection.app, 'runTurn').mockImplementation(async (_input, options) => {
+      await new Promise<void>((resolve) =>
+        options?.signal?.addEventListener('abort', () => resolve()),
+      );
+      return {
+        turnId: 'turn-0001',
+        text: '',
+        finishReason: 'cancelled',
+        usage: null,
+        transcript,
+        complete: false,
+      };
+    });
+    const host = createEmbedding({ connect: async () => connection });
+    await host.setEnabled(true);
+    const controller = new AbortController();
+    const turn = host.runTurn(
+      { model: 'fixture', instructions: '', input: 'hello' },
+      { signal: controller.signal },
+    );
+    await vi.waitFor(() => expect(connection.app.runTurn).toHaveBeenCalledOnce());
+    controller.abort();
+    await expect(turn).resolves.toMatchObject({ finishReason: 'cancelled', transcript });
+    // Stopped before it reached the engine, there is nothing to report.
+    await expect(
+      host.runTurn(
+        { model: 'fixture', instructions: '', input: 'hi' },
+        { signal: controller.signal },
+      ),
+    ).rejects.toMatchObject({ code: 'aborted' });
+    await host.close();
+  });
   it('rejects a missing explicit selection without invoking chat', async () => {
     const { connection } = fixture();
     const chat = vi.spyOn(connection.app, 'chat');
