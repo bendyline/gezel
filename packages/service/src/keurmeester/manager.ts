@@ -1114,7 +1114,10 @@ export class KeurmeesterManager {
     target: { providerName: ProviderName; model?: string },
   ): Promise<Craftbook | null> {
     const attempt = (doc: string): Craftbook | { errors: string } => {
-      const parsed = parseCraftbookDoc(doc);
+      // Strict like `craftbook_write`: a key the schema would strip (a step's
+      // `fanout` for `spawnFanout`) is refused into the repair retry instead
+      // of vanishing from the rewritten task.
+      const parsed = parseCraftbookDoc(doc, undefined, { rejectUnknownKeys: true });
       if (!parsed.ok) return { errors: formatCraftbookDocErrors(parsed.errors) };
       const built = craftbookFromDoc(parsed.doc, {
         id: task.craftbook.id,

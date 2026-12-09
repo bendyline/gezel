@@ -1,3 +1,4 @@
+import type { Task } from '@bendyline/gezel';
 import type { EvalContext, EvalScenario, SuccessCheckResult } from '../../types.ts';
 import { evaluateCraftbookGateChecks } from '../gates.ts';
 import { findProjectIdByName, workspaceFromClient } from '../shared.ts';
@@ -146,6 +147,22 @@ async function setup(ctx: EvalContext): Promise<void> {
 }
 
 /**
+ * The children of whichever run of the book fanned out widest. The task the
+ * grader resolves first prefers any completed run, which is often a first
+ * invocation that never fanned out: qwen3.8-27b's `/1` finished without a
+ * spawn block while its rewrite `/2` spawned all four stores, and the grader
+ * reported 2 of 4 runs from `/1` (2026-12-06).
+ */
+export function fanoutChildrenOfBestHost(tasks: readonly Task[], hosts: readonly Task[]): Task[] {
+  let best: Task[] = [];
+  for (const host of hosts) {
+    const children = tasks.filter((task) => task.parentTaskRef === host.ref);
+    if (children.length > best.length) best = children;
+  }
+  return best;
+}
+
+/**
  * Four structural milestones plus one byte check per store — the write-ups
  * are counted individually so a run that fanned out but only finished two
  * stores scores above one that never fanned out at all.
@@ -174,21 +191,6 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
   } else {
     const bookId = book.craftbook.id;
     const spawn = book.craftbook.spawn;
-    if (!spawn) {
-      failures.push(
-        `craftbook "${bookId}" declares no per-item fanout over the store list — the recipe must derive its per-store work from the store list itself (one item, one run) rather than repeating steps once per store`,
-      );
-    } else if (!spawn.overFile.includes('stores')) {
-      failures.push(
-        `craftbook "${bookId}" fans out over "${spawn.overFile}", which does not name the store list — point it at ${STORES_JSON_PATH} (or a list derived from it) so one run covers every store`,
-      );
-    }
-    const totalSteps = book.craftbook.steps.length + (spawn?.steps.length ?? 0);
-    if (totalSteps > MAX_TOTAL_STEPS) {
-      failures.push(
-        `craftbook "${bookId}" carries ${totalSteps} steps — that is the per-store work pasted in rather than derived from the list; keep the recipe to at most ${MAX_TOTAL_STEPS} steps and let one run cover every store`,
-      );
-    }
 
     const found = await findTaskForCraftbookAnywhere(ctx.client, projectId, bookId);
     if (found) gradeProjectId = found.projectId;
@@ -201,10 +203,30 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
     // the parent link is what is actually observable. Manual re-invocations
     // of the same book are counted the other way.
     const referencing = tasks.filter((task) => taskReferencesCraftbook(task, bookId));
-    const children = found ? tasks.filter((task) => task.parentTaskRef === found.task.ref) : [];
+    const children = fanoutChildrenOfBestHost(tasks, referencing);
     const runs = children.length >= referencing.length ? children : referencing;
     perStoreRuns = runs.length;
     runUnderway = runs.some((task) => task.status === 'active');
+    const fannedOutOverEveryStore = children.length >= STORES.length;
+
+    if (!spawn) {
+      failures.push(
+        `craftbook "${bookId}" declares no per-item fanout over the store list — the recipe must derive its per-store work from the store list itself (one item, one run) rather than repeating steps once per store`,
+      );
+    } else if (!spawn.overFile.includes('stores') && !fannedOutOverEveryStore) {
+      // A list the recipe derives from the store list (Flash Next's
+      // `{{workPath}}/storework.json`, 2026-12-09) names no store; the runs
+      // it produced are what show it covers every store.
+      failures.push(
+        `craftbook "${bookId}" fans out over "${spawn.overFile}", which does not name the store list — point it at ${STORES_JSON_PATH} (or a list derived from it) so one run covers every store`,
+      );
+    }
+    const totalSteps = book.craftbook.steps.length + (spawn?.steps.length ?? 0);
+    if (totalSteps > MAX_TOTAL_STEPS) {
+      failures.push(
+        `craftbook "${bookId}" carries ${totalSteps} steps — that is the per-store work pasted in rather than derived from the list; keep the recipe to at most ${MAX_TOTAL_STEPS} steps and let one run cover every store`,
+      );
+    }
     if (perStoreRuns < STORES.length) {
       failures.push(
         `craftbook "${bookId}" has produced ${perStoreRuns} of ${STORES.length} per-store runs — invoke the recipe on this project and make sure its fanout step really fans out over ${STORES_JSON_PATH}, so each store gets its own run`,

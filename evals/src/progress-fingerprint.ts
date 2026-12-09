@@ -38,7 +38,7 @@
 
 import { createHash } from 'node:crypto';
 import { open, stat } from 'node:fs/promises';
-import type { SessionTelemetry } from '@bendyline/gezel';
+import type { SessionTelemetry, SessionTelemetryListResponse } from '@bendyline/gezel';
 import type { GezelClient } from '@bendyline/gezel-client/node';
 
 export interface WorkspaceProgress {
@@ -477,6 +477,24 @@ async function readRejectedFileMutations(
     // Keep what was already seen; the next poll retries.
   }
   return countBySession(events);
+}
+
+/**
+ * How long ago the session's RUNNING turn last called a tool, on the daemon's
+ * own clock. Undefined when that turn has made no tool call yet: a call left
+ * over from an earlier turn says nothing about this one.
+ */
+export function turnLastToolCallAgoMs(
+  telemetry: Pick<SessionTelemetryListResponse, 'capturedAt' | 'sessions'>,
+  sessionId: string,
+): number | undefined {
+  const row = telemetry.sessions.find((session) => session.sessionId === sessionId);
+  const turn = row?.currentTurn;
+  const lastToolAt = row?.lastToolActivityAt;
+  if (!turn || turn.toolCalls === 0 || lastToolAt == null || lastToolAt < turn.startedAt) {
+    return undefined;
+  }
+  return Math.max(0, telemetry.capturedAt - lastToolAt);
 }
 
 /**

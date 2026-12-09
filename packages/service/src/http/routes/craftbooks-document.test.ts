@@ -222,6 +222,53 @@ describe('craftbook document routes — end to end', () => {
     expect(gone.status).toBe(404);
   });
 
+  it('refuses a document whose book or step carries a key nothing reads, writing nothing', async () => {
+    const res = await api('POST', '/api/craftbooks/document', {
+      content: JSON.stringify({
+        ...DOC,
+        id: 'doc-fanout',
+        fanout: { overFile: 'items.json' },
+        steps: [{ ...DOC.steps[0], fanout: true }, DOC.steps[1]],
+      }),
+      format: 'json',
+    });
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { formatted: string };
+    expect(body.formatted).toContain('document: unknown field(s): fanout.');
+    expect(body.formatted).toContain('steps[0] (id "build"): unknown field(s): fanout.');
+    expect(body.formatted).toContain('`spawn`');
+    const gone = await api('GET', '/api/craftbooks/doc-fanout/document?source=local');
+    expect(gone.status).toBe(404);
+  });
+
+  it('refuses inline scripts that parse but cannot run', async () => {
+    const withGate = (id: string, script: string) =>
+      api('POST', '/api/craftbooks/document', {
+        content: JSON.stringify({ ...DOC, id, scripts: { checkMarker: script } }),
+        format: 'json',
+      });
+    const earlyReturn = GATE_SCRIPT.replace(
+      'let present = false;',
+      "let present = false;\nif (Math.random() > 2) {\n  gezel.output({ decision: 'reject', message: 'no' });\n  return;\n}",
+    );
+    const returned = await withGate('doc-return', earlyReturn);
+    expect(returned.status).toBe(422);
+    expect(((await returned.json()) as { formatted: string }).formatted).toContain(
+      '`return` outside a function is not allowed',
+    );
+
+    const objectCall = `import { gateResult } from '@bendyline/gezel-sdk/checks';\n${GATE_SCRIPT.replace(
+      /gezel\.output\(\n {2}present[\s\S]*\);$/,
+      "gezel.output(gateResult({ pass: present, message: 'write marker.txt' }));",
+    )}`;
+    expect(objectCall).toContain('gateResult({ pass');
+    const called = await withGate('doc-gate-result', objectCall);
+    expect(called.status).toBe(422);
+    expect(((await called.json()) as { formatted: string }).formatted).toContain(
+      'gateResult takes (passed: boolean, message: string)',
+    );
+  });
+
   it('executes the inline gate where enforceable and otherwise fails closed', async () => {
     const create = await api('POST', '/api/projects/default/tasks', {
       title: 'Doc E2E run',
@@ -388,6 +435,34 @@ describe('craftbook document routes — end to end', () => {
     expect(draft?.prompt).toBe('Rewritten prompt.');
     const verify = body.task.craftbook.steps.find((s) => s.id === 'verify');
     expect(verify?.gate).toBeDefined();
+  });
+
+  it('saves a task craftbook read back unchanged, and the step fields the run stamps', async () => {
+    const create = await api('POST', '/api/projects/default/tasks', {
+      title: 'Doc round trip',
+      description: 'a task craftbook read through the document route saves back unchanged.',
+      assignee: { kind: 'user' },
+      steps: [
+        { name: 'Draft', id: 'draft', next: 'done' },
+        { name: 'Done', id: 'done', terminal: true },
+      ],
+    });
+    const task = (await create.json()) as { num: number };
+    const path = `/api/projects/default/tasks/${task.num}/craftbook/document`;
+    const read = await api('GET', `${path}?format=json`);
+    const { content } = (await read.json()) as { content: string };
+    const unchanged = await api('PUT', path, { content, format: 'json' });
+    expect(unchanged.status).toBe(200);
+
+    const doc = JSON.parse(content) as { steps: Record<string, unknown>[] };
+    doc.steps[0] = {
+      ...doc.steps[0],
+      createdAt: '2026-12-08T00:00:00.000Z',
+      evidenceSince: '2026-12-08T00:00:00.000Z',
+      gateAttempts: 1,
+    };
+    const stamped = await api('PUT', path, { content: JSON.stringify(doc), format: 'json' });
+    expect(stamped.status).toBe(200);
   });
 
   it('rejects a task-document replace whose inline script has a TS error', async () => {

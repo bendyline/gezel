@@ -207,7 +207,11 @@ export class PortableScriptRunner {
       if (meta.inputs?.stepId && inputs.stepId === undefined)
         inputs.stepId = options.trigger.stepId;
     }
-    const input = validateScriptInput(meta, inputs);
+    // A step's script refs are the craftbook's, with launch params already
+    // interpolated into them as text.
+    const input = validateScriptInput(meta, inputs, {
+      interpolated: options.trigger.kind === 'step',
+    });
     const config = await host.readConfig();
     assertScriptExecutionAllowed(config, scope, options.trigger);
     const allowed = new Set<ScriptCapability>(meta.requires ?? []);

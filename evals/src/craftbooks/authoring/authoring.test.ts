@@ -3,6 +3,12 @@ import type { GezelClient } from '@bendyline/gezel-client/node';
 import { describe, expect, it, vi } from 'vitest';
 import { SCENARIOS, getScenario, listScenarios } from '../../scenarios/index.ts';
 import type { EvalContext } from '../../types.ts';
+import {
+  STORES,
+  STORE_HEALTH_PATHS,
+  authorFanoutScenario,
+  fanoutChildrenOfBestHost,
+} from './author-fanout.ts';
 import { ORDERS_CSV } from './author-linear.ts';
 import {
   countTasksForCraftbook,
@@ -500,6 +506,12 @@ describe('unfinishedTaskFailure', () => {
     expect(text).toMatch(/do NOT invoke the recipe again or create a second task/i);
   });
 
+  it('does not claim a second task cannot count, since the grader credits any completed run', () => {
+    const text = unfinishedTaskFailure({ ref: 'quarterly-brief/1', status: 'active' });
+    expect(text).not.toMatch(/does not count/i);
+    expect(text).toMatch(/starts the work over/);
+  });
+
   it('omits the parenthetical when no provenance is given', () => {
     const text = unfinishedTaskFailure({ ref: 'quarterly-brief/1', status: 'paused' });
     expect(text).toContain('task quarterly-brief/1 has status "paused"');
@@ -672,5 +684,104 @@ describe('finishAuthoringPoll routing', () => {
     expect(client.listProjectTasks).not.toHaveBeenCalled();
     expect(client.messageGezel).toHaveBeenCalledTimes(1);
     expect(client.messageGezel.mock.calls[0]![0]).toBe('writer-1');
+  });
+});
+
+/* ── author-fanout: which run fanned out ─────────────────────────────── */
+
+describe('craftbook-author-fanout run counting', () => {
+  const BOOK_ID = 'store-health-sweep';
+  const run = (ref: string, status: string, extra: Partial<Task> = {}) =>
+    ({ ref, status, craftbook: { id: BOOK_ID }, ...extra }) as unknown as Task;
+  const child = (ref: string, status: string, parentTaskRef: string) =>
+    ({ ref, status, craftbook: { id: 'task-3ec0bc01' }, parentTaskRef }) as unknown as Task;
+  /** qwen3.8-27b, 2026-12-06: `/1` finished without fanning out; `/2` spawned all four stores. */
+  const rewriteFannedOut = [
+    child('store-health-sweep/4', 'complete', 'store-health-sweep/2'),
+    child('store-health-sweep/3', 'complete', 'store-health-sweep/2'),
+    run('store-health-sweep/2', 'active'),
+    child('store-health-sweep/6', 'active', 'store-health-sweep/2'),
+    child('store-health-sweep/5', 'active', 'store-health-sweep/2'),
+    run('store-health-sweep/1', 'complete'),
+  ];
+
+  function context(opts: { overFile: string; tasks: Task[] }) {
+    const recordSniff = vi.fn();
+    const ctx = {
+      meesterId: 'meester',
+      log: vi.fn(),
+      logChanged: vi.fn(),
+      recordSniff,
+      client: {
+        listProjects: async () => ({
+          projects: [{ id: 'store-health-sweep', name: 'Store Health Sweep' }],
+        }),
+        listCraftbooks: async () => ({
+          craftbooks: [{ id: BOOK_ID, name: 'Store health sweep', source: 'local', stepCount: 3 }],
+        }),
+        getCraftbook: async () => ({
+          craftbook: {
+            id: BOOK_ID,
+            steps: [{ id: 'prepare' }, { id: 'fan-out' }, { id: 'collect' }],
+            spawn: { overFile: opts.overFile, steps: [{ id: 'write-up' }] },
+          },
+        }),
+        listProjectTasks: async () => ({ tasks: opts.tasks }),
+        fetchProjectWorkspaceBlob: async (_project: string, path: string) => {
+          if (!STORE_HEALTH_PATHS.includes(path)) throw new Error('missing');
+          return new Blob([`# ${path}\n\n${'Open issues, last audit and next step. '.repeat(3)}`]);
+        },
+      },
+    } as unknown as EvalContext;
+    return { ctx, recordSniff };
+  }
+
+  it('counts the children of the run that fanned out, not the first completed run', async () => {
+    const { ctx, recordSniff } = context({
+      overFile: 'data/stores.json',
+      tasks: rewriteFannedOut,
+    });
+    await expect(authorFanoutScenario.successCheck(ctx)).resolves.toMatchObject({
+      done: true,
+      success: true,
+    });
+    expect(recordSniff).toHaveBeenCalledWith(
+      expect.objectContaining({ milestones: STORES.length, unitsUnderway: true }),
+    );
+  });
+
+  it('accepts a list derived from the store list once one run produced every store', async () => {
+    // Flash Next fanned out over {{workPath}}/storework.json (2026-12-09).
+    const { ctx } = context({ overFile: '{{workPath}}/storework.json', tasks: rewriteFannedOut });
+    await expect(authorFanoutScenario.successCheck(ctx)).resolves.toMatchObject({
+      done: true,
+      success: true,
+    });
+  });
+
+  it('still names an unrelated list when no run produced every store', async () => {
+    const { ctx } = context({
+      overFile: '{{workPath}}/storework.json',
+      tasks: rewriteFannedOut.filter(
+        (task) => !['store-health-sweep/5', 'store-health-sweep/6'].includes(task.ref),
+      ),
+    });
+    await authorFanoutScenario.successCheck(ctx);
+    const line = String((ctx.logChanged as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[1]);
+    expect(line).toContain('which does not name the store list');
+    expect(line).toContain(`has produced 2 of ${STORES.length} per-store runs`);
+  });
+
+  it('picks the host with the most children', () => {
+    const children = fanoutChildrenOfBestHost(
+      rewriteFannedOut,
+      rewriteFannedOut.filter((task) => task.craftbook.id === BOOK_ID),
+    );
+    expect(children.map((task) => task.ref).sort()).toEqual([
+      'store-health-sweep/3',
+      'store-health-sweep/4',
+      'store-health-sweep/5',
+      'store-health-sweep/6',
+    ]);
   });
 });

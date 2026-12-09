@@ -14,7 +14,7 @@ const passesOf = (modelId: string) =>
     .reduce((n, cell) => n + cell.successes, 0);
 
 describe('published DGX Spark five-model round on native 0.1.66', () => {
-  it('keeps all 645 trials, three per model and scenario, with raw verdicts', () => {
+  it('keeps all 645 trials, three per model and scenario, with corrected verdicts', () => {
     const run = SCORECARD.runs.find((entry) => entry.id === runId);
     expect(run?.scope).toBe('suite');
     expect(run?.memoryCoverage).toBe('incomplete');
@@ -24,17 +24,17 @@ describe('published DGX Spark five-model round on native 0.1.66', () => {
     const cells = results.flatMap((result) => result.cells);
     expect(cells).toHaveLength(215);
     expect(cells.every((cell) => cell.trials === 3)).toBe(true);
-    expect(cells.reduce((n, cell) => n + cell.successes, 0)).toBe(516);
+    expect(cells.reduce((n, cell) => n + cell.successes, 0)).toBe(599);
     expect(cells.reduce((n, cell) => n + cell.nonModelFailures, 0)).toBe(0);
     expect(results.every((result) => scoreModel(result, 3).passRate !== null)).toBe(true);
   });
 
   it('records each model at its catalog settings, under its plain id', () => {
-    expect(passesOf('qwen3.8-27b-q4')).toBe(111);
-    expect(passesOf('qwen4-35b-a3b-q4')).toBe(108);
-    expect(passesOf('inkling2-mini-26b-nvfp4')).toBe(104);
-    expect(passesOf('qwen3.8-flash-next-iq4')).toBe(101);
-    expect(passesOf('minicpm5-15b-a2.5b-q4')).toBe(92);
+    expect(passesOf('qwen3.8-27b-q4')).toBe(127);
+    expect(passesOf('qwen4-35b-a3b-q4')).toBe(124);
+    expect(passesOf('inkling2-mini-26b-nvfp4')).toBe(122);
+    expect(passesOf('qwen3.8-flash-next-iq4')).toBe(116);
+    expect(passesOf('minicpm5-15b-a2.5b-q4')).toBe(110);
     expect(new Set(results.map((r) => r.label))).toEqual(
       new Set([
         'Qwen 3.8 (27B, Q4) · DFlash2',
@@ -47,18 +47,21 @@ describe('published DGX Spark five-model round on native 0.1.66', () => {
     expect(results.find((r) => r.modelId === 'qwen3.8-flash-next-iq4')?.tier).toBe('large');
   });
 
-  it('keeps the five caveat books as failures for every model, not rescored', () => {
-    const caveat = new Set([
+  it('applies the grader corrections to the five books every model failed live', () => {
+    const books = new Set([
       'craftbook-powerpoint-deck',
       'craftbook-week-plan',
       'craftbook-codemod-sweep',
       'craftbook-refactor-module',
       'craftbook-bug-fix-tdd',
     ]);
-    const cells = results.flatMap((r) => r.cells.filter((cell) => caveat.has(cell.scenarioId)));
+    const cells = results.flatMap((r) => r.cells.filter((cell) => books.has(cell.scenarioId)));
     expect(cells).toHaveLength(25);
-    expect(cells.every((cell) => cell.successes === 0 && cell.nonModelFailures === 0)).toBe(true);
-    expect(SCORECARD.runs.find((entry) => entry.id === runId)?.note).toContain('first handoff');
+    expect(cells.reduce((n, cell) => n + cell.successes, 0)).toBe(73);
+    expect(cells.every((cell) => cell.nonModelFailures === 0)).toBe(true);
+    const note = SCORECARD.runs.find((entry) => entry.id === runId)?.note ?? '';
+    expect(note).toContain('83 verdicts were corrected');
+    expect(note).toContain('as graded live: 111, 108, 104, 101 and 92');
   });
 
   it('is the newest round model pages quote for these models on this machine', () => {

@@ -99,6 +99,11 @@ export interface ClassifyTrialInput {
    * a defect in what the model wrote, not in the runtime.
    */
   trialAuthoredTaskRefs?: ReadonlySet<string> | null;
+  /**
+   * Each task's status when the trial ended (`readTaskStatusesAtEnd`). A task
+   * that paused for help and was running again by then was not left paused.
+   */
+  taskStatusesAtEnd?: ReadonlyMap<string, string> | null;
 }
 
 /** Failure modes where the trial died waiting/looping rather than on an
@@ -193,6 +198,47 @@ export function readTrialAuthoredTaskRefs(runDir: string): Set<string> {
   );
 }
 
+/**
+ * The first "paused for help" line whose task was still paused when the trial
+ * ended. Any such line used to match, so crewlog/1 on refactor-module, which
+ * paused on a stalled step and was active again at the end, booked as a pause
+ * nobody recovered (2026-12-08). Without end-of-trial statuses every line counts.
+ */
+function unrecoveredPause(input: ClassifyTrialInput): string | null {
+  const statuses = input.taskStatusesAtEnd;
+  for (const text of [input.reason ?? '', input.daemonLog ?? '']) {
+    for (const match of text.matchAll(TASK_PAUSED_FOR_HELP)) {
+      if (statuses && statuses.get(match[1]!) !== 'paused') continue;
+      return excerpt(text, match.index ?? 0);
+    }
+  }
+  return null;
+}
+
+/**
+ * Each task's status in the run directory's `state.json`, captured as the
+ * trial ended. Null when the file is missing or unreadable.
+ */
+export function readTaskStatusesAtEnd(runDir: string): Map<string, string> | null {
+  try {
+    const state = JSON.parse(readFileSync(join(runDir, 'state.json'), 'utf8')) as {
+      tasks?: unknown;
+    };
+    const raw = state.tasks;
+    const tasks = Array.isArray(raw) ? raw : (raw as { tasks?: unknown } | undefined)?.tasks;
+    if (!Array.isArray(tasks)) return null;
+    const statuses = new Map<string, string>();
+    for (const task of tasks as Array<{ ref?: unknown; status?: unknown }>) {
+      if (typeof task.ref === 'string' && typeof task.status === 'string') {
+        statuses.set(task.ref, task.status);
+      }
+    }
+    return statuses;
+  } catch {
+    return null;
+  }
+}
+
 function countInLog(input: ClassifyTrialInput, pattern: RegExp): number {
   const log = input.daemonLog;
   if (!log) return 0;
@@ -280,7 +326,7 @@ const GATE_UNEVALUABLE_REF =
  */
 const ONENTER_SCRIPT_FAILED = /step onEnter script failed[^\n]*/;
 /** The task paused for help and nothing brought it back. */
-const TASK_PAUSED_FOR_HELP = /\[tasks\] \S+ paused for help \(/;
+const TASK_PAUSED_FOR_HELP = /\[tasks\] (\S+) paused for help \(/g;
 
 /** Minimum repeats before a log signature counts as the cause: a single
  * Jinja 500 can be recovered from; a single scheduler skip is routine. */
@@ -528,7 +574,7 @@ export function classifyTrial(input: ClassifyTrialInput): FailureClassification 
         evidence: `${readAborts}× read-tool repeat aborts in one trial`,
       };
     }
-    const paused = findInReasonOrLog(input, TASK_PAUSED_FOR_HELP);
+    const paused = unrecoveredPause(input);
     if (paused) {
       return { failureClass: 'model', rule: 'task-paused-unrecovered', evidence: paused };
     }

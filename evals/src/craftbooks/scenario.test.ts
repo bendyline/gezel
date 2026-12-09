@@ -5,6 +5,7 @@ import type { EvalContext } from '../types.ts';
 import {
   CRAFTBOOK_STEP_MILESTONE_CAP,
   RUNNING_WORKFLOW_GRACE_POLLS,
+  craftbookEvalMissionObjectives,
   craftbookEvalProjectAbout,
   craftbookMissingDeliverableRepairDirective,
   craftbookScenarioFromSpec,
@@ -100,6 +101,105 @@ it('compares protected uploads byte for byte on their original surface', async (
   expect(await grade({ ...ws, readBytes: undefined })).toEqual([
     expect.stringContaining('unchanged fixture source.bin was deleted or could not be read'),
   ]);
+});
+
+it('asks for the draft task graph only when the test grades a draft', () => {
+  // Nearly every workflow test carries taskGraph to require a finished task;
+  // keying the authoring wording on it told codemod-sweep, bug-fix-tdd and
+  // powerpoint-deck runs not to build the deliverable they were graded on.
+  const finished = directWorkerSpec();
+  finished.success.taskGraph = { requireCraftbookTask: true, requireTerminalStep: true };
+  const draft = directWorkerSpec();
+  draft.success.taskGraph = { requireDraftRef: true, draft: { status: 'draft', minSteps: 2 } };
+
+  expect(craftbookEvalMissionObjectives(finished)).toContain('execute the work in this project');
+  expect(craftbookEvalMissionObjectives(finished)).not.toContain('Do not activate the draft');
+  expect(craftbookScenarioFromSpec(finished).prompt).not.toContain('Do not activate the draft');
+  expect(craftbookEvalMissionObjectives(draft)).toContain('Do not activate the draft');
+  expect(craftbookScenarioFromSpec(draft).prompt).toContain('Do not activate the draft');
+});
+
+describe('deliverables the setup text asks for', () => {
+  function deckSpec(): CraftbookEvalSpec {
+    const spec = directWorkerSpec();
+    spec.mode = 'workflow';
+    spec.prompt = 'Build the deck from source/brief.md and also write notes/handout.md.';
+    spec.success.deliverables = [
+      { path: '{{task.dir}}/sources.md', kind: 'markdown-doc', artifact: true },
+      { path: '{{task.dir}}/review.md', kind: 'markdown-doc', artifact: true },
+      { path: '{{task.dir}}/readout.md', kind: 'markdown-doc', artifact: true },
+      { path: 'powerpoint/eval/deck.md', kind: 'markdown-doc' },
+      { path: 'deliverables/deck.pptx', kind: 'slide-deck' },
+      { path: 'notes/handout.md', kind: 'markdown-doc' },
+    ];
+    return spec;
+  }
+
+  it("names only a contract's deliverables and the files the prompt names", () => {
+    const spec = deckSpec();
+    // As the loader resolves `{{workPath}}/readout.md`, `{{outputPath}}` and
+    // the deck's text source `{{outputDir}}/deck.md`.
+    spec.contractDeliverablePaths = [
+      '{{task.dir}}/readout.md',
+      'deliverables/deck.pptx',
+      'powerpoint/eval/deck.md',
+    ];
+    const about = craftbookEvalProjectAbout(spec);
+    expect(about).toContain(
+      'Required workspace deliverables: `powerpoint/eval/deck.md`, `deliverables/deck.pptx`, `notes/handout.md`.',
+    );
+    expect(about).toContain(
+      "Required artifact deliverable: `readout.md` in this task's own artifacts working folder.",
+    );
+    for (const text of [
+      about,
+      craftbookEvalMissionObjectives(spec),
+      craftbookScenarioFromSpec(spec).prompt,
+    ]) {
+      expect(text).not.toContain('sources.md');
+      expect(text).not.toContain('review.md');
+      expect(text).not.toContain('{{');
+    }
+  });
+
+  it('asks a book whose contract declares only the project (`./`) for no recipe files', () => {
+    const spec = deckSpec();
+    spec.contractDeliverablePaths = ['./'];
+    const about = craftbookEvalProjectAbout(spec);
+    expect(about).not.toContain('Required artifact deliverable');
+    expect(about).toContain('Required workspace deliverable: `notes/handout.md`.');
+  });
+
+  it('keeps every deliverable for an artifact-task run, which may never start the book', () => {
+    const spec = deckSpec();
+    spec.mode = 'artifact-task';
+    spec.contractDeliverablePaths = ['./'];
+    expect(craftbookEvalProjectAbout(spec)).toContain(
+      "Required artifact deliverables: `sources.md` in this task's own artifacts working folder, `review.md` in this task's own artifacts working folder, `readout.md` in this task's own artifacts working folder.",
+    );
+  });
+
+  it('leaves the setup text unchanged for a book without a contract', () => {
+    const about = craftbookEvalProjectAbout(deckSpec());
+    expect(about).toContain(
+      'Required workspace deliverables: `powerpoint/eval/deck.md`, `deliverables/deck.pptx`, `notes/handout.md`.',
+    );
+    expect(about).toContain(
+      "Required artifact deliverables: `sources.md` in this task's own artifacts working folder, `review.md` in this task's own artifacts working folder, `readout.md` in this task's own artifacts working folder.",
+    );
+    expect(craftbookEvalMissionObjectives(deckSpec())).toContain('`review.md`');
+  });
+
+  it("reads a contract's paths with the test's launch params filled in", async () => {
+    const { loadCraftbookTestSpecsSync } = await import('./test-spec-loader.ts');
+    const contracted = loadCraftbookTestSpecsSync().filter((l) => l.contractDeliverablePaths);
+    expect(contracted.map((l) => l.craftbookId)).toContain('powerpoint-deck');
+    for (const { craftbookId, contractDeliverablePaths } of contracted) {
+      for (const path of contractDeliverablePaths ?? []) {
+        expect(path, craftbookId).not.toMatch(/\{\{(?!\s*task\.)/);
+      }
+    }
+  }, 30_000);
 });
 
 function directWorkerSpec(): CraftbookEvalSpec {
@@ -928,10 +1028,10 @@ describe('craftbook generic scenario adapter', () => {
           unchangedFixtures: ['src/helper.js'],
         },
       });
+      // The harness policy judges the read; the runtime policy only reports it.
       const result = await scenario.successCheck({
         client,
         meesterId: 'meester',
-        repairPolicy: 'runtime',
         log: vi.fn(),
         logChanged: vi.fn(),
         recordSniff: vi.fn(),
@@ -2980,6 +3080,305 @@ ${'Detailed supporting analysis.\n'.repeat(22)}`;
     } finally {
       nowSpy.mockRestore();
     }
+  });
+
+  function staleRepairFixture(opts: {
+    inflight: () => Array<{ sessionId: string; gezelId: string; elapsedMs: number }>;
+    lastToolAgoMs?: () => number;
+    now: () => number;
+    activityAt: () => string;
+  }) {
+    const client = {
+      listProjects: vi
+        .fn()
+        .mockResolvedValue({ projects: [{ id: 'project-1', name: 'Sample Project' }] }),
+      fetchProjectWorkspaceBlob: vi.fn().mockResolvedValue(new Blob(['# Release\n\nToo short.\n'])),
+      listChatSessions: vi.fn().mockImplementation(() =>
+        Promise.resolve({
+          sessions: [
+            {
+              id: 'session-writer',
+              gezelId: 'writer-1',
+              projectId: 'project-1',
+              lastActivityAt: opts.activityAt(),
+            },
+          ],
+        }),
+      ),
+      listGezels: vi.fn().mockResolvedValue({ gezels: [{ id: 'writer-1', role: 'Writer' }] }),
+      listInflightTurns: vi.fn().mockImplementation(() =>
+        Promise.resolve({
+          inflight: opts.inflight().map((turn) => ({ ...turn, projectId: 'project-1' })),
+        }),
+      ),
+      listSessionTelemetry: vi.fn().mockImplementation(() => {
+        const capturedAt = opts.now();
+        const turns = opts.inflight();
+        return Promise.resolve({
+          capturedAt,
+          sessions: turns.map((turn) => ({
+            sessionId: turn.sessionId,
+            currentTurn: { startedAt: capturedAt - turn.elapsedMs, toolCalls: 4 },
+            lastToolActivityAt: capturedAt - (opts.lastToolAgoMs?.() ?? turn.elapsedMs),
+          })),
+        });
+      }),
+      messageGezel: vi.fn().mockResolvedValue({ accepted: true }),
+    };
+    const scenario = craftbookScenarioFromSpec({
+      ...directWorkerSpec(),
+      success: {
+        summary: 'workspace/press-release.md is substantial.',
+        deliverables: [{ path: 'press-release.md', kind: 'markdown-doc', minBytes: 800 }],
+      },
+    });
+    const ctx = {
+      client,
+      meesterId: 'meester',
+      log: vi.fn(),
+      logChanged: vi.fn(),
+      recordSniff: vi.fn(),
+    } as unknown as EvalContext;
+    return { client, scenario, ctx };
+  }
+
+  it('keeps waiting on a turn past four minutes that is still calling tools', async () => {
+    // A repair turn 242 s in, 30 s after its last tool call, was stopped while
+    // it re-read evidence after two refused writes (deep-security-review,
+    // qwen3.8-flash-next, 2026-12-08).
+    const startedAt = Date.parse('2026-06-28T05:00:00Z');
+    let now = startedAt;
+    let activityAt = '2026-06-28T05:00:00Z';
+    let lastToolAgoMs = 30_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const { client, scenario, ctx } = staleRepairFixture({
+      inflight: () => [{ sessionId: 'session-writer', gezelId: 'writer-1', elapsedMs: 300_000 }],
+      lastToolAgoMs: () => lastToolAgoMs,
+      now: () => now,
+      activityAt: () => activityAt,
+    });
+    try {
+      await expect(scenario.successCheck(ctx)).resolves.toEqual({ done: false });
+      expect(client.messageGezel).toHaveBeenCalledTimes(1);
+      now = startedAt + 30_000;
+      await expect(scenario.successCheck(ctx)).resolves.toEqual({ done: false });
+      now = startedAt + 65_000;
+      activityAt = '2026-06-28T05:01:05Z';
+      await expect(scenario.successCheck(ctx)).resolves.toEqual({ done: false });
+
+      lastToolAgoMs = 290_000;
+      now = startedAt + 95_000;
+      await expect(scenario.successCheck(ctx)).resolves.toMatchObject({
+        done: true,
+        success: false,
+        reason: expect.stringContaining('stale no-write repair loop'),
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('starts the stale no-write window when the repair feedback goes out', async () => {
+    // The window used to start when the failure was first seen, while the
+    // nudge was still held behind the writer's turn, so the model's answer
+    // to it was judged on a clock that had mostly run already.
+    const startedAt = Date.parse('2026-06-28T05:00:00Z');
+    let now = startedAt;
+    let activityAt = '2026-06-28T05:00:00Z';
+    let writerMidTurn = true;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const { client, scenario, ctx } = staleRepairFixture({
+      inflight: () =>
+        writerMidTurn
+          ? [{ sessionId: 'session-writer', gezelId: 'writer-1', elapsedMs: 30_000 }]
+          : [],
+      now: () => now,
+      activityAt: () => activityAt,
+    });
+    try {
+      await expect(scenario.successCheck(ctx)).resolves.toEqual({ done: false });
+      expect(client.messageGezel).not.toHaveBeenCalled();
+
+      writerMidTurn = false;
+      now = startedAt + 70_000;
+      await expect(scenario.successCheck(ctx)).resolves.toEqual({ done: false });
+      expect(client.messageGezel).toHaveBeenCalledTimes(1);
+
+      now = startedAt + 100_000;
+      activityAt = '2026-06-28T05:01:40Z';
+      await expect(scenario.successCheck(ctx)).resolves.toEqual({ done: false });
+
+      now = startedAt + 135_000;
+      await expect(scenario.successCheck(ctx)).resolves.toMatchObject({
+        done: true,
+        success: false,
+        reason: expect.stringContaining('for 65s'),
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    { where: 'the trial', ctxPolicy: 'runtime' as const, specPolicy: undefined },
+    { where: 'the test', ctxPolicy: undefined, specPolicy: 'runtime' as const },
+  ])(
+    'reports unread seeded inputs instead of failing when $where sets the runtime repair policy',
+    async ({ ctxPolicy, specPolicy }) => {
+      const client = {
+        listProjects: vi
+          .fn()
+          .mockResolvedValue({ projects: [{ id: 'project-1', name: 'Sample Project' }] }),
+        fetchProjectWorkspaceBlob: vi.fn().mockResolvedValue(new Blob(['complete output'])),
+        listChatSessions: vi.fn().mockResolvedValue({ sessions: [] }),
+        messageGezel: vi.fn().mockResolvedValue({ accepted: true }),
+      };
+      const scenario = craftbookScenarioFromSpec({
+        ...directWorkerSpec(),
+        ...(specPolicy ? { repairPolicy: specPolicy } : {}),
+        setup: {
+          ...directWorkerSpec().setup!,
+          files: [{ path: 'source/input.md', content: 'Seeded facts.' }],
+        },
+        success: {
+          summary: 'workspace/out.md exists.',
+          deliverables: [{ path: 'out.md', kind: 'generic-file', minBytes: 10 }],
+        },
+      });
+      const logChanged = vi.fn();
+      const result = await scenario.successCheck({
+        client,
+        meesterId: 'meester',
+        ...(ctxPolicy ? { repairPolicy: ctxPolicy } : {}),
+        log: vi.fn(),
+        logChanged,
+        recordSniff: vi.fn(),
+      } as unknown as EvalContext);
+
+      expect(result).toMatchObject({ done: true, success: true });
+      expect(logChanged).toHaveBeenCalledWith(
+        expect.stringContaining(':seeded-reads'),
+        expect.stringContaining('seeded input(s) not read: source/input.md'),
+      );
+      expect(client.messageGezel).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('outcome-rendered tasks are judged on results', () => {
+  const outlinePattern = '(?:^|\\n)##\\s+Slide\\s+1';
+  function outcomeFixture() {
+    const task = {
+      projectId: 'project-1',
+      num: 1,
+      ref: 'T-1',
+      title: 'Build the deck',
+      status: 'complete',
+      artifactDir: 'tasks/1',
+      activeStepId: 'outcome',
+      assignee: { kind: 'gezel', gezelId: 'runner-1' },
+      sourceCraftbookIds: [{ role: 'main', catalogId: 'sample-book' }],
+      craftbook: {
+        id: 'sample-book',
+        renderedAs: 'outcome' as 'outcome' | undefined,
+        contract: {
+          goal: 'A deck.',
+          deliverables: [{ id: 'deck', path: 'deck.md', kind: 'markdown-doc', description: 'd' }],
+          criteria: [],
+        },
+        steps: [{ id: 'outcome', name: 'Deliver the outcome', terminal: true }],
+        sourceSteps: [
+          {
+            id: 'outline',
+            name: 'Outline',
+            advanceWhen: { file: 'tasks/1/outline.md', artifact: true },
+          },
+          { id: 'write', name: 'Write', advanceWhen: { file: 'deck.md' } },
+        ],
+      },
+    };
+    const client = {
+      listProjects: vi
+        .fn()
+        .mockResolvedValue({ projects: [{ id: 'project-1', name: 'Sample Project' }] }),
+      listProjectTasks: vi.fn().mockImplementation(() => Promise.resolve({ tasks: [task] })),
+      fetchProjectWorkspaceBlob: vi.fn().mockImplementation(async (_id: string, path: string) => {
+        if (path !== 'deck.md') throw new Error('not found');
+        return new Blob(['# Context\n\n# The argument\n\n# Next steps\n']);
+      }),
+      readProjectArtifact: vi.fn().mockRejectedValue(new Error('not found')),
+      listChatSessions: vi.fn().mockResolvedValue({ sessions: [] }),
+    };
+    const scenario = craftbookScenarioFromSpec({
+      ...directWorkerSpec(),
+      mode: 'workflow',
+      success: {
+        summary: 'The deck exists.',
+        deliverables: [
+          {
+            path: '{{task.dir}}/outline.md',
+            kind: 'markdown-doc',
+            artifact: true,
+            checks: [
+              {
+                kind: 'contains',
+                file: '{{task.dir}}/outline.md',
+                pattern: outlinePattern,
+                artifact: true,
+              },
+            ],
+          },
+          { path: 'deck.md', kind: 'markdown-doc', minBytes: 20 },
+        ],
+      },
+    });
+    const trial = (state: Map<string, unknown>, log = vi.fn()) =>
+      scenario.successCheck({
+        client,
+        meesterId: 'meester',
+        repairPolicy: 'runtime',
+        log,
+        logChanged: vi.fn(),
+        recordSniff: vi.fn(),
+        state,
+      } as unknown as EvalContext);
+    return { task, trial };
+  }
+
+  it("drops the recipe's process files for a task the auto strategy rendered as an outcome", async () => {
+    // On device the auto strategy renders contracted books as outcomes with
+    // procedure: none, so the owner never sees the recipe's `## Slide N`
+    // outline it was graded on (scorecard 2026-12-04, powerpoint-deck).
+    const { trial } = outcomeFixture();
+    const log = vi.fn();
+    await expect(trial(new Map(), log)).resolves.toMatchObject({ done: true, success: true });
+    expect(log).toHaveBeenCalledWith(
+      "[outcome] T-1 rendered as an outcome; not judging the recipe's process files: {{task.dir}}/outline.md",
+    );
+  });
+
+  it('settles the scope per trial, so a stepwise trial after an outcome one keeps the recipe', async () => {
+    const { task, trial } = outcomeFixture();
+    await expect(trial(new Map())).resolves.toMatchObject({ done: true, success: true });
+
+    task.craftbook.renderedAs = undefined;
+    await expect(trial(new Map())).resolves.toMatchObject({
+      done: true,
+      success: false,
+      reason: expect.stringContaining('outline.md'),
+    });
+  });
+
+  it('waits for a draft to activate before deciding how it renders', async () => {
+    const { task, trial } = outcomeFixture();
+    const state = new Map<string, unknown>();
+    task.status = 'draft';
+    task.craftbook.renderedAs = undefined;
+    await trial(state);
+
+    task.status = 'complete';
+    task.craftbook.renderedAs = 'outcome';
+    await expect(trial(state)).resolves.toMatchObject({ done: true, success: true });
   });
 });
 

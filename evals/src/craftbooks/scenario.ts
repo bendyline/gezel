@@ -1,5 +1,10 @@
 import { join } from 'node:path';
-import { type Task, completionGate, composeCraftbookTaskDescription } from '@bendyline/gezel';
+import {
+  type SessionTelemetryListResponse,
+  type Task,
+  completionGate,
+  composeCraftbookTaskDescription,
+} from '@bendyline/gezel';
 import { type GezelClient, createTrustingFetch } from '@bendyline/gezel-client/node';
 import { isBinaryDocumentDeliverablePath } from '../handoff.ts';
 import {
@@ -7,6 +12,7 @@ import {
   mockMcpToolsetId,
   mockMcpUsesSystemSeed,
 } from '../mock/mock-server.ts';
+import { turnLastToolCallAgoMs } from '../progress-fingerprint.ts';
 import {
   type MissingDeliverableNearMiss,
   gezelTurnInflight,
@@ -135,6 +141,44 @@ function artifactDeliverablePaths(spec: CraftbookEvalSpec): string[] {
   return (spec.success.deliverables ?? [])
     .filter((deliverable) => deliverable.artifact)
     .map((deliverable) => deliverable.path);
+}
+
+/**
+ * The spec whose deliverables the setup text asks for. The about, mission and
+ * kickoff are written before the task exists. On device a book with a contract
+ * renders as an outcome task, which is shown the contract and never the recipe
+ * and is graded on the contract alone (`contractScopedSpec`), so naming the
+ * recipe's working files (`sites.md`, `review.md`) there asked for files that
+ * neither the task nor the grader wants. A stepwise run's step prompts and
+ * gates name each working file when its step is active. A book with a contract
+ * therefore asks only for what the contract declares and what the test's
+ * prompt names.
+ */
+function withSetupDeliverables(spec: CraftbookEvalSpec): CraftbookEvalSpec {
+  const contractPaths = spec.contractDeliverablePaths;
+  // Only a workflow run is sure to start the book, and grading scopes to the
+  // contract only once a task rendered as an outcome exists. An artifact-task
+  // run may never invoke the book, so its graded recipe files stay named.
+  if (spec.mode !== 'workflow' || !contractPaths || !spec.success.deliverables) return spec;
+  const declared = contractDeclaresPath(contractPaths);
+  const prompt = spec.prompt ?? '';
+  return {
+    ...spec,
+    success: {
+      ...spec.success,
+      deliverables: spec.success.deliverables.filter(
+        (deliverable) => declared(deliverable.path) || promptNamesPath(prompt, deliverable.path),
+      ),
+    },
+  };
+}
+
+/** Whether the prompt names this file, not a longer path or file name that ends in it. */
+function promptNamesPath(prompt: string, path: string): boolean {
+  const named = path.replace(/^\{\{\s*task\.dir\s*\}\}\//, '').replace(/^\.?\/+/, '');
+  if (!named) return false;
+  const literal = named.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\w./-])${literal}(?![\\w/-]|\\.\\w)`, 'i').test(prompt);
 }
 
 async function readDeliverable(
@@ -305,8 +349,9 @@ interface ChatSessionLike {
 
 export function craftbookEvalProjectAbout(spec: CraftbookEvalSpec): string {
   const reads = inputReadCalls(spec);
-  const workspaceOutputs = workspaceDeliverablePaths(spec);
-  const artifactOutputs = artifactDeliverablePaths(spec);
+  const asked = withSetupDeliverables(spec);
+  const workspaceOutputs = workspaceDeliverablePaths(asked);
+  const artifactOutputs = artifactDeliverablePaths(asked);
   const lines = [
     '### Eval harness rules',
     'This is a self-contained craftbook eval project. Source paths are project workspace paths; declared artifact outputs live in the project artifacts drawer.',
@@ -368,9 +413,21 @@ function contractDrawerPaths(task: Task): string[] {
   ]);
 }
 
+/**
+ * The test grades a draft task graph the model authors, not the work. Only a
+ * draft expectation says so: nearly every workflow test carries `taskGraph`
+ * to require a finished craftbook task, and keying the authoring wording on
+ * it told codemod-sweep, bug-fix-tdd and powerpoint-deck runs not to build
+ * the deliverable they were graded on.
+ */
+function gradesDraftTaskGraph(spec: CraftbookEvalSpec): boolean {
+  const graph = spec.success.taskGraph;
+  return graph?.requireDraftRef === true || graph?.draft !== undefined;
+}
+
 export function craftbookEvalMissionObjectives(spec: CraftbookEvalSpec): string {
-  const splitOutputs = splitDeliverablePaths(spec);
-  const harnessMission = spec.success.taskGraph
+  const splitOutputs = splitDeliverablePaths(withSetupDeliverables(spec));
+  const harnessMission = gradesDraftTaskGraph(spec)
     ? [
         'Use the requested craftbook/template when available, then produce the required structured task graph in this project.',
         'The eval output is the draft task graph itself, not a workspace artifact. Do not activate the draft or build the planned deliverable unless the prompt explicitly asks for execution.',
@@ -394,7 +451,7 @@ export function craftbookEvalMissionObjectives(spec: CraftbookEvalSpec): string 
 }
 
 function craftbookEvalKickoffPrompt(spec: CraftbookEvalSpec): string {
-  const splitOutputs = splitDeliverablePaths(spec);
+  const splitOutputs = splitDeliverablePaths(withSetupDeliverables(spec));
   const readCalls = inputReadCalls(spec);
   const harnessLines = [
     '[craftbook eval harness]',
@@ -410,7 +467,7 @@ function craftbookEvalKickoffPrompt(spec: CraftbookEvalSpec): string {
       : null,
     binaryProductionInstruction(splitOutputs.workspace.binary),
     artifactBinaryProductionInstruction(splitOutputs.artifacts.binary),
-    spec.success.taskGraph
+    gradesDraftTaskGraph(spec)
       ? 'Use the requested craftbook/template by invoking it when needed, but keep the work task-native: create and complete the authoring flow for the draft task graph. Do not activate the draft and do not build the planned workspace artifact.'
       : 'Use the requested craftbook/template as guidance or by invoking it, but do not stop after creating a task. Execute the active craftbook step(s) now until the required output exists.',
     '',
@@ -1264,6 +1321,19 @@ function normalizedPath(path: string): string {
 }
 
 /**
+ * Whether a path is one of a contract's declared deliverable paths or lies
+ * inside one (a declared folder such as `invoices`). `./`, the project
+ * itself, declares no file.
+ */
+function contractDeclaresPath(declaredPaths: readonly string[]): (path: string) => boolean {
+  const declared = declaredPaths.map(normalizedPath).filter(Boolean);
+  return (path) => {
+    const p = normalizedPath(path);
+    return declared.some((d) => p === d || p.startsWith(`${d}/`));
+  };
+}
+
+/**
  * A strategy arm is judged on results, not on the files its recipe writes
  * along the way: an outcome run that never writes `repro.md` has not failed.
  * Process files are the files the book's own steps write or gate on
@@ -1289,15 +1359,11 @@ export function contractScopedSpec(
     'task.num': String(task.num),
   };
   const resolved = (path: string) => interpolateTaskTokens(path, tokens);
-  const declared = contract.deliverables
-    .flatMap((d) => [d.path, d.textSource?.path])
-    .filter((p): p is string => typeof p === 'string')
-    .map(normalizedPath)
-    .filter(Boolean);
-  const isDeclared = (path: string) => {
-    const p = normalizedPath(path);
-    return declared.some((d) => p === d || p.startsWith(`${d}/`));
-  };
+  const isDeclared = contractDeclaresPath(
+    contract.deliverables
+      .flatMap((d) => [d.path, d.textSource?.path])
+      .filter((p): p is string => typeof p === 'string'),
+  );
   // The fields a check names a produced file by. Inputs (`sourceFiles`,
   // `sourcePath`) are left out: a recipe gate that cites the brief must not
   // make the brief a process file.
@@ -2129,6 +2195,46 @@ export const RUNNING_WORKFLOW_GRACE_POLLS = 24;
 /** Per-trial scenario state keys (`ctx.state`); the scenario object outlives a trial. */
 const POLLS_SEEN = 'craftbook-polls-seen';
 const HARNESS_TASK_GRAPH_LOGGED = 'craftbook-harness-task-graph-logged';
+const RESULT_SCOPE = 'craftbook-result-scope';
+
+/** The spec one trial is judged on, settled once the trial's task shows how it runs. */
+interface ResultScope {
+  spec: CraftbookEvalSpec;
+  /** Whether the seeded inputs were read is reported, not judged: a result check reads the result. */
+  seededReadsReportOnly: boolean;
+}
+
+/**
+ * A strategy arm is judged on results. So is a task the product's own `auto`
+ * strategy rendered as an outcome: its owner is shown the contract and never
+ * the recipe (`procedure: 'none'`), so the recipe's headings, verdict lines and
+ * `## Slide N` outline it was graded on were instructions it never read
+ * (scorecard 2026-12-04: powerpoint-deck and the developer books, every model).
+ */
+function resultScopeForTask(
+  bookSpec: CraftbookEvalSpec,
+  task: Task,
+  strategyArm: boolean,
+): { scope: ResultScope; note?: string } {
+  const outcome = task.craftbook.renderedAs === 'outcome';
+  const unscoped = { spec: bookSpec, seededReadsReportOnly: false };
+  if (!strategyArm && !outcome) return { scope: unscoped };
+  const label = strategyArm ? '[strategy]' : `[outcome] ${task.ref} rendered as an outcome;`;
+  if (!task.craftbook.contract) {
+    return {
+      scope: unscoped,
+      note: `${label} ${task.ref} carries no contract; judging the test unchanged`,
+    };
+  }
+  const scoped = contractScopedSpec(bookSpec, task);
+  return {
+    scope: { spec: scoped.spec, seededReadsReportOnly: true },
+    note:
+      scoped.dropped.length > 0
+        ? `${label} not judging the recipe's process files: ${scoped.dropped.join(', ')}`
+        : `${label} the test judges results only; nothing dropped`,
+  };
+}
 
 function repairVirtualTargetForFailures(
   spec: CraftbookEvalSpec,
@@ -2282,6 +2388,8 @@ interface NoWriteRepairState {
   baselineActivityMs: number;
   lastTextDigest: string;
   rewriteCount: number;
+  /** The repair feedback for this key has reached the model; the clock runs from then. */
+  feedbackSent: boolean;
 }
 
 const NO_WRITE_REPAIR_MIN_POLLS = 3;
@@ -2325,21 +2433,35 @@ async function maxProjectSessionActivityMs(
   }
 }
 
-async function hasYoungProjectInflightTurn(
+/**
+ * A turn in the project is still working: young, or older and still calling
+ * tools. The age alone stopped a repair turn 242 s in, 30 s after its last
+ * tool call, while it re-read evidence after two writes the daemon had
+ * refused (deep-security-review, qwen3.8-flash-next, 2026-12-08).
+ */
+async function hasWorkingProjectInflightTurn(
   client: GezelClient,
   projectId: string,
 ): Promise<boolean> {
   const maybeClient = client as unknown as {
     listInflightTurns?: (opts?: { projectId?: string }) => Promise<{
-      inflight?: Array<{ projectId?: string; elapsedMs?: number }>;
+      inflight?: Array<{ sessionId?: string; projectId?: string; elapsedMs?: number }>;
     }>;
+    listSessionTelemetry?: () => Promise<SessionTelemetryListResponse>;
   };
   if (typeof maybeClient.listInflightTurns !== 'function') return false;
   try {
     const { inflight = [] } = await maybeClient.listInflightTurns({ projectId });
-    return inflight.some((turn) => {
-      if (turn.projectId && turn.projectId !== projectId) return false;
-      return (turn.elapsedMs ?? 0) < NO_WRITE_REPAIR_INFLIGHT_DEFER_MS;
+    const turns = inflight.filter((turn) => !turn.projectId || turn.projectId === projectId);
+    if (turns.some((turn) => (turn.elapsedMs ?? 0) < NO_WRITE_REPAIR_INFLIGHT_DEFER_MS)) {
+      return true;
+    }
+    if (turns.length === 0 || typeof maybeClient.listSessionTelemetry !== 'function') return false;
+    const telemetry = await maybeClient.listSessionTelemetry().catch(() => null);
+    if (!telemetry) return false;
+    return turns.some((turn) => {
+      const ago = turn.sessionId ? turnLastToolCallAgoMs(telemetry, turn.sessionId) : undefined;
+      return ago !== undefined && ago < NO_WRITE_REPAIR_INFLIGHT_DEFER_MS;
     });
   } catch {
     return false;
@@ -2387,7 +2509,8 @@ async function approvePendingCommandQuestions(
 }
 
 export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScenario {
-  // Reassigned once by a strategy arm's success check (contractScopedSpec).
+  // Set at the start of every poll from the trial's result scope, so the
+  // narrowing reaches every closure below (deliverable reads, repair routing).
   let spec = bookSpec;
   if (!spec.prompt) {
     throw new Error(`craftbook eval ${spec.scenarioId} needs a prompt`);
@@ -2408,10 +2531,8 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
    */
   let virtualTargetPlateau = { score: -1, polls: 0 };
   let pollsWithoutState = 0;
-  let strategyScoped = false;
-  // Set with the contract scoping: whether the seeded inputs were read is
-  // reported, not judged, since a result check already reads the result.
-  let seededReadsReportOnly = false;
+  // Unit tests poll without per-trial state; the scenario object stands in.
+  const untrackedTrialState = new Map<string, unknown>();
   // Advisory judge wiring from the book's test.json rubric: --llm-judge
   // scores these axes against the primary artifact. Never affects
   // pass/fail — deterministic checks alone decide that.
@@ -2460,6 +2581,8 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
       : {}),
     skipInitialPrompt: !!spec.setup?.worker || spec.mode === 'workflow',
     async setup(ctx) {
+      // The previous trial's result scope must not reach this one's kickoff.
+      spec = bookSpec;
       const projectId = await ensureProject(ctx, spec);
       if (projectId) await writeFixtureFiles(ctx, projectId, spec);
       if (projectId && ctx.mocks) await setupMockServices(ctx, projectId, spec);
@@ -2588,33 +2711,36 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
       const projectId = await findProjectId(ctx.client, projectName);
       if (!projectId) return { done: false };
       await approvePendingCommandQuestions(ctx, projectId, spec);
-      if (ctx.taskStrategy && !strategyScoped) {
-        const listed = await ctx.client.listProjectTasks(projectId).catch(() => null);
-        const task = listed?.tasks.find((t) => taskMatchesCraftbook(t, spec) && !t.parentTaskRef);
-        if (task) {
-          strategyScoped = true;
-          if (task.craftbook.contract) {
-            const scoped = contractScopedSpec(spec, task);
-            // Every closure in this scenario reads `spec`, so the narrowing
-            // reaches the deliverable reads and repair routing alike.
-            spec = scoped.spec;
-            seededReadsReportOnly = true;
-            ctx.log(
-              scoped.dropped.length > 0
-                ? `[strategy] not judging the recipe's process files: ${scoped.dropped.join(', ')}`
-                : '[strategy] the test judges results only; nothing dropped',
-            );
-          } else {
-            ctx.log(`[strategy] ${task.ref} carries no contract; judging the test unchanged`);
-          }
+      // Per trial: one scenario object serves every model and arm of a book,
+      // and whether a task renders as an outcome depends on the model.
+      const trialState = ctx.state ?? untrackedTrialState;
+      let scope = trialState.get(RESULT_SCOPE) as ResultScope | undefined;
+      if (!scope) {
+        const listed = await Promise.resolve()
+          .then(() => ctx.client.listProjectTasks(projectId))
+          .catch(() => null);
+        const task = listed?.tasks.find(
+          (t) => taskMatchesCraftbook(t, bookSpec) && !t.parentTaskRef,
+        );
+        // A draft renders when it is activated; a strategy arm scopes on the
+        // contract alone, which the draft already carries.
+        if (task && (ctx.taskStrategy || task.status !== 'draft')) {
+          const decided = resultScopeForTask(bookSpec, task, Boolean(ctx.taskStrategy));
+          scope = decided.scope;
+          trialState.set(RESULT_SCOPE, scope);
+          if (decided.note) ctx.log(decided.note);
         }
       }
+      spec = scope?.spec ?? bookSpec;
+      // Under the runtime repair policy no harness turn can send the model
+      // back to an unread input, so judging the read ended whole trials on a
+      // process detail the result checks already cover.
+      const runtimeRepair = (ctx.repairPolicy ?? spec.repairPolicy) === 'runtime';
+      const seededReadsReportOnly = (scope?.seededReadsReportOnly ?? false) || runtimeRepair;
 
       // The task graph is Gezel's record of its own task, which an outside
-      // tool never touches. This is per trial, never written to `spec`: one
-      // scenario object serves every arm of the book, so the contract
-      // narrowing above runs once, for whichever arm came first (pi-compare
-      // 2026-11-08 judged 16 of its 28 pi trials on Gezel's task graph).
+      // tool never touches (pi-compare 2026-11-08 judged 16 of its 28 pi
+      // trials on it).
       const judgedSpec: CraftbookEvalSpec =
         ctx.taskStrategy?.harness && spec.success.taskGraph
           ? { ...spec, success: { ...spec.success, taskGraph: undefined } }
@@ -2751,7 +2877,7 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
       if (unreadSeededPaths.length > 0 && seededReadsReportOnly) {
         ctx.logChanged(
           `craftbook:${spec.scenarioId}:seeded-reads`,
-          `[strategy] process: seeded input(s) not read: ${unreadSeededPaths.join(', ')}`,
+          `[${scope?.seededReadsReportOnly ? 'strategy' : 'runtime-repair'}] process: seeded input(s) not read: ${unreadSeededPaths.join(', ')}`,
         );
       } else if (unreadSeededPaths.length > 0) {
         failures.unshift(
@@ -2818,7 +2944,7 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
       // Final artifacts are expected to be absent during research and planning.
       // Full production-workflow probes let the craftbook's own gates route
       // repairs; injected file-writing turns can bypass roles and stage order.
-      if ((ctx.repairPolicy ?? spec.repairPolicy) === 'runtime') {
+      if (runtimeRepair) {
         const running = ctx.taskStrategy?.harness ? externalRunning : taskGraph?.workflowRunning;
         return running
           ? { done: false }
@@ -3008,7 +3134,7 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
           return { done: false };
         }
       }
-      await postSniffFeedback(
+      const repairFeedback = await postSniffFeedback(
         ctx,
         resolvedSpec.success.taskNotes && !resolvedSpec.success.deliverables?.[0]
           ? 'task-notes.md'
@@ -3063,7 +3189,12 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
         })}|${taskGraph?.progress ?? ''}`;
         const textDigest = stableDigest(repairText);
         const now = Date.now();
-        if (!noWriteRepairState || noWriteRepairState.key !== key) {
+        const feedbackSent = repairFeedback.status === 'sent';
+        // A state first seen while its feedback was still held restarts once
+        // that feedback goes out: the window measures the model's answer.
+        const restartAtFeedback =
+          noWriteRepairState?.key === key && !noWriteRepairState.feedbackSent && feedbackSent;
+        if (!noWriteRepairState || noWriteRepairState.key !== key || restartAtFeedback) {
           noWriteRepairState = {
             key,
             firstSeenAt: now,
@@ -3071,6 +3202,7 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
             baselineActivityMs: (await maxProjectSessionActivityMs(ctx.client, projectId)) ?? 0,
             lastTextDigest: textDigest,
             rewriteCount: 0,
+            feedbackSent,
           };
         } else {
           noWriteRepairState.polls += 1;
@@ -3086,7 +3218,7 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
             noWriteRepairState.polls >= NO_WRITE_REPAIR_MIN_POLLS &&
             ageMs >= NO_WRITE_REPAIR_MIN_AGE_MS &&
             activityAdvanced &&
-            !(await hasYoungProjectInflightTurn(ctx.client, projectId))
+            !(await hasWorkingProjectInflightTurn(ctx.client, projectId))
           ) {
             const ageSeconds = Math.round(ageMs / 1000);
             const stabilityDetail =

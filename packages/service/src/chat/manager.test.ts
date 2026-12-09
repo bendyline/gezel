@@ -6063,6 +6063,58 @@ describe('ChatManager — askGezelAndWait (sync consultation)', () => {
     expect(inflight.size).toBe(0);
   });
 
+  // Dec 8: the asker's bridge timed its first ask out and the asker asked
+  // again. When the first ask finally settled, its cleanup deleted the
+  // asker's entry — which by then pointed at the second target — so that
+  // target's next send lost its queue bypass and parked behind the asker
+  // waiting on it.
+  it("a stale ask's cleanup leaves the newer ask's edge from the same asker in place", async () => {
+    await store.createGezel({ name: 'Maya', role: 'Voorman' });
+    const adaSession = await manager.createSession({ gezelId: 'ada' });
+    const firstTurn = mock.scriptStreamThenStall('first answer');
+    const secondTurn = mock.scriptStreamThenStall('second answer');
+    mock.script('NONE', 'NONE');
+    const m = manager as unknown as {
+      inflightAsks: Map<string, { targetSessionId: string }>;
+      isInflightAskTarget(sessionId: string): boolean;
+    };
+    const turnStarted = (question: string): boolean =>
+      mock.calls.some((c) => c.kind === 'send' && c.prompt?.includes(question) === true);
+    const ask = (text: string) =>
+      manager.askGezelAndWait({
+        fromGezelId: 'ada',
+        fromSessionId: adaSession.id,
+        toGezelIdOrName: 'maya',
+        text,
+      });
+
+    const firstAsk = ask('first question');
+    await vi.waitFor(() => expect(turnStarted('first question')).toBe(true));
+    const firstTarget = m.inflightAsks.get(adaSession.id)?.targetSessionId;
+    expect(firstTarget).toBeDefined();
+
+    const secondAsk = ask('second question');
+    await vi.waitFor(() => expect(turnStarted('second question')).toBe(true));
+    const secondTarget = m.inflightAsks.get(adaSession.id)?.targetSessionId;
+    expect(secondTarget).toBeDefined();
+    expect(secondTarget).not.toBe(firstTarget);
+    const secondSend = mock.calls.find(
+      (c) => c.kind === 'send' && c.prompt?.includes('second question') === true,
+    );
+    expect(secondSend?.sendOpts?.queue?.bypassQueue).toBe(true);
+
+    firstTurn.release();
+    expect((await firstAsk).outcome).toBe('reply');
+    expect(m.inflightAsks.get(adaSession.id)?.targetSessionId).toBe(secondTarget);
+    expect(m.isInflightAskTarget(secondTarget!)).toBe(true);
+
+    secondTurn.release();
+    const second = await secondAsk;
+    expect(second.outcome).toBe('reply');
+    if (second.outcome === 'reply') expect(second.text).toBe('second answer');
+    expect(m.inflightAsks.size).toBe(0);
+  });
+
   it('still permits askGezelAndWait under aiEngagementMode=reactive', async () => {
     // Cross-gezel consultation in response to the user's send is part
     // of fulfilling the already-asked question, not new ambient

@@ -22,6 +22,7 @@ import {
   classifyTrial,
   describePreProviderStall,
   readDaemonLogTailSync,
+  readTaskStatusesAtEnd,
   readTrialAuthoredTaskRefs,
   summarizeNativeEngineIncidents,
 } from './failure-class.ts';
@@ -61,7 +62,11 @@ import {
   writeHostInfo,
   writeMetrics,
 } from './perf-collector.ts';
-import { captureFingerprint, digestFingerprint } from './progress-fingerprint.ts';
+import {
+  captureFingerprint,
+  digestFingerprint,
+  turnLastToolCallAgoMs,
+} from './progress-fingerprint.ts';
 import {
   type ChatProvider,
   appleFmHelperPath,
@@ -123,6 +128,7 @@ export {
   isCoordinationOnlyRole,
 } from './handoff.ts';
 export { completedRepairActionSnapshot } from './repair-actions.ts';
+export { turnLastToolCallAgoMs } from './progress-fingerprint.ts';
 
 /**
  * Eval-only switch for clean speculative-decoding A/Bs. Keeping the lever in
@@ -4245,24 +4251,6 @@ async function listInflightTurnsForWatchdog(client: GezelClient): Promise<Inflig
   });
 }
 
-/**
- * How long ago the session's RUNNING turn last called a tool, on the daemon's
- * own clock. Undefined when that turn has made no tool call yet: a call left
- * over from an earlier turn says nothing about this one.
- */
-export function turnLastToolCallAgoMs(
-  telemetry: Pick<SessionTelemetryListResponse, 'capturedAt' | 'sessions'>,
-  sessionId: string,
-): number | undefined {
-  const row = telemetry.sessions.find((session) => session.sessionId === sessionId);
-  const turn = row?.currentTurn;
-  const lastToolAt = row?.lastToolActivityAt;
-  if (!turn || turn.toolCalls === 0 || lastToolAt == null || lastToolAt < turn.startedAt) {
-    return undefined;
-  }
-  return Math.max(0, telemetry.capturedAt - lastToolAt);
-}
-
 async function listPoisonedSessionsForWatchdog(
   client: GezelClient,
   meesterId: string,
@@ -5492,6 +5480,7 @@ async function finalize(args: {
       nativeIncidentLog,
       sessionTelemetry: sessionTelemetry?.sessions,
       trialAuthoredTaskRefs: readTrialAuthoredTaskRefs(args.runDir),
+      taskStatusesAtEnd: readTaskStatusesAtEnd(args.runDir),
     });
     // Granted-context provenance (Theme E / E4): the engine's actual
     // context window per slot, plus any clamp/denial/swa-decline evidence,

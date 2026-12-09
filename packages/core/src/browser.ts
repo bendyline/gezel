@@ -231,6 +231,7 @@ export * from './tasks/artifact-deliverables.js';
 export * from './tasks/inferred-step-inputs.js';
 export * from './tasks/status-lead.js';
 export * from './tasks/paused-card.js';
+export * from './tasks/gate-script-fault.js';
 export * from './tasks/step-activation.js';
 export * from './tasks/work-time.js';
 export * from './tasks/step-turn-steering.js';

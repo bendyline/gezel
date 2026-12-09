@@ -291,8 +291,9 @@ jumping a task to a step. Admitted only inside a turn the person started: moving
 folder (`workingDir`, on create too), switching on a schedule, night work or suggested work,
 and answering growth proposals. The task routes refuse a session's recipe edit that would
 change or remove the person's own step, or route around it, and on a started task one that
-changes or removes a check (`gate`, `advanceWhen`, `toolPolicy`) or rewires steps; adding
-steps and checks stays open (`tasks/session-recipe-guard.ts`). Below the guard, the Store
+changes or removes a check (`gate`, `advanceWhen`, `toolPolicy`), changes the source of a book
+script a gate runs from the task's own copy, or rewires steps; adding steps and checks stays
+open (`tasks/session-recipe-guard.ts`). Below the guard, the Store
 starts a moved folder read-only for every caller and keeps the shared library's marker
 where it is, and a moved folder passes the same forbidden-root check as a new one.
 

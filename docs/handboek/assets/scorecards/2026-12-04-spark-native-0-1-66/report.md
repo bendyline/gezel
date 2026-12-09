@@ -8,35 +8,44 @@ CUDA through gezel's llama.cpp provider. Claude Sonnet 5.5 judged every round. T
 
 The plan, the catalog copy and the grading decision are in `PLAN.md`. Every number below
 comes from `analyze.mjs`, which writes `results.md` (all tables, the full scenario matrix
-and every failure) and `results.json`.
+and every failure) and `results.json`. Pass counts are **corrected** for four grader defects
+found after the round (see "Grading corrections"), applied to the trials' own files by
+`scripts/regrade.mts` (ledger: `regrade.json`) with nothing rerun or re-judged; the raw counts
+are given beside them.
 
 | Model | Catalog id | Weights | Speculation | Context |
 |---|---|---|---|---|
 | Qwen 3.8 27B | `qwen3.8-27b-q4` 1.0.7 | Q4 | DFlash2 drafter | 256K |
-| Qwen4 35B-A3B | `qwen4-35b-a3b-q4` 1.0.0 (corrected entry) | Q4 | none | 1M |
+| Qwen4 35B-A3B | `qwen4-35b-a3b-q4` 1.0.0 (corrected entry) | Q4 | none (MTP drafter not wired) | 1M |
 | Inkling 2 Mini | `inkling2-mini-26b-nvfp4` 1.0.0 | NVFP4 | DSpark drafter | 256K |
-| Qwen 3.8 Flash Next | `qwen3.8-flash-next-iq4` 1.1.2 | IQ4_XS, 93.7 GB | none | 64K (catalog) |
+| Qwen 3.8 Flash Next | `qwen3.8-flash-next-iq4` 1.1.2 | IQ4_XS, 93.7 GB | none (MTP drafter not wired) | 64K (catalog) |
 | MiniCPM5 15B-A2.5B | `minicpm5-15b-a2.5b-q4` 1.0.0 | Q4 | none | 512K |
 
 Kolibri 1.1 was planned but left out: llama.cpp v1.1.1 cannot load it (upstream PR #32891).
 
+Qwen4 and Flash Next both publish an MTP drafter as a separate GGUF (ggml-org's
+`mtp-Qwen4-35B-A3B-*.gguf`, unsloth's `MTP/mtp-Qwen3.8-Flash-Next-*.gguf`), and llama.cpp v1.1.1
+has an MTP graph for their `qwen4exp` architecture, but neither catalog entry wires one in. Both
+ran without speculation, so their speeds here are without a drafter.
+
 ## Verdict
 
-**Qwen 3.8 27B is still the most capable model here, and Qwen4 35B-A3B matches it at less
-than half the time.** Qwen4's pass rate is 2.3 points lower (95% CI -7.8 to +2.3, p = 0.56)
-and its judge score is the same (+0.02). It finished the whole scorecard in 8.7 hours, against
-23.2 for Qwen 3.8 27B. It falls behind on craftbook authoring (fan-out and gate scripts) and on
-the look of the core game builds.
+**Qwen 3.8 27B is still the most capable model here, and Qwen4 35B-A3B matches it in well under
+half the time.** Qwen 3.8 27B passed 127 of 129 and Qwen4 124. Qwen4's pass rate is 2.3 points
+lower (95% CI -7.8 to +2.3, p = 0.56) and its judge score is the same (+0.02). It finished the
+whole scorecard in 8.7 hours, against 23.2. It falls behind on craftbook authoring (fan-out and
+gate scripts) and on the look of the core game builds.
 
 **Qwen 3.8 Flash Next writes the best work but finishes less of it, and slowly.** Sonnet scored
-it highest on every suite (+0.59 over Qwen 3.8 27B, p < 0.001). It passed 7.8 points fewer
-(p = 0.04) and took 43 hours, almost twice any other model.
+it highest on every suite (+0.59 over Qwen 3.8 27B, p < 0.001). It passed 8.5 points fewer
+(116 of 129, p = 0.02) and took 43 hours, almost twice any other model, running without the MTP
+drafter its repository publishes.
 
-**Inkling 2 Mini sits between them:** 5.4 points fewer passes (p = 0.09) and a judge score 0.26
-lower (p = 0.04). As in November, it is reviewed lower on developer work.
+**Inkling 2 Mini sits between them:** 122 of 129, 3.9 points fewer passes (p = 0.19), and a
+judge score 0.26 lower (p = 0.04). As in November, it is reviewed lower on developer work.
 
-**MiniCPM5 is clearly last** on both measures (-14.7 points, p = 0.001; judge -0.83, p < 0.001).
-It is also the fastest model and uses the least memory.
+**MiniCPM5 is clearly last** on both measures (110 of 129; -13.2 points, p = 0.002; judge
+-0.83, p < 0.001). It is also the fastest model and uses the least memory.
 
 These are four comparisons against one reference, so p-values near 0.04 are weak evidence.
 Only MiniCPM5's pass rate and the Flash Next and MiniCPM5 judge differences would survive a
@@ -46,13 +55,13 @@ Bonferroni correction (p < 0.0125).
 
 | | Qwen 3.8 27B | Qwen4 35B-A3B | Inkling 2 Mini | Flash Next | MiniCPM5 |
 |---|---|---|---|---|---|
-| **Passed (of 129)** | **111 (86.0%)** | **108 (83.7%)** | **104 (80.6%)** | **101 (78.3%)** | **92 (71.3%)** |
-| Without the 5 caveat books (of 114) | 111 (97.4%) | 108 (94.7%) | 104 (91.2%) | 101 (88.6%) | 92 (80.7%) |
+| **Passed (of 129), corrected** | **127 (98.4%)** | **124 (96.1%)** | **122 (94.6%)** | **116 (89.9%)** | **110 (85.3%)** |
+| As graded live | 111 | 108 | 104 | 101 | 92 |
 | core (of 33) | 33 | 33 | 31 | 33 | 27 |
-| productivity (of 39) | 32 | 33 | 33 | 27 | 25 |
-| developer (of 30) | 21 | 19 | 19 | 20 | 18 |
-| complex-work (of 27) | 25 | 23 | 21 | 21 | 22 |
-| By round (of 43) | 36, 37, 38 | 35, 35, 38 | 35, 33, 36 | 34, 35, 32 | 31, 30, 31 |
+| productivity (of 39) | 38 | 39 | 39 | 33 | 31 |
+| developer (of 30) | 30 | 29 | 30 | 28 | 30 |
+| complex-work (of 27) | 26 | 23 | 22 | 22 | 22 |
+| By round (of 43) | 42, 42, 43 | 41, 40, 43 | 42, 39, 41 | 39, 40, 37 | 37, 36, 37 |
 | Sonnet judge mean | 6.58 (57) | 6.60 (57) | 6.35 (56) | **7.18** (57) | 5.77 (56) |
 | Median generation speed | 37.1 t/s | 52.1 t/s | 52.5 t/s | 29.3 t/s | 84.4 t/s |
 | Median prefill speed | 842 t/s | 1,868 t/s | 608 t/s | 743 t/s | 2,888 t/s |
@@ -62,42 +71,45 @@ Bonferroni correction (p < 0.0125).
 Every model, minus Qwen 3.8 27B, paired by scenario. Each scenario's pass rate over three rounds
 is compared, with a 95% bootstrap CI over scenarios and an exact two-sided sign-flip p:
 
-| Model | Pass difference, 43 scenarios | p | Without caveat books (38) | p | Judge difference (19 judged scenarios) | p |
+| Model | Pass difference, 43 scenarios | p | As graded live | p | Judge difference (19 judged scenarios) | p |
 |---|---|---|---|---|---|---|
-| Qwen4 35B-A3B | -2.3 pts [-7.8, 2.3] | 0.56 | -2.6 [-8.8, 2.6] | 0.56 | +0.02 [-0.21, 0.24] | 0.89 |
-| Inkling 2 Mini | -5.4 [-10.9, -0.8] | 0.09 | -6.1 [-12.3, -0.9] | 0.09 | -0.26 [-0.51, -0.04] | 0.04 |
-| Flash Next | -7.8 [-14.7, -1.6] | 0.04 | -8.8 [-16.7, -1.8] | 0.04 | **+0.59 [0.35, 0.84]** | <0.001 |
-| MiniCPM5 | **-14.7 [-24.0, -7.0]** | 0.001 | -16.7 [-26.3, -7.9] | 0.001 | **-0.83 [-1.12, -0.56]** | <0.001 |
+| Qwen4 35B-A3B | -2.3 pts [-7.8, 2.3] | 0.56 | -2.3 [-7.8, 2.3] | 0.56 | +0.02 [-0.21, 0.24] | 0.89 |
+| Inkling 2 Mini | -3.9 [-8.5, 0.0] | 0.19 | -5.4 [-10.9, -0.8] | 0.09 | -0.26 [-0.51, -0.04] | 0.04 |
+| Flash Next | -8.5 [-15.5, -2.3] | 0.02 | -7.8 [-14.7, -1.6] | 0.04 | **+0.59 [0.35, 0.84]** | <0.001 |
+| MiniCPM5 | **-13.2 [-21.7, -5.4]** | 0.002 | -14.7 [-24.0, -7.0] | 0.001 | **-0.83 [-1.12, -0.56]** | <0.001 |
 
 Three of Flash Next's failures are speed-sensitive (below): two reached a scenario's time
 limit, and in one a time-triggered stop cut off a turn still running. Leaving them out, which
-favors Flash Next, moves its difference to -5.4 points [-11.6, 0.0]. No other model had a
+favors Flash Next, moves its difference to -6.2 points [-12.4, -0.8]. No other model had a
 speed-sensitive failure.
 
-## The five caveat books, and what they hide
+## Grading corrections
 
-Five craftbook scenarios failed in all 75 of their trials (5 models × 3 rounds):
-powerpoint-deck, week-plan, codemod-sweep, refactor-module and bug-fix-tdd. Since `1e89cbf9`
-(Dec 4) workflow scenarios are graded on the first handoff with no harness repair turns. The
-outcome-rendered task never asks for the section headings these books' `test.json` checks,
-and week-plan also looks for a `tasks/eval/report.md` that is not written. The owner decided on
-2026-12-05 to keep the grading unchanged for this run (`PLAN.md`, "Grading caveat").
+As graded live, five craftbook scenarios failed in all 75 of their trials (powerpoint-deck,
+week-plan, codemod-sweep, refactor-module, bug-fix-tdd), and code-review and author-fanout
+failed more often than their deliverables justified. An investigation after the round traced
+these to four grader defects. Each was fixed in the harness or in Gilde, then applied to this
+round's own evidence: every failed trial's saved files were re-judged by the corrected checks,
+and a trial was corrected only when nothing was left failing. Nothing was rerun or re-judged.
 
-This run measures how much that grading costs:
+| Correction | What was wrong | Regraded | Now pass |
+|---|---|---|---|
+| Outcome tasks judged on their contract | On device, contracted books render as outcome tasks with no recipe shown, yet the grader checked the recipe's headings, `Verdict:` line, `## Slide N` outline, task notes and tool calls. The harness already had contract-scoped grading but used it only for explicit strategy arms. | 61 | 58 |
+| week-plan's report read from the artifacts drawer | The test's deliverable lacked `"artifact": true`; every model wrote the report where the book says, and all 15 pass its content checks there. Fixed in week-plan 1.0.6. | 15 | 15 |
+| Unread seeded inputs reported, not judged | With no harness repair turns, code-review failed on a brief (which only repeats the request) not being opened. | 7 | 7 |
+| author-fanout counts the host that fanned out | The grader counted an earlier non-fan-out run of the book; the project history records all four per-store runs of the later one. | 3 | 3 |
 
-- The deliverables exist. Sonnet judged all five books for every model at 4.5 to 7.5, in the
-  same range as scenarios that pass.
-- On the other 38 scenarios, Qwen 3.8 27B and Inkling match their November results almost
-  exactly (table below). On the five books they went from 14/15 and 13/15 in November to 0/15.
-  So the fall in their totals (124 → 111 and 116 → 104) is grading, not capability.
-- craftbook-code-review is a sixth scenario the first-handoff grading affects. All 7 of its
-  failures fail the same check, "seeded workspace input(s) have not been read yet": the
-  assignee handed off without opening the brief, and nothing gave it a second turn. Qwen4 and
-  Inkling passed it 1 of 3 times, MiniCPM5 never. Inkling passed it 3 of 3 in November, with
-  repair turns.
+83 verdicts changed, all from fail to pass. The three regraded trials that still fail are
+genuine: MiniCPM5's ab-test-readout computed the lift as 0.0125 instead of 1.25 points and
+recommended shipping; Qwen4's codemod-sweep (round 2) failed its code oracle; and Flash Next's
+refactor-module (round 3) never finished, stalled on a Gezel consultation deadlock (now
+fixed). The contract-scoped checks still require the delivered files: the PowerPoint deck in
+`deliverables/`, the deck's text, the code oracles and a finished task.
 
-The totals are still comparable between the five models, because every model loses the same
-15 trials on the five books. They are not comparable with any earlier scorecard.
+Two failures stand that a fix would likely have changed, because they changed what ran rather
+than how it was graded: export-generalize's first check message went to the idle Meester, who
+started a second task that competed for the engine (and in Flash Next's round 3 overwrote the
+graded output), and the refactor-module deadlock above. Both are fixed for future runs.
 
 ## Judge (Claude Sonnet 5.5)
 
@@ -129,7 +141,7 @@ Per-axis means are in `results.md`.
 
 | | Qwen 3.8 27B | Qwen4 35B-A3B | Inkling 2 Mini | Flash Next | MiniCPM5 |
 |---|---|---|---|---|---|
-| Speculation (draft acceptance) | DFlash2 (57%) | none | DSpark (76%) | none | none |
+| Speculation (draft acceptance) | DFlash2 (57%) | none (MTP not wired) | DSpark (76%) | none (MTP not wired) | none |
 | Median generation | 37.1 t/s | 52.1 t/s | 52.5 t/s | 29.3 t/s | 84.4 t/s |
 | Median prefill | 842 t/s | 1,868 t/s | 608 t/s | 743 t/s | 2,888 t/s |
 | Median trial | 3.8 min | 2.3 min | 3.0 min | 9.6 min | 1.8 min |
@@ -155,78 +167,74 @@ What the numbers say:
 
 ## Where the models differ
 
-18 of the 43 scenarios passed in all 15 trials. Outside the caveat books, these separated the
-models (passes out of 3 per model, in the order Qwen 3.8 27B, Qwen4, Inkling, Flash Next,
-MiniCPM5):
+18 of the 43 scenarios passed in all 15 trials as graded live; after the corrections, 23 did.
+These separate the models (passes out of 3 per model, in the order Qwen 3.8 27B, Qwen4,
+Inkling, Flash Next, MiniCPM5):
 
 | Scenario | Passes | Of 15 |
 |---|---|---|
-| complex-work/author-fanout | 2, 1, 1, 2, 0 | 6 |
 | complex-work/author-gate-script | 3, 1, 1, 1, 2 | 8 |
-| developer/code-review | 3, 1, 1, 3, 0 | 8 |
+| complex-work/author-fanout | 3, 1, 2, 3, 0 | 9 |
 | complex-work/export-generalize | 2, 3, 2, 0, 3 | 10 |
 | productivity/constrained-comms | 2, 3, 3, 3, 0 | 11 |
 | core/failing-tests-spec | 3, 3, 3, 3, 0 | 12 |
 | productivity/conflict-synthesis | 3, 3, 3, 1, 2 | 12 |
 | productivity/wikipedia-research-brief | 3, 3, 3, 2, 1 | 12 |
 
-**Qwen 3.8 27B** had 3 failures outside the caveat books:
-- author-fanout (round 1): the recipe produced 2 of 4 per-store runs.
-- export-generalize (round 2): a retry loop.
-- constrained-comms (round 1): the notice came in at 139 words against a floor of 140.
+**Qwen 3.8 27B** had 2 failures: export-generalize (round 2, a retry loop) and
+constrained-comms (round 1: 139 words against a floor of 140).
 
-**Qwen4 35B-A3B** had 6:
-- author-fanout, twice: the recipe repeated steps per store instead of declaring a fan-out.
-- author-gate-script, twice: one chat stall, one exhausted repair.
-- code-review, twice: handed off without reading the brief.
+**Qwen4 35B-A3B** had 5:
+- author-fanout, twice: it wrote a made-up `"fanout"` field instead of a step's `spawn`;
+  `craftbook_write` accepted it and silently dropped it (now refused).
+- author-gate-script, twice: one paused on a gate script whose number input arrived as text
+  (now converted), one exhausted repair.
+- codemod-sweep (round 2): the code oracle failed.
 
-**Inkling 2 Mini** had 10:
-- Authoring: author-fanout ×2, author-gate-script ×2, edit-midtask ×1 (stall), export-generalize ×1.
-- code-review ×2.
+**Inkling 2 Mini** had 7:
+- Authoring: author-fanout (round 2, no fan-out), author-gate-script ×2 (one on a gate script
+  with a top-level `return`, now caught when the book is written), edit-midtask (it edited the
+  recipe instead of the running task), export-generalize ×1.
 - One each on plan-and-estimate and schema-migration.
 - Reasoning cut-offs on single-action turns (the 1,024-character guard) are down to 22 in
   11 trials, from 42 in 23 in November. None of them decided a trial.
 
 **Qwen 3.8 Flash Next** had 13:
-- export-generalize, 0 of 3: the recipe's own run, which this scenario grades, never
-  finished. Once it never started the run. Twice it started the task and left it active, and
-  in round 3 the Q1 output file was also empty.
-- author-gate-script ×2, author-fanout ×1.
-- conflict-synthesis ×2 (retry loops), docblocks-theme-roundtrip ×1,
-  wikipedia-research-brief ×1, deep-security-review ×1 (round 3: a stall-based stop cut
-  off a turn 243 seconds old, so it counts as speed-sensitive).
-- spreadsheet-model ×2: both reached the scenario's 60-minute limit. Each sat at 5 of 6
-  checks for its last 26 and 43 minutes, calling a tool about every 2.5 minutes, while the
-  task's own gate kept refusing the result. That is a stall the time limit ended, not work cut
-  off mid-progress. Inkling failed the same way in November.
+- export-generalize, 0 of 3: the recipe's own run never finished. In rounds 1 and 3 the
+  parallel task the Meester started (above) competed with it; round 2 is a genuine failure.
+- author-gate-script ×2; conflict-synthesis ×2 (retry loops); docblocks-theme-roundtrip ×1;
+  wikipedia-research-brief ×1.
+- spreadsheet-model ×2: both reached the scenario's 60-minute limit, each stuck at 5 of 6
+  checks for its last 26 and 43 minutes while the task's gate kept refusing the result.
+- deep-security-review (round 3): a stall-based harness stop cut off a turn 243 seconds old
+  that was still working (the detector is fixed); counted as speed-sensitive.
+- refactor-module (round 3): the consultation deadlock.
 
-**MiniCPM5** had 22:
+**MiniCPM5** had 19:
 - failing-tests-spec, 0 of 3: the tests never went green.
 - constrained-comms, 0 of 3: 83 to 100 words against a 140-word floor.
-- code-review, 0 of 3; author-fanout, 0 of 3.
-- wikipedia-research-brief, 1 of 3: claim calibration.
+- author-fanout, 0 of 3; wikipedia-research-brief, 1 of 3 (claim calibration).
 - Eight single failures elsewhere.
 - 5 ramble aborts; every other model had at most 1.
 
 ## Against the November round (descriptive)
 
 The November round (published as `2026-11-27-spark-inkling-qwen`) ran Qwen 3.8 27B and
-Inkling on llama.cpp v1.1.0, gezel `f6fe5ac2`, with harness repair turns. Over all 43
-scenarios, Qwen 3.8 27B is 10.1 points lower here [-20.2, -1.6] and Inkling 9.3 [-20.2, 0.0],
-with the judge unchanged (-0.03, -0.09). That gap is the five caveat books: 14 and 13 of 15
-in November, 0 of 15 now. On the 38 scenarios outside them:
+Inkling on llama.cpp v1.1.0, gezel `f6fe5ac2`, with harness repair turns. With the
+corrections, the two rounds agree: over all 43 scenarios Qwen 3.8 27B is +2.3 points
+[-0.8, 5.4] and Inkling +4.7 [0.0, 9.3], with the judge unchanged (-0.03, -0.09). On the five
+books, 15 of 15 each now, against 14 and 13 of 15 in November. On the 38 scenarios outside them:
 
 | | Passed, Dec / Nov | Pass difference | Judge difference | Generation t/s, Dec / Nov | Prefill t/s, Dec / Nov | Median trial, Dec / Nov |
 |---|---|---|---|---|---|---|
-| Qwen 3.8 27B | 111 / 110 of 114 | +0.9 pts [-1.8, 3.5] | +0.01 | 37.8 / 36.8 | 842 / 839 | 2.8 / 2.9 min |
-| Inkling 2 Mini | 104 / 103 of 114 | +0.9 pts [-5.3, 6.1] | -0.05 | 53.0 / 43.9 | 613 / 429 | 2.4 / 3.6 min |
+| Qwen 3.8 27B | 112 / 110 of 114 | +1.8 pts [-1.8, 5.3] | +0.01 | 37.8 / 36.8 | 842 / 839 | 2.8 / 2.9 min |
+| Inkling 2 Mini | 107 / 103 of 114 | +3.5 pts [-0.9, 7.9] | -0.05 | 53.0 / 43.9 | 613 / 429 | 2.4 / 3.6 min |
 
-- **Quality:** no change for either model. The one scenario that moved by half or more is
-  Inkling's code-review (1/3 against 3/3), explained above.
+- **Quality:** no change for either model.
 - **Speed:** Qwen 3.8 27B is unchanged. Inkling decodes 21% faster and prefills 43% faster.
   That is consistent with the bare-engine gains measured for v1.1.1, and it came despite
   Inkling now running its catalog micro-batch of 128 (in November the harness forced 512).
-- Engine and framework both changed between the rounds, so neither difference is an
+- Engine, framework and grading all changed between the rounds, so neither difference is an
   engine-only effect.
 
 ## Run integrity
@@ -235,6 +243,8 @@ in November, 0 of 15 now. On the 38 scenarios outside them:
 - **Speculation:** every trial ran the speculation its catalog entry sets (checked against
   llama-server's own log lines), so none were excluded.
 - **Judge:** all 283 judgments came from Claude Sonnet 5.5.
+- **Corrections:** 83 verdicts changed from fail to pass under corrected graders, judged
+  from each trial's saved files; the raw verdicts are kept beside them (`regrade.json`).
 - **Engine:** every launch reports llama.cpp v1.1.1, build 12977, commit `1579b025`. The launch
   log's `nativeRelease: 0.1.65` is the release pin compiled into the Dec 4 build, not the
   binary that ran.
@@ -254,34 +264,49 @@ in November, 0 of 15 now. On the 38 scenarios outside them:
 
 ## Findings and follow-ups
 
-1. **Revisit the grading before the next scorecard.** This is the decision deferred on Dec 5.
-   Five books cost every model 15 of 129 trials, and code-review's source-read check fails
-   models on the first handoff. The questions are:
-   - Should workflow scenarios be graded on the first handoff?
-   - Should those books' `test.json` heading checks be aligned with what the outcome-rendered
-     task asks for?
-   - week-plan's `tasks/eval/report.md` path.
-2. **author-fanout, a lead.** Two of its failures (Qwen 3.8 27B and Inkling, both round 1)
-   declared the fan-out correctly but produced only 2 of 4 per-store runs. Check whether that
-   is the recipe's item list or the runtime's fan-out before treating it as a model failure.
-3. **Flash Next export-generalize, 0 of 3.** It never brings the recipe's own run to a
-   finish (once never started, twice left active). Worth a prompt or nudge look, since the
-   other models pass this scenario 10 times in 12.
-4. **Inkling on v1.1.1:** `reasoning_effort: none` still produces reasoning long enough to hit
-   the constrained-turn guard (22 cut-offs). This was open from November.
-5. **Still open from the native report:**
-   - Fix the committed gilde Qwen4 entry (this run used a corrected copy).
-   - Qwen4's `kvBytesPerTokenF16` (about 25,600 bytes).
-   - A lazy-to-fit choice for Vulkan and ROCm integrated GPUs.
-6. **Published** as scorecard round `2026-12-04-spark-native-0-1-66` by
-   `scripts/import-spark-native-0166-scorecard.mjs`, with raw verdicts: nothing was rescored,
-   and the round note explains the caveat books. If the grading decision later reclassifies
-   them, the importer is the place to do it, as a recorded classification correction.
+Fixed after the round (uncommitted in this checkout):
+
+1. **Eval harness** (`evals/src`): outcome-rendered tasks are graded on their contract;
+   unread seeded inputs are reported, not judged, with no repair turns; the authoring
+   mission text no longer tells ordinary runs not to build; author-fanout counts the host
+   that fanned out; export-generalize sends its checks to the worker instead of the
+   Meester and defers the retry-loop stop while the graded task works; the stale no-write
+   stop waits for a turn that is still calling tools; a pause that was resumed no longer
+   books as `task-paused-unrecovered`.
+2. **Gezel runtime:**
+   - The consultation deadlock: a stale ask's cleanup removed a newer ask's edge, so the
+     newer consultation queued behind the asker waiting for it (`chat/manager.ts`).
+   - `craftbook_write` refuses unknown fields (Qwen4's `"fanout"`) instead of dropping them.
+   - Gate and step scripts accept a number or boolean input that arrives as text, since
+     craftbook parameters interpolate as strings.
+   - Writing a book refuses a gate script with a top-level `return` or `gateResult({...})`
+     called with an object.
+3. **Gilde** (`../gilde`, unpublished): week-plan 1.0.6 reads its report from the artifacts
+   drawer; code-review 1.0.5 checks that the report catches the four seeded defects with a
+   request-changes verdict (1.0.4 had been converted to a processability test with no
+   quality check).
+
+Still open:
+
+1. **Drafters for Qwen4 and Flash Next.** Both publish MTP drafters and llama.cpp v1.1.1 has an
+   MTP graph for `qwen4exp`; wire them into the Gilde entries after a measured on/off run.
+2. **The harness's setup text** still lists a recipe's process files as required deliverables
+   for runs that will render as outcomes (it is written before the strategy is known).
+3. **A broken gate script** still pauses a task that only the authoring session could fix, and
+   nothing tells that session. The Keurmeester's `rewrite_craftbook` does not yet refuse
+   unknown fields.
+4. **Still open from the native report:** fix the committed Gilde Qwen4 entry (this run used a
+   corrected copy); Qwen4's `kvBytesPerTokenF16` (about 25,600 bytes); a lazy-to-fit choice for
+   Vulkan and ROCm integrated GPUs.
+5. **Published** as scorecard round `2026-12-04-spark-native-0-1-66` by
+   `scripts/import-spark-native-0166-scorecard.mjs`, with the corrected verdicts and every raw
+   verdict and correction recorded.
 
 ## Files
 
 - `PLAN.md`: models, catalog copy, the lazy-table fix and restart, the grading caveat, the outage.
 - `analyze.mjs`: the analysis; `results.md` and `results.json`: its output.
+- `scripts/regrade.mts`: the corrected re-grade; `regrade.json`: its ledger.
 - `run.sh`, `resume.sh`, `scripts/merge-cell-summary.mjs`: the driver and the outage resume.
 - `driver-main.log`, `cells-main.log`, `judge-native0166-2026-12-04-r{1,2,3}.log`: logs.
 - Trials: `../scorecard-native0166-2026-12-04-r{1,2,3}/<model>/<suite>/<scenario>/<trial>/`.

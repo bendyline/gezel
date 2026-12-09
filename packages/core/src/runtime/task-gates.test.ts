@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Craftbook } from '../schemas/craftbook.js';
 import { CompleteStepResponseSchema, type CreateTaskRequest } from '../schemas/task.js';
 import { PortableStore } from './store.js';
 import {
@@ -153,6 +154,49 @@ describe('portable shared gate-script contract', () => {
         });
     },
   );
+
+  it('tells the person to fix a broken book script in the book, not by retrying', async () => {
+    const value = portableFixture();
+    await value.store.ensureLayout();
+    const now = '2026-12-01T00:00:00.000Z';
+    const book = {
+      id: 'weekly-report',
+      name: 'Weekly report',
+      version: '1.0.0',
+      entryStepId: 'draft',
+      steps: [
+        {
+          id: 'draft',
+          name: 'Draft',
+          gate: { at: 'completion', scripts: [{ name: 'checkReport', scope: 'craftbook' }] },
+        },
+        { id: 'finish', name: 'Finish', terminal: true },
+      ],
+      scripts: { checkReport: 'return;' },
+      createdAt: now,
+      updatedAt: now,
+    } as unknown as Craftbook;
+    const task = await value.store.createTask(
+      'default',
+      {
+        title: 'Weekly report',
+        description: 'Write the weekly report and check it with the book script.',
+        craftbookId: 'weekly-report',
+      },
+      book,
+    );
+    const script = vi.fn<PortableGateScript>().mockResolvedValue({
+      status: 'error',
+      error: 'SyntaxError: Illegal return statement',
+    });
+    const completed = CompleteStepResponseSchema.parse(
+      await runner(value.store, script).complete(task.ref, 'draft'),
+    );
+    expect(completed.task.status).toBe('paused');
+    const note = (await value.store.listTaskNotes(task.ref)).at(-1)?.text ?? '';
+    expect(note).toContain('correct the script `checkReport` in the book `weekly-report`');
+    expect(note).not.toContain('set the task active and retry');
+  });
 
   it('treats executor exceptions and unsupported predicates as infrastructure faults', async () => {
     const { store, task, step } = await fixture();

@@ -42,6 +42,7 @@ import { pinCraftbookOwner, reassignTaskSteps } from '../task-execution.js';
 import { executionModeForStrategy, requestedTaskStrategy } from '../task-strategy.js';
 import { applyGateRejection } from '../tasks/gate-accounting.js';
 import { gateHandoffNoteText, stampGateHandoff } from '../tasks/gate-handoff.js';
+import { bookGateScriptFault, bookGateScriptFaultRemedy } from '../tasks/gate-script-fault.js';
 import { bumpStepActivation } from '../tasks/step-activation.js';
 import { explicitStepJump, resolveNextStep, unknownTaskStepText } from '../tasks/step-routing.js';
 import { accrueTaskWork } from '../tasks/work-time.js';
@@ -545,11 +546,20 @@ export async function completeTaskStep(
             `${run.scriptName}${run.runId ? ` (run ${run.runId})` : ''}: ${run.error ?? ''}${run.logsTail ? `\n${run.logsTail}` : ''}`,
         )
         .join('\n');
+      const bookFault = bookGateScriptFault({
+        task,
+        step,
+        runs: options.gate.scriptRuns ?? [],
+        ...(options.gate.message !== undefined ? { message: options.gate.message } : {}),
+      });
+      const remedy = bookFault
+        ? bookGateScriptFaultRemedy(bookFault)
+        : 'Fix the gate or runtime, then set the task active and retry.';
       extra = await taskNoteWrites(
         repo,
         ref,
         {
-          text: `# Gate unavailable — task paused\n\n${options.gate.message ?? 'The completion gate could not run.'}${diagnostics ? `\n\n${diagnostics}` : ''}\n\nNo completion attempt was consumed. Fix the gate or runtime, then set the task active and retry.`,
+          text: `# Gate unavailable — task paused\n\n${options.gate.message ?? 'The completion gate could not run.'}${diagnostics ? `\n\n${diagnostics}` : ''}\n\nNo completion attempt was consumed. ${remedy}`,
           stepId: step.id,
         },
         extra,

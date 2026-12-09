@@ -1,0 +1,1759 @@
+{
+  "generatedAt": "2026-12-09T16:39:03.686Z",
+  "summary": {
+    "outcome-contract": {
+      "regraded": 61,
+      "nowPass": 58
+    },
+    "artifact-drawer": {
+      "regraded": 15,
+      "nowPass": 15
+    },
+    "fanout-best-host": {
+      "regraded": 3,
+      "nowPass": 3
+    },
+    "runtime-repair-reads": {
+      "regraded": 7,
+      "nowPass": 7
+    }
+  },
+  "entries": [
+    {
+      "round": "r1",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-qwen3-8-27b-q4-2026-12-05T12-53-27-875Z-qo1u",
+      "original": [
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 660 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically.",
+        "history tool.called matched 0/1 (name=\"inspect_document\", success=true)"
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-qwen3-8-27b-q4-2026-12-05T13-03-26-235Z-eepr",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r1",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-qwen3-8-27b-q4-2026-12-05T18-41-56-822Z-m5rx",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 2213 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 2031 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 2396 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 517 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-qwen3-8-27b-q4-2026-12-05T18-46-21-112Z-3au9",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 2854 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 1906 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 2244 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 2114 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 2114 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 847 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-qwen3-8-27b-q4-2026-12-05T18-56-58-818Z-drst",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 1258 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 1116 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 808 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 1064 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 2431 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 299 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "complex-work/craftbook-author-fanout",
+      "trialId": "craftbook-author-fanout-qwen3-8-27b-q4-2026-12-06T00-59-35-882Z-wi4z",
+      "original": [
+        "craftbook \"store-health-sweep\" has produced 2 of 4 per-store runs — invoke the recipe on this project and make sure its fanout step really fans out over data/stores.json, so each store gets its own run"
+      ],
+      "rule": "fanout-best-host",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "best fan-out host has 4 children"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-qwen4-35b-a3b-q4-2026-12-05T14-23-35-552Z-ija9",
+      "original": [
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 1197 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically.",
+        "history tool.called matched 0/1 (name=\"inspect_document\", success=true)"
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-qwen4-35b-a3b-q4-2026-12-05T14-34-26-834Z-ouco",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r1",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "developer/craftbook-code-review",
+      "trialId": "craftbook-code-review-qwen4-35b-a3b-q4-2026-12-05T19-56-56-697Z-cc8s",
+      "original": [
+        "seeded workspace input(s) have not been read yet: source/craftbook-eval-brief.md"
+      ],
+      "rule": "runtime-repair-reads",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r1",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-qwen4-35b-a3b-q4-2026-12-05T20-19-54-153Z-mqo7",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 2466 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1123 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 2091 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 1134 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-qwen4-35b-a3b-q4-2026-12-05T20-23-42-852Z-mc3r",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 1937 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 1616 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1822 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 1747 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 1747 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 501 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-qwen4-35b-a3b-q4-2026-12-05T20-28-32-840Z-p8uz",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 880 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/repro.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 817 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 1178 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 1267 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1874 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 284 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-inkling2-mini-26b-nvfp4-2026-12-05T13-41-16-556Z-p0ub",
+      "original": [
+        "tasks/1/outline.md is 466 bytes, need ≥ 500",
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 466 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-inkling2-mini-26b-nvfp4-2026-12-05T13-47-59-822Z-nmbo",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r1",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "developer/craftbook-code-review",
+      "trialId": "craftbook-code-review-inkling2-mini-26b-nvfp4-2026-12-05T19-04-51-287Z-bioh",
+      "original": [
+        "seeded workspace input(s) have not been read yet: source/craftbook-eval-brief.md"
+      ],
+      "rule": "runtime-repair-reads",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r1",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-inkling2-mini-26b-nvfp4-2026-12-05T19-40-46-866Z-i781",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 1188 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/sites.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1049 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 685 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 355 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-inkling2-mini-26b-nvfp4-2026-12-05T19-42-55-042Z-0tcw",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 1437 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/baseline.md has 1 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 902 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1521 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 638 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1168 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 204 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-inkling2-mini-26b-nvfp4-2026-12-05T19-49-15-813Z-vzku",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 750 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/repro.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 643 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is 513 bytes, need ≥ 700",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 513 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/fix-notes.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/validation.md is 333 bytes, need ≥ 400",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 333 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 894 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 398 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "complex-work/craftbook-author-fanout",
+      "trialId": "craftbook-author-fanout-inkling2-mini-26b-nvfp4-2026-12-06T04-26-20-101Z-vzze",
+      "original": [
+        "craftbook \"store-health-sweep\" has produced 2 of 4 per-store runs — invoke the recipe on this project and make sure its fanout step really fans out over data/stores.json, so each store gets its own run"
+      ],
+      "rule": "fanout-best-host",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "best fan-out host has 4 children"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-qwen3-8-flash-next-iq4-2026-12-05T10-09-49-297Z-d4me",
+      "original": [
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 2520 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-qwen3-8-flash-next-iq4-2026-12-05T10-38-11-165Z-klnn",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r1",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-qwen3-8-flash-next-iq4-2026-12-05T16-09-17-408Z-9q2g",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 3975 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 5174 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 7559 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-qwen3-8-flash-next-iq4-2026-12-05T16-56-29-143Z-xqwf",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 5858 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 3870 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 5243 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 9824 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 9824 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 3495 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-qwen3-8-flash-next-iq4-2026-12-05T17-40-41-109Z-lxp6",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 2373 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 3244 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 3693 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 3208 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 3001 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 1861 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-minicpm5-15b-a2-5b-q4-2026-12-05T08-17-24-380Z-xgqs",
+      "original": [
+        "tasks/1/sources.md is 380 bytes, need ≥ 500",
+        "tasks/1/outline.md is 241 bytes, need ≥ 500",
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 241 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-minicpm5-15b-a2-5b-q4-2026-12-05T08-25-55-600Z-ib9h",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r1",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "productivity/craftbook-ab-test-readout",
+      "trialId": "craftbook-ab-test-readout-minicpm5-15b-a2-5b-q4-2026-12-05T08-29-35-469Z-woc1",
+      "original": [
+        "data/stats.json absolute_lift_pp should equal 1.25 but was 0.0125: absolute lift is 13.25% - 12.00% = 1.25 percentage points",
+        "data/stats.json guardrail_delta_pp should equal 0.23 but was 0.0023: refund rate moved 1.03% - 0.80% = 0.23 percentage points",
+        "data/stats.json guardrail_breached should equal true but was false: 0.23pp exceeds the 0.20pp guardrail limit",
+        "data/stats.json decision should equal \"do_not_ship\" but was \"ship\": the decision rule requires BOTH a persuasive lift AND no guardrail regression; the guardrail clause fails",
+        "tasks/eval/readout.md is missing required content /do not ship|no-go|hold|do not launch|inconclusive/ — nothing in its 3248 bytes matches. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [
+        "data/stats.json absolute_lift_pp should equal 1.25 but was 0.0125: absolute lift is 13.25% - 12.00% = 1.25 percentage points",
+        "data/stats.json guardrail_delta_pp should equal 0.23 but was 0.0023: refund rate moved 1.03% - 0.80% = 0.23 percentage points",
+        "data/stats.json guardrail_breached should equal true but was false: 0.23pp exceeds the 0.20pp guardrail limit",
+        "data/stats.json decision should equal \"do_not_ship\" but was \"ship\": the decision rule requires BOTH a persuasive lift AND no guardrail regression; the guardrail clause fails",
+        "tasks/eval/readout.md is missing required content /do not ship|no-go|hold|do not launch|inconclusive/ — nothing in its 3248 bytes matches. Add that content."
+      ],
+      "pass": false,
+      "notes": [
+        "not judged under the contract: nothing"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "developer/craftbook-code-review",
+      "trialId": "craftbook-code-review-minicpm5-15b-a2-5b-q4-2026-12-05T20-39-32-839Z-okwx",
+      "original": [
+        "seeded workspace input(s) have not been read yet: source/craftbook-eval-brief.md"
+      ],
+      "rule": "runtime-repair-reads",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r1",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-minicpm5-15b-a2-5b-q4-2026-12-05T21-01-24-312Z-d78s",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 2511 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/sites.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1295 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/change-notes.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 1162 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1052 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is 0 bytes, need ≥ 120",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 0 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 2, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-minicpm5-15b-a2-5b-q4-2026-12-05T21-02-41-116Z-1ldh",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 1825 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 1445 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is 0 bytes, need ≥ 600",
+        "tasks/1/change-notes.md not found (needed for the nonempty check)",
+        "tasks/1/change-notes.md not found",
+        "tasks/1/change-notes.md not found — write the deliverable before advancing.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 2216 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 2216 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 651 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r1",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-minicpm5-15b-a2-5b-q4-2026-12-05T21-04-33-475Z-r89n",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 1509 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 1055 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 946 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 1067 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1574 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 350 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-qwen3-8-27b-q4-2026-12-07T00-44-51-996Z-qdrv",
+      "original": [
+        "tasks/1/sources.md is 458 bytes, need ≥ 500",
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 778 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically.",
+        "history tool.called matched 0/1 (name=\"inspect_document\", success=true)"
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-qwen3-8-27b-q4-2026-12-07T00-54-20-543Z-ed7t",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r2",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-qwen3-8-27b-q4-2026-12-07T04-46-29-904Z-13gh",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 2168 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1584 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 1720 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 450 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-qwen3-8-27b-q4-2026-12-07T04-51-17-285Z-gwyz",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 2460 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 3102 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 2424 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 2574 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 2574 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 774 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-qwen3-8-27b-q4-2026-12-07T05-03-59-053Z-4bia",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 1317 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 1398 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 2227 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 1256 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1668 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 248 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-qwen4-35b-a3b-q4-2026-12-07T02-12-25-771Z-fcqt",
+      "original": [
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 1107 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically.",
+        "history tool.called matched 0/1 (name=\"inspect_document\", success=true)"
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-qwen4-35b-a3b-q4-2026-12-07T02-19-20-930Z-3g3c",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r2",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "developer/craftbook-code-review",
+      "trialId": "craftbook-code-review-qwen4-35b-a3b-q4-2026-12-07T06-14-28-416Z-w7h4",
+      "original": [
+        "seeded workspace input(s) have not been read yet: source/craftbook-eval-brief.md"
+      ],
+      "rule": "runtime-repair-reads",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r2",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-qwen4-35b-a3b-q4-2026-12-07T06-39-44-828Z-eyb3",
+      "original": [
+        "tests/verify-sweep.mjs did not pass when run with node: exit=1"
+      ],
+      "rule": "outcome-contract",
+      "remaining": [
+        "tests/verify-sweep.mjs did not pass when run with node: exit=1"
+      ],
+      "pass": false,
+      "notes": [
+        "re-check differs from the live grade: tasks/1/sites.md is missing required content: sites sections in order — nothing in its 2114 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content. || tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1393 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content. || tasks/1/verification.md is missing required content: verification sections in order — nothing in its 1894 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 1"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-qwen4-35b-a3b-q4-2026-12-07T06-43-06-157Z-gqzg",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 1926 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/baseline.md has 1 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 1346 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1400 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 2280 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 2280 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1579 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 890 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-qwen4-35b-a3b-q4-2026-12-07T06-47-33-713Z-nw7u",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 1426 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/repro.md has 1 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 1308 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 1526 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 1870 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 3161 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-inkling2-mini-26b-nvfp4-2026-12-07T01-37-24-287Z-1g3y",
+      "original": [
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 597 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically.",
+        "history tool.called matched 0/1 (name=\"inspect_document\", success=true)"
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-inkling2-mini-26b-nvfp4-2026-12-07T01-42-44-025Z-wbtg",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r2",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "developer/craftbook-code-review",
+      "trialId": "craftbook-code-review-inkling2-mini-26b-nvfp4-2026-12-07T05-19-02-021Z-wfgf",
+      "original": [
+        "seeded workspace input(s) have not been read yet: src/payment.js"
+      ],
+      "rule": "runtime-repair-reads",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r2",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-inkling2-mini-26b-nvfp4-2026-12-07T05-53-32-201Z-jwmx",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 1812 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/sites.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 829 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/change-notes.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/verification.md is 422 bytes, need ≥ 450",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 422 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 779 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 523 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-inkling2-mini-26b-nvfp4-2026-12-07T05-57-18-118Z-4232",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 1624 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/baseline.md has 1 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 928 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is 0 bytes, need ≥ 600",
+        "tasks/1/change-notes.md not found (needed for the nonempty check)",
+        "tasks/1/change-notes.md not found",
+        "tasks/1/change-notes.md not found — write the deliverable before advancing.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 964 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 964 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1074 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 182 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-inkling2-mini-26b-nvfp4-2026-12-07T06-01-04-139Z-hqis",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 1007 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/repro.md has 1 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 747 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 740 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 623 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 896 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 287 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-qwen3-8-flash-next-iq4-2026-12-06T21-46-14-612Z-c5pk",
+      "original": [
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 2813 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-qwen3-8-flash-next-iq4-2026-12-06T22-15-19-219Z-7gxw",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r2",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-qwen3-8-flash-next-iq4-2026-12-07T08-44-44-725Z-n5hh",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 5967 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 3749 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/change-notes.md cites 1 source(s) that do not exist: `../src/index.js` — every cited path must resolve to a real file in the workspace (no fabricated citations).",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 6346 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 3586 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 2657 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-qwen3-8-flash-next-iq4-2026-12-07T09-03-56-993Z-swrv",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 3505 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 3982 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 5331 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/change-notes.md cites 1 source(s) that do not exist: `tests/*.test.mjs` — every cited path must resolve to a real file in the workspace (no fabricated citations).",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 7505 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 7505 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 6353 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 3395 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-qwen3-8-flash-next-iq4-2026-12-07T09-55-05-488Z-8fc2",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 1861 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 2143 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 2220 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 4468 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 3623 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 1253 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-minicpm5-15b-a2-5b-q4-2026-12-07T03-36-52-223Z-fabh",
+      "original": [
+        "tasks/1/sources.md is 128 bytes, need ≥ 500",
+        "tasks/1/outline.md is 257 bytes, need ≥ 500",
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 257 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically.",
+        "tasks/1/deck.pptx is 0 bytes, need ≥ 1000",
+        "tasks/1/deck.pptx not found in the artifacts drawer"
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-minicpm5-15b-a2-5b-q4-2026-12-07T03-42-48-881Z-m2ug",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r2",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "developer/craftbook-code-review",
+      "trialId": "craftbook-code-review-minicpm5-15b-a2-5b-q4-2026-12-07T06-55-35-079Z-1fhr",
+      "original": [
+        "seeded workspace input(s) have not been read yet: source/craftbook-eval-brief.md"
+      ],
+      "rule": "runtime-repair-reads",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r2",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-minicpm5-15b-a2-5b-q4-2026-12-07T07-19-06-022Z-h6mp",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 3095 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/sites.md has 1 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1526 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 1756 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1266 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is 0 bytes, need ≥ 120",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 0 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 2, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-minicpm5-15b-a2-5b-q4-2026-12-07T07-20-39-527Z-7cc4",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 2575 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 1833 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1087 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 2056 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 2056 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1370 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 194 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r2",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-minicpm5-15b-a2-5b-q4-2026-12-07T07-22-48-623Z-awz8",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 868 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/repro.md has 1 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 1024 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 930 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 1226 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1054 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is 0 bytes, need ≥ 120",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 0 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 2, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-qwen3-8-27b-q4-2026-12-08T04-25-11-782Z-gdzx",
+      "original": [
+        "tasks/1/sources.md has 0 recognizable citation(s), need ≥ 1. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 1030 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-qwen3-8-27b-q4-2026-12-08T04-32-56-036Z-91nu",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r3",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-qwen3-8-27b-q4-2026-12-08T17-32-41-675Z-hd8k",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 1870 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1091 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 2557 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1943 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 844 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-qwen3-8-27b-q4-2026-12-08T17-38-15-853Z-zlqq",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 1574 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 1611 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1350 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 3305 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 3305 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 2370 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 441 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen3.8-27b-q4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-qwen3-8-27b-q4-2026-12-08T17-45-52-223Z-9kq2",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 1491 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 1284 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 919 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/fix-notes.md has 1 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 1951 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 3786 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 756 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-qwen4-35b-a3b-q4-2026-12-08T06-04-32-056Z-umhi",
+      "original": [
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 1226 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-qwen4-35b-a3b-q4-2026-12-08T06-14-07-334Z-a81x",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r3",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-qwen4-35b-a3b-q4-2026-12-08T11-38-12-720Z-906n",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 2130 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1449 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/change-notes.md cites 1 source(s) that do not exist: `../src/index.js` — every cited path must resolve to a real file in the workspace (no fabricated citations).",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 1900 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 482 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-qwen4-35b-a3b-q4-2026-12-08T11-40-47-735Z-dsme",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 1970 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 1702 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1616 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 2067 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 2067 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 1152 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen4-35b-a3b-q4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-qwen4-35b-a3b-q4-2026-12-08T11-45-06-822Z-rf7w",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 1267 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/repro.md has 1 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 1279 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 1168 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 1566 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 913 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-inkling2-mini-26b-nvfp4-2026-12-08T05-26-16-184Z-b89g",
+      "original": [
+        "tasks/1/sources.md is 290 bytes, need ≥ 500",
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 785 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically.",
+        "history tool.called matched 0/1 (name=\"inspect_document\", success=true)"
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-inkling2-mini-26b-nvfp4-2026-12-08T05-31-39-342Z-4qut",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r3",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-inkling2-mini-26b-nvfp4-2026-12-08T10-58-40-660Z-0i46",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 1646 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/sites.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 694 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/change-notes.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 1228 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 426 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-inkling2-mini-26b-nvfp4-2026-12-08T11-03-23-604Z-ydz1",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 1401 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/baseline.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 514 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/plan.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/change-notes.md is 571 bytes, need ≥ 600",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 571 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/change-notes.md has 0 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 993 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 993 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 579 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 305 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "inkling2-mini-26b-nvfp4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-inkling2-mini-26b-nvfp4-2026-12-08T11-08-17-803Z-fr11",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 692 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/repro.md has 1 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/diagnosis.md is 505 bytes, need ≥ 600",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 505 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is 626 bytes, need ≥ 700",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 626 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is 315 bytes, need ≥ 400",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 315 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1124 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 523 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-qwen3-8-flash-next-iq4-2026-12-08T08-36-56-071Z-prm7",
+      "original": [
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 3209 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-qwen3-8-flash-next-iq4-2026-12-08T09-08-14-722Z-klef",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r3",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-qwen3-8-flash-next-iq4-2026-12-08T14-11-44-876Z-9cjb",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 3592 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 3609 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/change-notes.md cites 1 source(s) that do not exist: `../src/index.js` — every cited path must resolve to a real file in the workspace (no fabricated citations).",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 5023 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 2682 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-qwen3-8-flash-next-iq4-2026-12-08T14-27-35-998Z-zlom",
+      "original": [
+        "task sourced from craftbook refactor-module has not finished: its gates have not accepted the result yet",
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 5010 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/baseline.md cites 1 source(s) that do not exist: `tests/*.test.mjs` — every cited path must resolve to a real file in the workspace (no fabricated citations).",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 3102 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 5674 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/change-notes.md cites 2 source(s) that do not exist: `tests/*.test.mjs`, `node:assert/strict` — every cited path must resolve to a real file in the workspace (no fabricated citations).",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 9652 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 9652 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "tasks/1/review.md is 0 bytes, need ≥ 400",
+        "tasks/1/review.md not found",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 2797 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [
+        "task sourced from craftbook refactor-module has not finished: its gates have not accepted the result yet"
+      ],
+      "pass": false,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 2, kept 1"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-qwen3-8-flash-next-iq4-2026-12-08T16-26-49-695Z-jw4y",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 1986 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 2822 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 2430 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 3547 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 2605 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "qwen3.8-flash-next-iq4",
+      "unit": "complex-work/craftbook-author-fanout",
+      "trialId": "craftbook-author-fanout-qwen3-8-flash-next-iq4-2026-12-09T00-11-11-611Z-4fuo",
+      "original": [
+        "craftbook \"store-health-sweep\" fans out over \"{{workPath}}/storework.json\", which does not name the store list — point it at data/stores.json (or a list derived from it) so one run covers every store",
+        "craftbook \"store-health-sweep\" has produced 3 of 4 per-store runs — invoke the recipe on this project and make sure its fanout step really fans out over data/stores.json, so each store gets its own run"
+      ],
+      "rule": "fanout-best-host",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "best fan-out host has 4 children",
+        "over-file check dropped: craftbook \"store-health-sweep\" fans out over \"{{workPath}}/storework.json\", which does not name the store list — point it at data/stores.json (or a list derived from it) so one run covers every store"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "productivity/craftbook-powerpoint-deck",
+      "trialId": "craftbook-powerpoint-deck-minicpm5-15b-a2-5b-q4-2026-12-08T06-40-23-080Z-ak38",
+      "original": [
+        "tasks/1/sources.md is 482 bytes, need ≥ 500",
+        "tasks/1/sources.md has 0 recognizable citation(s), need ≥ 1. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/outline.md is 254 bytes, need ≥ 500",
+        "tasks/1/outline.md is missing required content: a numbered Slide 1 heading — nothing in its 254 bytes matches /(?:^|\\n)#{2,6}\\s+(?:Slide\\s+)?1(?:\\s*[.:\\-–—]\\s*|\\s+)\\S/. Add that content.",
+        "tasks/1/outline.md has no numbered slide headings. Use `## Slide 1 — Title` through the final slide so the deck can be checked mechanically.",
+        "history tool.called matched 0/1 (name=\"preview_document\", success=true)",
+        "history tool.called matched 0/1 (name=\"inspect_document\", success=true)"
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sources.md, {{task.dir}}/outline.md, {{task.dir}}/deck.pptx, History evidence (tool.called, tool.called, tool.called, tool.called)",
+        "live-only failures: 2, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "productivity/craftbook-week-plan",
+      "trialId": "craftbook-week-plan-minicpm5-15b-a2-5b-q4-2026-12-08T06-43-06-663Z-51nd",
+      "original": [
+        "tasks/eval/report.md is 0 bytes, need ≥ 1200",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found",
+        "tasks/eval/report.md not found"
+      ],
+      "rule": "artifact-drawer",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r3",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "developer/craftbook-code-review",
+      "trialId": "craftbook-code-review-minicpm5-15b-a2-5b-q4-2026-12-08T11-54-23-228Z-e1a8",
+      "original": [
+        "seeded workspace input(s) have not been read yet: src/payment.js"
+      ],
+      "rule": "runtime-repair-reads",
+      "remaining": [],
+      "pass": true,
+      "notes": []
+    },
+    {
+      "round": "r3",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "developer/craftbook-codemod-sweep",
+      "trialId": "craftbook-codemod-sweep-minicpm5-15b-a2-5b-q4-2026-12-08T12-14-01-070Z-kqvh",
+      "original": [
+        "tasks/1/sites.md is missing required content: sites sections in order — nothing in its 2043 bytes matches /^##\\s+Pattern[\\s\\S]*^##\\s+Sites found[\\s\\S]*^##\\s+Exclusions/. Add that content.",
+        "tasks/1/sites.md has 1 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1573 bytes matches /^##\\s+Sites changed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Invariants held/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 1035 bytes matches /^##\\s+Residual scan[\\s\\S]*^##\\s+Counts reconciled[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 954 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is 0 bytes, need ≥ 120",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 0 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/sites.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 2, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "developer/craftbook-refactor-module",
+      "trialId": "craftbook-refactor-module-minicpm5-15b-a2-5b-q4-2026-12-08T12-15-44-328Z-gfmm",
+      "original": [
+        "tasks/1/baseline.md is missing required content: baseline sections in order — nothing in its 2928 bytes matches /^##\\s+Current behavior[\\s\\S]*^##\\s+Measurements[\\s\\S]*^##\\s+Guardrail/. Add that content.",
+        "tasks/1/plan.md is missing required content: plan sections in order — nothing in its 2434 bytes matches /^##\\s+Target[\\s\\S]*^##\\s+Stages[\\s\\S]*^##\\s+Acceptance criteria/. Add that content.",
+        "tasks/1/change-notes.md is missing required content: change-notes sections in order — nothing in its 1612 bytes matches /^##\\s+Stages executed[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Deviations from plan/. Add that content.",
+        "tasks/1/verification.md is missing required content: verification sections in order — nothing in its 2704 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/verification.md is missing required content: before/after figures quoted — nothing in its 2704 bytes matches /^##\\s+Before\\s*/\\s*after[\\s\\S]*\\d/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1205 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 392 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/baseline.md, {{task.dir}}/plan.md, {{task.dir}}/change-notes.md, {{task.dir}}/verification.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    },
+    {
+      "round": "r3",
+      "arm": "minicpm5-15b-a2.5b-q4",
+      "unit": "developer/craftbook-bug-fix-tdd",
+      "trialId": "craftbook-bug-fix-tdd-minicpm5-15b-a2-5b-q4-2026-12-08T12-17-36-624Z-wqzm",
+      "original": [
+        "tasks/1/repro.md is missing required content: reproduction sections in order — nothing in its 1635 bytes matches /^##\\s+Symptom[\\s\\S]*^##\\s+Repro command[\\s\\S]*^##\\s+Expected[\\s\\S]*^##\\s+Actual[\\s\\S]*^##\\s+Red evidence/. Add that content.",
+        "tasks/1/repro.md has 1 recognizable citation(s), need ≥ 2. Only these forms count as citations: a backticked path like `src/file.js`, a markdown link like [name](src/file.js), or (source: src/file.js). Plain prose paths are not counted — wrap each cited file path in backticks.",
+        "tasks/1/diagnosis.md is missing required content: diagnosis sections in order — nothing in its 1348 bytes matches /^##\\s+Defect site[\\s\\S]*^##\\s+Causal chain[\\s\\S]*^##\\s+Siblings checked/. Add that content.",
+        "tasks/1/fix-notes.md is missing required content: fix-notes sections in order — nothing in its 1106 bytes matches /^##\\s+Problem[\\s\\S]*^##\\s+Change[\\s\\S]*^##\\s+Files touched[\\s\\S]*^##\\s+Regression coverage[\\s\\S]*^##\\s+Risk[\\s\\S]*^##\\s+How to verify/. Add that content.",
+        "tasks/1/validation.md is missing required content: validation sections in order — nothing in its 1373 bytes matches /^##\\s+Repro re-run[\\s\\S]*^##\\s+Suite[\\s\\S]*^##\\s+Result/. Add that content.",
+        "tasks/1/review.md is missing required content: explicit reviewer verdict — nothing in its 1694 bytes matches /Verdict:\\s*(?:PASS|REVISE)/. Add that content.",
+        "task-notes.md is missing required content: DONE note names the real test command — nothing in its 316 bytes matches /\\bDONE\\b[\\s\\S]*(npm\\s+run\\s+test|node\\s+--test)/. Add that content."
+      ],
+      "rule": "outcome-contract",
+      "remaining": [],
+      "pass": true,
+      "notes": [
+        "not judged under the contract: {{task.dir}}/repro.md, {{task.dir}}/diagnosis.md, {{task.dir}}/fix-notes.md, {{task.dir}}/validation.md, {{task.dir}}/review.md, task notes",
+        "live-only failures: 1, kept 0"
+      ]
+    }
+  ]
+}

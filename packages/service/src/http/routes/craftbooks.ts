@@ -233,7 +233,7 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
     | { ok: true; craftbook: Craftbook; format: CraftbookDocFormat }
     | { ok: false; format: CraftbookDocFormat; errors: CraftbookDocError[] } {
     const format = requestedDocFormat(rawFormat);
-    const parsed = parseCraftbookDoc(content, format);
+    const parsed = parseCraftbookDoc(content, format, { rejectUnknownKeys: true });
     if (!parsed.ok) return { ok: false, format, errors: parsed.errors };
     const built = craftbookFromDoc(parsed.doc, {
       now: nowIso(),

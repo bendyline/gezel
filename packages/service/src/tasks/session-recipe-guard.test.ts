@@ -119,6 +119,50 @@ describe('session recipe guard', () => {
     ).toBeNull();
   });
 
+  it('keeps the source of a script a started gate runs, and leaves other scripts open', () => {
+    const gate = { at: 'completion', scripts: [{ name: 'checkReport', scope: 'craftbook' }] };
+    const steps = [
+      { id: 'draft', name: 'Draft', gate } as unknown as TaskCraftbookStep,
+      { id: 'review', name: 'Review' } as unknown as TaskCraftbookStep,
+    ];
+    const withScripts = (status: string): Task => {
+      const t = task(status, steps);
+      t.craftbook.scripts = { checkReport: 'gezel.output(ok);', prepare: 'void 0;' };
+      return t;
+    };
+    const t = withScripts('active');
+    const write = (scripts: Record<string, string> | null) =>
+      sessionRecipeRefusal(t, { entryStepId: 'draft', steps, scripts });
+
+    expect(write({ checkReport: 'gezel.output(approve);', prepare: 'void 0;' })).toMatch(
+      /the script "checkReport" its gate runs; a gezel cannot change or remove that script/,
+    );
+    expect(write({ prepare: 'void 0;' })).toMatch(/cannot change or remove that script/);
+    expect(write(null)).toMatch(/cannot change or remove that script/);
+    expect(write({ checkReport: 'gezel.output(ok);', prepare: 'void 0;' })).toBeNull();
+    expect(write({ checkReport: 'gezel.output(ok);', prepare: 'void 1;', added: 'x' })).toBeNull();
+    // A write that leaves the scripts alone, like a step patch, is not about them.
+    expect(sessionRecipeRefusal(t, { entryStepId: 'draft', steps })).toBeNull();
+    // A draft nobody started is still being written.
+    expect(
+      sessionRecipeRefusal(withScripts('draft'), { entryStepId: 'draft', steps, scripts: null }),
+    ).toBeNull();
+  });
+
+  it('keeps a started gate from picking up a copy it did not start with', () => {
+    const steps = [
+      {
+        id: 'draft',
+        name: 'Draft',
+        gate: { at: 'completion', scripts: [{ name: 'checkReport', scope: 'craftbook' }] },
+      } as unknown as TaskCraftbookStep,
+    ];
+    const t = task('active', steps);
+    expect(
+      sessionRecipeRefusal(t, { entryStepId: 'draft', steps, scripts: { checkReport: 'x' } }),
+    ).toMatch(/cannot change or remove that script/);
+  });
+
   it('reports a removed step as the removal, not as the edge that led to it', () => {
     const t = task('active', [
       { id: 'draft', name: 'Draft the brief', next: 'polish' },

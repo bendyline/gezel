@@ -1600,6 +1600,14 @@ function handoffPassKey(taskRef: string, stepId: string): string {
   return `${taskRef}\u0000${stepId}`;
 }
 
+/** One in-flight synchronous ask: the asker session is parked on the target's reply. */
+interface InflightAskEdge {
+  askerGezelId: string;
+  targetSessionId: string;
+  targetGezelId: string;
+  startedAt: number;
+}
+
 export class ChatManager extends LocalEngineRuntime {
   protected override async prefillCacheSession(sessionId: string): Promise<boolean> {
     const state = await this.ensureState(sessionId);
@@ -1929,10 +1937,7 @@ export class ChatManager extends LocalEngineRuntime {
    * sessions in different projects, and a cycle within one project is
    * not a cycle across projects. The session id is the right unit.
    */
-  private readonly inflightAsks = new Map<
-    string,
-    { askerGezelId: string; targetSessionId: string; targetGezelId: string; startedAt: number }
-  >();
+  private readonly inflightAsks = new Map<string, InflightAskEdge>();
   /**
    * One-flight registry for identical synchronous consultations. Local
    * models can emit the same consult call more than once in a parallel tool
@@ -6461,12 +6466,13 @@ export class ChatManager extends LocalEngineRuntime {
 
     // Register the in-flight edge BEFORE we deliver the seed so a
     // concurrent ask going the other way can see it.
-    this.inflightAsks.set(args.fromSessionId, {
+    const askEdge: InflightAskEdge = {
       askerGezelId: args.fromGezelId,
       targetSessionId: session.id,
       targetGezelId: target.id,
       startedAt: Date.now(),
-    });
+    };
+    this.inflightAsks.set(args.fromSessionId, askEdge);
 
     // Tell the asker's stream it's now parked waiting on the target, so
     // its bubble dims and reads "Waiting on <name>" instead of looking
@@ -6571,16 +6577,27 @@ export class ChatManager extends LocalEngineRuntime {
       }
     } finally {
       releaseAudience();
-      this.inflightAsks.delete(args.fromSessionId);
-      // Un-park the asker's bubble: the wait is over (reply, timeout, or
-      // error). The asker's continuation turn will re-establish its own
-      // thinking/engine-phase labels from here.
-      this.events.publish(askerScope, {
-        type: 'awaiting_gezel',
-        state: 'ended',
-        targetGezelName: targetDisplayName,
-      });
+      this.endAsk(args.fromSessionId, askEdge, askerScope, targetDisplayName);
     }
+  }
+
+  /**
+   * Drop an ask's edge and un-park the asker's bubble (the wait is over:
+   * reply, timeout, or error), unless a newer ask from the same asker owns
+   * them now. The asker can ask again while this ask still runs, since its
+   * tool call times out at the bridge, not here. Removing the newer ask's
+   * edge stripped its target's queue bypass and parked that target behind
+   * the asker waiting on it, until the 35-minute bridge timeout (Dec 8).
+   */
+  private endAsk(
+    askerSessionId: string,
+    edge: InflightAskEdge,
+    askerScope: PublishScope,
+    targetGezelName: string,
+  ): void {
+    if (this.inflightAsks.get(askerSessionId) !== edge) return;
+    this.inflightAsks.delete(askerSessionId);
+    this.events.publish(askerScope, { type: 'awaiting_gezel', state: 'ended', targetGezelName });
   }
 
   /**
@@ -7381,6 +7398,33 @@ export class ChatManager extends LocalEngineRuntime {
       messageOrigin: 'question-answer',
       ...(args.coalescable ? { coalescable: true } : {}),
     });
+  }
+
+  /**
+   * A runtime notice that starts a turn in an existing session: something
+   * broke in work this session started, and only it can act on it (the
+   * turn-driving counterpart of {@link deliverHandoffFailureNotice}, for
+   * task events). `origin: 'system'`, so the turn is never the person's
+   * and nothing gated on {@link isUserDirectedTurn} opens for it; background
+   * lane, so it waits behind the person. Fire-and-forget, like
+   * {@link deliverReaction}. False when engagement holds work nobody asked
+   * for in the moment, the same gate as the task runner's dispatch.
+   */
+  async deliverRuntimeNotice(args: { sessionId: string; text: string }): Promise<boolean> {
+    if (this.shuttingDown) return false;
+    const config = await this.store.readConfig().catch(() => ({}));
+    if (!isTaskWorkAllowed(config)) return false;
+    this.trackBackground(
+      this.sendWithBusyRetry(args.sessionId, args.text, {
+        messageOrigin: 'system',
+        lane: 'background',
+      }).catch((err: unknown) =>
+        log.warn(
+          `[chat] runtime notice to ${args.sessionId.slice(0, 8)} failed: ${err instanceof Error ? err.message : err}`,
+        ),
+      ),
+    );
+    return true;
   }
 
   /**
@@ -8957,6 +9001,11 @@ export class ChatManager extends LocalEngineRuntime {
     inflightTurn.abort = turnAbort;
     if (inflightTurn.cancelled) turnAbort.abort();
     const engineBind = this.turnEngineBind(sessionId, preflightScope, opts, turnAbort.signal);
+    // A consultation answer keeps its queue bypass for the whole send. Its
+    // edge can go mid-turn (the ask timed out, or a newer ask from the same
+    // asker replaced it), and a continuation that lost the bypass would
+    // queue behind the engine's holder, which may be the parked asker.
+    const startedAsAskTarget = this.isInflightAskTarget(sessionId);
     try {
       try {
         state = await this.ensureState(sessionId, userText, true, engineBind);
@@ -9909,7 +9958,7 @@ export class ChatManager extends LocalEngineRuntime {
         // asyncio lock, llama-server's slot pool) still applies, so
         // bypassing is safe — we just lose this session's affinity
         // bonus for the consultation turn (one turn; negligible).
-        const isAskTarget = this.isInflightAskTarget(sessionId);
+        const isAskTarget = startedAsAskTarget || this.isInflightAskTarget(sessionId);
         const yieldsToSwap = turnWaitsForEngineSwap(opts, isAskTarget);
         const classifierText = classifierPrompt();
         const sendOpts: SendAndWaitOpts = {

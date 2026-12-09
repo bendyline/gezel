@@ -250,6 +250,70 @@ describe('step_redrive_exhausted trigger (scheduler sweep)', () => {
     expect(messaged[0]!.text).toContain('reshaped the craftbook');
   });
 
+  it('refuses a rewritten craftbook carrying a field nothing reads, into the repair retry', async () => {
+    const { num, entryStepId } = await makeExhaustedTask({ redriveCount: 3 });
+    const rec = await store.readTask('cron', num);
+    const doc = docFromCraftbook(rec!.craftbook as unknown as Craftbook);
+    const withFanout = {
+      ...doc,
+      steps: doc.steps.map((s) =>
+        s.id === entryStepId ? { ...s, prompt: 'Split the scope.', fanout: true } : s,
+      ),
+    };
+    const repaired = {
+      ...doc,
+      steps: doc.steps.map((s) =>
+        s.id === entryStepId ? { ...s, prompt: 'One file, notes/scope.md, three bullets.' } : s,
+      ),
+    };
+    oneShotReplies.push(
+      verdictJson({
+        kind: 'rewrite_craftbook',
+        document: JSON.stringify(withFanout),
+        rationale: 'fan the scope out',
+      }),
+      JSON.stringify(repaired),
+    );
+
+    await makeScheduler().sweepStuckSteps();
+
+    expect(oneShotCalls).toHaveLength(2);
+    expect(oneShotCalls[1]).toContain('unknown field(s): fanout');
+    expect(oneShotCalls[1]).toContain('spawnFanout');
+    const step = (await store.readTask('cron', num))!.craftbook.steps.find(
+      (s) => s.id === entryStepId,
+    )!;
+    expect(step.prompt).toContain('three bullets');
+  });
+
+  it('accepts a rewrite that carries the fields the run stamped on the task', async () => {
+    const { num, entryStepId } = await makeExhaustedTask({ redriveCount: 3 });
+    const rec = await store.readTask('cron', num);
+    // The task's own copy, verbatim: createdAt/updatedAt on the book, and
+    // createdAt, lastActivatedAt, redriveCount and the like on its steps.
+    const stamped = {
+      ...rec!.craftbook,
+      steps: rec!.craftbook.steps.map((s) =>
+        s.id === entryStepId ? { ...s, prompt: 'Write notes/scope.md now.', gateAttempts: 1 } : s,
+      ),
+    };
+    oneShotReplies.push(
+      verdictJson({
+        kind: 'rewrite_craftbook',
+        document: JSON.stringify(stamped),
+        rationale: 'sharpen the scope step',
+      }),
+    );
+
+    await makeScheduler().sweepStuckSteps();
+
+    expect(oneShotCalls).toHaveLength(1);
+    const step = (await store.readTask('cron', num))!.craftbook.steps.find(
+      (s) => s.id === entryStepId,
+    )!;
+    expect(step.prompt).toBe('Write notes/scope.md now.');
+  });
+
   it('closes a superseded case as re_triggered when the same step consults again', async () => {
     const { entryStepId } = await makeExhaustedTask({ redriveCount: 3 });
     oneShotReplies.push(

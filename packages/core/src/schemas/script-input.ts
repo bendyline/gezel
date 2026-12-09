@@ -10,6 +10,20 @@ export class ScriptInputError extends Error {
   }
 }
 
+export interface ValidateScriptInputOptions {
+  /**
+   * The values came from a craftbook step's script ref, whose `{{param}}`
+   * tokens were interpolated at task create. Interpolation renders every
+   * launch parameter as text, so `"{{threshold}}"` for a `type: number`
+   * param arrives as `"20"`: a declared number or boolean input then takes
+   * the exact text of one (`"20"`, `"-1.5"`, `"true"`). Any other text still
+   * fails. Without this, a `verify-inventory-report` gate could never run
+   * (`"lowStockThreshold" must be a finite number, got string`), and its
+   * task paused for good as a gate infrastructure error.
+   */
+  interpolated?: boolean;
+}
+
 /**
  * Normalize raw input against a script's declared `meta.inputs`. Applies
  * defaults, enforces `required`, validates `pattern` / `min` / `max`,
@@ -20,6 +34,7 @@ export class ScriptInputError extends Error {
 export function validateScriptInput(
   meta: ScriptMeta,
   raw: Record<string, unknown> | undefined,
+  opts?: ValidateScriptInputOptions,
 ): Record<string, unknown> {
   const inputs: ScriptInputs = meta.inputs ?? {};
   const source = raw ?? {};
@@ -38,7 +53,8 @@ export function validateScriptInput(
     const hasValue =
       Object.prototype.hasOwnProperty.call(source, name) && source[name] !== undefined;
     if (hasValue) {
-      out[name] = validateField(name, spec, source[name]);
+      const value = opts?.interpolated ? fromParamText(spec, source[name]) : source[name];
+      out[name] = validateField(name, spec, value);
       continue;
     }
     const defaultValue = specDefault(spec);
@@ -52,6 +68,16 @@ export function validateScriptInput(
   }
 
   return out;
+}
+
+const DECIMAL_TEXT = /^-?\d+(?:\.\d+)?$/;
+
+/** The typed value a launch parameter's text stands for, when the input wants one. */
+function fromParamText(spec: ScriptInputField, value: unknown): unknown {
+  if (typeof value !== 'string') return value;
+  if (spec.type === 'number' && DECIMAL_TEXT.test(value)) return Number(value);
+  if (spec.type === 'boolean' && (value === 'true' || value === 'false')) return value === 'true';
+  return value;
 }
 
 function validateField(name: string, spec: ScriptInputField, value: unknown): unknown {

@@ -1,4 +1,5 @@
 import type {
+  BookGateScriptFault,
   CraftbookConnectorNeed,
   Task,
   TaskCheckout,
@@ -132,6 +133,17 @@ export type TaskNeedsHelpHook = (ctx: {
   stepId?: string;
   reason: TaskNeedsHelpReason;
   detail: string;
+}) => Promise<void> | void;
+
+/**
+ * Fired after a gate pauses a task because one of its book's own scripts
+ * could not run (after the needs-help hook). The step worker cannot repair
+ * it, so the session that launched the task is told (gate-fault-notice.ts).
+ */
+export type GateScriptFaultHook = (ctx: {
+  projectId: string;
+  task: Task;
+  fault: BookGateScriptFault;
 }) => Promise<void> | void;
 
 /**

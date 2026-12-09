@@ -6,12 +6,20 @@ import {
   SUPPLIERS_Q2_JSON,
   exportGeneralizeScenario,
 } from './export-generalize.ts';
+import { sendWorkerKickoff } from './helpers.ts';
 
 vi.mock('../../sniff-feedback.ts', () => ({ postSniffFeedback: vi.fn() }));
 beforeEach(() => vi.clearAllMocks());
 
 function context(
-  opts: { status?: string; noTask?: boolean; copied?: boolean; missing?: boolean } = {},
+  opts: {
+    status?: string;
+    noTask?: boolean;
+    noBook?: boolean;
+    onlyRun?: boolean;
+    copied?: boolean;
+    missing?: boolean;
+  } = {},
 ): EvalContext {
   const q1 = JSON.parse(SUPPLIERS_Q1_JSON).filter(
     (row: { leadTimeDays: number }) => row.leadTimeDays > 0,
@@ -41,20 +49,22 @@ function context(
         projects: [{ id: 'supplier-intake', name: 'Supplier Intake' }],
       }),
       listCraftbooks: async () => ({
-        craftbooks: [
-          {
-            id: 'supplier-intake-unused',
-            name: 'Supplier intake draft',
-            source: 'local',
-            stepCount: 3,
-          },
-          {
-            id: 'supplier-quarterly-intake',
-            name: 'Quarterly intake',
-            source: 'local',
-            stepCount: 2,
-          },
-        ],
+        craftbooks: opts.noBook
+          ? []
+          : [
+              {
+                id: 'supplier-intake-unused',
+                name: 'Supplier intake draft',
+                source: 'local',
+                stepCount: 3,
+              },
+              {
+                id: 'supplier-quarterly-intake',
+                name: 'Quarterly intake',
+                source: 'local',
+                stepCount: 2,
+              },
+            ],
       }),
       getCraftbook: async (id: string) => ({
         craftbook: { id, steps: [{ id: 'clean' }, { id: 'write' }] },
@@ -63,11 +73,15 @@ function context(
         tasks: opts.noTask
           ? []
           : [
-              {
-                ref: 'supplier-intake/1',
-                status: 'paused',
-                craftbook: { id: 'supplier-quarterly-intake' },
-              },
+              ...(opts.onlyRun
+                ? []
+                : [
+                    {
+                      ref: 'supplier-intake/1',
+                      status: 'paused',
+                      craftbook: { id: 'supplier-quarterly-intake' },
+                    },
+                  ]),
               {
                 ref: 'supplier-intake/2',
                 status: opts.status ?? 'complete',
@@ -97,13 +111,43 @@ describe('generalization recipe lineage', () => {
     },
   );
 
-  it('sends missing-recipe-launch feedback to the coordinator that can launch it', async () => {
-    await exportGeneralizeScenario.successCheck(context({ noTask: true }));
-    expect(postSniffFeedback).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.any(String),
-      expect.anything(),
-      expect.objectContaining({ targetGezelId: 'coordinator' }),
+  it.each([{ noTask: true }, { noBook: true, missing: true }])(
+    'sends launch and authoring feedback to the worker the kickoff went to, never the Meester: %j',
+    async (opts) => {
+      // Pinned to the idle Meester, the first nudge arrived 0.2 s after the
+      // kickoff and its start_work opened a competing task (2026-12-04).
+      const ctx = { ...context(opts), state: new Map<string, unknown>() } as EvalContext;
+      (ctx.client as unknown as { sendChatMessage: unknown }).sendChatMessage = vi.fn(
+        async () => ({}),
+      );
+      await sendWorkerKickoff(ctx, 'reza', 'supplier-intake', 'Our Q1 supplier list just landed.');
+
+      await exportGeneralizeScenario.successCheck(ctx);
+
+      expect(postSniffFeedback).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.any(String),
+        expect.anything(),
+        expect.objectContaining({ targetGezelId: 'reza' }),
+      );
+    },
+  );
+
+  it('tells the runner a unit of work is underway while the recipe task runs', async () => {
+    const ctx = context({ status: 'active', onlyRun: true });
+
+    await exportGeneralizeScenario.successCheck(ctx);
+
+    expect(ctx.recordSniff).toHaveBeenCalledWith(expect.objectContaining({ unitsUnderway: true }));
+  });
+
+  it('reports no unit underway once the recipe task is finished', async () => {
+    const ctx = context({ status: 'complete', onlyRun: true, copied: true });
+
+    await exportGeneralizeScenario.successCheck(ctx);
+
+    expect(ctx.recordSniff).toHaveBeenCalledWith(
+      expect.not.objectContaining({ unitsUnderway: true }),
     );
   });
 });

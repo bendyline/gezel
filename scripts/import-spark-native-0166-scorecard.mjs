@@ -47,6 +47,28 @@ const study = Object.fromEntries(
   Object.entries(studyFiles).map(([name, path]) => [name, bytes(path).toString()]),
 );
 const studyResults = read(`${studyRoot}/results.json`);
+// Grader corrections (scripts/regrade.mts in the study folder): failed trials
+// a corrected grader passes, judged from the files each trial left. Only an
+// entry whose remaining failures are empty is applied.
+const regrade = read(`${studyRoot}/regrade.json`);
+const CORRECTION_RULES = {
+  'outcome-contract':
+    'The task rendered as an outcome under a contract, so the model never saw the recipe; it is judged on the contract (its deliverables, the code oracles and a finished task), not on the recipe’s process files, task notes, required tool calls or History evidence.',
+  'artifact-drawer':
+    'week-plan’s test looked for its report in the workspace; the book writes it to the artifacts drawer (corrected in week-plan 1.0.6).',
+  'runtime-repair-reads':
+    'With no harness repair turns, an unread seeded input (here a brief that repeats the request) is reported, not judged.',
+  'fanout-best-host':
+    'author-fanout counted the children of an earlier run of the book without a fan-out; it now counts the host that fanned out, whose four per-store runs the project history records.',
+};
+const corrections = new Map();
+for (const entry of regrade.entries) {
+  assert(CORRECTION_RULES[entry.rule], `Unknown correction rule ${entry.rule}`);
+  if (!entry.pass) continue;
+  assert.deepEqual(entry.remaining, [], `Correction with failures left: ${entry.trialId}`);
+  assert(!corrections.has(entry.trialId), `Two corrections for ${entry.trialId}`);
+  corrections.set(entry.trialId, entry);
+}
 const driverMain = bytes(`${studyRoot}/driver-main.log`).toString();
 
 const HARNESS_COMMIT = 'f96a4c40';
@@ -451,7 +473,16 @@ for (const [roundIndex, round] of ROUNDS.entries()) {
           assert.equal(launch.reasoningBudgetTokens, arm.reasoningBudgetTokens);
         }
         const reason = String(result.reason ?? '');
-        const failed = !result.success;
+        const correction = corrections.get(trialId);
+        if (correction) {
+          assert.equal(result.success, false, `Correction for a passing trial: ${trialId}`);
+          assert.deepEqual(
+            [correction.round, correction.arm, correction.unit],
+            [round, arm.arm, `${suiteId}/${scenarioId}`],
+          );
+        }
+        const success = result.success || Boolean(correction);
+        const failed = !success;
         const ceiling = failed && hardCeiling(reason);
         const turnMs = failed ? interruptedTurnMs(harnessLog, daemonLog) : null;
         const speedSensitive =
@@ -473,7 +504,17 @@ for (const [roundIndex, round] of ROUNDS.entries()) {
           trialId,
           build: `${cell.head}${cell.dirty ? `+${cell.dirty} uncommitted` : ''} (dist ${DIST.split(',').at(-1)})`,
           caveatBook: CAVEAT_BOOKS.has(unit),
-          success: result.success,
+          success,
+          rawSuccess: result.success,
+          ...(correction
+            ? {
+                correction: {
+                  rule: correction.rule,
+                  rawFailures: correction.original,
+                  notes: correction.notes,
+                },
+              }
+            : {}),
           nonModelFailure: failed && NON_MODEL_CLASSES.has(result.failureClass ?? ''),
           speedSensitive,
           ...(speedSensitive
@@ -533,6 +574,11 @@ assert.deepEqual(Object.keys(scenariosBySuite), SUITES);
 assert.equal(Object.values(scenariosBySuite).flat().length, 43);
 assert.equal(trials.length, 645);
 assert.equal(new Set(trials.map((t) => t.trialId)).size, 645);
+assert.equal(
+  trials.filter((t) => t.correction).length,
+  corrections.size,
+  'A correction names no trial',
+);
 assert(trials.every((t) => t.facts.host.frameworkVariant === 'cuda'));
 assert(trials.every((t) => t.facts.host.gpuModel === 'NVIDIA GB10'));
 const osReleases = new Set(trials.map((t) => t.facts.host.osRelease));
@@ -709,6 +755,13 @@ const comparisons = others.map((arm) => ({
   b: REFERENCE,
   ...compare(rowsOf(arm.arm), rowsOf(REFERENCE)),
 }));
+const asRaw = (rows) => rows.map((t) => ({ ...t, success: t.rawSuccess }));
+const rawComparisons = others.map((arm) => ({
+  a: arm.arm,
+  b: REFERENCE,
+  scope: 'raw verdicts, before the grader corrections',
+  ...compare(asRaw(rowsOf(arm.arm)), asRaw(rowsOf(REFERENCE))),
+}));
 const comparisonsExCaveat = others.map((arm) => ({
   a: arm.arm,
   b: REFERENCE,
@@ -726,6 +779,7 @@ const sameNumbers = (ours, theirs, label) => {
 for (const [list, theirList] of [
   [comparisons, studyResults.comparisons],
   [comparisonsExCaveat, studyResults.comparisonsExCaveat],
+  [rawComparisons, studyResults.rawComparisons],
 ]) {
   for (const ours of list) {
     const theirs = theirList.find((c) => c.a === ours.a && c.b === ours.b);
@@ -812,6 +866,7 @@ const armSummary = (arm, rows) => {
     label: arm.label,
     trials: rows.length,
     passes: rows.length - failed.length,
+    rawPasses: rows.filter((t) => t.rawSuccess).length,
     passesOutsideCaveatBooks: rows.filter((t) => t.success && !t.caveatBook).length,
     trialsOutsideCaveatBooks: rows.filter((t) => !t.caveatBook).length,
     byRound: ROUNDS.map((round) => rows.filter((t) => t.round === round && t.success).length),
@@ -845,16 +900,17 @@ const armSummaries = ARMS.map((arm) => armSummary(arm, rowsOf(arm.arm)));
 assert.deepEqual(
   Object.fromEntries(armSummaries.map((s) => [s.arm, [s.passes, s.byRound, s.judged]])),
   {
-    [QWEN]: [111, [36, 37, 38], 57],
-    [QWEN4]: [108, [35, 35, 38], 57],
-    [INKLING]: [104, [35, 33, 36], 56],
-    [FLASH]: [101, [34, 35, 32], 57],
-    [MINICPM]: [92, [31, 30, 31], 56],
+    [QWEN]: [127, [42, 42, 43], 57],
+    [QWEN4]: [124, [41, 40, 43], 57],
+    [INKLING]: [122, [42, 39, 41], 56],
+    [FLASH]: [116, [39, 40, 37], 57],
+    [MINICPM]: [110, [37, 36, 37], 56],
   },
 );
 for (const s of armSummaries) {
   const theirs = studyResults.arms.find((a) => a.model === s.arm);
   assert.equal(s.passes, theirs.passed);
+  assert.equal(s.rawPasses, studyResults.rawArms.find((a) => a.model === s.arm).passed);
   assert.equal(s.passesOutsideCaveatBooks, theirs.passedExCaveat);
   assert.equal(s.judged, theirs.judged);
   assert(Math.abs(s.judgeMean - theirs.judgeMean) < 0.005);
@@ -865,7 +921,7 @@ for (const s of armSummaries) {
 // ── The scorecard round ────────────────────────────────────────────────────
 const judgeModel = 'anthropic-cli/claude-sonnet-5-5';
 const by = Object.fromEntries(armSummaries.map((s) => [s.arm, s]));
-const note = `Five models on a DGX Spark (NVIDIA GB10, Linux) with native ${NATIVE_RELEASE}: llama.cpp v1.1.1 (build ${LLAMA_BUILD}) on CUDA ${CUDA_TOOLKIT}. Qwen 3.8 27B (DFlash2 drafter), Qwen4 35B-A3B, Inkling 2 Mini (DSpark drafter), Qwen 3.8 Flash Next and MiniCPM5 15B-A2.5B each ran every scenario three times at its catalog settings: 645 trials, December 4–9, 2026. None was repeated, replaced or set aside, except one trial a power outage interrupted, which was run again. Qwen 3.8 27B passed ${by[QWEN].passes} of 129, Qwen4 ${by[QWEN4].passes}, Inkling ${by[INKLING].passes}, Flash Next ${by[FLASH].passes} and MiniCPM5 ${by[MINICPM].passes}. Qwen4 matched Qwen 3.8 27B in less than half the time. Flash Next's work was reviewed highest (${by[FLASH].judgeMean} against ${by[QWEN].judgeMean}), but it finished less and took longest. Read the office and engineering rows with one caveat: these craftbook scenarios were graded on the model's first handoff, with no repair turns, and five books (powerpoint-deck, week-plan, codemod-sweep, refactor-module, bug-fix-tdd) failed for every model on section headings the task never asks for. Every model loses the same 15 trials to them, so the models compare fairly here, but these rows do not compare with earlier rounds. Memory is not shown: the GB10 shares its memory with the GPU in a way the measurement cannot see. Artifact reviews are by Claude Sonnet 5.5, one column per rubric.`;
+const note = `Five models on a DGX Spark (NVIDIA GB10, Linux) with native ${NATIVE_RELEASE}: llama.cpp v1.1.1 (build ${LLAMA_BUILD}) on CUDA ${CUDA_TOOLKIT}. Qwen 3.8 27B (DFlash2 drafter), Qwen4 35B-A3B, Inkling 2 Mini (DSpark drafter), Qwen 3.8 Flash Next and MiniCPM5 15B-A2.5B each ran every scenario three times at its catalog settings: 645 trials, December 4–9, 2026. None was repeated, replaced or set aside, except one trial a power outage interrupted, which was run again. Qwen 3.8 27B passed ${by[QWEN].passes} of 129, Qwen4 ${by[QWEN4].passes}, Inkling ${by[INKLING].passes}, Flash Next ${by[FLASH].passes} and MiniCPM5 ${by[MINICPM].passes}, after ${corrections.size} verdicts were corrected for four grader defects found after the round (as graded live: ${by[QWEN].rawPasses}, ${by[QWEN4].rawPasses}, ${by[INKLING].rawPasses}, ${by[FLASH].rawPasses} and ${by[MINICPM].rawPasses}). The corrections re-judged each trial's own files, with nothing rerun: books that run as outcome tasks are judged on their contract, not on recipe steps the model never saw; week-plan's report is read from the artifacts drawer, where the book writes it; an unread seeded brief is reported instead of failed; and author-fanout counts the run that fanned out. Qwen4 matched Qwen 3.8 27B in ${by[QWEN4].totalHours} hours against ${by[QWEN].totalHours}. Flash Next's work was reviewed highest (${by[FLASH].judgeMean} against ${by[QWEN].judgeMean}), but it finished less and took longest. Qwen4 and Flash Next ran without the MTP drafters their repositories publish, which their catalog entries do not use yet. Memory is not shown: the GB10 shares its memory with the GPU in a way the measurement cannot see. Artifact reviews are by Claude Sonnet 5.5, one column per rubric.`;
 const run = {
   id: runId,
   provenance: {
@@ -973,10 +1029,19 @@ const dataset = ScorecardDatasetSchema.parse({ schemaVersion: 1, runs: [run], re
 const counts = {
   trials: trials.length,
   passes: trials.filter((t) => t.success).length,
+  rawPasses: trials.filter((t) => t.rawSuccess).length,
+  graderCorrections: trials.filter((t) => t.correction).length,
+  graderCorrectionsByRule: Object.fromEntries(
+    Object.keys(CORRECTION_RULES).map((rule) => [
+      rule,
+      trials.filter((t) => t.correction?.rule === rule).length,
+    ]),
+  ),
   taskFailures: trials.filter((t) => !t.success && !t.nonModelFailure).length,
   rawNonModelFailures: trials.filter((t) => t.nonModelFailure).length,
   speedSensitiveFailures: trials.filter((t) => t.speedSensitive).length,
   caveatBookFailures: trials.filter((t) => t.caveatBook && !t.success).length,
+  rawCaveatBookFailures: trials.filter((t) => t.caveatBook && !t.rawSuccess).length,
   judged: trials.filter((t) => t.judge).length,
   tableJudged: trials.filter((t) => t.tableReview.status === 'judged').length,
   tableNoArtifact: trials.filter((t) => t.tableReview.status === 'noArtifact').length,
@@ -1009,11 +1074,20 @@ assert.deepEqual(counts, EXPECTED_COUNTS());
 function EXPECTED_COUNTS() {
   return {
     trials: 645,
-    passes: 516,
-    taskFailures: 129,
+    passes: 599,
+    rawPasses: 516,
+    graderCorrections: 83,
+    graderCorrectionsByRule: {
+      'outcome-contract': 58,
+      'artifact-drawer': 15,
+      'runtime-repair-reads': 7,
+      'fanout-best-host': 3,
+    },
+    taskFailures: 46,
     rawNonModelFailures: 0,
     speedSensitiveFailures: 3,
-    caveatBookFailures: 75,
+    caveatBookFailures: 2,
+    rawCaveatBookFailures: 75,
     judged: 283,
     tableJudged: 283,
     tableNoArtifact: 2,
@@ -1045,7 +1119,7 @@ const sanitize = (value) => {
 
 const analysis = {
   method:
-    'Paired by scenario: each model’s mean over its three trials of a scenario, the difference averaged over scenarios (each model minus Qwen 3.8 27B), with a 95% bootstrap interval over scenarios (10,000 resamples, seed 20261209) and an exact two-sided sign-flip test over the scenarios whose models differ. Pass rate covers all 43 scenarios, and again the 38 outside the five caveat books; the review mean covers the 19 scenarios with a rubric (14 outside the caveat books). passExSpeed leaves speed-sensitive failures out, which favors the model that had them, so it bounds rather than estimates.',
+    'Verdicts are the corrected ones (see graderCorrections); rawComparisons repeats the analysis on the raw verdicts. Paired by scenario: each model’s mean over its three trials of a scenario, the difference averaged over scenarios (each model minus Qwen 3.8 27B), with a 95% bootstrap interval over scenarios (10,000 resamples, seed 20261209) and an exact two-sided sign-flip test over the scenarios whose models differ. Pass rate covers all 43 scenarios, and again the 38 outside the five caveat books; the review mean covers the 19 scenarios with a rubric (14 outside the caveat books). passExSpeed leaves speed-sensitive failures out, which favors the model that had them, so it bounds rather than estimates.',
   multipleTests:
     'Four models are each compared with one reference, so a p near 0.04 is weak evidence: at a Bonferroni threshold of 0.0125, only MiniCPM5’s pass rate and the Flash Next and MiniCPM5 review differences clear it. The per-suite rows are descriptive.',
   speedSensitiveRule:
@@ -1053,10 +1127,27 @@ const analysis = {
   caveatBooks: {
     units: [...CAVEAT_BOOKS],
     explanation:
-      'Since gezel 1e89cbf9, workflow craftbook scenarios are graded on the first handoff with no harness repair turns. The outcome-rendered task never asks for the section headings these books’ test.json checks, and week-plan also looks for a tasks/eval/report.md that is never written. All 75 of their trials failed; Claude Sonnet 5.5 still reviewed every deliverable, with mean reviews of 4.5 to 7.5 per model and book. The grading was kept unchanged for the whole round and is to be revisited.',
+      'As graded live, all 75 trials of these five books failed. Four render as outcome tasks under a contract, so the model never sees the recipe, yet the test checked the recipe’s section headings, verdict line and task notes; week-plan’s test looked for its report in the workspace although the book writes it to the artifacts drawer. Claude Sonnet 5.5 reviewed every deliverable, with mean reviews of 4.5 to 7.5 per model and book. The corrected graders pass 73 of the 75; the two that still fail are a codemod whose code oracle failed and a refactor whose task never finished.',
+  },
+  graderCorrections: {
+    explanation:
+      'Grader defects found after the round, corrected in the harness and in Gilde, and applied to the round’s own evidence without rerunning or re-judging anything: each trial’s saved files were re-judged by the corrected checks (scripts/regrade.mts in the study folder). A trial is corrected only when nothing is left failing. A trial whose run itself went wrong keeps its verdict: export-generalize’s first check reached the Meester, who started a parallel task, and one refactor-module stalled on a consultation deadlock in Gezel.',
+    rules: CORRECTION_RULES,
+    total: corrections.size,
+    trials: trials
+      .filter((t) => t.correction)
+      .map((t) => ({
+        arm: t.arm,
+        round: t.round,
+        unit: t.unit,
+        trialId: t.trialId,
+        rule: t.correction.rule,
+        rawFailures: t.correction.rawFailures,
+      })),
   },
   arms: armSummaries,
   comparisons,
+  rawComparisons,
   comparisonsExCaveat,
   descriptiveDrift: drift,
   speedSensitive: trials
@@ -1125,7 +1216,7 @@ const details = {
     provenance: run.provenance,
     scenariosBySuite,
     design:
-      'Three rounds, each running every suite once per model (count 1, count-strict), with the model order rotating by round and suite, and scenario default time limits. A repetition is a round. One catalog copy served every model: gilde at 26181e0d8, with the Qwen4 entry regenerated from a corrected recipe (the committed one names files that do not exist) and MiniCPM5’s placeholder version floor removed. Workflow craftbook scenarios were graded on the first handoff, with no harness repair turns (gezel 1e89cbf9 onward).',
+      'Three rounds, each running every suite once per model (count 1, count-strict), with the model order rotating by round and suite, and scenario default time limits. A repetition is a round. One catalog copy served every model: gilde at 26181e0d8, with the Qwen4 entry regenerated from a corrected recipe (the committed one names files that do not exist) and MiniCPM5’s placeholder version floor removed. Workflow craftbook scenarios were graded on the first handoff, with no harness repair turns (gezel 1e89cbf9 onward). Four grader defects found after the round were corrected and applied to the saved evidence; see analysis.graderCorrections.',
     engineLaunch: `Every launch recorded one slot, an f16 KV cache, and each model’s catalog context, micro-batch and reasoning budget: Qwen 3.8 27B and Inkling 262,144 tokens, Qwen4 1,048,576, MiniCPM5 524,288 and Flash Next 65,536; a micro-batch of 128 for Inkling and 512 for the others; a reasoning budget of 8,192 tokens for Inkling and 4,096 for the others. On this integrated GPU gezel passes llama.cpp --lazy-mode on for Qwen4’s and Flash Next’s per-layer tables, so they are read from disk as needed rather than held in memory. Launch stamps read native ${NATIVE_PIN_STAMP} because the repository pin compiled into the build had not moved off it; the binaries were ${NATIVE_RELEASE}’s, llama.cpp build ${LLAMA_BUILD} at ${LLAMA_REVISION}, which every trial’s host record confirms.`,
     builds: `One daemon build served every cell (dist built 2026-12-04 20:44–20:46). The harness ran from two trees: round 1’s core cells for Qwen4, MiniCPM5, Flash Next and Qwen 3.8 27B ran gezel ${EARLY_COMMIT} with the lazy-table and model-cache fixes uncommitted, and every later cell ran ${HARNESS_COMMIT}, where those fixes are committed. The only other harness change between the two adds a memory benchmark no scorecard scenario uses.`,
     outage: `The machine lost power at about 12:17 on December 8, during MiniCPM5’s round-3 complex-work cell. Seven of its nine scenarios had finished. The trial in progress (author-gate-script) has no result and is listed under interrupted; it is not scored. The harness cannot resume a cell, so author-gate-script and author-fanout were run on their own into the same cell (${resume.startedAt} to ${resume.endedAt}), and the cell summary was rebuilt from all nine scenario results. No finished trial was run again.`,
@@ -1189,6 +1280,8 @@ const csvColumns = [
   ['trialId', (t) => t.trialId],
   ['success', (t) => t.success],
   ['caveatBook', (t) => t.caveatBook],
+  ['rawSuccess', (t) => t.rawSuccess],
+  ['correction', (t) => t.correction?.rule ?? ''],
   ['failureClass', (t) => (t.success ? '' : t.result.failureClass)],
   ['failureMode', (t) => (t.success ? '' : (t.facts.outcome?.failureMode ?? ''))],
   ['speedSensitive', (t) => t.speedSensitive],
@@ -1220,6 +1313,7 @@ addJson(`${destination}/runs/${runId}.json`, dataset);
 addJson(`${destination}/scorecard.json`, dataset);
 addJson(`${destination}/scorecard-details.json`, details);
 addJson(`${destination}/paired-analysis.json`, analysis);
+addJson(`${destination}/corrections.json`, regrade);
 for (const round of ROUNDS)
   addJson(`${destination}/judging/judge-report-${round}.json`, judgeReports[round]);
 files.set(`${destination}/trials.csv`, `${sanitize(csv)}\n`);
@@ -1242,7 +1336,9 @@ addJson(`${destination}/verification.json`, {
   originalEvidenceModified: false,
   newInferenceCalls: 0,
   newJudgeCalls: 0,
-  rawClassificationCorrections: 0,
+  rawClassificationCorrections: corrections.size,
+  correctionsFromRegradeLedger: true,
+  correctionsLeaveNoFailure: true,
   judgeLedgerMatchesTrialReports: true,
   evidenceFilesVerified: Object.keys(sourceHashes).length,
   schemas: ['ScorecardDatasetSchema v1'],

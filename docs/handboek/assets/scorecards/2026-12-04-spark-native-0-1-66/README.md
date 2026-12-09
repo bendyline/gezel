@@ -23,15 +23,19 @@ placeholder version floor removed.
 
 ## Results
 
+Pass counts are corrected for four grader defects found after the round, applied to each
+trial's own saved files with nothing rerun or re-judged (see "Grading corrections" below).
+The counts as graded live are given beside them.
+
 | | Qwen 3.8 27B | Qwen4 35B-A3B | Inkling 2 Mini | Flash Next | MiniCPM5 |
 |---|---|---|---|---|---|
-| Passed (of 129) | **111** | 108 | 104 | 101 | 92 |
-| Outside the five caveat books (of 114) | 111 | 108 | 104 | 101 | 92 |
+| Passed (of 129) | **127** | 124 | 122 | 116 | 110 |
+| As graded live | 111 | 108 | 104 | 101 | 92 |
 | General capability (core, of 33) | 33 | 33 | 31 | 33 | 27 |
-| Office and knowledge work (of 39) | 32 | 33 | 33 | 27 | 25 |
-| Engineering work (of 30) | 21 | 19 | 19 | 20 | 18 |
-| Complex workflows (of 27) | 25 | 23 | 21 | 21 | 22 |
-| Passes by round | 36, 37, 38 | 35, 35, 38 | 35, 33, 36 | 34, 35, 32 | 31, 30, 31 |
+| Office and knowledge work (of 39) | 38 | 39 | 39 | 33 | 31 |
+| Engineering work (of 30) | 30 | 29 | 30 | 28 | 30 |
+| Complex workflows (of 27) | 26 | 23 | 22 | 22 | 22 |
+| Passes by round | 42, 42, 43 | 41, 40, 43 | 42, 39, 41 | 39, 40, 37 | 37, 36, 37 |
 | Review mean (artifacts) | 6.58 (57) | 6.60 (57) | 6.35 (56) | **7.18** (57) | 5.77 (56) |
 | Output speed, median | 37.1 tokens/s | 52.1 tokens/s | 52.5 tokens/s | 29.3 tokens/s | 84.4 tokens/s |
 | Prompt reading, median | 842 tokens/s | 1,868 tokens/s | 608 tokens/s | 743 tokens/s | 2,888 tokens/s |
@@ -43,22 +47,21 @@ placeholder version floor removed.
 Each model minus Qwen 3.8 27B, paired by scenario, with a 95% bootstrap interval over
 scenarios and an exact sign-flip p over the scenarios whose models differ:
 
-| Model | Pass rate, 43 scenarios | p | Review mean, 19 scenarios | p |
-|---|---|---|---|---|
-| Qwen4 35B-A3B | −2.3 points [−7.8, 2.3] | 0.56 | +0.02 [−0.21, 0.24] | 0.89 |
-| Inkling 2 Mini | −5.4 [−10.9, −0.8] | 0.09 | −0.26 [−0.51, −0.04] | 0.04 |
-| Qwen 3.8 Flash Next | −7.8 [−14.7, −1.6] | 0.04 | **+0.59 [0.35, 0.84]** | <0.001 |
-| MiniCPM5 | **−14.7 [−24.0, −7.0]** | 0.001 | **−0.83 [−1.12, −0.56]** | <0.001 |
+| Model | Pass rate, 43 scenarios | p | As graded live | Review mean, 19 scenarios | p |
+|---|---|---|---|---|---|
+| Qwen4 35B-A3B | −2.3 points [−7.8, 2.3] | 0.56 | −2.3 | +0.02 [−0.21, 0.24] | 0.89 |
+| Inkling 2 Mini | −3.9 [−8.5, 0.0] | 0.19 | −5.4 | −0.26 [−0.51, −0.04] | 0.04 |
+| Qwen 3.8 Flash Next | −8.5 [−15.5, −2.3] | 0.02 | −7.8 | **+0.59 [0.35, 0.84]** | <0.001 |
+| MiniCPM5 | **−13.2 [−21.7, −5.4]** | 0.002 | −14.7 | **−0.83 [−1.12, −0.56]** | <0.001 |
 
 Four models are compared with one reference, so a p near 0.04 is weak evidence. At a
 Bonferroni threshold of 0.0125, only MiniCPM5's pass rate and the Flash Next and MiniCPM5
-review differences clear it. The full results repeat the table for the 38 scenarios
-outside the caveat books, and by task set.
+review differences clear it. The full results repeat the analysis on the raw verdicts and by
+task set.
 
 What the numbers say:
 
-- **Qwen 3.8 27B** is still the most dependable model here. Outside the caveat books it
-  failed three trials in 114.
+- **Qwen 3.8 27B** is still the most dependable model here: two failures in 129.
 - **Qwen4 35B-A3B** cannot be told apart from it on pass rate or review, and finished in
   8.7 hours against 23.2. It falls behind on authoring craftbooks that fan out or carry a
   gate script, and its games were reviewed lower (5.78 against 6.44).
@@ -68,33 +71,45 @@ What the numbers say:
 - **Inkling 2 Mini** sits between them. As in November, it was reviewed lower on
   engineering work (−0.60, p = 0.03).
 - **MiniCPM5** is the fastest and lightest, and last on both measures. It failed
-  failing-tests-spec, constrained-comms, code-review and author-fanout in every round.
+  failing-tests-spec, constrained-comms and author-fanout in every round.
 
 Against the November round ([2026-11-27-spark-inkling-qwen](../2026-11-27-spark-inkling-qwen/README.md),
-llama.cpp v1.1.0), on the 38 scenarios outside the caveat books, Qwen 3.8 27B passed 111
-against 110 of 114 and Inkling 104 against 103: no change in quality. Inkling now writes
-21% faster (53.0 against 43.9 tokens a second) and reads prompts 43% faster. Engine,
+llama.cpp v1.1.0), the two models both rounds ran agree: over all 43 scenarios Qwen 3.8 27B
+is +2.3 points [−0.8, 5.4] and Inkling +4.7 [0.0, 9.3], with no change in review. Inkling now
+writes 21% faster (53.0 against 43.9 tokens a second) and reads prompts 43% faster. Engine,
 framework and grading all changed between the rounds, so this is descriptive only.
+
+## Grading corrections
+
+An investigation after the round found four grader defects. Each was fixed in the test
+harness or in Gilde, then applied to this round: every failed trial's saved files were
+re-judged by the corrected checks, and a trial was corrected only when nothing was left
+failing. 83 verdicts changed, all from fail to pass, and the raw verdict and the rule are kept
+on each trial.
+
+| Correction | What was wrong | Regraded | Now pass |
+|---|---|---|---|
+| Outcome tasks judged on their contract | On this machine, books with a contract run as outcome tasks that do not show the recipe, yet the test checked the recipe's section headings, verdict line, outline format, task notes and tool calls. Affected powerpoint-deck, codemod-sweep, refactor-module and bug-fix-tdd. | 61 | 58 |
+| week-plan's report read from the artifacts drawer | The test looked for the report in the workspace; every model wrote it where the book says. Corrected in week-plan 1.0.6. | 15 | 15 |
+| Unread seeded inputs reported, not judged | code-review failed when a brief that only repeats the request was not opened. | 7 | 7 |
+| author-fanout counts the run that fanned out | The grader counted an earlier run of the book without a fan-out. | 3 | 3 |
+
+The checks that remain still require the real deliverables: the delivered PowerPoint deck,
+the code oracles and a finished task. The three regraded trials that still fail are genuine
+(a wrong statistic, a failed code oracle, and a task that never finished).
 
 ## What to know before reading the numbers
 
-- **Caveat books.** Since gezel 1e89cbf9, craftbook scenarios are graded on the model's
-  first handoff, with no repair turns from the test harness. Five books failed in all 75 of
-  their trials: powerpoint-deck, week-plan, codemod-sweep, refactor-module and
-  bug-fix-tdd. Their checks look for section headings the task never asks for, and
-  week-plan also for a `tasks/eval/report.md` that is never written. Claude Sonnet 5.5
-  still reviewed every deliverable, with mean reviews of 4.5 to 7.5 per model and book. Every model loses the same 15 trials, so
-  the five models compare fairly in this round. Its office and engineering rows do not
-  compare with earlier rounds, where repair turns named the missing headings: Qwen 3.8 27B
-  and Inkling passed 14 and 13 of those 15 in November. The verdicts are published as
-  graded. Nothing was rescored, and the grading is being revisited.
-- **First handoff.** craftbook-code-review is affected the same way. All seven of its
-  failures, for any model, are the check that the model read the brief before handing off.
+- **Failures a fix would have changed but a regrade cannot.** Two kinds changed what ran, so
+  they stand. export-generalize's first check message went to the Meester, who started a
+  second task that competed for the engine (in Flash Next's round 3 it overwrote the graded
+  output). One Flash Next refactor-module stalled on a deadlock in Gezel's crew consultations.
+  Both are fixed for future rounds.
 - **Speed-sensitive failures.** Three, all Flash Next's. spreadsheet-model reached its
   60-minute limit twice, each time stuck at 5 of 6 checks for its last 26 and 43 minutes
   while the task's own gate kept refusing the result. In deep-security-review (round 3), a
   time-triggered stop cut off a model turn 243 seconds old. They count as failures. Leaving
-  them out, which favors Flash Next, its pass-rate difference is −5.4 points [−11.6, 0.0].
+  them out, which favors Flash Next, its pass-rate difference is −6.2 points [−12.4, −0.8].
 - **Power outage.** The machine lost power during MiniCPM5's round-3 complex workflows.
   Seven of the nine scenarios had finished. The trial in progress has no result and is
   listed under `interrupted`, unscored. The harness cannot resume a set, so the two
@@ -125,8 +140,10 @@ framework and grading all changed between the rounds, so this is descriptive onl
   and review selection; each set's build stamp from the driver log; the outage resume; and
   the unscored first-attempt and interrupted trials.
 - [Paired analysis](paired-analysis.json): the comparisons above with every scenario's
-  means, the same without the caveat books, the November comparison with and without
-  them, and every failure.
+  means, the same on the raw verdicts and without the five books, the November comparison,
+  the grader corrections, and every failure.
+- [Corrections](corrections.json): the re-grade ledger, one entry per regraded trial with
+  its raw failures, the rule applied and what remained.
 - [Reviewed report](report.md): the readout. [PLAN.md](PLAN.md) holds the setup, the
   memory-planning fix and restart, the grading decision and the outage notes;
   [results.md](results.md) is the study's own tables.
@@ -138,8 +155,8 @@ framework and grading all changed between the rounds, so this is descriptive onl
 
 ## Checks
 
-The importer rebuilds everything from the raw trial folders without inference, judging
-or rescoring, and fails if any of these does not hold:
+The importer rebuilds everything from the raw trial folders without inference or judging,
+applies the recorded corrections, and fails if any of these does not hold:
 
 - every trial's engine log shows its model's catalog speculation and drafter, context,
   micro-batch and reasoning budget, one slot, native build 12977 at revision 1579b025 and
@@ -149,8 +166,10 @@ or rescoring, and fails if any of these does not hold:
 - each set's commit, tree state and build time match the provenance above;
 - each judge ledger agrees with the trials' own judge reports, covers every trial of its
   round, and names Claude Sonnet 5.5;
-- the paired analysis equals the study's own `results.json`, including the November
-  comparison.
+- every correction comes from the re-grade ledger, names a trial that failed live, and
+  leaves nothing failing;
+- the paired analysis equals the study's own `results.json`, corrected and raw, including
+  the November comparison.
 
 Personal paths and the hostname are redacted, and the source files are identified by
 SHA-256 in the full results.

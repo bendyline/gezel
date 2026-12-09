@@ -259,6 +259,7 @@ import { SPAWN_DENIED_MESSAGE, probeChildProcessSpawn } from './system/spawn-cap
 import { followCurrentTurnReactivation } from './tasks/current-turn-reactivation.js';
 import { checkFanoutBarrier, pausesForPausedCrew } from './tasks/fanout-barrier.js';
 import { withdrawFinishedPassQuestions } from './tasks/finished-pass-questions.js';
+import { GateFaultNotifier } from './tasks/gate-fault-notice.js';
 import { TaskLauncher } from './tasks/launcher.js';
 import { TaskManager, stepOwnerGezelId } from './tasks/manager.js';
 import { NightShiftQuotaGate } from './tasks/night-quota-gate.js';
@@ -1620,6 +1621,16 @@ async function bootProductService(
       },
       createdAt: new Date().toISOString(),
     });
+  });
+  // A gate that paused on a broken script from the book: the card above
+  // reaches the person; the session that launched the task is told too,
+  // since it wrote the book and is the one who can fix it.
+  const gateFaultNotifier = new GateFaultNotifier({
+    store,
+    deliver: (sessionId, text) => chat.deliverRuntimeNotice({ sessionId, text }),
+  });
+  tasks.setGateScriptFaultHook(async ({ task, fault }) => {
+    await gateFaultNotifier.notify(task, fault);
   });
   // Terminal-task fan-out, one callee per feature, each isolated so a
   // failing settle never starves the others: finding delegation closes

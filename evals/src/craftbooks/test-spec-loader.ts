@@ -3,7 +3,10 @@ import { join } from 'node:path';
 import {
   CRAFTBOOK_TEST_FILENAME,
   type CraftbookTestSpec,
+  craftbookParamDefaults,
+  interpolateContext,
   parseCraftbookTestSpec,
+  resolveCraftbookParamDefaults,
 } from '@bendyline/gezel';
 import { gildeDataDir } from '@bendyline/gezel-catalog';
 
@@ -53,6 +56,13 @@ export interface LoadedCraftbookTestSpec {
    * same set or it judges honest work more harshly than production does.
    */
   stepPathTokens: string[];
+  /**
+   * What the book's `contract` declares as deliverables: each one's path and
+   * its text source's, with the test's launch parameters and the book's
+   * defaults filled in and runtime tokens such as `{{task.dir}}` left as
+   * written. Absent when the book declares no contract.
+   */
+  contractDeliverablePaths?: string[];
 }
 
 /** The recipe sidecar next to each version's `test.json`. */
@@ -120,6 +130,35 @@ function craftbookStepPathTokens(versionDir: string): string[] {
   }
 }
 
+/**
+ * Best-effort read of a book version's contract deliverables — never throws.
+ * The test's own params win over the book's defaults, as they do at launch;
+ * the task does not exist yet, so its runtime tokens stay unresolved.
+ */
+function craftbookContractDeliverablePaths(
+  versionDir: string,
+  params: Record<string, string>,
+): string[] | undefined {
+  try {
+    const raw = readFileSync(join(versionDir, CRAFTBOOK_FILENAME), 'utf8');
+    const doc = JSON.parse(raw) as {
+      paramSchema?: Parameters<typeof craftbookParamDefaults>[0];
+      contract?: { deliverables?: Array<{ path?: unknown; textSource?: { path?: unknown } }> };
+    };
+    if (!doc.contract) return undefined;
+    const context = {
+      ...resolveCraftbookParamDefaults(craftbookParamDefaults(doc.paramSchema), params, {}),
+      ...params,
+    };
+    return (doc.contract.deliverables ?? [])
+      .flatMap((deliverable) => [deliverable.path, deliverable.textSource?.path])
+      .filter((path): path is string => typeof path === 'string')
+      .map((path) => interpolateContext(path, context));
+  } catch {
+    return undefined;
+  }
+}
+
 const TEMPLATES_ROOT = join(gildeDataDir(), 'craftbook-templates');
 const CATALOG_INDEX_PATH = join(TEMPLATES_ROOT, 'index.json');
 
@@ -176,10 +215,15 @@ export function loadCraftbookTestSpecsSync(): LoadedCraftbookTestSpec[] {
       console.warn(`[craftbook-test-specs] ${id}@${version}: ${parsed.errors[0]}`);
       continue;
     }
+    const contractDeliverablePaths = craftbookContractDeliverablePaths(
+      versionDir,
+      parsed.spec.setup.craftbookParams ?? {},
+    );
     loaded.push({
       craftbookId: id,
       version,
       spec: parsed.spec,
+      ...(contractDeliverablePaths ? { contractDeliverablePaths } : {}),
       hasSpawn: craftbookHasSpawn(versionDir),
       hasImageStep: craftbookHasImageStep(versionDir),
       requiredMediaToolsets: (manifest.toolsets ?? [])

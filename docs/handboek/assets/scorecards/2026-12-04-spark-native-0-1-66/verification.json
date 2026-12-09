@@ -1,11 +1,20 @@
 {
   "counts": {
     "trials": 645,
-    "passes": 516,
-    "taskFailures": 129,
+    "passes": 599,
+    "rawPasses": 516,
+    "graderCorrections": 83,
+    "graderCorrectionsByRule": {
+      "outcome-contract": 58,
+      "artifact-drawer": 15,
+      "runtime-repair-reads": 7,
+      "fanout-best-host": 3
+    },
+    "taskFailures": 46,
     "rawNonModelFailures": 0,
     "speedSensitiveFailures": 3,
-    "caveatBookFailures": 75,
+    "caveatBookFailures": 2,
+    "rawCaveatBookFailures": 75,
     "judged": 283,
     "tableJudged": 283,
     "tableNoArtifact": 2,
@@ -31,9 +40,11 @@
   "originalEvidenceModified": false,
   "newInferenceCalls": 0,
   "newJudgeCalls": 0,
-  "rawClassificationCorrections": 0,
+  "rawClassificationCorrections": 83,
+  "correctionsFromRegradeLedger": true,
+  "correctionsLeaveNoFailure": true,
   "judgeLedgerMatchesTrialReports": true,
-  "evidenceFilesVerified": 3615,
+  "evidenceFilesVerified": 3616,
   "schemas": [
     "ScorecardDatasetSchema v1"
   ]

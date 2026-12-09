@@ -83,7 +83,7 @@
           "craftbook-author-fanout"
         ]
       },
-      "note": "Five models on a DGX Spark (NVIDIA GB10, Linux) with native 0.1.66: llama.cpp v1.1.1 (build 12977) on CUDA 13.0. Qwen 3.8 27B (DFlash2 drafter), Qwen4 35B-A3B, Inkling 2 Mini (DSpark drafter), Qwen 3.8 Flash Next and MiniCPM5 15B-A2.5B each ran every scenario three times at its catalog settings: 645 trials, December 4–9, 2026. None was repeated, replaced or set aside, except one trial a power outage interrupted, which was run again. Qwen 3.8 27B passed 111 of 129, Qwen4 108, Inkling 104, Flash Next 101 and MiniCPM5 92. Qwen4 matched Qwen 3.8 27B in less than half the time. Flash Next's work was reviewed highest (7.18 against 6.58), but it finished less and took longest. Read the office and engineering rows with one caveat: these craftbook scenarios were graded on the model's first handoff, with no repair turns, and five books (powerpoint-deck, week-plan, codemod-sweep, refactor-module, bug-fix-tdd) failed for every model on section headings the task never asks for. Every model loses the same 15 trials to them, so the models compare fairly here, but these rows do not compare with earlier rounds. Memory is not shown: the GB10 shares its memory with the GPU in a way the measurement cannot see. Artifact reviews are by Claude Sonnet 5.5, one column per rubric."
+      "note": "Five models on a DGX Spark (NVIDIA GB10, Linux) with native 0.1.66: llama.cpp v1.1.1 (build 12977) on CUDA 13.0. Qwen 3.8 27B (DFlash2 drafter), Qwen4 35B-A3B, Inkling 2 Mini (DSpark drafter), Qwen 3.8 Flash Next and MiniCPM5 15B-A2.5B each ran every scenario three times at its catalog settings: 645 trials, December 4–9, 2026. None was repeated, replaced or set aside, except one trial a power outage interrupted, which was run again. Qwen 3.8 27B passed 127 of 129, Qwen4 124, Inkling 122, Flash Next 116 and MiniCPM5 110, after 83 verdicts were corrected for four grader defects found after the round (as graded live: 111, 108, 104, 101 and 92). The corrections re-judged each trial's own files, with nothing rerun: books that run as outcome tasks are judged on their contract, not on recipe steps the model never saw; week-plan's report is read from the artifacts drawer, where the book writes it; an unread seeded brief is reported instead of failed; and author-fanout counts the run that fanned out. Qwen4 matched Qwen 3.8 27B in 8.7 hours against 23.2. Flash Next's work was reviewed highest (7.18 against 6.58), but it finished less and took longest. Qwen4 and Flash Next ran without the MTP drafters their repositories publish, which their catalog entries do not use yet. Memory is not shown: the GB10 shares its memory with the GPU in a way the measurement cannot see. Artifact reviews are by Claude Sonnet 5.5, one column per rubric."
     }
   ],
   "results": [
@@ -370,7 +370,7 @@
         {
           "scenarioId": "craftbook-powerpoint-deck",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 305292
         },
@@ -384,7 +384,7 @@
         {
           "scenarioId": "craftbook-week-plan",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 498826
         },
@@ -545,21 +545,21 @@
         {
           "scenarioId": "craftbook-codemod-sweep",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 283551
         },
         {
           "scenarioId": "craftbook-refactor-module",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 633399
         },
         {
           "scenarioId": "craftbook-bug-fix-tdd",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 294415
         }
@@ -676,7 +676,7 @@
         {
           "scenarioId": "craftbook-author-fanout",
           "trials": 3,
-          "successes": 2,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 4388348
         }
@@ -965,7 +965,7 @@
         {
           "scenarioId": "craftbook-powerpoint-deck",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 411101
         },
@@ -979,7 +979,7 @@
         {
           "scenarioId": "craftbook-week-plan",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 289077
         },
@@ -1112,7 +1112,7 @@
         {
           "scenarioId": "craftbook-code-review",
           "trials": 3,
-          "successes": 1,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 121151
         },
@@ -1140,21 +1140,21 @@
         {
           "scenarioId": "craftbook-codemod-sweep",
           "trials": 3,
-          "successes": 0,
+          "successes": 2,
           "nonModelFailures": 0,
           "medianDurationMs": 197232
         },
         {
           "scenarioId": "craftbook-refactor-module",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 264235
         },
         {
           "scenarioId": "craftbook-bug-fix-tdd",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 168570
         }
@@ -1560,7 +1560,7 @@
         {
           "scenarioId": "craftbook-powerpoint-deck",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 197400
         },
@@ -1574,7 +1574,7 @@
         {
           "scenarioId": "craftbook-week-plan",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 350673
         },
@@ -1707,7 +1707,7 @@
         {
           "scenarioId": "craftbook-code-review",
           "trials": 3,
-          "successes": 1,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 142137
         },
@@ -1735,21 +1735,21 @@
         {
           "scenarioId": "craftbook-codemod-sweep",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 222085
         },
         {
           "scenarioId": "craftbook-refactor-module",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 290282
         },
         {
           "scenarioId": "craftbook-bug-fix-tdd",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 365779
         }
@@ -1866,7 +1866,7 @@
         {
           "scenarioId": "craftbook-author-fanout",
           "trials": 3,
-          "successes": 1,
+          "successes": 2,
           "nonModelFailures": 0,
           "medianDurationMs": 1786165
         }
@@ -2155,7 +2155,7 @@
         {
           "scenarioId": "craftbook-powerpoint-deck",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 1162431
         },
@@ -2169,7 +2169,7 @@
         {
           "scenarioId": "craftbook-week-plan",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 1355521
         },
@@ -2330,21 +2330,21 @@
         {
           "scenarioId": "craftbook-codemod-sweep",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 1148927
         },
         {
           "scenarioId": "craftbook-refactor-module",
           "trials": 3,
-          "successes": 0,
+          "successes": 2,
           "nonModelFailures": 0,
           "medianDurationMs": 3014139
         },
         {
           "scenarioId": "craftbook-bug-fix-tdd",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 927642
         }
@@ -2461,7 +2461,7 @@
         {
           "scenarioId": "craftbook-author-fanout",
           "trials": 3,
-          "successes": 2,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 4017253
         }
@@ -2750,7 +2750,7 @@
         {
           "scenarioId": "craftbook-powerpoint-deck",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 96069
         },
@@ -2764,7 +2764,7 @@
         {
           "scenarioId": "craftbook-week-plan",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 216632
         },
@@ -2897,7 +2897,7 @@
         {
           "scenarioId": "craftbook-code-review",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 110080
         },
@@ -2925,21 +2925,21 @@
         {
           "scenarioId": "craftbook-codemod-sweep",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 89426
         },
         {
           "scenarioId": "craftbook-refactor-module",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 108728
         },
         {
           "scenarioId": "craftbook-bug-fix-tdd",
           "trials": 3,
-          "successes": 0,
+          "successes": 3,
           "nonModelFailures": 0,
           "medianDurationMs": 62561
         }
