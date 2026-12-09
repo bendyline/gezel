@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { AppModelDocbenchSchema } from './app-models.js';
+import { BehaviorEntrySchema, ModelStyleSchema, ReasoningFormatSchema } from './model-profile.js';
+import { ChatModelTuningSchema } from './model-tuning.js';
 
 export const MobileProviderIdSchema = z.enum([
   'llama-cpp',
@@ -251,6 +253,16 @@ export const MobileCatalogEntrySchema = z
     licenseClass: z.string().max(32).optional(),
     /** The build's fresh llama.cpp docbench score, when the catalog carries one. */
     docbench: AppModelDocbenchSchema.optional(),
+    /**
+     * What a turn on this model is tuned from, as on the desktop: sampling,
+     * the chat template and reasoning budget, and the behaviors and tier its
+     * profile resolves to. Snapshots before tool turns carry none of these.
+     */
+    tuning: ChatModelTuningSchema.optional(),
+    reasoningFormat: ReasoningFormatSchema.optional(),
+    style: ModelStyleSchema.optional(),
+    behaviors: z.array(BehaviorEntrySchema).max(64).optional(),
+    parameterSize: z.string().max(32).optional(),
   })
   .strict();
 export const MobileCatalogSchema = z

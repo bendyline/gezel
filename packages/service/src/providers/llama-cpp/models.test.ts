@@ -1483,6 +1483,73 @@ describe('LlamaCppModelManager.listInstalled / delete / resolveDefaultModelPath'
     expect(resolved?.sha256).toBe('a'.repeat(64));
   });
 
+  it("holds an installed model to its catalog window when the header claims more, never above the header's own", async () => {
+    const write = (id: string, contextWindow: number) => {
+      const dir = join(home, 'engines', 'llama-cpp', 'models', id);
+      require('node:fs').mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, 'manifest.json'),
+        JSON.stringify({
+          id,
+          name: id,
+          approxSizeBytes: 1024,
+          weightsFilename: 'w.gguf',
+          sha256: 'a'.repeat(64),
+          installedAt: '2026-12-08T00:00:00Z',
+          catalogId: id,
+          catalogVersion: '1.0.0',
+          huggingfaceRepo: 'x/y',
+          chatTemplatePresent: true,
+          contextWindow,
+        }),
+      );
+      writeFileSync(join(dir, 'w.gguf'), Buffer.alloc(0));
+    };
+    const entry = (id: string, contextWindow: number): ChatModelManifest =>
+      ({
+        schemaVersion: 1,
+        kind: 'chat-model',
+        id,
+        name: id,
+        description: 'fixture',
+        tags: [],
+        maintainer: { name: 'Test' },
+        version: '1.0.0',
+        releasedAt: '2026-12-08T00:00:00Z',
+        availableVersions: ['1.0.0'],
+        parameterSize: '4B',
+        approxSizeBytes: 1024,
+        supportsTools: true,
+        contextWindow,
+        llamaCpp: {
+          huggingfaceRepo: 'x/y',
+          filename: 'w.gguf',
+          sha256: 'a'.repeat(64),
+          approxSizeBytes: 1024,
+        },
+      }) as ChatModelManifest;
+    // Spark-X2.6 4B: the GGUF declares 1M, the catalog entry 262K.
+    write('spark', 1_048_576);
+    // A header below the catalog is the trained window of these bytes.
+    write('short', 32_768);
+    write('uncatalogued', 131_072);
+    const mgr = new LlamaCppModelManager({
+      home,
+      catalog: fakeCatalog(
+        new Map([
+          ['spark', entry('spark', 262_144)],
+          ['short', entry('short', 131_072)],
+        ]),
+      ),
+      fetchImpl: streamingFetch(Buffer.alloc(0)),
+    });
+    expect((await mgr.resolveModel('spark'))?.contextWindow).toBe(262_144);
+    expect((await mgr.resolveModel('short'))?.contextWindow).toBe(32_768);
+    expect((await mgr.resolveModel('uncatalogued'))?.contextWindow).toBe(131_072);
+    const listed = await mgr.listInstalled();
+    expect(listed.find((m) => m.id === 'spark')?.contextWindow).toBe(262_144);
+  });
+
   it('flags updateAvailable when the catalog ships a newer version than the install', async () => {
     const dir = join(home, 'engines', 'llama-cpp', 'models', 'drift-test');
     require('node:fs').mkdirSync(dir, { recursive: true });

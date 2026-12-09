@@ -1341,6 +1341,20 @@ Two consequences were acted on:
    never used past 42K. On a shared memory pool growth also leaves half of
    what the base launch leaves free (`ADAPTIVE_GROWTH_SHARED_FREE_SHARE`). An
    explicit context size skips growth altogether.
+4. **A small machine with no discrete card stops the automatic window at
+   64K** (`automaticContextCeilingTokens` in core `model-fit.ts`: CPU-only,
+   integrated graphics or Apple Silicon, with 24 GB of RAM or less). It bounds
+   llama.cpp's adaptive request and growth and MLX's automatic window, never a
+   number the person chose or strict model-max. Spark-X2.6 4B, whose cache is
+   small because three of four layers use a 512-token window, grew to 220K on a
+   16 GB laptop, in memory the browser and other apps needed (2026-12-08).
+   `GEZEL_AUTO_CONTEXT_CEILING_TOKENS` replaces the ceiling (`off` removes it);
+   the test suites set `off`, because a 16 GB CI runner is such a machine.
+5. **The native window growth aims at is the smaller of the weights' and the
+   catalog's** (`supportedContextWindow` in `inference/src/models/`), applied
+   when an installed model is read so older installs are corrected too.
+   Spark-X2.6's GGUF declares 1,048,576 tokens and its entry 262,144; growth
+   had planned 393,216 tokens across two chats on a 64 GB machine.
 
 Still open: whether the qwen preamble-above-tools problem (see the MLX
 section) is worth fixing on llama-cpp too. It is the same template property

@@ -36,6 +36,10 @@ import {
   type ServiceWorkerEntry,
   findServiceWorkerEntry,
 } from '../../packages/inference/src/utils/service-worker-entry';
+import {
+  SQUISQ_FONTS_PATH,
+  squisqFormatsFontsDir,
+} from '../../packages/service/src/http/static-ui';
 import { REPO_ROOT, loadPublishedPackages } from './_packages';
 
 const packages = loadPublishedPackages();
@@ -140,6 +144,40 @@ describe('service bundled assets', () => {
           })
       : [];
     expect(duplicates).toEqual([]);
+  });
+
+  it("fetches squisq-formats' PDF fonts from the daemon instead of shipping a copy", () => {
+    // ~20 MB the daemon already installs in its own squisq-formats. The UI
+    // build points squisq's loader at the daemon's route instead of emitting
+    // them into dist/ui (packages/ui/scripts/vite-squisq-fonts.ts), so every
+    // font the UI asks for must be one the daemon has.
+    const fontsDir = squisqFormatsFontsDir();
+    expect(fontsDir).toBeTruthy();
+    const fonts = readdirSync(fontsDir!).filter((file) => /\.(?:ttf|otf)$/.test(file));
+    expect(fonts.length).toBeGreaterThan(0);
+    const assets = readdirSync(resolve(service.dist, 'ui/assets'));
+    const loader = assets
+      .filter((file) => file.endsWith('.js'))
+      .map((file) => readFileSync(resolve(service.dist, 'ui/assets', file), 'utf8'))
+      .find((source) => source.includes(`${SQUISQ_FONTS_PATH}/`));
+    expect(loader, 'no UI chunk loads fonts from the daemon').toBeTruthy();
+    for (const font of fonts) {
+      // By extension too: Font Awesome's WOFF2 files share the OTF names and
+      // belong in the UI (squisq-editor-react's stylesheet uses them).
+      const ext = font.slice(font.lastIndexOf('.'));
+      const stem = font.slice(0, -ext.length);
+      expect(
+        assets.filter(
+          (file) => file.endsWith(ext) && (file === font || file.startsWith(`${stem}-`)),
+        ),
+        font,
+      ).toEqual([]);
+    }
+    for (const match of loader!.matchAll(
+      new RegExp(`${SQUISQ_FONTS_PATH}/([A-Za-z0-9_.-]+)`, 'g'),
+    )) {
+      expect(fonts, match[1]).toContain(match[1]);
+    }
   });
 
   it('does not ship the browser ffmpeg runtime', () => {

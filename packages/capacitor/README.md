@@ -90,6 +90,27 @@ unavailable, preserve it and show the reason; do not silently pick another model
 bridges and contract tests. `connect()` requires a native Capacitor platform;
 there is no browser runtime stub pretending to run a local model.
 
+## Tool turns
+
+`app.runTurn(...)` (and an embedding's `runTurn`) works on a phone as on a
+desktop: the model runs every round in the app's engine, and each tool call
+runs your handler in your own code. See the App SDK's `runTurn` for the
+contract; nothing about the conversation is kept once a turn ends.
+
+- Offer it only for models whose `app.models()` entry has
+  `tool_loop.supported`. That is a llama.cpp model whose host has structured
+  chat, running with a window of at least 8K (`launch_context_window`), which
+  in practice is the selected model. System models and older native bridges
+  have no `tool_loop`; use `app.chat` there.
+- Mark the few tools a turn cannot do without `core: true`. A phone's window
+  is small, and the listing shrinks to those first.
+- A turn holds the phone's engine from its first round to its last. A chat
+  started while it runs is refused with `busy`, another turn with
+  `turn_busy`. Stop a turn with the `signal` you passed; it still resolves,
+  with `finishReason: 'cancelled'` and the transcript of what it had done.
+- A downloaded catalog model is sampled, templated and profiled from the
+  catalog as on a desktop; an imported file runs on the engine's defaults.
+
 ## Offline speech
 
 `createMobileSpeech()` adds Whisper dictation and Kokoro narration on the device,

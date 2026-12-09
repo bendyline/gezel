@@ -6,12 +6,14 @@ import { harperWasmPlugin } from './scripts/vite-harper-wasm.js';
 import { noBrowserFfmpegPlugin } from './scripts/vite-no-browser-ffmpeg.js';
 import { reactWithCompiler } from './scripts/vite-react.js';
 import { routeGraphPlugin } from './scripts/vite-route-graph.js';
+import { squisqDaemonFontsPlugin } from './scripts/vite-squisq-fonts.js';
 
 export default defineConfig({
   plugins: [
     ...reactWithCompiler(import.meta.dirname),
     harperWasmPlugin(),
     noBrowserFfmpegPlugin(),
+    squisqDaemonFontsPlugin(import.meta.dirname),
     routeGraphPlugin(),
     // The interface face and the reading face the shell draws first.
     fontPreloadPlugin(['hanken-grotesk-400', 'pt-serif-400']),

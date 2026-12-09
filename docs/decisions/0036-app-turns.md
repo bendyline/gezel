@@ -153,10 +153,17 @@ app, and it makes the engine a store an app must then reconcile with its own.
   (`ChatManager.runsAppToolLoop`). An app that needs turns there runs them on
   an engine it hosts: the inference host, or `connectOrHost` with
   `adoptUserDaemon: false`.
-- Turns are not yet served on phones. The runner and the executor are
-  host-neutral, and the phone's llama.cpp already parses tool calls; what is
-  missing is the route in the in-process transport, per-model tuning in the
-  phone catalog, and a turn-wide admission gate.
+- Phones serve turns from the Capacitor transport (`packages/capacitor/src/turns.ts`)
+  on `nativeToolLoopEngine`: the desktop's llama.cpp loop reaching the in-app
+  engine through `nativeChatFetch`, with the phone watchdogs Gezel's own phone
+  turns use. Only llama.cpp models with structured chat qualify, at a launch
+  window of 8K or more, which in practice is the selected model; system
+  models do not. The phone catalog snapshot now carries each model's tuning,
+  style, behaviors and size, so a phone turn is sampled, templated and
+  profiled as on a desktop. A phone has one text engine and every round of a
+  turn is its own request, so a turn holds the engine from its first round to
+  its last (`engine-lease.ts`): a chat started meanwhile is refused with
+  `busy`, another turn with `turn_busy`.
 
 ## Follow-ups
 

@@ -55,6 +55,10 @@ import {
 } from '../../models/catalog-payload-identity.js';
 import { writeImportedModelEntry } from '../../models/imports/entry-store.js';
 import {
+  catalogContextWindow,
+  supportedContextWindow,
+} from '../../models/native-context-window.js';
+import {
   type IncompleteModelDownloadInfo,
   MODEL_HASH_READ_BUFFER_BYTES,
   type ModelStorageRoots,
@@ -1303,6 +1307,12 @@ export class MlxModelManager {
     ) {
       return null;
     }
+    // The catalog can only lower the window config.json declares; see
+    // supportedContextWindow. Read here so existing installs are corrected.
+    const contextWindow = supportedContextWindow({
+      header: parsed.contextWindow,
+      catalog: await catalogContextWindow(this.catalog, id),
+    });
     return {
       id: parsed.id,
       name: parsed.name,
@@ -1311,7 +1321,7 @@ export class MlxModelManager {
       ...(parsed.builtInMtp ? { builtInMtp: true } : {}),
       installedAt: parsed.installedAt,
       modelDir: join(root, id),
-      ...(parsed.contextWindow ? { contextWindow: parsed.contextWindow } : {}),
+      ...(contextWindow ? { contextWindow } : {}),
       ...(parsed.quantization ? { quantization: parsed.quantization } : {}),
       chatTemplatePresent: parsed.chatTemplatePresent ?? true,
       ...(parsed.architecture ? { architecture: parsed.architecture } : {}),

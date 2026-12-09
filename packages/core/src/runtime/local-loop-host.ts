@@ -38,6 +38,16 @@ export const NATIVE_ENGINE_BASE_URL = 'gezel-native://llama-cpp';
  */
 export const LOCAL_TURN_TIMEOUT_MS = 4 * 60 * 60 * 1000;
 
+/**
+ * The desktop's llama.cpp watchdogs, with the slow-host allowance for a
+ * phone's prefill before its first byte. Every phone turn uses these.
+ */
+export const NATIVE_LOOP_WATCHDOGS = {
+  streamingIdleMs: 300_000,
+  preFirstByteIdleMs: 1_500_000,
+  postReasoningWatchdogMs: 30_000,
+} as const;
+
 export interface NativeChatFetchOptions {
   inference: PortableInference;
   modelId: string;

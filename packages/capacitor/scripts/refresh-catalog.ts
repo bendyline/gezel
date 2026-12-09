@@ -11,7 +11,20 @@ const items = await new BundledSource({ dataDir: join(dirname(gildePath), 'data'
   'chat-model',
 );
 const models = portableCatalogModels(items).map(
-  ({ name, license, approxSizeBytes, contextWindow, source, licenseClass, docbench }) => ({
+  ({
+    name,
+    license,
+    approxSizeBytes,
+    contextWindow,
+    source,
+    licenseClass,
+    docbench,
+    tuning,
+    reasoningFormat,
+    style,
+    behaviors,
+    parameterSize,
+  }) => ({
     name,
     license,
     approxSizeBytes,
@@ -20,6 +33,12 @@ const models = portableCatalogModels(items).map(
     // What a phone ranks its downloads by: docbench among open-license models.
     ...(licenseClass ? { licenseClass } : {}),
     ...(docbench ? { docbench } : {}),
+    // What an app's turn on the model is tuned from (`nativeToolLoopEngine`).
+    ...(tuning ? { tuning } : {}),
+    ...(reasoningFormat ? { reasoningFormat } : {}),
+    ...(style ? { style } : {}),
+    ...(behaviors?.length ? { behaviors } : {}),
+    ...(parameterSize ? { parameterSize } : {}),
   }),
 );
 await writeFile(

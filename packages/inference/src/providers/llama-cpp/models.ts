@@ -59,6 +59,10 @@ import {
 } from '../../models/catalog-payload-identity.js';
 import { writeImportedModelEntry } from '../../models/imports/entry-store.js';
 import {
+  catalogContextWindow,
+  supportedContextWindow,
+} from '../../models/native-context-window.js';
+import {
   type IncompleteModelDownloadInfo,
   MODEL_HASH_READ_BUFFER_BYTES,
   type ModelStorageRoots,
@@ -1358,6 +1362,12 @@ export class LlamaCppModelManager {
         ...(parsed.quantization ? { catalogQuantization: parsed.quantization } : {}),
         writable: resolve(root) === resolve(this.storageRoots.writableRoot),
       }));
+    // Read here rather than at install so copies installed with the header's
+    // window are corrected too.
+    const contextWindow = supportedContextWindow({
+      header: parsed.contextWindow,
+      catalog: await catalogContextWindow(this.catalog, id),
+    });
     return {
       id: parsed.id,
       name: parsed.name,
@@ -1382,7 +1392,7 @@ export class LlamaCppModelManager {
             ...(draftModelSizeBytes > 0 ? { draftModelSizeBytes } : {}),
           }
         : {}),
-      ...(parsed.contextWindow ? { contextWindow: parsed.contextWindow } : {}),
+      ...(contextWindow ? { contextWindow } : {}),
       ...(parsed.quantization ? { quantization: parsed.quantization } : {}),
       ...(ggufQuantization ? { ggufQuantization } : {}),
       chatTemplatePresent: parsed.chatTemplatePresent ?? true,

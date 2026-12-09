@@ -1,11 +1,45 @@
 import { GezelSdkError, type ModelListResponse } from '@bendyline/gezel-app-sdk/browser';
+import { APP_TURN_MAX_TOOLS, type AppToolLoopSupport } from '@bendyline/gezel/app-models';
 import type { PortableInference } from '@bendyline/gezel/mobile-inference';
 import {
   MobileModelSchema,
+  type MobileProvider,
   MobileProviderIdSchema,
   resolveMobileInferenceBudget,
   resolveMobileInferenceLimits,
 } from '@bendyline/gezel/mobile-providers';
+
+/**
+ * The smallest window a phone runs an app's turn in. Below it the tool
+ * listing, the instructions and one note leave the model no room to answer.
+ */
+export const MIN_TOOL_LOOP_WINDOW = 8_192;
+
+/** What `/v1/turns` can do here: no tool round trip is measured on a phone. */
+const NATIVE_TOOL_LOOP: AppToolLoopSupport = {
+  supported: true,
+  transcript: 'wire',
+  max_tools: APP_TURN_MAX_TOOLS,
+  reliability: 'unverified',
+};
+
+/**
+ * Whether this device runs an app's turn on a model: llama.cpp's own chat
+ * layer in the app (the loop needs the request shape llama-server takes),
+ * at the window the model launches with here.
+ */
+export function runsToolLoop(
+  inference: PortableInference,
+  provider: Pick<MobileProvider, 'id' | 'capabilities'>,
+  contextWindow: number,
+): boolean {
+  return (
+    provider.id === 'llama-cpp' &&
+    provider.capabilities.structuredChat === true &&
+    Boolean(inference.chat) &&
+    contextWindow >= MIN_TOOL_LOOP_WINDOW
+  );
+}
 
 export function modelIdentity(model: string) {
   const separator = model.indexOf(':');
@@ -70,6 +104,12 @@ export async function listModels(inference: PortableInference): Promise<ModelLis
           locality: provider.locality,
           capabilities: { ...provider.capabilities, tools: false, structuredOutput: false },
           native_capabilities: provider.capabilities,
+          // The window it runs with here, which only the selected model has
+          // a measured value for; turns need a roomy one.
+          launch_context_window: limits.contextSize,
+          ...(runsToolLoop(inference, provider, limits.contextSize)
+            ? { tool_loop: NATIVE_TOOL_LOOP }
+            : {}),
           preparation:
             provider.id === 'llama-cpp'
               ? 'app-download'

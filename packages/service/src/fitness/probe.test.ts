@@ -55,6 +55,8 @@ class FakeSession {
   prompts: string[] = [];
   /** Per-turn `timeoutMs` the probe asked for — the budget-scaling assertion. */
   timeouts: Array<number | undefined> = [];
+  /** Per-turn prompt-cache key — every turn must land on one engine slot. */
+  cacheKeys: Array<string | undefined> = [];
   private turnIdx = 0;
   private lastTurn: ScriptedTurn | undefined;
   private statsHandlers: Array<(ev: TurnStatsEvent) => void> = [];
@@ -77,9 +79,13 @@ class FakeSession {
     };
   }
 
-  async sendAndWait(prompt: string, opts?: { timeoutMs?: number }): Promise<string> {
+  async sendAndWait(
+    prompt: string,
+    opts?: { timeoutMs?: number; cacheKey?: string },
+  ): Promise<string> {
     this.prompts.push(prompt);
     this.timeouts.push(opts?.timeoutMs);
+    this.cacheKeys.push(opts?.cacheKey);
     const turn = this.turns[this.turnIdx++];
     if (!turn) throw new Error('unscripted turn');
     this.lastTurn = turn;
@@ -190,6 +196,24 @@ describe('runFitnessProbe', () => {
     expect(record.trigger).toBe('manual');
     for (const check of Object.values(record.checks)) expect(check.ok).toBe(true);
     expect(session.disconnected).toBe(true);
+  });
+
+  it('keeps every turn on one prompt cache so the tool turn does not reread the context', async () => {
+    const session = new FakeSession([
+      { text: STORY, tokensPerSec: 25 },
+      { text: STORY, tokensPerSec: 20 },
+      { calls: [VALID_CALL] },
+    ]);
+    await runFitnessProbe(
+      deps({
+        getProviderForModel: async () => fakeProvider(session),
+        env: { GEZEL_FITNESS_REPRESENTATIVE_TOKENS: '2000' },
+      }),
+      { provider: 'llama-cpp', modelId: 'spark-x2.6-4b-q4', trigger: 'manual' },
+    );
+    expect(session.cacheKeys).toHaveLength(3);
+    expect(session.cacheKeys[0]).toMatch(/^fitness:llama-cpp:spark-x2\.6-4b-q4:/);
+    expect(new Set(session.cacheKeys).size).toBe(1);
   });
 
   it('records warm short-prompt speed plus practical 20K-context TTFT, prefill, and decode', async () => {

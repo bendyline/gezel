@@ -22,14 +22,11 @@ import {
   MobileModelSourceSchema,
   resolveMobileInferenceLimits,
 } from '@bendyline/gezel/mobile-providers';
-import snapshot from './catalog.json';
+import { mobileCatalog } from './catalog.js';
 import type { GezelRuntimePlugin } from './definitions.js';
 import { listModels } from './models.js';
 
-export const mobileCatalog: readonly MobileCatalogEntry[] = MobileCatalogSchema.parse(
-  snapshot.models,
-);
-export const mobileCatalogVersion = snapshot.version;
+export { mobileCatalog, mobileCatalogVersion } from './catalog.js';
 
 /**
  * The share of a device's memory one model may hold before the OS keeps

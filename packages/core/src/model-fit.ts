@@ -364,6 +364,38 @@ export function localContextFloorTokens(machine?: MachineMemoryShape | null): nu
 }
 
 /**
+ * System RAM at or below which a host without a discrete card holds its
+ * automatic context window to {@link SHARED_POOL_AUTO_CONTEXT_CEILING_TOKENS}.
+ * Above the constrained line on purpose: a 24 GB laptop has room for a long
+ * window, but every token of it comes out of the pool the browser and the
+ * person's other apps live in.
+ */
+export const SHARED_POOL_AUTO_CONTEXT_RAM_BYTES = 24 * 1024 ** 3;
+
+/**
+ * The longest window "Automatic" picks on such a host. Choosing more by hand
+ * is still allowed; only the automatic choice stops here.
+ */
+export const SHARED_POOL_AUTO_CONTEXT_CEILING_TOKENS = 65_536;
+
+/**
+ * The most context the automatic setting may give a local model on this
+ * host, or null for no ceiling beyond the model and memory. A host with no
+ * discrete card (CPU-only, integrated GPU, Apple Silicon) and at most
+ * {@link SHARED_POOL_AUTO_CONTEXT_RAM_BYTES} of RAM stops at 64K. A model
+ * with a small cache otherwise grows toward its native window: Spark-X2.6
+ * took 220K on a 16 GB laptop, in memory the browser needed.
+ */
+export function automaticContextCeilingTokens(machine?: MachineMemoryShape | null): number | null {
+  if (!machine) return null;
+  const vram = machine.gpuVramBytes;
+  if (vram !== null && vram > 0) return null;
+  return machine.totalRamBytes > 0 && machine.totalRamBytes <= SHARED_POOL_AUTO_CONTEXT_RAM_BYTES
+    ? SHARED_POOL_AUTO_CONTEXT_CEILING_TOKENS
+    : null;
+}
+
+/**
  * The working window fit badges price KV at when the caller knows nothing
  * about the host. Prefer {@link localContextFloorTokens} with the machine's
  * memory profile — a constrained host launches at half this.

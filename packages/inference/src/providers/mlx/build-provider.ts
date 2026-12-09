@@ -15,6 +15,7 @@ import {
   NOT_ENOUGH_MEMORY_MESSAGE,
   availableSystemRamBytes,
   formatContextCapacityDenial,
+  hostAutomaticContextCeilingTokens,
   minViableLocalContextTokens,
   pressureIdleGraceMs,
   resolveLocalContextRequirement,
@@ -49,16 +50,27 @@ const log = createLogger('chat');
  * and user-facing context warnings. An explicit operator limit still wins,
  * clamped to the model's native maximum. Manual model paths have no catalog
  * metadata, so they fall back to the host's context floor (64K, or 32K on a
- * memory-constrained machine).
+ * memory-constrained machine). Without an explicit limit, a small Mac stops
+ * at the host's automatic ceiling (64K at 24 GB or less) instead.
  */
 export function resolveMlxEffectiveNumCtx(opts: {
   modelContextWindow?: number;
   configuredLimit?: number;
   minViableContextTokens?: number;
+  /** Defaults to {@link hostAutomaticContextCeilingTokens}; null means none. */
+  automaticCeilingTokens?: number | null;
 }): number {
+  const automaticCeiling =
+    opts.automaticCeilingTokens !== undefined
+      ? opts.automaticCeilingTokens
+      : hostAutomaticContextCeilingTokens();
+  const automaticRequest =
+    opts.modelContextWindow !== undefined && automaticCeiling !== null
+      ? Math.min(opts.modelContextWindow, automaticCeiling)
+      : opts.modelContextWindow;
   return resolveLocalContextRequirement({
     modelContextWindow: opts.modelContextWindow,
-    requestedContextWindow: opts.configuredLimit ?? opts.modelContextWindow,
+    requestedContextWindow: opts.configuredLimit ?? automaticRequest,
     ...(opts.minViableContextTokens !== undefined
       ? { minViableContextTokens: opts.minViableContextTokens }
       : {}),
