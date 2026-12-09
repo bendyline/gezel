@@ -3,6 +3,7 @@ import {
   disablesThinking,
   overlayOllamaRequestTuning,
   overlayOpenAiRequestTuning,
+  thinkingOutsideReplyCap,
   unrequestedReasoningAllowance,
 } from '@bendyline/gezel-inference/internal/http/openai-compat/request-tuning';
 import type { ChatCompletionRequest } from '@bendyline/gezel-inference/internal/http/openai-compat/translate';
@@ -144,5 +145,22 @@ describe('unrequestedReasoningAllowance', () => {
       unrequestedReasoningAllowance(request({ reasoning_effort: 'low', max_tokens: 400 })),
     ).toBeUndefined();
     expect(unrequestedReasoningAllowance(request({ reasoning_effort: 'none' }))).toBeUndefined();
+  });
+});
+
+describe('thinkingOutsideReplyCap', () => {
+  it('holds a capped request that leaves thinking on to its reply', () => {
+    expect(thinkingOutsideReplyCap(request({ max_tokens: 400 }))).toBe(true);
+    expect(thinkingOutsideReplyCap(request({ max_completion_tokens: 400 }))).toBe(true);
+    expect(thinkingOutsideReplyCap(request({ max_tokens: 400, reasoning_effort: 'low' }))).toBe(
+      true,
+    );
+  });
+
+  it('leaves an uncapped request, and one that turns thinking off, as they are', () => {
+    expect(thinkingOutsideReplyCap(request({}))).toBe(false);
+    expect(thinkingOutsideReplyCap(request({ max_tokens: 400, reasoning_effort: 'none' }))).toBe(
+      false,
+    );
   });
 });

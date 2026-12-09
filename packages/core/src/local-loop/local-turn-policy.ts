@@ -18,15 +18,33 @@ export const LOCAL_TURN_LIMITS = {
   writeContinuations: 6,
   capTruncation: 2,
   overflowShrink: 2,
+  /** Folds of the turn's own older steps; each needs new steps to fold, this is a backstop. */
+  inTurnFold: 32,
   compactMinPrior: 2,
 } as const;
+
+/**
+ * Tool-call rounds an unattended turn may take (`ChatSession.unattended`).
+ * Nobody is there to say "keep going" when an ordinary turn stops at
+ * {@link LOCAL_TURN_LIMITS.iterations}, and coding agents on terminal
+ * benchmarks take 60 to 130 calls a task. The repeat and failure trackers
+ * still stop a loop long before this.
+ */
+export const UNATTENDED_TOOL_ROUNDS = 1000;
+
+/** The rounds a turn may take: the caller's limit, or the ordinary cap. */
+export function toolRoundLimit(requested?: number): number {
+  if (requested === undefined || !Number.isFinite(requested)) return LOCAL_TURN_LIMITS.iterations;
+  return Math.max(1, Math.min(UNATTENDED_TOOL_ROUNDS, Math.floor(requested)));
+}
 
 type RecoveryKind =
   | 'noProgress'
   | 'malformed'
   | 'writeContinuations'
   | 'capTruncation'
-  | 'overflowShrink';
+  | 'overflowShrink'
+  | 'inTurnFold';
 
 /**
  * True for the error a local file turn ends with when the model made no

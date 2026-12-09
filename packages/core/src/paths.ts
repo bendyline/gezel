@@ -402,6 +402,21 @@ export function gezelSessionWireTranscriptFile(
 }
 
 /**
+ * A session's recorded trajectory (`ChatSession.recordTrajectory`): its turn
+ * trace as JSON Lines, appended as the turn runs, so a run that is cut off
+ * still has everything up to its last event.
+ */
+export function gezelSessionTrajectoryFile(
+  root: string,
+  gezelId: string,
+  sessionId: string,
+  external?: ExternalFolders,
+): string {
+  assertSafeEntityId(sessionId, 'session id');
+  return join(gezelSessionsDir(root, gezelId, external), '.trajectory', `${sessionId}.jsonl`);
+}
+
+/**
  * Per-gezel memories directory (daily markdown + summary + vectra index).
  * Moves with the gezel when externalized.
  */

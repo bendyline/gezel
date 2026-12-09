@@ -81,6 +81,20 @@ const OUTBOARD_STORAGE_TOOLS = new Set<string>([
 const MIN_OUTBOARD_BYTES = 2_000;
 
 /**
+ * Tools that spill only past their own size, keeping the head and the tail
+ * inline. A shell's output is read, not navigated: a diff, a test run, the end
+ * of a log. Spilled at 2K chars behind a 600-char preview, a model re-ran each
+ * `git diff` and `git show` narrower to see what it had already been handed,
+ * and ran out of time before it merged (Harbor fix-git trial, 2026-12-07: 8 of
+ * 28 calls). Below the size, the window-scaled inline cap (`capToolOutput`)
+ * still applies, as it does for `run_git`.
+ */
+const LARGE_OUTPUT_TOOLS = new Map<
+  string,
+  { minChars: number; headChars: number; tailChars: number }
+>([['run_command', { minChars: 16_000, headChars: 6_000, tailChars: 4_000 }]]);
+
+/**
  * Maximum chars of the actual content we include in the inline
  * summary as a preview. The model sees this directly; the rest is
  * one `read_artifact` call away. 600 chars (~150 tokens) gives the
@@ -107,6 +121,7 @@ const TOOL_EXTENSIONS: Record<string, string> = {
   run_playwright_script: 'txt',
   run_nodejs_script: 'txt',
   run_npx: 'txt',
+  run_command: 'txt',
   // Rows render as a markdown table, which reads as ordinary text.
   query_table: 'md',
 };
@@ -163,22 +178,37 @@ export function buildOutboardSummary(opts: {
   toolName: string;
   artifactPath: string;
   content: string;
+  /** Show this much of the start, and `tailChars` of the end, instead of a short preview. */
+  headChars?: number;
+  tailChars?: number;
 }): string {
   const { toolName, artifactPath, content } = opts;
   const totalChars = content.length;
   const totalTokensEst = Math.ceil(totalChars / 4);
   const totalLines = content.split('\n').length;
-  const preview = content.slice(0, PREVIEW_MAX_CHARS);
-  const previewSuffix =
-    content.length > PREVIEW_MAX_CHARS
-      ? `\n…[+${(totalChars - PREVIEW_MAX_CHARS).toLocaleString('en-US')} more chars]`
-      : '';
+  const headChars = opts.headChars ?? PREVIEW_MAX_CHARS;
+  const tailChars = opts.tailChars ?? 0;
+  let previewLabel: string;
+  let preview: string;
+  if (tailChars > 0 && totalChars > headChars + tailChars) {
+    const between = totalChars - headChars - tailChars;
+    previewLabel = `First ${headChars.toLocaleString('en-US')} and last ${tailChars.toLocaleString('en-US')} chars:`;
+    preview = `${content.slice(0, headChars)}\n…[${between.toLocaleString('en-US')} chars between, in the file]…\n${content.slice(totalChars - tailChars)}`;
+  } else {
+    const shown = Math.min(headChars, totalChars);
+    previewLabel = `Preview (first ${shown} chars):`;
+    preview =
+      content.slice(0, headChars) +
+      (totalChars > headChars
+        ? `\n…[+${(totalChars - headChars).toLocaleString('en-US')} more chars]`
+        : '');
+  }
   return [
     `Stored full ${toolName} output at: ${artifactPath}`,
     `Total: ${totalChars.toLocaleString('en-US')} chars (~${totalTokensEst.toLocaleString('en-US')} tokens), ${totalLines.toLocaleString('en-US')} lines`,
     '',
-    `Preview (first ${Math.min(PREVIEW_MAX_CHARS, totalChars)} chars):`,
-    preview + previewSuffix,
+    previewLabel,
+    preview,
     '',
     'Use `read_artifact({ path, lines: { start, count } })` to read a slice,',
     '`read_artifact({ path, head: N })` / `{ tail: N }` for the ends, or',
@@ -199,8 +229,11 @@ export const OutboardStorage: McpToolWrapper = {
     result: McpToolResult,
     ctx: McpToolWrapperContext,
   ): Promise<McpToolResult> {
-    if (!OUTBOARD_STORAGE_TOOLS.has(toolName)) return result;
-    if (!result.text || result.text.length < MIN_OUTBOARD_BYTES) return result;
+    const large = LARGE_OUTPUT_TOOLS.get(toolName);
+    if (!large && !OUTBOARD_STORAGE_TOOLS.has(toolName)) return result;
+    if (!result.text || result.text.length < (large?.minChars ?? MIN_OUTBOARD_BYTES)) {
+      return result;
+    }
     if (!ctx.writeArtifact) return result;
     const artifactPath = buildArtifactPath(toolName, result.text);
     try {
@@ -215,6 +248,7 @@ export const OutboardStorage: McpToolWrapper = {
       toolName,
       artifactPath,
       content: result.text,
+      ...(large ? { headChars: large.headChars, tailChars: large.tailChars } : {}),
     });
     return {
       text: summary,

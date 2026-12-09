@@ -285,6 +285,7 @@ import {
   parseScriptToolSpecs,
   registerScriptTools,
 } from './script-tools.js';
+import { registerShellTools } from './shell-tools.js';
 import {
   BUILD_LOOP_TEMPLATE_DELIVERABLE,
   type RetargetableGateCheck,
@@ -401,6 +402,9 @@ function sessionProcess(options: GezelServerOptions): NodeJS.Process {
   });
 }
 
+/** What a workspace path refusal says when the path leaves the project (inference fs/safe-paths.ts). */
+const OUTSIDE_PROJECT_REFUSAL = /absolute path outside the workspace|path traversal blocked/;
+
 export async function createGezelServer(options: GezelServerOptions): Promise<GezelServerInstance> {
   // Annotated so a call to `process.exit` still ends control flow for the checker.
   const process: NodeJS.Process = sessionProcess(options);
@@ -479,6 +483,12 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
   const receiptTaskRef = sessionTaskRef || (process.env.GEZEL_RECEIPT_TASK_REF ?? '');
   // The owner of an outcome task reaches teammates through the task's route.
   const taskTeammates = process.env.GEZEL_TASK_TEAMMATES === '1';
+  // A shell of its own (ADR 0039): set only where the chat manager found the
+  // security level, the folder and kept-local data all allow one.
+  const agentShell = process.env.GEZEL_AGENT_SHELL === '1';
+  // Nobody will answer this session (`ChatSession.unattended`), so it gets no
+  // tool that waits for the person.
+  const sessionUnattended = process.env.GEZEL_SESSION_UNATTENDED === '1';
   // The craftbook TEMPLATE this session is scoped to (`record.craftbookRef`),
   // if any — set when the explicit Craftbook editor opens an AI-assist
   // session. Lets the unified craftbook_* tools default their target to the
@@ -1396,6 +1406,19 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
 
   if (process.env.GEZEL_WEB_ACTING_ENABLED === '1') {
     registerWebActTools({ server, api, projectId, unwrapApiError });
+  }
+
+  if (agentShell) {
+    registerShellTools({
+      server,
+      api,
+      projectId,
+      ...(gezelId ? { gezelId } : {}),
+      ...(sessionId ? { sessionId } : {}),
+      ...(receiptTaskRef ? { taskRef: receiptTaskRef } : {}),
+      ...(sessionStepId ? { stepId: sessionStepId } : {}),
+      explainError: (err) => explainWriteFailure(err),
+    });
   }
 
   // ── Observation tables (the tabular connector corpus) ───────────────────────
@@ -3383,7 +3406,13 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
 
   server.tool(
     'run_nodejs_script',
-    "Run a Node.js / TypeScript script you wrote in the project. **This is how you execute code.** Do NOT paste a script into chat and describe what would happen — that does nothing; call this tool and read the real output. For an installed project script with a name and declared inputs (see `list_scripts`), call `run_installed_script` instead. Only Node is available — do not try to write a shell script (`.sh`, `.ps1`) and run it. The script requires an enforceable sandbox: no child processes, no network, filesystem access limited to the project + artifacts folders, and a 5-minute default timeout. It fails closed on platforms where that boundary is unavailable. TypeScript is supported natively (Node's `--experimental-strip-types`).",
+    [
+      'Run a Node.js / TypeScript script you wrote in the project. **This is how you execute code.** Do NOT paste a script into chat and describe what would happen — that does nothing; call this tool and read the real output. For an installed project script with a name and declared inputs (see `list_scripts`), call `run_installed_script` instead.',
+      agentShell
+        ? ' For shell commands use `run_command`.'
+        : ' Only Node is available — do not try to write a shell script (`.sh`, `.ps1`) and run it.',
+      " The script requires an enforceable sandbox: no child processes, no network, filesystem access limited to the project + artifacts folders, and a 5-minute default timeout. It fails closed on platforms where that boundary is unavailable. TypeScript is supported natively (Node's `--experimental-strip-types`).",
+    ].join(''),
     {
       path: z
         .string()
@@ -3581,7 +3610,20 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
   function unwrapApiError(err: unknown): string {
     const message = err instanceof Error ? err.message : String(err);
     const joined = joinErrorAndHint((err as { details?: unknown }).details);
-    return joined ?? message;
+    return withShellReachHint(joined ?? message);
+  }
+
+  /**
+   * A path refused for leaving the project reads to a model as "off limits",
+   * and it then builds what was asked for in the wrong place: a Terminal-Bench
+   * task asked for a repository at /git/server and got /app/git/server, though
+   * the session had a shell that reaches the whole computer (Harbor trial,
+   * 2026-12-08). Say so, when this session has one.
+   */
+  function withShellReachHint(message: string): string {
+    if (!agentShell || !OUTSIDE_PROJECT_REFUSAL.test(message)) return message;
+    if (!toolIsAuthorizedForThisSession('run_command')) return message;
+    return `${message}. The file tools reach only this project's folder; use run_command for paths elsewhere.`;
   }
 
   /** Recover a concise daemon error from a non-2xx fetch response. */
@@ -7474,7 +7516,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     );
   }
 
-  server.tool(
+  const askUserQuestionTool = server.tool(
     'ask_user_question',
     GEZEL_TOOL_DESCRIPTIONS.ask_user_question,
     AskUserQuestionInputSchema.shape,
@@ -7553,6 +7595,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       }
     },
   );
+  if (sessionUnattended) askUserQuestionTool.remove();
 
   server.tool(
     'list_projects',

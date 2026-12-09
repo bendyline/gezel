@@ -4,7 +4,7 @@ import { type BootMaintenanceDeps, startBootMaintenance } from './boot-maintenan
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-function fakeDeps(isStopping: () => boolean = () => false) {
+function fakeDeps(isStopping: () => boolean = () => false, unattended = false) {
   const deps = {
     store: {
       refreshStartupHome: vi.fn(async () => {}),
@@ -23,6 +23,7 @@ function fakeDeps(isStopping: () => boolean = () => false) {
     relevance: { bootWarm: vi.fn(async () => {}) },
     mediaSearch: { bootWarm: vi.fn(async () => {}) },
     optionalDownloads: { boot: vi.fn(async () => {}) },
+    ...(unattended ? { unattended: true } : {}),
     isStopping,
   };
   return { deps, typed: deps as unknown as BootMaintenanceDeps };
@@ -70,5 +71,19 @@ describe('boot maintenance', () => {
     vi.advanceTimersByTime(60_000);
     expect(deps.projectTypeUpgrader.requestSweep).not.toHaveBeenCalled();
     expect(deps.store.refreshStartupHome).not.toHaveBeenCalled();
+  });
+
+  it('keeps only the housekeeping that calls no model and fetches nothing when unattended', () => {
+    const { deps, typed } = fakeDeps(() => false, true);
+    startBootMaintenance(typed);
+    vi.advanceTimersByTime(2 * 60 * 60_000);
+    expect(deps.store.refreshStartupHome).toHaveBeenCalledOnce();
+    expect(deps.chat.releaseIdleSessions).toHaveBeenCalled();
+    expect(deps.chat.runIdleSummarizationSweep).not.toHaveBeenCalled();
+    expect(deps.chat.runMemoryCatchUp).not.toHaveBeenCalled();
+    expect(deps.projectTypeUpgrader.requestSweep).not.toHaveBeenCalled();
+    expect(deps.relevance.bootWarm).not.toHaveBeenCalled();
+    expect(deps.mediaSearch.bootWarm).not.toHaveBeenCalled();
+    expect(deps.optionalDownloads.boot).not.toHaveBeenCalled();
   });
 });

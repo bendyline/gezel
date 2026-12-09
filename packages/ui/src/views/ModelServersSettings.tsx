@@ -369,8 +369,25 @@ function ModelRow({
     if (trimmed && (!Number.isFinite(tokens) || (tokens ?? 0) <= 0)) return;
     await api.updateModelServer(server.id, {
       models: {
-        [modelId]: tokens ? { contextWindow: tokens, contextWindowSource: 'person' } : null,
+        [modelId]: tokens
+          ? { contextWindow: tokens, contextWindowSource: 'person' }
+          : { contextWindow: null, contextWindowSource: null },
       },
+    });
+    onSaved();
+  };
+  const reportedImages = server.probe?.imageModelIds?.includes(modelId) === true;
+  const takesImages = settings?.images ?? reportedImages;
+  const imagesSource =
+    settings?.images !== undefined
+      ? 'set by you'
+      : reportedImages
+        ? 'the server says it does'
+        : 'off unless the server says it does';
+  const setImages = async (next: boolean) => {
+    // Matching what the server reports goes back to following it.
+    await api.updateModelServer(server.id, {
+      models: { [modelId]: { images: next === reportedImages ? null : next } },
     });
     onSaved();
   };
@@ -394,6 +411,15 @@ function ModelRow({
         />{' '}
         tokens, {source}
       </span>{' '}
+      <label className="gz-setting-inline">
+        <input
+          type="checkbox"
+          checked={takesImages}
+          aria-label={`Send ${modelId} images`}
+          onChange={(e) => void setImages(e.target.checked)}
+        />{' '}
+        takes images, {imagesSource}
+      </label>{' '}
       <button
         type="button"
         className="gz-link-button"

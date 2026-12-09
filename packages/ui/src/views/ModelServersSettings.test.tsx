@@ -149,6 +149,39 @@ describe('ModelServersSettings', () => {
     );
   });
 
+  it('shows which models take images and lets the person change it', async () => {
+    vi.mocked(api.listModelServers!).mockResolvedValue({
+      servers: [
+        { ...SAVED, probe: { ...PASSED.probe, imageModelIds: ['ghost-local/qwen3.8:27b'] } },
+      ],
+      flavors: FLAVORS,
+    });
+    vi.mocked(api.updateModelServer!).mockResolvedValue(SAVED);
+    render(<ModelServersSettings />);
+
+    const sees = await screen.findByRole('checkbox', {
+      name: 'Send ghost-local/qwen3.8:27b images',
+    });
+    expect(sees).toBeChecked();
+    const blind = screen.getByRole('checkbox', { name: 'Send ghost-local/inkling-2:mini images' });
+    expect(blind).not.toBeChecked();
+    expect(screen.getByText(/takes images, the server says it does/)).toBeInTheDocument();
+
+    fireEvent.click(blind);
+    await waitFor(() =>
+      expect(api.updateModelServer).toHaveBeenCalledWith('ghost-core', {
+        models: { 'ghost-local/inkling-2:mini': { images: true } },
+      }),
+    );
+    // Turning one off that the server reports is the person's choice too.
+    fireEvent.click(sees);
+    await waitFor(() =>
+      expect(api.updateModelServer).toHaveBeenCalledWith('ghost-core', {
+        models: { 'ghost-local/qwen3.8:27b': { images: false } },
+      }),
+    );
+  });
+
   it('says when the security level keeps a server from being used', async () => {
     vi.mocked(api.listModelServers!).mockResolvedValue({
       servers: [{ ...SAVED, allowedBySecurityLevel: false }],

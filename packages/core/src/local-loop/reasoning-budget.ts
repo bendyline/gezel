@@ -136,12 +136,53 @@ export function applyUnrequestedReasoningAllowance(
   return replyCap;
 }
 
+/** The thinking budget for {@link applyThinkingOutsideReplyCap} when the model declares none. */
+export const THINKING_OUTSIDE_REPLY_CAP_FALLBACK_TOKENS = 4096;
+
+/**
+ * Keep a caller's reply cap for the reply when it leaves thinking on.
+ *
+ * An app that sends `max_tokens` means the cap for what it will read; it does
+ * not know how long the model thinks first. On llama-server and the MLX
+ * sidecar every thinking token counts against `max_tokens`, so a capped
+ * request could come back cut off inside the thinking. The thinking gets its
+ * own engine budget under `budgetKey` (the model's own budget, else the
+ * fallback), the request grows by that budget, and the stream holds the
+ * visible reply to the caller's cap. DocBlocks' review, the first capped
+ * feature to think, gained 7 points on both Qwen 3.8 27B and Gemma 4 E4B
+ * this way (docbench 0.5.0 thinking arm, 2026-12-07).
+ *
+ * Same contract as {@link applyUnrequestedReasoningAllowance}: returns the
+ * visible cap to enforce, or null when the request is left as it was
+ * (thinking switched off, or no numeric `max_tokens`).
+ */
+export function applyThinkingOutsideReplyCap(
+  body: Record<string, unknown>,
+  budgetKey: 'reasoning_budget_tokens' | 'max_thinking_tokens' = 'reasoning_budget_tokens',
+  fallbackBudgetTokens: number = THINKING_OUTSIDE_REPLY_CAP_FALLBACK_TOKENS,
+): number | null {
+  if (thinkingDisabledOnRequest(body)) return null;
+  const replyCap = body.max_tokens;
+  if (typeof replyCap !== 'number' || !Number.isSafeInteger(replyCap) || replyCap <= 0) {
+    return null;
+  }
+  const current = body[budgetKey];
+  const budget =
+    typeof current === 'number' && Number.isSafeInteger(current) && current > 0
+      ? current
+      : fallbackBudgetTokens;
+  body[budgetKey] = budget;
+  body.max_tokens = replyCap + budget;
+  return replyCap;
+}
+
 /**
  * Counts the visible tokens of a reply whose thinking does not count against
- * its cap, from llama-server's running `predicted_n` (sent on every chunk
- * with `timings_per_token`). Each step of the count goes to the channel of
- * the chunk it arrived on, so thinking that resumes after the reply started
- * is still left out.
+ * its cap, from the engine's running decode count: llama-server's
+ * `predicted_n` (sent on every chunk with `timings_per_token`), or the MLX
+ * sidecar's `output_tokens`, which it also sends on every chunk. Each step of
+ * the count goes to the channel of the chunk it arrived on, so thinking that
+ * resumes after the reply started is still left out.
  */
 export class VisibleReplyTokenCounter {
   private decoded = 0;
@@ -149,7 +190,11 @@ export class VisibleReplyTokenCounter {
 
   /** Record one chunk's running count, sent with a thinking chunk or not. */
   observe(predictedN: unknown, reasoningChunk: boolean): void {
-    if (typeof predictedN === 'number' && Number.isFinite(predictedN) && predictedN > this.decoded) {
+    if (
+      typeof predictedN === 'number' &&
+      Number.isFinite(predictedN) &&
+      predictedN > this.decoded
+    ) {
       if (!reasoningChunk) this.visible += predictedN - this.decoded;
       this.decoded = predictedN;
     }

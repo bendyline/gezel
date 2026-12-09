@@ -140,3 +140,58 @@ export function alignReasoningDepthWithThinkingSwitch(
   if ((declared as Record<string, unknown>).enable_thinking !== false) return [];
   return downgradeReasoningDepthKwargs(body, model);
 }
+
+/**
+ * The usual reasoning-effort scale, least thinking first. Templates name its
+ * floor differently: Qwen4 says `off`, Mistral and Kolibri say `none`.
+ */
+const EFFORT_SCALE: Readonly<Record<string, number>> = Object.freeze({
+  none: 0,
+  off: 0,
+  minimal: 1,
+  low: 2,
+  medium: 3,
+  high: 4,
+  xhigh: 5,
+  max: 6,
+});
+
+/** Where an effort sits on the usual scale; undefined for a name outside it. */
+export function reasoningEffortRank(effort: string): number | undefined {
+  return EFFORT_SCALE[effort.trim().toLowerCase()];
+}
+
+/** The reasoning-depth variable a template-kwargs record declares, if any. */
+export function declaredReasoningDepthKwarg(
+  kwargs: Readonly<Record<string, unknown>> | undefined,
+): string | undefined {
+  if (!kwargs) return undefined;
+  return Object.keys(kwargs).find((key) => REASONING_DEPTH_TEMPLATE_KWARGS.has(key));
+}
+
+/**
+ * The model's value for a requested effort: the same name; else the nearest
+ * level at or below it on the usual scale, else the nearest above, as
+ * `clampReasoningEffort` picks for cloud models. A request to think never
+ * lands on a level that turns thinking off, and a request not to think lands
+ * on the model's off level, or its least-thinking one. Undefined when the
+ * request names nothing on the scale and nothing the model has.
+ */
+export function matchReasoningEffortLevel(
+  requested: string,
+  levels: readonly string[],
+): string | undefined {
+  const wanted = requested.trim().toLowerCase();
+  const same = levels.find((level) => level.toLowerCase() === wanted);
+  if (same !== undefined) return same;
+  const rank = reasoningEffortRank(wanted);
+  if (rank === undefined) return undefined;
+  const ranked = levels
+    .map((level) => ({ level, rank: reasoningEffortRank(level) }))
+    .filter((entry): entry is { level: string; rank: number } => entry.rank !== undefined)
+    .sort((a, b) => a.rank - b.rank);
+  if (rank === 0) return ranked[0]?.level;
+  const thinking = ranked.filter((entry) => entry.rank > 0);
+  const below = thinking.filter((entry) => entry.rank <= rank).at(-1);
+  return (below ?? thinking[0])?.level;
+}

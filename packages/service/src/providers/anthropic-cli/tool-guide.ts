@@ -52,6 +52,7 @@ export const CLAUDE_STAND_INS: Readonly<Record<string, readonly string[]>> = {
   make_dir: ['Bash'],
   rename: ['Bash'],
   diff_files: ['Bash'],
+  run_command: ['Bash'],
   npm_install: ['Bash'],
   list_packages: ['Bash'],
   run_nodejs_script: ['Bash'],

@@ -10,7 +10,7 @@ import type { MemoryManager } from '../memory/manager.js';
 import { createRemotesRegistry } from '../remotes/registry.js';
 import { FileSecretStore } from '../secrets/file-store.js';
 import { ChatEventBus } from './events.js';
-import { ChatManager, effectiveSessionModel } from './manager.js';
+import { ChatManager, effectiveSessionModel, effectiveSessionReasoningEffort } from './manager.js';
 
 /**
  * A `config.defaultModel` pin can name weights that never landed — first-run
@@ -35,6 +35,33 @@ const cleanups: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
   while (cleanups.length > 0) await cleanups.pop()?.();
+});
+
+describe('effectiveSessionReasoningEffort', () => {
+  const config = { defaultReasoningEffort: { 'llama-cpp': 'medium' } };
+
+  it('keeps an effort chosen for this thread over the gezel and the install', () => {
+    expect(
+      effectiveSessionReasoningEffort({
+        record: {
+          providerName: 'llama-cpp',
+          reasoningEffort: 'low',
+          reasoningEffortSource: 'chosen',
+        },
+        frontmatterEffort: 'high',
+        config,
+      }),
+    ).toBe('low');
+  });
+
+  it('follows the live settings over the default a thread was opened with', () => {
+    const record = { providerName: 'llama-cpp' as const, reasoningEffort: 'low' };
+    expect(effectiveSessionReasoningEffort({ record, frontmatterEffort: 'high', config })).toBe(
+      'high',
+    );
+    expect(effectiveSessionReasoningEffort({ record, config })).toBe('medium');
+    expect(effectiveSessionReasoningEffort({ record, config: {} })).toBe('low');
+  });
 });
 
 describe('effectiveSessionModel', () => {

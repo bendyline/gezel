@@ -42,11 +42,16 @@ export const BUILTIN_TOOLSETS: BuiltinToolsetGroup[] = [
     id: 'workspace-fs-read',
     name: 'Workspace File Reading',
     description:
-      "Read, list, search, and diff files in the project workspace, and retrieve a referenced tracked issue's durable metadata. Mirrors Node's `fs` reads plus content/glob search. Diagnose-only — pair with `workspace-fs-write` to actually mutate.",
+      "Read, list, search, and diff files in the project workspace, look at its pictures, and retrieve a referenced tracked issue's durable metadata. Mirrors Node's `fs` reads plus content/glob search. Diagnose-only — pair with `workspace-fs-write` to actually mutate.",
+    // Looking at a picture in the folder is a read. With the reader only in
+    // `images`, a Builder asked what a chess board showed had no way to see
+    // it (Terminal-Bench chess-best-move, 2026-12-08). A session whose model
+    // cannot see images has it withheld by its provider.
     tools: [
       'list_dir',
       'read_file',
       'read_files',
+      'read_image_as_base64',
       'stat',
       'validate',
       'grep_files',
@@ -320,8 +325,9 @@ export const BUILTIN_TOOLSETS: BuiltinToolsetGroup[] = [
     id: 'code-execution',
     name: 'Code Execution',
     description:
-      'Run Node scripts, npm install, run package scripts, invoke npx. Sandboxed to the project workspace.',
+      'Run Node scripts, npm install, run package scripts, invoke npx. Sandboxed to the project workspace. At Unrestricted, also run shell commands as you (`run_command`).',
     tools: [
+      'run_command',
       'run_nodejs_script',
       'derive_file',
       'npm_install',
@@ -456,5 +462,8 @@ export const BUILTIN_TOOLSETS: BuiltinToolsetGroup[] = [
 
 /** Built-in tool name → the group that carries it. */
 export const BUILTIN_TOOL_TO_GROUP = new Map<string, BuiltinToolsetGroup>(
-  BUILTIN_TOOLSETS.flatMap((g) => g.tools.map((toolName) => [toolName, g] as const)),
+  // A tool in two groups (`read_image_as_base64`) belongs to the first.
+  [...BUILTIN_TOOLSETS]
+    .reverse()
+    .flatMap((g) => g.tools.map((toolName) => [toolName, g] as const)),
 );

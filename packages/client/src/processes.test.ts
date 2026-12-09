@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   isGezelEngineCommand,
@@ -6,6 +9,67 @@ import {
   parseWindowsProcessSnapshot,
   stopProcessByPid,
 } from './processes.js';
+
+async function fakeProcTable(
+  rows: Array<{ pid: number; stat: string; cmdline?: string }>,
+): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'gezel-proc-'));
+  await writeFile(join(root, 'uptime'), '1.00 1.00\n');
+  for (const row of rows) {
+    await mkdir(join(root, String(row.pid)));
+    await writeFile(join(root, String(row.pid), 'stat'), row.stat);
+    if (row.cmdline !== undefined)
+      await writeFile(join(root, String(row.pid), 'cmdline'), row.cmdline);
+  }
+  return root;
+}
+
+describe('Linux without ps', () => {
+  const missingPs = vi.fn(async () => {
+    throw Object.assign(new Error('spawn /bin/ps ENOENT'), { code: 'ENOENT' });
+  });
+
+  it('reads the process table from /proc when ps is not installed', async () => {
+    const root = await fakeProcTable([
+      { pid: 1, stat: '1 (tini) S 0 1 1 0 -1 4194560', cmdline: '/usr/bin/tini\0--\0gezel\0' },
+      {
+        pid: 42,
+        stat: '42 (gezel-llama-se) S 1 42 42 0 -1 4194560',
+        cmdline: '/opt/gezel/bin/gezel-llama-server\0--model\0/m/a b.gguf\0',
+      },
+      // comm may itself hold a space and a ')'.
+      { pid: 77, stat: '77 (odd) name) R 42 77 77 0 -1 4194560', cmdline: '' },
+      { pid: 2, stat: '2 (kthreadd) S 0 0 0 0 -1 2129984' },
+    ]);
+    try {
+      await expect(
+        listProcessSnapshots({ platform: 'linux', run: missingPs, procRoot: root }),
+      ).resolves.toEqual([
+        { pid: 1, ppid: 0, command: '/usr/bin/tini -- gezel' },
+        { pid: 2, ppid: 0, command: '[kthreadd]' },
+        { pid: 42, ppid: 1, command: '/opt/gezel/bin/gezel-llama-server --model /m/a b.gguf' },
+        { pid: 77, ppid: 42, command: '[odd) name]' },
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('still reports a missing ps on macOS, which always has one', async () => {
+    await expect(listProcessSnapshots({ platform: 'darwin', run: missingPs })).rejects.toThrow(
+      'ENOENT',
+    );
+  });
+
+  it('does not hide a ps that ran and failed', async () => {
+    const failing = vi.fn(async () => {
+      throw Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' });
+    });
+    await expect(listProcessSnapshots({ platform: 'linux', run: failing })).rejects.toThrow(
+      'timed out',
+    );
+  });
+});
 
 describe('cross-platform process snapshots', () => {
   it('identifies engine processes without matching wrappers that only mention a binary', () => {

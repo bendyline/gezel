@@ -37,6 +37,7 @@ import type { ChatTarget } from '../openai-compat/chat-target.js';
 import { engineFailure } from '../openai-compat/engine-failure.js';
 import {
   overlayOpenAiRequestTuning,
+  thinkingOutsideReplyCap,
   unrequestedReasoningAllowance,
 } from '../openai-compat/request-tuning.js';
 import {
@@ -465,6 +466,7 @@ export function v1ChatRoutes(ctx: ServiceContext, opts: V1ChatRoutesOptions = {}
         ...(tuning ? { tuning } : {}),
         ...(parsed.reasoning_effort ? { reasoningEffort: parsed.reasoning_effort } : {}),
         ...(reasoningAllowanceTokens !== undefined ? { reasoningAllowanceTokens } : {}),
+        ...(thinkingOutsideReplyCap(parsed) ? { thinkingOutsideReplyCap: true } : {}),
         ...(defaults && supportingBehaviors
           ? { profile: profileForCallerOwnedInference(defaults.profile) }
           : {}),

@@ -356,6 +356,12 @@ export const CONDITIONALLY_REGISTERED_TOOLS = {
   type_live_page: { envVar: 'GEZEL_WEB_ACTING_ENABLED', envValue: '1', modelFacing: true },
   choose_live_page: { envVar: 'GEZEL_WEB_ACTING_ENABLED', envValue: '1', modelFacing: true },
   close_live_page: { envVar: 'GEZEL_WEB_ACTING_ENABLED', envValue: '1', modelFacing: true },
+  // A shell command run as the person — registered only for a session the
+  // security level lets run commands as the person (`allowAgentShell`), in
+  // a folder gezels may write, and never where a cloud model would read data
+  // kept on this computer (the chat manager sets GEZEL_AGENT_SHELL; the
+  // route checks every rule again). ADR 0039.
+  run_command: { envVar: 'GEZEL_AGENT_SHELL', envValue: '1', modelFacing: true },
 } as const;
 
 /**

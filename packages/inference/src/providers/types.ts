@@ -79,6 +79,13 @@ export interface SessionOpts {
    */
   reasoningAllowanceTokens?: number;
   /**
+   * The caller's reply cap is for the visible reply: a capped request that
+   * leaves thinking on gets the model's thinking budget outside the cap.
+   * Set by the `/v1` chat route; llama-cpp and mlx honor it, other providers
+   * ignore it.
+   */
+  thinkingOutsideReplyCap?: boolean;
+  /**
    * OpenAI only: pre-seed the session with a `previous_response_id` so the
    * next turn continues a server-side conversation instead of starting fresh.
    */

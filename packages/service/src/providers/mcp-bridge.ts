@@ -154,6 +154,9 @@ export const TOOL_TIMEOUT_MS: Record<string, number> = {
   run_playwright_script: 15 * 60 * 1000,
   run_nodejs_script: 10 * 60 * 1000,
   run_npx: 10 * 60 * 1000,
+  // `run_command`: just past its own 60-minute ceiling, so the route's
+  // timeout (which stops the process tree) always reports first.
+  run_command: 61 * 60 * 1000,
   npm_install: 10 * 60 * 1000,
   extract_archive: 10 * 60 * 1000,
   render_image: 10 * 60 * 1000,

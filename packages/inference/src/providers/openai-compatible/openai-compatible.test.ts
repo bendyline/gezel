@@ -3,6 +3,7 @@ import { type IncomingMessage, type Server, type ServerResponse, createServer } 
 import type { AddressInfo } from 'node:net';
 import type { ModelServer } from '@bendyline/gezel';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { SessionOpts } from '../types.js';
 import { buildModelServerConnection } from './build-provider.js';
 import { suggestModelServerFlavor } from './flavors.js';
 import { MODEL_SERVER_DEFAULT_CONTEXT_WINDOW } from './provider.js';
@@ -378,5 +379,98 @@ describe('a model server end to end', () => {
     const err = (await connection.listModels().catch((e: unknown) => e)) as Error;
     expect(err.message).toContain('refused the API key');
     expect(err.message).not.toContain('sk-wrong');
+  });
+});
+
+describe('which models on a model server are sent images', () => {
+  /** Recorded 2026-12-08 from llama-server b12977 started without a vision projector. */
+  const TEXT_ONLY = readFileSync(
+    new URL('./__fixtures__/llama-cpp/models-llama-server.json', import.meta.url),
+    'utf8',
+  );
+  /** Recorded 2026-12-08 from the same server started with Qwen4's `--mmproj`. */
+  const SEES_IMAGES = readFileSync(
+    new URL('./__fixtures__/llama-cpp/models-llama-server-mmproj.json', import.meta.url),
+    'utf8',
+  );
+  /** A gateway that lists models without saying what they take. */
+  const SAYS_NOTHING = readFileSync(
+    new URL('./__fixtures__/generic/models.json', import.meta.url),
+    'utf8',
+  );
+  const MODEL = 'qwen4-35b-a3b-q4';
+
+  const serving = (listing: string, models?: ModelServer['models']) =>
+    buildModelServerConnection({
+      server: {
+        id: 'box',
+        name: 'Box',
+        baseUrl: 'http://127.0.0.1:9/v1',
+        flavor: 'llama-cpp',
+        ...(models ? { models } : {}),
+      },
+      apiKey: KEY,
+      baseFetch: (async (input: Parameters<typeof fetch>[0]) =>
+        String(input).endsWith('/v1/models')
+          ? new Response(listing, { status: 200, headers: { 'content-type': 'application/json' } })
+          : new Response('', { status: 404 })) as typeof fetch,
+    });
+
+  const sessionSees = async (connection: ReturnType<typeof serving>, model: string) => {
+    const session = await connection.provider(model).createSession({ systemMessage: 'sys' });
+    const sees = session.supportsImageInput;
+    await session.disconnect();
+    return sees;
+  };
+
+  it('follows the server’s own model list', async () => {
+    const textOnly = serving(TEXT_ONLY);
+    expect(await sessionSees(textOnly, MODEL)).toBe(false);
+    expect(textOnly.imagesFor(MODEL)).toEqual({ enabled: false, source: 'server' });
+
+    const seesImages = serving(SEES_IMAGES);
+    expect(await sessionSees(seesImages, MODEL)).toBe(true);
+    expect(seesImages.imagesFor(MODEL)).toEqual({ enabled: true, source: 'server' });
+  });
+
+  it('offers the picture reader only to a model the server says sees images', async () => {
+    const offered = async (connection: ReturnType<typeof serving>) => {
+      let seen: SessionOpts | undefined;
+      const session = await connection.provider(MODEL).createSession({
+        systemMessage: 'sys',
+        toolAllowlist: new Set(['read_file', 'read_image_as_base64']),
+        toolExecutorFactory: async (options) => {
+          seen = options;
+          return {
+            isEmpty: () => true,
+            getOpenAITools: () => [],
+            hasTool: () => false,
+            hasCallableRestriction: () => false,
+            isRestrictedFromCalling: () => false,
+            callTool: async () => '',
+            callToolRich: async () => ({ text: '' }),
+            stop: async () => {},
+          } as never;
+        },
+      });
+      await session.disconnect();
+      return seen!.toolAllowlist!.has('read_image_as_base64');
+    };
+    expect(await offered(serving(TEXT_ONLY))).toBe(false);
+    expect(await offered(serving(SEES_IMAGES))).toBe(true);
+  });
+
+  it('keeps images off when the server says nothing, and lets the person decide either way', async () => {
+    const quiet = serving(SAYS_NOTHING);
+    const quietModel = 'ghost-local/qwen3.8:27b';
+    expect(await sessionSees(quiet, quietModel)).toBe(false);
+    expect(quiet.imagesFor(quietModel)).toEqual({ enabled: false, source: 'none' });
+
+    const chosen = serving(SAYS_NOTHING, { [quietModel]: { images: true } });
+    expect(await sessionSees(chosen, quietModel)).toBe(true);
+
+    const refused = serving(SEES_IMAGES, { [MODEL]: { images: false } });
+    expect(await sessionSees(refused, MODEL)).toBe(false);
+    expect(refused.imagesFor(MODEL)).toEqual({ enabled: false, source: 'person' });
   });
 });

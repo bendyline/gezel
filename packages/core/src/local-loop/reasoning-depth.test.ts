@@ -4,7 +4,10 @@ import {
   REASONING_DEPTH_TEMPLATE_KWARGS,
   alignReasoningDepthWithThinkingSwitch,
   constrainedTurnReasoningDepth,
+  declaredReasoningDepthKwarg,
   downgradeReasoningDepthKwargs,
+  matchReasoningEffortLevel,
+  reasoningEffortRank,
 } from './reasoning-depth.js';
 
 describe('downgradeReasoningDepthKwargs', () => {
@@ -176,7 +179,10 @@ describe('alignReasoningDepthWithThinkingSwitch', () => {
       chat_template_kwargs: { enable_thinking: true, reasoning_effort: 'medium' },
     };
     expect(alignReasoningDepthWithThinkingSwitch(body)).toEqual([]);
-    expect(body.chat_template_kwargs).toEqual({ enable_thinking: true, reasoning_effort: 'medium' });
+    expect(body.chat_template_kwargs).toEqual({
+      enable_thinking: true,
+      reasoning_effort: 'medium',
+    });
   });
 
   it('leaves models whose templates accept the pairing exactly as written', () => {
@@ -198,5 +204,59 @@ describe('alignReasoningDepthWithThinkingSwitch', () => {
   it('tolerates a body with no model or no kwargs', () => {
     expect(alignReasoningDepthWithThinkingSwitch({ max_tokens: 1 })).toEqual([]);
     expect(alignReasoningDepthWithThinkingSwitch({ model: 'qwen4-35b-a3b-q4' })).toEqual([]);
+  });
+});
+
+describe('matchReasoningEffortLevel', () => {
+  // Qwen4's template accepts exactly these, and raises on anything else.
+  const qwen4 = ['xhigh', 'high', 'low', 'off'];
+
+  it('uses a level the model has by name', () => {
+    expect(matchReasoningEffortLevel('xhigh', qwen4)).toBe('xhigh');
+    expect(matchReasoningEffortLevel('LOW', qwen4)).toBe('low');
+  });
+
+  it('clamps down to the nearest thinking level, as cloud efforts clamp', () => {
+    expect(matchReasoningEffortLevel('medium', qwen4)).toBe('low');
+    expect(matchReasoningEffortLevel('max', qwen4)).toBe('xhigh');
+  });
+
+  it('never lands a request to think on the off level', () => {
+    expect(matchReasoningEffortLevel('minimal', qwen4)).toBe('low');
+    expect(matchReasoningEffortLevel('low', ['off', 'high', 'xhigh'])).toBe('high');
+  });
+
+  it('lands a request not to think on the off level, whatever the template calls it', () => {
+    expect(matchReasoningEffortLevel('none', qwen4)).toBe('off');
+    expect(matchReasoningEffortLevel('off', ['none', 'high'])).toBe('none');
+    // No off level: the least thinking the model has.
+    expect(matchReasoningEffortLevel('none', ['high', 'low', 'medium'])).toBe('low');
+  });
+
+  it('matches a name outside the scale only by name', () => {
+    expect(matchReasoningEffortLevel('deep', ['low', 'deep'])).toBe('deep');
+    expect(matchReasoningEffortLevel('turbo', ['low', 'high'])).toBeUndefined();
+  });
+
+  it('finds nothing in an empty or unranked list', () => {
+    expect(matchReasoningEffortLevel('high', [])).toBeUndefined();
+    expect(matchReasoningEffortLevel('high', ['deep'])).toBeUndefined();
+  });
+});
+
+describe('reasoningEffortRank / declaredReasoningDepthKwarg', () => {
+  it('puts off and none at the floor of the scale', () => {
+    expect(reasoningEffortRank('off')).toBe(0);
+    expect(reasoningEffortRank('none')).toBe(0);
+    expect(reasoningEffortRank('xhigh')).toBeGreaterThan(reasoningEffortRank('high')!);
+    expect(reasoningEffortRank('ultra')).toBeUndefined();
+  });
+
+  it('names the depth variable a template declares', () => {
+    expect(declaredReasoningDepthKwarg({ enable_thinking: true, reasoning_strength: 'high' })).toBe(
+      'reasoning_strength',
+    );
+    expect(declaredReasoningDepthKwarg({ enable_thinking: true })).toBeUndefined();
+    expect(declaredReasoningDepthKwarg(undefined)).toBeUndefined();
   });
 });

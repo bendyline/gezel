@@ -202,6 +202,11 @@ export class StreamingReasoningSplit {
     this.inReasoning = this.enabled && opts.opensInReasoning;
   }
 
+  /** Whether the stream is inside a reasoning block now. */
+  get insideReasoning(): boolean {
+    return this.inReasoning;
+  }
+
   push(chunk: string): ReasoningSplitChunk {
     if (!this.enabled) return { visible: chunk, reasoning: '' };
     this.buffer += chunk;

@@ -196,14 +196,34 @@ export class ToolFailureTracker {
         transportFailure: true,
       };
     }
-    const fails = (this.failures.get(toolName) ?? 0) + 1;
-    this.failures.set(toolName, fails);
     const identical =
       this.lastFailureOutput.get(toolName) === output
         ? (this.identicalFailures.get(toolName) ?? 1) + 1
         : 1;
     this.identicalFailures.set(toolName, identical);
     this.lastFailureOutput.set(toolName, output);
+    if (isCommandExitFailure(toolName, output)) {
+      // The tool worked: the command ran, and its exit code and output are the
+      // result. Edit, build, test makes a new one each time, so only an exact
+      // repeat counts toward the stop. A Qwen4 run compiling a C extension hit
+      // a missing header, a type error, an import error and a segfault, editing
+      // between each, and was stopped as five failures (Terminal-Bench,
+      // 2026-12-08).
+      this.failures.set(toolName, 0);
+      if (identical >= this.hardAbortAt) {
+        return { output, shouldAbort: true, count: identical };
+      }
+      if (identical >= this.softWarningAt) {
+        return {
+          output: `${output}\n\n[runtime] This command failed the same way ${identical} times in a row. Running it again will not change the result: change the code, the command or the approach first.`,
+          shouldAbort: false,
+          count: identical,
+        };
+      }
+      return { output, shouldAbort: false, count: identical };
+    }
+    const fails = (this.failures.get(toolName) ?? 0) + 1;
+    this.failures.set(toolName, fails);
     // A tool may label a stale reference as non-retryable while still
     // offering a different recovery tool (for example list_projects or
     // start_project). Give the model one chance to follow that route, but
@@ -559,6 +579,13 @@ function isFailureOutput(output: string): boolean {
     isGroundingRequiredWriteFailure(trimmed) ||
     isDraftPlanGateFailure('', trimmed)
   );
+}
+
+/** `run_command`'s heading for a command that ran and exited nonzero (mcp `formatRunCommandResult`). */
+function isCommandExitFailure(toolName: string, output: string): boolean {
+  if (toolName !== 'run_command') return false;
+  const heading = output.trimStart().split('\n', 1)[0] ?? '';
+  return /^(?:ERROR:\s*)?✗ \$ .* failed \(exit -?\d+\)\s*$/.test(heading);
 }
 
 function isTransportFailureOutput(output: string): boolean {

@@ -43,6 +43,8 @@ export const CODEX_CLI_EXCLUDED_MCP_TOOLS = [
   // `run_npx` and `list_package_scripts` stay advertised for the same reason
   // as on the Claude CLI: they write the run receipts a `commandEvidence`
   // gate checks, and a shell run leaves none (see the Claude list's header).
+  // `run_command` is Gezel's own shell, never offered beside Codex's.
+  'run_command',
   'npm_install',
   'run_nodejs_script',
   'run_playwright_script',

@@ -80,6 +80,7 @@ Deployer settings read at boot:
 | `GEZEL_ALLOWED_HOSTS` | hostnames the container listener answers (a TLS proxy in front) |
 | `GEZEL_LAN=plain-http` | answer LAN IP addresses over plain HTTP |
 | `GEZEL_TRUST_PROXY=1` | count sign-in failures by `X-Forwarded-For` |
+| `GEZEL_UNATTENDED=1` | a daemon for runs nobody watches (a benchmark, a CI job): no memory reading, indexing, downloads, schedules or night work of its own (`unattended.ts`) |
 
 ## The entrypoint
 

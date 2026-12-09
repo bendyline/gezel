@@ -113,6 +113,21 @@ export function unrequestedReasoningAllowance(req: ChatCompletionRequest): numbe
 }
 
 /**
+ * Whether a request's reply cap is for the visible reply alone: it caps its
+ * reply and leaves thinking on. An app's `max_tokens` is sized for what it
+ * will read, and it cannot know how long a local model thinks first, so the
+ * engine budgets the thinking outside the cap instead of returning a reply
+ * cut off inside it. OpenAI counts reasoning in `max_completion_tokens`;
+ * Gezel's on-device engines do not, because their thinking has its own
+ * budget. A request that turns thinking off is left alone here (see
+ * {@link unrequestedReasoningAllowance} for models that think anyway).
+ */
+export function thinkingOutsideReplyCap(req: ChatCompletionRequest): boolean {
+  const replyCap = req.max_completion_tokens ?? req.max_tokens;
+  return replyCap !== undefined && !disablesThinking(req.reasoning_effort);
+}
+
+/**
  * Ollama's per-request `options` block, overlaid the same way. Only the
  * sampling-shaped keys are honored; engine-level knobs (`num_ctx`,
  * `num_thread`, …) are ignored — the engine pool owns those.

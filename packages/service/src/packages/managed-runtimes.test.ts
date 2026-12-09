@@ -2,6 +2,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   adoptPackagedPnpm,
+  childNodeCommand,
   discoverManagedScriptRuntimes,
   ensureBundledNodeOnPath,
 } from './managed-runtimes.js';
@@ -101,5 +102,40 @@ describe('adoptPackagedPnpm', () => {
       expect(adoptPackagedPnpm({ env, ...deps })).toBeUndefined();
       expect(env.GEZEL_PNPM_PATH).toBeUndefined();
     }
+  });
+});
+
+describe('childNodeCommand', () => {
+  it('uses the runtime a launcher pinned', () => {
+    expect(
+      childNodeCommand({
+        env: { GEZEL_NODE_PATH: '/home/a/.gezel/bin/node' },
+        execPath: '/usr/bin/node',
+        exists: () => true,
+      }),
+    ).toBe('/home/a/.gezel/bin/node');
+  });
+
+  it("uses the daemon's own Node when nothing is pinned, so no PATH lookup is needed", () => {
+    expect(
+      childNodeCommand({ env: {}, execPath: '/opt/gezel/node/bin/node', isElectron: false }),
+    ).toBe('/opt/gezel/node/bin/node');
+  });
+
+  it('passes over a pinned runtime that is not there', () => {
+    expect(
+      childNodeCommand({
+        env: { GEZEL_NODE_PATH: '/gone/node' },
+        execPath: '/usr/bin/node',
+        isElectron: false,
+        exists: () => false,
+      }),
+    ).toBe('/usr/bin/node');
+  });
+
+  it('falls back to node on PATH inside Electron, whose binary is the app', () => {
+    expect(
+      childNodeCommand({ env: {}, execPath: '/Applications/Gezel.app/Gezel', isElectron: true }),
+    ).toBe('node');
   });
 });

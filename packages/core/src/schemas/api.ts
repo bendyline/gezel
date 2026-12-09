@@ -5195,6 +5195,33 @@ export const RunNpxResponseSchema = RunWorkspaceCommandResponseSchema;
 export type RunNpxResponse = z.infer<typeof RunNpxResponseSchema>;
 
 /**
+ * Longest command `run_command` accepts. Generous on purpose: a model writes
+ * files with heredocs, and a cut command would run a different program.
+ */
+export const RUN_COMMAND_MAX_CHARS = 200_000;
+
+/** A gezel's shell command (`run_command`, ADR 0039). Session callers only. */
+export const RunCommandRequestSchema = z.object({
+  command: z.string().min(1).max(RUN_COMMAND_MAX_CHARS),
+  /** A folder inside the workspace to run in, relative to its root. */
+  cwd: z.string().optional(),
+  timeoutMs: z.number().int().positive().optional(),
+  gezelId: z.string().optional(),
+  sessionId: z.string().optional(),
+  taskRef: z.string().optional(),
+  stepId: z.string().optional(),
+});
+export type RunCommandRequest = z.infer<typeof RunCommandRequestSchema>;
+export const RunCommandResponseSchema = RunWorkspaceCommandResponseSchema.extend({
+  /** The folder the command ran in, relative to the workspace root. */
+  cwd: z.string().optional(),
+  durationMs: z.number().optional(),
+  /** Damage the command did to the computer that later commands would trip over, and the repair. */
+  notice: z.string().optional(),
+});
+export type RunCommandResponse = z.infer<typeof RunCommandResponseSchema>;
+
+/**
  * Aggregated approval state for a project — what the user has explicitly
  * approved or declined for `npm_install`, `run_package_script`, and
  * `run_npx`. Powers the per-project Approvals UI: the user can see at

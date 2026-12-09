@@ -98,6 +98,28 @@ export interface SendAndWaitOpts {
    */
   classifierText?: string;
   timeoutMs?: number;
+  /**
+   * Tool-call rounds this turn may take before it stops as a runaway
+   * (`toolRoundLimit` in local-turn-policy.ts). Unset means the ordinary
+   * cap; an unattended session passes `UNATTENDED_TOOL_ROUNDS`.
+   */
+  maxToolRounds?: number;
+  /**
+   * No one checks or answers between turns (`gezel run --unattended`). The
+   * file-turn modes read from the request's wording (write this file now,
+   * repair it, edit that source) stay off: each narrows the tools and ends
+   * the turn once a write lands, so a validator or the person can respond,
+   * and in an unattended run that ending ends the whole run. A Terminal-Bench
+   * run ended on a half-written R file (2026-12-08).
+   */
+  unattended?: boolean;
+  /**
+   * Receives the turn as the model saw it (`TurnTraceEvent`): every message
+   * added to the transcript, and each engine call's timing and token counts.
+   * A session asked to record its trajectory passes it; providers that do
+   * not trace ignore it.
+   */
+  trace?: (event: TurnTraceEvent) => void;
   attachments?: ImageAttachment[];
   /**
    * Continue an externally-owned tool loop from the `tool` entry already at
@@ -527,6 +549,36 @@ export interface ToolSurfaceSize {
  * system bands — in exactly the shape `SessionOpts.priorMessages` takes back.
  * See {@link LLMSession.getWireTranscript}.
  */
+/** A message added to a session's transcript, in the shape a trace records it. */
+export type TraceMessage =
+  | { role: 'system' | 'user'; content: string }
+  | {
+      role: 'assistant';
+      content: string;
+      toolCalls?: Array<{ id: string; name: string; arguments: string }>;
+    }
+  | { role: 'tool'; toolCallId: string; content: string };
+
+/**
+ * One event of a traced turn (`SendAndWaitOpts.trace`). `message` is what was
+ * added to the transcript, in order: the request, the model's replies with
+ * their tool calls, the tool results as the model was shown them, and any
+ * note the runtime added. `model_call` follows each engine response, before
+ * the reply it produced is added. `compaction` says older history was
+ * replaced by a summary, which later calls see instead.
+ */
+export type TurnTraceEvent =
+  | { kind: 'message'; at: number; message: TraceMessage }
+  | {
+      kind: 'model_call';
+      at: number;
+      durationMs: number;
+      reasoning?: string;
+      finishReason?: string;
+      usage?: { promptTokens: number; completionTokens: number; cachedTokens?: number };
+    }
+  | { kind: 'compaction'; at: number; replacedMessages: number; summary: string };
+
 export type WireTranscriptEntry =
   | { role: 'user' | 'assistant'; content: string }
   | { role: 'assistant'; content: string; toolCalls: ExternalToolCall[] }

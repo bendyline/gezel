@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -15,6 +16,8 @@ export type ProcessCommandRunner = (command: string, args: string[]) => Promise<
 export interface ListProcessSnapshotsOptions {
   platform?: NodeJS.Platform;
   run?: ProcessCommandRunner;
+  /** Where Linux keeps its process table, for the fallback when `ps` is missing. */
+  procRoot?: string;
 }
 
 export interface StopProcessByPidOptions {
@@ -81,9 +84,53 @@ export async function listProcessSnapshots(
   }
   if (platform === 'darwin' || platform === 'linux') {
     const run = options.run ?? runProcessCommand;
-    return parseUnixProcessSnapshot(await run('/bin/ps', ['-axo', 'pid=,ppid=,command=']));
+    try {
+      return parseUnixProcessSnapshot(await run('/bin/ps', ['-axo', 'pid=,ppid=,command=']));
+    } catch (error) {
+      // Slim Linux images ship no procps, and an npm install runs wherever
+      // Node does: a Terminal-Bench task container skipped the startup engine
+      // sweep on `spawn /bin/ps ENOENT` (2026-12-09). The kernel's own table
+      // answers the same question there.
+      if (platform !== 'linux' || (error as NodeJS.ErrnoException)?.code !== 'ENOENT') throw error;
+      return readLinuxProcessSnapshot(options.procRoot);
+    }
   }
   return [];
+}
+
+/**
+ * Read `(pid, ppid, command)` from `/proc`, in the shape `ps -axo
+ * pid=,ppid=,command=` prints: the argv joined by spaces, or `[comm]` for a
+ * process without one (a kernel thread or a zombie). A process that exits
+ * while it is being read is left out.
+ */
+export async function readLinuxProcessSnapshot(procRoot = '/proc'): Promise<ProcessSnapshot[]> {
+  const entries = await readdir(procRoot);
+  const rows = await Promise.all(
+    entries
+      .filter((name) => /^\d+$/.test(name))
+      .map(async (name): Promise<ProcessSnapshot | null> => {
+        const pid = Number.parseInt(name, 10);
+        const stat = await readFile(join(procRoot, name, 'stat'), 'utf8').catch(() => null);
+        if (!stat) return null;
+        // comm may hold spaces and parentheses; the fields after its last ')' are state, ppid, ...
+        const close = stat.lastIndexOf(')');
+        if (close < 0) return null;
+        const ppid = Number.parseInt(
+          stat
+            .slice(close + 2)
+            .trim()
+            .split(/\s+/)[1] ?? '',
+          10,
+        );
+        if (!Number.isInteger(ppid)) return null;
+        const argv = await readFile(join(procRoot, name, 'cmdline'), 'utf8').catch(() => '');
+        const command = argv.replace(/\0+$/, '').split('\0').join(' ').trim();
+        const comm = stat.slice(stat.indexOf('(') + 1, close);
+        return { pid, ppid, command: command || `[${comm}]` };
+      }),
+  );
+  return rows.filter((row): row is ProcessSnapshot => row !== null).sort((a, b) => a.pid - b.pid);
 }
 
 /**

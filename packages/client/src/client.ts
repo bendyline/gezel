@@ -10,6 +10,7 @@ export { GezelApiError, apiErrorMessage } from './api-error.js';
 import type {
   ModelServerFlavor,
   ModelServerModelSettings,
+  ModelServerModelSettingsPatch,
   ModelServerProbe,
   ModelServerProbeStage,
 } from '@bendyline/gezel';
@@ -522,7 +523,7 @@ import type {
   WritableReportKind,
   WritePromptDraftContentResponse,
 } from '@bendyline/gezel';
-import type { ChatEvent } from '@bendyline/gezel';
+import type { AtifTrajectory, ChatEvent } from '@bendyline/gezel';
 import { parseTaskRef } from '@bendyline/gezel/base';
 import type {
   EvalCatalog,
@@ -860,7 +861,8 @@ export interface ModelServerWriteRequest {
   restrictPersonalData?: boolean | null;
   /** SHA-256 fingerprint of a self-signed certificate the person confirmed. */
   confirmCertificate?: string | null;
-  models?: Record<string, ModelServerModelSettings | null>;
+  /** Merged by model id and field: `null` for a model removes its settings, for a field clears it. */
+  models?: Record<string, ModelServerModelSettingsPatch | null>;
 }
 
 export interface ModelServerTestResult {
@@ -4283,6 +4285,19 @@ export class GezelClient {
   }
 
   /**
+   * A session's turns as an ATIF trajectory (Harbor's `trajectory.json`),
+   * for a session opened with `recordTrajectory: true`. `settle` waits for a
+   * turn in flight to end so the trajectory is complete.
+   */
+  getChatSessionTrajectory(
+    sessionId: string,
+    opts?: { settle?: boolean },
+  ): Promise<AtifTrajectory> {
+    const qs = opts?.settle ? '?settle=1' : '';
+    return this.request('GET', `/api/sessions/${encodeURIComponent(sessionId)}/trajectory${qs}`);
+  }
+
+  /**
    * Snapshot of the freshly-computed system prompt + the metadata that
    * drove how it was built + the recent message thread. Used by the
    * UI's debug-mode "copy debug bundle" button. `atTimestamp` (the
@@ -7562,6 +7577,33 @@ export class GezelClient {
     },
   ): Promise<RunWorkspaceCommandResult & { resolvedBinPath?: string }> {
     return this.request('POST', `/api/projects/${encodeURIComponent(id)}/run-npx`, body);
+  }
+
+  /**
+   * Run a shell command in the project's workspace as the person
+   * (`run_command`, ADR 0039). Gezel session tokens only, and only where the
+   * security level lets models run commands; `signal` stops the command.
+   */
+  runCommand(
+    id: string,
+    body: {
+      command: string;
+      cwd?: string;
+      timeoutMs?: number;
+      gezelId?: string;
+      sessionId?: string;
+      taskRef?: string;
+      stepId?: string;
+    },
+    opts: { signal?: AbortSignal } = {},
+  ): Promise<RunWorkspaceCommandResult & { cwd?: string; durationMs?: number; notice?: string }> {
+    return this.request(
+      'POST',
+      `/api/projects/${encodeURIComponent(id)}/run-command`,
+      body,
+      undefined,
+      opts.signal,
+    );
   }
 
   listWorkspaceWrites(

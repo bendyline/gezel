@@ -24,7 +24,7 @@ import type {
 import { buildTurnUsage } from '@bendyline/gezel-inference/internal/providers/usage-builder';
 import type OpenAI from 'openai';
 import { type ApiObservationContext, apiToolSurface, observeApiStream } from './api-observation.js';
-import { CLOUD_TOOL_ROUND_LIMIT } from './cloud-tool-limits.js';
+import { cloudToolRoundLimit } from './cloud-tool-limits.js';
 import { HOSTED_PROVIDER_DEFAULT_MODELS } from './hosted-default-models.js';
 import { McpBridgePool } from './mcp-bridge-pool.js';
 import {
@@ -311,7 +311,7 @@ export class OpenAISession extends StreamingSessionBase implements LLMSession {
     const totalUsage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
     try {
       // Hard bound on tool-call loops so a runaway model can't hang forever.
-      for (let turn = 0; turn < CLOUD_TOOL_ROUND_LIMIT; turn++) {
+      for (let turn = 0; turn < cloudToolRoundLimit(opts?.maxToolRounds); turn++) {
         if (budget.expired()) {
           throw new Error(
             `[openai] timed out after ${Math.round((opts?.timeoutMs ?? 120_000) / 1000)}s`,

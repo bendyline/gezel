@@ -171,6 +171,13 @@ export const ReasoningBlockSchema = z
       .describe(
         "Chat-template variables that drive this model's reasoning depth, forwarded verbatim as `chat_template_kwargs` on local engines. The names are the model's own — GPT-OSS reads `reasoning_effort`, Muse Glimmer reads `reasoning_strength` (low|medium|high|xhigh) — so the manifest declares them rather than the runtime guessing. Lives under `reasoning` (not `engine`) because depth is a per-request choice a tuning profile overrides: `thinking-coding` can ask for xhigh while `instruct` asks for low. Cloud providers ignore it; use `reasoning.effort` there.",
       ),
+    effortLevels: z
+      .array(z.string().min(1))
+      .min(1)
+      .optional()
+      .describe(
+        "Every value this model's reasoning-depth template variable (the `reasoning_effort` or `reasoning_strength` in `templateKwargs`) accepts, in any order. A person's reasoning effort is written onto that variable as the nearest of these on the usual scale (none, minimal, low, medium, high, xhigh, max; `off` counts as none), so the template is never sent a value it refuses. A level that means no thinking also turns `enableThinking` off, and any other level turns it on. A value outside the scale is used only when asked for by name. Unset: the values the base tuning and its profiles already send.",
+      ),
   })
   .describe('Reasoning controls.');
 export type ReasoningBlock = z.infer<typeof ReasoningBlockSchema>;

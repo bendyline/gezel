@@ -123,6 +123,12 @@ const HistoryEventKinds = [
   'workspace.npx.run',
   'workspace.npx.declined',
   /**
+   * A gezel ran a shell command through `run_command` (ADR 0039). `details`
+   * carries `{ command, cwd, exitCode, durationMs, timedOut }`, the session,
+   * task and step it ran for, and the tails of its output.
+   */
+  'workspace.command.run',
+  /**
    * The user typed a command into the in-chat terminal and it ran. Distinct
    * from `workspace.script.run` / `workspace.npx.run`, which fire when a
    * gezel invokes those tools via MCP — `terminal.command.run` always

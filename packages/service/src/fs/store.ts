@@ -137,6 +137,7 @@ import {
   seedCharacter,
   serializeGezelMarkdown,
 } from '@bendyline/gezel';
+import type { TrajectoryEvent } from '@bendyline/gezel';
 import { copyFileAtomic, writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
 import { ensurePrivateUserHome } from '@bendyline/gezel-inference/internal/fs/home-permissions';
 import {
@@ -158,6 +159,7 @@ import {
   gezelLocalDir,
   gezelPaths,
   gezelSessionFile,
+  gezelSessionTrajectoryFile,
   gezelSessionWireTranscriptFile,
   gezelSessionsDir,
   gezelStorageScope,
@@ -6012,6 +6014,7 @@ export class Store {
       /* already gone */
     }
     await this.deleteSessionWireTranscript(gezelId, sessionId);
+    await this.deleteSessionTrajectory(gezelId, sessionId);
     this.taskSessions.forget(gezelId, sessionId);
     if (this.sessionOwners.get(sessionId) === gezelId) this.sessionOwners.delete(sessionId);
     this.notifySessionChange({ type: 'delete', gezelId, sessionId });
@@ -6062,6 +6065,50 @@ export class Store {
     } catch {
       /* best-effort: an orphaned checkpoint is never read without its session */
     }
+  }
+
+  // ---------- recorded trajectories ----------
+  //
+  // A session's turn trace (`ChatSession.recordTrajectory`), appended as JSON
+  // Lines while the turn runs. A line cut off by a crash is skipped on read.
+
+  async appendSessionTrajectory(
+    gezelId: string,
+    sessionId: string,
+    events: readonly TrajectoryEvent[],
+  ): Promise<void> {
+    if (events.length === 0) return;
+    const path = gezelSessionTrajectoryFile(this.home, gezelId, sessionId, this.external);
+    await mkdir(dirname(path), { recursive: true });
+    await appendFile(path, events.map((event) => `${JSON.stringify(event)}\n`).join(''), 'utf8');
+  }
+
+  async readSessionTrajectory(gezelId: string, sessionId: string): Promise<TrajectoryEvent[]> {
+    let raw: string;
+    try {
+      raw = await readFile(
+        gezelSessionTrajectoryFile(this.home, gezelId, sessionId, this.external),
+        'utf8',
+      );
+    } catch {
+      return [];
+    }
+    const events: TrajectoryEvent[] = [];
+    for (const line of raw.split('\n')) {
+      if (!line.trim()) continue;
+      try {
+        events.push(JSON.parse(line) as TrajectoryEvent);
+      } catch {
+        // The last line of a run that was killed can be cut off.
+      }
+    }
+    return events;
+  }
+
+  async deleteSessionTrajectory(gezelId: string, sessionId: string): Promise<void> {
+    await rm(gezelSessionTrajectoryFile(this.home, gezelId, sessionId, this.external), {
+      force: true,
+    }).catch(() => {});
   }
 
   /**

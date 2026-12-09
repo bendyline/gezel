@@ -9,6 +9,11 @@
  * (model-profile/tuning.ts `applyTuning`).
  */
 
+import {
+  declaredReasoningDepthKwarg,
+  matchReasoningEffortLevel,
+  reasoningEffortRank,
+} from './local-loop/reasoning-depth.js';
 import type { ChatModelTuning, SamplingBlock } from './schemas/model-tuning.js';
 import {
   DEFAULT_TUNING_PROFILE_ID,
@@ -103,13 +108,66 @@ export function isReasoningEngaged(opts: {
   if (styleReasoningFormat === 'none') return false;
   if (tuning.reasoning?.enableThinking === true) return true;
   if (tuning.reasoning?.enableThinking === false) return false;
-  if (reasoningEffort && styleReasoningFormat) return true;
+  if (reasoningEffort && styleReasoningFormat && reasoningEffortRank(reasoningEffort) !== 0) {
+    return true;
+  }
   const tags = tuning.promptTags;
   if (tags && latestUserPrompt) {
     if (tags.disableThinkingTag && latestUserPrompt.includes(tags.disableThinkingTag)) return false;
     if (tags.enableThinkingTag && latestUserPrompt.includes(tags.enableThinkingTag)) return true;
   }
   return false;
+}
+
+/**
+ * Write the person's reasoning effort onto the depth variable this model's
+ * template declares (`reasoning_effort`, `reasoning_strength`), as the nearest
+ * value the template accepts. Local engines have no effort field of their
+ * own: before this, `gezel run --effort` and a gezel's effort reached only
+ * cloud models and ds4, and every llama.cpp and MLX model kept its catalog
+ * depth (2026-12-08).
+ *
+ * The accepted values are the catalog's `effortLevels`, else every value the
+ * entry already sends for that variable from its base tuning and profiles, so
+ * nothing reaches the template that the catalog never sent. Qwen4's template
+ * raises on any value outside xhigh, high, low and off, and on a depth that
+ * disagrees with its thinking switch, so the switch follows the level: off for
+ * a level that means no thinking, on for any other. A depth set in a gezel's
+ * own tuning or the install's for this model is a more specific choice and
+ * stays.
+ */
+export function withReasoningEffort(
+  reasoning: NonNullable<ChatModelTuning['reasoning']>,
+  effort: string | undefined,
+  layers: {
+    catalog?: ChatModelTuning;
+    explicit?: ReadonlyArray<ChatModelTuning | undefined>;
+  } = {},
+): NonNullable<ChatModelTuning['reasoning']> {
+  if (!effort) return reasoning;
+  const key = declaredReasoningDepthKwarg(reasoning.templateKwargs);
+  if (!key || !reasoning.templateKwargs) return reasoning;
+  if (layers.explicit?.some((layer) => layer?.reasoning?.templateKwargs?.[key] !== undefined)) {
+    return reasoning;
+  }
+  const profiles = Object.values(layers.catalog?.profiles ?? {});
+  const levels =
+    reasoning.effortLevels ??
+    [layers.catalog, ...profiles]
+      .map((layer) => layer?.reasoning?.templateKwargs?.[key])
+      .filter((value): value is string => typeof value === 'string');
+  const level = matchReasoningEffortLevel(effort, levels);
+  if (level === undefined) return reasoning;
+  const out = { ...reasoning, templateKwargs: { ...reasoning.templateKwargs, [key]: level } };
+  const rank = reasoningEffortRank(level);
+  const hasSwitch =
+    reasoning.enableThinking !== undefined ||
+    profiles.some((profile) => profile?.reasoning?.enableThinking !== undefined);
+  if (rank === 0 && hasSwitch) out.enableThinking = false;
+  if (rank !== undefined && rank > 0 && reasoning.enableThinking === false) {
+    out.enableThinking = true;
+  }
+  return out;
 }
 
 export interface ResolveTuningInput {
@@ -241,8 +299,12 @@ export function resolveTuning(input: ResolveTuningInput): ResolvedTuning {
     merged.sampling = { ...merged.sampling, maxTokens: catalogMaxTokens };
   }
   const baseSampling: SamplingBlock = merged.sampling ?? {};
+  const reasoning = withReasoningEffort(merged.reasoning ?? {}, input.reasoningEffort, {
+    ...(input.catalog ? { catalog: input.catalog } : {}),
+    explicit: [input.override, input.installDefault],
+  });
   const thinking = isReasoningEngaged({
-    tuning: merged,
+    tuning: { ...merged, reasoning },
     styleReasoningFormat: input.styleReasoningFormat,
     reasoningEffort: input.reasoningEffort,
     latestUserPrompt: input.latestUserPrompt,
@@ -254,7 +316,7 @@ export function resolveTuning(input: ResolveTuningInput): ResolvedTuning {
       : baseSampling;
   return {
     sampling,
-    reasoning: merged.reasoning ?? {},
+    reasoning,
     output: merged.output ?? {},
     ...(merged.toolChoice ? { toolChoice: merged.toolChoice } : {}),
     promptTags: merged.promptTags ?? {},

@@ -97,6 +97,8 @@ const ARG_KEY_NORMALIZERS: Record<
   // real deliverables were present, the model kept overwriting
   // `script.js` with different partial snippets, so same-args repeat
   // detection never fired and the turn ran until the broad 96-loop cap.
+  // Running something between two writes makes the second one a new
+  // iteration (see `recordCall`).
   write_file: ({ path }) => ({ path }),
   // Surgical-edit loops have the same failure shape when the model keeps
   // changing the `find` string for one file. Count failed edits by target
@@ -112,6 +114,22 @@ const ARG_KEY_NORMALIZERS: Record<
   // task step are one mutation target for loop-detection purposes; three still
   // permit acceptance/progress/handoff notes, while five in one turn is spin.
   write_task_note: ({ ref, stepId }) => ({ ref, stepId: stepId ?? null }),
+  // A command is rerun after every edit, and the same test that failed before
+  // an edit and passes after it is progress. What changed is its output, so
+  // the repeat is the same command with the same output. On Qwen4,
+  // sqlite-db-truncate ran its check script four times between edits, one
+  // short of the stop, and was told it "already had this information"
+  // (Terminal-Bench, 2026-12-08).
+  run_command: ({ command, cwd }, output) => ({
+    command,
+    cwd: cwd ?? null,
+    output: outputKey(output),
+  }),
+  // Reading a file back after editing it shows the edit: the same range with
+  // new content is not a repeat. largest-eigenval's rerun reached four reads
+  // of one file between edits (Terminal-Bench, 2026-12-08). An unchanged file
+  // read again still counts.
+  read_file: (args, output) => ({ ...args, output: outputKey(output) }),
   // Retrieval loops often paraphrase the query while returning the same
   // source set. Keying only on raw args let those loops run indefinitely.
   // Stable source handles are the actual progress signal; an empty result is
@@ -137,6 +155,8 @@ export interface ToolRepeatResult {
 
 export class ToolRepeatTracker {
   private readonly counts = new Map<string, number>();
+  /** Commands and scripts run so far this turn. */
+  private runs = 0;
   private readonly softWarningAt: number;
   private readonly hardAbortAt: number;
 
@@ -156,7 +176,15 @@ export class ToolRepeatTracker {
    * args are not treated as identical (acceptable false negative).
    */
   recordCall(toolName: string, args: unknown, output: string): ToolRepeatResult {
-    const key = `${toolName}:${stringifyArgs(toolName, args, output)}`;
+    // Rewriting a file after compiling or testing it is the edit-and-run
+    // loop, not drift, so a write counts against the writes since the last
+    // run. custom-memory-heap-crash wrote user.cpp five times in one turn with
+    // some thirty compiles and test runs between them and was stopped as
+    // making no progress (Qwen4, Terminal-Bench, 2026-12-08). A command rerun
+    // with an unchanged result still counts in its own key.
+    const runEpoch = WRITES_COUNTED_SINCE_A_RUN.has(toolName) ? `@run${this.runs}` : '';
+    if (RUN_TOOL_NAMES.has(toolName)) this.runs += 1;
+    const key = `${toolName}:${stringifyArgs(toolName, args, output)}${runEpoch}`;
     const count = (this.counts.get(key) ?? 0) + 1;
     this.counts.set(key, count);
     if (RETRIEVAL_TOOL_NAMES.has(toolName) && count >= 4) {
@@ -395,6 +423,17 @@ function isSourceEditToolLoop(toolName: string, args: unknown): boolean {
  * file already matches what you'd write again" rather than "you have
  * the data you need." The abort message has a different shape.
  */
+/** Tools that run what the model wrote: a write after one is a new iteration. */
+const RUN_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'run_command',
+  'run_nodejs_script',
+  'run_playwright_script',
+  'run_package_script',
+  'run_npx',
+]);
+
+const WRITES_COUNTED_SINCE_A_RUN: ReadonlySet<string> = new Set(['write_file']);
+
 const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'write_file',
   'write_artifact',
@@ -471,6 +510,13 @@ function filterActionToolSuggestions(
     'ensure_gezel',
     'write_artifact',
     'write_file',
+    // "Run it" is the validation the write-loop corrective asks for, and it
+    // named no tool that runs anything: custom-memory-heap-crash, holding
+    // `run_command`, was told its next call must be `write_artifact`,
+    // `run_installed_script`, `assign_task`, `advance_task_step` or
+    // `set_task_status` (Terminal-Bench, 2026-12-08).
+    'run_command',
+    'run_nodejs_script',
     'run_installed_script',
     'github_pr_list',
     'github_pr_view',
@@ -532,6 +578,20 @@ function retrievalFingerprint(args: Record<string, unknown>, output: string): un
     query: looseKey(args.query ?? args.q),
     result: looseKey(output.slice(0, 800)),
   };
+}
+
+function outputKey(output: string): string {
+  return `${output.length}:${fnv1a(output)}`;
+}
+
+/** 32-bit FNV-1a: a short, browser-safe key for a long tool output. */
+function fnv1a(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16);
 }
 
 function stringifyArgs(toolName: string, args: unknown, output: string): string {

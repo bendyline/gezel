@@ -22,6 +22,7 @@ import {
   type ModelServer,
   type ModelServerFlavor,
   type ModelServerModelSettings,
+  type ModelServerModelSettingsPatch,
   type ModelServerProbe,
   type ModelServerProbeStage,
   ModelServerSchema,
@@ -74,8 +75,11 @@ export interface ModelServerInput {
    * again here, and stored only when it still matches.
    */
   confirmCertificate?: string | null;
-  /** Per-model settings, merged by model id; a `null` entry removes one. */
-  models?: Record<string, ModelServerModelSettings | null>;
+  /**
+   * Per-model settings, merged by model id and field: a `null` entry removes
+   * the model's settings, a `null` field clears that field.
+   */
+  models?: Record<string, ModelServerModelSettingsPatch | null>;
 }
 
 export interface ModelServerDeps {
@@ -551,12 +555,21 @@ function connectionFingerprint(server: ModelServer, apiKey: string | undefined):
 
 function mergeModels(
   current: ModelServer['models'],
-  patch: Record<string, ModelServerModelSettings | null>,
+  patch: Record<string, ModelServerModelSettingsPatch | null>,
 ): ModelServer['models'] {
   const out: Record<string, ModelServerModelSettings> = { ...(current ?? {}) };
   for (const [modelId, settings] of Object.entries(patch)) {
-    if (settings === null) delete out[modelId];
-    else out[modelId] = { ...(out[modelId] ?? {}), ...settings };
+    if (settings === null) {
+      delete out[modelId];
+      continue;
+    }
+    const merged: Record<string, unknown> = { ...(out[modelId] ?? {}) };
+    for (const [field, value] of Object.entries(settings)) {
+      if (value === null) delete merged[field];
+      else if (value !== undefined) merged[field] = value;
+    }
+    if (Object.keys(merged).length > 0) out[modelId] = merged as ModelServerModelSettings;
+    else delete out[modelId];
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }

@@ -92,6 +92,16 @@ from Gezel or from your own terminal, so planting one is treated as its own
 permission. With it off, Gezel can still edit the rest of the file, and
 removing a script is always allowed.
 
+At **Unrestricted**, a gezel also gets a **shell of its own** (`run_command`):
+it can run any command line, as your operating-system account, with the
+network, the same as Claude Code or Codex can with theirs at that level. It
+asks no approval for each command. It gets one only in a project whose folder
+gezels may change, and never when a cloud model would see data a connection
+keeps on this computer, in a visitor's conversation, in a review, or while a
+task drafts a change proposal. Below Unrestricted no gezel has one. Every
+command shows up in History with what it printed, and a command that names a
+data-drop or metadata service is refused before it runs (see below).
+
 One check runs on every tool call that executes or fetches, before it runs:
 Gezel refuses a call that names a cloud metadata service such as
 `169.254.169.254`, a link-local address, a known data-drop, request-capture or

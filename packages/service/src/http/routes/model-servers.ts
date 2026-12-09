@@ -11,7 +11,7 @@ import {
   MODEL_SERVER_FLAVORS as FLAVOR_IDS,
   type ModelServer,
   ModelServerFlavorSchema,
-  ModelServerModelSettingsSchema,
+  ModelServerModelSettingsPatchSchema,
   modelServerIsOnThisComputer,
   modelServerRestrictsPersonalData,
   normalizeModelServerBaseUrl,
@@ -45,7 +45,7 @@ const ServerFieldsSchema = z.object({
   restrictPersonalData: z.boolean().nullable().optional(),
   confirmCertificate: FingerprintSchema.nullable().optional(),
   models: z
-    .record(z.string().min(1).max(512), ModelServerModelSettingsSchema.nullable())
+    .record(z.string().min(1).max(512), ModelServerModelSettingsPatchSchema.nullable())
     .optional(),
 });
 

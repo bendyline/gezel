@@ -1352,6 +1352,19 @@ describe('sessionRouteGuard', () => {
         })
       ).status,
     ).toBe(403);
+    // A shell command's receipt names who ran it (ADR 0039).
+    const ownCommand = { command: 'ls', gezelId: 'gz-1', sessionId: 'proj-a' };
+    expect(
+      (await app.request('/api/projects/proj-a/run-command', jsonPost(ownCommand))).status,
+    ).toBe(200);
+    expect(
+      (
+        await app.request(
+          '/api/projects/proj-a/run-command',
+          jsonPost({ ...ownCommand, sessionId: 'other' }),
+        )
+      ).status,
+    ).toBe(403);
     expect(
       (
         await app.request(

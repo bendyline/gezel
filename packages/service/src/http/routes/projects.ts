@@ -25,6 +25,7 @@ import {
   ReferenceFileLocationResponseSchema,
   ReplaceInProjectWorkspaceFileRequestSchema,
   ReplaceLinesInProjectWorkspaceFileRequestSchema,
+  RunCommandRequestSchema,
   UpdateProjectRequestSchema,
   createLogger,
   getEngagementMode,
@@ -125,11 +126,13 @@ import {
 } from '../../workspace/npm.js';
 import { runWorkspaceScript } from '../../workspace/runner.js';
 import { checkPlaywrightApproval, runNpx, runPackageScript } from '../../workspace/scripts.js';
+import { runAgentShellCommand, sessionShellRefusal } from '../../workspace/shell.js';
 import { isFirstPartyCaller, isOwnerCaller } from '../auth.js';
 import { CAMERA_PIXELS_WITHHELD, callerMaySeeFilePixels } from '../caller-location.js';
 import type { ServiceContext } from '../context.js';
 import { revealInFileManager } from '../file-manager.js';
 import {
+  callerSessionId,
   carryKeptLocal,
   keptLocalFileRefusal,
   keptLocalGate,
@@ -2950,6 +2953,47 @@ export function projectRoutes(ctx: ServiceContext): Hono {
         bin: body.bin,
         ...(body.args ? { args: body.args } : {}),
         ...(effectiveTimeout ? { timeoutMs: effectiveTimeout } : {}),
+        ...mutationActor(c, body),
+        ...(body.taskRef ? { taskRef: body.taskRef } : {}),
+        ...(body.stepId ? { stepId: body.stepId } : {}),
+      });
+      return c.json(result);
+    } catch (err) {
+      const mapped = mapWorkspaceError(err);
+      return c.json(mapped.body, mapped.status as 400 | 403 | 500);
+    }
+  });
+
+  // A gezel's own shell (ADR 0039). Only a gezel session calls it, and the
+  // route re-checks everything the chat manager weighed when it wired the
+  // tool, because a session token can reach the route without the tool.
+  app.post('/:id/run-command', async (c) => {
+    const id = c.req.param('id');
+    const parsed = RunCommandRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'command is required' }, 400);
+    const body = parsed.data;
+    const sessionId = callerSessionId(c);
+    if (!sessionId) return c.json({ error: 'run-command is for gezel sessions' }, 403);
+    try {
+      const project = await ctx.store.getProject(id).catch(() => null);
+      const session = await ctx.chat.getSessionRecord(sessionId).catch(() => null);
+      const refused = await sessionShellRefusal({ store: ctx.store, session, project });
+      if (refused) return c.json({ error: refused }, 403);
+      // A shell reads anything in the project, so a cloud model may not have
+      // one where a connection keeps its data here, and a session here that
+      // runs one is marked as having seen all of it.
+      const kept = await keptLocalGate(ctx, c, id);
+      const keptRefusal = kept ? await kept.refusalForAll() : null;
+      if (keptRefusal) return c.json({ error: keptRefusal }, 403);
+      await kept?.settle();
+      const result = await runAgentShellCommand({
+        store: ctx.store,
+        projectId: id,
+        history: ctx.history,
+        command: body.command,
+        ...(body.cwd ? { cwd: body.cwd } : {}),
+        ...(body.timeoutMs ? { timeoutMs: body.timeoutMs } : {}),
+        signal: c.req.raw.signal,
         ...mutationActor(c, body),
         ...(body.taskRef ? { taskRef: body.taskRef } : {}),
         ...(body.stepId ? { stepId: body.stepId } : {}),

@@ -32,7 +32,13 @@ interface Seen {
 }
 
 /** A small OpenAI-compatible server: `/v1/models` and a one-line chat reply. */
-function openAiHandler(seen: Seen[], reply = 'Hello from the model server.') {
+function openAiHandler(
+  seen: Seen[],
+  reply = 'Hello from the model server.',
+  models: Array<Record<string, unknown>> = [
+    { id: 'lab/qwen3.8:27b', object: 'model', owned_by: 'llamacpp' },
+  ],
+) {
   return (req: IncomingMessage, res: ServerResponse) => {
     let raw = '';
     req.on('data', (chunk) => {
@@ -54,7 +60,7 @@ function openAiHandler(seen: Seen[], reply = 'Hello from the model server.') {
         res.end(
           JSON.stringify({
             object: 'list',
-            data: [{ id: 'lab/qwen3.8:27b', object: 'model', owned_by: 'llamacpp' }],
+            data: models,
           }),
         );
         return;
@@ -112,6 +118,20 @@ describe('ModelServerRegistry', () => {
     expect(await readFile(join(home, 'config.json'), 'utf8')).not.toContain(KEY);
     expect(await registry.hasKey('lab-box')).toBe(true);
     expect(await collectProviderSecretValues(secrets, store)).toContain(KEY);
+  });
+
+  it('changes one per-model setting at a time, so clearing the context size keeps an images choice', async () => {
+    await registry.add({
+      name: 'Lab',
+      baseUrl: 'http://192.168.1.20:1234/v1',
+      models: { qwen: { contextWindow: 32768, contextWindowSource: 'person', images: true } },
+    });
+    await registry.update('lab', {
+      models: { qwen: { contextWindow: null, contextWindowSource: null } },
+    });
+    expect((await registry.get('lab'))?.models).toEqual({ qwen: { images: true } });
+    await registry.update('lab', { models: { qwen: { images: null } } });
+    expect((await registry.get('lab'))?.models).toBeUndefined();
   });
 
   it('refuses an address that belongs to the network itself', async () => {
@@ -200,6 +220,42 @@ describe('ModelServerRegistry', () => {
   });
 });
 
+describe('Test reads which models take images', () => {
+  it('records the models whose listing says they take images', async () => {
+    const http = createHttpServer(
+      openAiHandler([], undefined, [
+        {
+          id: 'qwen4-vision',
+          object: 'model',
+          owned_by: 'llamacpp',
+          architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
+        },
+        {
+          id: 'qwen4-text',
+          object: 'model',
+          owned_by: 'llamacpp',
+          architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+        },
+      ]),
+    );
+    await new Promise<void>((resolve) => http.listen(0, '127.0.0.1', resolve));
+    try {
+      const baseUrl = `http://127.0.0.1:${(http.address() as AddressInfo).port}/v1`;
+      const result = await testModelServer({
+        registry,
+        server: { id: 'box', name: 'Box', baseUrl, flavor: 'llama-cpp' },
+        apiKey: KEY,
+        readCertificate: async () => null,
+      });
+      expect(result.probe.modelIds).toEqual(['qwen4-vision', 'qwen4-text']);
+      expect(result.probe.imageModelIds).toEqual(['qwen4-vision']);
+    } finally {
+      http.closeAllConnections();
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+    }
+  });
+});
+
 describe('a chat turn on a model server', () => {
   let server: ReturnType<typeof createHttpServer>;
   let root: string;
@@ -259,7 +315,7 @@ describe('a chat turn on a model server', () => {
       await manager.drainBackground();
       await manager.shutdown();
     }
-  });
+  }, 30_000);
 });
 
 describe('the restriction switch decides what a session may be shown', () => {

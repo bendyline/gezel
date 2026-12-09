@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CODEX_CLI_EXCLUDED_MCP_TOOLS } from '../codex-cli/excluded-mcp-tools.js';
-import { CLAUDE_CLI_EXCLUDED_MCP_TOOLS } from './excluded-mcp-tools.js';
+import {
+  CODEX_CLI_EXCLUDED_MCP_TOOLS,
+  codexCliExcludedMcpTools,
+} from '../codex-cli/excluded-mcp-tools.js';
+import { CLAUDE_CLI_EXCLUDED_MCP_TOOLS, claudeCliExcludedMcpTools } from './excluded-mcp-tools.js';
 
 // A `commandEvidence` gate counts only the receipts these runners write; a
 // shell run of the same command is invisible to it. Both CLI providers hid
@@ -29,5 +32,13 @@ describe('CLI provider MCP exclusions', () => {
     for (const name of ['npm_install', 'run_nodejs_script', 'run_playwright_script']) {
       expect(list).toContain(name);
     }
+  });
+
+  it.each([
+    ['claude', claudeCliExcludedMcpTools],
+    ['codex', codexCliExcludedMcpTools],
+  ])("%s never offers Gezel's own shell beside its own, whatever the level", (_label, excluded) => {
+    expect(excluded({ agentShell: true })).toContain('run_command');
+    expect(excluded({ agentShell: false })).toContain('run_command');
   });
 });

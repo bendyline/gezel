@@ -35,6 +35,6 @@ export const SECURITY_LEVEL_PRESETS: ReadonlyArray<SecurityLevelPreset> = [
     id: 'free',
     label: 'Unrestricted',
     description:
-      'Everything: internet research, the full toolset gallery, cloud providers, scripts and package scripts, and file edits. The most capable posture — choose it when you trust the work and the models doing it.',
+      'Everything: internet research, the full toolset gallery, cloud providers, scripts and package scripts, file edits, and a shell for every gezel that runs commands as you. The most capable posture — choose it when you trust the work and the models doing it.',
   },
 ];

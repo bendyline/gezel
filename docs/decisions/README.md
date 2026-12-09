@@ -45,3 +45,4 @@ regression surface when an anecdote is carrying architectural weight.
 | [0036](0036-app-turns.md) | Accepted | Apps run a turn on the engine, with their own tools |
 | [0037](0037-website-acting.md) | Accepted | A gezel may act on a signed-in site; a change waits for the person |
 | [0038](0038-model-servers.md) | Accepted | Model servers: OpenAI-compatible servers a person adds by address, with their own privacy switch |
+| [0039](0039-native-shell.md) | Accepted | A gezel's own shell, `run_command`, at Unrestricted |

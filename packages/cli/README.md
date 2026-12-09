@@ -171,6 +171,39 @@ A terminal is never read, and a pipe that sends nothing within a moment is
 left unread so a script that keeps stdin open never waits on it. For a slow
 producer, put the whole prompt in the input and use `gezel run -`.
 
+`gezel run --unattended` is for work nobody watches, such as a benchmark or a
+CI job: no questions, up to 1,000 tool calls in the turn instead of 96 (Claude
+Code, Codex and Copilot keep their own limits), up to three restarts after Gezel
+stops the model for repeating itself (with the reason it was stopped), and no
+memory reading afterward. A service that `run` starts for itself then does no work of its own
+(no indexing, downloads or schedules). `GEZEL_UNATTENDED=1` means the same.
+Add `--allow-edits` to let the run change files in the folder for that one run:
+
+```bash
+gezel run --unattended --allow-edits --download "Fix the failing test in src/"
+```
+
+A run can use a model you name, without changing your default:
+`--model <provider>:<model>` for one Gezel already has, or
+`--server <url> --model <id>` for a model on an OpenAI-compatible server
+(llama.cpp's server, vLLM, LM Studio), which Gezel adds as a model server the
+first time. The server's key comes from `GEZEL_SERVER_KEY`, never the command
+line. `--context-window <tokens>` gives that model's window when the server
+does not report it, `--server-type llama-cpp|lm-studio|vllm` says what kind of
+server it is, `--images` / `--no-images` says whether the model may be shown
+pictures (without either, Gezel follows what the server reports, and sends
+none when it reports nothing), and `--effort none|low|medium|high|xhigh|max`
+sets how much the model reasons for this run (a local or server model gets the
+nearest level its catalog entry says its template takes).
+`--trajectory <file>` keeps an ATIF record of every step, rewritten as the run
+goes, which is what benchmark harnesses such as Harbor read:
+
+```bash
+GEZEL_SERVER_KEY=... gezel run --unattended --allow-edits \
+  --server http://127.0.0.1:8080/v1 --model qwen4-35b-a3b \
+  --trajectory trajectory.json - < task.txt
+```
+
 ## Provider keys
 
 Provider keys go into the same credential store the desktop app uses, read from

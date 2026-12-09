@@ -116,6 +116,7 @@ export * from './save-copy-name.js';
 export * from './request-track/identity.js';
 export * from './request-track/stage.js';
 export * from './request-track/eta.js';
+export * from './trajectory/atif.js';
 export * from './request-track/duration-seeds.js';
 export * from './request-track/resolve.js';
 export * from './request-track/title.js';

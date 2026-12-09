@@ -1,0 +1,24 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "qwen4-35b-a3b-q4",
+      "aliases": ["qwen4-35b-a3b-q4"],
+      "tags": [],
+      "object": "model",
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] },
+      "created": 1796738747,
+      "owned_by": "llamacpp",
+      "meta": {
+        "vocab_type": 2,
+        "n_vocab": 248320,
+        "n_ctx": 262144,
+        "n_ctx_train": 1048576,
+        "n_embd": 2048,
+        "n_params": 55518065792,
+        "size": 32886833664,
+        "ftype": "Q4_K - Medium"
+      }
+    }
+  ]
+}

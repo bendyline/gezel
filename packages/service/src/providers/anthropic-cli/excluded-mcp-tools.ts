@@ -44,7 +44,10 @@ export const CLAUDE_CLI_EXCLUDED_MCP_TOOLS = [
   'fetch_url',
   'web_search',
   // Execution ops — Claude has Bash. The package-script runners are NOT
-  // here: see the receipt note in the header.
+  // here: see the receipt note in the header. `run_command` is Gezel's own
+  // shell: no gate reads its receipt, and wherever the level allows it Claude
+  // has its own, so it is never offered beside Bash.
+  'run_command',
   'npm_install',
   'run_nodejs_script',
   'run_playwright_script',

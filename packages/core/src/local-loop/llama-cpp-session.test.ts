@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getLogLevel, setLogLevel } from '../log.js';
 import { lookupBehavior } from '../model-profile/registry.js';
+import { VLLM_TUNING_MAP } from '../tuning-apply.js';
 import { resolveTuning } from '../tuning-resolve.js';
 import { turnCancelledMessage } from '../turn-cancel.js';
 import {
@@ -38,6 +39,11 @@ import {
   tryRepairMalformedWriteToolArguments,
 } from './index.js';
 import { ExternalLlamaServer } from './test-utils/external-llama-server.js';
+import {
+  type ChatWireProfile,
+  LLAMA_SERVER_WIRE_PROFILE,
+  OPENAI_CHAT_COMPLETIONS_WIRE_PROFILE,
+} from './wire-profile.js';
 
 /**
  * Build an SSE Response body out of an array of events. Pass `'[DONE]'`
@@ -387,6 +393,99 @@ describe('DS4 per-request reasoning effort', () => {
     } finally {
       await provider.shutdown();
     }
+  });
+});
+
+describe('reasoning effort on an OpenAI-compatible server', () => {
+  async function requestsFor(opts: {
+    reasoningEffort: string;
+    catalog?: Parameters<typeof resolveTuning>[0]['catalog'];
+    wire: ChatWireProfile;
+  }): Promise<Array<Record<string, unknown>>> {
+    const requests: Array<Record<string, unknown>> = [];
+    const provider = new ExternalLlamaServer({
+      baseUrl: 'http://server.test/v1',
+      wire: opts.wire,
+      reasoningEffortRequestShape: opts.wire.tuningMap['reasoning.effort'] ? 'openai' : 'none',
+      fetchImpl: (async (_input, init) => {
+        requests.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return sseResponse([
+          { choices: [{ index: 0, delta: { content: 'Ready.' } }] },
+          { choices: [{ index: 0, finish_reason: 'stop' }] },
+          '[DONE]',
+        ]);
+      }) as typeof fetch,
+    });
+    try {
+      const session = await provider.createSession({
+        systemMessage: 'You are a model on a server.',
+        model: 'some-model',
+        reasoningEffort: opts.reasoningEffort,
+        tuning: resolveTuning({
+          ...(opts.catalog ? { catalog: opts.catalog } : {}),
+          reasoningEffort: opts.reasoningEffort,
+        }),
+      });
+      await session.sendAndWait('Hello');
+    } finally {
+      await provider.shutdown();
+    }
+    return requests;
+  }
+
+  it('sends the top-level field, clamped to what it accepts, where the template has no dial', async () => {
+    const [xhigh] = await requestsFor({
+      reasoningEffort: 'xhigh',
+      wire: OPENAI_CHAT_COMPLETIONS_WIRE_PROFILE,
+    });
+    expect(xhigh?.reasoning_effort).toBe('high');
+    const [none] = await requestsFor({
+      reasoningEffort: 'none',
+      wire: OPENAI_CHAT_COMPLETIONS_WIRE_PROFILE,
+    });
+    expect(none?.reasoning_effort).toBe('low');
+  });
+
+  it('leaves the field off where the template dial carries the effort', async () => {
+    const [body] = await requestsFor({
+      reasoningEffort: 'low',
+      wire: {
+        ...OPENAI_CHAT_COMPLETIONS_WIRE_PROFILE,
+        tuningMap: VLLM_TUNING_MAP,
+        allowedBodyKeys: undefined,
+      },
+      catalog: {
+        reasoning: {
+          enableThinking: true,
+          templateKwargs: { reasoning_effort: 'high' },
+          effortLevels: ['xhigh', 'high', 'low', 'off'],
+        },
+      },
+    });
+    expect(body?.chat_template_kwargs).toMatchObject({
+      enable_thinking: true,
+      reasoning_effort: 'low',
+    });
+    expect(body).not.toHaveProperty('reasoning_effort');
+  });
+
+  it('reaches a llama.cpp server only through the template dial', async () => {
+    const [body] = await requestsFor({
+      reasoningEffort: 'none',
+      wire: LLAMA_SERVER_WIRE_PROFILE,
+      catalog: {
+        reasoning: {
+          enableThinking: true,
+          templateKwargs: { reasoning_effort: 'high' },
+          effortLevels: ['xhigh', 'high', 'low', 'off'],
+        },
+      },
+    });
+    expect(body?.chat_template_kwargs).toMatchObject({
+      enable_thinking: false,
+      reasoning_effort: 'off',
+    });
+    expect(body).not.toHaveProperty('reasoning_effort');
   });
 });
 
@@ -2195,6 +2294,93 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     const messages = bodies[0]?.messages as Array<{ role: string; content: string }>;
     expect(messages.at(-1)?.content).toContain('[Local-model edit mode:');
     expect(messages.at(-1)?.content).toContain('newest user/scenario message');
+  });
+
+  it('keeps an unattended turn going after a source edit lands', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      bodies.push(body);
+      if (bodies.length === 1) {
+        return sseResponse([
+          {
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'call_patch',
+                      type: 'function',
+                      function: {
+                        name: 'replace_in_file',
+                        arguments:
+                          '{"path":"index.html","find":"renderTasks();","replace":"applyPriorityFilter();\\nrenderTasks();"}',
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+          {
+            choices: [{ index: 0, finish_reason: 'tool_calls' }],
+            usage: { prompt_tokens: 20, completion_tokens: 10 },
+          },
+          '[DONE]',
+        ]);
+      }
+      return sseResponse([
+        { choices: [{ index: 0, delta: { content: 'Added the priority filter.' } }] },
+        {
+          choices: [{ index: 0, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 30, completion_tokens: 5 },
+        },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://llama.test' });
+    const session = await provider.createSession({ systemMessage: 'sys', model: 'qwen' });
+    const internal = session as unknown as {
+      deps: {
+        bridges: {
+          isEmpty: () => boolean;
+          getOpenAITools: () => Array<{
+            name: string;
+            description: string;
+            parameters: Record<string, unknown>;
+          }>;
+          hasTool: (name: string) => boolean;
+          callTool: (name: string, args: Record<string, unknown>) => Promise<string>;
+        };
+      };
+    };
+    internal.deps.bridges = {
+      isEmpty: () => false,
+      getOpenAITools: () => [
+        { name: 'read_file', description: 'Read a file.', parameters: { type: 'object' } },
+        { name: 'replace_in_file', description: 'Patch a file.', parameters: { type: 'object' } },
+        { name: 'write_file', description: 'Write a file.', parameters: { type: 'object' } },
+      ],
+      hasTool: (name: string) =>
+        name === 'read_file' || name === 'replace_in_file' || name === 'write_file',
+      callTool: async (name: string) =>
+        name === 'replace_in_file' ? 'replaced text' : 'ERROR: unexpected tool',
+    };
+
+    await expect(
+      session.sendAndWait(
+        'Phase 2: modify the existing Launch Board codebase in `index.html`, do not start over. Use workspace `replace_in_file` or `write_file` to add a visible priority filter while preserving the board.',
+        { unattended: true },
+      ),
+    ).resolves.toBe('Added the priority filter.');
+
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]?.tool_choice).not.toBe('required');
+    const messages = bodies[0]?.messages as Array<{ role: string; content: string }>;
+    expect(messages.at(-1)?.content).not.toContain('[Local-model edit mode:');
   });
 
   it('ends the turn after ask_user_question (no second generation request)', async () => {

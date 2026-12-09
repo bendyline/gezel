@@ -37,6 +37,7 @@ export * from './tool-grammar.js';
 export * from './wire-profile.js';
 export * from './tool-repeat-tracker.js';
 export * from './turn-abort-error.js';
+export * from './turn-step-fold.js';
 export * from './unresolved-tool-failure-ledger.js';
 export * from './usage-builder.js';
 export * from './wire-transcript.js';

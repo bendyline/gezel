@@ -1,4 +1,6 @@
 import {
+  CONDENSED_TOOL_OUTPUT_NOTICE,
+  FOLDED_TURN_STEPS_NOTICE,
   autoCompactedNotice,
   contextLimitTokens,
   createLogger,
@@ -8,6 +10,11 @@ import {
   turnCancelledMessage,
 } from '@bendyline/gezel';
 import type { ResolvedTuning as InferenceResolvedTuning } from '@bendyline/gezel-inference/internal/model-profile/index';
+import {
+  type TurnStepFoldState,
+  foldTurnSteps,
+  makeRoomInLongTurn,
+} from '@bendyline/gezel/local-loop';
 
 /**
  * Per-turn output cap (token count) Ollama applies via
@@ -57,6 +64,10 @@ import {
   stripShellToolCallsFromText,
   stripXmlTagToolCallsFromText,
 } from '@bendyline/gezel-inference/internal/providers/local-tool-call-salvage';
+import {
+  LOCAL_TURN_LIMITS,
+  toolRoundLimit,
+} from '@bendyline/gezel-inference/internal/providers/local-turn-policy';
 import {
   ProviderQueue,
   defaultAmbientQuietMs,
@@ -480,6 +491,11 @@ const MID_LOOP_COMPACT_MIN_PRIOR = 4;
  */
 const MAX_TOOL_LOOP_TURNS = 96;
 
+/** The ordinary cap, or an unattended turn's (`toolRoundLimit` in core). */
+function ollamaToolRoundLimit(requested?: number): number {
+  return requested === undefined ? MAX_TOOL_LOOP_TURNS : toolRoundLimit(requested);
+}
+
 /**
  * If the model invokes the same `(tool, args)` pair this many times
  * across a single turn, abort early — it almost certainly means the
@@ -494,6 +510,11 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
   private readonly messages: OllamaMessage[];
   /** See LlamaCppSession.currentTurnStartIdx — same role here. */
   private currentTurnStartIdx = 0;
+  /** The turn's own folded steps; see {@link makeRoomInTurn}. */
+  private turnStepFold: TurnStepFoldState | null = null;
+  private turnStepFoldsThisTurn = 0;
+  /** Tool results already sent to Ollama, the only ones a turn may shorten. */
+  private presentedToolResults = new WeakSet<OllamaMessage>();
   private compactedThisTurn = false;
   /**
    * Aggregated `<think>` / `<reasoning>` text captured this turn, across
@@ -650,8 +671,49 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
     this.emitWarning(autoCompactedNotice(removed, this.deps.numCtx));
   }
 
+  /**
+   * Make room before each step once the prompt is within a turn's room of the
+   * limit: shorten long results the model has read, then fold the turn's older
+   * steps. The earlier-turn fold above stops at the request, so a long tool
+   * loop otherwise grows until Ollama truncates its prompt on its own, silently,
+   * from the front. Same contract as the other local loops
+   * (core local-loop/turn-step-fold.ts).
+   */
+  private makeRoomInTurn(): void {
+    const room = makeRoomInLongTurn({
+      messages: this.messages,
+      turnStart: this.currentTurnStartIdx,
+      numCtx: this.deps.numCtx,
+      estimatePromptChars: () => this.estimatePromptChars(),
+      presented: (message) => this.presentedToolResults.has(message),
+      previousFold: this.turnStepFold,
+      fold: (limitChars) =>
+        foldTurnSteps({
+          messages: this.messages,
+          turnStart: this.currentTurnStartIdx,
+          previous: this.turnStepFold,
+          limitChars,
+          allow: () => ++this.turnStepFoldsThisTurn <= LOCAL_TURN_LIMITS.inTurnFold,
+        }),
+    });
+    if (room.reclaimed > 0) {
+      log.info(
+        `[ollama] in-turn condensation reclaimed ${room.reclaimed} chars across ${room.shortened} tool result(s)`,
+      );
+      this.emitWarning(CONDENSED_TOOL_OUTPUT_NOTICE);
+    }
+    const fold = room.fold;
+    if (!fold) return;
+    this.turnStepFold = fold.state;
+    log.info(
+      `[ollama] folded ${fold.steps} earlier step(s) of this turn (${fold.removed} messages, ${fold.freed} chars freed; ${fold.state.steps} folded in all)`,
+    );
+    if (fold.first) this.emitWarning(FOLDED_TURN_STEPS_NOTICE);
+  }
+
   private async sendAndWaitInner(prompt: string, opts?: SendAndWaitOpts): Promise<string> {
     const totalTimeoutMs = opts?.timeoutMs ?? 120_000;
+    const maxToolRounds = ollamaToolRoundLimit(opts?.maxToolRounds);
     // Split-idle watchdog. Ollama goes silent for three different
     // reasons; telling them apart lets us pick a reasonable bound
     // for each:
@@ -706,6 +768,8 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
     // LlamaCppSession.sendAndWaitInner for the rationale.
     this.currentTurnStartIdx = this.messages.length;
     this.compactedThisTurn = false;
+    this.turnStepFold = null;
+    this.turnStepFoldsThisTurn = 0;
     if (!continueFromToolResult) this.messages.push(userMsg);
 
     // Reset captures — each sendAndWait surfaces only its own externals.
@@ -780,9 +844,12 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
     // start_project in one response and producing N duplicate projects.
     let startedProjectOrJobThisTurn: { tool: string; firstResult: string } | null = null;
 
-    for (let turn = 0; turn < MAX_TOOL_LOOP_TURNS; turn++) {
+    for (let turn = 0; turn < maxToolRounds; turn++) {
       // Mid-loop pressure check — same shape as LlamaCpp + MLX.
-      if (turn > 0) await this.maybeCompactMidLoop();
+      if (turn > 0) {
+        await this.maybeCompactMidLoop();
+        this.makeRoomInTurn();
+      }
 
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
@@ -957,6 +1024,9 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
         externalSignal?.removeEventListener('abort', onExternalAbort);
       };
 
+      for (const message of this.messages) {
+        if (message.role === 'tool') this.presentedToolResults.add(message);
+      }
       let res: Response;
       try {
         res = await fetch(`${this.deps.baseUrl}/api/chat`, {
@@ -1714,7 +1784,9 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
       if (askedQuestionThisTurn) return fullText;
     }
 
-    throw new Error(buildLoopBailMessage({ reason: 'cap', callLog, debugOn }));
+    throw new Error(
+      buildLoopBailMessage({ reason: 'cap', callLog, debugOn, rounds: maxToolRounds }),
+    );
   }
 
   providerState(): ProviderSessionState {
@@ -1833,6 +1905,8 @@ export function buildLoopBailMessage(opts: {
   callLog: ToolCallEntry[];
   debugOn: boolean;
   repeat?: RepeatHit;
+  /** The turn's cap, for `reason: 'cap'`; the ordinary one when unset. */
+  rounds?: number;
 }): string {
   const { reason, callLog, debugOn, repeat } = opts;
   const perTool = new Map<string, number>();
@@ -1845,7 +1919,7 @@ export function buildLoopBailMessage(opts: {
   const header =
     reason === 'repeat' && repeat
       ? `[ollama] model called \`${repeat.name}\` with the same args ${repeat.count}× in a row; aborting`
-      : `[ollama] reached ${MAX_TOOL_LOOP_TURNS} tool-call rounds without a final answer; aborting`;
+      : `[ollama] reached ${opts.rounds ?? MAX_TOOL_LOOP_TURNS} tool-call rounds without a final answer; aborting`;
 
   const summary =
     callLog.length > 0

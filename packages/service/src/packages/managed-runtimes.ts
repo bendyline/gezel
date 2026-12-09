@@ -111,3 +111,31 @@ export function ensureBundledNodeOnPath(deps: BundledNodePathDeps = {}): void {
   if (parts.includes(dir)) return;
   env.PATH = current.length === 0 ? dir : `${dir}${delimiter}${current}`;
 }
+
+export interface ChildNodeCommandDeps {
+  env?: NodeJS.ProcessEnv;
+  execPath?: string;
+  isElectron?: boolean;
+  exists?: (path: string) => boolean;
+}
+
+/**
+ * The Node that runs Gezel's own child processes (its tool server, npm
+ * toolsets): the runtime a launcher pinned in `GEZEL_NODE_PATH`, else the
+ * Node running this daemon, else `node` from PATH (an Electron daemon with no
+ * bundled runtime, as in a development launch, where `process.execPath` is
+ * the app). A bare `node` used to be the only answer, and an npm install
+ * started by its full path (nvm without shell setup, a service unit, a
+ * container) has none on PATH: every session there ran without tools on
+ * `spawn node ENOENT` (Harbor trial, 2026-12-07). The daemon's own Node also
+ * meets Gezel's version floor, which an older `node` on PATH may not.
+ */
+export function childNodeCommand(deps: ChildNodeCommandDeps = {}): string {
+  const env = deps.env ?? process.env;
+  const exists = deps.exists ?? existsSync;
+  const pinned = env.GEZEL_NODE_PATH?.trim();
+  if (pinned && exists(pinned)) return pinned;
+  const isElectron = deps.isElectron ?? Boolean(process.versions.electron);
+  if (!isElectron) return deps.execPath ?? process.execPath;
+  return 'node';
+}

@@ -36,6 +36,7 @@ it for a daemon, which is how the eval sweep compares values.
 | Tool-output budget | always: a result is sized to the room left under the limit | `computeToolBudgetChars` |
 | Make room mid-turn | the next tool result would have less than one useful result of room | `makeRoomForToolResults` |
 | Mid-turn fold | the prompt reaches the limit inside a turn | `compactLocalTurn` |
+| Fold the turn's own steps | the room is still short after the two above, or the engine refuses the prompt | `foldTurnSteps` |
 | Summary before a turn | the turn would start with less than one tool result of room | `checkContextPressure` |
 
 The last row is deliberately the same point the second row reaches on a
@@ -109,6 +110,30 @@ refuses a prompt because the *newest* result is what does not fit, that
 result is cut by the engine's own count and the request retried, at most
 twice a turn.
 
+**The turn's own older steps.** A turn of many short steps (a coding agent
+running hundreds of commands for one request) grows past both layers above:
+the fold stops at the request, and results under 400 characters are never
+shortened. A 35B model on Terminal-Bench made 513 shell calls in one turn and
+died at 262,339 of 262,144 tokens. So the older steps go, whole: each
+assistant message with the results that answer it, so every tool result still
+follows its call. The newest steps stay, at least three and as many as fit a
+quarter of the limit. The request keeps its own text and gains a note naming
+how many steps were removed, with one line per call: the command or path, and
+the first and last lines of what came back, the middle left out past 8% of the
+limit. A later fold rewrites that note; notes never stack. A fold of fewer
+than four steps, or one that frees under 2,000 characters, is declined
+([core turn-step-fold.ts](../packages/core/src/local-loop/turn-step-fold.ts)).
+The llama.cpp loop shortens and folds when the room is still short or the
+engine refuses the prompt. MLX, Ollama and paired-server sessions have neither
+signal, so before each step, once the prompt at four characters a token is
+within a turn's room of the limit, they shorten the results already sent to the
+model and fold if that was not enough (`makeRoomInLongTurn` in
+[core turn-step-fold.ts](../packages/core/src/local-loop/turn-step-fold.ts)).
+A paired server sees the whole loop as earlier messages, so the computer
+running the loop does both ([remote/turn-step-fold.ts](../packages/service/src/providers/remote/turn-step-fold.ts)).
+No model call, and the saved thread is untouched: only what the model is sent
+changes.
+
 **Forced fit.** When a summary cannot run (too few messages, the engine
 unavailable) or the thread is still over after one, the largest earlier
 messages are cut in the middle in what the model is sent. The cut is what the
@@ -123,7 +148,8 @@ fit can shorten it. The saved thread is not touched, and the reply says so.
 
 | Provider | Transcript lives | Handling |
 |---|---|---|
-| llama.cpp, ds4, MLX, Ollama, paired server | here | everything above |
+| llama.cpp, ds4, model servers | here | everything above |
+| MLX, Ollama, paired server | here | everything above except recovery from a refused prompt: shortening results and folding a long turn's own steps run before each step, by a character count (`makeRoomInLongTurn`) |
 | Anthropic (API) | here, replayed every turn | summary before a turn, tool budget, recovery from "prompt is too long" (compact and retry once). The window comes from the Models API |
 | OpenAI (API) | server-side chain | `truncation: 'auto'`, so the server drops the oldest items instead of failing the turn |
 | Copilot, Claude Code, Codex | inside their SDK or CLI | theirs; not shown in Gezel |
@@ -137,7 +163,8 @@ change nothing the model reads.
 
 One line under the reply for each adjustment, from
 [core context-notices.ts](../packages/core/src/context-notices.ts): earlier
-turns folded mid-turn, older tool output condensed, a tool result cut to fit,
+turns folded mid-turn, older tool output condensed, a long request's earlier
+steps replaced by a record of them, a tool result cut to fit,
 long messages shortened in what the model read, early turns left out on a
 phone. They carry no warning glyph: nothing went wrong, and the thread is
 unchanged. A summary and a stopped turn are markers in the thread itself. The

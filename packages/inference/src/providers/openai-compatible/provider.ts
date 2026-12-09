@@ -33,9 +33,9 @@ import {
   defaultAmbientQuietMs,
   defaultQueueYieldQuantumMs,
 } from '../queue.js';
-import { createToolExecutor } from '../tool-executor.js';
+import { createToolExecutor, withoutImageInspection } from '../tool-executor.js';
 import type { LLMProvider, LLMSession, ModelInfo, SessionOpts } from '../types.js';
-import { type ModelServerFlavorEntry, modelServerFlavor } from './flavors.js';
+import { type ModelServerFlavorEntry, listedImageInput, modelServerFlavor } from './flavors.js';
 import { ModelServerRequestError } from './server-fetch.js';
 
 /**
@@ -57,6 +57,8 @@ export interface ModelServerListedModel {
   ownedBy?: string;
   /** Whether the entry carried `max_model_len`. */
   maxModelLen?: boolean;
+  /** Whether the listing said the model takes images; absent when it said nothing. */
+  images?: boolean;
 }
 
 /** The engine host every session on one server shares: its queue, its grammar memory. */
@@ -215,9 +217,11 @@ export class ModelServerConnection {
       const entry = raw as Record<string, unknown>;
       if (typeof entry.id !== 'string' || entry.id.length === 0) continue;
       const contextWindow = this.flavor.contextWindowOf(entry);
+      const images = listedImageInput(entry);
       models.push({
         id: entry.id,
         ...(contextWindow ? { contextWindow } : {}),
+        ...(images !== undefined ? { images } : {}),
         ...(typeof entry.owned_by === 'string' ? { ownedBy: entry.owned_by } : {}),
         ...(typeof entry.max_model_len === 'number' ? { maxModelLen: true } : {}),
       });
@@ -293,6 +297,19 @@ export class ModelServerConnection {
     const listed = this.listing?.models.find((m) => m.id === modelId)?.contextWindow;
     if (listed) return { tokens: listed, source: 'server' };
     return { tokens: MODEL_SERVER_DEFAULT_CONTEXT_WINDOW, source: 'assumed' };
+  }
+
+  /**
+   * Whether a session on `modelId` is sent images: the person's setting, then
+   * what the server's list said, else off. A text model sent an image fails
+   * the whole request, so silence is no.
+   */
+  imagesFor(modelId: string): { enabled: boolean; source: 'person' | 'server' | 'none' } {
+    const chosen = this.server.models?.[modelId]?.images;
+    if (chosen !== undefined) return { enabled: chosen, source: 'person' };
+    const listed = this.listing?.models.find((m) => m.id === modelId)?.images;
+    if (listed !== undefined) return { enabled: listed, source: 'server' };
+    return { enabled: false, source: 'none' };
   }
 
   /** Model infos for pickers, ids namespaced by this server. */
@@ -412,7 +429,14 @@ export class OpenAICompatibleProvider implements LLMProvider {
     const requested = splitModelServerModelId(opts.model);
     const model =
       requested && requested.serverId === connection.server.id ? requested.modelId : this.modelId;
-    const bridges = await createToolExecutor(opts, '[model-server]');
+    // The list says which models take images; a server that cannot answer
+    // leaves them off rather than failing the session.
+    await connection.listModels().catch(() => undefined);
+    const seesImages = connection.imagesFor(model).enabled;
+    const bridges = await createToolExecutor(
+      seesImages ? opts : withoutImageInspection(opts),
+      '[model-server]',
+    );
     return new LlamaCppSession({
       resolveBaseUrl: async () => connection.baseUrl,
       wire: connection.flavor.wire,
@@ -423,9 +447,14 @@ export class OpenAICompatibleProvider implements LLMProvider {
       // A standard server sends its final usage chunk only when asked.
       includeUsageInStream: true,
       replayReasoningContent: false,
-      visionEnabled: false,
+      visionEnabled: seesImages,
       disableThinkingRequestShape: 'chat-template',
-      reasoningEffortRequestShape: 'none',
+      // A server that takes OpenAI's top-level `reasoning_effort` gets the
+      // effort there when the model's template has no depth variable Gezel
+      // knows; a llama.cpp server takes it only through the template.
+      reasoningEffortRequestShape: connection.flavor.wire.tuningMap['reasoning.effort']
+        ? 'openai'
+        : 'none',
       ...(opts.reasoningEffort ? { reasoningEffort: opts.reasoningEffort } : {}),
       systemMessage: opts.systemMessage,
       ...(opts.systemPromptLayers ? { systemPromptLayers: opts.systemPromptLayers } : {}),

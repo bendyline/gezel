@@ -12,12 +12,15 @@
  */
 
 import {
+  CONDENSED_TOOL_OUTPUT_NOTICE,
+  FOLDED_TURN_STEPS_NOTICE,
   autoCompactedNotice,
   awakeNow,
   contextLimitTokens,
   createLogger,
   isProjectStartingCall,
 } from '@bendyline/gezel';
+import { LOCAL_TURN_LIMITS } from '@bendyline/gezel-inference/internal/providers/local-turn-policy';
 import {
   TOOL_IMAGES_MESSAGE,
   retireInspectedToolImages,
@@ -53,6 +56,7 @@ import type {
   SessionOpts,
 } from '@bendyline/gezel-inference/internal/providers/types';
 import { buildTurnUsage } from '@bendyline/gezel-inference/internal/providers/usage-builder';
+import { type TurnStepFoldState, makeRoomInLongTurn } from '@bendyline/gezel/local-loop';
 import {
   type RemoteReachTarget,
   RemoteUnreachableError,
@@ -71,6 +75,7 @@ import {
   remoteBackpressureDelayMs,
   waitForRemoteCapacity,
 } from './backpressure.js';
+import { foldRemoteTurnSteps } from './turn-step-fold.js';
 import {
   IMAGE_HISTORY_PROTOCOL_VERSION,
   PROTOCOL_VERSION,
@@ -152,6 +157,11 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
   private activePriorMessages: PriorMessageWire[] | null = null;
   private pendingPrompt = '';
   private compactedThisTurn = false;
+  /** The turn's own folded steps; see {@link makeRoomInTurn}. */
+  private turnStepFold: TurnStepFoldState | null = null;
+  private turnStepFoldsThisTurn = 0;
+  /** Tool results already sent to B, the only ones a turn may shorten. */
+  private presentedToolResults = new WeakSet<PriorMessageWire>();
   /**
    * User-side compatibility level for an older llama.cpp machine broker.
    * Persist it across forward passes so one tool loop does not pay the same
@@ -283,6 +293,8 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
     this.lastReasoning = undefined;
     this.capturedCalls = [];
     this.compactedThisTurn = false;
+    this.turnStepFold = null;
+    this.turnStepFoldsThisTurn = 0;
     let deadline = Date.now() + (opts?.timeoutMs ?? this.deps.timeoutMs);
     const priorMessages: PriorMessageWire[] = [...this.retainedTranscript()];
     let currentTurnStartIdx = priorMessages.length;
@@ -321,6 +333,9 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
           throw new Error(
             `[remote] turn timed out after ${Math.round(this.deps.timeoutMs / 1000)}s`,
           );
+        }
+        for (const message of priorMessages) {
+          if (message.role === 'tool') this.presentedToolResults.add(message);
         }
         const { text, toolCalls, reasoning, queueWaitMs } = await this.postInfer(
           nextPrompt,
@@ -497,6 +512,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
           return fullText;
         }
         currentTurnStartIdx = await this.maybeCompactMidLoop(priorMessages, currentTurnStartIdx);
+        this.makeRoomInTurn(priorMessages, currentTurnStartIdx);
         nextPrompt = ''; // tool results drive the next forward-pass
       }
       this.transcript = [...priorMessages];
@@ -505,6 +521,44 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
       this.activePriorMessages = null;
       this.pendingPrompt = '';
     }
+  }
+
+  /**
+   * Make room before each forward pass once the prompt is within a turn's room
+   * of the limit: shorten long results the model has read, then fold the
+   * turn's older steps. Same contract as the in-process local loops
+   * (core local-loop/turn-step-fold.ts).
+   */
+  private makeRoomInTurn(priorMessages: PriorMessageWire[], turnStart: number): void {
+    const room = makeRoomInLongTurn({
+      messages: priorMessages,
+      turnStart,
+      numCtx: this.numCtx,
+      estimatePromptChars: () => this.estimatePromptChars(),
+      presented: (message) => this.presentedToolResults.has(message),
+      previousFold: this.turnStepFold,
+      fold: (limitChars) =>
+        foldRemoteTurnSteps({
+          priorMessages,
+          turnStart,
+          previous: this.turnStepFold,
+          limitChars,
+          allow: () => ++this.turnStepFoldsThisTurn <= LOCAL_TURN_LIMITS.inTurnFold,
+        }),
+    });
+    if (room.reclaimed > 0) {
+      log.info(
+        `[remote] in-turn condensation reclaimed ${room.reclaimed} chars across ${room.shortened} tool result(s)`,
+      );
+      this.emitWarning(CONDENSED_TOOL_OUTPUT_NOTICE);
+    }
+    const fold = room.fold;
+    if (!fold) return;
+    this.turnStepFold = fold.state;
+    log.info(
+      `[remote] folded ${fold.steps} earlier step(s) of this turn (${fold.removed} messages, ${fold.freed} chars freed; ${fold.state.steps} folded in all)`,
+    );
+    if (fold.first) this.emitWarning(FOLDED_TURN_STEPS_NOTICE);
   }
 
   /** Compact older turns while a single remote tool loop is still running. */

@@ -69,10 +69,11 @@ const VISION_NATIVE: Record<ProviderName, 'always' | 'never' | 'per-model'> = {
   /** The far side's capability is unknown, and text is cheaper to relay. */
   remote: 'never',
   /**
-   * A model server reports no per-model vision capability, and a text model
-   * given an image fails the whole request. Off until a per-model switch exists.
+   * Per model: the person's setting, else the server's model list. A text
+   * model given an image fails the whole request, so silence is off. The
+   * bound session reports the answer (`supportsImageInput`).
    */
-  'openai-compatible': 'never',
+  'openai-compatible': 'per-model',
 };
 
 /**
@@ -165,6 +166,15 @@ export function resolveVisionCapability(input: VisionCapabilityInput): {
   if (mode === 'always') return { native: true, reason: `${input.provider} accepts images` };
   if (mode === 'never') return { native: false, reason: `${input.provider} cannot accept images` };
 
+  if (input.provider === 'openai-compatible') {
+    const model = input.modelId ?? 'this model';
+    return input.nativeVisionEnabled
+      ? { native: true, reason: `${model} takes images on its model server` }
+      : {
+          native: false,
+          reason: `${model} is not set to take images on its model server`,
+        };
+  }
   if (input.provider === 'mlx') {
     return input.mlxVisionAvailable && input.nativeVisionEnabled
       ? { native: true, reason: 'the bound MLX engine loads its vision tower for images' }

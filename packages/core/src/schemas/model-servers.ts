@@ -30,8 +30,27 @@ export const ModelServerModelSettingsSchema = z.object({
   contextWindowSource: ModelServerContextSourceSchema.optional().catch(undefined),
   /** Model size as the person gave it ("27B"), for the size tier when the id carries none. */
   parameterSize: z.string().max(16).optional().catch(undefined),
+  /**
+   * Whether Gezel sends this model images, as the person set it. Unset follows
+   * the server's model list (`architecture.input_modalities`, which llama.cpp
+   * reports), and is off when the list says nothing: a text model sent an
+   * image fails the whole request. Read through the connection's `imagesFor`.
+   */
+  images: z.boolean().optional().catch(undefined),
 });
 export type ModelServerModelSettings = z.infer<typeof ModelServerModelSettingsSchema>;
+
+/**
+ * A change to one model's settings: a field set to `null` is cleared and the
+ * rest are kept, so clearing the context size leaves an images choice alone.
+ */
+export const ModelServerModelSettingsPatchSchema = z.object({
+  contextWindow: z.number().int().positive().nullable().optional(),
+  contextWindowSource: ModelServerContextSourceSchema.nullable().optional(),
+  parameterSize: z.string().max(16).nullable().optional(),
+  images: z.boolean().nullable().optional(),
+});
+export type ModelServerModelSettingsPatch = z.infer<typeof ModelServerModelSettingsPatchSchema>;
 
 /**
  * A self-signed certificate the person confirmed. Requests to the server then
@@ -73,6 +92,8 @@ export const ModelServerProbeSchema = z.object({
   /** The server answered without a key. */
   keyOptional: z.boolean().optional().catch(undefined),
   modelIds: z.array(z.string()).optional().catch(undefined),
+  /** Models the server's list said take images. */
+  imageModelIds: z.array(z.string()).optional().catch(undefined),
   /** Seconds to the first token of the short turn, when it ran. */
   firstTokenSeconds: z.number().nonnegative().optional().catch(undefined),
 });

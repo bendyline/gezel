@@ -338,6 +338,70 @@ describe('resolveSessionToolSurface — step-scoped sessions', () => {
     expect(allowlist!.has('list_tasks')).toBe(false);
   });
 
+  it('names the shell only when the chat manager wired it', async () => {
+    // The prompt surface is predicted from the groups, not from what the MCP
+    // server registered, so without `agentShell` it would name a tool the
+    // session cannot call (ADR 0001).
+    const opts = {
+      ...baseOpts,
+      role: 'Developer',
+      session: baseSession({}),
+      tier: 'large' as const,
+      securityPolicy: resolveSecurityPolicy({ securityPolicy: securityPolicyForLevel('free') }),
+    };
+    for (const surface of ['prompt', 'bridge'] as const) {
+      const without = await resolveSessionToolSurface({ ...opts, surface });
+      expect(without.allowlist?.has('run_command')).toBe(false);
+      expect(without.allowlist?.has('run_nodejs_script')).toBe(true);
+      const withShell = await resolveSessionToolSurface({ ...opts, surface, agentShell: true });
+      expect(withShell.allowlist?.has('run_command')).toBe(true);
+    }
+  });
+
+  it('gives an unattended session nothing that waits for a person', async () => {
+    const opts = {
+      ...baseOpts,
+      role: 'Developer',
+      session: baseSession({}),
+      tier: 'large' as const,
+    };
+    for (const surface of ['prompt', 'bridge'] as const) {
+      const watched = await resolveSessionToolSurface({ ...opts, surface });
+      expect(watched.allowlist?.has('ask_user_question')).toBe(true);
+      const unattended = await resolveSessionToolSurface({ ...opts, surface, unattended: true });
+      expect(unattended.allowlist?.has('ask_user_question')).toBe(false);
+      expect(unattended.allowlist?.has('read_file')).toBe(true);
+      expect(unattended.callableAllowlist?.has('ask_user_question') ?? false).toBe(false);
+    }
+  });
+
+  it('keeps an unattended run its readers and shell when the message names a file', async () => {
+    // Terminal-Bench's rstan-to-pystan: "Convert the R script to a Python
+    // script named /app/pystan_analysis.py … run it and save the results".
+    // The direct-file-work clamp held the whole run to file tools, with no
+    // shell to run the script it wrote.
+    const opts = {
+      ...baseOpts,
+      role: 'Builder',
+      session: baseSession({}),
+      tier: 'large' as const,
+      securityPolicy: resolveSecurityPolicy({ securityPolicy: securityPolicyForLevel('free') }),
+      agentShell: true,
+      latestUserMessage:
+        "Convert the R script to a Python script named '/app/pystan_analysis.py'. " +
+        "Run your converted script and save the results to '/app/alpha_est.csv'.",
+      forceDirectFileWork: true,
+    };
+    for (const surface of ['prompt', 'bridge'] as const) {
+      const watched = await resolveSessionToolSurface({ ...opts, surface });
+      expect(watched.allowlist?.has('grep_files')).toBe(false);
+      const unattended = await resolveSessionToolSurface({ ...opts, surface, unattended: true });
+      expect(unattended.allowlist?.has('run_command')).toBe(true);
+      expect(unattended.allowlist?.has('grep_files')).toBe(true);
+      expect(unattended.allowlist?.has('write_file')).toBe(true);
+    }
+  });
+
   it('a thread about an open document keeps the document core, whatever the role', async () => {
     // The Word pane incident: a Boekwachter beside an empty document held 120
     // tools — workspace writers, the artifacts drawer, nineteen converters —

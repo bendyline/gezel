@@ -15,6 +15,7 @@ import type { EngineStatsEvent as InferenceEngineStatsEvent } from '@bendyline/g
 import { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
 import type { MlxRuntimeStatusBus as InferenceMlxRuntimeStatusBus } from '@bendyline/gezel-inference/internal/python/mlx-runtime-status-bus';
 import type { UvRuntime as InferenceUvRuntime } from '@bendyline/gezel-inference/internal/python/uv-runtime';
+import { UNATTENDED_TOOL_ROUNDS } from '@bendyline/gezel/local-loop';
 export { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -83,6 +84,7 @@ import type {
   SendToSessionRequest,
   SessionWireTranscript,
   SuggestWorkResult,
+  TrajectoryEvent,
   TurnIntentPlan,
   TurnIntentPreviewRequest,
   TurnMessageOrigin,
@@ -474,6 +476,7 @@ import {
   cameraPixelsWithheld,
   cameraPixelsWithheldForFile,
 } from '../connectors/live/camera/frame-access.js';
+import { childNodeCommand } from '../packages/managed-runtimes.js';
 import { extractReferencedTasks } from '../references/task-references.js';
 import { readTaskWithEffectiveStatus } from '../tasks/effective-status.js';
 import { artifactReadRoots } from '../workspace/artifact-read-roots.js';
@@ -658,6 +661,7 @@ import {
 } from './tool-clamps.js';
 import { buildToolEvidenceReplay, toolEvidenceBudgetChars } from './tool-evidence-replay.js';
 import type { AvailableToolInfo } from './tools-block.js';
+import { TrajectoryRecorder } from './trajectory-recorder.js';
 import { markTurnCancelled, turnCancelReasonOf } from './turn-cancel-marker.js';
 import { describeTurnError } from './turn-error.js';
 import {
@@ -671,6 +675,12 @@ import {
   isSuccessfulAsyncHandoffToolCall,
   isSuccessfulTaskLaunchToolCall,
 } from './turn-terminal-actions.js';
+import {
+  UNATTENDED_GUARD_STOP_RECOVERIES,
+  buildUnattendedGuardStopNudge,
+  buildUnattendedGuardStopWarning,
+  guardStopOf,
+} from './unattended-guard-stop.js';
 import { buildUnsavedFileClaimNudge, detectUnsavedFileClaim } from './unsaved-file-claim.js';
 import { UsageTracker } from './usage.js';
 import {
@@ -991,6 +1001,9 @@ export function effectiveSessionModel(args: {
   frontmatterModel?: string;
   config: Pick<GezelConfig, 'defaultModel' | 'nightShift'>;
 }): string | undefined {
+  // The person named this session's model when they opened it (`gezel run
+  // --model`): a benchmark run must not drift onto the gezel's own pin.
+  if (args.record.modelSource === 'chosen' && args.record.model) return args.record.model;
   const nightShiftModel =
     args.record.nightShift === true &&
     args.config.nightShift?.modelOverride?.enabled === true &&
@@ -1011,6 +1024,29 @@ export function effectiveSessionModel(args: {
     capabilityRoutedModel ??
     args.config.defaultModel?.[args.record.providerName] ??
     args.record.model
+  );
+}
+
+/**
+ * The reasoning effort a session runs at, read once per build for both the
+ * tuning and the provider. An effort chosen for this thread (`gezel run
+ * --effort`) wins; otherwise the gezel's and the install's live settings do,
+ * so a change in Settings reaches open threads. The tuning used to read only
+ * the record and the provider only the live settings, so a run's `--effort`
+ * lost to any gezel or install default.
+ */
+export function effectiveSessionReasoningEffort(args: {
+  record: Pick<ChatSession, 'providerName' | 'reasoningEffort' | 'reasoningEffortSource'>;
+  frontmatterEffort?: string;
+  config: Pick<GezelConfig, 'defaultReasoningEffort'>;
+}): string | undefined {
+  if (args.record.reasoningEffortSource === 'chosen' && args.record.reasoningEffort) {
+    return args.record.reasoningEffort;
+  }
+  return (
+    args.frontmatterEffort ??
+    args.config.defaultReasoningEffort?.[args.record.providerName] ??
+    args.record.reasoningEffort
   );
 }
 
@@ -1727,6 +1763,11 @@ export class ChatManager extends LocalEngineRuntime {
   private readonly sendQueue = new SessionSendQueue<ChatMessage>({
     publish: (sessionId, event) => this.publishWithScopeLookup(sessionId, event),
     log,
+  });
+  /** Turn traces of sessions that record a trajectory (`ChatSession.recordTrajectory`). */
+  private readonly trajectory = new TrajectoryRecorder({
+    appendSessionTrajectory: (gezelId, sessionId, events) =>
+      this.store.appendSessionTrajectory(gezelId, sessionId, events),
   });
   /**
    * Background work that must not start until the current turn is idle.
@@ -3857,6 +3898,8 @@ export class ChatManager extends LocalEngineRuntime {
     prompt: string,
     toolCalls: ReadonlyArray<{ name: string; success: boolean }>,
   ): Promise<boolean> {
+    // Nothing validates an unattended run between turns.
+    if (record.unattended) return false;
     if (!hasSuccessfulWorkspaceMutation(toolCalls)) return false;
     if (isValidationRepairMutationTurn(prompt, toolCalls)) return true;
     if (record.expectedDeliverable?.kind === 'file') return true;
@@ -4208,14 +4251,28 @@ export class ChatManager extends LocalEngineRuntime {
     };
     /** One question, one answer (`gezel run`); see `CreateChatSessionRequest.oneShot`. */
     oneShot?: boolean;
+    /** Nobody will watch or answer the thread; see `ChatSession.unattended`. */
+    unattended?: boolean;
+    /**
+     * A model the person chose for this one session (`gezel run --model`).
+     * It wins over the gezel's own pin and the provider default and never
+     * migrates; see `ChatSession.modelSource`.
+     */
+    chosenModel?: { provider: ProviderName; model: string };
+    /** Reasoning effort the person chose for this session. */
+    reasoningEffort?: string;
+    /** Keep a trace of every turn for export; see `ChatSession.recordTrajectory`. */
+    recordTrajectory?: boolean;
   }): Promise<ChatSession> {
     const gezel = await this.store.getGezel(args.gezelId);
     if (!gezel) throw new Error(`agent ${args.gezelId} not found`);
     const projectId = args.projectId ?? DEFAULT_PROJECT_ID;
-    const providerName = await this.resolveProviderName(
-      args.gezelId,
-      args.nightShift ? { nightShift: true } : undefined,
-    );
+    const providerName =
+      args.chosenModel?.provider ??
+      (await this.resolveProviderName(
+        args.gezelId,
+        args.nightShift ? { nightShift: true } : undefined,
+      ));
     const evalProviderLocked = resolveEvalProviderLock() === providerName;
     const config = await this.store.readConfig();
     const fm = gezel.parsed.frontmatter;
@@ -4253,9 +4310,19 @@ export class ChatManager extends LocalEngineRuntime {
         // otherwise a local-only trial can silently leave the cohort or fail
         // on credentials/model availability. This env seam is never set in
         // ordinary product sessions.
-        frontmatterModel ?? nightShiftModel ?? routedModel ?? config.defaultModel?.[providerName],
-      ...(routedModel ? { modelSource: 'capability-routing' as const } : {}),
-      reasoningEffort: fm.reasoningEffort ?? config.defaultReasoningEffort?.[providerName],
+        args.chosenModel?.model ??
+        frontmatterModel ??
+        nightShiftModel ??
+        routedModel ??
+        config.defaultModel?.[providerName],
+      ...(args.chosenModel
+        ? { modelSource: 'chosen' as const }
+        : routedModel
+          ? { modelSource: 'capability-routing' as const }
+          : {}),
+      reasoningEffort:
+        args.reasoningEffort ?? fm.reasoningEffort ?? config.defaultReasoningEffort?.[providerName],
+      ...(args.reasoningEffort ? { reasoningEffortSource: 'chosen' as const } : {}),
       title: NEW_THREAD_TITLE,
       createdAt: now,
       lastActivityAt: now,
@@ -4275,6 +4342,8 @@ export class ChatManager extends LocalEngineRuntime {
       ...(args.subagentFor ? { subagentFor: args.subagentFor } : {}),
       ...(args.reviewFocus ? { reviewFocus: true } : {}),
       ...(args.visitorAccess ? { visitorAccess: true as const } : {}),
+      ...(args.unattended ? { unattended: true as const } : {}),
+      ...(args.recordTrajectory ? { recordTrajectory: true as const } : {}),
       ...(args.roleBasedNameOnlyMode !== undefined
         ? { roleBasedNameOnlyMode: args.roleBasedNameOnlyMode }
         : {}),
@@ -8329,6 +8398,7 @@ export class ChatManager extends LocalEngineRuntime {
       if (s.archived) continue;
       const lastMs = Date.parse(s.lastActivityAt);
       if (!Number.isFinite(lastMs) || lastMs > cutoffMs) continue;
+      if (s.unattended) continue;
       const full = await this.store.getSession(s.gezelId, s.id).catch(() => null);
       if (!full) continue;
       if (typeof full.summarizedUpTo === 'number' && full.summarizedUpTo >= full.messages.length) {
@@ -8556,16 +8626,57 @@ export class ChatManager extends LocalEngineRuntime {
     try {
       const result = await this.runSend(sessionId, userText, inflightTurn, opts);
       log.debug(`runSend#${tag} EXIT ok afterMs=${Date.now() - startedAt}`);
+      this.endTrajectoryTurn(sessionId, inflightTurn.cancelled ? 'cancelled' : 'done');
       return result;
     } catch (err) {
       log.debug(
         `runSend#${tag} EXIT throw afterMs=${Date.now() - startedAt} ` +
           `${err instanceof Error ? err.message.slice(0, 200) : String(err)}`,
       );
+      this.endTrajectoryTurn(
+        sessionId,
+        inflightTurn.cancelled ? 'cancelled' : 'error',
+        err instanceof Error ? err.message : String(err),
+      );
       throw err;
     } finally {
       this.finishSessionTurn(sessionId, inflightTurn);
     }
+  }
+
+  private endTrajectoryTurn(
+    sessionId: string,
+    outcome: 'done' | 'error' | 'cancelled',
+    error?: string,
+  ): void {
+    const record = this.states.get(sessionId)?.record;
+    if (!record?.recordTrajectory) return;
+    this.trajectory.endTurn(record, outcome, outcome === 'error' ? error : undefined);
+  }
+
+  /**
+   * The recorded trace of a session that records its trajectory, with
+   * everything recorded so far on disk first. `settle` waits (up to
+   * `settleMs`) for a turn in flight to end, so the trace is complete.
+   */
+  async sessionTrajectory(
+    sessionId: string,
+    opts?: { settle?: boolean; settleMs?: number },
+  ): Promise<{ record: ChatSession; events: TrajectoryEvent[] } | null> {
+    const record =
+      this.states.get(sessionId)?.record ?? (await this.store.findSessionById(sessionId));
+    if (!record) return null;
+    if (opts?.settle) {
+      const deadline = Date.now() + (opts.settleMs ?? 30_000);
+      while (this.inflight.has(sessionId) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    await this.trajectory.flush(sessionId);
+    const events = record.recordTrajectory
+      ? await this.store.readSessionTrajectory(record.gezelId, sessionId)
+      : [];
+    return { record, events };
   }
 
   private finishSessionTurn(sessionId: string, finishedTurn: InflightTurn): void {
@@ -9598,6 +9709,7 @@ export class ChatManager extends LocalEngineRuntime {
       // explain → fill context → compact → re-explain loop and we halt
       // the turn so the user can intervene.
       let compactionsThisSend = 0;
+      let unattendedGuardStops = 0;
       // Keurmeester supervision: at most one consult per send (the
       // manager's per-session budget + cooldown bound repeat sends), and
       // the granted recovery continuation must not re-trigger a consult
@@ -9801,6 +9913,12 @@ export class ChatManager extends LocalEngineRuntime {
         const classifierText = classifierPrompt();
         const sendOpts: SendAndWaitOpts = {
           timeoutMs: turnTimeoutMs,
+          ...(state.record.unattended
+            ? { maxToolRounds: UNATTENDED_TOOL_ROUNDS, unattended: true }
+            : {}),
+          ...(state.record.recordTrajectory
+            ? { trace: this.trajectory.traceFor(state.record) }
+            : {}),
           ...(continuations === 0 && opts?.fileTurnIntent
             ? { fileTurnIntent: opts.fileTurnIntent }
             : {}),
@@ -9945,6 +10063,30 @@ export class ChatManager extends LocalEngineRuntime {
             compactionsThisSend++;
             this.telemetry.noteProviderRequestStart(sessionId);
             finalContent = await liveSession.sendAndWait(providerPrompt(), sendOpts);
+          } else if (
+            state.record.unattended === true &&
+            !inflightTurn.cancelled &&
+            unattendedGuardStops < UNATTENDED_GUARD_STOP_RECOVERIES &&
+            guardStopOf(err)
+          ) {
+            // Nobody will send the next message, so give the guard's
+            // corrective to the model as it (unattended-guard-stop.ts). The
+            // stopped step's tool calls stay in this turn's record.
+            const stop = guardStopOf(err)!;
+            unattendedGuardStops++;
+            log.warn(
+              `[chat] session ${sessionId}: unattended turn stopped by a guard (${unattendedGuardStops}/${UNATTENDED_GUARD_STOP_RECOVERIES}); continuing with its corrective: ${stop.forModel.slice(0, 200)}`,
+            );
+            this.events.publish(scope, {
+              type: 'warning',
+              message: buildUnattendedGuardStopWarning(stop.forPerson, unattendedGuardStops),
+            });
+            promptForTurn = correctivePromptForLiveRoster(
+              buildUnattendedGuardStopNudge(stop.forModel),
+              'unattended-guard-stop',
+            );
+            continuations++;
+            continue;
           } else if (!isSessionGoneError(err)) throw err;
           else {
             // The provider session is no longer resumable. Rebuild from scratch
@@ -14377,6 +14519,9 @@ export class ChatManager extends LocalEngineRuntime {
     // Visitor sessions (app-serve sites) never feed memories — a hostile
     // stranger must not be able to poison what a gezel remembers.
     if (record.visitorAccess) return false;
+    // A run nobody watched (a script, a benchmark) is not the person talking
+    // to their crew, and reading it is a model call nobody asked for.
+    if (record.unattended) return false;
     const retryNotBefore = this.extractionRetryNotBefore.get(record.id);
     if (retryNotBefore !== undefined && Date.now() < retryNotBefore) return false;
     const cursor = record.extractedUpTo ?? 0;
@@ -15611,6 +15756,12 @@ export class ChatManager extends LocalEngineRuntime {
         mlxVisionAvailable: state.session?.supportsImageInput === true,
         nativeVisionEnabled: state.session?.supportsImageInput === true,
       };
+    // A model server's session was built knowing whether its model takes images.
+    if (state.record.providerName === 'openai-compatible')
+      return {
+        ...(modelId ? { modelId } : {}),
+        nativeVisionEnabled: state.session?.supportsImageInput === true,
+      };
     const modelStore = state.record.providerName === 'ds4' ? this.ds4Models : this.llamaCppModels;
     if (!modelId || !modelStore) return modelId ? { modelId } : {};
     try {
@@ -16279,10 +16430,15 @@ export class ChatManager extends LocalEngineRuntime {
       kept.length > 0 &&
       !(await this.gezelRunsOnThisComputer(record.gezelId)) &&
       (await this.recordRunsHere(record));
-    const currentProviderName = held ? record.providerName : route.name;
+    // A model the person chose for this session keeps its provider; the
+    // kept-local check below still refuses it a cloud model.
+    const chosen = record.modelSource === 'chosen';
+    const currentProviderName = held || chosen ? record.providerName : route.name;
     const routeNotice = held
       ? this.keptLocalNotice(record.id, kept)
-      : this.remoteRouteNotice(record.id, route);
+      : chosen
+        ? null
+        : this.remoteRouteNotice(record.id, route);
     if (currentProviderName !== record.providerName) {
       log.info(
         `migrating session ${record.id.slice(0, 8)} from ${record.providerName} → ${currentProviderName}`,
@@ -17269,6 +17425,13 @@ export class ChatManager extends LocalEngineRuntime {
     const installDefaultProfileId = resolvedCatalogId
       ? config.modelTuningProfile?.[resolvedCatalogId]
       : undefined;
+    const sessionReasoningEffort = effectiveSessionReasoningEffort({
+      record,
+      ...(gezel?.parsed?.frontmatter?.reasoningEffort
+        ? { frontmatterEffort: gezel.parsed.frontmatter.reasoningEffort }
+        : {}),
+      config,
+    });
     const resolvedTuning = resolveTuning({
       ...(catalogTuning ? { catalog: catalogTuning } : {}),
       ...(installDefaultTuning ? { installDefault: installDefaultTuning } : {}),
@@ -17279,7 +17442,7 @@ export class ChatManager extends LocalEngineRuntime {
       ...(catalogStyle?.reasoningFormat
         ? { styleReasoningFormat: catalogStyle.reasoningFormat }
         : {}),
-      ...(record.reasoningEffort ? { reasoningEffort: record.reasoningEffort } : {}),
+      ...(sessionReasoningEffort ? { reasoningEffort: sessionReasoningEffort } : {}),
     });
     // Diagnostic: surface which tuning profile actually resolved this
     // turn (after the canonical fallback chain walked) plus the
@@ -17533,6 +17696,22 @@ export class ChatManager extends LocalEngineRuntime {
     // proposal needs; the real workspace remains untouched and read-only.
     const workspaceWritable =
       projectManagedWorkspaceWritable(project) || Boolean(taskContext?.task.diffpackId);
+    // Gezel's own shell runs as the person and reaches every file they can
+    // (ADR 0039). One decision registers `run_command` in the MCP server and
+    // admits it to both tool surfaces; the route checks the same rules again.
+    // A shell would write past a read-only folder, a draft proposal and a
+    // review's promise not to edit, and past data kept on this computer; a
+    // machine-shared folder is one any local account could have planted
+    // commands in.
+    const sessionShell =
+      securityPolicy.allowAgentShell &&
+      keptAreas.length === 0 &&
+      !record.visitorAccess &&
+      !reviewFocus &&
+      !taskContext?.task.diffpackId &&
+      !!project &&
+      projectManagedWorkspaceWritable(project) &&
+      project.storageScope !== 'machine-shared';
     const isProjectVoorman = project?.voormanGezelId === record.gezelId;
     const latestUserTextForToolFilter =
       pendingUserText ?? latestUserMessageContent(record.messages);
@@ -17649,6 +17828,8 @@ export class ChatManager extends LocalEngineRuntime {
         ? { webSearchProvider: globalConfig.webSearch.provider }
         : {}),
       ...(factualWriting.on ? { factualWriting: true } : {}),
+      ...(sessionShell ? { agentShell: true } : {}),
+      ...(record.unattended ? { unattended: true } : {}),
       githubLinked,
       isGitRepo,
       securityPolicy,
@@ -17853,6 +18034,7 @@ export class ChatManager extends LocalEngineRuntime {
       ...(gezel?.toolsMd ? { toolsMd: gezel.toolsMd } : {}),
       ...(promptExtras?.bridgeFailed ? { bridgeFailed: true } : {}),
       ...(record.consultationMode ? { consultationMode: true } : {}),
+      ...(record.unattended ? { unattended: true } : {}),
       ...(record.expectedDeliverable ? { expectedDeliverable: record.expectedDeliverable } : {}),
       ...(executorContextTrimActive ? { trimExecutorContext: true } : {}),
       ...(minimalContextActive ? { minimalContext: true } : {}),
@@ -17972,10 +18154,7 @@ export class ChatManager extends LocalEngineRuntime {
         frontmatterModel: gezelFm?.model,
         config,
       });
-    let resolvedReasoningEffort =
-      gezelFm?.reasoningEffort ??
-      config.defaultReasoningEffort?.[providerName] ??
-      record.reasoningEffort;
+    let resolvedReasoningEffort = sessionReasoningEffort;
     // A lighter model Efficiency mode moved this session to may not offer
     // the effort chosen for the Default one: Codex has no `ultra` on Luna,
     // and Sonnet refuses `max` with thinking off.
@@ -18803,6 +18982,12 @@ export class ChatManager extends LocalEngineRuntime {
         ...(hasActingWebsite(project?.connectors) && !record.visitorAccess
           ? { GEZEL_WEB_ACTING_ENABLED: '1' }
           : {}),
+        // Only a session that may run commands as the person registers
+        // run_command (see `sessionShell`).
+        ...(sessionShell ? { GEZEL_AGENT_SHELL: '1' } : {}),
+        // Nobody will answer an unattended session, so it registers no
+        // ask_user_question (the tool surface leaves it out too).
+        ...(record.unattended ? { GEZEL_SESSION_UNATTENDED: '1' } : {}),
         // Same pattern again for the observation-table tools. A project with
         // no tabular corpus would otherwise carry list_tables/describe_table/
         // query_table in every system prompt's tool listing for nothing, and
@@ -18883,7 +19068,7 @@ export class ChatManager extends LocalEngineRuntime {
         mcpEnv.GEZEL_MCP_EXCLUDE = codexCliExcludedMcpTools({ agentShell }).join(',');
       }
       opts.mcpServer = {
-        command: 'node',
+        command: childNodeCommand(),
         args: [mcpPath],
         env: mcpEnv,
       };
@@ -19142,7 +19327,7 @@ export class ChatManager extends LocalEngineRuntime {
       const spec: StdioMcpServerSpec = {
         toolsetId: t.toolsetId,
         kind: 'stdio',
-        command: 'node',
+        command: childNodeCommand(),
         args: [runtimeEntry, ...runtimeArgs, ...extraArgs],
         env,
       };
@@ -19393,6 +19578,8 @@ export class ChatManager extends LocalEngineRuntime {
         ? { webSearchProvider: globalConfig.webSearch.provider }
         : {}),
       ...(factualWriting.on ? { factualWriting: true } : {}),
+      ...(sessionShell ? { agentShell: true } : {}),
+      ...(record.unattended ? { unattended: true } : {}),
       githubLinked,
       isGitRepo,
       securityPolicy,
@@ -19960,7 +20147,7 @@ const MEMORY_CATCH_UP_STATUS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** Whether a listed session is one the catch-up pass should read. */
 export function catchUpCandidate(summary: ChatSessionSummary, now: number): boolean {
-  if (summary.visitorAccess || summary.turnStartedAt) return false;
+  if (summary.visitorAccess || summary.unattended || summary.turnStartedAt) return false;
   const last = Date.parse(summary.lastActivityAt);
   if (!Number.isFinite(last)) return false;
   const quiet = now - last;

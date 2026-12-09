@@ -3,15 +3,19 @@ import {
   CancelSessionTurnRequestSchema,
   type ChatSessionSource,
   CreateChatSessionRequestSchema,
+  GEZEL_VERSION,
   InterruptSessionRequestSchema,
   IntroduceCrewRequestSchema,
   type IntroduceCrewResponse,
   LaunchTaskFromSessionRequestSchema,
   type LaunchTaskFromSessionResponse,
+  type ProviderName,
+  ProviderNameSchema,
   SearchSessionsRequestSchema,
   SendToSessionRequestSchema,
   TurnIntentPreviewRequestSchema,
   UpdateQueuedMessageRequestSchema,
+  buildAtifTrajectory,
   composeCraftbookLaunch,
   createLogger,
   deriveTaskTitle,
@@ -29,11 +33,25 @@ import { sessionModelFitNow } from '../../chat/model-fit-now.js';
 import { chatLaunchInvocationKey } from '../../tasks/chat-launch-key.js';
 import { launchErrorResponse } from '../../tasks/launcher.js';
 import { pauseTaskStoppedByUser } from '../../tasks/step-pause.js';
+import { isOwnerCaller } from '../auth.js';
 import type { ServiceContext } from '../context.js';
 import { withoutKeptLocalSessions } from '../kept-local-gate.js';
 import { noteMessageSurface } from './app-tools.js';
 
 const log = createLogger('http');
+
+/**
+ * A session's chosen model, `<provider>:<model>`. The provider ends at the
+ * first colon: a model server's ids carry slashes, an Ollama tag a colon.
+ */
+export function parseChosenModel(value: string): { provider: ProviderName; model: string } | null {
+  const colon = value.indexOf(':');
+  if (colon <= 0) return null;
+  const provider = ProviderNameSchema.safeParse(value.slice(0, colon).trim());
+  const modelId = value.slice(colon + 1).trim();
+  if (!provider.success || modelId.length === 0) return null;
+  return { provider: provider.data, model: modelId };
+}
 
 async function externalReadOnlySource(
   ctx: ServiceContext,
@@ -85,7 +103,36 @@ export function sessionRoutes(ctx: ServiceContext): Hono {
     if (!(await ctx.store.getGezel(body.gezelId))) {
       return c.json({ error: `gezel ${body.gezelId} not found`, code: 'gezel_not_found' }, 404);
     }
-    const session = await ctx.chat.createSession(body);
+    const { model, ...request } = body;
+    // Choosing a provider the gezel was never given, or keeping a trace of
+    // every tool result, is the person's call, never an approved app's.
+    if (
+      (model !== undefined || body.reasoningEffort !== undefined || body.recordTrajectory) &&
+      !isOwnerCaller(c)
+    ) {
+      return c.json(
+        {
+          error:
+            "only the person's own app or CLI may choose a session's model or record its trajectory",
+          code: 'owner_only',
+        },
+        403,
+      );
+    }
+    const chosenModel = model === undefined ? undefined : parseChosenModel(model);
+    if (chosenModel === null) {
+      return c.json(
+        {
+          error: `model ${JSON.stringify(model)} is not <provider>:<model> for a provider this build knows (for example openai-compatible:my-server/qwen4)`,
+          code: 'invalid_model',
+        },
+        400,
+      );
+    }
+    const session = await ctx.chat.createSession({
+      ...request,
+      ...(chosenModel ? { chosenModel } : {}),
+    });
     return c.json(session, 201);
   });
 
@@ -230,6 +277,45 @@ export function sessionRoutes(ctx: ServiceContext): Hono {
     const record = await ctx.chat.getSessionRecord(id);
     if (!record) return c.json({ error: 'not found' }, 404);
     return c.json(record);
+  });
+
+  // The session's turns as ATIF (`trajectory/atif.ts`), for a benchmark
+  // harness that reads `trajectory.json`. It holds every tool result the
+  // model saw, so only the person's own app or CLI reads it. `settle=1`
+  // waits for a turn in flight to end first.
+  app.get('/:id/trajectory', async (c) => {
+    if (!isOwnerCaller(c)) {
+      return c.json(
+        { error: "only the person's own app or CLI may read a trajectory", code: 'owner_only' },
+        403,
+      );
+    }
+    const id = c.req.param('id');
+    if (!isSafeEntityId(id)) return c.json({ error: 'not found' }, 404);
+    const found = await ctx.chat.sessionTrajectory(id, { settle: c.req.query('settle') === '1' });
+    if (!found) return c.json({ error: 'not found' }, 404);
+    if (!found.record.recordTrajectory) {
+      return c.json(
+        {
+          error: 'this session does not record a trajectory; open it with recordTrajectory: true',
+          code: 'not_recorded',
+        },
+        409,
+      );
+    }
+    const { record, events } = found;
+    return c.json(
+      buildAtifTrajectory({
+        events,
+        sessionId: record.id,
+        agent: {
+          name: 'gezel',
+          version: GEZEL_VERSION,
+          ...(record.model ? { modelName: `${record.providerName}:${record.model}` } : {}),
+        },
+        ...(record.reasoningEffort ? { reasoningEffort: record.reasoningEffort } : {}),
+      }),
+    );
   });
 
   // Debug snapshot — returns the freshly-computed system prompt + the

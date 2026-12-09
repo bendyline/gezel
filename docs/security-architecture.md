@@ -559,8 +559,9 @@ argument. Cross-project/team tools (`message_gezel`, `create_task`, `update_proj
   web the level promises to keep closed; each package switch can be turned on by itself.
   Cloud CLI agents (Claude Code, Codex, Copilot) run here too, without their own shell (§7.1).
 - **free** — adds `fetch_url`/`web_search` (SSRF-guarded), non-builtin MCP toolsets
-  (unconfined third-party code — the riskiest surface, `free` only), and a CLI agent's own
-  shell and no-sandbox modes, which run as the person (§7.1).
+  (unconfined third-party code — the riskiest surface, `free` only), a CLI agent's own
+  shell and no-sandbox modes, and Gezel's own shell (`run_command`), all of which run as the
+  person (§7.1).
 
 **Self-escalation is contained:** no MCP tool writes `securityPolicy`, the session guard
 refuses every field that would widen a session's reach (§4.2), and the daemon token never
@@ -579,6 +580,18 @@ scripts, external services, scripts and edits all on, which holds only at `free`
 own tools instead, which `claudeCliExcludedMcpTools` / `codexCliExcludedMcpTools` then stop
 hiding. At `free` the agent's shell can read anything the person can, including that
 credential: that is what the level means.
+
+Every other gezel gets a shell of Gezel's own at `free`: `run_command` ([ADR
+0039](decisions/0039-native-shell.md)), one command line per call in bash or PowerShell, run as
+the person with the network. It follows the same `allowAgentShell` (`AGENT_SHELL_TOOLS` in core
+`prompt/role-tool-filter.ts`). The chat manager wires it (`GEZEL_AGENT_SHELL`) only where the
+project's folder is writable by gezels and no cloud model would see kept-local data. It is
+also withheld from visitor sessions, fresh-eyes reviews, change-proposal drafting and
+machine-shared projects. `POST /api/projects/:id/run-command` admits only a session token and
+checks every one of those again (`workspace/shell.ts`). Its environment is the CLI agents'
+(`agentCliEnv`), the egress tripwire reads the command first, and each run leaves a
+`workspace.command.run` History receipt. Claude Code and Codex hide it at every level, since
+wherever it exists they have their own.
 
 Three more layers keep credentials out of what an agent's own tools can reach at any level:
 
@@ -1006,9 +1019,9 @@ architecture fixed. Preserve them.
 
 ### A CLI agent's shell can act as the person at `free`
 
-At `free`, Claude Code's, Codex's and an unsandboxed Copilot's own shells run as the person's
-OS account, so they can read `runtime/auth-token` and every other file that account can, and
-reach the daemon over loopback (§7.1). The per-session codes, environment filtering and deny
+At `free`, Claude Code's, Codex's and an unsandboxed Copilot's own shells, and Gezel's own
+`run_command`, run as the person's OS account, so they can read `runtime/auth-token` and every
+other file that account can, and reach the daemon over loopback (§7.1). The per-session codes, environment filtering and deny
 rules narrow what leaks by accident; they do not stop a shell that sets out to read the file.
 Two designs would: running the CLI inside an OS boundary that hides the Gezel home and blocks
 loopback (MXC on Windows, bubblewrap or landlock on Linux, a seatbelt profile on macOS), or

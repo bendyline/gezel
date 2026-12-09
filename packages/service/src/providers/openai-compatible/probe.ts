@@ -209,8 +209,10 @@ export async function testModelServer(args: {
       ? `Looks like a ${FLAVOR_NAMES[suggestedFlavor]}.`
       : 'No particular server type recognized from its model list. "Any OpenAI-compatible server" works with all of them.',
   });
+  const imageModelIds = listed.filter((m) => m.images === true).map((m) => m.id);
   return finish({
     modelIds: listed.map((m) => m.id),
+    ...(imageModelIds.length > 0 ? { imageModelIds } : {}),
     ...(suggestedFlavor ? { suggestedFlavor } : {}),
     ...(args.apiKey ? {} : { keyOptional: true }),
   });

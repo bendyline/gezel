@@ -195,6 +195,19 @@ export const MODEL_SERVER_FLAVORS: Readonly<Record<ModelServerFlavor, ModelServe
     },
   });
 
+/**
+ * Whether a `/models` entry says the model takes images: true or false when
+ * it lists `architecture.input_modalities`, undefined when it says nothing.
+ * Read for every kind of server, because the field means the same wherever it
+ * appears. Measured against llama-server b12977, which lists `["text"]` for a
+ * model started without its vision projector and adds `"image"` with one.
+ */
+export function listedImageInput(entry: Record<string, unknown>): boolean | undefined {
+  const inputs = record(entry.architecture)?.input_modalities;
+  if (!Array.isArray(inputs)) return undefined;
+  return inputs.includes('image');
+}
+
 export function modelServerFlavor(flavor: ModelServerFlavor | undefined): ModelServerFlavorEntry {
   return MODEL_SERVER_FLAVORS[flavor ?? 'generic'] ?? MODEL_SERVER_FLAVORS.generic;
 }

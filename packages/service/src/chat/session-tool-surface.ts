@@ -41,7 +41,9 @@ import {
   promptMandatedTools,
 } from './prompt-tool-contract.js';
 import {
+  AGENT_SHELL_TOOLS,
   EXTERNAL_SERVICE_TOOLS,
+  PERSON_ANSWERED_TOOLS,
   WORK_ROUTING_TOOLS,
   type WebSearchBackendName,
   computeToolAllowlist,
@@ -171,6 +173,19 @@ export interface ResolveSessionToolSurfaceOptions {
   webSearchProvider?: WebSearchBackendName;
   /** Factual writing keeps the Wikipedia lookups on cloud models too. */
   factualWriting?: boolean;
+  /**
+   * The session may run shell commands as the person (ADR 0039): the chat
+   * manager's one decision, which also registers `run_command` in the
+   * session's MCP server. Absent, the tool is left out of every surface, so
+   * a caller that never considered the shell offers none.
+   */
+  agentShell?: boolean;
+  /**
+   * Nobody will answer this session (`ChatSession.unattended`): the tools
+   * that wait for the person are left out of every surface, and no
+   * first-move clamp narrows the run to the action its message opens with.
+   */
+  unattended?: boolean;
   githubLinked: boolean;
   isGitRepo: boolean;
   securityPolicy?: ResolvedSecurityPolicy;
@@ -412,6 +427,40 @@ export function availableBuiltinToolsForAllowlist(
 export { LEAN_PROFILE_BUILTIN_TOOLS };
 
 export async function resolveSessionToolSurface(
+  opts: ResolveSessionToolSurfaceOptions,
+): Promise<ResolvedSessionToolSurface> {
+  const surface = await resolveSurfaceBeforeShell(opts);
+  const withShell = opts.agentShell ? surface : withoutTools(surface, AGENT_SHELL_TOOLS);
+  return opts.unattended ? withoutTools(withShell, PERSON_ANSWERED_TOOLS) : withShell;
+}
+
+/**
+ * The surface with some tools taken out after every grant. A role kit lists
+ * `run_command` in `code-execution`, and a step prompt can name it, so the
+ * shell is removed last: the prompt then never names a shell the session's
+ * MCP server did not register. An unattended session loses
+ * `ask_user_question` the same way. An unfiltered surface (`null`) stays
+ * unfiltered: the session's MCP server registers neither tool there
+ * (`GEZEL_AGENT_SHELL`, `GEZEL_SESSION_UNATTENDED`).
+ */
+function withoutTools(
+  surface: ResolvedSessionToolSurface,
+  tools: ReadonlySet<string>,
+): ResolvedSessionToolSurface {
+  const strip = (set: Set<string>): Set<string> => {
+    if (![...tools].some((name) => set.has(name))) return set;
+    const next = new Set(set);
+    for (const name of tools) next.delete(name);
+    return next;
+  };
+  return {
+    ...surface,
+    allowlist: surface.allowlist ? strip(surface.allowlist) : null,
+    ...(surface.callableAllowlist ? { callableAllowlist: strip(surface.callableAllowlist) } : {}),
+  };
+}
+
+async function resolveSurfaceBeforeShell(
   opts: ResolveSessionToolSurfaceOptions,
 ): Promise<ResolvedSessionToolSurface> {
   if (opts.routingClamps === 'callable') {
@@ -779,8 +828,16 @@ export async function resolveSessionToolSurface(
   // Every message-shaped clamp below returns its input untouched when it does
   // not fire, so a different reference afterwards means one of them narrowed.
   const cappedAllowlist = allowlist;
+  // The first-move clamps narrow a turn to the action its message calls for,
+  // and the person's next message brings the full kit back. An unattended run
+  // is one turn that has to finish the work and check it, so they do not
+  // apply there: the direct-file-work clamp left a Terminal-Bench run with no
+  // shell to run the script it wrote, and the immediate-write one would leave
+  // `write_file` and nothing to read the result back with (2026-12-08). The
+  // local loops still put the write first, one request at a time.
+  const firstMoveClamps = !opts.unattended;
   const allowlistBeforeRetrievalFirst = allowlist;
-  if (isLocalProvider(opts.provider)) {
+  if (firstMoveClamps && isLocalProvider(opts.provider)) {
     const retrievalFirst = constrainAllowlistForProjectRetrievalFirst(allowlist, {
       role: opts.role,
       latestUserMessage: opts.latestUserMessage,
@@ -871,7 +928,9 @@ export async function resolveSessionToolSurface(
   }
 
   const allowlistBeforeNamedTool = allowlist;
-  allowlist = constrainAllowlistForImmediateNamedTool(allowlist, opts.latestUserMessage);
+  if (firstMoveClamps) {
+    allowlist = constrainAllowlistForImmediateNamedTool(allowlist, opts.latestUserMessage);
+  }
   if (allowlist !== allowlistBeforeNamedTool) opts.onClamp?.('immediate-named-tool');
 
   const immediateOpts = {
@@ -880,38 +939,46 @@ export async function resolveSessionToolSurface(
     hasToolsetOverride,
   };
   const allowlistBeforeImmediate = allowlist;
-  const immediateModify =
-    shouldConstrainToImmediateFileWrite(immediateOpts) &&
-    (await (opts.existingSubstantialFileForImmediate?.() ?? false));
-  allowlist = constrainAllowlistForImmediateFileWrite(allowlist, {
-    ...immediateOpts,
-    existingSubstantialFile: immediateModify,
-  });
+  if (firstMoveClamps) {
+    const immediateModify =
+      shouldConstrainToImmediateFileWrite(immediateOpts) &&
+      (await (opts.existingSubstantialFileForImmediate?.() ?? false));
+    allowlist = constrainAllowlistForImmediateFileWrite(allowlist, {
+      ...immediateOpts,
+      existingSubstantialFile: immediateModify,
+    });
+  }
   if (allowlist !== allowlistBeforeImmediate) opts.onClamp?.('immediate-file-write');
 
   const allowlistBeforeDirectFileWork = allowlist;
-  allowlist = constrainAllowlistForDirectFileWork(allowlist, {
-    role: opts.role,
-    latestUserMessage: opts.latestUserMessage,
-    hasToolsetOverride,
-    force: opts.forceDirectFileWork,
-  });
+  if (firstMoveClamps) {
+    allowlist = constrainAllowlistForDirectFileWork(allowlist, {
+      role: opts.role,
+      latestUserMessage: opts.latestUserMessage,
+      hasToolsetOverride,
+      force: opts.forceDirectFileWork,
+    });
+  }
   if (allowlist !== allowlistBeforeDirectFileWork) opts.onClamp?.('direct-file-work');
 
   const allowlistBeforeRepair = allowlist;
-  allowlist = constrainAllowlistForScenarioFileRepair(allowlist, {
-    role: opts.role,
-    latestUserMessage: opts.latestUserMessage,
-    hasToolsetOverride,
-  });
+  if (firstMoveClamps) {
+    allowlist = constrainAllowlistForScenarioFileRepair(allowlist, {
+      role: opts.role,
+      latestUserMessage: opts.latestUserMessage,
+      hasToolsetOverride,
+    });
+  }
   if (allowlist !== allowlistBeforeRepair) opts.onClamp?.('scenario-file-repair');
 
   const allowlistBeforeSourceEdit = allowlist;
-  allowlist = constrainAllowlistForExistingSourceEdit(allowlist, {
-    role: opts.role,
-    latestUserMessage: opts.latestUserMessage,
-    hasToolsetOverride,
-  });
+  if (firstMoveClamps) {
+    allowlist = constrainAllowlistForExistingSourceEdit(allowlist, {
+      role: opts.role,
+      latestUserMessage: opts.latestUserMessage,
+      hasToolsetOverride,
+    });
+  }
   if (allowlist !== allowlistBeforeSourceEdit) opts.onClamp?.('existing-source-edit');
 
   // A factual session's lookups survive every message-shaped clamp. "Write a
@@ -1361,6 +1428,9 @@ const IMPLEMENTATION_TOOL_CAP_PRIORITY = [
   'stat',
   'search',
   'validate',
+  // Present only where the session may run commands as the person; there it
+  // does what several execution tools below do.
+  'run_command',
   'run_nodejs_script',
   'derive_file',
   'apply_patch',

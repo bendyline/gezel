@@ -109,14 +109,14 @@ export interface ResolvedSecurityPolicy extends SecurityCapabilities {
    */
   allowConnectorData: boolean;
   /**
-   * Whether a CLI agent may use its own shell and its unsandboxed modes:
-   * Claude Code's `Bash`/`PowerShell` and `bypassPermissions`, Codex's shell
-   * and `full`, Copilot with `sandboxCopilot: false`. Those run as the person,
-   * with the network, and with no Gezel gate in between, so they can read the
-   * person's own credential in `runtime/auth-token` and act as them. Below
-   * this, the agent runs Gezel's own execution tools instead. Requires
-   * everything a package script needs plus edits, so it holds only at `free`
-   * among the presets.
+   * Whether a model may run shell commands as the person: Gezel's own
+   * `run_command` (ADR 0039), a CLI agent's own shell and its unsandboxed
+   * modes (Claude Code's `Bash`/`PowerShell` and `bypassPermissions`, Codex's
+   * shell and `full`, Copilot with `sandboxCopilot: false`). Those run as the
+   * person, with the network, so they can read the person's own credential in
+   * `runtime/auth-token` and act as them. Below this, models run Gezel's
+   * sandboxed execution tools instead. Requires everything a package script
+   * needs plus edits, so it holds only at `free` among the presets.
    */
   allowAgentShell: boolean;
 }

@@ -337,6 +337,15 @@ const SCENARIO_FILE_REPAIR_TOOLS: ReadonlySet<string> = new Set([
   'append_to_file',
   ...FILE_WORK_SCRIPT_TOOLS,
 ]);
+/**
+ * `run_command` rides with `run_nodejs_script` for the same reason: a file
+ * whose content comes from running something needs the runner. The clamp keeps
+ * only what the allowlist already granted, so the shell stays only in a
+ * session that has one. Without it, a Terminal-Bench task asking for a Python
+ * script plus the CSVs its run writes left the gezel calling
+ * `run_nodejs_script` on the `.py` file and looking for an installed script
+ * named "python" (2026-12-08).
+ */
 const DIRECT_FILE_WORK_TOOLS: ReadonlySet<string> = new Set([
   'read_file',
   'read_files',
@@ -349,6 +358,7 @@ const DIRECT_FILE_WORK_TOOLS: ReadonlySet<string> = new Set([
   'replace_in_file',
   'replace_lines',
   'run_nodejs_script',
+  'run_command',
   ...FILE_WORK_SCRIPT_TOOLS,
 ]);
 const PROJECT_RETRIEVAL_HANDOFF_TOOLS: ReadonlySet<string> = new Set([
@@ -1333,6 +1343,19 @@ export const PACKAGE_SCRIPT_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Gezel's own shell. It runs commands as the person with the network, like a
+ * CLI agent's `Bash`, so it follows the policy's `allowAgentShell` (ADR 0039).
+ */
+export const AGENT_SHELL_TOOLS: ReadonlySet<string> = new Set(['run_command']);
+
+/**
+ * Tools that wait for the person to answer. An unattended session
+ * (`ChatSession.unattended`) has nobody to answer, so it never gets them:
+ * a question there would end the run with the work undone.
+ */
+export const PERSON_ANSWERED_TOOLS: ReadonlySet<string> = new Set(['ask_user_question']);
+
+/**
  * Apply the centralized security posture plus the per-project workspace
  * writability to a resolved tool surface. This is a hard ceiling — it
  * fires in {@link computeToolAllowlist} regardless of `toolFilterMode`,
@@ -1357,13 +1380,17 @@ function applySecurityPolicyGates(
     (policy.allowExternalServices &&
       policy.allowScriptExecution &&
       policy.allowModelGit &&
-      policy.allowPackageScriptExecution);
+      policy.allowPackageScriptExecution &&
+      policy.allowAgentShell);
   if (policyClear && !stripWorkspaceWrite) {
     return allow;
   }
   const next = new Set(allow);
   if (stripWorkspaceWrite) {
     for (const name of expandToolsetGroups(['workspace-fs-write'])) next.delete(name);
+    // A shell writes wherever it likes, so a folder gezels may not change
+    // gets none.
+    for (const name of AGENT_SHELL_TOOLS) next.delete(name);
   }
   if (!policy) return next;
   if (!policy.allowScriptExecution) {
@@ -1381,6 +1408,9 @@ function applySecurityPolicyGates(
   }
   if (!policy.allowPackageScriptExecution) {
     for (const name of PACKAGE_SCRIPT_TOOLS) next.delete(name);
+  }
+  if (!policy.allowAgentShell) {
+    for (const name of AGENT_SHELL_TOOLS) next.delete(name);
   }
   if (!policy.allowModelGit) {
     for (const name of GITHUB_REMOTE_TOOLS) next.delete(name);

@@ -44,6 +44,7 @@ export type ExternalLlamaSessionOptions = Partial<
     LlamaCppSessionDeps,
     | 'reasoningEffort'
     | 'reasoningAllowanceTokens'
+    | 'thinkingOutsideReplyCap'
     | 'systemPromptLayers'
     | 'volatileContext'
     | 'priorMessages'
@@ -109,6 +110,7 @@ export class ExternalLlamaServer {
       ...(session.reasoningAllowanceTokens
         ? { reasoningAllowanceTokens: session.reasoningAllowanceTokens }
         : {}),
+      ...(session.thinkingOutsideReplyCap ? { thinkingOutsideReplyCap: true } : {}),
       reasoningBudgetOverride: () => process.env.GEZEL_LLAMA_REASONING_BUDGET_TOKENS,
       systemMessage: session.systemMessage,
       ...(session.systemPromptLayers ? { systemPromptLayers: session.systemPromptLayers } : {}),

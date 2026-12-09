@@ -108,6 +108,17 @@ describe('resolveVisionCapability', () => {
   });
 });
 
+describe('a model on a model server', () => {
+  it('sees only when its bound session says the server takes images for it', () => {
+    const onServer = { provider: 'openai-compatible', modelId: 'box/qwen4-35b-a3b-q4' } as const;
+    expect(resolveVisionCapability(onServer).native).toBe(false);
+    expect(resolveVisionCapability({ ...onServer, nativeVisionEnabled: false }).native).toBe(false);
+    const sees = resolveVisionCapability({ ...onServer, nativeVisionEnabled: true });
+    expect(sees.native).toBe(true);
+    expect(sees.reason).toContain('box/qwen4-35b-a3b-q4');
+  });
+});
+
 describe('applyRecognitionPolicy', () => {
   const blind = { native: false, reason: 'ds4 cannot accept images' };
   const sighted = { native: true, reason: 'copilot accepts images' };

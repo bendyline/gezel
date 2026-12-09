@@ -163,6 +163,7 @@ import { MemoryManager } from './memory/manager.js';
 import { openModelWorkers, shutdownModelWorkers } from './model-workers.js';
 import { createPageLibraryManager } from './page-libraries/service.js';
 import { ModelServerRegistry } from './providers/openai-compatible/registry.js';
+import { applyUnattendedProfile, isUnattendedDaemon } from './unattended.js';
 
 import {
   buildChatModelInstallRegistries,
@@ -279,6 +280,7 @@ import { TerminalEventBus } from './terminal/events.js';
 import { TerminalManager } from './terminal/manager.js';
 import { bundledDocblocksToolset } from './toolsets/bundled-docblocks.js';
 import { WorkspaceIndexManager } from './workspace/index-manager.js';
+import { stopRunningShellCommands } from './workspace/shell.js';
 import { WorkspaceWatchManager } from './workspace/watch-manager.js';
 
 const log = createLogger('service');
@@ -343,6 +345,15 @@ async function bootProductService(
   normalizeBundledPnpmPath();
   // An npm install has no launcher to provide pnpm; the CLI carries one.
   adoptPackagedPnpm();
+  // A daemon for runs nobody watches starts nothing on its own. Applied
+  // before anything below reads the switches it sets (unattended.ts).
+  const unattendedSwitches = applyUnattendedProfile();
+  const unattended = isUnattendedDaemon();
+  if (unattended) {
+    log.info(
+      `[service] unattended: no background model calls, indexing or downloads${unattendedSwitches.length ? ` (set ${unattendedSwitches.join(', ')})` : ''}`,
+    );
+  }
 
   // Node's Happy Eyeballs default of 250ms per address is too short for
   // Windows machines on slow paths to Cloudflare-fronted hosts (Hugging
@@ -2655,11 +2666,14 @@ async function bootProductService(
     );
   });
   await officeIntegrations.reconcile();
-  scheduler.start();
-  nightShift.start();
-  await ensureNightShiftOversightTask(store, tasks).catch((err) => {
-    log.warn('[night-shift] oversight ensure failed:', err instanceof Error ? err.message : err);
-  });
+  // Nudges, schedules and the night shift are work nobody asked for.
+  if (!unattended) {
+    scheduler.start();
+    nightShift.start();
+    await ensureNightShiftOversightTask(store, tasks).catch((err) => {
+      log.warn('[night-shift] oversight ensure failed:', err instanceof Error ? err.message : err);
+    });
+  }
   // `afterRestart` is what charges each resumed step to its restart
   // budget; the night-shift and per-project rehydrations below/elsewhere
   // are a running process re-reading its own queue and must not count.
@@ -2682,9 +2696,11 @@ async function bootProductService(
   void chat.resumeInterruptedTurns().catch((err) => {
     log.warn('[chat] interrupted-turn resume failed:', err instanceof Error ? err.message : err);
   });
-  await ensureIndexingJobTask(store, tasks).catch((err) => {
-    log.warn('[indexing-job] ensure failed:', err instanceof Error ? err.message : err);
-  });
+  if (!unattended) {
+    await ensureIndexingJobTask(store, tasks).catch((err) => {
+      log.warn('[indexing-job] ensure failed:', err instanceof Error ? err.message : err);
+    });
+  }
   await channels.start();
 
   // System-toolset bootstrap — installs pinned packages (e.g. @playwright/mcp)
@@ -2763,7 +2779,7 @@ async function bootProductService(
   // wrapper. No-op if embeddings are disabled.
   const memoryHealth = new MemoryHealthMonitor({ memory, store });
   stopMaintenance.push(() => memoryHealth.stop());
-  memoryHealth.start();
+  if (!unattended) memoryHealth.start();
 
   // Periodic Klerk-driven memory compaction — dedups/merges aged daily
   // memory files (and refreshes each gezel's lessons.md) so the corpus
@@ -2779,7 +2795,7 @@ async function bootProductService(
     oneShot: (prompt, timeoutMs, opts) => chat.oneShotCompletion(prompt, timeoutMs, opts),
   });
   stopMaintenance.push(() => memoryCompactor.stop());
-  memoryCompactor.start();
+  if (!unattended) memoryCompactor.start();
 
   // Weekly "what changed" digests per project — commits + history + sessions
   // distilled by the Klerk into reports/digest-YYYY-Www.md. Same gating
@@ -2803,11 +2819,13 @@ async function bootProductService(
   promptDraftSweeper.start();
   inputStaging.startSweeping(store);
   stopMaintenance.push(() => digestGenerator.stop());
-  digestGenerator.start();
-  gildeUpdates.startScheduler();
   activityTracker.start();
-  meesterStatus.start();
-  ambientDashboard.start();
+  if (!unattended) {
+    digestGenerator.start();
+    gildeUpdates.startScheduler();
+    meesterStatus.start();
+    ambientDashboard.start();
+  }
 
   // Keurmeester harvest digest: aggregates supervision case records into
   // daily findings + proposed systemic improvements. Self-throttled
@@ -2820,24 +2838,28 @@ async function bootProductService(
     oneShot: (prompt, timeoutMs, opts) => chat.oneShotCompletion(prompt, timeoutMs, opts),
   });
   stopMaintenance.push(() => keurmeesterDigest.stop());
-  keurmeesterDigest.start();
-  workspaceIndex.start();
-  workspaceWatch.start();
-  // Benchmarks (evals) disable the background tick and drive enrichment
-  // explicitly via POST /:id/index/enrich, so tick-vs-drive contention can't
-  // double-pay summarizer calls or skew cost measurements.
-  if (process.env.GEZEL_DISABLE_BACKGROUND_ENRICH !== '1') {
-    indexEnrichment.start();
+  // An unattended daemon indexes nothing and syncs nothing on its own: a run
+  // still reads and searches the folder through its tools.
+  if (!unattended) {
+    keurmeesterDigest.start();
+    workspaceIndex.start();
+    workspaceWatch.start();
+    // Benchmarks (evals) disable the background tick and drive enrichment
+    // explicitly via POST /:id/index/enrich, so tick-vs-drive contention can't
+    // double-pay summarizer calls or skew cost measurements.
+    if (process.env.GEZEL_DISABLE_BACKGROUND_ENRICH !== '1') {
+      indexEnrichment.start();
+    }
+    globalIndexManager.start();
+    connectorSync.start();
   }
-  globalIndexManager.start();
-  connectorSync.start();
   // Lookouts load before cameras start, so the first episode already knows
   // what to ask.
   void lookouts
     .load()
     .catch((err) => log.warn('[lookouts] load failed:', err instanceof Error ? err.message : err))
     .finally(() => {
-      if (!stopping) return liveConnectors.start();
+      if (!stopping && !unattended) return liveConnectors.start();
     });
 
   stopMaintenance.push(startMemoryDiagnostics());
@@ -2849,6 +2871,7 @@ async function bootProductService(
     relevance,
     mediaSearch,
     optionalDownloads,
+    unattended,
     isStopping: () => stopping,
   });
   stopMaintenance.push(() => bootMaintenance.stop());
@@ -2886,6 +2909,10 @@ async function bootProductService(
     // outlive it as an orphan.
     const systemBootstrapsStopped = stopSystemBootstraps();
     const windowsScriptSandboxStopped = stopWindowsScriptSandbox?.();
+    // Each gezel shell command leads its own process group, so one still
+    // running when the turn ends would outlive this process.
+    const shellsStopped = stopRunningShellCommands();
+    if (shellsStopped > 0) log.info(`[service] stopped ${shellsStopped} running shell command(s)`);
     // Quiesce chat before tearing down any callback dependencies. In
     // particular, keep the HTTP listener alive while MCP subprocesses and
     // active provider turns unwind; otherwise their service callbacks fail

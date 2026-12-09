@@ -50,6 +50,7 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   list_package_scripts: 'List package scripts',
   run_package_script: 'Run package script',
   run_npx: 'Run an npx command',
+  run_command: 'Run a command',
   run_nodejs_script: 'Run Node.js script',
   derive_file: 'Compute a data file',
   list_packages: 'List packages',

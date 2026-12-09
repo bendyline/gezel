@@ -57,6 +57,19 @@ oversized prompt before processing it.
 | `lm-studio` | the public fields plus `top_k`, `repeat_penalty` | `/api/v1/models` (0.4+), else `/api/v0/models` (0.3.6+) `loaded_context_length` | not offered: its default trims a long prompt instead of refusing it |
 | `vllm` | the public fields plus `top_k`, `min_p`, `repetition_penalty`, `chat_template_kwargs`, `thinking_token_budget` | `max_model_len` in its model list | offered: refuses before processing |
 
+A session's reasoning effort reaches a server model two ways. When the model
+has a catalog entry, the resolved tuning writes it onto the template's depth
+variable (`reasoning_effort`, `reasoning_strength`) as the nearest level the
+entry lists in `reasoning.effortLevels`, turning `enable_thinking` off for a
+level that means none; `llama-cpp` and `vllm` send it in
+`chat_template_kwargs` (`withReasoningEffort` in core `tuning-resolve.ts`).
+Where the request carries no depth variable (no catalog entry, or a flavor
+that does not send `chat_template_kwargs`), a flavor whose tuning map writes
+OpenAI's top-level `reasoning_effort` (`generic`, `lm-studio`, `vllm`) gets
+the effort there,
+clamped to `low`, `medium` or `high` (the session's `openai` effort shape);
+`llama-cpp` has no such field and sends nothing.
+
 Every flavor reads reasoning from `reasoning_content` and `reasoning` (vLLM
 renamed it in v0.11.1; LM Studio uses either) and cached tokens from
 `usage.prompt_tokens_details`. A vLLM started without tool calling refuses
@@ -114,6 +127,38 @@ OpenAI's "maximum context length is N tokens … requested M tokens", and vLLM's
 "… your prompt contains M input tokens" (and, up to v0.14, "your request has
 M input tokens").
 
+## Images
+
+Per model, in order: what the person set (`models[<id>].images`, from the
+checkbox in Settings or `gezel run --images` / `--no-images`); what the
+server's model list says (`architecture.input_modalities` on each entry, which
+llama-server reports: `["text"]` without its vision projector, with `"image"`
+once started with `--mmproj`); else off, because a text model sent an image
+fails the whole request. `ModelServerConnection.imagesFor` is the one reader.
+The answer decides `visionEnabled` when the session is built (the provider
+reads the model list first), and the session reports it as
+`supportsImageInput`, which the chat layer's image plan reads (`VISION_NATIVE`
+is `per-model`). So pasted images and `read_image_as_base64` reach the model
+as `image_url` parts, and a model that cannot take them gets the local reader's
+description instead. Test records the models the list says take images
+(`probe.imageModelIds`) for Settings to show.
+
+`read_image_as_base64` is one of the ordinary workspace read tools, so any gezel
+that reads the folder can look at a picture in it, and `read_file` on a PNG,
+JPEG, GIF, WebP or BMP names it. A session whose model cannot take images never
+sees it: the provider withholds it from the roster and from the tool server's
+authorized list (`withoutImageInspection` in
+[tool-executor.ts](../packages/inference/src/providers/tool-executor.ts)), and
+`read_file` then says only that the file is not text. The same holds for
+llama.cpp without a projector and a text-only MLX model. Before this, a Builder
+on Qwen4 with its projector loaded had no picture reader at all, and
+`read_file` told it a chess board's bytes carried nothing it could use
+(Terminal-Bench chess-best-move, 2026-12-08).
+
+A per-model change merges field by field: a `null` field clears that field,
+a `null` model removes all its settings, so clearing the context size keeps an
+images choice.
+
 ## Keys and certificates
 
 - The key is in the secret store as `{ kind: 'modelServer', serverId }`,
@@ -149,7 +194,7 @@ what Gezel's own transcript needs: the prompt is rebuilt from the local
 history, compaction before and during a turn, the long turn limit, throttled
 memory extraction, local prompt style and tool-call idiom, and size tiers
 (an unsized model is `small`, not `tiny`). It runs stepwise under `auto`.
-Images are off (`VISION_NATIVE`).
+Images follow the per-model rule above.
 
 ## Routes
 
@@ -165,8 +210,23 @@ denied by `route-authority.json`). `PUT /api/config` refuses `modelServers`.
 | `POST /api/model-servers/test` | Test an address before saving; the key in the body is used once |
 | `POST /api/model-servers/:id/test` | Test a saved server and store the result |
 
+## From the command line
+
+`gezel run --server <url> --model <id>` ([run-model.ts](../packages/cli/src/run-model.ts))
+adds the server through the same routes, named after the address's host, or
+reuses the one already at that address, updating its key from
+`GEZEL_SERVER_KEY`, the model's window from `--context-window`
+(`contextWindowSource: 'person'`) and whether it takes images from
+`--images` / `--no-images`. The run's session is then created with
+`model: 'openai-compatible:<serverId>/<id>'`, which pins it as a *chosen*
+model (`ChatSession.modelSource: 'chosen'`): the gezel's own model, the
+default and the reachability fallback do not move it. Setting `model`,
+`reasoningEffort` or `recordTrajectory` on `POST /api/sessions` is owner-only.
+This is how a benchmark harness points Gezel at its metered endpoint; the
+Harbor adapter is [evals/harbor/](../evals/harbor/).
+
 ## Not built
 
 Phones; falling back to the on-device engine when a server is unreachable
-(the turn fails with "Can't reach the model server …"); images; the Efficiency
+(the turn fails with "Can't reach the model server …"); the Efficiency
 route; the public `/v1` facade; queue meter rows and engine speed stats.
