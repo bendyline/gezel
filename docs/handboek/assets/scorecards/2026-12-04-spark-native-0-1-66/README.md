@@ -8,12 +8,15 @@ Each model ran the four task sets, 43 scenarios, three times: 129 trials per mod
 | Model | Weights | Speculation | Context | Scorecard model id |
 |---|---|---|---|---|
 | Qwen 3.8 27B | UD-Q4_K_M | DFlash2 drafter | 262,144 | `qwen3.8-27b-q4` |
-| Qwen4 35B-A3B | Q4_K_M | none | 1,048,576 | `qwen4-35b-a3b-q4` |
+| Qwen4 35B-A3B | Q4_K_M | none (MTP drafter published, not in the entry) | 1,048,576 | `qwen4-35b-a3b-q4` |
 | Inkling 2 Mini | NVFP4, micro-batch 128 | DSpark drafter | 262,144 | `inkling2-mini-26b-nvfp4` |
-| Qwen 3.8 Flash Next 180B-A6B | UD-IQ4_XS | none | 65,536 | `qwen3.8-flash-next-iq4` |
+| Qwen 3.8 Flash Next 180B-A6B | UD-IQ4_XS | none (MTP drafter published, not in the entry) | 65,536 | `qwen3.8-flash-next-iq4` |
 | MiniCPM5 15B-A2.5B | Q4_K_M | none | 524,288 | `minicpm5-15b-a2.5b-q4` |
 
 Every model ran its catalog settings for CUDA, so every one carries its plain model id.
+Qwen4 and Flash Next both have an MTP drafter published as a separate file (ggml-org's
+`mtp-Qwen4-35B-A3B-*.gguf`, unsloth's `MTP/mtp-Qwen3.8-Flash-Next-*.gguf`), but their catalog
+entries do not use one, so both ran without speculation and their speeds are without it.
 One catalog copy served all five: Gilde at 26181e0d8, with the Qwen4 entry rebuilt from a
 corrected recipe (the committed entry names files that do not exist) and MiniCPM5's
 placeholder version floor removed.
