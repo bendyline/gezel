@@ -121,10 +121,19 @@ export const GitHubPullSummarySchema = z.object({
   title: z.string(),
   author: z.string(),
   headRef: z.string(),
+  /** The commit the pull request's branch points at. Absent from older daemons. */
+  headSha: z.string().optional(),
   baseRef: z.string(),
   draft: z.boolean(),
   updatedAt: z.string(),
   url: z.string(),
+  /**
+   * The author's standing in the repository, as GitHub reports it (`OWNER`,
+   * `MEMBER`, `COLLABORATOR`, `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, `NONE`, …).
+   */
+  authorAssociation: z.string().optional(),
+  /** The branch lives in another repository: a pull request from a fork. */
+  fromFork: z.boolean().optional(),
 });
 export type GitHubPullSummary = z.infer<typeof GitHubPullSummarySchema>;
 

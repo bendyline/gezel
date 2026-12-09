@@ -55,7 +55,13 @@ async function collectPages<T>(pages: AsyncIterable<{ data: T[] }>, cap: number)
   return out.slice(0, cap);
 }
 
+/** Open pull requests one listing returns; a full page may not be all of them. */
+export const OPEN_PULLS_LISTED = 50;
+
 export class GitHubPrs {
+  /** Each repository's last open-pull-request listing and the ETag it came with. */
+  private readonly openPulls = new Map<string, { etag: string; pulls: GitHubPullSummary[] }>();
+
   constructor(
     private readonly manager: GitManager,
     private readonly opts: { fetch?: typeof fetch } = {},
@@ -86,27 +92,50 @@ export class GitHubPrs {
     return { owner: parsed.owner, repo: parsed.repo };
   }
 
+  /**
+   * The open pull requests, most recently active first, at most
+   * {@link OPEN_PULLS_LISTED}. Asked with the last listing's ETag: GitHub
+   * answers an unchanged list with a 304 that costs nothing against the rate
+   * limit, so a connection that checks every few minutes spends requests only
+   * when something moved.
+   */
   async listPullRequests(project: ProjectDetail): Promise<GitHubPullSummary[]> {
     const octo = await this.client();
     const { owner, repo } = this.repoOf(project);
-    const res = await octo.pulls.list({
-      owner,
-      repo,
-      state: 'open',
-      sort: 'updated',
-      direction: 'desc',
-      per_page: 50,
-    });
-    return res.data.map((p) => ({
+    const key = `${owner}/${repo}`.toLowerCase();
+    const last = this.openPulls.get(key);
+    let res: Awaited<ReturnType<Octokit['pulls']['list']>>;
+    try {
+      res = await octo.pulls.list({
+        owner,
+        repo,
+        state: 'open',
+        sort: 'updated',
+        direction: 'desc',
+        per_page: OPEN_PULLS_LISTED,
+        ...(last ? { headers: { 'if-none-match': last.etag } } : {}),
+      });
+    } catch (err) {
+      if (last && (err as { status?: unknown }).status === 304) return [...last.pulls];
+      throw err;
+    }
+    const pulls = res.data.map((p) => ({
       number: p.number,
       title: p.title,
       author: p.user?.login ?? '?',
       headRef: p.head.ref,
+      headSha: p.head.sha,
       baseRef: p.base.ref,
       draft: Boolean(p.draft),
       updatedAt: p.updated_at,
       url: p.html_url,
+      authorAssociation: p.author_association,
+      fromFork: isFromFork(p),
     }));
+    const etag = res.headers.etag;
+    if (etag) this.openPulls.set(key, { etag, pulls });
+    else this.openPulls.delete(key);
+    return [...pulls];
   }
 
   async getPullRequest(project: ProjectDetail, num: number): Promise<GitHubPullDetail> {
@@ -118,10 +147,13 @@ export class GitHubPrs {
       title: p.title,
       author: p.user?.login ?? '?',
       headRef: p.head.ref,
+      headSha: p.head.sha,
       baseRef: p.base.ref,
       draft: Boolean(p.draft),
       updatedAt: p.updated_at,
       url: p.html_url,
+      authorAssociation: p.author_association,
+      fromFork: isFromFork(p),
       body: p.body ?? '',
       state: p.state,
       merged: Boolean(p.merged),
@@ -299,6 +331,127 @@ export class GitHubPrs {
   }
 
   /**
+   * Post `body` as a top-level comment on pull request `num`, or replace the
+   * one this account posted before that carries `marker`. A review posted
+   * again after new commits then updates its comment instead of stacking a
+   * second one under it. Only a comment by the signed-in account is ever
+   * edited: when the account cannot be told (an app token GitHub will not
+   * name), a new comment is posted.
+   */
+  async upsertMarkedComment(
+    project: ProjectDetail,
+    num: number,
+    marker: string,
+    body: string,
+  ): Promise<{ id: number; url: string; updated: boolean }> {
+    const octo = await this.client();
+    const { owner, repo } = this.repoOf(project);
+    const me = await octo.users
+      .getAuthenticated()
+      .then((res) => res.data.login)
+      .catch(() => null);
+    if (me) {
+      const comments = await collectPages(
+        octo.paginate.iterator(octo.issues.listComments, {
+          owner,
+          repo,
+          issue_number: num,
+          per_page: 100,
+        }),
+        MAX_COMMENTS_PER_KIND,
+      );
+      const previous = comments
+        .filter((c) => c.user?.login === me && (c.body ?? '').includes(marker))
+        .at(-1);
+      if (previous) {
+        const res = await octo.issues.updateComment({
+          owner,
+          repo,
+          comment_id: previous.id,
+          body,
+        });
+        return { id: res.data.id, url: res.data.html_url, updated: true };
+      }
+    }
+    const res = await octo.issues.createComment({ owner, repo, issue_number: num, body });
+    return { id: res.data.id, url: res.data.html_url, updated: false };
+  }
+
+  /**
+   * Post `comments` on their lines of pull request `num` as one review, in
+   * comment mode only: never an approval or a request for changes. A comment
+   * whose `key` this account already posted on the pull request is left out,
+   * so a review run again after new commits adds only what is new. Nothing
+   * is posted when nothing is left.
+   */
+  async postCommentReview(
+    project: ProjectDetail,
+    num: number,
+    args: {
+      /** The commit the line numbers belong to. */
+      commitId: string;
+      body: string;
+      comments: ReadonlyArray<{
+        path: string;
+        line: number;
+        startLine?: number;
+        body: string;
+        /** Marks the comment as the same finding across reviews. */
+        key: string;
+      }>;
+    },
+  ): Promise<{ posted: number; skipped: number; url?: string }> {
+    const octo = await this.client();
+    const { owner, repo } = this.repoOf(project);
+    const me = await octo.users
+      .getAuthenticated()
+      .then((res) => res.data.login)
+      .catch(() => null);
+    const seen = new Set<string>();
+    if (me) {
+      const existing = await collectPages(
+        octo.paginate.iterator(octo.pulls.listReviewComments, {
+          owner,
+          repo,
+          pull_number: num,
+          per_page: 100,
+        }),
+        MAX_COMMENTS_PER_KIND,
+      );
+      for (const c of existing) {
+        if (c.user?.login !== me) continue;
+        for (const key of args.comments.map((x) => x.key)) {
+          if ((c.body ?? '').includes(key)) seen.add(key);
+        }
+      }
+    }
+    const fresh = args.comments.filter((c) => !seen.has(c.key));
+    if (fresh.length === 0) return { posted: 0, skipped: args.comments.length };
+    const res = await octo.pulls.createReview({
+      owner,
+      repo,
+      pull_number: num,
+      commit_id: args.commitId,
+      event: 'COMMENT',
+      body: args.body,
+      comments: fresh.map((c) => ({
+        path: c.path,
+        line: c.line,
+        side: 'RIGHT' as const,
+        ...(c.startLine !== undefined && c.startLine < c.line
+          ? { start_line: c.startLine, start_side: 'RIGHT' as const }
+          : {}),
+        body: c.body,
+      })),
+    });
+    return {
+      posted: fresh.length,
+      skipped: args.comments.length - fresh.length,
+      url: res.data.html_url,
+    };
+  }
+
+  /**
    * Post a top-level (issue-style) comment to a PR. Returns the new
    * comment id + URL so callers can link the user/model to it.
    */
@@ -406,6 +559,18 @@ export class GitHubPrs {
     );
     return { state: anyFailure ? 'failure' : 'success', checks };
   }
+}
+
+/** The pull request's branch lives in a repository other than its base. */
+function isFromFork(p: {
+  head: { repo?: { full_name?: string } | null };
+  base: { repo?: { full_name?: string } | null };
+}): boolean | undefined {
+  const head = p.head.repo?.full_name;
+  const base = p.base.repo?.full_name;
+  // A fork deleted since leaves no head repository; it was still a fork.
+  if (!base) return undefined;
+  return head === undefined ? true : head.toLowerCase() !== base.toLowerCase();
 }
 
 function truncate(s: string, max: number): string {

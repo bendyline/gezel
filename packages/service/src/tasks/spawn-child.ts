@@ -169,6 +169,9 @@ export function buildSpawnedChildTask(opts: {
     // workspace, which is the one outcome this whole feature exists to
     // prevent. Fail-safe, not fail-open.
     ...(parent.diffpackId ? { diffpackId: String(num) } : {}),
+    // Shards read the host's checkout, verbatim: its folder is named for the
+    // host (`ownerNum`), and only the host settling removes it.
+    ...(parent.checkout ? { checkout: parent.checkout } : {}),
     // A child of a night-shift host is itself night-shift work — the
     // runner gates its dispatch to an active shift. The child is a plain
     // task (no cron/spawn), so `onceADay` doesn't carry over. A Run now

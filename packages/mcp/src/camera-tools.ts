@@ -157,5 +157,13 @@ function watchesFor(
       return `a new page appearing${under}`;
     case 'text-appears':
       return `"${condition.text}" appearing on a page${under}`;
+    case 'pull-request':
+      return `${
+        condition.events.length > 1
+          ? 'a pull request opening or gaining commits'
+          : condition.events[0] === 'updated'
+            ? 'a pull request gaining commits'
+            : 'a pull request opening'
+      }${condition.includeDrafts ? ', drafts included' : ''}`;
   }
 }

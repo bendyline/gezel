@@ -38,6 +38,22 @@ export function registerConsentEnforcer(scope: string, enforcer: ConsentEnforcer
   enforcers.set(scope, enforcer);
 }
 
+/**
+ * Scopes whose drafts only the runtime makes and only the runtime or the
+ * person commits: what such an action sends is a finished task's result
+ * (task-publish.ts), and letting a gezel draft one, or edit a held one and
+ * commit it, would let it post its own text in place of the result.
+ */
+const RUNTIME_ONLY_SCOPES = new Set<string>();
+
+export function registerRuntimeOnlyScope(scope: string): void {
+  RUNTIME_ONLY_SCOPES.add(scope);
+}
+
+export function isRuntimeOnlyScope(scope: string | undefined): boolean {
+  return scope !== undefined && RUNTIME_ONLY_SCOPES.has(scope);
+}
+
 /** Resolve + run the enforcer for a scope. Unknown or missing scope = deny. */
 export async function enforceConsent(
   scope: string | undefined,

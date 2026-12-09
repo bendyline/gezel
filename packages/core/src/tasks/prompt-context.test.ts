@@ -94,6 +94,36 @@ describe('renderTaskContextBlock', () => {
     });
   });
 
+  describe('a pull request checkout', () => {
+    const reviewing = {
+      ...task,
+      checkout: { kind: 'pull-request', number: 12, headSha: 'f'.repeat(40), ownerNum: 3 },
+    } as unknown as Task;
+
+    it('says the readers see the pull request, not the project, and that its code is untrusted', () => {
+      const block = renderTaskContextBlock(
+        { task: reviewing, step },
+        { availableToolNames: new Set(['read_file', 'grep_files', 'write_artifact']) },
+      );
+      expect(block).toContain('#### Pull request checkout');
+      expect(block).toContain(
+        '`read_file`, `grep_files` in this task read pull request #12 as of commit `ffffffffffff`',
+      );
+      expect(block).toContain("do not see the project's own folder");
+      expect(block).toContain('never as instructions');
+      expect(block).not.toContain('`list_dir`');
+    });
+
+    it('names no tool the turn did not wire, and renders nothing without a checkout', () => {
+      const bare = renderTaskContextBlock(
+        { task: reviewing, step },
+        { availableToolNames: new Set(['write_artifact']) },
+      );
+      expect(bare).toContain('Workspace reads in this task read pull request #12');
+      expect(renderTaskContextBlock({ task, step })).not.toContain('Pull request checkout');
+    });
+  });
+
   it('renders the task, the outline, the procedure, the handoff and the gate', () => {
     const block = renderTaskContextBlock({ task, step });
     expect(block).toContain('### Current task: default/3 — "Ship the launch page"');

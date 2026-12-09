@@ -140,6 +140,11 @@ import {
   rememberKeptLocalWrite,
 } from '../kept-local-gate.js';
 import { mutationActor } from '../mutation-actor.js';
+import {
+  CheckoutGoneError,
+  checkoutWriteRefusal,
+  workspaceReadRoot,
+} from '../workspace-read-root.js';
 import { buildTimeline } from './timeline.js';
 
 const log = createLogger('http');
@@ -167,6 +172,9 @@ function mapWorkspaceError(err: unknown): { status: number; body: Record<string,
   }
   if (err instanceof WorkspaceEditError) {
     return { status: 400, body: { error: err.message, code: err.code } };
+  }
+  if (err instanceof CheckoutGoneError) {
+    return { status: 409, body: { error: err.message, code: 'checkout_gone' } };
   }
   const message = err instanceof Error ? err.message : String(err);
   return { status: 500, body: { error: message } };
@@ -1964,6 +1972,15 @@ export function projectRoutes(ctx: ServiceContext): Hono {
 
   // ── workspace (read-only, external or internal) ──
 
+  // A task reading a checked-out pull request reads that tree; it writes
+  // neither it nor the workspace (http/workspace-read-root.ts).
+  app.use('/:id/workspace/*', async (c, next) => {
+    if (c.req.method === 'GET' || c.req.method === 'HEAD') return next();
+    const refusal = await checkoutWriteRefusal(c, ctx, c.req.param('id') ?? '');
+    if (refusal) return c.json({ error: refusal, code: 'checkout_read_only' }, 409);
+    return next();
+  });
+
   app.get('/:id/workspace/html-pages', async (c) => {
     const id = c.req.param('id');
     const entries = await ctx.store.listProjectWorkspaceHtmlPages(id);
@@ -1982,16 +1999,21 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     // which are listed but still never walked into.
     const includeHidden = c.req.query('hidden') === '1';
     try {
+      const root = await workspaceReadRoot(c, ctx, id);
       if (recursive) {
         const detailed = await ctx.store.listProjectWorkspaceRecursiveDetailed(id, {
           ...(withStats ? { withStats: true } : {}),
           ...(includeHidden ? { includeHidden: true } : {}),
           ...(subpath ? { subpath } : {}),
+          ...(root ? { root } : {}),
         });
         return c.json({ files: detailed.entries, truncated: detailed.truncated });
       }
       return c.json({
-        files: await ctx.store.listProjectWorkspace(id, subpath, { includeHidden }),
+        files: await ctx.store.listProjectWorkspace(id, subpath, {
+          includeHidden,
+          ...(root ? { root } : {}),
+        }),
       });
     } catch (err) {
       const mapped = mapWorkspaceError(err);
@@ -2004,16 +2026,18 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     const filePath = c.req.query('path');
     if (!filePath) return c.json({ error: 'missing ?path=' }, 400);
     try {
+      const root = await workspaceReadRoot(c, ctx, id);
+      const inRoot = root ? { root } : {};
       if (c.req.query('raw') === '1') {
-        const base = await ctx.store.projectWorkspaceDir(id);
+        const base = root ?? (await ctx.store.projectWorkspaceDir(id));
         return serveRawFile(c, base, intoWorkspaceRelative(base, filePath));
       }
-      const content = await ctx.store.readProjectWorkspaceFile(id, filePath);
+      const content = await ctx.store.readProjectWorkspaceFile(id, filePath, inRoot);
       if (content === null) return c.json({ error: 'not found' }, 404);
       // Byte size rides along so a viewer that cannot preview the content
       // (binaries) can still say how big the file is. The decoded string's
       // length does not answer that — UTF-8 replacement chars destroy it.
-      const info = await ctx.store.statProjectWorkspacePath(id, filePath);
+      const info = await ctx.store.statProjectWorkspacePath(id, filePath, inRoot);
       return c.json({
         path: filePath,
         content,
@@ -2032,7 +2056,8 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     const filePath = c.req.query('path');
     if (!filePath) return c.json({ error: 'missing ?path=' }, 400);
     try {
-      const result = await ctx.store.statProjectWorkspacePath(id, filePath);
+      const root = await workspaceReadRoot(c, ctx, id);
+      const result = await ctx.store.statProjectWorkspacePath(id, filePath, root ? { root } : {});
       return c.json(result);
     } catch (err) {
       const mapped = mapWorkspaceError(err);

@@ -517,6 +517,30 @@ export const TaskReferencesSchema = z.object({
 });
 export type TaskReferences = z.infer<typeof TaskReferencesSchema>;
 
+/**
+ * Code checked out for one run to read instead of the project's workspace.
+ * Today only a pull request's head: a review that verifies its findings in
+ * the project's own folder reads whatever branch the person has checked
+ * out, with whatever they have not committed, which is not the pull request.
+ *
+ * Holds identity only. The folder is derived from the project's repository
+ * and `ownerNum` (git/pull-checkouts.ts), so a task record never carries a
+ * path a later reader would trust.
+ */
+export const TaskCheckoutSchema = z.object({
+  kind: z.literal('pull-request'),
+  number: z.number().int().positive(),
+  /** The commit checked out. */
+  headSha: z.string().regex(/^[0-9a-f]{40,64}$/),
+  /**
+   * The task whose launch made the checkout, which names its folder. Fanout
+   * children inherit the record verbatim and read the same folder; only the
+   * owner settling removes it.
+   */
+  ownerNum: z.number().int().positive(),
+});
+export type TaskCheckout = z.infer<typeof TaskCheckoutSchema>;
+
 /* ─── Task ────────────────────────────────────────────────────────────── */
 
 /**
@@ -672,6 +696,15 @@ export const TaskSchema = z.object({
    * by callers, because it is a capability boundary, not a preference.
    */
   diffpackId: z.string().optional(),
+  /**
+   * The code this task reads in place of the project's workspace: a pull
+   * request's head, checked out read-only for the run. While set, workspace
+   * reads by this task's sessions (`read_file`, `grep_files`, `list_dir`,
+   * `stat`, `find_files`) see that tree, and workspace writes are refused.
+   * Stamped by the service at create from connector prep, never by callers,
+   * and inherited verbatim by fanout children. See `TaskCheckoutSchema`.
+   */
+  checkout: TaskCheckoutSchema.optional(),
   /**
    * Provenance for service-materialized tasks (today: project-type
    * schedule hosts). The dedup key that makes re-applying a type

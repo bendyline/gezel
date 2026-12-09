@@ -6,22 +6,9 @@ import {
 } from '@bendyline/gezel';
 import type { Context } from 'hono';
 import { collectProviderSecretValues } from '../secrets/registry.js';
+import { looksLikeSecret } from '../security/secret-shapes.js';
 import { isOwnerCaller } from './auth.js';
 import type { ServiceContext } from './context.js';
-
-/**
- * Secret shapes that are nearly never anything else. A gezel has no reason
- * to post one to GitHub; an injected one does.
- */
-const SECRET_SHAPES: readonly RegExp[] = [
-  /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\bgh[pousr]_[A-Za-z0-9]{36,}\b/,
-  /\bgithub_pat_[A-Za-z0-9_]{40,}\b/,
-  /\bsk-ant-[A-Za-z0-9_-]{20,}\b/,
-  /\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}\b/,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/,
-];
 
 /**
  * A gezel reaching a git remote or GitHub when model git is off. The tools
@@ -61,7 +48,7 @@ export async function modelGitHubTextRefusal(
   const stored = await collectProviderSecretValues(ctx.secrets, ctx.store);
   const secret =
     present.some((text) => stored.some((value) => value && text.includes(value))) ||
-    present.some((text) => SECRET_SHAPES.some((shape) => shape.test(text)));
+    present.some((text) => looksLikeSecret(text));
   if (secret) {
     return c.json(
       {

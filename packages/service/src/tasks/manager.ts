@@ -1107,6 +1107,7 @@ export class TaskManager {
     // concrete before they are baked into step prompts and gate paths,
     // and interpolation happens exactly once, here.
     let connectorPrepNote: string | undefined;
+    let checkout: Task['checkout'];
     if (!isDraft && mainBook.connectors && mainBook.connectors.length > 0) {
       const bound = new Set(
         ((await this.store.getProject(projectId).catch(() => null))?.connectors ?? [])
@@ -1132,6 +1133,7 @@ export class TaskManager {
           craftbookId: input.craftbookId ?? mainBook.id,
           connectors: mainBook.connectors,
           params: effectiveCraftbookParams,
+          taskNum: num,
         });
         Object.assign(craftbookParamOverrides, prep.params ?? {});
         effectiveCraftbookParams = {
@@ -1139,6 +1141,8 @@ export class TaskManager {
           ...craftbookParamOverrides,
         };
         connectorPrepNote = prep.note;
+        // Only a checkout made for THIS task: its folder is named for `num`.
+        if (prep.checkout?.ownerNum === num) checkout = prep.checkout;
       }
     }
     const artifactDir = `tasks/${num}`;
@@ -1352,6 +1356,7 @@ export class TaskManager {
         ? { spawnsCraftbookParams: input.spawnsCraftbookParams }
         : {}),
       ...(draftsDiffpack ? { diffpackId: String(num) } : {}),
+      ...(checkout ? { checkout } : {}),
       activeStepId,
       ...(input.parentTaskRef ? { parentTaskRef: input.parentTaskRef } : {}),
       ...(input.launchSessionId ? { launchSessionId: input.launchSessionId } : {}),

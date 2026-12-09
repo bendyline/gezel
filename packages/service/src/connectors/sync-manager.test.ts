@@ -100,15 +100,21 @@ function fakeConnectors(projects: Map<string, FakeBinding[]>) {
 
 function loop(
   projects: Map<string, FakeBinding[]>,
-  opts: { passBudgetMs?: number; osIdleSeconds?: number; chatActive?: () => boolean } = {},
+  opts: {
+    passBudgetMs?: number;
+    osIdleSeconds?: number;
+    chatActive?: () => boolean;
+    /** Connections a lookout that is on follows. */
+    watched?: (projectId: string, bindingId: string) => boolean;
+  } = {},
 ) {
   const { connectors, store, synced } = fakeConnectors(projects);
-  const { osIdleSeconds = null, chatActive = () => false, ...rest } = opts;
+  const { osIdleSeconds = null, chatActive = () => false, watched, ...rest } = opts;
   const manager = new ConnectorSyncManager({
     store,
     chat: { isAnyActive: chatActive, isProjectActive: () => false } as unknown as ChatManager,
     idle: { osIdleSeconds: () => osIdleSeconds } as unknown as SystemIdleState,
-    source: connectorSyncSource(connectors as never),
+    source: connectorSyncSource(connectors as never, watched),
     syncIntervalMs: SYNC_INTERVAL,
     ...rest,
   });
@@ -165,6 +171,29 @@ describe('ConnectorSyncManager', () => {
     chatting = false;
     await ticks(manager, 2);
     expect(synced).toEqual(['landed']);
+  });
+
+  it('while the person works, a connection a lookout follows is still checked, never mid-turn', async () => {
+    let chatting = true;
+    const { manager, synced } = loop(
+      new Map([
+        ['A', [{ id: 'routine', health: 'ok' }]],
+        ['B', [{ id: 'pulls', health: 'ok' }]],
+      ]),
+      {
+        osIdleSeconds: 5,
+        chatActive: () => chatting,
+        watched: (projectId, bindingId) => projectId === 'B' && bindingId === 'pulls',
+      },
+    );
+    await ticks(manager, 2);
+    expect(synced).toEqual([]);
+    chatting = false;
+    await ticks(manager, 2);
+    expect(synced).toEqual(['pulls']);
+    // Checked again once its interval has passed, still not the routine one.
+    await ticks(manager, 4);
+    expect(synced).toEqual(['pulls', 'pulls']);
   });
 
   it('syncs two healthy projects in turn', async () => {

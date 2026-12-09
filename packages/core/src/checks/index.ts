@@ -156,3 +156,12 @@ export {
   type PrFindingWordingProblem,
   type PrVerificationCandidate,
 } from './pr-review.js';
+export {
+  PR_SUGGESTION_MAX_LINES,
+  parsePrReviewFindings,
+  parsePrReviewSuggestions,
+  withoutPlacedSuggestions,
+  type PrReviewFinding,
+  type PrReviewSeverity,
+  type PrReviewSuggestion,
+} from './pr-review-report.js';

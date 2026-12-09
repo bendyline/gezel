@@ -28,7 +28,7 @@ import type { ContentIndex } from '../index-store/content-index.js';
 import { parseFrontmatter, withFrontmatter } from '../index-store/frontmatter.js';
 import { parseRecipient } from '../mail/recipient.js';
 import { validateConnectorConfig } from './config-validate.js';
-import { draftRecipients, enforceConsent } from './consent.js';
+import { draftRecipients, enforceConsent, isRuntimeOnlyScope } from './consent.js';
 import { corpusDirFor, createConnectorAdapter } from './manager.js';
 import { newDraftId } from './outbox.js';
 import { connectorCorpusStorage } from './storage.js';
@@ -141,6 +141,10 @@ export class ConnectorActionManager {
   async draft(
     project: ProjectDetail,
     input: DraftActionInput,
+    opts: {
+      /** A gezel's session asked for this draft, not the person or the runtime. */
+      agentInitiated?: boolean;
+    } = {},
   ): Promise<{ draftId: string; relPath: string }> {
     const binding = (project.connectors ?? []).find((b) => b.id === input.bindingId);
     if (!binding) throw new Error(`no connector binding ${input.bindingId}`);
@@ -150,6 +154,11 @@ export class ConnectorActionManager {
       const names = type.actions.map((a) => a.name);
       throw new Error(
         `connector '${binding.type}' declares no action '${input.action}'${names.length ? ` (available: ${names.join(', ')})` : ' (it declares no actions)'}`,
+      );
+    }
+    if (opts.agentInitiated && isRuntimeOnlyScope(declared.consentScope)) {
+      throw new Error(
+        `Gezel publishes what ${binding.displayName ?? binding.type} posts when a task finishes; a gezel cannot draft one.`,
       );
     }
     assertActionInput(binding.type, declared, input.input ?? {});
@@ -252,6 +261,13 @@ export class ConnectorActionManager {
       attended?: boolean;
       standingRecipients?: readonly string[];
       /**
+       * The connection's owner approved this kind of commit in advance (a
+       * pull request review connection set to post without asking), and the
+       * caller judged that this commit is covered. Like `standingRecipients`
+       * it waives only the hold; the consent scope still runs.
+       */
+      standingApproval?: boolean;
+      /**
        * A gezel's session asked for this commit (`send_email`), not the
        * person. Anything that transmits then needs the posture that lets
        * gezels reach external services, checked here and not only where the
@@ -292,6 +308,11 @@ export class ConnectorActionManager {
       }
       // The outbox copy may have been edited since it was drafted.
       assertActionInput(binding.type, declared, input);
+      if (opts.agentInitiated && isRuntimeOnlyScope(declared.consentScope)) {
+        throw new Error(
+          `commit denied: only you approve what ${binding.displayName ?? binding.type} posts. Approve it in the Connections tab.`,
+        );
+      }
       if (opts.agentInitiated && !NON_TRANSMITTING_SCOPES.has(declared.consentScope ?? '')) {
         const readConfig = (this.opts.store as Partial<Store>).readConfig;
         const config =
@@ -316,6 +337,7 @@ export class ConnectorActionManager {
 
       if (
         opts.attended !== true &&
+        opts.standingApproval !== true &&
         !NON_TRANSMITTING_SCOPES.has(declared.consentScope ?? '') &&
         !coveredByStandingRecipients(found.data, committedInput, opts.standingRecipients)
       ) {

@@ -353,6 +353,11 @@ export interface ConfigResponse {
   /** Earned notifications: `dailyCap` (absent = 3, 0 = off). */
   notifications?: NotificationsConfig;
   /**
+   * Lookouts: `paused` holds every lookout's actions; `dailyCeilings` are the
+   * install-wide daily limits the person changed (absent = the built-in ones).
+   */
+  lookouts?: GezelConfig['lookouts'];
+  /**
    * When true, the chat UI calls `/api/audio/synthesize` for each
    * completed assistant message and plays the resulting WAV using the
    * speaking gezel's per-character voice. Opt-in; default `false`.

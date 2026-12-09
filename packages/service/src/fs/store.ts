@@ -4919,12 +4919,17 @@ export class Store {
     });
   }
 
+  /**
+   * `root`, on the workspace readers below, reads another tree in the
+   * workspace's place: a pull request checked out for one task
+   * (http/workspace-read-root.ts). Same containment, a different base.
+   */
   async listProjectWorkspace(
     id: string,
     subpath = '',
-    opts?: { includeHidden?: boolean },
+    opts?: { includeHidden?: boolean; root?: string },
   ): Promise<ProjectFileEntry[]> {
-    const base = await this.projectWorkspaceDir(id);
+    const base = opts?.root ?? (await this.projectWorkspaceDir(id));
     return listDirEntries(base, intoWorkspaceRelative(base, subpath), {
       includeHidden: opts?.includeHidden === true,
     });
@@ -4948,9 +4953,9 @@ export class Store {
    */
   async listProjectWorkspaceRecursiveDetailed(
     id: string,
-    opts?: { withStats?: boolean; includeHidden?: boolean; subpath?: string },
+    opts?: { withStats?: boolean; includeHidden?: boolean; subpath?: string; root?: string },
   ): Promise<WalkDirResult> {
-    const root = await this.projectWorkspaceDir(id);
+    const root = opts?.root ?? (await this.projectWorkspaceDir(id));
     const subpath = (opts?.subpath ?? '')
       .replace(/\\/g, '/')
       .replace(/^\.?\/+/, '')
@@ -4970,8 +4975,12 @@ export class Store {
     return findHtmlPages(base, { resolveIgnoredPaths: createGitIgnoreResolver(base) });
   }
 
-  async readProjectWorkspaceFile(id: string, filePath: string): Promise<string | null> {
-    const base = await this.projectWorkspaceDir(id);
+  async readProjectWorkspaceFile(
+    id: string,
+    filePath: string,
+    opts?: { root?: string },
+  ): Promise<string | null> {
+    const base = opts?.root ?? (await this.projectWorkspaceDir(id));
     return safeReadTextFile(base, intoWorkspaceRelative(base, filePath));
   }
 
@@ -5076,8 +5085,9 @@ export class Store {
   async statProjectWorkspacePath(
     id: string,
     filePath: string,
+    opts?: { root?: string },
   ): Promise<{ kind: 'file' | 'dir' | 'missing'; size?: number; mtime?: string }> {
-    const base = await this.projectWorkspaceDir(id);
+    const base = opts?.root ?? (await this.projectWorkspaceDir(id));
     const full = await safeResolveRead(base, intoWorkspaceRelative(base, filePath));
     if (!full) return { kind: 'missing' };
     try {

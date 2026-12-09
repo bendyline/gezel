@@ -438,11 +438,15 @@ export function connectorRoutes(ctx: ServiceContext): Hono {
     if (!project) return c.json({ error: 'not found' }, 404);
     const body = ActionDraftSchema.parse(await c.req.json());
     try {
-      const result = await ctx.connectorActions.draft(project, {
-        bindingId: c.req.param('bindingId'),
-        action: body.action,
-        input: body.input,
-      });
+      const result = await ctx.connectorActions.draft(
+        project,
+        {
+          bindingId: c.req.param('bindingId'),
+          action: body.action,
+          input: body.input,
+        },
+        { agentInitiated: !isFirstPartyCaller(c) },
+      );
       return c.json({ ok: true, ...result });
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);

@@ -73,6 +73,13 @@ export function lookoutActionDeps(deps: LookoutProductDeps): LookoutActionDeps {
         ([, schema]) => !!schema && typeof schema === 'object' && 'input' in (schema as object),
       )?.[0];
     },
+    craftbookParamNames: async (projectId, craftbookId) => {
+      const resolved = await resolver.resolve(craftbookId, { projectId }).catch(() => null);
+      const props = (
+        resolved?.craftbook.paramSchema as { properties?: Record<string, unknown> } | undefined
+      )?.properties;
+      return resolved ? Object.keys(props ?? {}) : undefined;
+    },
     runCraftbook: async (input) => ({
       taskRef: (await startCraftbookRun(craftbookRun, input)).task.ref,
     }),

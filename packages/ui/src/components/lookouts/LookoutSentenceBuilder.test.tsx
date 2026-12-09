@@ -7,6 +7,7 @@ import { LookoutSentenceBuilder } from './LookoutSentenceBuilder.js';
 const choices = {
   cameras: [{ id: 'cam1', name: 'Mud room' }],
   websites: [],
+  repos: [],
   mailAccounts: [{ id: 'mail1', name: 'Me at home' }],
   gezels: [],
   craftbooks: [],
@@ -37,7 +38,7 @@ describe('LookoutSentenceBuilder', () => {
         strictness: 'normal',
       },
       actions: [{ kind: 'notify' }, { kind: 'sound', clip: 'alarm' }],
-      limits: { cooldownMinutes: 10, maxPerDay: 12 },
+      limits: { cooldownMinutes: 10, maxPerDay: 12, followUpsPerDay: 4 },
       activeHours: null,
     });
   });
@@ -80,6 +81,45 @@ describe('LookoutSentenceBuilder', () => {
       name: '“sold out” on shop.test',
       source: { kind: 'website', bindingId: 'web1' },
       condition: { kind: 'text-appears', text: 'sold out', pathPrefix: '/shop' },
+    });
+  });
+
+  it('builds a pull request lookout that runs a plan, with its own daily limit', async () => {
+    const onSave = vi.fn((_input: LookoutInput) => {});
+    const user = userEvent.setup();
+    render(
+      <LookoutSentenceBuilder
+        choices={{
+          ...choices,
+          cameras: [],
+          repos: [{ id: 'pulls1', name: 'GitHub Pull Requests' }],
+          craftbooks: [{ id: 'pull-request-review', name: 'Pull Request Review' }],
+        }}
+        onSave={onSave}
+        onCancel={() => {}}
+      />,
+    );
+    expect(screen.getByText('GitHub Pull Requests')).toBeInTheDocument();
+    expect(screen.getByText('has')).toBeInTheDocument();
+    // The limit on AI work shows only once the lookout starts some.
+    expect(screen.queryByRole('spinbutton', { name: /Start AI work at most/ })).toBeNull();
+    await user.click(screen.getByRole('radio', { name: 'A new pull request' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Drafts too' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Run a plan' }));
+    const limit = screen.getByRole('spinbutton', { name: /Start AI work at most/ });
+    await user.clear(limit);
+    await user.type(limit, '20');
+    await user.click(screen.getByRole('button', { name: 'Keep a lookout' }));
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({
+      name: 'A new pull request in GitHub Pull Requests',
+      source: { kind: 'repo', bindingId: 'pulls1' },
+      condition: { kind: 'pull-request', events: ['opened'], includeDrafts: true },
+      actions: [
+        { kind: 'notify' },
+        { kind: 'sound', clip: 'chime' },
+        { kind: 'run-craftbook', craftbookId: 'pull-request-review' },
+      ],
+      limits: { followUpsPerDay: 20 },
     });
   });
 });

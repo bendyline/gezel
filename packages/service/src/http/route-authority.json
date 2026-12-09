@@ -25,6 +25,7 @@
   "ALL /api/projects/:id/*": "owner worker coordinator container",
   "ALL /api/projects/:id/git/*": "owner worker coordinator container",
   "ALL /api/projects/:id/github/*": "owner worker coordinator container",
+  "ALL /api/projects/:id/workspace/*": "owner worker coordinator container",
   "ALL /api/questions/:id/answer": "owner container",
   "ALL /api/system/memory/usage": "owner container",
   "ALL /api/vscode-setup/*": "owner",

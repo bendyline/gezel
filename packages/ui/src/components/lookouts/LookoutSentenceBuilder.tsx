@@ -14,6 +14,8 @@ export interface LookoutChoices {
   cameras: Array<{ id: string; name: string }>;
   /** Website connections a lookout can follow. */
   websites: Array<{ id: string; name: string }>;
+  /** Pull request connections a lookout can follow. */
+  repos: Array<{ id: string; name: string }>;
   mailAccounts: Array<{ id: string; name: string }>;
   gezels: Array<{ id: string; name: string }>;
   craftbooks: Array<{ id: string; name: string }>;
@@ -36,6 +38,20 @@ const PAGE_WATCH: Array<{ id: PageWatch; label: string }> = [
   { id: 'text-appears', label: 'Words that appear' },
 ];
 
+type PullWatch = 'both' | 'opened' | 'updated';
+
+const PULL_WATCH: Array<{ id: PullWatch; label: string }> = [
+  { id: 'both', label: 'A new pull request or new commits' },
+  { id: 'opened', label: 'A new pull request' },
+  { id: 'updated', label: 'New commits on a pull request' },
+];
+
+function pullWatchOf(condition: LookoutCondition | undefined): PullWatch {
+  if (condition?.kind !== 'pull-request') return 'both';
+  if (condition.events.length > 1) return 'both';
+  return condition.events[0] === 'updated' ? 'updated' : 'opened';
+}
+
 const CLIPS: Array<{ id: LookoutSoundClip; label: string }> = [
   { id: 'chime', label: 'Chime' },
   { id: 'alarm', label: 'Alarm' },
@@ -51,12 +67,14 @@ function watchForOf(condition: LookoutCondition | undefined): WatchFor {
 
 interface Draft {
   name: string;
-  /** What the lookout follows: a camera or a website connection. */
-  sourceKind: 'camera' | 'website';
-  /** The binding id of that camera or website. */
+  /** What the lookout follows: a camera, a website, or a pull requests connection. */
+  sourceKind: 'camera' | 'website' | 'repo';
+  /** The binding id of that camera, website or connection. */
   cameraId: string;
   watchFor: WatchFor;
   pageWatch: PageWatch;
+  pullWatch: PullWatch;
+  includeDrafts: boolean;
   words: string;
   pathPrefix: string;
   question: string;
@@ -70,7 +88,17 @@ interface Draft {
   craftbook: string | null;
   cooldownMinutes: number;
   maxPerDay: number;
+  followUpsPerDay: number;
   hours: { from: string; to: string } | null;
+}
+
+/** The connections of one kind a lookout can follow. */
+function sourcesOf(choices: LookoutChoices, kind: Draft['sourceKind']) {
+  return kind === 'camera'
+    ? choices.cameras
+    : kind === 'website'
+      ? choices.websites
+      : choices.repos;
 }
 
 function draftFrom(lookout: Lookout | undefined, choices: LookoutChoices): Draft {
@@ -81,16 +109,16 @@ function draftFrom(lookout: Lookout | undefined, choices: LookoutChoices): Draft
   const ask = find('ask-gezel');
   const c = lookout?.condition;
   const sourceKind: Draft['sourceKind'] =
-    lookout?.source.kind ?? (choices.cameras.length > 0 ? 'camera' : 'website');
+    lookout?.source.kind ??
+    (choices.cameras.length > 0 ? 'camera' : choices.websites.length > 0 ? 'website' : 'repo');
   return {
     name: lookout?.name ?? '',
     sourceKind,
-    cameraId:
-      lookout?.source.bindingId ??
-      (sourceKind === 'camera' ? choices.cameras[0]?.id : choices.websites[0]?.id) ??
-      '',
+    cameraId: lookout?.source.bindingId ?? sourcesOf(choices, sourceKind)[0]?.id ?? '',
     watchFor: watchForOf(lookout?.condition),
     pageWatch: c?.kind === 'page-added' || c?.kind === 'text-appears' ? c.kind : 'page-changed',
+    pullWatch: pullWatchOf(c),
+    includeDrafts: c?.kind === 'pull-request' ? c.includeDrafts : false,
     words: c?.kind === 'text-appears' ? c.text : '',
     pathPrefix:
       c && (c.kind === 'page-changed' || c.kind === 'page-added' || c.kind === 'text-appears')
@@ -107,11 +135,19 @@ function draftFrom(lookout: Lookout | undefined, choices: LookoutChoices): Draft
     craftbook: find('run-craftbook')?.craftbookId ?? null,
     cooldownMinutes: lookout?.limits.cooldownMinutes ?? 10,
     maxPerDay: lookout?.limits.maxPerDay ?? 12,
+    followUpsPerDay: lookout?.limits.followUpsPerDay ?? 4,
     hours: lookout?.activeHours ?? null,
   };
 }
 
 function conditionOf(d: Draft): LookoutCondition {
+  if (d.sourceKind === 'repo') {
+    return {
+      kind: 'pull-request',
+      events: d.pullWatch === 'both' ? ['opened', 'updated'] : [d.pullWatch],
+      includeDrafts: d.includeDrafts,
+    };
+  }
   if (d.sourceKind === 'website') {
     const prefix = d.pathPrefix.trim();
     const under = prefix ? { pathPrefix: prefix } : {};
@@ -210,6 +246,7 @@ export function LookoutSentenceBuilder({
   const sources = [
     ...choices.cameras.map((c) => ({ ...c, kind: 'camera' as const })),
     ...choices.websites.map((c) => ({ ...c, kind: 'website' as const })),
+    ...choices.repos.map((c) => ({ ...c, kind: 'repo' as const })),
   ];
   const pickSource = (id: string) => {
     const kind = sources.find((x) => x.id === id)?.kind ?? 'camera';
@@ -219,8 +256,13 @@ export function LookoutSentenceBuilder({
   const submit = () => {
     const actions = actionsOf(d);
     const website = d.sourceKind === 'website';
-    if (!d.cameraId) return setProblem(website ? 'Pick a website.' : 'Pick a camera.');
-    if (!website && d.watchFor === 'specific' && d.question.trim().length < 3) {
+    const repo = d.sourceKind === 'repo';
+    if (!d.cameraId) {
+      return setProblem(
+        website ? 'Pick a website.' : repo ? 'Pick the pull requests to follow.' : 'Pick a camera.',
+      );
+    }
+    if (d.sourceKind === 'camera' && d.watchFor === 'specific' && d.question.trim().length < 3) {
       return setProblem('Say what to watch for, as a yes-or-no question.');
     }
     if (website && d.pageWatch === 'text-appears' && d.words.trim().length < 2) {
@@ -236,23 +278,30 @@ export function LookoutSentenceBuilder({
     }
     const camera = choices.cameras.find((c) => c.id === d.cameraId)?.name ?? 'the camera';
     const site = choices.websites.find((c) => c.id === d.cameraId)?.name ?? 'the website';
+    const pulls = choices.repos.find((c) => c.id === d.cameraId)?.name ?? 'the repository';
     const fallbackName = website
       ? d.pageWatch === 'text-appears'
         ? `“${d.words.trim()}” on ${site}`
         : `${PAGE_WATCH.find((w) => w.id === d.pageWatch)?.label} on ${site}`
-      : d.watchFor === 'specific'
-        ? d.question
-            .trim()
-            .replace(/^is (there )?/i, '')
-            .replace(/\?$/, '')
-        : `${WATCH_FOR.find((w) => w.id === d.watchFor)?.label} in ${camera}`;
+      : repo
+        ? `${PULL_WATCH.find((w) => w.id === d.pullWatch)?.label} in ${pulls}`
+        : d.watchFor === 'specific'
+          ? d.question
+              .trim()
+              .replace(/^is (there )?/i, '')
+              .replace(/\?$/, '')
+          : `${WATCH_FOR.find((w) => w.id === d.watchFor)?.label} in ${camera}`;
     setProblem('');
     onSave({
       name: (d.name.trim() || fallbackName).slice(0, 80),
       source: { kind: d.sourceKind, bindingId: d.cameraId },
       condition: conditionOf(d),
       actions,
-      limits: { cooldownMinutes: d.cooldownMinutes, maxPerDay: d.maxPerDay },
+      limits: {
+        cooldownMinutes: d.cooldownMinutes,
+        maxPerDay: d.maxPerDay,
+        followUpsPerDay: d.followUpsPerDay,
+      },
       activeHours: d.hours,
     });
   };
@@ -263,8 +312,8 @@ export function LookoutSentenceBuilder({
         <span>When</span>
         {sources.length > 1 ? (
           <Select.Root value={d.cameraId} onValueChange={pickSource}>
-            <Select.Trigger className="lookout-builder-select" aria-label="Camera or website">
-              <Select.Value placeholder="Camera or website" />
+            <Select.Trigger className="lookout-builder-select" aria-label="What to follow">
+              <Select.Value placeholder="What to follow" />
             </Select.Trigger>
             <Select.Content>
               {sources.map((c) => (
@@ -277,9 +326,30 @@ export function LookoutSentenceBuilder({
         ) : (
           <strong>{sources[0]?.name ?? 'the camera'}</strong>
         )}
-        <span>{d.sourceKind === 'website' ? 'has' : 'sees'}</span>
+        <span>{d.sourceKind === 'camera' ? 'sees' : 'has'}</span>
       </div>
-      {d.sourceKind === 'website' ? (
+      {d.sourceKind === 'repo' ? (
+        <>
+          <Tray
+            label="Watch for"
+            value={d.pullWatch}
+            choices={PULL_WATCH}
+            onChange={(v) => set('pullWatch', v)}
+          />
+          <label className="small">
+            <input
+              type="checkbox"
+              checked={d.includeDrafts}
+              onChange={(e) => set('includeDrafts', e.target.checked)}
+            />{' '}
+            Drafts too
+          </label>
+          <p className="muted small">
+            Checked every few minutes. A draft waits until it is ready for review. Nothing written
+            in a pull request can change what the lookout does.
+          </p>
+        </>
+      ) : d.sourceKind === 'website' ? (
         <>
           <Tray
             label="Watch for"
@@ -485,9 +555,11 @@ export function LookoutSentenceBuilder({
                 aria-label="What they should do"
                 onChange={(e) => set('askGezel', { ...d.askGezel!, instruction: e.target.value })}
               />
-              <span className="muted small">
-                A cloud model cannot see the pictures unless the camera allows it.
-              </span>
+              {d.sourceKind === 'camera' ? (
+                <span className="muted small">
+                  A cloud model cannot see the pictures unless the camera allows it.
+                </span>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -516,6 +588,12 @@ export function LookoutSentenceBuilder({
                   ))}
                 </Select.Content>
               </Select.Root>
+            ) : null}
+            {d.craftbook !== null && d.sourceKind === 'repo' ? (
+              <span className="muted small">
+                The plan is told which pull request, and runs one at a time. Commits pushed
+                meanwhile are picked up in its next run.
+              </span>
             ) : null}
           </div>
         ) : null}
@@ -554,6 +632,19 @@ export function LookoutSentenceBuilder({
           />
           times a day
         </label>
+        {d.askGezel !== null || d.craftbook !== null ? (
+          <label>
+            Start AI work at most
+            <input
+              type="number"
+              min={0}
+              max={50}
+              value={d.followUpsPerDay}
+              onChange={(e) => set('followUpsPerDay', Number(e.target.value))}
+            />
+            times a day
+          </label>
+        ) : null}
         <label>
           <input
             type="checkbox"

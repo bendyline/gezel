@@ -232,6 +232,7 @@ import { toolsetIdsExplicitlyDisabledForStep } from '../craftbook/step-toolsets.
 import type { Store } from '../fs/store.js';
 import { rankProjectsForGezel } from '../gezels/roster.js';
 import { inspectGitWorkdir } from '../git/inspect.js';
+import { taskCheckoutDir } from '../git/pull-checkouts.js';
 import type { KeurmeesterManager } from '../keurmeester/manager.js';
 import { isSilentStallAbort, isTransportErrorMessage } from '../keurmeester/manager.js';
 import { USER_MEMORY_ID, keptMemoryTag } from '../memory/daily-markdown.js';
@@ -19457,11 +19458,18 @@ export class ChatManager extends LocalEngineRuntime {
     // `claudeBuiltinsToDisallow` (Claude CLI built-ins surface) below.
     const providerNameForFilter = record.providerName;
     const modelForFilter = record.model ?? globalConfig.defaultModel?.[providerNameForFilter];
+    // A task that reads a checked-out pull request runs an agent CLI in that
+    // tree, so its own Read and Grep see what Gezel's tools see, and in the
+    // CLI's read-only mode: nothing in that task may change files.
+    const checkout = taskContext?.task.checkout;
+    const checkoutDir =
+      checkout && project ? taskCheckoutDir(this.home, project, checkout.ownerNum) : null;
+    const cliReadOnly = Boolean(reviewFocus || checkoutDir);
 
     if (record.providerName === 'anthropic-cli') {
-      const cwd = await this.store.projectWorkspaceDir(record.projectId);
+      const cwd = checkoutDir ?? (await this.store.projectWorkspaceDir(record.projectId));
       // `plan` keeps Claude's own edit and shell tools out of a review.
-      const chosenClaudeMode = reviewFocus
+      const chosenClaudeMode = cliReadOnly
         ? 'plan'
         : (project?.claudePermissionMode ??
           gezelFm?.claudePermissionMode ??
@@ -19522,12 +19530,12 @@ export class ChatManager extends LocalEngineRuntime {
     }
 
     if (record.providerName === 'codex-cli') {
-      const cwd = await this.store.projectWorkspaceDir(record.projectId);
+      const cwd = checkoutDir ?? (await this.store.projectWorkspaceDir(record.projectId));
       // The project status-bar control is authoritative, followed by the
       // Codex-specific gezel override. Fall back to the historical shared
       // Claude field so existing gezel files retain their prior behavior.
       // `plan` runs Codex in its read-only sandbox for a review.
-      const chosenCodexMode = reviewFocus
+      const chosenCodexMode = cliReadOnly
         ? 'plan'
         : normalizeCodexPermissionMode(
             project?.codexPermissionMode ??

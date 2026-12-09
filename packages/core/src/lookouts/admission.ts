@@ -20,6 +20,7 @@ export type LookoutHoldReason =
   | 'no-match'
   | 'waiting-for-second-look'
   | 'already-fired'
+  | 'busy'
   | 'cooldown'
   | 'daily-limit';
 
@@ -57,6 +58,8 @@ export function currentCounter(counter: LookoutCounter | undefined, now: Date): 
     ...(counter.lastFiredAt ? { lastFiredAt: counter.lastFiredAt } : {}),
     firedEpisodes: [...counter.firedEpisodes],
     yesByEpisode: {},
+    // What a repo lookout has already acted on is not a daily count.
+    ...(counter.subjects ? { subjects: counter.subjects } : {}),
   };
 }
 
@@ -131,6 +134,8 @@ export function lookoutHoldText(reason: LookoutHoldReason): string {
       return 'Waiting to see it on a second picture.';
     case 'already-fired':
       return 'Already acted on this sighting.';
+    case 'busy':
+      return 'Waiting for the run it started to finish.';
     case 'cooldown':
       return 'Resting after its last alert.';
     case 'daily-limit':

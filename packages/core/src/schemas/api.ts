@@ -137,6 +137,7 @@ import { GezelGrowthStateSchema } from './growth.js';
 import { HarnessToolsConfigSchema } from './harness-tools.js';
 import { ProjectKnowledgeCatalogsSchema } from './knowledge.js';
 import { LlamaCppV4ConfigResetSchema, LlamaCppV4ConfigSchema } from './llama-cpp-config.js';
+import { LookoutDailyCeilingsConfigSchema } from './lookout.js';
 import { ModelServersSchema } from './model-servers.js';
 import { ChatModelTuningSchema } from './model-tuning.js';
 import { NativeEngineNameSchema } from './native-engines.js';
@@ -1101,9 +1102,15 @@ const GezelConfigObject = z.object({
   /**
    * Lookouts ("keep a lookout for X, then do Y"). `paused` holds every
    * lookout's actions on the install without changing any of them; cameras
-   * keep watching and recording. See docs/lookouts.md.
+   * keep watching and recording. `dailyCeilings` raises or lowers the
+   * install-wide daily limits. See docs/lookouts.md.
    */
-  lookouts: z.object({ paused: z.boolean().optional() }).optional(),
+  lookouts: z
+    .object({
+      paused: z.boolean().optional(),
+      dailyCeilings: LookoutDailyCeilingsConfigSchema.optional(),
+    })
+    .optional(),
   /**
    * When true, the chat UI calls `/api/audio/synthesize` for each
    * completed assistant message and plays the resulting WAV using the

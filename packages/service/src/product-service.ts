@@ -49,7 +49,7 @@ import { syncPerfProfiling } from '@bendyline/gezel-inference/internal/perf/resp
 import { ChannelManager } from './channels/manager.js';
 import { ChatEventBus } from './chat/events.js';
 import { ChatManager, resolveCatalogReasoningBudget } from './chat/manager.js';
-import { fileMorningActionCards } from './connectors/action-cards.js';
+import { fileHeldActionCard, fileMorningActionCards } from './connectors/action-cards.js';
 import { ConnectorActionManager } from './connectors/actions.js';
 import { KeptLocalData } from './connectors/kept-local.js';
 import { CAMERA_ADAPTER_ID, CameraService } from './connectors/live/camera/service.js';
@@ -67,6 +67,7 @@ import {
 } from './connectors/product-wiring.js';
 import { ComponentStore } from './connectors/spectral/component-store.js';
 import { ConnectorSyncManager } from './connectors/sync-manager.js';
+import { runConnectorTaskPublish } from './connectors/task-publish.js';
 import { makeCraftbookResolver } from './craftbook/resolve.js';
 import {
   clearCraftbookSuggestVectorCache,
@@ -1626,6 +1627,8 @@ async function bootProductService(
   // record to complete/canceled.
   // Filled in once media search exists; a settle before then has nothing to release.
   const optionalDownloadsRef: { value?: OptionalDownloads } = {};
+  /** Filled in once the connector write-back path exists; a finished book publishes through it. */
+  const connectorActionsRef: { value?: ConnectorActionManager } = {};
   tasks.setTaskSettledHook(async ({ projectId, task, outcome }) => {
     // The terminal step activates nothing, so its XP (and the task's) is
     // noted here rather than in the step hook.
@@ -1660,6 +1663,46 @@ async function bootProductService(
     await codeReviews
       .settleForTask(projectId, task.ref, outcome)
       .catch((err) => log.warn(`[service] review settle failed for ${task.ref}: ${String(err)}`));
+    // What the book publishes when it finishes (a review posted to its pull
+    // request), before its checkout goes. Held for approval unless the
+    // connection's owner said otherwise; detached so the worker's final
+    // tool result does not wait on GitHub.
+    const publishActions = connectorActionsRef.value;
+    if (outcome === 'complete' && publishActions) {
+      void runConnectorTaskPublish(
+        {
+          store,
+          actions: publishActions,
+          note: async (settled, text) => {
+            await tasks.appendNote(settled.projectId, settled.num, {
+              text,
+              author: { kind: 'workflow' },
+            });
+          },
+          // At night the morning cards cover what is still waiting.
+          fileCard: async (owner, draftId) => {
+            if (nightShift.isActive()) return;
+            await fileHeldActionCard(
+              { store, chatEvents, connectorActions: publishActions },
+              owner,
+              draftId,
+              { sessionId: '', gezelId: '' },
+            );
+          },
+        },
+        task,
+      ).catch((err) => log.warn(`[service] publish failed for ${task.ref}: ${String(err)}`));
+    }
+    // A task's pull request checkout goes with the task that made it; a
+    // shard reading its host's checkout leaves it for the host.
+    if (task.checkout?.ownerNum === task.num) {
+      const owner = await store.getProject(projectId).catch(() => null);
+      if (owner) {
+        await git
+          .removePullRequestCheckout(owner, task.num)
+          .catch((err) => log.warn(`[service] checkout cleanup failed for ${task.ref}: ${err}`));
+      }
+    }
     // A completed drafting task seals its pack; a canceled one discards the
     // draft tree, because a half-finished proposal is worse than none — the
     // user cannot tell which parts the gezel stood behind.
@@ -2144,6 +2187,8 @@ async function bootProductService(
   chat.setPromptConnectors(promptConnectors);
   /** Set below once the lookout engine exists: website changes feed it. */
   let websiteSyncedHook: ((projectId: string, info: ConnectorSyncedInfo) => void) | null = null;
+  /** Set below too: the sync loop asks it which connections a lookout follows. */
+  let lookoutsRef: LookoutManager | null = null;
   const connectorActions = new ConnectorActionManager({
     store,
     secrets,
@@ -2153,12 +2198,16 @@ async function bootProductService(
     locks: connectorLocks,
     ...(connectorFetch ? { fetch: connectorFetch } : {}),
   });
+  connectorActionsRef.value = connectorActions;
   const connectorSync = new ConnectorSyncManager({
     store,
     chat,
     idle: systemIdle,
     isNightShiftActive: () => nightShift.isActive(),
-    source: connectorSyncSource(connectors),
+    source: connectorSyncSource(
+      connectors,
+      (projectId, bindingId) => lookoutsRef?.watchesBinding(projectId, bindingId) ?? false,
+    ),
   });
   // A network wake before connectorSync.start() is a no-op: tickSoon waits for the loop.
   const stopConnectorHousekeeping = startConnectorHousekeeping({
@@ -2217,6 +2266,7 @@ async function bootProductService(
       },
     }),
   });
+  lookoutsRef = lookouts;
   cameras.setLookoutSink(lookouts);
   websiteSyncedHook = websiteLookoutFeed({ store, connectors, lookouts });
 
@@ -2225,7 +2275,7 @@ async function bootProductService(
   // reviews local artifact files instead of needing live API tools mid-turn.
   // Registered here (rather than as a TaskManager dependency) so the task
   // layer stays free of the connector subsystem.
-  wireProductConnectorTaskPreparation({ store, connectors, tasks, git, gitHubPrs });
+  wireProductConnectorTaskPreparation({ store, connectors, tasks, git, gitHubPrs, lookouts });
 
   // In-chat terminal: per-(project, workingDir) thread manager + its
   // own pub/sub bus. Separate from `chatEvents` because the chat
@@ -2861,6 +2911,18 @@ async function bootProductService(
     .finally(() => {
       if (!stopping && !unattended) return liveConnectors.start();
     });
+  // Pull request checkouts whose task settled, or whose launch failed, while
+  // nothing was there to remove them. A checkout of a live task stays.
+  void git
+    .sweepPullRequestCheckouts(async (projectId, ownerNum) => {
+      const owner = await tasks.getByRef(`${projectId}/${ownerNum}`).catch(() => null);
+      return Boolean(owner && owner.status !== 'complete' && owner.status !== 'canceled');
+    })
+    .then((removed) => {
+      if (removed > 0)
+        log.info(`[git] removed ${removed} pull request checkout(s) of settled tasks`);
+    })
+    .catch((err) => log.warn(`[git] pull request checkout sweep failed: ${String(err)}`));
 
   stopMaintenance.push(startMemoryDiagnostics());
   const bootMaintenance = startBootMaintenance({

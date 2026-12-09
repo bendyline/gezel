@@ -55,6 +55,13 @@ import {
   worktreeRemove,
 } from './git.js';
 import { inspectGitWorkdir } from './inspect.js';
+import {
+  checkoutPullRequest,
+  pullCheckoutDir,
+  removePullCheckout,
+  sweepPullCheckouts,
+  taskCheckoutDir,
+} from './pull-checkouts.js';
 
 export { inspectGitWorkdir };
 export type { InspectedGit } from './inspect.js';
@@ -366,6 +373,67 @@ export class GitManager {
     const ref = args.ref ?? 'HEAD';
     await worktreeAdd(bare, worktreePath, ref);
     return worktreePath;
+  }
+
+  /**
+   * The folder a task's pull request checkout lives in, or null when the
+   * project has no GitHub link. Derived, never stored: see
+   * git/pull-checkouts.ts.
+   */
+  pullRequestCheckoutDir(
+    project: Pick<ProjectDetail, 'id' | 'github'>,
+    ownerNum: number,
+  ): string | null {
+    return taskCheckoutDir(this.home, project, ownerNum);
+  }
+
+  /**
+   * Check out pull request `number` of the project's repository for task
+   * `ownerNum` to read. Runtime-initiated at a task's launch, like the
+   * connector sync beside it, never from a tool a model calls.
+   */
+  async ensurePullRequestCheckout(
+    project: ProjectDetail,
+    args: { ownerNum: number; number: number; headSha?: string },
+  ): Promise<{ dir: string; headSha: string }> {
+    const url = project.github?.url;
+    if (!url) throw new NoGitHubLinkError(project.id);
+    const key = sharedCloneKey(url);
+    if (!key) throw new Error(`Could not derive shared-clone key from URL: ${url}`);
+    if (!(await isGitInstalled())) throw new GitNotInstalledError();
+    const bareDir = await this.ensureSharedClone(url);
+    const dir = pullCheckoutDir(bareDir, project.id, args.ownerNum);
+    const credentials = await this.credentialArgs(url);
+    const { headSha } = await this.withLock(`shared:${key}`, () =>
+      checkoutPullRequest({
+        bareDir,
+        dir,
+        number: args.number,
+        ...(args.headSha ? { headSha: args.headSha } : {}),
+        credentials,
+      }),
+    );
+    return { dir, headSha };
+  }
+
+  /** Remove task `ownerNum`'s pull request checkout, if it has one. */
+  async removePullRequestCheckout(
+    project: Pick<ProjectDetail, 'id' | 'github'>,
+    ownerNum: number,
+  ): Promise<void> {
+    const key = project.github?.url ? sharedCloneKey(project.github.url) : null;
+    if (!key) return;
+    const bareDir = sharedCloneDir(this.home, key);
+    await this.withLock(`shared:${key}`, () =>
+      removePullCheckout(bareDir, pullCheckoutDir(bareDir, project.id, ownerNum)),
+    );
+  }
+
+  /** Remove the pull request checkouts of tasks that are no longer live. */
+  async sweepPullRequestCheckouts(
+    isLive: (projectId: string, ownerNum: number) => Promise<boolean>,
+  ): Promise<number> {
+    return sweepPullCheckouts(sharedClonesRoot(this.home), isLive);
   }
 
   /**

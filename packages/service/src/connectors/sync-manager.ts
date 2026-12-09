@@ -43,6 +43,13 @@ export interface SyncCandidateBinding {
    * because of the network is what someone back online expects to see move.
    */
   waiting?: boolean;
+  /**
+   * A lookout that is on follows it. Its passes run while the person is at
+   * the keyboard too: they asked to be told, and a repository that has not
+   * moved answers in one request that costs nothing. Still never during a
+   * chat turn.
+   */
+  watched?: boolean;
 }
 
 /** The source-specific behavior the generic loop delegates to. */
@@ -168,7 +175,7 @@ export class ConnectorSyncManager {
   /**
    * Exposed for tests: run one sync unit, still posture-gated. Never during a
    * chat turn; when the person is at the keyboard, only connections waiting
-   * for the network are picked.
+   * for the network or followed by a lookout are picked.
    */
   async tick(): Promise<void> {
     if (this.running) return;
@@ -192,7 +199,7 @@ export class ConnectorSyncManager {
       for (const p of projects) {
         if (this.inFlight.has(p.id) || this.chat.isProjectActive(p.id)) continue;
         const bindings = await Promise.resolve(this.source.listBindings(p, policy)).catch(() => []);
-        const due = bindings.filter((b) => (quiet || b.waiting) && this.isDue(b, now));
+        const due = bindings.filter((b) => (quiet || b.waiting || b.watched) && this.isDue(b, now));
         if (due.length === 0) continue;
         candidates.push({
           project: p,

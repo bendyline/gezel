@@ -1,4 +1,8 @@
-import type { LookoutAction } from '../schemas/lookout.js';
+import {
+  LOOKOUT_DAILY_CEILING_MAX,
+  type LookoutAction,
+  type LookoutDailyCeilingsConfig,
+} from '../schemas/lookout.js';
 
 /**
  * Which of a fired lookout's actions may run right now. Every action is
@@ -9,13 +13,44 @@ import type { LookoutAction } from '../schemas/lookout.js';
  * lookouts, however configured, can turn a camera into a mail cannon.
  */
 
-export const LOOKOUT_DAILY_CEILINGS = Object.freeze({
-  firings: 60,
+export interface LookoutDailyCeilings {
+  firings: number;
   /** Push and email, across every lookout on the install. */
-  outbound: 30,
+  outbound: number;
   /** Ask-a-gezel and run-a-craftbook, across every lookout on the install. */
+  followUps: number;
+}
+
+/** The ceilings an install has until its person changes them. */
+export const LOOKOUT_DAILY_CEILINGS: Readonly<LookoutDailyCeilings> = Object.freeze({
+  firings: 60,
+  outbound: 30,
   followUps: 10,
 });
+
+/**
+ * The install's ceilings: the person's `config.lookouts.dailyCeilings` over
+ * the defaults. A machine set aside to watch a repository reviews more than
+ * ten pull requests a day; a home camera should not. Only the person's own
+ * config sets these, never a lookout and never a gezel.
+ */
+export function resolveLookoutCeilings(
+  config:
+    | { lookouts?: { dailyCeilings?: LookoutDailyCeilingsConfig | undefined } | undefined }
+    | null
+    | undefined,
+): LookoutDailyCeilings {
+  const set = config?.lookouts?.dailyCeilings;
+  const pick = (value: number | undefined, fallback: number, min: number) =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.min(LOOKOUT_DAILY_CEILING_MAX, Math.max(min, Math.trunc(value)))
+      : fallback;
+  return {
+    firings: pick(set?.firings, LOOKOUT_DAILY_CEILINGS.firings, 1),
+    outbound: pick(set?.outbound, LOOKOUT_DAILY_CEILINGS.outbound, 0),
+    followUps: pick(set?.followUps, LOOKOUT_DAILY_CEILINGS.followUps, 0),
+  };
+}
 
 export interface LookoutGateContext {
   /** `isTaskWorkAllowed` — engagement is Proactive or Tasks + chat. */
@@ -38,6 +73,8 @@ export interface LookoutGateContext {
    * null when no gezel could be resolved. `local` is an on-device engine.
    */
   actingProvider: { local: boolean; label: string; gezelName?: string } | null;
+  /** The install's ceilings (`resolveLookoutCeilings`); the defaults when absent. */
+  ceilings?: LookoutDailyCeilings;
 }
 
 export type LookoutGateVerdict = { ok: true } | { ok: false; reason: string };
@@ -46,6 +83,7 @@ export function lookoutActionGate(
   action: LookoutAction,
   ctx: LookoutGateContext,
 ): LookoutGateVerdict {
+  const ceilings = ctx.ceilings ?? LOOKOUT_DAILY_CEILINGS;
   switch (action.kind) {
     case 'notify':
     case 'sound':
@@ -56,7 +94,7 @@ export function lookoutActionGate(
         return { ok: false, reason: 'Security settings keep Gezel off the network.' };
       if (!ctx.pushConfigured)
         return { ok: false, reason: 'No phone channel is set up in Settings.' };
-      if (ctx.outboundUsedToday >= LOOKOUT_DAILY_CEILINGS.outbound) {
+      if (ctx.outboundUsedToday >= ceilings.outbound) {
         return { ok: false, reason: "Reached today's limit for outside messages." };
       }
       return { ok: true };
@@ -64,7 +102,7 @@ export function lookoutActionGate(
       if (!ctx.allowMail) {
         return { ok: false, reason: 'Email needs the Free security level (Settings → Security).' };
       }
-      if (ctx.outboundUsedToday >= LOOKOUT_DAILY_CEILINGS.outbound) {
+      if (ctx.outboundUsedToday >= ceilings.outbound) {
         return { ok: false, reason: "Reached today's limit for outside messages." };
       }
       return { ok: true };
@@ -76,7 +114,7 @@ export function lookoutActionGate(
       if (ctx.lookoutFollowUpsToday >= ctx.lookoutFollowUpsPerDay) {
         return { ok: false, reason: "Reached this lookout's follow-ups for today." };
       }
-      if (ctx.followUpsUsedToday >= LOOKOUT_DAILY_CEILINGS.followUps) {
+      if (ctx.followUpsUsedToday >= ceilings.followUps) {
         return { ok: false, reason: "Reached today's limit for AI follow-ups." };
       }
       if (!ctx.actingProvider) return { ok: false, reason: 'No one is available to take this on.' };

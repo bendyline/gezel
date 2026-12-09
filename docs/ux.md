@@ -3336,7 +3336,20 @@ A website lookout is the same sentence with the site in the camera's place
 and "has" for "sees": "When [shop.test] has [A page that changed | A new
 page | Words that appear] …", the words in a one-line field, an optional
 "/pricing" field under it, and one muted line saying page text is matched
-as written. The source picker lists cameras and websites together.
+as written. The source picker lists cameras, websites and pull request
+connections together.
+
+A pull request lookout is the same sentence again: "When [GitHub Pull
+Requests] has [A new pull request or new commits | A new pull request | New
+commits on a pull request] …", a "Drafts too" checkbox, and one muted line
+saying how often it is checked and that nothing written in a pull request
+can change what the lookout does. Choosing *Run a plan* adds a line saying
+the plan is told which pull request and runs one at a time. A firing's quoted
+line names whose words it is ("The camera's model saw:", "On the page:", "On
+GitHub:"). The limits disclosure shows "Start AI work at most [4] times a
+day" only for a lookout that starts some. The install-wide ceiling on that
+work is one number under Settings → General → Lookouts, written as a
+sentence ("At most [10] times a day").
 
 **Saved web pages read like a reader, not a crawler.** The **Web pages**
 view (offered when a project follows a website) is the Reports view's

@@ -17,6 +17,7 @@ import type {
   CraftbookConnectorNeed,
   ProjectConnectorBinding,
   ProjectDetail,
+  TaskCheckout,
 } from '@bendyline/gezel';
 import { createLogger } from '@bendyline/gezel';
 import type { BindingSyncResult } from './manager.js';
@@ -27,6 +28,10 @@ export interface ConnectorTaskPrepContext {
   project: ProjectDetail;
   /** The project's binding for this connector type. */
   binding: { id: string; type: string; corpusDir?: string };
+  /** What the craftbook declared about this connector (`checkout`, …). */
+  need: CraftbookConnectorNeed;
+  /** The number the task being launched will have. */
+  taskNum?: number;
   /** Params supplied at launch, merged over the craftbook's defaults. */
   params: Record<string, string>;
   /** Targeted sync — narrows the pass to the scopes the task needs now. */
@@ -41,6 +46,8 @@ export interface ConnectorTaskPrepResult {
   params?: Record<string, string>;
   /** One line for the task's launch note. */
   summary?: string;
+  /** Code checked out for the task to read in place of its workspace (`Task.checkout`). */
+  checkout?: TaskCheckout;
 }
 
 export type ConnectorTaskPrep = (ctx: ConnectorTaskPrepContext) => Promise<ConnectorTaskPrepResult>;
@@ -180,13 +187,15 @@ export async function runConnectorTaskPrep(
     craftbookId: string;
     connectors: CraftbookConnectorNeed[];
     params: Record<string, string>;
+    taskNum?: number;
   },
-): Promise<{ params: Record<string, string>; note?: string }> {
+): Promise<{ params: Record<string, string>; note?: string; checkout?: TaskCheckout }> {
   const project = await deps.getProject(input.projectId);
   if (!project) throw new Error(`project ${input.projectId} not found`);
 
   const params: Record<string, string> = {};
   const summaries: string[] = [];
+  let checkout: TaskCheckout | undefined;
 
   for (const need of input.connectors) {
     if (!(await deps.allowConnectorData(project))) {
@@ -244,11 +253,15 @@ export async function runConnectorTaskPrep(
       const result = await prep({
         project,
         binding,
+        need,
+        ...(input.taskNum !== undefined ? { taskNum: input.taskNum } : {}),
         params: { ...input.params, ...params },
         sync: (bindingId, opts) => deps.sync(project, bindingId, opts),
       });
       Object.assign(params, result.params ?? {});
       if (result.summary) summaries.push(result.summary);
+      // A task reads one tree in place of its workspace; the first wins.
+      checkout ??= result.checkout;
     } catch (err) {
       // Every way a prep fails — auth, rate limit, an unresolvable target
       // like "no open PR for this branch" — is something the user acts on,
@@ -264,5 +277,6 @@ export async function runConnectorTaskPrep(
           note: `# Connector data pulled for this run\n\n${summaries.map((s) => `- ${s}`).join('\n')}`,
         }
       : {}),
+    ...(checkout ? { checkout } : {}),
   };
 }

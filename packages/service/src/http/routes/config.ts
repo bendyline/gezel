@@ -273,6 +273,11 @@ export function configRoutes(ctx: ServiceContext): Hono {
     ) {
       plainPatch.openaiEndpoints = { ...plainPatch.openaiEndpoints, emulateOllama: false };
     }
+    // `lookouts` holds two unrelated settings, the pause and the daily
+    // ceilings, and each has its own control. A patch of one keeps the other.
+    if (plainPatch.lookouts) {
+      plainPatch.lookouts = { ...previous.lookouts, ...plainPatch.lookouts };
+    }
     const updated = await ctx.store.writeConfig(plainPatch);
     // Engagement and the security level decide which cameras may run.
     void ctx.liveConnectors?.reconcile();

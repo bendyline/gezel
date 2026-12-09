@@ -1,6 +1,7 @@
 import type {
   CraftbookConnectorNeed,
   Task,
+  TaskCheckout,
   TaskCraftbookSource,
   TaskCraftbookStep,
   TaskStatus,
@@ -14,6 +15,8 @@ import type {
 export interface ConnectorPrepResult {
   params?: Record<string, string>;
   note?: string;
+  /** Stamped as `Task.checkout`: the code the task reads in place of its workspace. */
+  checkout?: TaskCheckout;
 }
 
 /**
@@ -31,6 +34,8 @@ export type ConnectorPrepHook = (ctx: {
   craftbookId: string;
   connectors: CraftbookConnectorNeed[];
   params: Record<string, string>;
+  /** The number the task being launched will have (names its checkout). */
+  taskNum?: number;
 }) => Promise<ConnectorPrepResult>;
 
 /**

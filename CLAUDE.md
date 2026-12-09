@@ -418,6 +418,42 @@ action gated and recorded with a plain reason. Gezels only **propose** (stored d
 session tokens cannot create, edit, test, or approve. Contract: [docs/lookouts.md](docs/lookouts.md),
 [ADR 0026](docs/decisions/0026-lookouts.md).
 
+A **pull request lookout** (`source.kind: 'repo'`) follows a `github-pulls` connection: a
+pull request opening or gaining commits. It works from state, not events
+([core lookouts/repo.ts](packages/core/src/lookouts/repo.ts)): the adapter reports the open
+pull requests as each pass ends, and each lookout remembers the commit it last acted on per
+pull request. So whatever a limit holds back (a run still going, the day's count) is still
+owed on the next pass, a pull request pushed during a review is reviewed once more at its
+newest commit, and a restart replays nothing. Only the number, read from the API, reaches a
+craftbook (as `number`); the title is untrusted text like a camera's line. The install-wide
+daily ceilings are the person's to change (`config.lookouts.dailyCeilings`), read only
+through `resolveLookoutCeilings`; never compare against `LOOKOUT_DAILY_CEILINGS` directly.
+
+A book whose connector need says `checkout: true` (Pull Request Review from 1.9.21) gets the
+pull request's head checked out at launch and stamped as `Task.checkout`. The daemon then
+re-roots that task's workspace reads (list, read, stat, `read-files`, `search-files`,
+`find-files`) at the checkout for every session of it, shards and teammates included, and
+refuses its workspace writes ([http/workspace-read-root.ts](packages/service/src/http/workspace-read-root.ts));
+an agent CLI runs in the checkout in its read-only mode. A missing checkout refuses reads rather
+than falling back: a review reading the person's branch cites lines that are not in the pull
+request. A new workspace reader route takes its base from `workspaceReadRoot`, never from
+`projectWorkspaceDir` alone.
+
+A connector need may also `publish: { action, file }` a finished task's result
+([connectors/task-publish.ts](packages/service/src/connectors/task-publish.ts)): on completion the
+runtime reads the gated artifact, the type's publisher builds the action input, and it is drafted
+and committed through the ordinary write-back path, held for approval unless the publisher reports
+a standing approval (`commit({ standingApproval })`, which waives the hold and nothing else, and
+counts only where `allowModelGit`). `github-review` (write-only, so `github-pulls` stays read-only)
+posts Pull Request Review's report as one marked comment, replaced on re-review, and its findings
+on their lines with suggested changes as one review in comment mode, never an approval or a request
+for changes. Placement reads the gated report ([core checks/pr-review-report.ts](packages/core/src/checks/pr-review-report.ts))
+and puts a finding on its lines only where the diff shows every one, since GitHub refuses a whole
+review over one line outside it. Gezel never pushes to someone else's branch. Its `postWithoutApproval` and `postOnOutsidePullRequests` are `personOnlyKeys`; a fork by
+someone without write access holds unless the second is on. Never let a model hand over the text
+that gets posted: its scope is `registerRuntimeOnlyScope`, so a gezel can neither draft a review
+post nor commit a held one (which it could have edited in the writable `_actions/` outbox).
+
 ### Data kept on this computer
 
 A Google connection's data stays on models that run here until the person turns on "Let cloud AI
@@ -954,6 +990,7 @@ No rotation yet, and task-heavy projects grow fast: every model tool call is a `
   - `~/.gezel/connector-components/` — published Prismatic components a Spectral connector type pins, as `<scope>__<name>@<version>-<sha12>/package/` beside a `.gezel-component.json` marker, owned by [connectors/spectral/component-store.ts](packages/service/src/connectors/spectral/component-store.ts). Downloaded when a connection is made, only from the bundled catalog's pins, refused in store builds; each tarball and entry is hash-checked, and a package with any dependency is refused, so nothing is installed beside it and no install script runs. Runner v2 reads it in place in the sandbox. An install no connection has used for a day is removed; safe to delete, the next sync fetches it again. See [ADR 0033](docs/decisions/0033-spectral-published-components.md)
   - `~/.gezel/knowledge/` — installed `.gezk` knowledge catalogs: `registry.json` (the authoritative per-user record of installed/enabled catalogs), immutable extracted versions under `catalogs/<publisher>/<catalog>/<version>/<digest16>/`, and resumable `downloads/`. Owned by [KnowledgeRegistry](packages/inference/src/knowledge/registry.ts) + [KnowledgeManager](packages/inference/src/knowledge/manager.ts); catalog SQLite is only ever opened read-only+immutable, on the knowledge worker thread
   - `~/.gezel/git-clones/` and per-project checkouts (`workingDir`, `<workingDir>/gh/`, or the project workspace) — git working copies, owned by [git/manager.ts](packages/service/src/git/manager.ts)'s `resolveCheckout`
+  - `~/.gezel/git-clones/<key>/gezel-checkouts/<projectId>--<taskNum>/` — a pull request's head, checked out for one task to read in place of its workspace (`Task.checkout`), owned by [git/pull-checkouts.ts](packages/service/src/git/pull-checkouts.ts). A detached worktree of the shared clone, symlinks written as plain files, Git LFS left as pointers, nothing ever run in it. Removed when the task that made it settles and swept at boot; derived, never stored as a path, safe to delete (the task then refuses its reads rather than falling back to the workspace)
   - `~/.gezel/projects/{id}/diffpacks.json` plus `artifacts/diffpacks/<packId>/` — change proposals a gezel drafted but never applied, owned by [diffpack/manager.ts](packages/service/src/diffpack/manager.ts). The pack folder holds `after/` (the copy-on-write draft tree the re-rooted workspace-write tools land in), `files/` (the sealed single-file unified diffs), `deletions.json`, `operations.json`, `notes.md`, and `manifest.json`. Everything but `notes.md` is written straight to disk by [diffpack/draft-store.ts](packages/service/src/diffpack/draft-store.ts) and refused through the artifact store's writes, renames and gezel deletes (`isReservedDiffpackArtifactPath`, `touchesReservedDiffpackArtifactPath`), so a model cannot forge or drop a change it never drafted; `notes.md` stays writable because explaining the fix is the model's job. Each sidecar's sha256 is kept in `diffpacks.json` as `diffHash`, and apply and export refuse a sidecar that no longer matches
   - `~/.gezel/projects/{id}/artifacts/prompts/<draftId>/` — **chat prompt drafts**: `message.md` (the prompt), `message_files/` (its uploads, referenced document-relatively as `message_files/<name>` while editing and rewritten to `artifacts/prompts/<draftId>/message_files/<name>` at send time), and `draft.json` (thread association, status, sent stamps). Owned by [prompt-drafts/manager.ts](packages/service/src/prompt-drafts/manager.ts); surfaced at `/api/projects/:id/prompt-drafts`. `draftId` is `YYYY-MM-DD-NNNN` — the date is decoration, the zero-padded project-wide sequence is the identity, allocated by scanning folder names under a per-project `KeyedLock` so there is no counter file to corrupt. The manager never calls `touchProject`: autosave writes here about once a second and `project.updatedAt` is read elsewhere as "the project saw activity". Readable by gezels and write-denied to them via `isReservedPromptDraftArtifactPath`, which is **gezel-conditional** (like the connector-corpus guard, unlike `shadow/`) because the composer writes `message_files/` through the ordinary artifact raw route. Like `shadow/`, the tree is left out of default artifact listings and the fuzzy basename lookup (`RESERVED_ROOT_SKIP`): drafts are the person's unsent messages, not work the crew made. `?hidden=1`, a listing of the subtree, and explicit reads still reach it. Sent drafts are swept after `config.promptDrafts.keepSentDays` (default 90, `0` = forever) by [prompt-drafts/sweeper.ts](packages/service/src/prompt-drafts/sweeper.ts); that also removes bytes an old transcript still displays, which is why the window is generous. Unsent drafts are never auto-deleted, and a draft with no text and no files is deleted on save. `artifacts/attachments/` is deprecated for new uploads but still read
   - `~/.gezel/projects/{id}/input-staging/<stagingId>/` — `meta.json` + `files/`: craftbook-input uploads the user picked from their computer but has not launched yet, owned by [InputStagingManager](packages/service/src/tasks/inputs/staging.ts). The client streams the bytes in (the daemon never opens a host path it was handed), and launch adopts the folder into `artifacts/tasks/<num>/inputs/<param>/` with one same-volume rename — which is why it sits beside `artifacts/`, not under it. That adopted folder is **gezel-conditionally write-denied** (`isTaskInputArtifactPath`, like `prompts/`): a run that could edit its own source could make any gate pass. Unlaunched staging is swept after a day. Session tokens cannot reach the staging routes. See [docs/craftbook-inputs.md](docs/craftbook-inputs.md)

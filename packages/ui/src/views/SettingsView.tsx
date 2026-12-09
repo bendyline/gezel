@@ -39,6 +39,7 @@ import {
 } from '../components/SettingsSection.js';
 import { SocialModeToggle } from '../components/SocialModeToggle.js';
 import { StartAtLoginToggle } from '../components/StartAtLoginToggle.js';
+import { LookoutCeilingSetting } from '../components/lookouts/LookoutCeilingSetting.js';
 import { shortModelName } from '../components/model-display-name.js';
 import { providerLabel } from '../components/provider-label.js';
 import { useCopilotAvailability } from '../components/useCopilotAvailability.js';
@@ -2015,6 +2016,13 @@ function DaemonSettingsView() {
               </SettingsSection>
               <SettingsSection id="settings-notifications" title="Notifications">
                 <NotificationsSetting />
+              </SettingsSection>
+              <SettingsSection
+                id="settings-lookouts"
+                title="Lookouts"
+                hint="A lookout is a standing instruction on a project: when its camera, a website or its pull requests show something, do this. Each project keeps its own under Connections."
+              >
+                <LookoutCeilingSetting />
               </SettingsSection>
               <SettingsSection
                 id="settings-documents"

@@ -191,6 +191,30 @@ describe('operational API surface', () => {
     });
   });
 
+  it('keeps the lookout ceilings when the pause changes, and the pause when they do', async () => {
+    try {
+      const raised = await api('PUT', '/api/config', {
+        lookouts: { dailyCeilings: { followUps: 40 } },
+      });
+      expect(raised.status).toBe(200);
+      // The project's "Resume lookouts" key sends only the pause.
+      await api('PUT', '/api/config', { lookouts: { paused: true } });
+      expect(await (await api('GET', '/api/config')).json()).toMatchObject({
+        lookouts: { paused: true, dailyCeilings: { followUps: 40 } },
+      });
+      await api('PUT', '/api/config', { lookouts: { dailyCeilings: { followUps: 5 } } });
+      expect(await (await api('GET', '/api/config')).json()).toMatchObject({
+        lookouts: { paused: true, dailyCeilings: { followUps: 5 } },
+      });
+      const tooMany = await api('PUT', '/api/config', {
+        lookouts: { dailyCeilings: { followUps: 100_000 } },
+      });
+      expect(tooMany.status).not.toBe(200);
+    } finally {
+      await api('PUT', '/api/config', { lookouts: { paused: false, dailyCeilings: {} } });
+    }
+  });
+
   it('round-trips Codex CLI reasoning effort through PUT and GET', async () => {
     // Regression: both config responses are hand-picked whitelists. The
     // setting was persisted, but its omission from those responses made the
