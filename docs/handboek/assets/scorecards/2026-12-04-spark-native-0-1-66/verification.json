@@ -1,0 +1,40 @@
+{
+  "counts": {
+    "trials": 645,
+    "passes": 516,
+    "taskFailures": 129,
+    "rawNonModelFailures": 0,
+    "speedSensitiveFailures": 3,
+    "caveatBookFailures": 75,
+    "judged": 283,
+    "tableJudged": 283,
+    "tableNoArtifact": 2,
+    "tableExcludedReviews": 0,
+    "tableNotApplicable": 360,
+    "wrongSpeculationMode": 0,
+    "trialsRunAfterOutage": 2,
+    "interruptedTrials": 1,
+    "supersededFirstAttemptTrials": 34
+  },
+  "models": 5,
+  "modelScenarioCells": 215,
+  "repetitions": 3,
+  "exactRepetitions": true,
+  "everyTrialRanItsModelsSpeculation": true,
+  "everyTrialRanItsCatalogContextAndMicroBatch": true,
+  "everyTrialInsideItsRecordedCell": true,
+  "everyTrialOnNative0166Build": true,
+  "everyJudgmentByClaudeSonnet55": true,
+  "cellBuilds": "one daemon build, two harness trees, as recorded under condition.builds",
+  "outageResume": "one cell, two scenarios, as recorded under condition.outage",
+  "pairedAnalysisMatchesStudy": true,
+  "originalEvidenceModified": false,
+  "newInferenceCalls": 0,
+  "newJudgeCalls": 0,
+  "rawClassificationCorrections": 0,
+  "judgeLedgerMatchesTrialReports": true,
+  "evidenceFilesVerified": 3615,
+  "schemas": [
+    "ScorecardDatasetSchema v1"
+  ]
+}
