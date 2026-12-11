@@ -4769,9 +4769,16 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               }
               if (!rambleAborted && ramble.observeContent(turnContent)) {
                 rambleAborted = true;
+                const rambleMode = ramble.firedOnRepetition
+                  ? 'repetition-loop'
+                  : ramble.inPostActionMode
+                    ? 'post-action'
+                    : 'cold';
+                const repeatedUnit = ramble.firedOnRepetition
+                  ? ` unit=${JSON.stringify(ramble.repetitionText)}`
+                  : '';
                 log.error(
-                  `[llama-cpp] ABORT-FIRED reason=ramble (${ramble.firedOnRepetition ? 'repetition-loop' : ramble.inPostActionMode ? 'post-action' : 'cold'}; ${ramble.proseSinceLastAction} chars since last signal, cap ${ramble.activeThreshold}) afterMs=${Date.now() - start}` +
-                    (ramble.firedOnRepetition ? ` unit=${JSON.stringify(ramble.repetitionText)}` : ''),
+                  `[llama-cpp] ABORT-FIRED reason=ramble (${rambleMode}; ${ramble.proseSinceLastAction} chars since last signal, cap ${ramble.activeThreshold}) afterMs=${Date.now() - start}${repeatedUnit}`,
                 );
                 ctrl.abort();
               }
