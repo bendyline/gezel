@@ -153,6 +153,18 @@ its own KV cache (2.5 GiB at a 1M-token window), so it is smaller at smaller
 windows. The drafted output repeats the no-speculation output up to near-tie
 word choices, as on the 27B.
 
+The other Qwen4 quants, measured the same way (no-speculation controls within
+7%). Unsloth's builds carry the MTP head inside the GGUF, so they need no
+sidecar and run MTP whenever it is on; their head was accepted more often than
+the separate Q4_0 head. Each entry sets `nMax` 2: n=3 decodes short replies
+faster on the unsloth builds but loses at long context, where agent turns run.
+
+| Entry | Head | Short decode, n=2 | Long-context decode, n=2 | Accepted |
+| --- | --- | --- | --- | --- |
+| `qwen4-35b-a3b-q2` (unsloth UD-Q2_K_XL) | built in | 1.70x (63 → 108 t/s) | 1.46x (61 → 88) | 89% / 72% |
+| `qwen4-35b-a3b-q3` (unsloth UD-Q3_K_XL) | built in | 1.72x (57 → 97) | 1.53x (53 → 81) | 90% / 68% |
+| `qwen4-35b-a3b-q8` (ggml-org Q8_0) | `mtp-Qwen4-35B-A3B-Q4_0`, shared with the Q4 | 1.52x (50 → 76) | 1.46x (48 → 70) | 76% / 69% |
+
 Qwen 3.8 Flash Next's MTP heads (`unsloth/Qwen3.8-Flash-Next-GGUF`, `MTP/`)
 do not load on v1.1.1: the `shared-` heads need tensor borrowing the engine
 lacks (`tensor 'token_embd.weight' not found`), and the self-contained ones
@@ -270,7 +282,7 @@ Greedy drafting, from the Gilde versions that set `minGezelVersion: 1.26312`
 | `muse-glimmer-30b-q4` | `incoai/Muse-Glimmer-30B-DFlash2-GGUF`, Q4_K_M (1.6 GB) | CUDA 4; ROCm, Vulkan 3 | 2,752 MiB |
 | `nemotron3.5-bolt-e4b-q4` | `nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-DFlash`, BF16 (0.7 GB) | CUDA 4 | 2,032 MiB |
 | `nemotron3.5-bolt-74b-iq2` | `nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF` (1.0 GB) | every backend 7; Vulkan 3 | 2,832 MiB |
-| `qwen4-35b-a3b-q4` (1.0.2) | MTP head `ggml-org/Qwen4-35B-A3B-GGUF`, `mtp-Qwen4-35B-A3B-Q4_0.gguf` (1.1 GB), as `spec.mtp` with the sidecar | CUDA 2 | 5,440 MiB |
+| `qwen4-35b-a3b-q4` (1.0.2), `qwen4-35b-a3b-q8` (1.0.0) | MTP head `ggml-org/Qwen4-35B-A3B-GGUF`, `mtp-Qwen4-35B-A3B-Q4_0.gguf` (1.1 GB), as `spec.mtp` with the sidecar | CUDA 2 | 5,440 MiB |
 
 `qwen3.8-27b-q4` also runs MTP at n=3 on ROCm and Vulkan; its other quants
 keep n=4 there until they are measured.
