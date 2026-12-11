@@ -67,17 +67,21 @@ import {
   appendCapTruncationHintToRejectedWrite,
   appendTruncationHintToToolResult,
   buildUnknownToolNudge,
+  callCutByOutputLimit,
   capRetryMaxTokens,
+  cutOffCommandNotRunOutput,
   describeMalformation,
   findTruncatedProseToolCall,
   findUnrecognizedFunctionMarkup,
   findUnrecognizedToolEnvelope,
   foldPreToolPreamble,
   formatToolMenu,
+  isInlineCommandToolName,
   isWriteShapedToolName,
   parseGemmaNativeToolCall,
   parseGemmaToolCall,
   uniqueWantedToolNames,
+  withRuntimeNote,
 } from '../local-tool-call-salvage.js';
 import type {
   NativeEngineLifecycleSnapshot,
@@ -884,6 +888,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
    * its usage counts the thinking too, so it cannot say whether the cap cut it.
    */
   lastTurnFinish: { reason: 'stop' | 'length'; maxTokens?: number } | null = null;
+  /** See `LLMSession.lastTurnCutOff`. */
+  lastTurnCutOff = false;
 
   /**
    * Watchdog reset hook owned by the in-flight `sendAndWaitInner`. Set
@@ -1314,6 +1320,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     // salvage retry budget exhausts below.
     this.lastTurnAttemptedToolCalls = [];
     this.lastTurnFinish = null;
+    this.lastTurnCutOff = false;
     if (!continueFromToolResult) this.messages.push(userMsg);
 
     // Reset captures — each sendAndWait surfaces only its own externals.
@@ -1592,6 +1599,13 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           if (reduced && turn === 0) {
             log.info(
               `turn#${seq} reduced thinking budget for this turn ${reduced.from} → ${reduced.to} tokens`,
+            );
+          }
+        } else if (opts?.reducedStepThinking && turn > 0) {
+          const reduced = applyReducedThinkingBudget(body, 'max_thinking_tokens');
+          if (reduced && turn === 1) {
+            log.info(
+              `turn#${seq} reduced thinking budget between tool steps ${reduced.from} → ${reduced.to} tokens`,
             );
           }
         }
@@ -3291,6 +3305,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         if (toolCalls.length === 0) {
           this.messages.push({ role: 'assistant', content: turnContent });
           if (finishReason === 'length') {
+            this.lastTurnCutOff = true;
             this.emitWarning(
               'Model output was cut off at the length limit. The last turn may be incomplete.',
             );
@@ -3382,6 +3397,31 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             }
             args = {};
             output = `ERROR: ${call.function.name} was not executed because its arguments are not a valid JSON object. Retry with the declared fields.`;
+          } else if (
+            isInlineCommandToolName(call.function.name) &&
+            callCutByOutputLimit({
+              callIndex: toolCalls.indexOf(call),
+              callCount: toolCalls.length,
+              finishReason,
+              completionTokens: null,
+              maxTokens: null,
+            })
+          ) {
+            const cutAt = typeof body.max_tokens === 'number' ? body.max_tokens : null;
+            output = cutOffCommandNotRunOutput(call.function.name, cutAt);
+            if (cutAt !== null) {
+              capRetryCap = capRetryMaxTokens(
+                cutAt,
+                this.deps.numCtx,
+                estimatePromptTokens(body.messages, body.tools),
+              );
+            }
+            log.info(
+              `turn#${seq}.${turn} cap-truncated command not run tool=${call.function.name} id=${call.id} max_tokens=${cutAt ?? 'unset'}`,
+            );
+            this.emitWarning(
+              `The model reached its output limit while writing a \`${call.function.name}\` call, so the command was not run; it was asked to send it again.`,
+            );
           } else if (
             !this.supportsImageInput &&
             call.function.name.replaceAll('-', '_') === 'read_image_as_base64'
@@ -3558,6 +3598,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           // the repeat tracker catches "tool keeps succeeding with the
           // same args while the model spins on planning prose" — the
           // narrative-spinning loop the user reported on Ada.
+          // A re-read of a result the runtime condensed or folded away is how
+          // the model gets it back, not a repeat.
+          const repeatKey = repeatTracker.keyFor(call.function.name, args, tracked.output);
+          repeatTracker.forgetIfOutOfView(repeatKey, this.messages);
           const repeated = repeatTracker.recordCall(call.function.name, args, tracked.output);
           const paced = deliverableReadPaceTracker?.recordCall(
             call.function.name,
@@ -3581,13 +3625,19 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           // transcript reflects what the model would see — even on
           // hard abort, debugging the runaway is easier with the
           // last context preserved.
-          this.messages.push({
-            role: 'tool',
-            content: readyFooter
+          const toolContent = withRuntimeNote(
+            readyFooter
               ? `${paced?.output ?? repeated.output}\n\n${readyFooter}`
               : (paced?.output ?? repeated.output),
+            opts?.runtimeNote,
+          );
+          const toolMessage: ChatMessage = {
+            role: 'tool',
+            content: toolContent,
             tool_call_id: call.id,
-          });
+          };
+          this.messages.push(toolMessage);
+          repeatTracker.noteShown(repeatKey, toolMessage);
           if (tracked.shouldAbort) {
             abortDueToFailureLoop = {
               tool: call.function.name,

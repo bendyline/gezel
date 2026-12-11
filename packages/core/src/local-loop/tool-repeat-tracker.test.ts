@@ -44,6 +44,53 @@ describe('ToolRepeatTracker', () => {
     expect(same.recordCall('read_file', { path: 'eigen.c' }, '1→int x;').shouldAbort).toBe(true);
   });
 
+  it('starts over on a read whose earlier results were taken out of view', () => {
+    const t = new ToolRepeatTracker();
+    const read = () => t.recordCall('read_file', { path: 'lib/text.js' }, '1→function wrap() {}');
+    for (let i = 1; i <= 4; i += 1) read();
+    t.forget(t.keyFor('read_file', { path: 'lib/text.js' }, '1→function wrap() {}'));
+    expect(read()).toMatchObject({ count: 1, shouldAbort: false });
+    // Other keys keep their counts.
+    expect(t.keyFor('read_file', { path: 'lib/text.js' }, 'other')).not.toBe(
+      t.keyFor('read_file', { path: 'lib/text.js' }, '1→function wrap() {}'),
+    );
+  });
+
+  it('forgets a call only once every result it showed was condensed or folded away', () => {
+    const t = new ToolRepeatTracker();
+    const args = { path: 'lib/text.js' };
+    const out = '1→function wrap() {}';
+    const key = t.keyFor('read_file', args, out);
+    const messages: Array<{ role: string; content: string }> = [];
+    const readAndShow = () => {
+      t.forgetIfOutOfView(key, messages);
+      const result = t.recordCall('read_file', args, out);
+      const message = { role: 'tool', content: result.output };
+      messages.push(message);
+      t.noteShown(key, message);
+      return result;
+    };
+    readAndShow();
+    readAndShow();
+    // Both results still in view: the third read counts.
+    expect(readAndShow().count).toBe(3);
+
+    // Condense two of them and fold the third out: nothing is in view.
+    messages[0]!.content = '[condensed]';
+    messages[1]!.content = '[condensed]';
+    messages.splice(2, 1);
+    expect(readAndShow().count).toBe(1);
+
+    // One result in view again: counting resumes from there.
+    expect(readAndShow().count).toBe(2);
+
+    // A key never shown keeps its count.
+    const other = t.keyFor('list_dir', { path: '.' }, 'a\nb');
+    t.recordCall('list_dir', { path: '.' }, 'a\nb');
+    t.forgetIfOutOfView(other, []);
+    expect(t.recordCall('list_dir', { path: '.' }, 'a\nb').count).toBe(2);
+  });
+
   it('passes the second call through with count=2, no warning', () => {
     const t = new ToolRepeatTracker();
     t.recordCall('read_file', { path: 'package.json' }, 'contents');

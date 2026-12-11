@@ -326,6 +326,38 @@ describe('remote model execution — B-side surface (e2e)', () => {
     ]);
   });
 
+  it("thinks on the reduced budget when A asks, and tells A when B's reply was cut off", async () => {
+    const token = await pairDevice('device-cut-off');
+    const provider = await onDeviceMock();
+    const callStart = provider.calls.length;
+    provider.script('Let me fix them all:');
+    provider.scriptCutOff();
+
+    const res = await httpFetch(`${baseUrl}/v1/remote/infer`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify({
+        protocolVersion: 1,
+        model: 'ollama:mock-fast',
+        systemMessage: 'You are a test.',
+        prompt: 'Fix the bugs.',
+        priorMessages: [],
+        reducedThinking: true,
+        queue: { lane: 'interactive', affinity: true, sessionId: 's-cut', gezelId: 'g1' },
+      }),
+    });
+    expect(res.ok).toBe(true);
+    expect(await res.text()).toContain('{"type":"done","cutOff":true}');
+    const send = provider.calls
+      .slice(callStart)
+      .find((call) => call.kind === 'send' && call.prompt === 'Fix the bugs.');
+    expect(send?.sendOpts?.reducedThinking).toBe(true);
+  });
+
   it('marks a trailing tool-result request as a continuation, not an empty user turn', async () => {
     const token = await pairDevice('device-tool-continuation');
     const provider = await onDeviceMock();

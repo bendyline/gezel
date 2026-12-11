@@ -48,6 +48,8 @@ export const CLAUDE_CLI_EXCLUDED_MCP_TOOLS = [
   // shell: no gate reads its receipt, and wherever the level allows it Claude
   // has its own, so it is never offered beside Bash.
   'run_command',
+  'read_command_output',
+  'stop_command',
   'npm_install',
   'run_nodejs_script',
   'run_playwright_script',

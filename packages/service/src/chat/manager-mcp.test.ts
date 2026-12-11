@@ -284,6 +284,75 @@ describe('ChatManager turn intent routing', () => {
     }
   }, 30_000);
 
+  it('asks an unattended send that wrote a file to check its work once before it ends', async () => {
+    const force = process.env.GEZEL_FORCE_BEHAVIORS;
+    process.env.GEZEL_FORCE_BEHAVIORS = 'turn.unattended-verify';
+    try {
+      const session = await manager.createSession({
+        gezelId: 'ada',
+        projectId: 'default',
+        unattended: true,
+      });
+      mock.scriptToolCalls([
+        { name: 'write_file', arguments: { path: 'out.txt', content: 'one line per record\n' } },
+      ]);
+      mock.script('All done and verified.', 'Checked it again: the file is right.');
+      const reply = await manager.send(session.id, 'Write out.txt with one line per record.');
+      expect(reply.content).toBe('Checked it again: the file is right.');
+      const sends = mock.calls.filter((call) => call.kind === 'send');
+      expect(sends.at(-1)?.prompt).toContain(
+        'Before you finish, check your work against the request.',
+      );
+      expect(sends.filter((call) => call.prompt?.includes('Before you finish')).length).toBe(1);
+
+      // The same request without the behavior ends on the first reply.
+      delete process.env.GEZEL_FORCE_BEHAVIORS;
+      const plain = await manager.createSession({
+        gezelId: 'ada',
+        projectId: 'default',
+        unattended: true,
+      });
+      mock.scriptToolCalls([
+        { name: 'write_file', arguments: { path: 'out2.txt', content: 'x\n' } },
+      ]);
+      mock.script('All done.');
+      expect((await manager.send(plain.id, 'Write out2.txt.')).content).toBe('All done.');
+    } finally {
+      if (force === undefined) delete process.env.GEZEL_FORCE_BEHAVIORS;
+      else process.env.GEZEL_FORCE_BEHAVIORS = force;
+      await manager.drainBackground();
+    }
+  }, 30_000);
+
+  it('asks an unattended send under turn.step-thinking to think less between tool steps', async () => {
+    const force = process.env.GEZEL_FORCE_BEHAVIORS;
+    process.env.GEZEL_FORCE_BEHAVIORS = 'turn.step-thinking';
+    try {
+      const unattended = await manager.createSession({
+        gezelId: 'ada',
+        projectId: 'default',
+        unattended: true,
+      });
+      mock.script('Done.');
+      await manager.send(unattended.id, 'Fix the bug.');
+      expect(
+        mock.calls.filter((call) => call.kind === 'send').at(-1)?.sendOpts?.reducedStepThinking,
+      ).toBe(true);
+
+      // A person watching keeps the whole budget on every step.
+      const watched = await manager.createSession({ gezelId: 'ada', projectId: 'default' });
+      mock.script('Done.');
+      await manager.send(watched.id, 'Fix the bug.');
+      expect(
+        mock.calls.filter((call) => call.kind === 'send').at(-1)?.sendOpts?.reducedStepThinking,
+      ).toBeUndefined();
+    } finally {
+      if (force === undefined) delete process.env.GEZEL_FORCE_BEHAVIORS;
+      else process.env.GEZEL_FORCE_BEHAVIORS = force;
+      await manager.drainBackground();
+    }
+  }, 30_000);
+
   it('injects the exact-format route and retries one false capability denial', async () => {
     const meester = await store.createGezel({ name: 'Mila', role: 'Meester' });
     await store.writeConfig({

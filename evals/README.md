@@ -361,6 +361,37 @@ wall-clock gap is per-(model, member) and swings both ways.
 six hours of zeros. Run the smoke subset at `--count 1` first and skip the full suite
 on 0/3, recording it as unmeasured. That is honest and it is cheap.
 
+## Unattended work
+
+`unattended` and `unattended-long` measure Gezel as `gezel run --unattended` uses it:
+one request to a folder's Builder, a shell of its own (`run_command`), no person to
+answer, graded by script on the files the run leaves. Each scenario stands for a way
+such runs fail (claimed done without running the check, a hanging test runner, a
+service that must stay up, a long write, a long turn in a small window); none copies a
+benchmark task. They run natively on Windows, macOS and Linux.
+
+```bash
+# Six scenarios, a few minutes a trial on a medium model.
+pnpm eval:all --suite unattended --count 2 --count-strict --model qwen3.6-35b-a3b-q4
+
+# A 26-function module written from a spec, and 26 fixes in a 32k window.
+# Up to an hour a trial on a small model, and the 2x ceiling rule above applies.
+pnpm eval:all --suite unattended-long --count 2 --count-strict --model qwen3.6-35b-a3b-q4
+
+# An A/B arm for an unattended behavior.
+pnpm eval:all --suite unattended --count 2 --count-strict --model qwen3.5-9b-q4 \
+  --force-behaviors tools.shell-focus
+
+# The off arm of a behavior that is on by default for the model's tier
+# (turn.step-thinking is, for medium models).
+pnpm eval:all --suite unattended --count 2 --count-strict --model qwen3.6-35b-a3b-q4 \
+  --remove-behaviors turn.step-thinking
+```
+
+Each experiment and its decision is one line in [harbor/LEVERS.md](harbor/LEVERS.md),
+judged by the keep rule written at its top; [harbor/](harbor/) also holds the adapter
+that runs the same setup on Terminal-Bench.
+
 ## Comparing CLI, API, and local providers
 
 `eval:scorecard-campaign` runs a private, resumable comparison using the standard

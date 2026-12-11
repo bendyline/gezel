@@ -17,6 +17,8 @@ import {
   normalizeModelServerBaseUrl,
   resolveSecurityPolicy,
 } from '@bendyline/gezel';
+import type { CatalogService } from '@bendyline/gezel-catalog';
+import { resolveSettingsCatalogEntry } from '@bendyline/gezel-inference/internal/providers/catalog-model-config';
 import { readServerCertificate } from '@bendyline/gezel-inference/internal/providers/openai-compatible/certificate';
 import { MODEL_SERVER_FLAVORS } from '@bendyline/gezel-inference/internal/providers/openai-compatible/flavors';
 import { Hono } from 'hono';
@@ -66,11 +68,44 @@ const TestSavedSchema = z.object({
   confirmCertificate: FingerprintSchema.optional(),
 });
 
+/**
+ * For each model the server lists or the person configured, the catalog entry
+ * whose settings (sampling, reply length, reasoning) its sessions run with,
+ * found the way a session finds it, or null when there is none and the
+ * server's own defaults decide.
+ */
+async function modelSettingsSources(
+  catalog: CatalogService | undefined,
+  server: ModelServer,
+): Promise<Record<string, { catalogId: string; name: string } | null>> {
+  if (!catalog) return {};
+  const ids = new Set([...(server.probe?.modelIds ?? []), ...Object.keys(server.models ?? {})]);
+  const sources: Record<string, { catalogId: string; name: string } | null> = {};
+  for (const modelId of ids) {
+    const entry = await resolveSettingsCatalogEntry(
+      catalog,
+      'openai-compatible',
+      `${server.id}/${modelId}`,
+    );
+    if (!entry) {
+      sources[modelId] = null;
+      continue;
+    }
+    const detail = await catalog.get('chat-model', entry.catalogId).catch(() => null);
+    sources[modelId] = {
+      catalogId: entry.catalogId,
+      name: detail?.manifest.kind === 'chat-model' ? detail.manifest.name : entry.catalogId,
+    };
+  }
+  return sources;
+}
+
 /** What Settings shows for one server. Never the key, never the certificate's PEM. */
 export async function modelServerView(
   registry: ModelServerRegistry,
   server: ModelServer,
   allowExternalChat: boolean,
+  catalog?: CatalogService,
 ) {
   const onThisComputer = modelServerIsOnThisComputer(server);
   return {
@@ -98,6 +133,7 @@ export async function modelServerView(
     allowedBySecurityLevel: allowExternalChat || onThisComputer,
     /** Whether Test may find a model's context size by sending an oversized prompt. */
     canFindContextSize: MODEL_SERVER_FLAVORS[server.flavor]?.refusesOversizedPrompt === true,
+    modelSettingsFrom: await modelSettingsSources(catalog, server),
   };
 }
 
@@ -114,7 +150,9 @@ export function modelServerRoutes(ctx: ServiceContext): Hono {
     const config = await ctx.store.readConfig();
     const allowExternalChat = resolveSecurityPolicy(config).allowExternalChat;
     const servers = await Promise.all(
-      (config.modelServers ?? []).map((s) => modelServerView(registry, s, allowExternalChat)),
+      (config.modelServers ?? []).map((s) =>
+        modelServerView(registry, s, allowExternalChat, ctx.catalog),
+      ),
     );
     return c.json({
       servers,
@@ -128,7 +166,12 @@ export function modelServerRoutes(ctx: ServiceContext): Hono {
       const server = await registry.add(body);
       const config = await ctx.store.readConfig();
       return c.json(
-        await modelServerView(registry, server, resolveSecurityPolicy(config).allowExternalChat),
+        await modelServerView(
+          registry,
+          server,
+          resolveSecurityPolicy(config).allowExternalChat,
+          ctx.catalog,
+        ),
         201,
       );
     } catch (err) {
@@ -143,7 +186,12 @@ export function modelServerRoutes(ctx: ServiceContext): Hono {
       const server = await registry.update(id, body);
       const config = await ctx.store.readConfig();
       return c.json(
-        await modelServerView(registry, server, resolveSecurityPolicy(config).allowExternalChat),
+        await modelServerView(
+          registry,
+          server,
+          resolveSecurityPolicy(config).allowExternalChat,
+          ctx.catalog,
+        ),
       );
     } catch (err) {
       return failure(c, err);

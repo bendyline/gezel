@@ -28,6 +28,8 @@ export type TurnCancelReason =
   | 'service-restart'
   /** The task moved on: paused, cancelled, deleted, or the step re-dispatched. */
   | 'task-superseded'
+  /** An unattended run reached the time it was given (`gezel run --time-limit`). */
+  | 'time-limit'
   /** Something aborted the turn without saying what. */
   | 'unspecified';
 
@@ -38,6 +40,7 @@ export const TURN_CANCEL_MESSAGES: Record<TurnCancelReason, string> = {
   'service-restart': 'Gezel shut down while this turn was still running.',
   'task-superseded':
     'The task moved on — paused, cancelled, or handed to someone else — so this turn was ended.',
+  'time-limit': 'The run reached its time limit, so Gezel stopped it.',
   unspecified: 'This turn was stopped before the model finished.',
 };
 

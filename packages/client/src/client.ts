@@ -26,6 +26,7 @@ import type {
   AudioSynthesizeResponse,
   AudioTranscribeRequest,
   AudioTranscribeResponse,
+  CommandRunStatus,
   ImageEngineStatusResponse,
   ImageGenerationRequest,
   ImageGenerationResponse,
@@ -834,6 +835,12 @@ export interface ModelServerView {
   allowedBySecurityLevel: boolean;
   /** Whether Test may find a model's context size (the server refuses an oversized prompt). */
   canFindContextSize: boolean;
+  /**
+   * For each model, the catalog entry whose settings (sampling, reply length,
+   * reasoning) its chats run with, or null when Gezel has none for it and the
+   * server's own defaults decide. Absent from older daemons.
+   */
+  modelSettingsFrom?: Record<string, { catalogId: string; name: string } | null>;
 }
 
 /** What one of Test's pressed stages found. */
@@ -7594,9 +7601,18 @@ export class GezelClient {
       sessionId?: string;
       taskRef?: string;
       stepId?: string;
+      background?: boolean;
     },
     opts: { signal?: AbortSignal } = {},
-  ): Promise<RunWorkspaceCommandResult & { cwd?: string; durationMs?: number; notice?: string }> {
+  ): Promise<
+    RunWorkspaceCommandResult & {
+      cwd?: string;
+      durationMs?: number;
+      notice?: string;
+      running?: boolean;
+      runId?: string;
+    }
+  > {
     return this.request(
       'POST',
       `/api/projects/${encodeURIComponent(id)}/run-command`,
@@ -7604,6 +7620,32 @@ export class GezelClient {
       undefined,
       opts.signal,
     );
+  }
+
+  /**
+   * What a command the calling conversation left running printed since its
+   * last read, after waiting up to `waitMs` for it to finish. Session tokens only.
+   */
+  readCommandOutput(
+    id: string,
+    body: { runId: string; waitMs?: number; gezelId?: string; sessionId?: string },
+    opts: { signal?: AbortSignal } = {},
+  ): Promise<CommandRunStatus> {
+    return this.request(
+      'POST',
+      `/api/projects/${encodeURIComponent(id)}/run-command/output`,
+      body,
+      undefined,
+      opts.signal,
+    );
+  }
+
+  /** Stop a command the calling conversation left running. Session tokens only. */
+  stopCommand(
+    id: string,
+    body: { runId: string; gezelId?: string; sessionId?: string },
+  ): Promise<CommandRunStatus> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/run-command/stop`, body);
   }
 
   listWorkspaceWrites(

@@ -61,11 +61,16 @@ export class FakeInstagram {
     this.install();
   }
 
-  /** The blob `completeOAuth` stores after Meta's long-lived exchange. */
-  credential(expiresInDays = 50): Record<string, string> {
+  /**
+   * The blob `completeOAuth` stores after Meta's long-lived exchange. The
+   * expiry counts from `from`, which must be the clock the adapter reads: the
+   * fake's own when the test injects `now: () => fake.now`, the real one when
+   * the adapter runs through the product wiring.
+   */
+  credential(expiresInDays = 50, from: Date = this.now): Record<string, string> {
     return {
       accessToken: 'ig-seed',
-      expiresAt: new Date(this.now.getTime() + expiresInDays * 86_400_000).toISOString(),
+      expiresAt: new Date(from.getTime() + expiresInDays * 86_400_000).toISOString(),
       refreshMode: 'long-lived-exchange',
       refreshUrl: `${IG_GRAPH}/refresh_access_token`,
     };

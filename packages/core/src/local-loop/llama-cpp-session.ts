@@ -28,7 +28,6 @@ import {
   unrunnableBuildExit,
 } from '../native/unrunnable-build.js';
 import { leaksUntaggedReasoning } from '../ollama-models.js';
-import { createThinkSplitter } from '../transform/think-splitter.js';
 import {
   AbortedWhileQueuedError,
   type ProviderQueue,
@@ -36,6 +35,7 @@ import {
   UNQUEUED_LEASE,
 } from '../runtime/provider-queue.js';
 import { AwakeBudget, createAwakeTimeout } from '../suspend-clock.js';
+import { createThinkSplitter } from '../transform/think-splitter.js';
 import { applyTuning } from '../tuning-apply.js';
 import type { ResolvedTuning } from '../tuning-resolve.js';
 import { turnCancelledMessage } from '../turn-cancel.js';
@@ -107,7 +107,9 @@ import {
   appendCapTruncationHintToRejectedWrite,
   appendTruncationHintToToolResult,
   buildUnknownToolNudge,
+  callCutByOutputLimit,
   capRetryMaxTokens,
+  cutOffCommandNotRunOutput,
   findClaudeInvokeToolCallSpans,
   findGemmaNativeToolCallSpans,
   findHermesFunctionToolCallSpans,
@@ -119,6 +121,7 @@ import {
   findUnrecognizedToolEnvelope,
   findXmlTagToolCallSpans,
   foldPreToolPreamble,
+  isInlineCommandToolName,
   isPayloadMutationToolName,
   isWriteShapedToolName,
   parseJsonEnvelopeToolCalls,
@@ -203,6 +206,7 @@ import {
   TERMINAL_ACTION_SKIPPED_OUTPUT,
   terminalToolClosingText,
 } from './terminal-tool-policy.js';
+import { withRuntimeNote } from './time-budget-notes.js';
 import { coerceToolCallArgs } from './tool-arg-schema-coercion.js';
 import { capToolOutput, computeToolBudgetChars, toolSurfaceSize } from './tool-budget.js';
 import { type ToolFailureLoop, ToolFailureTracker } from './tool-failure-tracker.js';
@@ -1799,6 +1803,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
    * truncation from usage would read a complete reply as cut off.
    */
   lastTurnFinish: { reason: 'stop' | 'length'; maxTokens?: number } | null = null;
+  /** See `LLMSession.lastTurnCutOff`. */
+  lastTurnCutOff = false;
   /**
    * Set when the engine could not build a grammar for this request's
    * `json_schema` / JSON mode (see {@link isLlamaCppStructuredOutputSamplerError}).
@@ -2198,6 +2204,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
   async sendAndWait(prompt: string, opts?: SendAndWaitOpts): Promise<string> {
     this.lastTurnBail = null;
     this.lastTurnFinish = null;
+    this.lastTurnCutOff = false;
     // Ask-spawned sub-sessions bypass the TS-side queue to avoid the
     // ask_specialist / ask_gezel deadlock (asker holds the only slot
     // while waiting on the consultation's reply). llama-server's own
@@ -2895,6 +2902,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           if (reduced && turn === 0) {
             log.info(
               `[llama-cpp] reduced thinking budget for this turn model=${this.deps.model ?? 'unknown'} budget=${reduced.from} → ${reduced.to}`,
+            );
+          }
+        } else if (opts?.reducedStepThinking && turn > 0) {
+          const reduced = applyReducedThinkingBudget(body, 'reasoning_budget_tokens');
+          if (reduced && turn === 1) {
+            log.info(
+              `[llama-cpp] reduced thinking budget between tool steps model=${this.deps.model ?? 'unknown'} budget=${reduced.from} → ${reduced.to}`,
             );
           }
         }
@@ -6075,6 +6089,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           // Surface a warning when the model was truncated by the
           // output length cap. Mirrors Ollama's `num_predict` warning.
           if (finishReason === 'length') {
+            this.lastTurnCutOff = true;
             this.emitWarning(
               'Model output was cut off at the length limit. The last turn may be incomplete.',
             );
@@ -6175,6 +6190,31 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               );
             }
             output = `ERROR: \`${call.function.name}\` was not executed because the model emitted malformed JSON arguments. Emit one new compact call with valid JSON and every required field. Do not claim the tool succeeded.`;
+          } else if (
+            isInlineCommandToolName(call.function.name) &&
+            callCutByOutputLimit({
+              callIndex: toolCalls.indexOf(call),
+              callCount: toolCalls.length,
+              finishReason,
+              completionTokens: iterationUsage?.completion_tokens,
+              maxTokens: typeof body.max_tokens === 'number' ? body.max_tokens : null,
+            })
+          ) {
+            const cutAt = typeof body.max_tokens === 'number' ? body.max_tokens : null;
+            output = cutOffCommandNotRunOutput(call.function.name, cutAt);
+            if (cutAt !== null) {
+              capRetryCap = capRetryMaxTokens(
+                cutAt,
+                this.deps.numCtx,
+                iterationUsage?.prompt_tokens ?? this.estimatePromptTokens(),
+              );
+            }
+            log.info(
+              `[llama-cpp] cap-truncated command not run tool=${call.function.name} id=${call.id} max_tokens=${cutAt ?? 'unset'}`,
+            );
+            this.emitWarning(
+              `The model reached its output limit while writing a \`${call.function.name}\` call, so the command was not run; it was asked to send it again.`,
+            );
           } else if (
             isProjectStartingCall(call.function.name, args) &&
             startedProjectOrJobThisTurn
@@ -6573,6 +6613,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             output,
           );
           if (endTurn.text) terminalActionClosing ??= endTurn.text;
+          // A re-read of a result the runtime condensed or folded away is how
+          // the model gets it back, not a repeat.
+          const repeatKey = repeatTracker.keyFor(call.function.name, args, tracked.output);
+          repeatTracker.forgetIfOutOfView(repeatKey, this.messages);
           const repeated = repeatTracker.recordCall(call.function.name, args, tracked.output);
           const paced = deliverableReadPaceTracker?.recordCall(
             call.function.name,
@@ -6592,14 +6636,19 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               `[llama-cpp] deliverable-ready footer appended tool=${call.function.name} path=${deliverableReadySteer?.deliverableFile} fired=${deliverableReadySteer?.firedCount}`,
             );
           }
-          const toolResultContent = readyFooter
-            ? `${paced?.output ?? repeated.output}\n\n${readyFooter}`
-            : (paced?.output ?? repeated.output);
-          this.pushMessage({
+          const toolResultContent = withRuntimeNote(
+            readyFooter
+              ? `${paced?.output ?? repeated.output}\n\n${readyFooter}`
+              : (paced?.output ?? repeated.output),
+            opts?.runtimeNote,
+          );
+          const toolMessage: ChatMessage = {
             role: 'tool',
             content: toolResultContent,
             tool_call_id: call.id,
-          });
+          };
+          this.pushMessage(toolMessage);
+          repeatTracker.noteShown(repeatKey, toolMessage);
           if (directFileWorkScriptHelperJustWritten) {
             this.pushMessage({
               role: 'user',

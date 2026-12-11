@@ -89,6 +89,19 @@ describe('MLX reduced-thinking turn', () => {
     expect(requests[2]?.max_thinking_tokens).toBe(4096);
   });
 
+  it('thinks on the whole budget first and the reduced one after a tool result', async () => {
+    const { session, requests } = await startSession(
+      [
+        () => sse(chunk({ content: READ_CALL }, 'stop')),
+        () => sse(chunk({ content: 'Fixed.' }, 'stop')),
+      ],
+      4096,
+    );
+
+    await session.sendAndWait('Fix the bug.', { reducedStepThinking: true });
+    expect(requests.map((request) => request.max_thinking_tokens)).toEqual([4096, 1024]);
+  });
+
   it('leaves a model with no thinking budget alone', async () => {
     const { session, requests } = await startSession([
       () => sse(chunk({ content: 'Rewritten.' }, 'stop')),

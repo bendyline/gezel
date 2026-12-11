@@ -61,7 +61,8 @@ export function startConnectorHousekeeping(deps: {
 /**
  * What the background loop syncs. Read-only connections (feeds, wikis, saved
  * web pages) refresh whenever the machine may use the network for the
- * person; ones that can send or post wait for Unrestricted. Device bindings
+ * person; ones that can send or post wait for web services (Connected or
+ * Unrestricted). Device bindings
  * never sync. A binding backing off after a failure is left out until its
  * backoff ends, so it cannot keep its project due and starve the others.
  */

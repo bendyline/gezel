@@ -56,7 +56,12 @@ import type {
   SessionOpts,
 } from '@bendyline/gezel-inference/internal/providers/types';
 import { buildTurnUsage } from '@bendyline/gezel-inference/internal/providers/usage-builder';
-import { type TurnStepFoldState, makeRoomInLongTurn } from '@bendyline/gezel/local-loop';
+import {
+  type TurnStepFoldState,
+  makeRoomInLongTurn,
+  toolRoundLimit,
+  withRuntimeNote,
+} from '@bendyline/gezel/local-loop';
 import {
   type RemoteReachTarget,
   RemoteUnreachableError,
@@ -88,8 +93,16 @@ import {
 
 const log = createLogger('remote-session');
 
-/** Hard bound on local tool-call loops so a runaway remote model can't hang. */
+/**
+ * Hard bound on local tool-call loops so a runaway remote model can't hang.
+ * An unattended turn asks for more (`maxToolRounds`): nobody is there to say
+ * "keep going", and the repeat and failure trackers stop a real loop first.
+ */
 const MAX_TOOL_LOOPS = 24;
+
+export function remoteToolRoundLimit(requested?: number): number {
+  return requested === undefined ? MAX_TOOL_LOOPS : toolRoundLimit(requested);
+}
 const MID_LOOP_COMPACT_MIN_PRIOR = 2;
 
 type RemoteToolGrammarFallback = 'none' | 'simplified' | 'permissive';
@@ -146,7 +159,19 @@ export interface RemoteSessionDeps {
   timeoutMs: number;
 }
 
+/** What one forward pass on B returned. */
+interface RemoteForwardPass {
+  text: string;
+  toolCalls: ExternalToolCall[];
+  reasoning: string;
+  queueWaitMs: number;
+  /** B's reply ended at the length limit (`DoneFrame.cutOff`). */
+  cutOff: boolean;
+}
+
 export class RemoteSession extends StreamingSessionBase implements LLMSession {
+  /** See `LLMSession.lastTurnCutOff`. */
+  lastTurnCutOff = false;
   private lastReasoning: string | undefined;
   private readonly capturesCallerTools: boolean;
   private capturedCalls: ExternalToolCall[] = [];
@@ -291,6 +316,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
 
   private async sendAndWaitInner(prompt: string, opts?: SendAndWaitOpts): Promise<string> {
     this.lastReasoning = undefined;
+    this.lastTurnCutOff = false;
     this.capturedCalls = [];
     this.compactedThisTurn = false;
     this.turnStepFold = null;
@@ -327,8 +353,9 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
     this.activePriorMessages = priorMessages;
     this.pendingPrompt = prompt;
 
+    const toolRounds = remoteToolRoundLimit(opts?.maxToolRounds);
     try {
-      for (let turn = 0; turn < MAX_TOOL_LOOPS; turn++) {
+      for (let turn = 0; turn < toolRounds; turn++) {
         if (Date.now() > deadline) {
           throw new Error(
             `[remote] turn timed out after ${Math.round(this.deps.timeoutMs / 1000)}s`,
@@ -337,11 +364,12 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
         for (const message of priorMessages) {
           if (message.role === 'tool') this.presentedToolResults.add(message);
         }
-        const { text, toolCalls, reasoning, queueWaitMs } = await this.postInfer(
+        const { text, toolCalls, reasoning, queueWaitMs, cutOff } = await this.postInfer(
           nextPrompt,
           priorMessages,
           opts,
           turn === 0,
+          opts?.reducedThinking === true || (opts?.reducedStepThinking === true && turn > 0),
         );
         // Broker-capacity waiting is queue time, just like ProviderQueue's
         // local wait, so it must not consume the model/tool-loop timeout.
@@ -380,6 +408,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
         }
 
         if (toolCalls.length === 0) {
+          this.lastTurnCutOff = cutOff;
           priorMessages.push({ role: 'assistant', content: text });
           this.transcript = [...priorMessages];
           return fullText;
@@ -452,8 +481,18 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
             terminalActionClosing ??= terminalToolClosingText(undefined, call.name, args, output);
           }
           const tracked = failureTracker.recordResult(call.name, trackableOutput);
+          // A re-read of a result the runtime condensed or folded away is how
+          // the model gets it back, not a repeat.
+          const repeatKey = repeatTracker.keyFor(call.name, args, tracked.output);
+          repeatTracker.forgetIfOutOfView(repeatKey, priorMessages);
           const repeated = repeatTracker.recordCall(call.name, args, tracked.output);
-          priorMessages.push({ role: 'tool', content: repeated.output, toolCallId: call.id });
+          const toolMessage: PriorMessageWire = {
+            role: 'tool',
+            content: withRuntimeNote(repeated.output, opts?.runtimeNote),
+            toolCallId: call.id,
+          };
+          priorMessages.push(toolMessage);
+          repeatTracker.noteShown(repeatKey, toolMessage);
           if (tracked.shouldAbort) {
             this.transcript = [...priorMessages];
             throw ToolFailureTracker.buildAbort({
@@ -608,12 +647,8 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
     priorMessages: PriorMessageWire[],
     opts?: SendAndWaitOpts,
     includeAttachments = true,
-  ): Promise<{
-    text: string;
-    toolCalls: ExternalToolCall[];
-    reasoning: string;
-    queueWaitMs: number;
-  }> {
+    reducedThinking = false,
+  ): Promise<RemoteForwardPass> {
     for (;;) {
       // Tool images ride the one request after the tool that returned them,
       // as on an in-process MLX engine (tool-image-retention.ts): resending a
@@ -634,6 +669,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
           opts,
           includeAttachments,
           this.toolGrammarFallback,
+          reducedThinking,
         );
       } catch (err) {
         if (err instanceof ImageHistoryRefusedError && !this.engineRefusesImages) {
@@ -676,12 +712,8 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
     opts: SendAndWaitOpts | undefined,
     includeAttachments: boolean,
     grammarFallback: RemoteToolGrammarFallback,
-  ): Promise<{
-    text: string;
-    toolCalls: ExternalToolCall[];
-    reasoning: string;
-    queueWaitMs: number;
-  }> {
+    reducedThinking: boolean,
+  ): Promise<RemoteForwardPass> {
     const tools = this.advertisedTools(grammarFallback);
 
     const body: RemoteInferRequest = {
@@ -710,6 +742,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
         : {}),
       ...(this.deps.reasoningEffort ? { reasoningEffort: this.deps.reasoningEffort } : {}),
       ...(this.deps.tuning ? { tuning: this.deps.tuning } : {}),
+      ...(reducedThinking ? { reducedThinking: true } : {}),
       queue: {
         lane: opts?.queue?.lane ?? 'interactive',
         ...(opts?.queue?.sessionId ? { sessionId: opts.queue.sessionId } : {}),
@@ -793,6 +826,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
     let text = '';
     let reasoning = '';
     let toolCalls: ExternalToolCall[] = [];
+    let cutOff = false;
     let errFrame: { code: string; message: string; requestId?: string } | null = null;
 
     const signal = opts?.queue?.signal;
@@ -928,8 +962,11 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
                 ...(frame.requestId ? { requestId: frame.requestId } : {}),
               };
               break;
+            case 'done':
+              cutOff = frame.cutOff === true;
+              break;
             default:
-              break; // done
+              break;
           }
         },
         { idleMs: REMOTE_STREAM_IDLE_MS },
@@ -951,7 +988,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
       if (remoteError.requestId) Object.assign(error, { incidentId: remoteError.requestId });
       throw error;
     }
-    return { text, toolCalls, reasoning, queueWaitMs };
+    return { text, toolCalls, reasoning, queueWaitMs, cutOff };
   }
 
   private reachTarget(): RemoteReachTarget {

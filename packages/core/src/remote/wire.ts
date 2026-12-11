@@ -132,6 +132,13 @@ export const RemoteInferRequestSchema = z.object({
   reasoningEffort: z.string().optional(),
   /** Resolved tuning (catalog + gezel override) — B maps onto its engine body. */
   tuning: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * Think on the reduced budget for this forward pass
+   * (`SendAndWaitOpts.reducedThinking`). A sets it for a gate repair, and
+   * under `reducedStepThinking` for every pass after a tool result. An older
+   * B drops the field and thinks on its whole budget.
+   */
+  reducedThinking: z.boolean().optional(),
   queue: WireQueueHintsSchema,
 });
 export type RemoteInferRequest = z.infer<typeof RemoteInferRequestSchema>;
@@ -265,8 +272,14 @@ export const EngineStatsFrameSchema = z.object({
   provider: z.enum(['llama-cpp', 'mlx', 'ds4']),
   ramAllocBytes: z.number().nonnegative(),
 });
-/** Terminal success. */
-export const DoneFrameSchema = z.object({ type: z.literal('done') });
+/**
+ * Terminal success. `cutOff`: the reply ended at the length limit
+ * (`LLMSession.lastTurnCutOff` on B). An older B never sends it.
+ */
+export const DoneFrameSchema = z.object({
+  type: z.literal('done'),
+  cutOff: z.boolean().optional(),
+});
 /** Terminal failure (model not loaded, engine error, abort). */
 export const ErrorFrameSchema = z.object({
   type: z.literal('error'),

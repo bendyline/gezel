@@ -17,6 +17,7 @@ import { ChatManager } from '../../chat/manager.js';
 import { Store } from '../../fs/store.js';
 import { HistoryManager } from '../../history/manager.js';
 import { type LoopbackCert, generateLoopbackCert } from '../../http/cert.js';
+import { modelServerView } from '../../http/routes/model-servers.js';
 import type { MemoryManager } from '../../memory/manager.js';
 import { FileSecretStore } from '../../secrets/file-store.js';
 import { collectProviderSecretValues } from '../../secrets/registry.js';
@@ -217,6 +218,27 @@ describe('ModelServerRegistry', () => {
   it('names a removed server plainly', async () => {
     await expect(registry.providerFor('gone/qwen3')).rejects.toThrow(/no longer set up/);
     await expect(registry.providerFor('qwen3')).rejects.toThrow(/No model server model/);
+  });
+});
+
+describe('Settings says which settings each model runs with', () => {
+  it('names the entry a model borrows by name, and says when there is none', async () => {
+    await registry.add({
+      name: 'Lab',
+      baseUrl: 'http://192.168.1.20:1234/v1',
+      models: {
+        'Qwen/Qwen3.6-35B-A3B': { contextWindow: 65536, contextWindowSource: 'person' },
+        'house-blend-7b': { images: false },
+      },
+    });
+    const server = await registry.get('lab');
+    if (!server) throw new Error('server not saved');
+    const view = await modelServerView(registry, server, true, new CatalogService());
+    expect(view.modelSettingsFrom['Qwen/Qwen3.6-35B-A3B']).toMatchObject({
+      catalogId: 'qwen3.6-35b-a3b-q4',
+      name: expect.stringContaining('Qwen'),
+    });
+    expect(view.modelSettingsFrom['house-blend-7b']).toBeNull();
   });
 });
 

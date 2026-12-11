@@ -359,6 +359,8 @@ const DIRECT_FILE_WORK_TOOLS: ReadonlySet<string> = new Set([
   'replace_lines',
   'run_nodejs_script',
   'run_command',
+  'read_command_output',
+  'stop_command',
   ...FILE_WORK_SCRIPT_TOOLS,
 ]);
 const PROJECT_RETRIEVAL_HANDOFF_TOOLS: ReadonlySet<string> = new Set([
@@ -1346,7 +1348,12 @@ export const PACKAGE_SCRIPT_TOOLS: ReadonlySet<string> = new Set([
  * Gezel's own shell. It runs commands as the person with the network, like a
  * CLI agent's `Bash`, so it follows the policy's `allowAgentShell` (ADR 0039).
  */
-export const AGENT_SHELL_TOOLS: ReadonlySet<string> = new Set(['run_command']);
+export const AGENT_SHELL_TOOLS: ReadonlySet<string> = new Set([
+  'run_command',
+  // The commands it left running: read them, stop them.
+  'read_command_output',
+  'stop_command',
+]);
 
 /**
  * Tools that wait for the person to answer. An unattended session
@@ -1354,6 +1361,18 @@ export const AGENT_SHELL_TOOLS: ReadonlySet<string> = new Set(['run_command']);
  * a question there would end the run with the work undone.
  */
 export const PERSON_ANSWERED_TOOLS: ReadonlySet<string> = new Set(['ask_user_question']);
+
+/**
+ * Tools an unattended session never gets: those that wait for the person,
+ * and `save_memory`. Nobody reads what an unattended run decides to
+ * remember, and its notes ("the build needs --no-cache") would reach the
+ * gezel's later conversations as standing knowledge. Memory extraction
+ * skips these sessions for the same reason.
+ */
+export const UNATTENDED_WITHHELD_TOOLS: ReadonlySet<string> = new Set([
+  ...PERSON_ANSWERED_TOOLS,
+  'save_memory',
+]);
 
 /**
  * Apply the centralized security posture plus the per-project workspace

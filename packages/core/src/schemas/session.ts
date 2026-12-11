@@ -392,6 +392,12 @@ export const ChatSessionSchema = z.object({
    */
   recordTrajectory: z.literal(true).optional(),
   /**
+   * Awake time an unattended send may take (`gezel run --time-limit`). The
+   * prompt names it, the model is told twice inside a long turn as it runs
+   * down, and the turn is stopped when it is spent. Unattended sessions only.
+   */
+  timeLimitMs: z.number().int().positive().optional(),
+  /**
    * Optional shape-of-deliverable hint passed by the asker when this
    * session was spawned (or messaged) by another gezel. When
    * `kind: "file"` is set, the system prompt's consultation-mode
@@ -674,6 +680,8 @@ export const CreateChatSessionRequestSchema = z.object({
   reasoningEffort: z.string().min(1).max(32).optional(),
   /** Keep the thread's trajectory; see `ChatSession.recordTrajectory`. */
   recordTrajectory: z.boolean().optional(),
+  /** See `ChatSession.timeLimitMs`; only with `unattended`. */
+  timeLimitMs: z.number().int().positive().optional(),
 });
 export type CreateChatSessionRequest = z.infer<typeof CreateChatSessionRequestSchema>;
 

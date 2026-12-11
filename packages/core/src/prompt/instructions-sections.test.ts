@@ -6,6 +6,7 @@ import {
   UNATTENDED_ADDENDUM,
   UNATTENDED_SHELL_NOTE,
   buildInstructions,
+  unattendedTimeLimitNote,
 } from './instructions.js';
 
 const base = {
@@ -103,6 +104,15 @@ describe('unattended sessions', () => {
     expect(sized(base).text).not.toContain('Working unattended');
     expect(buildInstructions({ ...base, unattended: false }).full).toBe(
       buildInstructions(base).full,
+    );
+  });
+
+  it('names a time limit once, only for an unattended run', () => {
+    const limited = sized({ ...base, unattended: true, unattendedTimeLimitMinutes: 15 }).text;
+    expect(limited).toContain(unattendedTimeLimitNote(15).trim());
+    expect(limited).toContain('about 15 minutes');
+    expect(sized({ ...base, unattendedTimeLimitMinutes: 15 }).text).not.toContain(
+      'about 15 minutes',
     );
   });
 });

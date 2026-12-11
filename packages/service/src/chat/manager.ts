@@ -15,7 +15,7 @@ import type { EngineStatsEvent as InferenceEngineStatsEvent } from '@bendyline/g
 import { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
 import type { MlxRuntimeStatusBus as InferenceMlxRuntimeStatusBus } from '@bendyline/gezel-inference/internal/python/mlx-runtime-status-bus';
 import type { UvRuntime as InferenceUvRuntime } from '@bendyline/gezel-inference/internal/python/uv-runtime';
-import { UNATTENDED_TOOL_ROUNDS } from '@bendyline/gezel/local-loop';
+import { UNATTENDED_TOOL_ROUNDS, timeBudgetNotes } from '@bendyline/gezel/local-loop';
 export { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -91,7 +91,7 @@ import type {
 } from '@bendyline/gezel';
 import {
   type AIEngagementMode,
-  type AwakeBudget,
+  AwakeBudget,
   type ChatEvent,
   type ChatMessage,
   type ChatMessageToolCall,
@@ -202,6 +202,7 @@ import type { ResolvedModelProfile } from '@bendyline/gezel-inference/internal/m
 import {
   resolveCatalogIdFromModelId,
   resolveCatalogReasoningBudget,
+  resolveSettingsCatalogEntry,
 } from '@bendyline/gezel-inference/internal/providers/catalog-model-config';
 import { extractDirectFileWorkTargetPath } from '@bendyline/gezel-inference/internal/providers/direct-file-work-prompt';
 import {
@@ -481,6 +482,7 @@ import { childNodeCommand } from '../packages/managed-runtimes.js';
 import { extractReferencedTasks } from '../references/task-references.js';
 import { readTaskWithEffectiveStatus } from '../tasks/effective-status.js';
 import { artifactReadRoots } from '../workspace/artifact-read-roots.js';
+import { resolveAgentShell } from '../workspace/shell.js';
 import { artifactReadSlices } from './artifact-read-evidence.js';
 import { type ResidentModel, selectBackgroundEngine } from './background-routing.js';
 import {
@@ -677,11 +679,15 @@ import {
   isSuccessfulTaskLaunchToolCall,
 } from './turn-terminal-actions.js';
 import {
+  UNATTENDED_CUT_OFF_NUDGE,
+  UNATTENDED_CUT_OFF_RECOVERIES,
   UNATTENDED_GUARD_STOP_RECOVERIES,
+  buildUnattendedCutOffWarning,
   buildUnattendedGuardStopNudge,
   buildUnattendedGuardStopWarning,
   guardStopOf,
 } from './unattended-guard-stop.js';
+import { UNATTENDED_VERIFY_NUDGE, shouldVerifyUnattendedSend } from './unattended-verify.js';
 import { buildUnsavedFileClaimNudge, detectUnsavedFileClaim } from './unsaved-file-claim.js';
 import { UsageTracker } from './usage.js';
 import {
@@ -1895,6 +1901,11 @@ export class ChatManager extends LocalEngineRuntime {
    */
   private readonly warnedStaleModelSessions = new Set<string>();
   /**
+   * Model-server models whose settings source was already reported, once per
+   * daemon: which catalog entry lent its settings, or that none did.
+   */
+  private readonly notedServerModelSettings = new Set<string>();
+  /**
    * Per-turn buffer of `emitWarning` messages, keyed by sessionId.
    * Anything the provider's session broadcasts via its `onWarning`
    * channel (today: mid-loop compaction events, fabricated-tool-use
@@ -2519,7 +2530,11 @@ export class ChatManager extends LocalEngineRuntime {
   private async resolveEffectiveContextWindow(
     provider: LLMProvider,
     model?: string,
+    record?: Pick<ChatSession, 'numCtx'>,
   ): Promise<number | undefined> {
+    // An Ollama session's own num_ctx (the gezel's or the install's) is the
+    // window it is sent with, whatever the model's size suggests.
+    if (record?.numCtx) return record.numCtx;
     const prepared = await provider.prepareContextWindow?.(model);
     return prepared ?? provider.getContextWindow?.();
   }
@@ -4269,6 +4284,8 @@ export class ChatManager extends LocalEngineRuntime {
     reasoningEffort?: string;
     /** Keep a trace of every turn for export; see `ChatSession.recordTrajectory`. */
     recordTrajectory?: boolean;
+    /** Time an unattended send may take; see `ChatSession.timeLimitMs`. */
+    timeLimitMs?: number;
   }): Promise<ChatSession> {
     const gezel = await this.store.getGezel(args.gezelId);
     if (!gezel) throw new Error(`agent ${args.gezelId} not found`);
@@ -4349,6 +4366,7 @@ export class ChatManager extends LocalEngineRuntime {
       ...(args.reviewFocus ? { reviewFocus: true } : {}),
       ...(args.visitorAccess ? { visitorAccess: true as const } : {}),
       ...(args.unattended ? { unattended: true as const } : {}),
+      ...(args.unattended && args.timeLimitMs ? { timeLimitMs: args.timeLimitMs } : {}),
       ...(args.recordTrajectory ? { recordTrajectory: true as const } : {}),
       ...(args.roleBasedNameOnlyMode !== undefined
         ? { roleBasedNameOnlyMode: args.roleBasedNameOnlyMode }
@@ -9421,6 +9439,27 @@ export class ChatManager extends LocalEngineRuntime {
       }
     }
 
+    // A run given a time limit (`gezel run --time-limit`): the model hears
+    // about it as it runs down (`timeBudgetNotes`), and the turn is stopped
+    // when it is spent, which still saves what it did. Awake time, like
+    // every other long deadline.
+    const runTimeLimitMs = state.record.unattended ? state.record.timeLimitMs : undefined;
+    const runTimeBudget = runTimeLimitMs ? new AwakeBudget(runTimeLimitMs) : null;
+    const runTimeNote = runTimeBudget ? timeBudgetNotes(runTimeBudget) : undefined;
+    const runTimeLimit = runTimeLimitMs
+      ? createAwakeTimeout(runTimeLimitMs, { pollMs: Math.min(1_000, runTimeLimitMs) })
+      : null;
+    runTimeLimit?.signal.addEventListener(
+      'abort',
+      () => {
+        log.warn(
+          `[chat] session ${sessionId}: unattended run reached its time limit — stopping it`,
+        );
+        void this.cancelInflight(sessionId, 'time-limit');
+      },
+      { once: true },
+    );
+
     try {
       // Agentic continuation loop: if the model ends a turn with intent
       // language ("I will now…", "Processing…") instead of actually
@@ -9760,6 +9799,15 @@ export class ChatManager extends LocalEngineRuntime {
       // the turn so the user can intervene.
       let compactionsThisSend = 0;
       let unattendedGuardStops = 0;
+      let unattendedCutOffs = 0;
+      // Re-prompts that answer for something other than a stalled reply (an
+      // unattended guard stop). They still count in `continuations`, which
+      // also says "this is not the first send", but not against the stall
+      // budget: three guard stops used to leave no nudge for the reply that
+      // stopped short after them.
+      let unbudgetedContinuations = 0;
+      const budgetedContinuations = () => continuations - unbudgetedContinuations;
+      let unattendedVerified = false;
       // Keurmeester supervision: at most one consult per send (the
       // manager's per-session budget + cooldown bound repeat sends), and
       // the granted recovery continuation must not re-trigger a consult
@@ -9786,7 +9834,7 @@ export class ChatManager extends LocalEngineRuntime {
           }
         } else {
           log.info(
-            `continuing stalled session ${sessionId} (nudge ${continuations}/${maxContinuations}, tier=${state.modelTier ?? 'unknown'})`,
+            `continuing stalled session ${sessionId} (nudge ${budgetedContinuations()}/${maxContinuations}, tier=${state.modelTier ?? 'unknown'})`,
           );
         }
         // Turn-scoped text (behavior preludes, budget warnings, and
@@ -9966,6 +10014,7 @@ export class ChatManager extends LocalEngineRuntime {
           ...(state.record.unattended
             ? { maxToolRounds: UNATTENDED_TOOL_ROUNDS, unattended: true }
             : {}),
+          ...(runTimeNote ? { runtimeNote: runTimeNote } : {}),
           ...(state.record.recordTrajectory
             ? { trace: this.trajectory.traceFor(state.record) }
             : {}),
@@ -9979,6 +10028,11 @@ export class ChatManager extends LocalEngineRuntime {
           ...(opts?.standalone ? { standalone: true } : {}),
           ...(continuations === 0 && turnRequiredTool ? { requiredTool: turnRequiredTool } : {}),
           ...(gateRepairSend ? { reducedThinking: true } : {}),
+          ...(state.record.unattended &&
+          state.profile !== undefined &&
+          profileHasBehavior(state.profile, 'turn.step-thinking')
+            ? { reducedStepThinking: true }
+            : {}),
           queue: {
             lane: opts?.lane ?? 'interactive',
             enginePriority: engineTurnPriority(resolveTurnMessageOrigin(opts), isAskTarget),
@@ -10136,6 +10190,7 @@ export class ChatManager extends LocalEngineRuntime {
               'unattended-guard-stop',
             );
             continuations++;
+            unbudgetedContinuations++;
             continue;
           } else if (!isSessionGoneError(err)) throw err;
           else {
@@ -10760,12 +10815,12 @@ export class ChatManager extends LocalEngineRuntime {
           break;
         }
         if (
-          continuations >= maxContinuations &&
+          budgetedContinuations() >= maxContinuations &&
           looksStalled(finalContent) &&
           !noopConfirmationAccepted
         ) {
           log.warn(
-            `session ${sessionId}: nudge budget exhausted (${continuations}/${maxContinuations}, tier=${state.modelTier ?? 'unknown'}) — turn still looks stalled, user sees incomplete reply`,
+            `session ${sessionId}: nudge budget exhausted (${budgetedContinuations()}/${maxContinuations}, tier=${state.modelTier ?? 'unknown'}) — turn still looks stalled, user sees incomplete reply`,
           );
           // Keurmeester supervision: the existing recovery machinery has
           // given up — this is the escalation point. The consult runs a
@@ -10866,7 +10921,34 @@ export class ChatManager extends LocalEngineRuntime {
             this.events.publish(scope, { type: 'warning', message: stallWarning });
           }
         }
-        if (continuations < maxContinuations && isEngagementAllowed(nudgeConfig)) {
+        if (
+          state.record.unattended === true &&
+          // Read live: a stop can land during the awaits above.
+          (inflightTurn as { cancelled?: boolean }).cancelled !== true &&
+          liveSession.lastTurnCutOff === true &&
+          unattendedCutOffs < UNATTENDED_CUT_OFF_RECOVERIES
+        ) {
+          // A reply cut off at the length limit is not an answer, and nobody
+          // is there to say "go on" (unattended-guard-stop.ts). Checked before
+          // the stall heuristics, which read the last paragraph and so miss a
+          // reply that stopped mid-sentence.
+          unattendedCutOffs++;
+          continuations++;
+          unbudgetedContinuations++;
+          log.warn(
+            `[chat] session ${sessionId}: unattended reply cut off at the length limit (${unattendedCutOffs}/${UNATTENDED_CUT_OFF_RECOVERIES}); asking the model to go on`,
+          );
+          this.events.publish(scope, {
+            type: 'warning',
+            message: buildUnattendedCutOffWarning(unattendedCutOffs),
+          });
+          promptForTurn = correctivePromptForLiveRoster(
+            UNATTENDED_CUT_OFF_NUDGE,
+            'unattended-cut-off',
+          );
+          continue;
+        }
+        if (budgetedContinuations() < maxContinuations && isEngagementAllowed(nudgeConfig)) {
           // Profile-driven re-prompt: a `postTurnDetector` above
           // produced a `promptForNextTurn` verdict (today only
           // `fabrication.detect-claim-without-tool` does this).
@@ -11254,6 +11336,35 @@ export class ChatManager extends LocalEngineRuntime {
             continue;
           }
         }
+        if (
+          shouldVerifyUnattendedSend({
+            unattended: state.record.unattended === true,
+            taskRef: state.record.taskRef,
+            // Read live: a stop can land during the awaits above, which the
+            // compiler's narrowing of this flag does not see.
+            cancelled: (inflightTurn as { cancelled?: boolean }).cancelled === true,
+            behaviorOn:
+              state.profile !== undefined &&
+              profileHasBehavior(state.profile, 'turn.unattended-verify'),
+            alreadyVerified: unattendedVerified,
+            toolCalls: toolsAcrossContinuations,
+          })
+        ) {
+          // One look back at the request before an unattended run ends
+          // (unattended-verify.ts). Outside the stall budget: it answers for
+          // nobody being there to ask "did you run it?", not for a stall.
+          unattendedVerified = true;
+          continuations++;
+          unbudgetedContinuations++;
+          log.info(
+            `session ${sessionId}: unattended send ending — asking for one check of the work`,
+          );
+          promptForTurn = correctivePromptForLiveRoster(
+            UNATTENDED_VERIFY_NUDGE,
+            'unattended-verify',
+          );
+          continue;
+        }
         break;
       }
 
@@ -11612,6 +11723,7 @@ export class ChatManager extends LocalEngineRuntime {
         markTurnCancelled(err, inflightTurn.cancelReason ?? 'unspecified');
       throw err;
     } finally {
+      runTimeLimit?.dispose();
       liveUnsub();
       // Only tear down the buffers this turn still owns. A cancelled turn
       // whose provider call outlived the cancel gets here after its
@@ -12332,6 +12444,7 @@ export class ChatManager extends LocalEngineRuntime {
     const effectiveContextWindow = await this.resolveEffectiveContextWindow(
       provider,
       effectiveModel,
+      record,
     );
     const sessionOpts = await this.buildSessionOpts(
       record,
@@ -16549,6 +16662,7 @@ export class ChatManager extends LocalEngineRuntime {
     const effectiveContextWindow = await this.resolveEffectiveContextWindow(
       provider,
       effectiveModel,
+      record,
     );
     const sessionOpts = await this.buildSessionOpts(
       record,
@@ -17095,6 +17209,37 @@ export class ChatManager extends LocalEngineRuntime {
     if (prompt) this.promptRecorder.compiled(record, prompt);
   }
 
+  /**
+   * Say once per model where a model server's model gets its settings: the
+   * catalog entry it matched by name goes to the log; no settings at all is
+   * worth telling the person, since the server's own defaults then decide
+   * sampling and how long a reply may be.
+   */
+  private noteServerModelSettings(
+    record: ChatSession,
+    model: string,
+    entry: { catalogId: string; byName: boolean } | undefined,
+  ): void {
+    if (this.notedServerModelSettings.has(model)) return;
+    this.notedServerModelSettings.add(model);
+    if (entry) {
+      if (entry.byName) {
+        log.info(`[chat] model server model "${model}" uses the settings of ${entry.catalogId}`);
+      }
+      return;
+    }
+    log.info(
+      `[chat] model server model "${model}" matches no catalog entry; server defaults apply`,
+    );
+    this.events.publish(
+      { sessionId: record.id, gezelId: record.gezelId, projectId: record.projectId },
+      {
+        type: 'warning',
+        message: `Gezel has no settings for ${model.slice(model.indexOf('/') + 1)}, so the server's own defaults decide its sampling and how long a reply may be.`,
+      },
+    );
+  }
+
   private async buildSessionOpts(
     record: ChatSession,
     aboutText: string,
@@ -17305,8 +17450,17 @@ export class ChatManager extends LocalEngineRuntime {
     // shape from `ollama list`) silently misses the catalog and the
     // resolved profile falls back to tier defaults, disabling every
     // per-model behavior the manifest declared.
-    const resolvedCatalogId =
-      (await resolveCatalogIdFromModelId(this.catalog, modelForTier)) ?? modelForTier;
+    // A model on a model server may also borrow the settings of the catalog
+    // entry for the same model by name (`resolveSettingsCatalogEntry`).
+    const settingsEntry = await resolveSettingsCatalogEntry(
+      this.catalog,
+      record.providerName,
+      modelForTier,
+    );
+    const resolvedCatalogId = settingsEntry?.catalogId ?? modelForTier;
+    if (record.providerName === 'openai-compatible' && modelForTier) {
+      this.noteServerModelSettings(record, modelForTier, settingsEntry);
+    }
     const parameterSizeForTier =
       (await resolveCatalogParameterSize(this.catalog, resolvedCatalogId)) ??
       (record.providerName === 'openai-compatible'
@@ -17432,10 +17586,13 @@ export class ChatManager extends LocalEngineRuntime {
     // the copy on disk, so a metadata-only catalog edit (retuning, sizing
     // hints, wording) — which the runtime has already picked up by resolving
     // from the current catalog — never tells the user to go download tens of
-    // gigabytes for a change that isn't in the weights.
+    // gigabytes for a change that isn't in the weights. Only for an engine
+    // that runs Gezel's own download: a model server serves its own copy, so
+    // a stale download of the same id on this computer says nothing about it.
     if (
       resolvedCatalogId &&
       catalogDetail?.manifest.kind === 'chat-model' &&
+      ENGINES_RUNNING_INSTALLED_MODELS.has(record.providerName) &&
       !this.warnedStaleModelSessions.has(record.id)
     ) {
       let settingsSection: 'llamaCpp' | 'ds4' | 'mlx' = 'llamaCpp';
@@ -17880,6 +18037,9 @@ export class ChatManager extends LocalEngineRuntime {
       ...(factualWriting.on ? { factualWriting: true } : {}),
       ...(sessionShell ? { agentShell: true } : {}),
       ...(record.unattended ? { unattended: true } : {}),
+      ...(sessionShell && record.unattended && profileHasBehavior(modelProfile, 'tools.shell-focus')
+        ? { shellFocus: true }
+        : {}),
       githubLinked,
       isGitRepo,
       securityPolicy,
@@ -18085,6 +18245,9 @@ export class ChatManager extends LocalEngineRuntime {
       ...(promptExtras?.bridgeFailed ? { bridgeFailed: true } : {}),
       ...(record.consultationMode ? { consultationMode: true } : {}),
       ...(record.unattended ? { unattended: true } : {}),
+      ...(record.unattended && record.timeLimitMs
+        ? { unattendedTimeLimitMinutes: record.timeLimitMs / 60_000 }
+        : {}),
       ...(record.expectedDeliverable ? { expectedDeliverable: record.expectedDeliverable } : {}),
       ...(executorContextTrimActive ? { trimExecutorContext: true } : {}),
       ...(minimalContextActive ? { minimalContext: true } : {}),
@@ -19033,8 +19196,11 @@ export class ChatManager extends LocalEngineRuntime {
           ? { GEZEL_WEB_ACTING_ENABLED: '1' }
           : {}),
         // Only a session that may run commands as the person registers
-        // run_command (see `sessionShell`).
-        ...(sessionShell ? { GEZEL_AGENT_SHELL: '1' } : {}),
+        // run_command (see `sessionShell`). Its description names the shell,
+        // since that decides what a command may contain.
+        ...(sessionShell
+          ? { GEZEL_AGENT_SHELL: '1', GEZEL_AGENT_SHELL_KIND: resolveAgentShell().kind }
+          : {}),
         // Nobody will answer an unattended session, so it registers no
         // ask_user_question (the tool surface leaves it out too).
         ...(record.unattended ? { GEZEL_SESSION_UNATTENDED: '1' } : {}),
@@ -19637,6 +19803,9 @@ export class ChatManager extends LocalEngineRuntime {
       ...(factualWriting.on ? { factualWriting: true } : {}),
       ...(sessionShell ? { agentShell: true } : {}),
       ...(record.unattended ? { unattended: true } : {}),
+      ...(sessionShell && record.unattended && profileHasBehavior(modelProfile, 'tools.shell-focus')
+        ? { shellFocus: true }
+        : {}),
       githubLinked,
       isGitRepo,
       securityPolicy,
@@ -19653,7 +19822,7 @@ export class ChatManager extends LocalEngineRuntime {
       ...(requiredBridgeTool ? { requiredTool: requiredBridgeTool } : {}),
       onCapTrim: ({ before, after, dropped }) => {
         log.warn(
-          `tool-cap: ${localModelTier} tier trimmed bridge ${before} -> ${after} tools for ${record.gezelId} (role=${gezel?.role ?? 'unknown'}): ${dropped.join(', ')}`,
+          `tool-cap: ${localModelTier} tier, window ${runtime?.effectiveContextWindow ?? 'unreported'}, trimmed bridge ${before} -> ${after} tools for ${record.gezelId} (role=${gezel?.role ?? 'unknown'}): ${dropped.join(', ')}`,
         );
         // Debug-only in the chat surface, same reasoning as the heavy-roster
         // advisory in `refreshLiveToolSurface`: the trim is the tier policy
@@ -20016,6 +20185,9 @@ export function buildDeliverableGrowthNudge(file: string, reason: string): strin
 export function buildGateRejectionNudge(message: string): string {
   return `Continue. This step's automated gate checked your deliverable and REJECTED it — the step is NOT complete. The gate's verdict:\n\n${message}\n\nFix exactly what is named above by editing the actual files. The gate re-checks automatically once the deliverable changes. Do not summarize, do not claim completion, and do not try to advance until the gate approves.`;
 }
+
+/** Providers that run the model files Gezel downloaded, which can go stale. */
+const ENGINES_RUNNING_INSTALLED_MODELS: ReadonlySet<string> = new Set(['llama-cpp', 'ds4', 'mlx']);
 
 const INCOMPLETE_TOOL_CALL_PREFIXES = new Set([
   'write_file',

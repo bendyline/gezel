@@ -56,3 +56,27 @@ export function guardStopOf(err: unknown): { forModel: string; forPerson: string
     forPerson: typeof forPerson === 'string' && forPerson ? forPerson : err.message,
   };
 }
+
+/**
+ * Cut-off replies one unattended send continues past. A reply that ends at the
+ * length limit (the reply cap, or a window filled by the reply itself) is not
+ * an answer: on many-fixes a Qwen 3.6 35B planned all 14 remaining fixes in
+ * prose, filled its 32k window at "Let me fix them all:", and the run ended
+ * there with the work half done (2026-12-10). A person would say "go on".
+ */
+export const UNATTENDED_CUT_OFF_RECOVERIES = 2;
+
+/** The prompt after an unattended reply was cut off. One sentence per line. */
+export const UNATTENDED_CUT_OFF_NUDGE = [
+  'Your last reply was cut off at the length limit before you took the next step.',
+  'Do not repeat your plan.',
+  'Take the next step now, and keep what you write before each step short.',
+].join('\n');
+
+/** What a person reads when an unattended run goes on past a cut-off reply. */
+export function buildUnattendedCutOffWarning(
+  recovery: number,
+  recoveries: number = UNATTENDED_CUT_OFF_RECOVERIES,
+): string {
+  return `The model's reply was cut off at the length limit. Gezel asked it to go on (${recovery} of ${recoveries}).`;
+}

@@ -7,7 +7,7 @@
  * Who may act: a gezel session (never a visitor's) in the connection's
  * project, on a connection with `allowActing` and a saved sign-in. At the
  * default security level only while a turn the person started is running;
- * unattended use needs Unrestricted, and even there a held request is
+ * unattended use needs web services (Connected or Unrestricted), and even there a held request is
  * refused because no one is there to allow it.
  *
  * One acting session per chat session, and one per connection (the lease it
@@ -167,7 +167,7 @@ export class WebsiteActing {
     return { gezelId: record.gezelId };
   }
 
-  /** At Lockdown, only inside a turn the person started; unattended needs Unrestricted. */
+  /** At Lockdown, only inside a turn the person started; unattended needs web services. */
   private async assertMayAct(sessionId: string): Promise<void> {
     const config = await this.opts.store.readConfig();
     const policy = resolveSecurityPolicy(config);

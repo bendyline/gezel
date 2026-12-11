@@ -137,6 +137,36 @@ export const SUITES: Record<string, EvalSuite> = {
       'pptx-source-decoy',
     ],
   },
+  // Unattended runs with a shell, one Builder, no person to answer: what
+  // `gezel run --unattended` and the Harbor adapter exercise. Each scenario is
+  // a failure class seen there (claimed done unrun, wrong shape, a hanging
+  // command, a service that must stay up). A/B the unattended behaviors here
+  // (`turn.unattended-verify`) before any benchmark.
+  unattended: {
+    id: 'unattended',
+    description:
+      'Unattended work with a shell of its own (6 scenarios): run the provided check, an exact output format, a test runner that hangs unless told otherwise, a service left running, a crash found by running and a quiet bug found by checking, and a numbers question too long to read. Native on Windows, macOS and Linux.',
+    scenarios: [
+      'unattended-run-the-check',
+      'unattended-exact-format',
+      'unattended-hanging-tests',
+      'unattended-leave-running',
+      'unattended-find-the-crash',
+      'unattended-sales-question',
+    ],
+  },
+
+  // The same unattended setup on long work: a module of several hundred lines
+  // written from a spec (reply caps, writing in parts), and 26 fixes in a 32k
+  // window (folding a long turn). Up to an hour a trial on a small model, so
+  // kept apart from the quick suite above.
+  'unattended-long': {
+    id: 'unattended-long',
+    description:
+      'Unattended long work (2 scenarios): a 26-function module written from a spec, and 26 bug fixes in a 32k window. Native on Windows, macOS and Linux.',
+    scenarios: ['unattended-long-write', 'unattended-many-fixes'],
+  },
+
   // ~30-60 min on a healthy medium local model. A pulse check, not a
   // scorecard — one game anchor, one tool-routing probe, one debugging
   // probe. Use before/after a risky framework change or engine bump.

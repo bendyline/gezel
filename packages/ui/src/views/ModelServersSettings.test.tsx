@@ -182,6 +182,26 @@ describe('ModelServersSettings', () => {
     );
   });
 
+  it('says which settings each model runs with, and when it has none', async () => {
+    vi.mocked(api.listModelServers!).mockResolvedValue({
+      servers: [
+        {
+          ...SAVED,
+          modelSettingsFrom: {
+            'ghost-local/qwen3.8:27b': { catalogId: 'qwen3.8-27b-q4', name: 'Qwen 3.8 27B' },
+            'ghost-local/inkling-2:mini': null,
+          },
+        },
+      ],
+      flavors: FLAVORS,
+    });
+    render(<ModelServersSettings />);
+    await screen.findByText("Uses Gezel's settings for Qwen 3.8 27B.");
+    expect(
+      screen.getByText(/Gezel has no settings for this model, so the server's defaults decide/),
+    ).toBeInTheDocument();
+  });
+
   it('says when the security level keeps a server from being used', async () => {
     vi.mocked(api.listModelServers!).mockResolvedValue({
       servers: [{ ...SAVED, allowedBySecurityLevel: false }],

@@ -256,7 +256,7 @@ function countInLog(input: ClassifyTrialInput, pattern: RegExp): number {
 const CAPACITY_DENIAL =
   /capacity broker denied [^\n]*budget exhausted|Not enough memory became available for this model\. Current engine work is still protected/;
 const CONTEXT_OVERFLOW =
-  /On-device model ran out of working memory|context overflow: [\d,]+ tokens|exceeds the available context size/;
+  /(?:On-device|The) model ran out of working memory|context overflow: [\d,]+ tokens|exceeds the available context size/;
 const TOOL_ROSTER_LEAK_REASON =
   /\b(?:still had lookup tools|could not read the closed worker's tool roster)/;
 const ENGINE_HUNG_REASON = /engine appears hung|no daemon activity for|image render wedged/;

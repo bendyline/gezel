@@ -256,6 +256,114 @@ export function applyTuningDonor(
   return parsed.success ? parsed.data : manifest;
 }
 
+/**
+ * Endings that name a build of a model rather than the model: a file format,
+ * a quantization, a packer. `Qwen/Qwen4-35B-A3B-FP8`, `qwen4-35b-a3b:q4_k_m`
+ * and the catalog's `qwen4-35b-a3b-q4` are one model with one set of
+ * settings. Applied to the end of a name until none matches.
+ */
+const BUILD_SUFFIXES: readonly RegExp[] = [
+  /-(?:gguf|mlx|awq|gptq|exl2|dwq|qat|ud|latest|dynamic)$/,
+  /-(?:mx|nv)?fp\d+$/,
+  /-(?:bf|f)\d+$/,
+  /-(?:int|w)\d+(?:a\d+)?$/,
+  /-\d+-?bits?$/,
+  /-i?q\d+(?:-[a-z0-9]{1,4})*$/,
+];
+
+/**
+ * A model name reduced to what identifies the model: the last path segment,
+ * lowercased, `:` and `_` read as `-`, and build endings removed. Size and
+ * variant stay (`-35b`, `-coder`, `-vl`), so a different model never shares
+ * a key with this one.
+ */
+export function modelNameKey(name: string): string {
+  let key = (name.split('/').pop() ?? name)
+    .trim()
+    .toLowerCase()
+    .replace(/\.gguf$/, '')
+    .replace(/[:_\s]+/g, '-');
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const suffix of BUILD_SUFFIXES) {
+      const next = key.replace(suffix, '');
+      if (next !== key && next.length > 0) {
+        key = next;
+        changed = true;
+      }
+    }
+  }
+  return key;
+}
+
+/**
+ * The bits per weight a model name states (`-q4`, `Q8_0`, `-4bit`, `FP8`,
+ * `iq1_s`), or undefined when it names no build.
+ */
+export function modelBuildBits(name: string): number | undefined {
+  const last = (name.split('/').pop() ?? name).toLowerCase().replace(/[:_.\s]+/g, '-');
+  const match =
+    last.match(/(?:^|-)i?q(\d+)(?=-|$)/) ??
+    last.match(/(?:^|-)(\d+)-?bits?(?=-|$)/) ??
+    last.match(/(?:^|-)(?:mx|nv)?fp(\d+)(?=-|$)/) ??
+    last.match(/(?:^|-)(?:int|w)(\d+)(?:a\d+)?(?=-|$)/);
+  return match ? Number(match[1]) : undefined;
+}
+
+/** The catalog's standard build, the one its settings are measured on. */
+const STANDARD_BUILD = /-q4$/;
+
+/**
+ * The curated entry whose settings a model reached by name may use: a model
+ * on a server (LM Studio, vLLM, llama-server, a gateway) whose id is not the
+ * catalog's own. Its id must reduce to the same {@link modelNameKey} as the
+ * entry's id, Ollama tag or upstream repo name. Entries from different
+ * upstream repos that share a name, or for models of different sizes, are
+ * not one model, and then nothing is lent.
+ *
+ * Builds of one model can carry different settings (a measured reasoning
+ * effort on the Q4, another on the Q8), so the build the name states is
+ * preferred (the entry of that exact name, else one of the same bits), else
+ * the standard Q4 build, which is the one measured.
+ */
+export function findSettingsDonorByName(
+  catalog: readonly ChatModelManifest[],
+  modelId: string,
+): ChatModelManifest | undefined {
+  const wanted = modelNameKey(modelId);
+  if (wanted.length < 3) return undefined;
+  const matches = catalog.filter((manifest) => {
+    if (isImportedChatModel(manifest)) return false;
+    const names = [manifest.id, manifest.ollama?.tag, manifest.upstream].filter(
+      (name): name is string => typeof name === 'string' && name.length > 0,
+    );
+    return names.some((name) => modelNameKey(name) === wanted);
+  });
+  if (matches.length === 0) return undefined;
+  const upstreams = new Set(
+    matches
+      .map((manifest) => baseModelRefs([manifest.upstream])[0]?.toLowerCase())
+      .filter((ref): ref is string => ref !== undefined),
+  );
+  if (upstreams.size > 1) return undefined;
+  if (new Set(matches.map((manifest) => modelNameKey(manifest.id))).size > 1) return undefined;
+  const named = (modelId.split('/').pop() ?? modelId)
+    .trim()
+    .toLowerCase()
+    .replace(/[:_\s]+/g, '-');
+  const stated = modelBuildBits(modelId);
+  const preferred = [
+    matches.filter((manifest) => manifest.id === named),
+    stated === undefined ? [] : matches.filter((m) => modelBuildBits(m.id) === stated),
+    matches.filter((manifest) => STANDARD_BUILD.test(manifest.id)),
+    matches,
+  ].find((list) => list.length > 0);
+  const standardFirst = (m: ChatModelManifest) => (STANDARD_BUILD.test(m.id) ? 0 : 1);
+  return [...(preferred ?? matches)].sort(
+    (a, b) => standardFirst(a) - standardFirst(b) || a.id.localeCompare(b.id),
+  )[0];
+}
+
 // ── building ──
 
 interface CommonInput {

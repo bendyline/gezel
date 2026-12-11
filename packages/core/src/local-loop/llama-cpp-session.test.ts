@@ -233,6 +233,30 @@ describe('llama.cpp reasoning request budgets', () => {
   );
 });
 
+describe('a reply cut off at the length limit', () => {
+  it('is reported for the turn it ended, and cleared on the next', async () => {
+    const finishes = ['length', 'stop'];
+    const provider = new ExternalLlamaServer({
+      baseUrl: 'http://llama.test',
+      fetchImpl: (async () =>
+        sseResponse([
+          { choices: [{ index: 0, delta: { content: 'Let me fix them all:' } }] },
+          { choices: [{ index: 0, finish_reason: finishes.shift() ?? 'stop' }] },
+          '[DONE]',
+        ])) as typeof fetch,
+    });
+    try {
+      const session = await provider.createSession({ systemMessage: 'You are a test.' });
+      await session.sendAndWait('Fix the bugs.');
+      expect(session.lastTurnCutOff).toBe(true);
+      await session.sendAndWait('Go on.');
+      expect(session.lastTurnCutOff).toBe(false);
+    } finally {
+      await provider.shutdown();
+    }
+  });
+});
+
 describe('client-side thinking budget (engines without a native budget)', () => {
   // Each chunk is 100 chars ≈ 25 tokens at the 4 chars/token estimate, so a
   // 64-token budget is overrun on the third chunk. Visible content follows the
@@ -1691,6 +1715,119 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     expect(toolResultMessage).toContain('max_tokens=8192');
     expect(toolResultMessage).toContain('replace_in_file');
     expect(warnings.some((w) => w.includes('output-token cap'))).toBe(true);
+  });
+
+  it('never runs a command the output limit cut off, and retries with more room', async () => {
+    // ds4-server repairs a tool envelope cut at the generation limit, so a
+    // command missing its end arrives as valid JSON. Run, it would do only
+    // part of what was meant: here the `rm -rf` lost its folder.
+    const bodies: Array<{
+      max_tokens?: number;
+      messages?: Array<{ role: string; content?: string | null }>;
+    }> = [];
+    const toolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as (typeof bodies)[number];
+      bodies.push(body);
+      if (bodies.length === 1) {
+        return sseResponse([
+          {
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'call_ls',
+                      type: 'function',
+                      function: { name: 'run_command', arguments: '{"command":"ls"}' },
+                    },
+                    {
+                      index: 1,
+                      id: 'call_cut',
+                      type: 'function',
+                      function: {
+                        name: 'run_command',
+                        arguments: JSON.stringify({ command: 'cd build && rm -rf ' }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+          {
+            choices: [{ index: 0, finish_reason: 'tool_calls' }],
+            usage: { prompt_tokens: 3000, completion_tokens: 4096 },
+          },
+          '[DONE]',
+        ]);
+      }
+      return sseResponse([
+        { choices: [{ index: 0, delta: { content: 'Sending it again.' } }] },
+        {
+          choices: [{ index: 0, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 3200, completion_tokens: 10 },
+        },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({
+      baseUrl: 'http://ds4.test',
+      includeUsageInStream: true,
+    });
+    const session = await provider.createSession({
+      systemMessage: 'sys',
+      model: 'deepseek-v4-flash-284b-q2',
+      tuning: {
+        sampling: { maxTokens: 4096 },
+        reasoning: {},
+        output: {},
+        promptTags: {},
+        wasThinking: false,
+      },
+    });
+    const internal = session as unknown as {
+      deps: {
+        numCtx: number;
+        bridges: {
+          isEmpty: () => boolean;
+          getOpenAITools: () => Array<{
+            name: string;
+            description: string;
+            parameters: Record<string, unknown>;
+          }>;
+          hasTool: (name: string) => boolean;
+          callTool: (name: string, args: Record<string, unknown>) => Promise<string>;
+        };
+      };
+    };
+    internal.deps.numCtx = 65_536;
+    internal.deps.bridges = {
+      isEmpty: () => false,
+      getOpenAITools: () => [
+        { name: 'run_command', description: 'run_command tool', parameters: { type: 'object' } },
+      ],
+      hasTool: () => true,
+      callTool: async (name: string, args: Record<string, unknown>) => {
+        toolCalls.push({ name, args });
+        return '✓ $ ls completed (exit 0)';
+      },
+    };
+    const warnings: string[] = [];
+    session.onWarning?.((msg) => warnings.push(msg));
+
+    await expect(session.sendAndWait('Clean the build folder.')).resolves.toBe('Sending it again.');
+
+    // The complete first call ran; the cut-off last one did not.
+    expect(toolCalls).toEqual([{ name: 'run_command', args: { command: 'ls' } }]);
+    const sent = JSON.stringify(bodies[1]?.messages ?? []);
+    expect(sent).toContain('was not run');
+    expect(sent).toContain('output limit (4096 tokens)');
+    expect(bodies[1]?.max_tokens).toBeGreaterThan(4096);
+    expect(warnings.some((w) => w.includes('command was not run'))).toBe(true);
   });
 
   it('steers a cap-truncated insert_at_marker whose arguments never parsed', async () => {

@@ -14,6 +14,7 @@ import {
   type TurnStepFoldState,
   foldTurnSteps,
   makeRoomInLongTurn,
+  withRuntimeNote,
 } from '@bendyline/gezel/local-loop';
 
 /**
@@ -320,6 +321,14 @@ export class OllamaProvider implements LLMProvider {
    * in `/api/tags`. If the tag isn't there (or the probe fails) use the
    * plain baseline — better than Ollama's own 2048.
    */
+  /**
+   * The num_ctx a session on `model` gets when nothing overrides it, so the
+   * prompt and tool surface are sized for it from the first turn.
+   */
+  async prepareContextWindow(model?: string): Promise<number> {
+    return this.resolveNumCtx(await this.resolveModel(model));
+  }
+
   private async resolveNumCtx(modelId: string): Promise<number> {
     try {
       const tags = await this.fetchTags();
@@ -523,6 +532,8 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
    * ChatManager via `getLastTurnReasoning()` after the turn resolves.
    */
   private lastTurnReasoning = '';
+  /** See `LLMSession.lastTurnCutOff`. */
+  lastTurnCutOff = false;
 
   private readonly externalToolNames: Set<string>;
   private capturedCalls: ExternalToolCall[] = [];
@@ -804,6 +815,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
     // reads `getLastTurnReasoning()` after this call resolves and
     // stashes the trace on the assistant message.
     this.lastTurnReasoning = '';
+    this.lastTurnCutOff = false;
     let fullText = '';
     let lastPromptEvalCount = 0;
     let lastEvalCount = 0;
@@ -1575,6 +1587,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
         //       a red banner so the user can act (raise num_predict
         //       or set ollamaThink=false).
         if (lastDoneReason === 'length') {
+          this.lastTurnCutOff = true;
           const msg =
             turnText.length === 0
               ? `Ollama returned empty content — the model hit num_predict=${this.deps.numPredict} before streaming any reply (likely a reasoning model spending the whole budget on silent thinking). Raise ollamaNumPredict in settings, or set ollamaThink=false for this model.`
@@ -1696,6 +1709,10 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
           fn.arguments ?? {},
           output,
         );
+        // A re-read of a result the runtime condensed or folded away is how
+        // the model gets it back, not a repeat.
+        const repeatKey = repeatTracker.keyFor(fn.name, fn.arguments ?? {}, tracked.output);
+        repeatTracker.forgetIfOutOfView(repeatKey, this.messages);
         const repeated = repeatTracker.recordCall(fn.name, fn.arguments ?? {}, tracked.output);
         const readyFooter = await deliverableReadySteer?.footerFor(
           fn.name,
@@ -1708,10 +1725,15 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
             `[ollama] deliverable-ready footer appended tool=${fn.name} path=${deliverableReadySteer?.deliverableFile} fired=${deliverableReadySteer?.firedCount}`,
           );
         }
-        this.messages.push({
-          role: 'tool',
-          content: readyFooter ? `${repeated.output}\n\n${readyFooter}` : repeated.output,
-        });
+        const toolMessage = {
+          role: 'tool' as const,
+          content: withRuntimeNote(
+            readyFooter ? `${repeated.output}\n\n${readyFooter}` : repeated.output,
+            opts?.runtimeNote,
+          ),
+        };
+        this.messages.push(toolMessage);
+        repeatTracker.noteShown(repeatKey, toolMessage);
         if (tracked.shouldAbort) {
           abortDueToFailureLoop = {
             tool: fn.name,

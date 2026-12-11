@@ -134,6 +134,14 @@ running the loop does both ([remote/turn-step-fold.ts](../packages/service/src/p
 No model call, and the saved thread is untouched: only what the model is sent
 changes.
 
+A model that reads a file again because its earlier read was shortened or
+folded away is getting it back, not looping. So in every local loop
+(llama.cpp, MLX, Ollama, paired server) the repeat guard forgets a call once
+every earlier result for it is out of view (`ToolRepeatTracker.noteShown` and
+`forgetIfOutOfView`). In a 32k window nearly every read was shortened by the
+next call, and a turn fixing 26 functions was stopped four times for
+re-reading files it could no longer see (2026-12-10).
+
 **Forced fit.** When a summary cannot run (too few messages, the engine
 unavailable) or the thread is still over after one, the largest earlier
 messages are cut in the middle in what the model is sent. The cut is what the

@@ -12,11 +12,14 @@ import {
   buildImportedChatModelManifest,
   buildImportedMlxManifest,
   buildLocalGgufManifest,
+  findSettingsDonorByName,
   findTuningDonor,
   importedChatModelId,
   isImportedChatModel,
   isLocalFileChatModel,
   mlxParameterSize,
+  modelBuildBits,
+  modelNameKey,
   parseImportedChatModelEntry,
   samplingFromGenerationConfig,
   sanitizeImportedChatModelManifest,
@@ -209,6 +212,96 @@ describe('settings for an imported model', () => {
       undefined,
     );
     expect(findTuningDonor([curated()], ['Other/Model'], { engine: 'llama-cpp' })).toBe(undefined);
+  });
+
+  it('reduces a model name to the model, keeping its size and variant', () => {
+    const qwen = 'qwen4-35b-a3b';
+    for (const name of [
+      'qwen4-35b-a3b-q4',
+      'Qwen/Qwen4-35B-A3B',
+      'Qwen/Qwen4-35B-A3B-FP8',
+      'unsloth/Qwen4-35B-A3B-GGUF',
+      'Qwen4-35B-A3B-UD-Q4_K_XL.gguf',
+      'qwen4-35b-a3b:q4_k_m',
+      'mlx-community/Qwen4-35B-A3B-4bit',
+      'Qwen4-35B-A3B-AWQ',
+    ]) {
+      expect(modelNameKey(name), name).toBe(qwen);
+    }
+    expect(modelNameKey('gpt-oss-20b-mxfp4')).toBe('gpt-oss-20b');
+    expect(modelNameKey('Qwen4-Coder-35B-A3B-FP8')).toBe('qwen4-coder-35b-a3b');
+    expect(modelNameKey('Qwen3-VL-8B-Instruct')).toBe('qwen3-vl-8b-instruct');
+    expect(modelNameKey('phi-4')).toBe('phi-4');
+  });
+
+  it('lends settings to a model on a server only when its name is the same model', () => {
+    const q4 = curated({ id: 'qwen3-8b-q4' });
+    const q8 = curated({ id: 'qwen3-8b-q8' });
+    const coder = curated({
+      id: 'qwen3-coder-8b-q4',
+      upstream: 'https://huggingface.co/Qwen/Qwen3-Coder-8B',
+    });
+    const big = curated({
+      id: 'qwen3-32b-q4',
+      parameterSize: '32B',
+      upstream: 'https://huggingface.co/Qwen/Qwen3-32B',
+    });
+    const catalog = [q8, coder, big, q4];
+    // An 8-bit build takes the Q8 entry's settings; a name with no build, the
+    // standard Q4 the catalog measures.
+    expect(findSettingsDonorByName(catalog, 'Qwen/Qwen3-8B-FP8')?.id).toBe('qwen3-8b-q8');
+    expect(findSettingsDonorByName(catalog, 'qwen3-8b:q8_0')?.id).toBe('qwen3-8b-q8');
+    expect(findSettingsDonorByName(catalog, 'qwen3-8b')?.id).toBe('qwen3-8b-q4');
+    expect(findSettingsDonorByName(catalog, 'Qwen3-8B-UD-Q4_K_XL.gguf')?.id).toBe('qwen3-8b-q4');
+    expect(findSettingsDonorByName(catalog, 'mlx-community/Qwen3-8B-6bit')?.id).toBe('qwen3-8b-q4');
+    expect(findSettingsDonorByName(catalog, 'Qwen3-Coder-8B-AWQ')?.id).toBe('qwen3-coder-8b-q4');
+    expect(findSettingsDonorByName(catalog, 'Qwen/Qwen3-32B-Instruct')).toBeUndefined();
+    expect(findSettingsDonorByName(catalog, 'Qwen/Qwen3-14B')).toBeUndefined();
+    expect(findSettingsDonorByName(catalog, 'q4')).toBeUndefined();
+  });
+
+  it('reads the bits a build name states', () => {
+    expect(modelBuildBits('qwen3.8-27b-q4')).toBe(4);
+    expect(modelBuildBits('qwen3.8-27b-iq1-s')).toBe(1);
+    expect(modelBuildBits('qwen4-35b-a3b:q4_k_m')).toBe(4);
+    expect(modelBuildBits('Qwen3-8B-Q8_0.gguf')).toBe(8);
+    expect(modelBuildBits('Qwen/Qwen4-35B-A3B-FP8')).toBe(8);
+    expect(modelBuildBits('mlx-community/Qwen4-35B-A3B-4bit')).toBe(4);
+    expect(modelBuildBits('gpt-oss-20b-mxfp4')).toBe(4);
+    expect(modelBuildBits('Qwen3-8B-AWQ')).toBeUndefined();
+    expect(modelBuildBits('qwen3.8:27b')).toBeUndefined();
+    expect(modelBuildBits('qwen3.5-9b')).toBeUndefined();
+  });
+
+  it('picks the entry of the exact name, then the Q4 among builds of equal bits', () => {
+    const q4 = curated({ id: 'flash-20b-q4', upstream: 'https://huggingface.co/lab/Flash-20B' });
+    const mxfp4 = curated({
+      id: 'flash-20b-mxfp4',
+      upstream: 'https://huggingface.co/lab/Flash-20B',
+    });
+    expect(findSettingsDonorByName([mxfp4, q4], 'flash-20b-mxfp4')?.id).toBe('flash-20b-mxfp4');
+    expect(findSettingsDonorByName([mxfp4, q4], 'flash-20b-q4')?.id).toBe('flash-20b-q4');
+    expect(findSettingsDonorByName([mxfp4, q4], 'flash-20b:q4_k_m')?.id).toBe('flash-20b-q4');
+    expect(findSettingsDonorByName([mxfp4, q4], 'lab/Flash-20B')?.id).toBe('flash-20b-q4');
+  });
+
+  it('lends nothing when the name matches models of different sizes', () => {
+    const small = curated({ id: 'qwen3.5-4b-q4', upstream: 'https://huggingface.co/Qwen/Qwen3.5' });
+    const large = curated({ id: 'qwen3.5-9b-q4', upstream: 'https://huggingface.co/Qwen/Qwen3.5' });
+    expect(findSettingsDonorByName([small, large], 'Qwen/Qwen3.5')).toBeUndefined();
+    expect(findSettingsDonorByName([small, large], 'qwen3.5-9b')?.id).toBe('qwen3.5-9b-q4');
+  });
+
+  it('lends nothing when two different models share the name, or from an import', () => {
+    const ours = curated({ id: 'qwen3-8b-q4' });
+    const namesake = curated({
+      id: 'qwen3-8b-tuned-q4',
+      ollama: { tag: 'qwen3-8b' },
+      upstream: 'https://huggingface.co/someone/Qwen3-8B',
+    });
+    expect(findSettingsDonorByName([ours, namesake], 'Qwen3-8B')).toBeUndefined();
+    const imported = curated({ id: 'hf-qwen3-8b-q4-k-m-abc123', tags: [IMPORTED_CHAT_MODEL_TAG] });
+    expect(findSettingsDonorByName([imported], 'Qwen3-8B')).toBeUndefined();
   });
 
   it("lends style and tuning, never the donor's launch settings", () => {

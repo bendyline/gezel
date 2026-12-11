@@ -426,6 +426,60 @@ describe('OllamaSession num_ctx wiring', () => {
     const body = chatBodies[0] as { options?: Record<string, number> };
     expect(body.options?.num_ctx).toBe(16384);
   });
+
+  it('says when a reply was cut off at the length limit, and only for that turn', async () => {
+    const replies = [
+      [
+        {
+          message: { role: 'assistant', content: 'Let me fix them all:' },
+          done: true,
+          done_reason: 'length',
+        },
+      ],
+      [{ message: { role: 'assistant', content: 'Fixed.' }, done: true, done_reason: 'stop' }],
+    ];
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/tags')) {
+        return new Response(JSON.stringify({ models: [] }), { status: 200 });
+      }
+      if (url.includes('/api/chat')) return ndjsonResponse(replies.shift() ?? []);
+      throw new Error(`[test-fetch] no handler for ${url}`);
+    }) as typeof fetch;
+
+    const provider = new OllamaProvider({ baseUrl: 'http://ollama.test' });
+    const session = await provider.createSession({
+      systemMessage: 'SYS',
+      model: 'llama3.2',
+      numCtx: 16384,
+    });
+    await session.sendAndWait('Fix the bugs.');
+    expect(session.lastTurnCutOff).toBe(true);
+    await session.sendAndWait('Go on.');
+    expect(session.lastTurnCutOff).toBe(false);
+  });
+
+  it('reports the window a session will get before the prompt is built', async () => {
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/tags')) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              { name: 'tiny-model', details: { parameter_size: '3B' } },
+              { name: 'big-model', details: { parameter_size: '32B' } },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`[test-fetch] no handler for ${url}`);
+    }) as typeof fetch;
+
+    const provider = new OllamaProvider({ baseUrl: 'http://ollama.test' });
+    expect(await provider.prepareContextWindow('tiny-model')).toBe(16384);
+    expect(await provider.prepareContextWindow('big-model')).toBe(65536);
+  });
 });
 
 describe('heuristicNumCtx', () => {

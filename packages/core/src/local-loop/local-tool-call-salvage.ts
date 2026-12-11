@@ -3565,3 +3565,42 @@ export function isWriteShapedToolName(name: string): boolean {
 export function isPayloadMutationToolName(name: string): boolean {
   return PAYLOAD_MUTATION_TOOL_NAMES.has(name);
 }
+
+/**
+ * Tools whose arguments are a program that runs as soon as the call does.
+ * A cut-off write fails validation and lands nothing, but an engine that
+ * repairs a cut tool envelope (ds4 does) can hand over a command whose last
+ * lines are simply missing, and it would run: `cd build && rm -rf` with the
+ * folder name gone.
+ */
+const INLINE_COMMAND_TOOL_NAMES = new Set(['run_command']);
+
+export function isInlineCommandToolName(name: string): boolean {
+  return INLINE_COMMAND_TOOL_NAMES.has(name);
+}
+
+/**
+ * Whether the reply that carried `callIndex` of `callCount` calls was cut by
+ * its output limit while that call was being written: only the last call of
+ * a reply that reached the limit can have been.
+ */
+export function callCutByOutputLimit(input: {
+  callIndex: number;
+  callCount: number;
+  finishReason: string | null | undefined;
+  completionTokens: number | null | undefined;
+  maxTokens: number | null | undefined;
+}): boolean {
+  if (input.callIndex !== input.callCount - 1) return false;
+  if (input.finishReason === 'length') return true;
+  return (
+    typeof input.maxTokens === 'number' &&
+    typeof input.completionTokens === 'number' &&
+    input.completionTokens >= input.maxTokens
+  );
+}
+
+export function cutOffCommandNotRunOutput(toolName: string, maxTokens: number | null): string {
+  const limit = maxTokens ? ` (${maxTokens} tokens)` : '';
+  return `ERROR: \`${toolName}\` was not run. Your reply reached its output limit${limit} while this call was being written, so the command may be missing its end. Send the command again; if it is long, put it in a script file first and run the file.`;
+}

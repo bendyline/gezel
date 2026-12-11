@@ -46,3 +46,4 @@ regression surface when an anecdote is carrying architectural weight.
 | [0037](0037-website-acting.md) | Accepted | A gezel may act on a signed-in site; a change waits for the person |
 | [0038](0038-model-servers.md) | Accepted | Model servers: OpenAI-compatible servers a person adds by address, with their own privacy switch |
 | [0039](0039-native-shell.md) | Accepted | A gezel's own shell, `run_command`, at Unrestricted |
+| [0040](0040-shell-switch-and-connected-level.md) | Accepted | Running commands as the person is a switch of its own; Connected sits below it |

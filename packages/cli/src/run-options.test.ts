@@ -1,6 +1,13 @@
-import type { Project } from '@bendyline/gezel';
+import { type Project, turnCancelledMessage } from '@bendyline/gezel';
 import { describe, expect, it, vi } from 'vitest';
-import { type RunEditsClient, allowRunEdits, unattendedRequested } from './run-options.js';
+import {
+  type RunEditsClient,
+  allowRunEdits,
+  parseRunTimeLimit,
+  runErrorExitCode,
+  runTimeLimitMs,
+  unattendedRequested,
+} from './run-options.js';
 
 function client(project: Partial<Project>) {
   const updates: Array<Record<string, unknown>> = [];
@@ -32,6 +39,34 @@ describe('gezel run --allow-edits', () => {
     });
     expect(await allowRunEdits(fake, 'p', () => {})).toBeNull();
     expect(updates).toEqual([]);
+  });
+});
+
+describe('gezel run --time-limit', () => {
+  it('reads seconds, minutes and hours', () => {
+    expect(parseRunTimeLimit('90')).toBe(90_000);
+    expect(parseRunTimeLimit('90s')).toBe(90_000);
+    expect(parseRunTimeLimit('15m')).toBe(900_000);
+    expect(parseRunTimeLimit('1.5h')).toBe(5_400_000);
+    expect(parseRunTimeLimit(' 2 minutes ')).toBe(120_000);
+  });
+
+  it('refuses what is not a duration, too short, or longer than a run may take', () => {
+    expect(() => parseRunTimeLimit('soon')).toThrow(/duration/);
+    expect(() => parseRunTimeLimit('5s')).toThrow(/at least/);
+    expect(() => parseRunTimeLimit('5h')).toThrow(/at most/);
+  });
+
+  it('applies to unattended runs only', () => {
+    expect(runTimeLimitMs(undefined, false)).toBeUndefined();
+    expect(runTimeLimitMs('15m', true)).toBe(900_000);
+    expect(() => runTimeLimitMs('15m', false)).toThrow(/--unattended/);
+  });
+
+  it('exits 124 when the run was stopped at its limit, 1 for any other error', () => {
+    expect(runErrorExitCode([turnCancelledMessage('time-limit')])).toBe(124);
+    expect(runErrorExitCode([`[llama.cpp] ${turnCancelledMessage('time-limit')}`])).toBe(124);
+    expect(runErrorExitCode(['engine crashed'])).toBe(1);
   });
 });
 

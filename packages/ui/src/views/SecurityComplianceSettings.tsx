@@ -23,6 +23,8 @@ const TOGGLES: ReadonlyArray<{
   key: keyof SecurityCapabilities;
   label: string;
   help: string;
+  /** Switches it cannot be on without; it is off and inert while any is off. */
+  requires?: ReadonlyArray<keyof SecurityCapabilities>;
 }> = [
   {
     key: 'allowFileEdits',
@@ -47,7 +49,13 @@ const TOGGLES: ReadonlyArray<{
   {
     key: 'allowPackageScriptExecution',
     label: 'Run package scripts',
-    help: "Let Gezel run a project's npm scripts and installed command-line tools, such as npm run test. These run outside the sandbox, as your account, with network access. It still asks you before each new or changed command. Coding craftbooks that check their work by running tests need this. With External services, Execute scripts and Edit files also on, it gives every gezel a shell, and lets Claude Code, Codex and Copilot use their own shell and their no-sandbox modes. These run as your account too, and the shell asks nothing before each command.",
+    help: "Let Gezel run a project's npm scripts and installed command-line tools, such as npm run test. These run outside the sandbox, as your account, with network access. It still asks you before each new or changed command. Coding craftbooks that check their work by running tests need this.",
+  },
+  {
+    key: 'allowAgentShell',
+    label: 'Run commands as you',
+    help: 'Give Gezel a shell, let Claude Code, Codex and Copilot use their own shell and their no-sandbox modes, and let third-party tool servers load. All of these run as your account, with the network, and a shell asks nothing before each command: it can do anything you can do in a terminal. Needs Edit files and Execute scripts.',
+    requires: ['allowFileEdits', 'allowScriptExecution'],
   },
   {
     key: 'allowPackageScriptEdits',
@@ -110,6 +118,11 @@ export function SecurityComplianceSettings({
   const toggle = useCallback(
     (key: keyof SecurityCapabilities, value: boolean) => {
       const nextCaps: SecurityCapabilities = { ...caps, [key]: value };
+      // Turning off a switch another needs turns that one off too, so it
+      // never comes back on by itself when this one does.
+      if (!value) {
+        for (const t of TOGGLES) if (t.requires?.includes(key)) nextCaps[t.key] = false;
+      }
       // Re-label the slider: snaps back to a preset when the mix happens
       // to match one, otherwise becomes Custom.
       void persist({ level: classifySecurityLevel(nextCaps), ...nextCaps });
@@ -125,7 +138,7 @@ export function SecurityComplianceSettings({
         id="settings-security-level"
         className={`engagement-mode-${level}`}
         title="Security level"
-        hint="One control over what Gezel may do: edit files, use cloud providers, reach the open web, and run scripts. Lock it down to try Gezel safely, and loosen it as you build trust."
+        hint="One control over what Gezel may do: edit files, use cloud providers, reach the open web, run scripts, and run commands as you. Lock it down to try Gezel safely, and loosen it as you build trust."
       >
         <div>
           <div
@@ -191,6 +204,7 @@ export function SecurityComplianceSettings({
             label={t.label}
             hint={t.help}
             checked={caps[t.key]}
+            disabled={t.requires?.some((key) => !caps[key]) ?? false}
             onChange={(checked) => toggle(t.key, checked)}
           />
         ))}

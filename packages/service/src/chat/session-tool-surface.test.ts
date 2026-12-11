@@ -6,6 +6,7 @@ import {
 } from '@bendyline/gezel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  SHELL_FOCUS_BUILTIN_TOOLS,
   availableBuiltinToolsForAllowlist,
   resolveSessionToolSurface,
   stepAllowsOnlyBuiltinTools,
@@ -127,9 +128,37 @@ describe('toolCapForTierAndRole', () => {
     expect(
       toolCapForTierAndRole('medium', 'Meester', { effectiveContextWindow: 49_152 }),
     ).toBeNull();
+  });
+
+  it('caps every role at its curated list in a window below the full-roster floor', () => {
+    // An Ollama 9B at its 32K default, a model server whose window is
+    // assumed at 16K, a 4B on a 16K Ollama: none of them is a coordinator,
+    // and each was handed the whole ~75-tool roster.
+    for (const tier of ['tiny', 'small', 'medium', 'large', undefined] as const) {
+      for (const window of [4_096, 16_384, 32_768, 49_151]) {
+        for (const role of ['Developer', 'Builder', 'Data Wizard', 'Meester', undefined]) {
+          const cap = toolCapForTierAndRole(tier, role, { effectiveContextWindow: window });
+          expect(cap, `${tier} ${role} ${window}`).not.toBeNull();
+          // Never below the curated list a coordinator's tools depend on.
+          if (role === 'Meester' && tier !== 'tiny') expect(cap!).toBeGreaterThanOrEqual(27);
+        }
+      }
+    }
+    const developer = toolCapForTierAndRole('medium', 'Developer', {
+      effectiveContextWindow: 32_768,
+    })!;
+    expect(developer).toBeLessThan(40);
+    // A tier cap already below the curated list still wins.
+    expect(toolCapForTierAndRole('tiny', 'Meester', { effectiveContextWindow: 16_384 })).toBe(15);
+    expect(toolCapForTierAndRole('tiny', 'Developer', { effectiveContextWindow: 16_384 })).toBe(
+      developer,
+    );
+    // A window that holds the roster, or none reported (cloud), changes nothing.
     expect(
-      toolCapForTierAndRole('medium', 'Developer', { effectiveContextWindow: 35_840 }),
+      toolCapForTierAndRole('medium', 'Developer', { effectiveContextWindow: 49_152 }),
     ).toBeNull();
+    expect(toolCapForTierAndRole('large', 'Developer', {})).toBeNull();
+    expect(toolCapForTierAndRole('tiny', 'Developer', { effectiveContextWindow: 65_536 })).toBe(75);
   });
 
   it('tiny tier: implementation roles keep the broad workbench (75)', () => {
@@ -368,10 +397,141 @@ describe('resolveSessionToolSurface — step-scoped sessions', () => {
     for (const surface of ['prompt', 'bridge'] as const) {
       const watched = await resolveSessionToolSurface({ ...opts, surface });
       expect(watched.allowlist?.has('ask_user_question')).toBe(true);
+      expect(watched.allowlist?.has('save_memory')).toBe(true);
       const unattended = await resolveSessionToolSurface({ ...opts, surface, unattended: true });
       expect(unattended.allowlist?.has('ask_user_question')).toBe(false);
+      expect(unattended.allowlist?.has('save_memory')).toBe(false);
+      expect(unattended.allowlist?.has('search_memory')).toBe(
+        watched.allowlist?.has('search_memory'),
+      );
       expect(unattended.allowlist?.has('read_file')).toBe(true);
       expect(unattended.callableAllowlist?.has('ask_user_question') ?? false).toBe(false);
+    }
+  });
+
+  it('gives an unattended run with a shell the small coding roster under tools.shell-focus', async () => {
+    const opts = {
+      ...baseOpts,
+      role: 'Builder',
+      session: baseSession({}),
+      tier: 'large' as const,
+      securityPolicy: resolveSecurityPolicy({ securityPolicy: securityPolicyForLevel('free') }),
+      agentShell: true,
+      unattended: true,
+    };
+    const clamps: string[] = [];
+    for (const surface of ['prompt', 'bridge'] as const) {
+      const full = await resolveSessionToolSurface({ ...opts, surface });
+      const focused = await resolveSessionToolSurface({
+        ...opts,
+        surface,
+        shellFocus: true,
+        onClamp: (kind) => clamps.push(kind),
+      });
+      expect(focused.allowlist?.has('run_command')).toBe(true);
+      expect(focused.allowlist?.has('read_command_output')).toBe(true);
+      expect(focused.allowlist?.has('replace_in_file')).toBe(true);
+      expect(focused.allowlist?.has('save_memory')).toBe(false);
+      expect(
+        [...(focused.allowlist ?? [])].every((t) => SHELL_FOCUS_BUILTIN_TOOLS.includes(t)),
+      ).toBe(true);
+      expect(focused.allowlist?.size ?? 0).toBeLessThan((full.allowlist?.size ?? 0) / 2);
+
+      // A task's gates read receipts only the package-script runners write.
+      const task = await resolveSessionToolSurface({
+        ...opts,
+        surface,
+        shellFocus: true,
+        session: baseSession({ taskRef: 'p/3' }),
+      });
+      expect(task.allowlist?.size).not.toBe(focused.allowlist?.size);
+    }
+    expect(clamps).toEqual(['shell-focus', 'shell-focus']);
+  });
+
+  it('gives an unattended run with a shell the small coding roster when its window is small', async () => {
+    const opts = {
+      ...baseOpts,
+      role: 'Builder',
+      session: baseSession({}),
+      tier: 'large' as const,
+      securityPolicy: resolveSecurityPolicy({ securityPolicy: securityPolicyForLevel('free') }),
+      agentShell: true,
+      unattended: true,
+    };
+    for (const surface of ['prompt', 'bridge'] as const) {
+      const clamps: string[] = [];
+      const small = await resolveSessionToolSurface({
+        ...opts,
+        surface,
+        effectiveContextWindow: 32_768,
+        onClamp: (kind) => clamps.push(kind),
+      });
+      expect(clamps).toContain('shell-focus');
+      expect([...(small.allowlist ?? [])].every((t) => SHELL_FOCUS_BUILTIN_TOOLS.includes(t))).toBe(
+        true,
+      );
+      expect(small.allowlist?.has('run_command')).toBe(true);
+
+      const roomy = await resolveSessionToolSurface({
+        ...opts,
+        surface,
+        effectiveContextWindow: 65_536,
+      });
+      expect((roomy.allowlist?.size ?? 0) > (small.allowlist?.size ?? 0)).toBe(true);
+
+      // Attended, or without a shell, the small window caps the role kit instead.
+      for (const variant of [{ unattended: false }, { agentShell: false }]) {
+        const variantClamps: string[] = [];
+        const capped = await resolveSessionToolSurface({
+          ...opts,
+          ...variant,
+          surface,
+          effectiveContextWindow: 32_768,
+          onClamp: (kind) => variantClamps.push(kind),
+        });
+        expect(variantClamps).not.toContain('shell-focus');
+        expect(capped.allowlist?.has('run_command')).toBe(variant.agentShell !== false);
+        expect(capped.allowlist?.has('grep_files')).toBe(true);
+        expect(capped.allowlist?.has('list_package_scripts')).toBe(true);
+      }
+    }
+  });
+
+  it('keeps a Builder its working set in a window too small for the full roster', async () => {
+    const opts = {
+      ...baseOpts,
+      role: 'Builder',
+      session: baseSession({}),
+      tier: 'medium' as const,
+    };
+    for (const surface of ['prompt', 'bridge'] as const) {
+      const trims: { before: number; after: number }[] = [];
+      const full = await resolveSessionToolSurface({
+        ...opts,
+        surface,
+        effectiveContextWindow: 65_536,
+      });
+      const small = await resolveSessionToolSurface({
+        ...opts,
+        surface,
+        effectiveContextWindow: 16_384,
+        onCapTrim: (event) => trims.push(event),
+      });
+      expect(trims).toHaveLength(1);
+      expect(small.allowlist!.size).toBeLessThan(full.allowlist!.size);
+      for (const tool of [
+        'read_file',
+        'list_dir',
+        'grep_files',
+        'find_files',
+        'write_file',
+        'replace_in_file',
+        'append_to_file',
+        'ask_user_question',
+      ]) {
+        expect(small.allowlist?.has(tool), tool).toBe(full.allowlist?.has(tool));
+      }
     }
   });
 

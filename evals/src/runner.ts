@@ -11,6 +11,7 @@ import {
   type SessionTelemetryListResponse,
   type Task,
   ds4FitsFullResidency,
+  securityPolicyForLevel,
 } from '@bendyline/gezel';
 import { type GezelClient, systemSharedAssetsDir } from '@bendyline/gezel-client/node';
 import { startAutoAnswerer } from './auto-answer.ts';
@@ -956,6 +957,7 @@ export async function runTrial(
     ...(opts.retrieval ? { relevanceModel: opts.retrieval.relevanceModel ?? null } : {}),
     ...(opts.taskStrategy ? { taskStrategy: opts.taskStrategy } : {}),
     ...(scenario.memoryExtraction ? { memoryExtraction: true } : {}),
+    ...(scenario.agentShell ? { unattendedDaemon: true } : {}),
   });
   if (whisperBin) {
     mergedExtraEnv.GEZEL_WHISPER_SERVER_BIN = whisperBin;
@@ -1397,6 +1399,9 @@ export async function runTrial(
             },
           }
         : {}),
+      // A shell of its own (`run_command`) exists only at Unrestricted. The
+      // trial home is throwaway, as above.
+      ...(scenario.agentShell ? { securityPolicy: securityPolicyForLevel('free') } : {}),
       firstRunCompleted: true,
     });
     // Ask the configured daemon whether its own KV choice admits the launch
@@ -2081,8 +2086,14 @@ export function evalDaemonEnvForTrial(opts: {
   taskStrategy?: TrialOptions['taskStrategy'];
   /** See {@link EvalScenario.memoryExtraction}: leave the post-turn extraction on. */
   memoryExtraction?: boolean;
+  /**
+   * Run the daemon as `gezel run --unattended` does (`GEZEL_UNATTENDED`): no
+   * scheduler, night work, indexing or downloads beside the request.
+   */
+  unattendedDaemon?: boolean;
 }): NodeJS.ProcessEnv {
   return {
+    ...(opts.unattendedDaemon ? { GEZEL_UNATTENDED: '1' } : {}),
     ...(opts.memoryExtraction ? {} : { GEZEL_DISABLE_MEMORY_EXTRACTION: '1' }),
     ...(opts.taskStrategy ? { GEZEL_DISABLE_TIER_COLLAPSE: '1' } : {}),
     // A few workflow evals seed the exact connector corpus they grade before
@@ -2780,6 +2791,13 @@ export function readCapacityDenialFromLog(daemonLogPath?: string): string | null
   return match?.[0] ?? null;
 }
 
+/**
+ * The actionable overflow a turn ends on. The daemon said "On-device model …"
+ * until the local loop moved to core, and "The model …" since: both, or every
+ * overflow after that rename read as unrecognized.
+ */
+const OVERFLOW_MESSAGE = String.raw`(?:On-device|The) model ran out of working memory: [^\n]+`;
+
 export function readContextOverflowFromLog(daemonLogPath?: string): string | null {
   if (!daemonLogPath || !existsSync(daemonLogPath)) return null;
   let text: string;
@@ -2788,7 +2806,7 @@ export function readContextOverflowFromLog(daemonLogPath?: string): string | nul
   } catch {
     return null;
   }
-  const actionable = text.match(/On-device model ran out of working memory: [^\n]+/);
+  const actionable = text.match(new RegExp(OVERFLOW_MESSAGE));
   if (actionable) return actionable[0]!;
   const raw = text.match(
     /request \(([\d,]+) tokens\) exceeds the available context size \(([\d,]+) tokens\)/,
@@ -2823,16 +2841,22 @@ export function readContextOverflowEventsFromLog(
   if (!text.includes('runSend#')) return null;
   return [
     ...text.matchAll(
-      /runSend#([0-9a-f]{8}) EXIT throw afterMs=\d+ (On-device model ran out of working memory: [^\n]+)/g,
+      new RegExp(
+        String.raw`runSend#([0-9a-f]{8}) EXIT throw afterMs=\d+ (${OVERFLOW_MESSAGE})`,
+        'g',
+      ),
     ),
   ].map((match) => ({ sessionPrefix: match[1]!, reason: match[2]! }));
 }
 
 /**
- * The overflow that ends this trial, if any. For a scenario that names its
- * own tasks, only an overflow in one of their sessions does; `foreign`
- * remembers the sessions already judged to be elsewhere, so each is logged
- * once and looked up once.
+ * The overflow that ends this trial, if any: a turn that ended on one, read
+ * from turn exit lines, never an engine refusal the session recovered from
+ * (a many-fixes trial was ended 0.3 s after its session cut a tool result and
+ * the engine took the retry, 2026-12-10). For a scenario that names its own
+ * tasks, only an overflow in one of their sessions does; `foreign` remembers
+ * the sessions already judged to be elsewhere, so each is logged once and
+ * looked up once. A log without turn lines falls back to any overflow line.
  */
 export async function trialContextOverflow(
   scenario: EvalScenario,
@@ -2842,9 +2866,9 @@ export async function trialContextOverflow(
   log: (line: string) => void,
 ): Promise<string | null> {
   const own = scenario.ownTasks ? await scenario.ownTasks(ctx).catch(() => null) : null;
-  if (!own || own.taskRefs.length === 0) return readContextOverflowFromLog(daemonLogPath);
   const events = readContextOverflowEventsFromLog(daemonLogPath);
   if (events === null) return readContextOverflowFromLog(daemonLogPath);
+  if (!own || own.taskRefs.length === 0) return events[0]?.reason ?? null;
   const pending = events.filter((event) => !foreign.has(event.sessionPrefix));
   if (pending.length === 0) return null;
   const { sessions } = await ctx.client.listChatSessions({ projectId: own.projectId });

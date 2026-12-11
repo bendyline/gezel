@@ -118,7 +118,12 @@ import {
   ensureRunServerModel,
   planRunModel,
 } from '../run-model.js';
-import { allowRunEdits, unattendedRequested } from '../run-options.js';
+import {
+  allowRunEdits,
+  runErrorExitCode,
+  runTimeLimitMs,
+  unattendedRequested,
+} from '../run-options.js';
 import { RunProgress } from '../run-progress.js';
 import { resolveRunPrompt } from '../run-prompt.js';
 import { canOfferRunSetup, checkRunReadiness } from '../run-readiness.js';
@@ -853,6 +858,7 @@ interface RunCommandOptions extends RunModelOptions {
   unattended?: boolean;
   allowEdits?: boolean;
   trajectory?: string;
+  timeLimit?: string;
 }
 
 program
@@ -890,6 +896,10 @@ program
     '--trajectory <path>',
     'keep a record of every turn and write it to this file as ATIF JSON, updated as the run goes',
   )
+  .option(
+    '--time-limit <duration>',
+    'with --unattended: how long the run may take (90s, 15m, 1h). Gezel tells the model, reminds it as time runs down, and stops the run at the limit (exit 124)',
+  )
   .addHelpText(
     'after',
     '\nExamples:\n  gezel run "Summarize this project"\n  gezel run "Summarize these notes" < notes.txt\n  printf \'Summarize these notes:\\nThe launch is Friday.\\n\' | gezel run -\n  gezel run - < prompt.txt\n\nA sole - reads UTF-8 stdin to EOF. Empty input is rejected.\nWith a prompt, text piped or redirected to stdin is sent after it,\nseparated by a blank line. A pipe that sends nothing within a moment is\nleft unread; use - to wait for a slow one.\nReplies go to stdout; diagnostics go to stderr.\nWith no model set up yet, a run in a terminal first offers to download one,\nthen runs the prompt. An unattended run asks nothing: add --download to\nfetch a missing model, and --allow-edits to let it change the folder.',
@@ -902,8 +912,10 @@ program
     // settings; the session is unattended either way.
     const unattended = opts.unattended === true || unattendedRequested(process.env);
     let modelPlan: RunModelPlan;
+    let timeLimitMs: number | undefined;
     try {
       modelPlan = planRunModel(opts, process.env);
+      timeLimitMs = runTimeLimitMs(opts.timeLimit, unattended);
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));
       process.exitCode = 2;
@@ -998,6 +1010,7 @@ program
         projectId,
         oneShot: true,
         ...(unattended ? { unattended: true } : {}),
+        ...(timeLimitMs ? { timeLimitMs } : {}),
         ...(chosenModel ? { model: chosenModel } : {}),
         ...(opts.effort ? { reasoningEffort: opts.effort } : {}),
         ...(opts.trajectory ? { recordTrajectory: true } : {}),
@@ -1012,7 +1025,7 @@ program
       await client.sendToChatSession(session.id, prompt);
       const reply = new RunOutput((text) => process.stdout.write(text));
       const progress = new RunProgress((text) => process.stderr.write(text));
-      let errored = false;
+      const errors: string[] = [];
       for await (const ev of streamChatEvents({
         url: client.sessionEventsUrl(session.id),
         headers: client.authHeader(),
@@ -1037,12 +1050,12 @@ program
         } else if (ev.type === 'error') {
           progress.settle();
           console.error(`\n${ev.error}`);
-          errored = true;
+          errors.push(ev.error);
         }
       }
       progress.settle();
       if (reply.finish()) process.stdout.write('\n');
-      if (errored) process.exitCode = 1;
+      if (errors.length > 0) process.exitCode = runErrorExitCode(errors);
       await trajectory?.final(true);
     } finally {
       removeSignalCleanup?.();

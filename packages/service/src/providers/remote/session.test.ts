@@ -6,7 +6,15 @@ import {
 import { ProviderQueue } from '@bendyline/gezel-inference/internal/providers/queue';
 import { describe, expect, it } from 'vitest';
 import type { McpBridgePool } from '../mcp-bridge-pool.js';
-import { RemoteSession } from './session.js';
+import { RemoteSession, remoteToolRoundLimit } from './session.js';
+
+describe('remoteToolRoundLimit', () => {
+  it('keeps the short bound for an ordinary turn and gives an unattended one its rounds', () => {
+    expect(remoteToolRoundLimit()).toBe(24);
+    expect(remoteToolRoundLimit(1000)).toBe(1000);
+    expect(remoteToolRoundLimit(5000)).toBe(1000);
+  });
+});
 
 /** Build a Response whose body streams the given frames as SSE `data:` events. */
 function sseResponse(frames: unknown[]): Response {
@@ -47,6 +55,47 @@ function fakeBridge(
 }
 
 describe('RemoteSession', () => {
+  it("asks B for the reduced budget after a tool result, and carries B's cut-off reply", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const passes = [
+      [
+        {
+          type: 'tool_call',
+          calls: [{ id: 't1', name: 'read_file', arguments: JSON.stringify({ path: 'a.txt' }) }],
+        },
+        { type: 'done' },
+      ],
+      [
+        { type: 'delta', text: 'Let me fix them all:' },
+        { type: 'done', cutOff: true },
+      ],
+      [{ type: 'delta', text: 'Fixed.' }, { type: 'done' }],
+    ];
+    const session = new RemoteSession({
+      baseUrl: 'https://b',
+      token: 'tok',
+      fetch: (async (_url: string, init: { body: string }) => {
+        bodies.push(JSON.parse(init.body));
+        return sseResponse(passes.shift() ?? []);
+      }) as unknown as typeof fetch,
+      queue: new ProviderQueue({ concurrency: 1 }),
+      bridges: fakeBridge({ read_file: async () => 'contents of a.txt' }),
+      systemMessage: 'sys',
+      model: 'llama-cpp:big',
+      priorMessages: [],
+      numCtx: 32_768,
+      timeoutMs: 60_000,
+    });
+
+    await session.sendAndWait('Fix the bugs.', { reducedStepThinking: true });
+    expect(bodies.map((body) => body.reducedThinking)).toEqual([undefined, true]);
+    expect(session.lastTurnCutOff).toBe(true);
+
+    await session.sendAndWait('Go on.');
+    expect(bodies[2]?.reducedThinking).toBeUndefined();
+    expect(session.lastTurnCutOff).toBe(false);
+  });
+
   it('prepares the exact user-owned prompt and posts it to the broker warm endpoint', async () => {
     let request:
       | { url: string; authorization: string | null; body: Record<string, unknown> }

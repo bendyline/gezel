@@ -3,6 +3,7 @@ import {
   DEFAULT_SANDBOX_COPILOT,
   DEFAULT_SECURITY_LEVEL,
   SECURITY_PRESETS,
+  SECURITY_PRESET_LEVELS,
   classifySecurityLevel,
   projectManagedWorkspaceWritable,
   projectManagedWorkspaceWritePolicy,
@@ -85,12 +86,71 @@ describe('resolveSecurityPolicy', () => {
   });
 
   it('allows a CLI agent its own shell only under free, the default level included', () => {
-    const at = (level: 'super-lockdown' | 'lockdown' | 'free') =>
+    const at = (level: 'super-lockdown' | 'lockdown' | 'connected' | 'free') =>
       resolveSecurityPolicy({ securityPolicy: securityPolicyForLevel(level) }).allowAgentShell;
     expect(at('super-lockdown')).toBe(false);
     expect(at('lockdown')).toBe(false);
+    expect(at('connected')).toBe(false);
     expect(at('free')).toBe(true);
     expect(resolveSecurityPolicy({}).allowAgentShell).toBe(false);
+  });
+
+  it('opens internet services at connected and keeps everything that runs as the person shut', () => {
+    const resolved = resolveSecurityPolicy({ securityPolicy: securityPolicyForLevel('connected') });
+    expect(resolved.level).toBe('connected');
+    expect(resolved.allowExternalServices).toBe(true);
+    expect(resolved.allowMail).toBe(true);
+    expect(resolved.allowFileEdits).toBe(true);
+    expect(resolved.allowScriptExecution).toBe(true);
+    expect(resolved.allowAgentShell).toBe(false);
+    expect(resolved.allowNonBuiltinToolsets).toBe(false);
+    expect(resolved.allowPackageScriptExecution).toBe(false);
+    expect(resolved.allowPackageScriptEdits).toBe(false);
+  });
+
+  it('keeps the shell a switch of its own, with edits and scripts under it', () => {
+    const custom = (over: Partial<ReturnType<typeof securityPolicyForLevel>>) =>
+      resolveSecurityPolicy({
+        securityPolicy: { ...securityPolicyForLevel('lockdown'), level: 'custom', ...over },
+      });
+    // A shell without web services or package scripts.
+    const shellOnly = custom({ allowAgentShell: true });
+    expect(shellOnly.allowAgentShell).toBe(true);
+    expect(shellOnly.allowNonBuiltinToolsets).toBe(true);
+    expect(shellOnly.allowExternalServices).toBe(false);
+    // Everything else at Unrestricted, and no shell.
+    const noShell = resolveSecurityPolicy({
+      securityPolicy: {
+        ...securityPolicyForLevel('free'),
+        level: 'custom',
+        allowAgentShell: false,
+      },
+    });
+    expect(noShell.allowAgentShell).toBe(false);
+    expect(noShell.allowNonBuiltinToolsets).toBe(false);
+    expect(noShell.allowPackageScriptExecution).toBe(true);
+    // A shell does what scripts and edits do, so it needs both.
+    expect(custom({ allowAgentShell: true, allowScriptExecution: false }).allowAgentShell).toBe(
+      false,
+    );
+    expect(custom({ allowAgentShell: true, allowFileEdits: false }).allowAgentShell).toBe(false);
+  });
+
+  it('gives a policy saved before the shell switch the shell and tool servers it had', () => {
+    const legacy = (over: Record<string, boolean>, level: 'free' | 'custom' = 'custom') => {
+      const { allowAgentShell: _drop, ...rest } = securityPolicyForLevel('free');
+      return resolveSecurityPolicy({ securityPolicy: { ...rest, level, ...over } });
+    };
+    expect(legacy({}, 'free').allowAgentShell).toBe(true);
+    expect(legacy({}, 'free').allowNonBuiltinToolsets).toBe(true);
+    // Package scripts off took the shell with them, and left tool servers on.
+    const noPackageScripts = legacy({ allowPackageScriptExecution: false });
+    expect(noPackageScripts.allowAgentShell).toBe(false);
+    expect(noPackageScripts.allowNonBuiltinToolsets).toBe(true);
+    // Services off took both.
+    const noServices = legacy({ allowExternalServices: false });
+    expect(noServices.allowAgentShell).toBe(false);
+    expect(noServices.allowNonBuiltinToolsets).toBe(false);
   });
 
   it('derives the package-script switches for a policy saved before they existed', () => {
@@ -250,9 +310,23 @@ describe('provider-native workspace access', () => {
 
 describe('classifySecurityLevel', () => {
   it('round-trips each preset', () => {
-    for (const level of ['super-lockdown', 'lockdown', 'free'] as const) {
+    expect(SECURITY_PRESET_LEVELS).toEqual(['super-lockdown', 'lockdown', 'connected', 'free']);
+    for (const level of SECURITY_PRESET_LEVELS) {
       expect(classifySecurityLevel(SECURITY_PRESETS[level])).toBe(level);
+      expect(
+        classifySecurityLevel(
+          securityCapabilitiesOf(
+            resolveSecurityPolicy({ securityPolicy: securityPolicyForLevel(level) }),
+          ),
+        ),
+      ).toBe(level);
     }
+  });
+
+  it('reads Unrestricted without the shell as custom', () => {
+    expect(classifySecurityLevel({ ...SECURITY_PRESETS.free, allowAgentShell: false })).toBe(
+      'custom',
+    );
   });
 
   it('returns custom for an off-preset mix', () => {

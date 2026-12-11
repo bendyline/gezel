@@ -497,7 +497,7 @@ async function isSessionRouteAllowed(
     // the fields as before.
     if (
       method !== 'GET' &&
-      /^\/(?:workspace\/(?:copy-from-artifact|fetch-repo|fetch-diff|file|replace|replace-lines|patch|insert-at-marker|mkdir|rename)|npm-install|run-package-script|run-npx|run-command)\/?$/.test(
+      /^\/(?:workspace\/(?:copy-from-artifact|fetch-repo|fetch-diff|file|replace|replace-lines|patch|insert-at-marker|mkdir|rename)|npm-install|run-package-script|run-npx|run-command(?:\/(?:output|stop))?)\/?$/.test(
         rest,
       )
     ) {

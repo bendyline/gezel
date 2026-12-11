@@ -110,6 +110,27 @@ class GezelOptions(InstalledAgentOptions):
         default="free",
         description="Security level for the fresh home. Unrestricted (free) gives Gezel its shell.",
     )
+    time_limit_sec: int | None = Field(
+        default=None,
+        gt=0,
+        description=(
+            "Pass `gezel run --time-limit`: Gezel tells the model how long it has and stops "
+            "itself at the limit. Unset by default: whether a harness may tell the model the "
+            "task's time limit is the benchmark's rule, not Gezel's. Set it a little under "
+            "the task's own limit so Gezel stops first."
+        ),
+    )
+    force_behaviors: str | None = Field(
+        default=None,
+        description=(
+            "GEZEL_FORCE_BEHAVIORS for the run: comma-separated model-profile behaviors to turn "
+            "on, for an A/B arm (for example turn.unattended-verify)."
+        ),
+    )
+    remove_behaviors: str | None = Field(
+        default=None,
+        description="GEZEL_REMOVE_BEHAVIORS for the run: behaviors to turn off, for an A/B arm.",
+    )
 
 
 class GezelAgent(BaseInstalledAgent):
@@ -175,6 +196,8 @@ class GezelAgent(BaseInstalledAgent):
             flags += ["--server-type", self.options.server_type]
         if self.options.images is not None:
             flags += ["--images" if self.options.images else "--no-images"]
+        if self.options.time_limit_sec:
+            flags += ["--time-limit", f"{self.options.time_limit_sec}s"]
         return flags
 
     @override
@@ -199,6 +222,9 @@ class GezelAgent(BaseInstalledAgent):
             "GEZEL_DISABLE_MACHINE_ENGINE": "1",
             "GEZEL_DISABLE_MACHINE_SHARED": "1",
             KEY_ENV: self._get_env(KEY_ENV) or "",
+            # An A/B arm's behaviors, the same switches the in-repo eval harness uses.
+            **({"GEZEL_FORCE_BEHAVIORS": self.options.force_behaviors} if self.options.force_behaviors else {}),
+            **({"GEZEL_REMOVE_BEHAVIORS": self.options.remove_behaviors} if self.options.remove_behaviors else {}),
         }
         home = shlex.quote(self.options.home)
         copy_logs = _copy_logs(home, logs)

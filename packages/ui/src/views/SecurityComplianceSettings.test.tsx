@@ -28,7 +28,12 @@ describe('SecurityComplianceSettings', () => {
     expect(group).toHaveClass('gz-tray');
 
     const radios = screen.getAllByRole('radio');
-    expect(radios).toHaveLength(3);
+    expect(radios.map((r) => r.textContent)).toEqual([
+      'Super Lockdown',
+      'Lockdown',
+      'Connected',
+      'Unrestricted',
+    ]);
     const latched = radios.filter((r) => r.getAttribute('aria-checked') === 'true');
     expect(latched).toHaveLength(1);
     expect(latched[0]).toHaveTextContent('Lockdown');
@@ -63,7 +68,7 @@ describe('SecurityComplianceSettings', () => {
       <SecurityComplianceSettings config={configWithPolicy(custom)} onConfigChanged={vi.fn()} />,
     );
     const radios = screen.getAllByRole('radio');
-    expect(radios).toHaveLength(4);
+    expect(radios).toHaveLength(5);
     const customKey = screen.getByRole('radio', { name: 'Custom' });
     expect(customKey).toBeDisabled();
     expect(customKey).toHaveAttribute('aria-checked', 'true');
@@ -98,6 +103,62 @@ describe('SecurityComplianceSettings', () => {
     });
     await waitFor(() => expect(onConfigChanged).toHaveBeenCalled());
     expect(screen.queryByText(/^saved$/i)).not.toBeInTheDocument();
+  });
+
+  it('describes Connected as the internet without anything that runs as you', async () => {
+    vi.mocked(api.updateConfig).mockImplementation(async (patch) =>
+      configWithPolicy(patch.securityPolicy),
+    );
+    render(
+      <SecurityComplianceSettings
+        config={configWithPolicy(securityPolicyForLevel('connected'))}
+        onConfigChanged={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('radio', { name: 'Connected' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.getByText(/Nothing runs as you/)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /External services/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Run commands as you/ })).not.toBeChecked();
+  });
+
+  it('runs commands as you without packaging it with anything else, and drops it with scripts', async () => {
+    vi.mocked(api.updateConfig).mockClear();
+    vi.mocked(api.updateConfig).mockImplementation(async (patch) =>
+      configWithPolicy(patch.securityPolicy),
+    );
+    const { rerender } = render(
+      <SecurityComplianceSettings
+        config={configWithPolicy(securityPolicyForLevel('lockdown'))}
+        onConfigChanged={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('checkbox', { name: /Run commands as you/ }));
+    const { level: _lockdown, ...lockdownCaps } = securityPolicyForLevel('lockdown');
+    await waitFor(() => {
+      expect(api.updateConfig).toHaveBeenCalledWith({
+        securityPolicy: { level: 'custom', ...lockdownCaps, allowAgentShell: true },
+      });
+    });
+
+    const withShell = { ...securityPolicyForLevel('free'), level: 'free' as const };
+    rerender(
+      <SecurityComplianceSettings config={configWithPolicy(withShell)} onConfigChanged={vi.fn()} />,
+    );
+    await userEvent.click(screen.getByRole('checkbox', { name: /Execute scripts/ }));
+    const { level: _free, ...freeCaps } = securityPolicyForLevel('free');
+    await waitFor(() => {
+      expect(api.updateConfig).toHaveBeenLastCalledWith({
+        securityPolicy: {
+          level: 'custom',
+          ...freeCaps,
+          allowScriptExecution: false,
+          allowAgentShell: false,
+        },
+      });
+    });
   });
 });
 

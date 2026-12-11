@@ -32,9 +32,15 @@ export const SECURITY_LEVEL_PRESETS: ReadonlyArray<SecurityLevelPreset> = [
     recommended: true,
   },
   {
+    id: 'connected',
+    label: 'Connected',
+    description:
+      'Lockdown, plus the internet: Gezel can search and read the web, send email and post through the connections you set up, and connectors keep themselves up to date in the background. Each of these goes through a tool of Gezel’s own that checks it and records it.\n\nNothing runs as you: no shell, no third-party tool servers, no package scripts. Choose it when you want help with the web and your accounts, and have no use for a terminal.',
+  },
+  {
     id: 'free',
     label: 'Unrestricted',
     description:
-      'Everything: internet research, the full toolset gallery, cloud providers, scripts and package scripts, file edits, and a shell for every gezel that runs commands as you. The most capable posture — choose it when you trust the work and the models doing it.',
+      'Everything: internet research, the full toolset gallery, cloud providers, scripts and package scripts, file edits, and a shell that runs commands as you. The most capable posture — choose it when you trust the work and the models doing it.',
   },
 ];

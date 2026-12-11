@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import {
   ApplyPatchToProjectWorkspaceFileRequestSchema,
   ApplyProjectTypeRequestSchema,
+  CommandRunReadRequestSchema,
+  CommandRunStopRequestSchema,
   CopyArtifactToWorkspaceRequestSchema,
   CreateProjectRequestSchema,
   CreateTypedProjectRequestSchema,
@@ -126,6 +128,7 @@ import {
 } from '../../workspace/npm.js';
 import { runWorkspaceScript } from '../../workspace/runner.js';
 import { checkPlaywrightApproval, runNpx, runPackageScript } from '../../workspace/scripts.js';
+import { readCommandRun, stopCommandRun } from '../../workspace/shell-runs.js';
 import { runAgentShellCommand, sessionShellRefusal } from '../../workspace/shell.js';
 import { isFirstPartyCaller, isOwnerCaller } from '../auth.js';
 import { CAMERA_PIXELS_WITHHELD, callerMaySeeFilePixels } from '../caller-location.js';
@@ -3022,12 +3025,55 @@ export function projectRoutes(ctx: ServiceContext): Hono {
         ...mutationActor(c, body),
         ...(body.taskRef ? { taskRef: body.taskRef } : {}),
         ...(body.stepId ? { stepId: body.stepId } : {}),
+        ...(body.background ? { background: true } : {}),
       });
       return c.json(result);
     } catch (err) {
       const mapped = mapWorkspaceError(err);
       return c.json(mapped.body, mapped.status as 400 | 403 | 500);
     }
+  });
+
+  // A command its conversation left running (workspace/shell-runs.ts): read
+  // what it printed since the last read, or stop it. Only the conversation
+  // that started it reaches it, and the same shell checks apply again, since
+  // a session may have lost its shell since it started one.
+  const commandRunCaller = async (
+    c: Context,
+    id: string,
+  ): Promise<{ sessionId: string } | { error: string; status: 400 | 403 }> => {
+    const sessionId = callerSessionId(c);
+    if (!sessionId) return { error: 'run-command is for gezel sessions', status: 403 };
+    const project = await ctx.store.getProject(id).catch(() => null);
+    const session = await ctx.chat.getSessionRecord(sessionId).catch(() => null);
+    const refused = await sessionShellRefusal({ store: ctx.store, session, project });
+    if (refused) return { error: refused, status: 403 };
+    return { sessionId };
+  };
+
+  app.post('/:id/run-command/output', async (c) => {
+    const id = c.req.param('id');
+    const parsed = CommandRunReadRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'runId is required' }, 400);
+    const caller = await commandRunCaller(c, id);
+    if ('error' in caller) return c.json({ error: caller.error }, caller.status);
+    const status = await readCommandRun({
+      runId: parsed.data.runId,
+      sessionId: caller.sessionId,
+      ...(parsed.data.waitMs ? { waitMs: parsed.data.waitMs } : {}),
+      signal: c.req.raw.signal,
+    });
+    return 'error' in status ? c.json({ error: status.error }, 404) : c.json(status);
+  });
+
+  app.post('/:id/run-command/stop', async (c) => {
+    const id = c.req.param('id');
+    const parsed = CommandRunStopRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'runId is required' }, 400);
+    const caller = await commandRunCaller(c, id);
+    if ('error' in caller) return c.json({ error: caller.error }, caller.status);
+    const status = await stopCommandRun({ runId: parsed.data.runId, sessionId: caller.sessionId });
+    return 'error' in status ? c.json({ error: status.error }, 404) : c.json(status);
   });
 
   return app;

@@ -114,6 +114,12 @@ export interface SendAndWaitOpts {
    */
   unattended?: boolean;
   /**
+   * A note from the runtime to add after the next tool result, when one is
+   * due (a run's time limit: `timeBudgetNotes`). Called once per tool
+   * result; the loops append what it returns with `withRuntimeNote`.
+   */
+  runtimeNote?: () => string | undefined;
+  /**
    * Receives the turn as the model saw it (`TurnTraceEvent`): every message
    * added to the transcript, and each engine call's timing and token counts.
    * A session asked to record its trajectory passes it; providers that do
@@ -178,6 +184,13 @@ export interface SendAndWaitOpts {
    * is every other turn.
    */
   reducedThinking?: boolean;
+  /**
+   * Think less between tool steps: the turn's first request keeps the
+   * session's thinking budget, and each request after a tool result runs at
+   * `reducedThinkingBudget` of it. Set for unattended sessions under
+   * `turn.step-thinking`. Engines with no thinking budget ignore it.
+   */
+  reducedStepThinking?: boolean;
   /**
    * Ties this turn's prompt cache to earlier turns of one conversation when
    * the turn has no `queue.sessionId`. A turn run for an app is kept out of
@@ -303,6 +316,13 @@ export interface LLMSession {
     readonly reason: 'stop' | 'length';
     readonly maxTokens?: number;
   } | null;
+  /**
+   * Whether the last `sendAndWait` ended on a reply cut off at the length
+   * limit (the reply cap, or a window the reply itself filled) with no tool
+   * call: a turn that stopped mid-sentence rather than one that finished.
+   * An unattended send goes on past it. Absent means the engine does not say.
+   */
+  readonly lastTurnCutOff?: boolean;
   /**
    * Cheap estimate of the complete prompt currently held by this session,
    * including system bands, prior messages, and tool schemas.

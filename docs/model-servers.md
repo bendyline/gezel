@@ -31,6 +31,32 @@ the name is a label. A catalog lookup tries the whole id, then the text after
 the last slash, so a server's `qwen3.8:27b` finds its catalog entry by Ollama
 tag and gets its tuning and behaviors.
 
+When neither matches, the model borrows the settings of the catalog entry for
+the same model by name (`resolveSettingsCatalogEntry` in inference
+`catalog-model-config.ts`, `findSettingsDonorByName` in core
+`model-import/manifest.ts`). Both names are reduced to the model: last path
+segment, lowercased, `:` and `_` read as `-`, and build endings such as
+`-gguf`, `-fp8`, `-awq`, `-4bit` or `-q4_k_m` dropped. Size and variant stay,
+so `Qwen/Qwen4-35B-A3B` gets `qwen4-35b-a3b-q4`'s sampling, reply cap and
+reasoning setup, while `Qwen4-Coder-35B-A3B` or `Qwen4-14B` get nothing. Two
+entries from different upstream repos that share a name, or entries for
+different sizes, lend nothing. Only this provider borrows by name, and never
+engine launch settings. Before this, an id the catalog did not spell exactly
+ran with no settings at all: no sampling, no reply cap, no thinking setup.
+
+Builds of one model do not always share settings: in Gilde 0.3.18 Qwen 3.8
+27B's Q4 runs at low reasoning effort with a measured task strategy, its Q8 at
+xhigh and its other builds at medium. So the build the name states wins
+(`modelBuildBits`: `Q8_0`, `FP8` and `8bit` are 8 bits), else the Q4, the
+standard build the catalog measures; before this the alphabetically first
+build lent its settings, which gave `qwen3.8:27b` the 1-bit build's.
+
+Settings → Model servers says under each model which entry it borrows from,
+or that Gezel has none and the server's defaults decide its sampling and how
+long a reply may be (`modelSettingsFrom` on the server view). A session on a
+model that matches nothing says so once per daemon ("Gezel has no settings
+for …").
+
 Removing a server deletes its key, clears `defaultModel['openai-compatible']`
 when it named that server, and drops its `modelTuning` entries. A gezel still
 pinned to it gets "The model server … is no longer set up".

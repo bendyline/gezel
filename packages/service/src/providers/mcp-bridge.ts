@@ -157,6 +157,8 @@ export const TOOL_TIMEOUT_MS: Record<string, number> = {
   // `run_command`: just past its own 60-minute ceiling, so the route's
   // timeout (which stops the process tree) always reports first.
   run_command: 61 * 60 * 1000,
+  // Waits up to 10 minutes for a command it left running (shell-runs.ts).
+  read_command_output: 11 * 60 * 1000,
   npm_install: 10 * 60 * 1000,
   extract_archive: 10 * 60 * 1000,
   render_image: 10 * 60 * 1000,

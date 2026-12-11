@@ -778,6 +778,7 @@ export function v1RemoteRoutes(ctx: EngineContext): Hono {
           ...(body.classifierText !== undefined && !continueFromToolResult
             ? { classifierText: body.classifierText }
             : {}),
+          ...(body.reducedThinking ? { reducedThinking: true } : {}),
           ...(body.attachments && body.attachments.length > 0
             ? {
                 attachments: body.attachments.map((a) => ({
@@ -793,7 +794,7 @@ export function v1RemoteRoutes(ctx: EngineContext): Hono {
         if (calls.length > 0) send({ type: 'tool_call', calls });
         const reasoning = session.getLastTurnReasoning?.();
         if (reasoning) send({ type: 'reasoning', text: reasoning });
-        await write({ type: 'done' });
+        await write({ type: 'done', ...(session.lastTurnCutOff ? { cutOff: true } : {}) });
       } catch (err) {
         const unavailable = remoteAvailabilityFailure(err);
         const requestId = unavailable ? randomUUID() : undefined;

@@ -121,6 +121,13 @@ const SCOPED_DEFAULT_BEHAVIORS: ReadonlyArray<{
   // note took that from 6/30 to 2/30. On Gemma every wording tried cost it
   // correct status answers or doubled its answer time, so it stays off there.
   { id: 'prompt.work-options-question-note', tiers: ['small'], families: ['qwen'] },
+  // Unattended sends think on a quarter of the budget after a tool result.
+  // Qwen 3.6 35B-A3B (medium, budget 6,144): passes equal on the unattended
+  // suite with output tokens -45%, and long-write passed for the first time
+  // with 104k tokens decoded instead of 245k (2026-12-10). On Qwen 3.5 9B
+  // (small, budget 2,048, so 512 after a tool result) it saved 13% of output
+  // and lost a pass, so small stays off. Never measured on `tiny` or `large`.
+  { id: 'turn.step-thinking', tiers: ['medium'] },
 ];
 
 function scopedDefaultsFor(tier: ModelTier, family: ModelFamily | undefined): BehaviorId[] {

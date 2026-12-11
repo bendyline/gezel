@@ -362,6 +362,8 @@ export const CONDITIONALLY_REGISTERED_TOOLS = {
   // kept on this computer (the chat manager sets GEZEL_AGENT_SHELL; the
   // route checks every rule again). ADR 0039.
   run_command: { envVar: 'GEZEL_AGENT_SHELL', envValue: '1', modelFacing: true },
+  read_command_output: { envVar: 'GEZEL_AGENT_SHELL', envValue: '1', modelFacing: true },
+  stop_command: { envVar: 'GEZEL_AGENT_SHELL', envValue: '1', modelFacing: true },
 } as const;
 
 /**

@@ -325,9 +325,11 @@ export const BUILTIN_TOOLSETS: BuiltinToolsetGroup[] = [
     id: 'code-execution',
     name: 'Code Execution',
     description:
-      'Run Node scripts, npm install, run package scripts, invoke npx. Sandboxed to the project workspace. At Unrestricted, also run shell commands as you (`run_command`).',
+      'Run Node scripts, npm install, run package scripts, invoke npx. Sandboxed to the project workspace. Where the security settings let gezels run commands as you (Unrestricted), also run shell commands (`run_command`, with `read_command_output` and `stop_command` for those left running).',
     tools: [
       'run_command',
+      'read_command_output',
+      'stop_command',
       'run_nodejs_script',
       'derive_file',
       'npm_install',

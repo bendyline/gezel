@@ -130,6 +130,10 @@ const ARG_KEY_NORMALIZERS: Record<
   // of one file between edits (Terminal-Bench, 2026-12-08). An unchanged file
   // read again still counts.
   read_file: (args, output) => ({ ...args, output: outputKey(output) }),
+  // Waiting on a long build is the same call again and again. Each answer says
+  // how long the command has run, so only an answer that did not change at
+  // all (a finished command read twice) is a repeat.
+  read_command_output: ({ runId }, output) => ({ runId, output: outputKey(output) }),
   // Retrieval loops often paraphrase the query while returning the same
   // source set. Keying only on raw args let those loops run indefinitely.
   // Stable source handles are the actual progress signal; an empty result is
@@ -155,6 +159,11 @@ export interface ToolRepeatResult {
 
 export class ToolRepeatTracker {
   private readonly counts = new Map<string, number>();
+  /** Each key's results as the model was shown them; see {@link noteShown}. */
+  private readonly shown = new Map<
+    string,
+    Array<{ message: { content?: unknown }; content: unknown }>
+  >();
   /** Commands and scripts run so far this turn. */
   private runs = 0;
   private readonly softWarningAt: number;
@@ -182,9 +191,8 @@ export class ToolRepeatTracker {
     // some thirty compiles and test runs between them and was stopped as
     // making no progress (Qwen4, Terminal-Bench, 2026-12-08). A command rerun
     // with an unchanged result still counts in its own key.
-    const runEpoch = WRITES_COUNTED_SINCE_A_RUN.has(toolName) ? `@run${this.runs}` : '';
+    const key = this.keyFor(toolName, args, output);
     if (RUN_TOOL_NAMES.has(toolName)) this.runs += 1;
-    const key = `${toolName}:${stringifyArgs(toolName, args, output)}${runEpoch}`;
     const count = (this.counts.get(key) ?? 0) + 1;
     this.counts.set(key, count);
     if (RETRIEVAL_TOOL_NAMES.has(toolName) && count >= 4) {
@@ -239,6 +247,54 @@ export class ToolRepeatTracker {
       };
     }
     return { output, shouldAbort: false, count };
+  }
+
+  /** The key the next `recordCall` with these values counts under. */
+  keyFor(toolName: string, args: unknown, output: string): string {
+    const runEpoch = WRITES_COUNTED_SINCE_A_RUN.has(toolName) ? `@run${this.runs}` : '';
+    return `${toolName}:${stringifyArgs(toolName, args, output)}${runEpoch}`;
+  }
+
+  /**
+   * Stop counting a call whose earlier results the model no longer has: the
+   * runtime condensed or folded them to make room. Reading the file again is
+   * then how the model gets it back, not a loop. In a 32k window nearly every
+   * read was condensed by the next call, and a 35B fixing 26 functions was
+   * stopped four times for re-reading lib files it could no longer see, each
+   * time told "you already have what you need" (many-fixes, 2026-12-10).
+   */
+  forget(key: string): void {
+    this.counts.delete(key);
+  }
+
+  /**
+   * Note the message that shows the model a call's result, under the key
+   * {@link keyFor} gave for the call. Read by {@link forgetIfOutOfView}.
+   */
+  noteShown(key: string, message: { content?: unknown }): void {
+    const list = this.shown.get(key) ?? [];
+    list.push({ message, content: message.content });
+    this.shown.set(key, list);
+  }
+
+  /**
+   * {@link forget} a call once none of its earlier results is in view: each
+   * message noted for it was condensed (its content changed) or folded away
+   * (it is no longer in `messages`). Call before {@link recordCall}. A key
+   * never noted keeps its count.
+   */
+  forgetIfOutOfView(key: string, messages: readonly unknown[]): void {
+    const shown = this.shown.get(key);
+    if (!shown || shown.length === 0) return;
+    if (
+      shown.some(
+        (entry) => entry.message.content === entry.content && messages.includes(entry.message),
+      )
+    ) {
+      return;
+    }
+    this.forget(key);
+    this.shown.delete(key);
   }
 
   /**

@@ -50,8 +50,12 @@ Any OpenAI-compatible server reachable from the task containers. With
 llama.cpp's server on the host:
 
 ```bash
-llama-server -m <model.gguf> --host 0.0.0.0 --port 8091 -c 65536 --jinja --parallel 1
+llama-server -m <model.gguf> --alias <catalog id> --host 0.0.0.0 --port 8091 -c 65536 --jinja --parallel 1
 ```
+
+`--alias` serves the model under its Gezel catalog id (for example
+`qwen4-35b-a3b-q4`), so the run gets that model's settings (see the end of this
+page).
 
 Containers reach the host as `host.docker.internal`. Pass the window you
 started the server with as `context_window`: Gezel compacts against it.
@@ -128,9 +132,16 @@ host, with the same limits.
 | `home` | `/tmp/gezel-home` | `GEZEL_HOME` in the container, wiped before each run |
 | `security_level` | `free` | The fresh home's security level |
 | `images` | the server's report | `true` or `false`: whether Gezel shows the model pictures. A llama.cpp server started with `--mmproj` reports this itself; set it for a server that does not |
+| `time_limit_sec` | unset | Passes `gezel run --time-limit`: Gezel names the limit to the model, reminds it as time runs down, and stops itself at the limit. Off by default, because whether a harness may tell the model the task's limit is the benchmark's rule. Set it a little under the task's own limit |
+| `force_behaviors` / `remove_behaviors` | unset | `GEZEL_FORCE_BEHAVIORS` / `GEZEL_REMOVE_BEHAVIORS` for the run, for an A/B arm (for example `force_behaviors=turn.unattended-verify`) |
 
-`--effort` is passed on, but a model on a server does not receive it yet: Gezel
-sends the reasoning setting from the model's catalog entry (with `server_type=llama-cpp`)
-or none (`generic`). Qwen4's template, for one, accepts only `xhigh`, `high`, `low`
-and `off`. Gezel's version comes from the bundle (`0.0.0` for a build from a
-checkout).
+Gezel uses the model's catalog settings (sampling, reply cap, reasoning) only
+when the id you pass with `-m` is the catalog's own, such as `qwen4-35b-a3b-q4`.
+Serve the model under that name (`llama-server --alias qwen4-35b-a3b-q4`); an
+id Gezel does not know runs with the server's defaults. `--effort` reaches the
+model: with `server_type=llama-cpp` (or `vllm`) as the template's own depth
+setting, at the nearest level the catalog lists for it, and as the standard
+`reasoning_effort` field on a `generic` server. Qwen4's template accepts only
+`xhigh`, `high`, `low` and `off`; until the Gilde pin carries those levels,
+`low` and `medium` map to `high`. Gezel's version comes from the bundle (`0.0.0` for a
+build from a checkout).

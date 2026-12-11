@@ -29,7 +29,10 @@ import {
 import { ChatEventBus } from './events.js';
 import { ChatManager, catchUpCandidate } from './manager.js';
 import { turnCancelReasonOf } from './turn-cancel-marker.js';
-import { UNATTENDED_GUARD_STOP_RECOVERIES } from './unattended-guard-stop.js';
+import {
+  UNATTENDED_CUT_OFF_RECOVERIES,
+  UNATTENDED_GUARD_STOP_RECOVERIES,
+} from './unattended-guard-stop.js';
 
 describe('consultationIdleTimeoutMsForModel', () => {
   it('protects DS4 and frontier local models from too-short caller guesses', () => {
@@ -389,7 +392,22 @@ describe('ChatManager — send + persistence', () => {
     expect(await shellEnvOfNextSession()).toEqual({ env: undefined, named: false });
     await store.writeConfig({
       provider: 'copilot',
+      securityPolicy: securityPolicyForLevel('connected'),
+    });
+    expect(await shellEnvOfNextSession()).toEqual({ env: undefined, named: false });
+    await store.writeConfig({
+      provider: 'copilot',
       securityPolicy: securityPolicyForLevel('free'),
+    });
+    expect(await shellEnvOfNextSession()).toEqual({ env: '1', named: true });
+    // The switch by itself, at Lockdown otherwise (ADR 0040).
+    await store.writeConfig({
+      provider: 'copilot',
+      securityPolicy: {
+        ...securityPolicyForLevel('lockdown'),
+        level: 'custom',
+        allowAgentShell: true,
+      },
     });
     expect(await shellEnvOfNextSession()).toEqual({ env: '1', named: true });
   });
@@ -444,6 +462,76 @@ describe('ChatManager — send + persistence', () => {
     const attended = await manager.createSession({ gezelId: 'ada' });
     mock.scriptSendFailure(stopText, guardStop);
     await expect(manager.send(attended.id, 'fix user.cpp')).rejects.toThrow('aborting');
+  });
+
+  it('gives an unattended run its time limit: named in the prompt, noted in the turn, stopped at the end', async () => {
+    const session = await manager.createSession({
+      gezelId: 'ada',
+      unattended: true,
+      timeLimitMs: 1_500,
+    });
+    expect((await store.getSession('ada', session.id))?.timeLimitMs).toBe(1_500);
+    mock.scriptStreamThenHang('working on it');
+    await expect(manager.send(session.id, 'build it')).rejects.toThrow();
+    const create = mock.calls.filter((call) => call.kind === 'create').at(-1);
+    expect(create?.opts?.systemMessage).toContain('for this request');
+    const send = mock.calls.filter((call) => call.kind === 'send').at(-1);
+    expect(typeof send?.sendOpts?.runtimeNote).toBe('function');
+    const saved = await store.getSession('ada', session.id);
+    expect(saved?.messages.at(-1)?.content ?? '').toContain('working on it');
+    expect(JSON.stringify(saved?.messages.at(-1) ?? {})).toContain('time limit');
+
+    // Only an unattended session takes one.
+    const watched = await manager.createSession({ gezelId: 'ada', timeLimitMs: 1_500 });
+    expect(watched.timeLimitMs).toBeUndefined();
+  });
+
+  it('carries an unattended turn past a reply cut off at the length limit', async () => {
+    const unattended = await manager.createSession({ gezelId: 'ada', unattended: true });
+    mock.scriptCutOff();
+    mock.script(
+      'Now I can see all the bugs. Let me fix them all:\n\n1. **text.js** the small words',
+    );
+    mock.script('Fixed all of them; the tests pass.');
+    const reply = await manager.send(unattended.id, 'fix the bugs in lib/');
+    expect(reply.content).toBe('Fixed all of them; the tests pass.');
+    const followUp = mock.calls.filter((call) => call.kind === 'send').at(-1)?.prompt ?? '';
+    expect(followUp).toContain('cut off at the length limit');
+    expect(followUp).toContain('Do not repeat your plan.');
+
+    // At most UNATTENDED_CUT_OFF_RECOVERIES times a send.
+    for (let i = 0; i <= UNATTENDED_CUT_OFF_RECOVERIES; i += 1) {
+      mock.scriptCutOff();
+      mock.script(`Part ${i} of the plan, then`);
+    }
+    const sendsBefore = mock.calls.filter((call) => call.kind === 'send').length;
+    await manager.send(unattended.id, 'fix the rest');
+    const sends = mock.calls.filter((call) => call.kind === 'send').length - sendsBefore;
+    expect(sends).toBe(UNATTENDED_CUT_OFF_RECOVERIES + 1);
+
+    // An attended reply that was cut off is the person's to continue.
+    const attended = await manager.createSession({ gezelId: 'ada' });
+    mock.scriptCutOff();
+    mock.script('A long answer that stops');
+    const attendedReply = await manager.send(attended.id, 'explain it all');
+    expect(attendedReply.content).toBe('A long answer that stops');
+  });
+
+  it('still nudges a reply that stops short after guard stops used their own recoveries', async () => {
+    const guardStop = {
+      code: 'turn-aborted',
+      userMessage: 'The model got stuck repeating the same action, so the turn was stopped.',
+    };
+    const stopText =
+      '[llama.cpp] aborting — `run_command` failed 5 times in a row with the same output.';
+    const unattended = await manager.createSession({ gezelId: 'ada', unattended: true });
+    for (let i = 0; i < UNATTENDED_GUARD_STOP_RECOVERIES; i += 1) {
+      mock.scriptSendFailure(stopText, guardStop);
+    }
+    mock.script('Got it. I will now read the file.');
+    mock.script('Fixed and tested.');
+    const reply = await manager.send(unattended.id, 'fix user.cpp');
+    expect(reply.content).toBe('Fixed and tested.');
   });
 
   it('keeps a chosen model and provider over the gezel pin and the default', async () => {
@@ -6753,7 +6841,7 @@ describe('ChatManager — mission objectives are voorman-only context', () => {
   });
 
   it('gives a CLI agent its own shell and no-sandbox modes only at Unrestricted', async () => {
-    for (const level of ['lockdown', 'free'] as const) {
+    for (const level of ['lockdown', 'connected', 'free'] as const) {
       for (const provider of ['anthropic-cli', 'codex-cli'] as const) {
         await manager.shutdown();
         mock = new MockProvider({ name: 'copilot' });

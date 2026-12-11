@@ -285,7 +285,7 @@ import {
   parseScriptToolSpecs,
   registerScriptTools,
 } from './script-tools.js';
-import { registerShellTools } from './shell-tools.js';
+import { parseAgentShellKind, registerShellTools } from './shell-tools.js';
 import {
   BUILD_LOOP_TEMPLATE_DELIVERABLE,
   type RetargetableGateCheck,
@@ -486,6 +486,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
   // A shell of its own (ADR 0039): set only where the chat manager found the
   // security level, the folder and kept-local data all allow one.
   const agentShell = process.env.GEZEL_AGENT_SHELL === '1';
+  const agentShellKind = parseAgentShellKind(process.env.GEZEL_AGENT_SHELL_KIND);
   // Nobody will answer this session (`ChatSession.unattended`), so it gets no
   // tool that waits for the person.
   const sessionUnattended = process.env.GEZEL_SESSION_UNATTENDED === '1';
@@ -1261,7 +1262,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     return scope === 'gezel' ? gezelId : scope === 'project' ? projectId : 'user';
   }
 
-  server.tool(
+  const saveMemoryTool = server.tool(
     'save_memory',
     GEZEL_TOOL_DESCRIPTIONS.save_memory,
     SaveMemoryInputSchema.shape,
@@ -1319,6 +1320,8 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       }
     },
   );
+  // Nobody reads what an unattended run would remember (UNATTENDED_WITHHELD_TOOLS).
+  if (sessionUnattended) saveMemoryTool.remove();
 
   server.tool(
     'list_memories',
@@ -1417,6 +1420,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       ...(sessionId ? { sessionId } : {}),
       ...(receiptTaskRef ? { taskRef: receiptTaskRef } : {}),
       ...(sessionStepId ? { stepId: sessionStepId } : {}),
+      ...(agentShellKind ? { shellKind: agentShellKind } : {}),
       explainError: (err) => explainWriteFailure(err),
     });
   }

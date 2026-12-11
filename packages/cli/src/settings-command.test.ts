@@ -57,9 +57,50 @@ describe('gezel security level', () => {
         allowAppNetwork: false,
         allowPackageScriptEdits: false,
         allowPackageScriptExecution: false,
+        allowAgentShell: false,
       },
     });
     expect(lines[0]).toBe('Security level: Super Lockdown (super-lockdown)');
+  });
+
+  it('sets Connected: outside services on, nothing that runs as you', async () => {
+    const { client, lines } = await run(['set', 'connected']);
+    expect(client.updateConfig).toHaveBeenCalledWith({
+      securityPolicy: expect.objectContaining({
+        level: 'connected',
+        allowExternalServices: true,
+        allowPackageScriptExecution: false,
+        allowAgentShell: false,
+      }),
+    });
+    expect(lines[0]).toBe('Security level: Connected (connected)');
+    expect(lines.join('\n')).toMatch(/Web search, mail and other outside services\s+on/);
+    expect(lines.join('\n')).toMatch(/Run commands as you\s+off/);
+  });
+
+  it('turns running commands on by itself, without the rest of Unrestricted', async () => {
+    const command = program();
+    const updates: unknown[] = [];
+    registerSecurityCommands(command, async () => ({
+      getConfig: vi.fn().mockResolvedValue({}) as never,
+      updateConfig: vi.fn(async (patch: unknown) => {
+        updates.push(patch);
+        return {};
+      }) as never,
+    }));
+    const output = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await command.parseAsync(['security', 'run-commands', 'on', '--json'], { from: 'user' });
+    } finally {
+      output.mockRestore();
+    }
+    expect(updates[0]).toEqual({
+      securityPolicy: expect.objectContaining({
+        level: 'custom',
+        allowAgentShell: true,
+        allowExternalServices: false,
+      }),
+    });
   });
 
   it('accepts the Settings name for free and reports custom combinations as custom', async () => {

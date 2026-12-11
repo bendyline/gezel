@@ -45,6 +45,8 @@ export const CODEX_CLI_EXCLUDED_MCP_TOOLS = [
   // gate checks, and a shell run leaves none (see the Claude list's header).
   // `run_command` is Gezel's own shell, never offered beside Codex's.
   'run_command',
+  'read_command_output',
+  'stop_command',
   'npm_install',
   'run_nodejs_script',
   'run_playwright_script',

@@ -106,6 +106,7 @@ describe('resolveProfile — skeleton path (no behaviors registered yet)', () =>
       'prompt.library-recall-prelude',
       'tools.work-routing',
       'prompt.work-options-prelude',
+      'turn.step-thinking',
     ]);
   });
 
@@ -160,6 +161,15 @@ describe('resolveProfile — scoped defaults', () => {
       expect(qwen).toContain('tools.work-routing');
       expect(qwen).toContain('prompt.work-options-prelude');
       expect(qwen).not.toContain('prompt.work-options-question-note');
+    }
+  });
+
+  it('thins step thinking for medium models only', () => {
+    expect(ids('medium', 'qwen', ['prompt.tool-cookbook-condensed'])).toContain(
+      'turn.step-thinking',
+    );
+    for (const tier of ['tiny', 'small', 'large', 'cloud'] as const) {
+      expect(ids(tier, 'qwen')).not.toContain('turn.step-thinking');
     }
   });
 

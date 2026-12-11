@@ -321,6 +321,13 @@ function ServerForm({
   );
 }
 
+/** Where a server model's settings come from, as one line under it. */
+function settingsFromLine(source: { name: string } | null | undefined): string {
+  return source
+    ? `Uses Gezel's settings for ${source.name}.`
+    : "Gezel has no settings for this model, so the server's defaults decide its sampling and how long a reply may be.";
+}
+
 function ModelRow({
   server,
   modelId,
@@ -440,6 +447,9 @@ function ModelRow({
             {pressed === 'context' ? 'Finding…' : 'Find context size'}
           </button>
         </>
+      )}
+      {server.modelSettingsFrom && modelId in server.modelSettingsFrom && (
+        <p className="gz-setting-hint">{settingsFromLine(server.modelSettingsFrom[modelId])}</p>
       )}
       {pressed === 'turn' && (
         <p className="gz-setting-hint">

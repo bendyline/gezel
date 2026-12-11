@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  UNATTENDED_CUT_OFF_NUDGE,
+  UNATTENDED_CUT_OFF_RECOVERIES,
   UNATTENDED_GUARD_STOP_RECOVERIES,
+  buildUnattendedCutOffWarning,
   buildUnattendedGuardStopNudge,
   buildUnattendedGuardStopWarning,
   guardStopOf,
@@ -48,5 +51,14 @@ describe('unattended guard stops', () => {
     });
     expect(guardStopOf(stop)).toEqual({ forModel: 'for the model', forPerson: 'for the person' });
     expect(guardStopOf(new Error('other'))).toBeNull();
+  });
+
+  it('asks a cut-off reply to go on, one sentence per line, naming no tool', () => {
+    const lines = UNATTENDED_CUT_OFF_NUDGE.split('\n');
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) expect(line).not.toContain('`');
+    expect(buildUnattendedCutOffWarning(1)).toBe(
+      `The model's reply was cut off at the length limit. Gezel asked it to go on (1 of ${UNATTENDED_CUT_OFF_RECOVERIES}).`,
+    );
   });
 });

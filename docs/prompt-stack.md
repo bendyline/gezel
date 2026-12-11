@@ -370,7 +370,25 @@ while they stream.
 - **Nudges** (synthetic continuation turns after stall detection): `CONTINUATION_NUDGE`
   (described-but-stopped), `CLOSING_SUMMARY_NUDGE` (tool ran, no closing words),
   `VOORMAN_IDLE_NUDGE` / `VOORMAN_NOT_DONE_NUDGE`, plus gate-rejection and
-  deliverable-edit re-prompts from the task system.
+  deliverable-edit re-prompts from the task system. An unattended session
+  (`ChatSession.unattended`) adds three that answer for nobody being there, so they
+  do not spend the stall budget: a loop guard's stop handed back to the model
+  ([unattended-guard-stop.ts](../packages/service/src/chat/unattended-guard-stop.ts)),
+  a reply cut off at the length limit with no tool call (`LLMSession.lastTurnCutOff`,
+  reported by the llama.cpp, MLX and Ollama loops, and by a paired server through its
+  `done` frame) answered with "go on, do not repeat your
+  plan", up to twice a send, and checked before the stall heuristics, which read the
+  last paragraph and miss a reply that stopped mid-sentence,
+  and, with `turn.unattended-verify` on (off by default), one check of the work
+  against the request before a send that changed files or ran commands ends
+  ([unattended-verify.ts](../packages/service/src/chat/unattended-verify.ts)).
+  With `turn.step-thinking` on (by default for `medium` models only), an unattended
+  send's requests after a tool result think on a quarter of the thinking budget
+  (`SendAndWaitOpts.reducedStepThinking`, the gate-repair budget); the first request
+  of each send keeps all of it. A paired server gets it as `reducedThinking` on each
+  forward pass after a tool result. On Qwen 3.6 35B it halved the suite's output at
+  equal passes; on Qwen 3.5 9B, whose budget is already 2,048, it saved little, so
+  `small` stays off.
 - **Post-turn detectors** (fabrication detectors, tool-error auto-acknowledge, inline-JS
   validation) also re-prompt on this channel.
 - **Prose choice questions** take no model turn at all. A person's own chat whose reply
@@ -543,9 +561,21 @@ they compete with text for context and prefill. Measured accounting:
   tiny uses a broad cap (implementation 75, everything else 15). Small caps only
   coordinator roles, and does so **at the full curated orchestration-list length**
   (Meester 42, Voorman 38); implementation and custom roles remain uncapped. Medium and
-  large are uncapped when their admitted context is at least 49,152 tokens. If RAM-aware
-  admission clamps a coordinator below that floor, the same full-list diet activates
-  automatically; it also remains available behind `GEZEL_MEESTER_TOOL_DIET=1`. This
+  large are uncapped when their window is at least 49,152 tokens
+  (`FULL_TOOL_ROSTER_MIN_WINDOW`). **Below that window every role is capped at its curated
+  list**, whatever its tier: a coordinator at its orchestration list, an implementation
+  role at `IMPLEMENTATION_TOOL_CAP_PRIORITY`, a generator at its own list, any other role
+  at the generic ladder. The window is the one the provider gives the session: an engine's
+  post-admission window, Ollama's `num_ctx` (the session's own, else the size heuristic,
+  via `prepareContextWindow`), a model server's reported or assumed 16K, Apple's 4K. A
+  cloud provider reports none and is never capped this way. An unattended session with a
+  shell in such a window gets the shell roster (`SHELL_FOCUS_BUILTIN_TOOLS`) instead of a
+  capped kit: on 26 fixes in a 32K window that roster passed in 85 calls, and the full one
+  failed after 534. At larger windows that roster is the `tools.shell-focus` behavior, off
+  by default: it held passes equal on three sizes with 17-47% fewer input tokens, but the
+  unattended suite is coding work only, and the roster leaves out the documents, picture,
+  web and memory tools other unattended work uses. The coordinator diet also remains available at larger windows behind
+  `GEZEL_MEESTER_TOOL_DIET=1`. This
   replaced the unsafe old hand-tuned table (Meester 13,
   Voorman 22/80, unknown 30/40 across small/medium), which evicted load-bearing tools —
   the imara office-hours kickoff looped `list_projects` (priority rank 6, kept) because

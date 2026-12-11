@@ -31,11 +31,14 @@ async function toolNames(env: Record<string, string>): Promise<string[]> {
 }
 
 describe('unattended session tool server', () => {
-  it('registers ask_user_question for an ordinary session and not for an unattended one', async () => {
+  it('registers ask_user_question and save_memory for an ordinary session only', async () => {
     const ordinary = await toolNames({});
     const unattended = await toolNames({ GEZEL_SESSION_UNATTENDED: '1' });
-    expect(ordinary).toContain('ask_user_question');
-    expect(unattended).not.toContain('ask_user_question');
-    expect(ordinary.filter((name) => name !== 'ask_user_question')).toEqual(unattended);
+    const withheld = ['ask_user_question', 'save_memory'];
+    for (const name of withheld) {
+      expect(ordinary).toContain(name);
+      expect(unattended).not.toContain(name);
+    }
+    expect(ordinary.filter((name) => !withheld.includes(name))).toEqual(unattended);
   });
 });

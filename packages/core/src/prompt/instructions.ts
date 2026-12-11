@@ -381,6 +381,12 @@ export interface BuildInstructionsOptions {
    */
   unattended?: boolean;
   /**
+   * Minutes an unattended run has (`gezel run --time-limit`). Adds one
+   * sentence to the unattended note: get a complete version in place early.
+   * Stable for the whole run, so the cached prompt prefix never changes.
+   */
+  unattendedTimeLimitMinutes?: number;
+  /**
    * Shape-of-deliverable hint persisted on the session. When
    * `kind: "file"`, the consultation-mode addendum swaps its
    * "reply in chat" guidance for a file-deliverable variant
@@ -575,6 +581,20 @@ export const UNATTENDED_SHELL_NOTE =
   ' Your shell (`run_command`) runs on the computer this request is about. When it asks you to install, set up, configure or start something, do it here, at the paths and ports it names, and leave what should keep running still running when you finish. Scripts or instructions for someone else to run do not finish such a request. Before you finish, undo settings and test data you added only to check your own work.';
 
 /**
+ * Follows the unattended note when the run has a time limit. Three tasks of a
+ * Terminal-Bench pilot ran out of time without ever writing the file they
+ * were asked for, so they were graded on nothing (regex-chess after 60
+ * minutes, protein-assembly, train-fasttext; 2026-12-08). A rough version
+ * saved early would have counted for something.
+ */
+export function unattendedTimeLimitNote(minutes: number): string {
+  const whole = Math.round(minutes);
+  const amount =
+    whole < 1 ? 'less than a minute' : whole === 1 ? 'about a minute' : `about ${whole} minutes`;
+  return ` You have ${amount} for this request. Get a complete, working version of what it asks for in place early, then improve it.`;
+}
+
+/**
  * Return the first tool the craftbook procedure actually names.
  *
  * Deliverable-shape inference is deliberately not used here. A step may
@@ -711,6 +731,7 @@ export function buildInstructions(opts: BuildInstructionsOptions): BuiltInstruct
     bridgeFailed,
     consultationMode,
     unattended,
+    unattendedTimeLimitMinutes,
     expectedDeliverable,
     voormanGender,
     trimExecutorContext,
@@ -1830,7 +1851,9 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
   // first natural pause to ask whether to go on.
   const unattendedAddendum =
     unattended && !consultationMode
-      ? `${UNATTENDED_ADDENDUM}${availableToolNameSet.has('run_command') ? UNATTENDED_SHELL_NOTE : ''}`
+      ? `${UNATTENDED_ADDENDUM}${availableToolNameSet.has('run_command') ? UNATTENDED_SHELL_NOTE : ''}${
+          unattendedTimeLimitMinutes ? unattendedTimeLimitNote(unattendedTimeLimitMinutes) : ''
+        }`
       : '';
 
   // Fresh-project addendum. When the workspace has only a handful of

@@ -676,6 +676,8 @@
   "POST /api/projects/:id/reveal": "owner coordinator container",
   "POST /api/projects/:id/reveal-reference": "owner container",
   "POST /api/projects/:id/run-command": "owner container",
+  "POST /api/projects/:id/run-command/output": "owner container",
+  "POST /api/projects/:id/run-command/stop": "owner container",
   "POST /api/projects/:id/run-nodejs-script": "owner worker coordinator container",
   "POST /api/projects/:id/run-npx": "owner container",
   "POST /api/projects/:id/run-package-script": "owner container",

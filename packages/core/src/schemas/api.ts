@@ -5213,6 +5213,8 @@ export const RunCommandRequestSchema = z.object({
   /** A folder inside the workspace to run in, relative to its root. */
   cwd: z.string().optional(),
   timeoutMs: z.number().int().positive().optional(),
+  /** Start it and return at once; read it later with the run's id. */
+  background: z.boolean().optional(),
   gezelId: z.string().optional(),
   sessionId: z.string().optional(),
   taskRef: z.string().optional(),
@@ -5225,8 +5227,46 @@ export const RunCommandResponseSchema = RunWorkspaceCommandResponseSchema.extend
   durationMs: z.number().optional(),
   /** Damage the command did to the computer that later commands would trip over, and the repair. */
   notice: z.string().optional(),
+  /** Still running (started in the background, or the call stopped waiting), as `runId`. */
+  running: z.boolean().optional(),
+  runId: z.string().optional(),
 });
 export type RunCommandResponse = z.infer<typeof RunCommandResponseSchema>;
+
+/** Read what a still-running command printed since the last read. Session callers only. */
+export const CommandRunReadRequestSchema = z.object({
+  runId: z.string().min(1),
+  /** Wait up to this long (at most 10 minutes) for it to finish first. */
+  waitMs: z.number().int().nonnegative().optional(),
+  gezelId: z.string().optional(),
+  sessionId: z.string().optional(),
+});
+export type CommandRunReadRequest = z.infer<typeof CommandRunReadRequestSchema>;
+
+/** Stop a command its conversation left running. Session callers only. */
+export const CommandRunStopRequestSchema = z.object({
+  runId: z.string().min(1),
+  gezelId: z.string().optional(),
+  sessionId: z.string().optional(),
+});
+export type CommandRunStopRequest = z.infer<typeof CommandRunStopRequestSchema>;
+
+export const CommandRunStatusSchema = z.object({
+  ok: z.boolean(),
+  runId: z.string(),
+  command: z.string(),
+  running: z.boolean(),
+  exitCode: z.number().optional(),
+  durationMs: z.number(),
+  /** What it printed since the last read. */
+  output: z.string(),
+  /** Earlier output was left out of `output`. */
+  outputSkipped: z.boolean(),
+  /** The file a background command writes to. */
+  logPath: z.string().optional(),
+  error: z.string().optional(),
+});
+export type CommandRunStatus = z.infer<typeof CommandRunStatusSchema>;
 
 /**
  * Aggregated approval state for a project — what the user has explicitly

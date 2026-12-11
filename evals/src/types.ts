@@ -284,6 +284,14 @@ export interface EvalScenario {
    */
   packageScripts?: boolean;
   /**
+   * Run the trial home at Unrestricted, where a gezel has its own shell
+   * (`run_command`, ADR 0039), and the daemon with the unattended profile
+   * (`GEZEL_UNATTENDED`). For scenarios that measure unattended work as
+   * `gezel run --unattended` does it: the model runs its own builds and
+   * tests. The trial home is isolated and throwaway, as a mock trial's is.
+   */
+  agentShell?: true;
+  /**
    * Opt into the local embedding pipeline for scenarios whose asserted
    * behavior is semantic retrieval itself. Ordinary task trials keep it off
    * so first-use model loading cannot consume the chat watchdog or silently

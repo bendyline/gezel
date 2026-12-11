@@ -329,17 +329,24 @@ level. The
 axis that matters is **agency** — these gate what *the model* may do autonomously; user-
 initiated actions (a human pulling a repo, the app's own npm/CLI processes) are exempt.
 
-| Capability | `super-lockdown` | `lockdown` | `free` |
-|---|---|---|---|
-| `allowFileEdits` (model Git/GitHub + script `documents.write`) | ✗ | ✓ | ✓ |
-| `allowExternalChat` (cloud LLM providers, and model servers not on this computer) | ✗ | ✓ | ✓ |
-| `allowExternalServices` (web search, `fetch_url`, …) | ✗ | ✗ | ✓ |
-| `allowScriptExecution` (gate-scripts, code-exec) | ✗ | ✓ | ✓ |
-| `allowAppNetwork` (background app egress) | ✗ | ✓ | ✓ |
-| `allowPackageScriptExecution` (`run_package_script`, `run_npx`) | ✗ | ✗ | ✓ |
-| `allowPackageScriptEdits` (gezel edits to a package manifest's `scripts`) | ✗ | ✗ | ✓ |
-| *derived* `allowModelGit` (= `allowFileEdits`) | ✗ | ✓ | ✓ |
-| *derived* `allowNonBuiltinToolsets` (= services ∧ scripts) | ✗ | ✗ | ✓ |
+| Capability | `super-lockdown` | `lockdown` | `connected` | `free` |
+|---|---|---|---|---|
+| `allowFileEdits` (model Git/GitHub + script `documents.write`) | ✗ | ✓ | ✓ | ✓ |
+| `allowExternalChat` (cloud LLM providers, and model servers not on this computer) | ✗ | ✓ | ✓ | ✓ |
+| `allowExternalServices` (web search, `fetch_url`, mail, publishing, background connector sync, …) | ✗ | ✗ | ✓ | ✓ |
+| `allowScriptExecution` (gate-scripts, code-exec) | ✗ | ✓ | ✓ | ✓ |
+| `allowAppNetwork` (background app egress) | ✗ | ✓ | ✓ | ✓ |
+| `allowPackageScriptExecution` (`run_package_script`, `run_npx`) | ✗ | ✗ | ✗ | ✓ |
+| `allowPackageScriptEdits` (gezel edits to a package manifest's `scripts`) | ✗ | ✗ | ✗ | ✓ |
+| `allowAgentShell` ("Run commands as you": `run_command`, CLI agents' own shells and no-sandbox modes; needs edits ∧ scripts) | ✗ | ✗ | ✗ | ✓ |
+| *derived* `allowModelGit` (= `allowFileEdits`) | ✗ | ✓ | ✓ | ✓ |
+| *derived* `allowNonBuiltinToolsets` (= `allowAgentShell`; services ∧ scripts for a policy saved before that switch) | ✗ | ✗ | ✗ | ✓ |
+
+`connected` ([ADR 0040](decisions/0040-shell-switch-and-connected-level.md)) is Lockdown plus
+internet services, which every reach through a named tool with its own checks and receipts,
+and nothing that runs unconfined as the person. `allowAgentShell` is stored: a policy saved
+before it existed derives it as before (package scripts ∧ services ∧ scripts ∧ edits), so no
+install changes on upgrade.
 
 There is one deliberately narrower exception to `allowNonBuiltinToolsets`:
 the exact system-managed `@playwright/mcp` package may run for an eligible
@@ -559,10 +566,18 @@ argument. Cross-project/team tools (`message_gezel`, `create_task`, `update_proj
   scripts off. Package scripts run unsandboxed with the network, so they would reach the open
   web the level promises to keep closed; each package switch can be turned on by itself.
   Cloud CLI agents (Claude Code, Codex, Copilot) run here too, without their own shell (§7.1).
-- **free** — adds `fetch_url`/`web_search` (SSRF-guarded), non-builtin MCP toolsets
-  (unconfined third-party code — the riskiest surface, `free` only), a CLI agent's own
-  shell and no-sandbox modes, and Gezel's own shell (`run_command`), all of which run as the
-  person (§7.1).
+- **connected** — adds `fetch_url`/`web_search` (SSRF-guarded), mail, publishing,
+  background connector sync and website acting outside the person's own turn: outbound
+  actions that each go through a named tool with its own checks, receipts and the egress
+  tripwire. Still no shell, no third-party toolsets and no package scripts ([ADR
+  0040](decisions/0040-shell-switch-and-connected-level.md)). Sandboxed scripts get the
+  network here, as everywhere services are on; the sandbox still confines them to the
+  project.
+- **free** — adds non-builtin MCP toolsets (unconfined third-party code — the riskiest
+  surface), package scripts, a CLI agent's own shell and no-sandbox modes, and Gezel's own
+  shell (`run_command`), all of which run as the person (§7.1). The shell and the toolsets
+  follow one stored switch, "Run commands as you" (`allowAgentShell`), which can also be
+  turned on or off by itself.
 
 **Self-escalation is contained:** no MCP tool writes `securityPolicy`, the session guard
 refuses every field that would widen a session's reach (§4.2), and the daemon token never
@@ -573,16 +588,19 @@ reaches scripts (env scrub), so a script can't flip the policy via the config ro
 Claude Code, Codex and Copilot bring their own shell and file tools beside Gezel's. Those run
 as the person, with the network and no Gezel gate in between, and the person's own credential
 (`runtime/auth-token`, the first-party client token) sits in a file that account can read. So
-they follow the resolved policy's `allowAgentShell` (core `security/policy.ts`): package
-scripts, external services, scripts and edits all on, which holds only at `free`. Below it,
+they follow the resolved policy's `allowAgentShell` (core `security/policy.ts`), the stored
+"Run commands as you" switch: on at `free`, off at every other level, and settable by itself
+as long as edits and scripts are on ([ADR 0040](decisions/0040-shell-switch-and-connected-level.md);
+a policy saved before the switch derives it from package scripts, external services, scripts
+and edits). Where it is off,
 `chat/manager.ts` disallows Claude's `Bash`/`PowerShell` for every role, sets Codex's
 `shell_tool` and `unified_exec` off, keeps Copilot's sandbox on, and clamps
 `bypassPermissions` and Codex `full` to their edit modes; the agent runs code through Gezel's
 own tools instead, which `claudeCliExcludedMcpTools` / `codexCliExcludedMcpTools` then stop
-hiding. At `free` the agent's shell can read anything the person can, including that
-credential: that is what the level means.
+hiding. Where the switch is on, the agent's shell can read anything the person can, including
+that credential: that is what the switch means.
 
-Every other gezel gets a shell of Gezel's own at `free`: `run_command` ([ADR
+Every other gezel gets a shell of Gezel's own where the switch is on: `run_command` ([ADR
 0039](decisions/0039-native-shell.md)), one command line per call in bash or PowerShell, run as
 the person with the network. It follows the same `allowAgentShell` (`AGENT_SHELL_TOOLS` in core
 `prompt/role-tool-filter.ts`). The chat manager wires it (`GEZEL_AGENT_SHELL`) only where the
@@ -1018,9 +1036,9 @@ architecture fixed. Preserve them.
 
 ## 14. Known limitations & deferred work
 
-### A CLI agent's shell can act as the person at `free`
+### A CLI agent's shell can act as the person where "Run commands as you" is on
 
-At `free`, Claude Code's, Codex's and an unsandboxed Copilot's own shells, and Gezel's own
+Where `allowAgentShell` is on (`free`, or the switch by itself), Claude Code's, Codex's and an unsandboxed Copilot's own shells, and Gezel's own
 `run_command`, run as the person's OS account, so they can read `runtime/auth-token` and every
 other file that account can, and reach the daemon over loopback (§7.1). The per-session codes, environment filtering and deny
 rules narrow what leaks by accident; they do not stop a shell that sets out to read the file.
