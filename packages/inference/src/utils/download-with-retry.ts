@@ -386,13 +386,13 @@ async function* runSingleAttempt(opts: {
     if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
       return {
         kind: 'fatal',
-        friendlyError: friendlyStatusError(res.status, res.statusText, url),
+        friendlyError: friendlyStatusError(res.status, res.statusText, url, res.url),
         bytesWritten: resumeFrom,
       };
     }
     return {
       kind: 'transient',
-      friendlyError: friendlyStatusError(res.status, res.statusText, url),
+      friendlyError: friendlyStatusError(res.status, res.statusText, url, res.url),
       rawError: `HTTP ${res.status}`,
       bytesWritten: resumeFrom,
     };

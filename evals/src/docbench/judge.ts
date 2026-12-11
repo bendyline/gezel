@@ -473,7 +473,9 @@ export async function judgeOutcome(
   } else {
     const artifact = outcome.artifact ?? { kind: 'text' as const, content: '(no output)' };
     if (spec.vision && artifact.kind === 'svg' && provider.seesImages && options.renderSvg) {
-      imagePath = await options.renderSvg(artifact.content);
+      // A picture that cannot be drawn is judged from its source, never left
+      // to stall or fail the verdict.
+      imagePath = await options.renderSvg(artifact.content).catch(() => undefined);
     }
     prompt = rubricPrompt(spec, input, artifact, imagePath !== undefined);
     schema = rubricSchema(spec);

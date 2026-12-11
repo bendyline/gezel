@@ -134,6 +134,9 @@ import run_docbench_fixes_0_2_2_2026_11_11 from './runs/docbench-fixes-0.2.2-202
 import run_docbench_mac_0_5_0_2026_12_05 from './runs/docbench-mac-0.5.0-2026-12-05.json' with {
   type: 'json',
 };
+import run_docbench_mac_0_5_1_2026_12_09 from './runs/docbench-mac-0.5.1-2026-12-09.json' with {
+  type: 'json',
+};
 import run_docbench_sweep_0_2_1_2026_11_10 from './runs/docbench-sweep-0.2.1-2026-11-10.json' with {
   type: 'json',
 };
@@ -185,6 +188,7 @@ export const RUN_SHARDS: ScorecardDataset[] = [
   run_2026_12_09_spark_qwen4_sizes as unknown as ScorecardDataset,
   run_docbench_fixes_0_2_2_2026_11_11 as unknown as ScorecardDataset,
   run_docbench_mac_0_5_0_2026_12_05 as unknown as ScorecardDataset,
+  run_docbench_mac_0_5_1_2026_12_09 as unknown as ScorecardDataset,
   run_docbench_sweep_0_2_1_2026_11_10 as unknown as ScorecardDataset,
 ];
 

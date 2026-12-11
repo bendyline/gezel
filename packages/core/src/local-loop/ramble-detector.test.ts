@@ -694,6 +694,7 @@ describe('RambleDetector', () => {
         });
         expect(d.observeContent('</invoke>\n</function>\n'.repeat(20))).toBe(true);
         expect(d.firedOnRepetition).toBe(true);
+        expect(d.repetitionText).toBe('</invoke>\n</function>');
       });
 
       it('does NOT fire on repeated lines inside a fenced code block', () => {

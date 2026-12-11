@@ -170,6 +170,21 @@ function list(value: string | boolean | undefined): string[] {
     : [];
 }
 
+/**
+ * A redo limited to some tasks or cases replaces only those outcomes, so the
+ * model keeps its full outcome count and the redo's time is added to it.
+ */
+function mergePartialGeneration(previous: GenerateResult, redo: GenerateResult): GenerateResult {
+  const catalogVersion = redo.catalogVersion ?? previous.catalogVersion;
+  return {
+    ...redo,
+    outcomes: previous.outcomes,
+    infraRetried: previous.infraRetried + redo.infraRetried,
+    seconds: previous.seconds + redo.seconds,
+    ...(catalogVersion ? { catalogVersion } : {}),
+  };
+}
+
 function text(value: string | boolean | undefined): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
@@ -316,6 +331,7 @@ async function main(): Promise<void> {
   const pack = resolvePack(text(flags.pack), text(flags.fixtures));
   const manifest = await describePack(pack);
   const tasks = list(flags.tasks);
+  const cases = list(flags.cases);
   const unknownTasks = tasks.filter((id) => !manifest.tasks.some((task) => task.id === id));
   if (unknownTasks.length > 0) throw new Error(`The pack has no task ${unknownTasks.join(', ')}`);
 
@@ -389,7 +405,7 @@ async function main(): Promise<void> {
             ...(claudeBin ? { claudeBin } : {}),
             codexBin,
             tasks,
-            cases: list(flags.cases),
+            cases,
             now,
             seedBase: Number(text(flags['seed-base']) ?? 1000),
             ...(text(flags['source-home']) ? { sourceHome: text(flags['source-home']) } : {}),
@@ -397,11 +413,13 @@ async function main(): Promise<void> {
             keepHome: flags['keep-homes'] === true,
             log: (line) => console.log(line),
           });
-          record.generation[modelId] = result;
+          const partialRedo = done && !done.error && (tasks.length > 0 || cases.length > 0);
+          record.generation[modelId] = partialRedo ? mergePartialGeneration(done, result) : result;
           generatedHere.add(modelId);
         } catch (error: unknown) {
           const message = error instanceof Error ? error.message : String(error);
           console.error(`[docbench] ${modelId}: generation failed: ${message}`);
+          if (done && !done.error && (tasks.length > 0 || cases.length > 0)) continue;
           record.generation[modelId] = {
             outcomes: 0,
             infraRetried: 0,

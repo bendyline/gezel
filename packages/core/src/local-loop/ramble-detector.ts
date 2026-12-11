@@ -263,6 +263,8 @@ const STUCK_LINE_LOOP_MAX_PERIOD = 4;
  * words for the novelty guard instead.
  */
 const STUCK_LINE_LOOP_SCAN_CHARS = 4096;
+/** How much of the repeated text an abort log line quotes. */
+const REPEATED_TEXT_LOG_CHARS = 160;
 
 export class RambleDetector {
   private readonly threshold: number;
@@ -396,6 +398,8 @@ export class RambleDetector {
    * loop" instead of the misleading "cold ramble (12000 chars)".
    */
   private repetitionFired = false;
+  /** What the repetition guard saw repeat, for the abort log line. */
+  private repeatedText = '';
 
   constructor(opts: RambleDetectorOpts) {
     this.threshold = opts.threshold;
@@ -461,13 +465,13 @@ export class RambleDetector {
    * of `text` each equal the line `period` before them, for some period
    * up to {@link STUCK_LINE_LOOP_MAX_PERIOD}.
    */
-  private static endsInStuckLineLoop(text: string): boolean {
+  private static stuckLineCycle(text: string): string | null {
     const lines = text
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean);
     for (let period = 1; period <= STUCK_LINE_LOOP_MAX_PERIOD; period++) {
-      if (lines.length < STUCK_LINE_LOOP_MIN_LINES + period) return false;
+      if (lines.length < STUCK_LINE_LOOP_MIN_LINES + period) return null;
       let cycling = true;
       for (let i = lines.length - STUCK_LINE_LOOP_MIN_LINES; i < lines.length; i++) {
         if (lines[i] !== lines[i - period]) {
@@ -475,9 +479,9 @@ export class RambleDetector {
           break;
         }
       }
-      if (cycling) return true;
+      if (cycling) return lines.slice(-period).join('\n');
     }
-    return false;
+    return null;
   }
 
   /**
@@ -698,6 +702,7 @@ export class RambleDetector {
       ) {
         this.aborted = true;
         this.repetitionFired = true;
+        this.repeatedText = sample.slice(-REPEATED_TEXT_LOG_CHARS);
         return true;
       }
     }
@@ -717,9 +722,11 @@ export class RambleDetector {
         this.lastActionAtChars,
         turnContent.length - STUCK_LINE_LOOP_SCAN_CHARS,
       );
-      if (RambleDetector.endsInStuckLineLoop(turnContent.slice(regionStart))) {
+      const cycle = RambleDetector.stuckLineCycle(turnContent.slice(regionStart));
+      if (cycle !== null) {
         this.aborted = true;
         this.repetitionFired = true;
+        this.repeatedText = cycle.slice(0, REPEATED_TEXT_LOG_CHARS);
         return true;
       }
     }
@@ -827,6 +834,11 @@ export class RambleDetector {
    */
   get firedOnRepetition(): boolean {
     return this.repetitionFired;
+  }
+
+  /** The text the repetition guard saw repeat (empty unless it fired). */
+  get repetitionText(): string {
+    return this.repeatedText;
   }
 
   /**

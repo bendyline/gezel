@@ -224,6 +224,23 @@ describe('docbench judge', () => {
     expect(verdict?.axes).toEqual({ subject: 7 });
   });
 
+  it('judges a picture that cannot be drawn from its source', async () => {
+    const judge = fakeJudge([{ subject: 4, reasons: 'from source' }]);
+    const svg = outcome({
+      taskId: 'illustration-svg',
+      artifact: { kind: 'svg', content: '<svg viewBox="0 0 10 10"></svg>' },
+      judgeInput: { rubricId: 'illustration-vision@1', context: 'Request: a cycle' },
+    });
+    const verdict = await judgeOutcome(svg, visionTask, {
+      provider: judge,
+      renderSvg: async () => {
+        throw new Error('screenshot timed out');
+      },
+    });
+    expect(judge.requests[0]?.imagePath).toBeUndefined();
+    expect(verdict?.axes).toEqual({ subject: 4 });
+  });
+
   it("reads the Claude CLI's structured output and refuses an error result", () => {
     expect(
       parseClaudeOutput(JSON.stringify({ structured_output: { subject: 5, reasons: 'ok' } })),
