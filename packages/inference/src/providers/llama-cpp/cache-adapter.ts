@@ -54,7 +54,7 @@
 
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, rm, stat, statfs, utimes } from 'node:fs/promises';
+import { copyFile, mkdir, rm, stat, statfs, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   DEFAULT_LLAMA_DISK_CACHE_MB,
@@ -661,6 +661,11 @@ export class LlamaCppCacheAdapter implements EngineCacheAdapter {
     const slotSavePath = this.slotSavePath;
     const generation = this.engineGeneration;
     return withLlamaDiskCache(this.diskCacheRoot, async () => {
+      // `gezel cleanup` may have cleared the cache while this engine stayed up,
+      // and llama-server never creates its save folder: put it back, and
+      // forget the prefixes it held so they are written again.
+      const recreated = await mkdir(slotSavePath, { recursive: true }).catch(() => undefined);
+      if (recreated) this.seededPrefixes.clear();
       await this.pruneDiskCache();
       // Cache persistence is optional. Leave headroom for a large snapshot
       // plus durable product state; prefix copies receive their own check.

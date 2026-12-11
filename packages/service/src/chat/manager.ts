@@ -249,7 +249,10 @@ import { lessonsWatermark, readMemoryMaintenanceState } from '../memory/maintena
 import type { MemoryManager } from '../memory/manager.js';
 import { renderRecallBlock, runAutoRecall } from '../memory/recall.js';
 import { markSessionSummarized, summarizeSessionForMemory } from '../memory/summarizer.js';
-import { reconcileDefaultModel } from '../models/default-model-fallback.js';
+import {
+  type InstalledModelSummary,
+  reconcileDefaultModel,
+} from '../models/default-model-fallback.js';
 import { hasObservationTables } from '../observations/query.js';
 import { type PreviewLogBuffer, formatPreviewLogPrelude } from '../preview-log/buffer.js';
 import {
@@ -2357,6 +2360,21 @@ export class ChatManager extends LocalEngineRuntime {
     this.machineEngineRemoteId = resolveRemoteId;
   }
   private machineEngineRemoteId?: () => string | null;
+  /**
+   * The broker's installed models for one provider, read from its own store.
+   * Set by the machine-engine bridge beside the resolver: once a broker is
+   * adopted, it serves the turns, so its inventory is the one that counts.
+   */
+  setMachineEngineModelInventory(
+    inventory: ((name: LocalProviderName) => Promise<InstalledModelSummary[]>) | undefined,
+  ): void {
+    this.machineEngineModelInventory = inventory;
+  }
+  private machineEngineModelInventory?: (
+    name: LocalProviderName,
+  ) => Promise<InstalledModelSummary[]>;
+  /** Machine-engine fallbacks already logged this process, keyed `provider:model`. */
+  private readonly loggedMachineEngineFallbacks = new Set<string>();
   private machineEngineRetirement: Promise<void> | null = null;
   private readonly machineEngineSessionTeardowns = new Map<string, Promise<void>>();
   private readonly machineEngineRetiringProviders = new Map<ProviderName, LLMProvider>();
@@ -2628,6 +2646,46 @@ export class ChatManager extends LocalEngineRuntime {
       log.warn(`[chat] could not verify ${name} model "${modelId}": ${(err as Error).message}`);
       return modelId;
     }
+  }
+
+  /**
+   * The model a machine-engine turn runs when nothing names one. A local
+   * engine falls back to an installed model by itself; the broker needs an id,
+   * so it is chosen here by the rule that repairs a dead pin. The choice is
+   * not saved: like the local fallback it serves the turn and leaves the pin to
+   * first run and Settings. A cold `gezel run` skips the first-run pin, so a
+   * CLI home on a computer with the desktop app had no default, and every turn
+   * failed while the broker had a model ready (2026-12-11 npm ship audit).
+   */
+  private async machineEngineModelFor(
+    name: LocalProviderName,
+    pinned: string | undefined,
+  ): Promise<string> {
+    if (pinned) return pinned;
+    let installed: readonly InstalledModelSummary[] = [];
+    try {
+      installed = this.machineEngineModelInventory
+        ? await this.machineEngineModelInventory(name)
+        : ((await this.localModelStore(name)?.listInstalled()) ?? []);
+    } catch (err) {
+      log.warn(
+        `[chat] could not list the machine engine's ${name} models: ${(err as Error).message}`,
+      );
+    }
+    const choice = reconcileDefaultModel({ installed });
+    if (choice.kind !== 'substitute') {
+      throw new Error(
+        `No ${name} model is installed on this computer's Gezel engine yet. Download a model, then try again.`,
+      );
+    }
+    const key = `${name}:${choice.modelId}`;
+    if (!this.loggedMachineEngineFallbacks.has(key)) {
+      this.loggedMachineEngineFallbacks.add(key);
+      log.info(
+        `[chat] no ${name} model is selected; using "${choice.modelId}" on the machine engine`,
+      );
+    }
+    return choice.modelId;
   }
 
   /**
@@ -15262,11 +15320,12 @@ export class ChatManager extends LocalEngineRuntime {
 
     const machineRemoteId = this.machineEngineRemoteId?.() ?? null;
     if (machineRemoteId) {
-      if (!modelId) {
-        throw new Error(`No ${name} model is selected for the machine engine service`);
-      }
+      const machineModel = await this.machineEngineModelFor(name, modelId);
       record.engineKey = undefined;
-      return this.getRemoteProvider(makeRemoteModelId(machineRemoteId, `${name}:${modelId}`), name);
+      return this.getRemoteProvider(
+        makeRemoteModelId(machineRemoteId, `${name}:${machineModel}`),
+        name,
+      );
     }
 
     const router = await this.getEngineRouter();
@@ -15392,15 +15451,14 @@ export class ChatManager extends LocalEngineRuntime {
     if (machineRemoteId) {
       const config = await this.store.readConfig();
       const resolved = modelId ?? config.defaultModel?.[name];
-      if (!resolved) {
-        throw new Error(`No ${name} model is selected for the machine engine service`);
-      }
       // Match the pooled path below: a caller who names a model must get
       // `404 model_not_found`, not a silent swap to something else. Only the
       // config-default fallback is allowed to reconcile itself — otherwise a
       // dead install default takes every `/v1` request down with a raw broker
       // `model_not_loaded`, exactly as it does for UI sessions.
-      const servable = await this.ensureServableLocalModel(name, resolved, config);
+      const servable = resolved
+        ? await this.ensureServableLocalModel(name, resolved, config)
+        : await this.machineEngineModelFor(name, undefined);
       if (modelId && servable !== modelId) throw new ModelNotInstalledError(name, modelId);
       return this.getRemoteProvider(
         makeRemoteModelId(machineRemoteId, `${name}:${servable}`),
@@ -15617,10 +15675,7 @@ export class ChatManager extends LocalEngineRuntime {
       const machineRemoteId = this.machineEngineRemoteId?.() ?? null;
       if (machineRemoteId) {
         const config = await this.store.readConfig();
-        const modelId = config.defaultModel?.[name];
-        if (!modelId) {
-          throw new Error(`No ${name} model is selected for the machine engine service`);
-        }
+        const modelId = await this.machineEngineModelFor(name, config.defaultModel?.[name]);
         return this.getRemoteProvider(
           makeRemoteModelId(machineRemoteId, `${name}:${modelId}`),
           name,

@@ -158,7 +158,7 @@ import {
   craftbookStartRequest,
   normalizeCraftbooks,
 } from '../tui/craftbook-start.js';
-import { closestCommand, unknownCommandMessage } from '../unknown-command.js';
+import { unknownCommandMessage } from '../unknown-command.js';
 import { runWorkflow } from '../workflow-command.js';
 import { unsupportedNodeMessage } from './node-version.js';
 
@@ -234,14 +234,14 @@ async function resolveCraftbookShorthand(
   const word = parts[0] ?? '';
   const builtins = builtinCommandNames();
   const unknown = unknownCommandMessage(parts, builtins);
-  // A word one slip from a built-in is a typo unless a craftbook answers to
-  // it. Ask a service that is already running, else the disk; never start one.
-  let running: GezelClient | null = null;
-  if (closestCommand(word, builtins)) {
-    running = await connectRunning(cliGlobals()).catch(() => null);
+  // A word is a mistyped command unless a craftbook answers to it. Ask a
+  // service that is already running, else the disk; start one only once the
+  // disk names a book, so a typo leaves no service behind.
+  const running = await connectRunning(cliGlobals()).catch(() => null);
+  if (!running) {
     const project = cliGlobals().project;
     const folder = resolvePath(typeof project === 'string' ? project : process.cwd());
-    if (!running && !(await localCraftbookNamed(word, folder))) throw new CliError(unknown);
+    if (!(await localCraftbookNamed(word, folder))) throw new CliError(unknown);
   }
   let client: GezelClient;
   let id: string | undefined;

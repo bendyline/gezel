@@ -1,6 +1,6 @@
 {
   "package": "@bendyline/gilde",
-  "version": "0.3.19",
+  "version": "0.3.20",
   "models": [
     {
       "name": "Qwen 3.5 (0.8B, Q4)",

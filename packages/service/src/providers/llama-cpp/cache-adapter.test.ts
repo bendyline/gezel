@@ -386,6 +386,45 @@ describe('LlamaCppCacheAdapter — slot persistence + prefix sharing', () => {
     expect(saveCall!.url).toContain('/slots/0');
   });
 
+  it('puts the save folder back after `gezel cleanup` removed it under a running engine', async () => {
+    // Like llama-server: a save writes the snapshot into --slot-save-path and
+    // fails when that folder is gone, since it never creates it.
+    const slotsRoot = join(tmp, 'slots');
+    const slotSavePath = join(slotsRoot, 'a'.repeat(24));
+    await mkdir(slotSavePath, { recursive: true });
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      if (String(url).includes('action=save')) {
+        const { filename } = JSON.parse(String(init?.body)) as { filename: string };
+        try {
+          await writeFile(join(slotSavePath, filename), 'kv');
+        } catch {
+          return new Response('{"error":"failed to open file"}', { status: 500 });
+        }
+      }
+      return new Response('{}', { status: 200 });
+    }) as unknown as typeof fetch;
+    const a = new LlamaCppCacheAdapter({
+      resolveBaseUrl: async () => 'http://127.0.0.1:0',
+      slotCount: 2,
+      slotSavePath,
+      diskCacheRoot: slotsRoot,
+      fetchImpl,
+    });
+    const prompt = 'You are gezel-X. Help with X tasks.';
+    await a.prepareForSend('sess-A', prompt);
+    await a.evict(['sess-A']);
+
+    await rm(slotsRoot, { recursive: true, force: true });
+    await a.prepareForSend('sess-B', prompt);
+    await a.evict(['sess-B']);
+
+    const files = await readdir(slotSavePath);
+    expect(files).toContain('sess-sess-B.bin');
+    // The shared prefix was written once before the cleanup; it must come
+    // back too, or every new conversation re-reads the whole system prompt.
+    expect(files).toContain(`${llamaPrefixId(prompt)}.bin`);
+  });
+
   it('persists slot state to disk on evict with stable filename', async () => {
     const { calls, fetchImpl } = makeFetchSpy();
     const a = new LlamaCppCacheAdapter({

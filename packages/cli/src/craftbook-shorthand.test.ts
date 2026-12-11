@@ -148,6 +148,27 @@ describe('localCraftbookNamed', () => {
     await expect(localCraftbookNamed('stats', dir, catalog())).resolves.toBe(true);
   });
 
+  it("finds a craftbook in the project's folder above this one", async () => {
+    // A folder's project may be rooted higher up; missing its book here would
+    // call a real craftbook an unknown command.
+    dir = await mkdtemp(join(tmpdir(), 'gezel-shorthand-'));
+    const book = join(dir, '.gezel', 'craftbooks', 'stats');
+    await mkdir(book, { recursive: true });
+    await writeFile(join(book, 'manifest.json'), JSON.stringify({ id: 'stats' }));
+    const nested = join(dir, 'src', 'deep');
+    await mkdir(nested, { recursive: true });
+    await expect(localCraftbookNamed('stats', nested, catalog())).resolves.toBe(true);
+  });
+
+  it('refuses a word nothing on disk answers to, wherever the folder sits', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'gezel-shorthand-'));
+    const nested = join(dir, 'a', 'b');
+    await mkdir(nested, { recursive: true });
+    await expect(
+      localCraftbookNamed('definitely-not-a-command', nested, catalog({ id: 'status-report' })),
+    ).resolves.toBe(false);
+  });
+
   it('leaves the decision to the service when the catalog cannot be read', async () => {
     dir = await mkdtemp(join(tmpdir(), 'gezel-shorthand-'));
     const broken = async () => {

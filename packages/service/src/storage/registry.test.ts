@@ -119,6 +119,24 @@ describe('storage summary', () => {
     expect(caches.bytes).toBe(2048);
   });
 
+  it("counts llama.cpp's saved prompt state as a deletable engine cache", async () => {
+    // One question on a 27B model left a 1.9 GB snapshot here, and the storage
+    // report, which never looked, told the person the home held 411 MB.
+    const store = new Store({ home });
+    await store.ensureLayout();
+    const fingerprint = 'a'.repeat(24);
+    await seedFile(
+      join(home, 'engines', 'llama-cpp', 'slots', fingerprint, 'prefix-gp-0123456789abcdef.bin'),
+      3072,
+    );
+
+    const summary = await summarize(store);
+    const caches = category(summary, 'engine-caches');
+    expect(caches.class).toBe('redownloadable');
+    expect(caches.deletable).toBe(true);
+    expect(caches.bytes).toBe(3072);
+  });
+
   it('counts a project once even though several helpers name its directory', async () => {
     const store = new Store({ home });
     await store.ensureLayout();

@@ -328,3 +328,92 @@ describe('ChatManager.getProviderForModel — /v1 callers', () => {
     expect(provider.getEffectiveModelId?.()).toBe('llama-cpp:gemma4-e4b-q4');
   });
 });
+
+/**
+ * A cold `gezel run` hosts the service in-process and skips the first-run pin,
+ * so a CLI home on a computer with the desktop app reached the machine engine
+ * with no `defaultModel` and every turn failed "No llama-cpp model is selected
+ * for the machine engine service" while the broker had a model ready
+ * (2026-12-11 npm ship audit). A local engine falls back to an installed model
+ * on its own; the machine route must too.
+ */
+describe('ChatManager — a machine-engine turn that names no model', () => {
+  const QWEN = {
+    ...GEMMA,
+    id: 'qwen3.8-27b-q4',
+    name: 'Qwen 3.8 (27B, Q4)',
+    approxSizeBytes: 16_500_000_000,
+    installedAt: '2026-11-02T10:00:00.000Z',
+  };
+
+  function unpinnedRecord(): ChatSession {
+    return { ...sessionRecord('unused'), model: undefined };
+  }
+
+  it("runs the broker's newest model instead of failing, and pins nothing", async () => {
+    const { manager, store, models } = await machineEngineManager({ installed: [] });
+    const inventory = vi.fn(async () => [GEMMA, QWEN]);
+    manager.setMachineEngineModelInventory(inventory);
+
+    const provider = await manager.ensureProviderForSession(unpinnedRecord());
+
+    expect(provider.getEffectiveModelId?.()).toBe('llama-cpp:qwen3.8-27b-q4');
+    expect(inventory).toHaveBeenCalledWith('llama-cpp');
+    // The broker serves the turn, so its store decides, not this home's.
+    expect(models.listInstalled).not.toHaveBeenCalled();
+    // A choice for the turn, as the local engine makes one: first run and
+    // Settings still own the pin.
+    expect((await store.readConfig()).defaultModel?.['llama-cpp']).toBeUndefined();
+  });
+
+  it('chooses the same model for /v1 callers that name none', async () => {
+    const { manager } = await machineEngineManager({ installed: [] });
+    manager.setMachineEngineModelInventory(async () => [GEMMA, QWEN]);
+
+    const provider = await manager.getProviderForModel('llama-cpp');
+
+    expect(provider.getEffectiveModelId?.()).toBe('llama-cpp:qwen3.8-27b-q4');
+  });
+
+  it("reads this home's store when no broker inventory is attached", async () => {
+    const { manager } = await machineEngineManager({ installed: [GEMMA] });
+
+    const provider = await manager.ensureProviderForSession(unpinnedRecord());
+
+    expect(provider.getEffectiveModelId?.()).toBe('llama-cpp:gemma4-e4b-q4');
+  });
+
+  it('leaves a pinned model alone without listing the broker', async () => {
+    const { manager } = await machineEngineManager({
+      pinnedDefault: 'gemma4-e4b-q4',
+      installed: [GEMMA],
+    });
+    const inventory = vi.fn(async () => [GEMMA, QWEN]);
+    manager.setMachineEngineModelInventory(inventory);
+
+    const provider = await manager.ensureProviderForSession(unpinnedRecord());
+
+    expect(provider.getEffectiveModelId?.()).toBe('llama-cpp:gemma4-e4b-q4');
+    expect(inventory).not.toHaveBeenCalled();
+  });
+
+  it('says plainly that nothing is installed when the broker has no model', async () => {
+    const { manager } = await machineEngineManager({ installed: [] });
+    manager.setMachineEngineModelInventory(async () => []);
+
+    await expect(manager.ensureProviderForSession(unpinnedRecord())).rejects.toThrow(
+      /No llama-cpp model is installed on this computer's Gezel engine yet/,
+    );
+  });
+
+  it('treats an unreadable broker inventory as empty rather than crashing', async () => {
+    const { manager } = await machineEngineManager({ installed: [] });
+    manager.setMachineEngineModelInventory(async () => {
+      throw new Error('the machine engine answered HTTP 503 for its models');
+    });
+
+    await expect(manager.getProviderForModel('llama-cpp')).rejects.toThrow(
+      /No llama-cpp model is installed/,
+    );
+  });
+});

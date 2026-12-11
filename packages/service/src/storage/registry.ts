@@ -226,7 +226,7 @@ export const STORAGE_CATEGORIES: StorageCategoryDef[] = [
     class: 'redownloadable',
     label: 'Engine caches',
     description:
-      'Python environments and their package downloads, model conversion caches, and scratch state.',
+      'Saved prompt caches, Python environments and their package downloads, model conversion caches, and scratch state.',
     deletable: true,
     inBackup: false,
     async resolve({ home }) {
@@ -236,6 +236,11 @@ export const STORAGE_CATEGORIES: StorageCategoryDef[] = [
         join(root, 'uv'),
         join(root, 'mlx', 'cache'),
         join(root, 'ds4', 'kv'),
+        // llama-server's saved prompt state (`--slot-save-path`): about 1.9 GB
+        // per conversation prefix for a 27B model, up to its 8 GB disk budget.
+        // Left out of this list, a CLI home holding 4.2 GB reported 411 MB
+        // (2026-12-11 npm ship audit). The cache adapter recreates the folder.
+        join(root, 'llama-cpp', 'slots'),
       ].map(localEntry);
     },
   },

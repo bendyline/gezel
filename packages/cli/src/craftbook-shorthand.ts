@@ -7,7 +7,9 @@
  * task. Fuzzy matching would be dangerous here because bundled craftbooks
  * sit within two edits of built-ins (`ship`/`stop`, `qa`/`do`). Nor may a
  * typo start the service just to look the word up: `gezel stauts` once
- * started a background daemon before saying "Did you mean status?".
+ * started a background daemon before saying "Did you mean status?", and any
+ * other unknown word still did until 2026-12-11, leaving a service running
+ * after a newcomer's first mistyped command.
  *
  * The rewrite happens on argv before commander parses it. `do`'s options
  * (`--wait`, `--json`, `--param`) are not root options, so commander would
@@ -15,7 +17,7 @@
  */
 import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { CatalogItemSummary } from '@bendyline/gezel';
 import { CatalogService } from '@bendyline/gezel-catalog';
 import { gezelHome, projectLocalCraftbooksRoot } from '@bendyline/gezel/paths';
@@ -111,10 +113,11 @@ export async function workspaceCraftbookId(
 
 /**
  * Whether a craftbook on this machine's disk answers to `word`: the catalog
- * this CLI ships with, the person's installed items, and the folder's own
- * `.gezel/craftbooks/`. Read without a service, so a typo of a built-in
- * (`stauts`) is refused without starting one. Answers true when the disk
- * cannot be read, leaving the decision to the service.
+ * this CLI ships with, the person's installed items, and the `.gezel/craftbooks/`
+ * of the folder or any folder above it, since the project a folder belongs to
+ * may be rooted higher up. Read without a service, so a mistyped command is
+ * refused without starting one. Answers true when the disk cannot be read,
+ * leaving the decision to the service.
  */
 export async function localCraftbookNamed(
   word: string,
@@ -123,7 +126,10 @@ export async function localCraftbookNamed(
 ): Promise<boolean> {
   try {
     if (craftbookForShorthand(normalizeCraftbooks(await catalogItems(), true), word)) return true;
-    return (await workspaceCraftbookId(workspaceDir, word)) !== undefined;
+    for (let dir = resolve(workspaceDir); ; dir = dirname(dir)) {
+      if ((await workspaceCraftbookId(dir, word)) !== undefined) return true;
+      if (dirname(dir) === dir) return false;
+    }
   } catch {
     return true;
   }

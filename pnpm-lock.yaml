@@ -291,8 +291,8 @@ importers:
         specifier: workspace:*
         version: link:../knowledge
       '@bendyline/gilde':
-        specifier: 0.3.19
-        version: 0.3.19
+        specifier: 0.3.20
+        version: 0.3.20
       esbuild:
         specifier: ^0.28.1
         version: 0.28.1
@@ -877,8 +877,8 @@ importers:
         specifier: workspace:*
         version: link:../sdk
       '@bendyline/gilde':
-        specifier: 0.3.19
-        version: 0.3.19
+        specifier: 0.3.20
+        version: 0.3.20
       '@bendyline/squisq':
         specifier: 2.14.10
         version: 2.14.10(supports-color@8.1.1)
@@ -1367,8 +1367,8 @@ packages:
     resolution: {integrity: sha512-4izFY30KFsgjYKhcQHXtxZIEnttHxKPbl9c6X/RZe8olWv+1/lzx2YbPcwCjw43hOAm1xOYT0yaMXzGuogepdw==}
     engines: {node: ^24.18.0 || >=26.0.0}
 
-  '@bendyline/gilde@0.3.19':
-    resolution: {integrity: sha512-hPfW6KB8reFfYW022mO/+EGPhqJIddLELjafo1iTFOkVH51hkOp1XSK9rVX6hvr2Greae2NZ88Sz8s951y0QLA==}
+  '@bendyline/gilde@0.3.20':
+    resolution: {integrity: sha512-nzn5nZvIVY1ahWiiw101NpWeuyEQQI+EAf+y8H49cIFxyYf1K+AH0Em+3wgPi7pZWSQeP2bOrIIPWT9P2bWtPw==}
 
   '@bendyline/squisq-calc@2.11.2':
     resolution: {integrity: sha512-5F73g6ZyO5/QtOgv4JTw2cycBGr26mVU11ajXf4+Ynz9uGh/mxdBfY3yXLKceUUUqRYiIfDd+X28FqkQXge3Ag==}
@@ -9089,7 +9089,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/gilde@0.3.19': {}
+  '@bendyline/gilde@0.3.20': {}
 
   '@bendyline/squisq-calc@2.11.2(@ironcalc/wasm@0.8.4)':
     optionalDependencies:
