@@ -200,6 +200,58 @@ describe('Apple on-device sessions', () => {
     expect(helper.generate).toHaveBeenCalledTimes(1);
   });
 
+  it("ends the turn when a tool's result asks it to, with the reply it gives", async () => {
+    const { s, callToolRich } = session(async (_request, handlers) => {
+      handlers.onDelta('Let me hand this over. ');
+      const first = await handlers.onToolCall({
+        callId: 'k1',
+        name: 'read_file',
+        arguments: '{"path":"plan.md"}',
+      });
+      expect(first).toEqual({ output: 'ok', endTurn: true });
+      // A call the model makes anyway does not run.
+      const second = await handlers.onToolCall({
+        callId: 'k2',
+        name: 'read_file',
+        arguments: '{"path":"more.md"}',
+      });
+      expect(second).toEqual({ output: '', endTurn: true });
+      return 'stop';
+    });
+    callToolRich.mockImplementation((async (
+      _name: string,
+      _args: unknown,
+      opts?: { onEndTurn?: (text?: string) => void },
+    ) => {
+      opts?.onEndTurn?.('The plan is ready for you to approve.');
+      return { text: 'ok', images: [], isError: false };
+    }) as never);
+    await expect(s.sendAndWait('Plan it')).resolves.toBe('The plan is ready for you to approve.');
+    expect(callToolRich).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the turn on what the model had said when the result gives no reply', async () => {
+    const { s, callToolRich } = session(async (_request, handlers) => {
+      handlers.onDelta('Opened the plan for you.');
+      const reply = await handlers.onToolCall({
+        callId: 'k1',
+        name: 'read_file',
+        arguments: '{"path":"plan.md"}',
+      });
+      expect(reply.endTurn).toBe(true);
+      return 'stop';
+    });
+    callToolRich.mockImplementation((async (
+      _name: string,
+      _args: unknown,
+      opts?: { onEndTurn?: (text?: string) => void },
+    ) => {
+      opts?.onEndTurn?.();
+      return { text: 'ok', images: [], isError: false };
+    }) as never);
+    await expect(s.sendAndWait('Open the plan')).resolves.toBe('Opened the plan for you.');
+  });
+
   it('ends the turn when the same call keeps failing the same way', async () => {
     const { s, callToolRich } = session(async (_request, handlers) => {
       for (let call = 0; call < 5; call++) {

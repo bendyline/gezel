@@ -101,6 +101,117 @@ function thinkingDisabledOnRequest(body: Record<string, unknown>): boolean {
 }
 
 /**
+ * Keep a reply cap for the reply when a model reasons that was asked not to.
+ *
+ * A caller that switches thinking off and sends `max_tokens` means the cap for
+ * what it will read. A model whose template cannot stop reasoning (Inkling 2
+ * Mini, LFM2.5-24B) thinks anyway, and on llama-server every thinking token
+ * counts against `max_tokens`: DocBlocks' 400-token chart and design-brief
+ * requests came back cut off inside the thinking, with no usable reply, in 14
+ * of Inkling's 18 chart cases and all 5 design briefs (docbench 0.5.0,
+ * 2026-12-06). So the thinking
+ * gets its own engine budget, at most `allowanceTokens`, the request grows by
+ * that budget, and the stream holds the visible reply to the caller's cap.
+ *
+ * Returns that visible cap, or null when the request is left as it was: no
+ * allowance, thinking not switched off, or no numeric `max_tokens`.
+ */
+export function applyUnrequestedReasoningAllowance(
+  body: Record<string, unknown>,
+  allowanceTokens: number | undefined,
+): number | null {
+  if (allowanceTokens === undefined || !Number.isSafeInteger(allowanceTokens)) return null;
+  if (allowanceTokens <= 0 || !thinkingDisabledOnRequest(body)) return null;
+  const replyCap = body.max_tokens;
+  if (typeof replyCap !== 'number' || !Number.isSafeInteger(replyCap) || replyCap <= 0) {
+    return null;
+  }
+  const current = body.reasoning_budget_tokens;
+  const budget =
+    typeof current === 'number' && Number.isSafeInteger(current) && current > 0
+      ? Math.min(current, allowanceTokens)
+      : allowanceTokens;
+  body.reasoning_budget_tokens = budget;
+  body.max_tokens = replyCap + budget;
+  return replyCap;
+}
+
+/** The thinking budget for {@link applyThinkingOutsideReplyCap} when the model declares none. */
+export const THINKING_OUTSIDE_REPLY_CAP_FALLBACK_TOKENS = 4096;
+
+/**
+ * Keep a caller's reply cap for the reply when it leaves thinking on.
+ *
+ * An app that sends `max_tokens` means the cap for what it will read; it does
+ * not know how long the model thinks first. On llama-server and the MLX
+ * sidecar every thinking token counts against `max_tokens`, so a capped
+ * request could come back cut off inside the thinking. The thinking gets its
+ * own engine budget under `budgetKey` (the model's own budget, else the
+ * fallback), the request grows by that budget, and the stream holds the
+ * visible reply to the caller's cap. DocBlocks' review, the first capped
+ * feature to think, gained 7 points on both Qwen 3.8 27B and Gemma 4 E4B
+ * this way (docbench 0.5.0 thinking arm, 2026-12-07).
+ *
+ * Same contract as {@link applyUnrequestedReasoningAllowance}: returns the
+ * visible cap to enforce, or null when the request is left as it was
+ * (thinking switched off, or no numeric `max_tokens`).
+ */
+export function applyThinkingOutsideReplyCap(
+  body: Record<string, unknown>,
+  budgetKey: 'reasoning_budget_tokens' | 'max_thinking_tokens' = 'reasoning_budget_tokens',
+  fallbackBudgetTokens: number = THINKING_OUTSIDE_REPLY_CAP_FALLBACK_TOKENS,
+): number | null {
+  if (thinkingDisabledOnRequest(body)) return null;
+  const replyCap = body.max_tokens;
+  if (typeof replyCap !== 'number' || !Number.isSafeInteger(replyCap) || replyCap <= 0) {
+    return null;
+  }
+  const current = body[budgetKey];
+  const budget =
+    typeof current === 'number' && Number.isSafeInteger(current) && current > 0
+      ? current
+      : fallbackBudgetTokens;
+  body[budgetKey] = budget;
+  body.max_tokens = replyCap + budget;
+  return replyCap;
+}
+
+/**
+ * Counts the visible tokens of a reply whose thinking does not count against
+ * its cap, from the engine's running decode count: llama-server's
+ * `predicted_n` (sent on every chunk with `timings_per_token`), or the MLX
+ * sidecar's `output_tokens`, which it also sends on every chunk. Each step of
+ * the count goes to the channel of the chunk it arrived on, so thinking that
+ * resumes after the reply started is still left out.
+ */
+export class VisibleReplyTokenCounter {
+  private decoded = 0;
+  private visible = 0;
+
+  /** Record one chunk's running count, sent with a thinking chunk or not. */
+  observe(predictedN: unknown, reasoningChunk: boolean): void {
+    if (
+      typeof predictedN === 'number' &&
+      Number.isFinite(predictedN) &&
+      predictedN > this.decoded
+    ) {
+      if (!reasoningChunk) this.visible += predictedN - this.decoded;
+      this.decoded = predictedN;
+    }
+  }
+
+  /** The reply's tokens so far, thinking left out. */
+  get visibleTokens(): number {
+    return this.visible;
+  }
+
+  /** Every token decoded so far, thinking included. */
+  get decodedTokens(): number {
+    return this.decoded;
+  }
+}
+
+/**
  * The thinking budget the turn loop must enforce for this exact request, or
  * null when there is nothing to enforce: the engine honors its own budget,
  * none was resolved, or the request already runs with thinking off (a
@@ -113,6 +224,39 @@ export function clientThinkingBudgetForRequest(
 ): number | null {
   if (unenforcedBudget === undefined) return null;
   return thinkingDisabledOnRequest(body) ? null : unenforcedBudget;
+}
+
+/**
+ * How far past an engine-enforced thinking budget a request may decode, with
+ * no reply yet, before the turn loop treats the model as thinking again. A
+ * model that accepts the engine's end of its thinking starts the reply within
+ * a few tokens: Inkling 2 Mini, 6 tokens past a 512-token budget.
+ */
+export const REOPENED_THINKING_MARGIN_TOKENS = 512;
+
+/**
+ * The decode count past which a request whose thinking budget the engine
+ * enforces has started thinking again, or null when there is nothing to
+ * watch: the engine cannot enforce a budget (see
+ * {@link clientThinkingBudgetForRequest}), the request carries none, or it
+ * already runs with thinking off.
+ *
+ * llama-server ends thinking at the budget by forcing the end marker once. It
+ * cannot stop a model from opening a second thinking block, and Inkling 2 Mini
+ * does: with an 8,192-token budget it ended, reopened, and thought until
+ * `max_tokens`, so six of its 31 DocBlocks reviews came back empty after
+ * 16,384 tokens and ~460 s each (docbench 0.5.1, 2026-12-09). The turn loop
+ * compares this limit only with the engine's own decode count, never the
+ * character estimate, which can overshoot a budget the engine honored.
+ */
+export function reopenedThinkingLimitForRequest(
+  body: Record<string, unknown>,
+  unenforcedBudget: number | undefined,
+): number | null {
+  if (unenforcedBudget !== undefined || thinkingDisabledOnRequest(body)) return null;
+  const budget = body.reasoning_budget_tokens;
+  if (typeof budget !== 'number' || !Number.isSafeInteger(budget) || budget <= 0) return null;
+  return budget + REOPENED_THINKING_MARGIN_TOKENS;
 }
 
 /** Prefer the engine's live decode count; fall back to the char estimate. */

@@ -278,6 +278,56 @@ describe('MlxProvider immediate write_file rescue tuning', () => {
     expect(messages.at(-1)?.content).not.toContain('under 250 lines');
   });
 
+  it('leaves an unattended turn its own sampling and roster when the wording asks for a file now', async () => {
+    let capturedBody: Record<string, unknown> | null = null;
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
+      capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      const sse = [
+        `data: ${JSON.stringify({
+          choices: [
+            { index: 0, delta: { content: 'Reading the workspace first.' }, finish_reason: 'stop' },
+          ],
+        })}`,
+        '',
+        'data: [DONE]',
+        '',
+      ].join('\n');
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }) as typeof fetch;
+    const provider = new MlxProvider({ baseUrl: 'http://mlx.test', fetchImpl });
+    const tool = (name: string) => ({
+      name,
+      description: name,
+      parameters: { type: 'object', properties: { path: { type: 'string' } } },
+    });
+    const session = await provider.createSession({
+      systemMessage: 'system',
+      externalTools: [tool('write_file'), tool('read_file'), tool('run_command')],
+      tuning: {
+        sampling: { temperature: 0.6, topP: 0.95, maxTokens: 2_048 },
+        reasoning: { enableThinking: true },
+        output: {},
+        promptTags: {},
+        wasThinking: true,
+      },
+    });
+
+    await session.sendAndWait(
+      '[scenario check] There is still **no `index.html`** in the workspace. Do not end your turn until `write_file` has created it.',
+      { timeoutMs: 5_000, unattended: true },
+    );
+
+    const body = capturedBody as Record<string, unknown> | null;
+    expect(body?.temperature).toBe(0.6);
+    expect(body?.chat_template_kwargs).not.toEqual({ enable_thinking: false });
+    const tools = (body?.tools as Array<{ function: { name: string } }>).map(
+      (t) => t.function.name,
+    );
+    expect(tools).toEqual(expect.arrayContaining(['write_file', 'read_file', 'run_command']));
+    const messages = body?.messages as Array<{ role: string; content: string }>;
+    expect(messages.at(-1)?.content).not.toContain('make this a compact first pass');
+  });
+
   it('raises the output floor for direct file work without forcing write_file-only rescue', async () => {
     let capturedBody: Record<string, unknown> | null = null;
     const fetchImpl = (async (_url: string, init?: RequestInit) => {

@@ -10,7 +10,12 @@ import type {
 } from './schemas/index.js';
 import {
   CraftbookDocSchema,
+  CraftbookSchema,
+  CraftbookSpawnSchema,
   CraftbookTemplateManifestSchema,
+  NewCraftbookStepSchema,
+  TaskCraftbookSchema,
+  TaskCraftbookStepSchema,
   nearestMatch,
   parseTolerant,
   slugifyStepId,
@@ -44,6 +49,12 @@ export interface ParseCraftbookDocOptions {
    * authoring path stays strict so a model learns about its mistakes.
    */
   tolerant?: boolean;
+  /**
+   * Refuse document, step and spawn keys this build does not know (see
+   * {@link unknownCraftbookDocKeyErrors}). For the authoring routes only:
+   * reads of stored books keep stripping them.
+   */
+  rejectUnknownKeys?: boolean;
 }
 
 export function parseCraftbookDoc(
@@ -94,14 +105,123 @@ export function parseCraftbookDocValue(
       : { ok: true, doc: tolerant.data };
   }
   const parsed = CraftbookDocSchema.safeParse(raw);
+  const unknownKeys = opts?.rejectUnknownKeys ? unknownCraftbookDocKeyErrors(raw) : [];
   if (!parsed.success) {
-    return { ok: false, errors: zodIssuesToDocErrors(parsed.error.issues, raw) };
+    return {
+      ok: false,
+      errors: [...zodIssuesToDocErrors(parsed.error.issues, raw), ...unknownKeys],
+    };
   }
+  if (unknownKeys.length > 0) return { ok: false, errors: unknownKeys };
   // Runs on the RAW document, not `parsed.data`: the offending key is
   // exactly the one Zod has already stripped by this point.
   const inlined = inlineScriptBodyErrors(raw);
   if (inlined.length > 0) return { ok: false, errors: inlined };
   return { ok: true, doc: parsed.data };
+}
+
+interface CraftbookDocKeySets {
+  document: string[];
+  step: string[];
+  spawn: string[];
+  spawnStep: string[];
+}
+
+let docKeySets: CraftbookDocKeySets | undefined;
+
+/**
+ * Legal keys per level. Each level also admits what the runtime stamps on a
+ * stored book or a task's copy (`createdAt`, a step's `gateAttempts`, …):
+ * `craftbook_read` of a task hands some of those back, and a round trip must
+ * still save. Those stay dropped, as before.
+ */
+function craftbookDocKeySets(): CraftbookDocKeySets {
+  docKeySets ??= {
+    document: union(CraftbookDocSchema.shape, CraftbookSchema.shape, TaskCraftbookSchema.shape),
+    step: union(NewCraftbookStepSchema.shape, TaskCraftbookStepSchema.shape),
+    spawn: Object.keys(CraftbookSpawnSchema.shape),
+    spawnStep: Object.keys(TaskCraftbookStepSchema.shape),
+  };
+  return docKeySets;
+}
+
+function union(...shapes: object[]): string[] {
+  return [...new Set(shapes.flatMap((shape) => Object.keys(shape)))];
+}
+
+const FAN_OUT_KEY = /^fan[-_ ]?outs?$/i;
+
+/**
+ * Keys nothing in this build reads, at the document, step, spawn and spawn
+ * step levels. The schemas strip unknown keys, so an authored key Gezel does
+ * not know vanished while the write reported success: a model wrote
+ * `"fanout": {…}` on the book and its steps for the real `spawn` /
+ * `spawnFanout`, and the saved book had no fan-out at all (2026-12-08).
+ */
+export function unknownCraftbookDocKeyErrors(raw: unknown): CraftbookDocError[] {
+  if (!isRecord(raw)) return [];
+  const keys = craftbookDocKeySets();
+  const errors: CraftbookDocError[] = [];
+  const check = (
+    value: unknown,
+    legal: string[],
+    where: string,
+    level: 'document' | 'step' | 'spawn' | 'spawnStep',
+  ): void => {
+    if (!isRecord(value)) return;
+    const unknown = Object.keys(value).filter((key) => !legal.includes(key));
+    if (unknown.length === 0) return;
+    errors.push({
+      where,
+      message: `unknown field(s): ${unknown.join(', ')}.`,
+      fix: unknown.map((key) => unknownKeyFix(key, legal, level)).join('; '),
+    });
+  };
+  const stepLabel = (step: unknown, prefix: string, index: number): string => {
+    const rec = isRecord(step) ? step : {};
+    const label =
+      typeof rec.id === 'string' ? rec.id : typeof rec.name === 'string' ? rec.name : undefined;
+    return `${prefix}[${index}]${label ? ` (id "${label}")` : ''}`;
+  };
+  check(raw, keys.document, 'document', 'document');
+  if (Array.isArray(raw.steps)) {
+    raw.steps.forEach((step, index) => {
+      check(step, keys.step, stepLabel(step, 'steps', index), 'step');
+    });
+  }
+  if (isRecord(raw.spawn)) {
+    check(raw.spawn, keys.spawn, 'spawn', 'spawn');
+    const spawnSteps = raw.spawn.steps;
+    if (Array.isArray(spawnSteps)) {
+      spawnSteps.forEach((step, index) => {
+        check(step, keys.spawnStep, stepLabel(step, 'spawn.steps', index), 'spawnStep');
+      });
+    }
+  }
+  return errors;
+}
+
+function unknownKeyFix(
+  key: string,
+  legal: string[],
+  level: 'document' | 'step' | 'spawn' | 'spawnStep',
+): string {
+  if (FAN_OUT_KEY.test(key)) {
+    return level === 'document'
+      ? `"${key}" is not a field: a book fans out through a top-level \`spawn\` block ({ "overFile": "<items.json>", "steps": [ …per-item steps… ] }) plus \`"spawnFanout": true\` on the step that fans out`
+      : `"${key}" is not a field: set \`"spawnFanout": true\` on the step that fans out, and describe the per-item work in the book's top-level \`spawn\` block ({ "overFile": "<items.json>", "steps": [ … ] })`;
+  }
+  if (key === 'deliverable' && level === 'spawnStep') {
+    return "`deliverable` expands only on the book's own steps: give a spawn step its `advanceWhen` and `gate` directly";
+  }
+  const near = nearestMatch(key, legal);
+  return near
+    ? `"${key}": did you mean "${near}"?`
+    : `remove "${key}", or check its spelling against the craftbook schema`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /**

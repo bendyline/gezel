@@ -60,6 +60,18 @@ describe('CraftbookContractSchema', () => {
     expect(deliverableRole(parsed.deliverables[0]!)).toBe('primary');
     expect(deliverableRole(parsed.deliverables[1]!)).toBe('supporting');
     expect(criterionEnforce(parsed.criteria[0]!)).toBe('gate');
+    // A criterion made only of source checks advises unless the book gates it.
+    expect(criterionEnforce(parsed.criteria[1]!)).toBe('advisory');
+    expect(contractGateChecks(parsed).map((c) => c.kind)).toEqual(['minBytes']);
+  });
+
+  it('gates a source check its book marks as a gate', () => {
+    const parsed = CraftbookContractSchema.parse({
+      ...DECK_CONTRACT,
+      criteria: DECK_CONTRACT.criteria.map((c) =>
+        c.id === 'grounded' ? { ...c, enforce: 'gate' } : c,
+      ),
+    });
     expect(contractGateChecks(parsed).map((c) => c.kind)).toEqual(['minBytes', 'claimsGrounded']);
   });
 

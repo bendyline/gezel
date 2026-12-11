@@ -90,6 +90,12 @@ interface RecallArgs {
   projectId: string;
   query: string;
   providerName: ChatSession['providerName'];
+  /**
+   * Whether the session's model may see memories marked private
+   * (`ChatManager.recordRunsHere`: Ollama by its address, a model server by
+   * its switch). Absent: the provider's name decides.
+   */
+  seesKeptMemories?: boolean;
   config: GezelConfig;
   memory: MemoryManager;
   /** When set, the project's content index contributes code hits (reusing
@@ -225,7 +231,7 @@ export async function runAutoRecall(args: RecallArgs): Promise<RecallHit[] | nul
   const hits: RecallHit[] = [];
   for (const r of ranked) {
     if (r.effective < minScore) continue;
-    if (r.source?.kept && !isLocalProvider(args.providerName)) continue;
+    if (r.source?.kept && !(args.seesKeptMemories ?? isLocalProvider(args.providerName))) continue;
     if (seen.has(r.text)) continue;
     seen.add(r.text);
     hits.push({

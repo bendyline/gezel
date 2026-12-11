@@ -16,6 +16,7 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'no
 import { promisify } from 'node:util';
 import { createLogger } from '@bendyline/gezel';
 import { windowsHeadlessSpawnOptions } from '@bendyline/gezel/native';
+import { sha256File as hashFileSha256 } from '../utils/sha256-file.js';
 
 const execFileAsync = promisify(execFile);
 const log = createLogger('assets');
@@ -975,13 +976,7 @@ function isSha256(value: string): boolean {
 export const MODEL_HASH_READ_BUFFER_BYTES = 16 * 1024 * 1024;
 
 function sha256File(path: string): Promise<string> {
-  return new Promise((resolveHash, reject) => {
-    const hash = createHash('sha256');
-    const stream = createReadStream(path, { highWaterMark: MODEL_HASH_READ_BUFFER_BYTES });
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('error', reject);
-    stream.on('end', () => resolveHash(hash.digest('hex')));
-  });
+  return hashFileSha256(path);
 }
 
 type VerificationCache = Record<string, unknown>;

@@ -26,6 +26,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, '..');
 const pinFile = resolve(repoRoot, 'packages', 'app', 'src', 'pnpm-version.ts');
 const inventoryFile = resolve(repoRoot, 'packages', 'app', 'src', 'pnpm-runtime-inventory.json');
+const cliManifest = resolve(repoRoot, 'packages', 'cli', 'package.json');
 
 async function fetchBytes(url) {
   const res = await fetch(url, { redirect: 'follow' });
@@ -143,13 +144,21 @@ async function main() {
     );
   }
   await writeFile(pinFile, next, 'utf8');
+  // npm installs of the CLI carry the same pnpm as a dependency, which the
+  // daemon adopts when no launcher provides one (adoptPackagedPnpm).
+  const cliManifestRaw = await readFile(cliManifest, 'utf8');
+  const cliManifestNext = cliManifestRaw.replace(/("pnpm":\s*")[^"]+(")/, `$1${version}$2`);
+  if (cliManifestNext === cliManifestRaw && !cliManifestRaw.includes(`"pnpm": "${version}"`)) {
+    throw new Error(`bump-pnpm did not find the pnpm dependency in ${cliManifest}`);
+  }
+  await writeFile(cliManifest, cliManifestNext, 'utf8');
   const inventory = runtimeInventory(entries, version, packageSha);
   await writeFile(inventoryFile, `${JSON.stringify(inventory, null, 2)}\n`, 'utf8');
   console.log(
-    `\nUpdated ${pinFile} and ${inventoryFile} to pnpm v${version} ` +
+    `\nUpdated ${pinFile}, ${inventoryFile} and ${cliManifest} to pnpm v${version} ` +
       `(${inventory.packages.length} vendored package identities).`,
   );
-  console.log('Review the diff and commit.');
+  console.log('Refresh the lockfile for the CLI dependency, review the diff, and commit.');
 }
 
 main().catch((err) => {

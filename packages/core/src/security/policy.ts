@@ -59,7 +59,9 @@ export interface ResolvedSecurityPolicy extends SecurityCapabilities {
   /**
    * Whether non-builtin (third-party) MCP toolsets may load. They bypass
    * the builtin tool allowlist and can't be confined yet, so a declared
-   * "local-only" scope isn't trustworthy — allowed at `free` only.
+   * "local-only" scope isn't trustworthy. Unconfined code like a shell, so
+   * they follow `allowAgentShell` (ADR 0040); a policy saved before that
+   * switch keeps the old rule, external services and scripts.
    */
   allowNonBuiltinToolsets: boolean;
   /**
@@ -73,8 +75,8 @@ export interface ResolvedSecurityPolicy extends SecurityCapabilities {
   allowModelGit: boolean;
   /**
    * Whether email sync + send may run. Both reach an external mail provider
-   * over the network, so they ride on `allowExternalServices` — present only
-   * at `free` among the presets. Under `lockdown`/`super-lockdown` the mail
+   * over the network, so they ride on `allowExternalServices` — present at
+   * `connected` and `free` among the presets. Under `lockdown`/`super-lockdown` the mail
    * subsystem stays dormant: no background sync, and the send tool is not even
    * exposed to the model (the strongest form of injection containment — the
    * capability simply isn't there). User-initiated linking of a mailbox is a
@@ -95,25 +97,19 @@ export interface ResolvedSecurityPolicy extends SecurityCapabilities {
    * `super-lockdown`, whose promise is that the user's work stays on the
    * machine.
    *
-   * The three levels therefore read: super-lockdown, connectors move no
-   * data; lockdown, they move data when the user asks; free, they also
-   * sync autonomously in the background (that loop stays on
+   * The levels therefore read: super-lockdown, connectors move no
+   * data; lockdown, they move data when the user asks; connected and free,
+   * they also sync autonomously in the background (that loop stays on
    * `allowExternalServices`). Model-initiated write-back — `send_email`,
    * `publish_post` — is unaffected and stays on `allowExternalServices`
    * too: committing transmits, which is real outbound agency.
+   *
+   * One exception drives a browser below Unrestricted: acting on a signed-in
+   * website the person switched on (ADR 0037). It rides this flag plus a
+   * turn the person started, because nothing it could change leaves without
+   * the person's click; unattended acting needs `allowExternalServices`.
    */
   allowConnectorData: boolean;
-  /**
-   * Whether a CLI agent may use its own shell and its unsandboxed modes:
-   * Claude Code's `Bash`/`PowerShell` and `bypassPermissions`, Codex's shell
-   * and `full`, Copilot with `sandboxCopilot: false`. Those run as the person,
-   * with the network, and with no Gezel gate in between, so they can read the
-   * person's own credential in `runtime/auth-token` and act as them. Below
-   * this, the agent runs Gezel's own execution tools instead. Requires
-   * everything a package script needs plus edits, so it holds only at `free`
-   * among the presets.
-   */
-  allowAgentShell: boolean;
 }
 
 /**
@@ -133,7 +129,12 @@ export interface ResolvedSecurityPolicy extends SecurityCapabilities {
  *   R/W, auto-update — but no open-web research (services off) and no
  *   package scripts, which run unsandboxed with the network and could reach
  *   the web anyway.
- * - `free`: everything.
+ * - `connected`: Lockdown plus the internet services a gezel reaches through
+ *   named tools (web search and fetch, email, publishing, background
+ *   connector sync), each with its own checks, receipts and the egress
+ *   tripwire. Still nothing that runs unconfined as the person: no shell, no
+ *   third-party tool servers, no package scripts (ADR 0040).
+ * - `free`: everything, including a shell that runs as the person.
  */
 export const SECURITY_PRESETS: Record<SecurityPresetLevel, SecurityCapabilities> = {
   'super-lockdown': {
@@ -144,6 +145,7 @@ export const SECURITY_PRESETS: Record<SecurityPresetLevel, SecurityCapabilities>
     allowAppNetwork: false,
     allowPackageScriptEdits: false,
     allowPackageScriptExecution: false,
+    allowAgentShell: false,
   },
   lockdown: {
     allowFileEdits: true,
@@ -153,6 +155,17 @@ export const SECURITY_PRESETS: Record<SecurityPresetLevel, SecurityCapabilities>
     allowAppNetwork: true,
     allowPackageScriptEdits: false,
     allowPackageScriptExecution: false,
+    allowAgentShell: false,
+  },
+  connected: {
+    allowFileEdits: true,
+    allowExternalChat: true,
+    allowExternalServices: true,
+    allowScriptExecution: true,
+    allowAppNetwork: true,
+    allowPackageScriptEdits: false,
+    allowPackageScriptExecution: false,
+    allowAgentShell: false,
   },
   free: {
     allowFileEdits: true,
@@ -162,8 +175,17 @@ export const SECURITY_PRESETS: Record<SecurityPresetLevel, SecurityCapabilities>
     allowAppNetwork: true,
     allowPackageScriptEdits: true,
     allowPackageScriptExecution: true,
+    allowAgentShell: true,
   },
 };
+
+/** The preset levels, from most to least restricted. */
+export const SECURITY_PRESET_LEVELS: readonly SecurityPresetLevel[] = [
+  'super-lockdown',
+  'lockdown',
+  'connected',
+  'free',
+];
 
 const CAPABILITY_KEYS = Object.keys(SECURITY_PRESETS.free) as Array<keyof SecurityCapabilities>;
 
@@ -196,7 +218,7 @@ export function securityCapabilitiesOf(policy: SecurityCapabilities): SecurityCa
  * slider to "Custom" the moment a toggle is flipped off-preset.
  */
 export function classifySecurityLevel(caps: SecurityCapabilities): SecurityLevel {
-  for (const level of ['super-lockdown', 'lockdown', 'free'] as const) {
+  for (const level of SECURITY_PRESET_LEVELS) {
     const preset = SECURITY_PRESETS[level];
     if (CAPABILITY_KEYS.every((key) => preset[key] === caps[key])) return level;
   }
@@ -373,45 +395,59 @@ export function resolveGezelWorkspaceAccess(opts: {
  * before them rode package scripts on `allowScriptExecution`; it now gets
  * them only where it already let gezels reach the web, because a package
  * script can. So a stored `lockdown` loses them and `free` keeps them.
+ *
+ * `allowAgentShell` arrived after those (ADR 0040). A policy saved before it
+ * derived the shell from package scripts, external services, scripts and
+ * edits together, and gets the same answer now, so no install changes on
+ * upgrade. Stored or derived, a shell also needs edits and scripts: it does
+ * everything they do and more.
  */
 export function resolveSecurityPolicy(
   config: Pick<GezelConfig, 'securityPolicy'>,
 ): ResolvedSecurityPolicy {
   const stored = config.securityPolicy;
-  const caps: SecurityCapabilities = stored
-    ? {
-        allowFileEdits: stored.allowFileEdits,
-        allowExternalChat: stored.allowExternalChat,
-        allowExternalServices: stored.allowExternalServices,
-        allowScriptExecution: stored.allowScriptExecution,
-        allowAppNetwork: stored.allowAppNetwork,
-        allowPackageScriptEdits:
-          stored.allowPackageScriptEdits ??
-          (stored.allowExternalServices && stored.allowScriptExecution),
-        allowPackageScriptExecution:
-          stored.allowPackageScriptExecution ??
-          (stored.allowExternalServices && stored.allowScriptExecution),
-      }
-    : SECURITY_PRESETS[DEFAULT_SECURITY_LEVEL];
+  let caps: SecurityCapabilities = SECURITY_PRESETS[DEFAULT_SECURITY_LEVEL];
+  if (stored) {
+    const allowPackageScriptExecution =
+      stored.allowPackageScriptExecution ??
+      (stored.allowExternalServices && stored.allowScriptExecution);
+    const shellAsBefore =
+      allowPackageScriptExecution &&
+      stored.allowExternalServices &&
+      stored.allowScriptExecution &&
+      stored.allowFileEdits;
+    caps = {
+      allowFileEdits: stored.allowFileEdits,
+      allowExternalChat: stored.allowExternalChat,
+      allowExternalServices: stored.allowExternalServices,
+      allowScriptExecution: stored.allowScriptExecution,
+      allowAppNetwork: stored.allowAppNetwork,
+      allowPackageScriptEdits:
+        stored.allowPackageScriptEdits ??
+        (stored.allowExternalServices && stored.allowScriptExecution),
+      allowPackageScriptExecution,
+      allowAgentShell:
+        (stored.allowAgentShell ?? shellAsBefore) &&
+        stored.allowFileEdits &&
+        stored.allowScriptExecution,
+    };
+  }
   const level = stored?.level ?? DEFAULT_SECURITY_LEVEL;
   return {
     level,
     ...caps,
     // Third-party MCP toolsets are unconfined code + network, and can't be
-    // sandboxed yet. Require both of the riskiest capabilities — true only
-    // at `free` among the presets, and an explicit opt-in under `custom`.
-    allowNonBuiltinToolsets: caps.allowExternalServices && caps.allowScriptExecution,
+    // sandboxed yet, so they follow the shell switch. A policy saved before
+    // that switch keeps the rule it had: external services and scripts.
+    allowNonBuiltinToolsets:
+      stored && stored.allowAgentShell === undefined
+        ? caps.allowExternalServices && caps.allowScriptExecution
+        : caps.allowAgentShell,
     // Model git/github tools ride on file edits (see field doc above).
     allowModelGit: caps.allowFileEdits,
     // Email sync + send are external-service network actions (see field doc).
     allowMail: caps.allowExternalServices,
     // Runtime-side corpus movement, not model agency (see field doc).
     allowConnectorData: caps.allowAppNetwork,
-    // A CLI agent's own shell runs as the person (see field doc).
-    allowAgentShell:
-      caps.allowPackageScriptExecution &&
-      caps.allowExternalServices &&
-      caps.allowScriptExecution &&
-      caps.allowFileEdits,
   };
 }

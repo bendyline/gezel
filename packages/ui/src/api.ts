@@ -371,6 +371,8 @@ declare global {
        * outside the desktop shell.
        */
       setNativeTheme?: (pref: 'system' | 'light' | 'dark') => void;
+      /** Keep a window closed to the tray from being released while `held`. */
+      setWindowReleaseHold?: (name: string, held: boolean) => void;
       /**
        * Register a callback fired when the engagement mode is changed from
        * the tray menu, so the in-app UI can reflect it. Mirrors

@@ -781,6 +781,29 @@ test('Windows ships an installer per arch, each built on its own runner, behind 
   );
 });
 
+// The 1.26339.116 audit found the uninstall smoke checked only that the
+// service was gone, and nothing upgraded from what people actually run.
+test('Windows checks what uninstall keeps and upgrades from the published release', async () => {
+  const workflow = await readFile(
+    join(root, '.github', 'workflows', 'release-electron.yml'),
+    'utf8',
+  );
+  const windows = workflowJobs(workflow)['build-windows'];
+  assert.ok(windows, 'release must build Windows');
+  const uninstall = windows.indexOf('- name: Uninstall Windows installer smoke');
+  const published = windows.indexOf('- name: Smoke-test upgrade from the published release');
+  assert.ok(
+    uninstall > 0 && published > uninstall,
+    'the published upgrade starts from a clean machine',
+  );
+  assert.match(windows, /foreach \(\$tree in @\('service', 'service\.previous'\)\)/);
+  assert.match(windows, /assets\\models\\uninstall-smoke\\keep\.bin/);
+  assert.match(windows, /shared\\projects\\uninstall-smoke\\keep\.txt/);
+  assert.match(windows, /gh release view --repo \$env:GITHUB_REPOSITORY --json tagName/);
+  assert.match(windows, /Install-Gezel \$installer\.FullName @\('--updated', '\/S'\)/);
+  assert.match(windows, /Wait-ServiceVersion \$env:GEZEL_EXPECTED_VERSION/);
+});
+
 test('Linux release builds name their runner image, and the pnpm store is keyed by it', async () => {
   const [electron, npm, docker, setup, installerVerifier] = await Promise.all([
     readFile(join(root, '.github', 'workflows', 'release-electron.yml'), 'utf8'),

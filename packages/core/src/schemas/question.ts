@@ -414,6 +414,51 @@ export const TaskFinishedIntentSchema = z.object({
 });
 export type TaskFinishedIntent = z.infer<typeof TaskFinishedIntentSchema>;
 
+/**
+ * A request a page made while a gezel acted on a signed-in site, held until
+ * the person answers (docs/website-connector.md "Acting"). Only the person's
+ * app may answer it. The daemon resolves the held request from the answer
+ * route itself, and withdraws the card when the request stops waiting, so a
+ * late answer never applies to a request that was already aborted.
+ */
+export const WebRequestApprovalIntentSchema = z.object({
+  kind: z.literal('web-request-approval'),
+  bindingId: z.string(),
+  /** The host the request goes to. */
+  host: z.string(),
+  method: z.string(),
+  /** The address, with query values that look secret masked. */
+  url: z.string(),
+  /** What the gezel did that made the page send it, when known. */
+  action: z.string().optional(),
+  /** The body, shortened, with values that look secret masked. */
+  bodyPreview: z.string().optional(),
+  holdId: z.string(),
+});
+export type WebRequestApprovalIntent = z.infer<typeof WebRequestApprovalIntentSchema>;
+
+/**
+ * A send or post a gezel committed while no one was attending, held in the
+ * connection's outbox (connectors/actions.ts). The card is filed in the
+ * daytime only; "Send it" commits as the person's own click, through the same
+ * consent check. Withdrawn when the action is sent or discarded elsewhere.
+ */
+export const ConnectorActionApprovalIntentSchema = z.object({
+  kind: z.literal('connector-action-approval'),
+  bindingId: z.string(),
+  /** The connection's type id (`mail-imap`, `bluesky-posts`, …). */
+  connectorType: z.string(),
+  /** The connection's name as the person sees it. */
+  connection: z.string(),
+  action: z.string(),
+  draftId: z.string(),
+  /** Who receives it, when the action names recipients. */
+  recipients: z.array(z.string()).optional(),
+  /** What it sends, shortened. */
+  preview: z.string().optional(),
+});
+export type ConnectorActionApprovalIntent = z.infer<typeof ConnectorActionApprovalIntentSchema>;
+
 export const QuestionIntentSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('npm-install-approval'),
@@ -436,6 +481,8 @@ export const QuestionIntentSchema = z.discriminatedUnion('kind', [
   TaskPausedIntentSchema,
   StepAwaitsOwnerIntentSchema,
   TaskFinishedIntentSchema,
+  WebRequestApprovalIntentSchema,
+  ConnectorActionApprovalIntentSchema,
 ]);
 export type QuestionIntent = z.infer<typeof QuestionIntentSchema>;
 

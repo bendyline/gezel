@@ -49,12 +49,14 @@ import { syncPerfProfiling } from '@bendyline/gezel-inference/internal/perf/resp
 import { ChannelManager } from './channels/manager.js';
 import { ChatEventBus } from './chat/events.js';
 import { ChatManager, resolveCatalogReasoningBudget } from './chat/manager.js';
+import { fileHeldActionCard, fileMorningActionCards } from './connectors/action-cards.js';
 import { ConnectorActionManager } from './connectors/actions.js';
 import { KeptLocalData } from './connectors/kept-local.js';
 import { CAMERA_ADAPTER_ID, CameraService } from './connectors/live/camera/service.js';
 import { LiveConnectorHost } from './connectors/live/host.js';
 import { registerLiveAdapter } from './connectors/live/registry.js';
 import { ConnectorManager, type ConnectorSyncedInfo } from './connectors/manager.js';
+import { WebsiteActing } from './connectors/natives/website-acting.js';
 import { websiteLookoutFeed } from './connectors/natives/website-lookout-feed.js';
 import { WebsiteService } from './connectors/natives/website-service.js';
 import {
@@ -65,6 +67,7 @@ import {
 } from './connectors/product-wiring.js';
 import { ComponentStore } from './connectors/spectral/component-store.js';
 import { ConnectorSyncManager } from './connectors/sync-manager.js';
+import { runConnectorTaskPublish } from './connectors/task-publish.js';
 import { makeCraftbookResolver } from './craftbook/resolve.js';
 import {
   clearCraftbookSuggestVectorCache,
@@ -82,11 +85,11 @@ import { releaseStaleNightFixes } from './diffpack/night-fix-planner.js';
 import { ProjectDigestGenerator } from './digest/generator.js';
 import { prepareNativeEngines } from './engine-discovery.js';
 import { LookoutManager } from './lookouts/manager.js';
+import { lookoutActionDeps } from './lookouts/product-wiring.js';
 import { SoundPlayer } from './lookouts/sound-player.js';
 import { FakePageCapturer } from './page-capture/fake-capturer.js';
 import { PageCaptureService } from './page-capture/service.js';
 import { startMemoryDiagnostics } from './perf/memory-diagnostics.js';
-import { resolveCraftbookOwner, startCraftbookRun } from './tasks/craftbook-run.js';
 
 import { KnowledgeManager } from '@bendyline/gezel-inference/internal/knowledge/manager';
 import { createWorkerCatalogHost } from '@bendyline/gezel-inference/internal/knowledge/worker-host';
@@ -160,10 +163,13 @@ import { MemoryHealthMonitor } from './memory/health.js';
 import { MemoryManager } from './memory/manager.js';
 import { openModelWorkers, shutdownModelWorkers } from './model-workers.js';
 import { createPageLibraryManager } from './page-libraries/service.js';
+import { ModelServerRegistry } from './providers/openai-compatible/registry.js';
+import { applyUnattendedProfile, isUnattendedDaemon } from './unattended.js';
 
 import {
   buildChatModelInstallRegistries,
   installCompanionRecognition,
+  resumeInterruptedInstallsSoon,
 } from './models/install-jobs.js';
 
 import { migrateLegacySystemModels } from '@bendyline/gezel-inference/internal/models/storage-roots';
@@ -174,6 +180,7 @@ import {
 } from './observations/duck.js';
 import { runProjectObservationNightly } from './observations/nightly.js';
 import {
+  adoptPackagedPnpm,
   discoverManagedScriptRuntimes,
   ensureBundledNodeOnPath,
 } from './packages/managed-runtimes.js';
@@ -252,6 +259,7 @@ import { SPAWN_DENIED_MESSAGE, probeChildProcessSpawn } from './system/spawn-cap
 import { followCurrentTurnReactivation } from './tasks/current-turn-reactivation.js';
 import { checkFanoutBarrier, pausesForPausedCrew } from './tasks/fanout-barrier.js';
 import { withdrawFinishedPassQuestions } from './tasks/finished-pass-questions.js';
+import { GateFaultNotifier } from './tasks/gate-fault-notice.js';
 import { TaskLauncher } from './tasks/launcher.js';
 import { TaskManager, stepOwnerGezelId } from './tasks/manager.js';
 import { NightShiftQuotaGate } from './tasks/night-quota-gate.js';
@@ -274,6 +282,7 @@ import { TerminalEventBus } from './terminal/events.js';
 import { TerminalManager } from './terminal/manager.js';
 import { bundledDocblocksToolset } from './toolsets/bundled-docblocks.js';
 import { WorkspaceIndexManager } from './workspace/index-manager.js';
+import { stopRunningShellCommands } from './workspace/shell.js';
 import { WorkspaceWatchManager } from './workspace/watch-manager.js';
 
 const log = createLogger('service');
@@ -336,6 +345,17 @@ async function bootProductService(
   // bundle-local pnpm.exe. Redirect that legacy path to the ordinary
   // package's JS entrypoint before catalog/bootstrap code reads env.
   normalizeBundledPnpmPath();
+  // An npm install has no launcher to provide pnpm; the CLI carries one.
+  adoptPackagedPnpm();
+  // A daemon for runs nobody watches starts nothing on its own. Applied
+  // before anything below reads the switches it sets (unattended.ts).
+  const unattendedSwitches = applyUnattendedProfile();
+  const unattended = isUnattendedDaemon();
+  if (unattended) {
+    log.info(
+      `[service] unattended: no background model calls, indexing or downloads${unattendedSwitches.length ? ` (set ${unattendedSwitches.join(', ')})` : ''}`,
+    );
+  }
 
   // Node's Happy Eyeballs default of 250ms per address is too short for
   // Windows machines on slow paths to Cloudflare-fronted hosts (Hugging
@@ -1085,6 +1105,10 @@ async function bootProductService(
   // The multimodal managers get the same wiring after they're constructed.
   chat.setRemotesRegistry(remotes);
   chat.setRemoteReachability(remoteReachability);
+  // Model servers: OpenAI-compatible servers the person added by address.
+  const modelServers = new ModelServerRegistry({ store, secrets, home });
+  modelServers.onChange(() => invalidateModelsCache('openai-compatible'));
+  chat.setModelServers(modelServers);
   // Observable-progress auto-advance: ChatManager advances a craftbook step
   // (when its `advanceWhen` deliverable appears) by calling back into the
   // TaskManager's normal completion path. Injected, not a direct handle, to
@@ -1208,6 +1232,8 @@ async function bootProductService(
     recognition,
     onDone: (engine) => invalidateModelsCache(engine),
   });
+  // A download the app quit in the middle of starts again shortly after boot.
+  const stopResumingInstalls = resumeInterruptedInstallsSoon(chatInstalls);
   // Video-generation provider + pull registry. Same lazy-build / reset
   // shape as `imageProvider`; the bundled diffusers engine shares the
   // `uvRuntime` (Python venv) and `gpuArbiter` (VRAM tenancy).
@@ -1526,8 +1552,8 @@ async function bootProductService(
     );
   });
   // The morning review card; see tasks/night-review-card.ts.
-  nightShift.setOnWindowSettled((windowKey) =>
-    postNightShiftReviewCard(
+  nightShift.setOnWindowSettled(async (windowKey) => {
+    await postNightShiftReviewCard(
       {
         store,
         tasks,
@@ -1541,8 +1567,16 @@ async function bootProductService(
         ...(opts.nightShiftNow ? { nightShiftNow: opts.nightShiftNow } : {}),
       },
       windowKey,
-    ),
-  );
+    );
+    // Sends the night held for approval: a card each, in front of the person.
+    const projects = await store.listProjects().catch(() => []);
+    const details = (
+      await Promise.all(projects.map((p) => store.getProject(p.id).catch(() => null)))
+    ).filter((p): p is NonNullable<typeof p> => p !== null);
+    await fileMorningActionCards({ store, chatEvents, connectorActions }, details).catch((err) =>
+      log.warn(`[night-shift] could not file cards for held sends: ${String(err)}`),
+    );
+  });
   // Paused-for-help fan-in: every pause-for-help path (gate exhausted /
   // plateau / unsatisfiable / infrastructure, stalled step, spent budget)
   // files ONE needs-input card so the pause is pushed to the user instead
@@ -1588,12 +1622,24 @@ async function bootProductService(
       createdAt: new Date().toISOString(),
     });
   });
+  // A gate that paused on a broken script from the book: the card above
+  // reaches the person; the session that launched the task is told too,
+  // since it wrote the book and is the one who can fix it.
+  const gateFaultNotifier = new GateFaultNotifier({
+    store,
+    deliver: (sessionId, text) => chat.deliverRuntimeNotice({ sessionId, text }),
+  });
+  tasks.setGateScriptFaultHook(async ({ task, fault }) => {
+    await gateFaultNotifier.notify(task, fault);
+  });
   // Terminal-task fan-out, one callee per feature, each isolated so a
   // failing settle never starves the others: finding delegation closes
   // the linked finding (cancel reopens it); code reviews flip their
   // record to complete/canceled.
   // Filled in once media search exists; a settle before then has nothing to release.
   const optionalDownloadsRef: { value?: OptionalDownloads } = {};
+  /** Filled in once the connector write-back path exists; a finished book publishes through it. */
+  const connectorActionsRef: { value?: ConnectorActionManager } = {};
   tasks.setTaskSettledHook(async ({ projectId, task, outcome }) => {
     // The terminal step activates nothing, so its XP (and the task's) is
     // noted here rather than in the step hook.
@@ -1628,6 +1674,46 @@ async function bootProductService(
     await codeReviews
       .settleForTask(projectId, task.ref, outcome)
       .catch((err) => log.warn(`[service] review settle failed for ${task.ref}: ${String(err)}`));
+    // What the book publishes when it finishes (a review posted to its pull
+    // request), before its checkout goes. Held for approval unless the
+    // connection's owner said otherwise; detached so the worker's final
+    // tool result does not wait on GitHub.
+    const publishActions = connectorActionsRef.value;
+    if (outcome === 'complete' && publishActions) {
+      void runConnectorTaskPublish(
+        {
+          store,
+          actions: publishActions,
+          note: async (settled, text) => {
+            await tasks.appendNote(settled.projectId, settled.num, {
+              text,
+              author: { kind: 'workflow' },
+            });
+          },
+          // At night the morning cards cover what is still waiting.
+          fileCard: async (owner, draftId) => {
+            if (nightShift.isActive()) return;
+            await fileHeldActionCard(
+              { store, chatEvents, connectorActions: publishActions },
+              owner,
+              draftId,
+              { sessionId: '', gezelId: '' },
+            );
+          },
+        },
+        task,
+      ).catch((err) => log.warn(`[service] publish failed for ${task.ref}: ${String(err)}`));
+    }
+    // A task's pull request checkout goes with the task that made it; a
+    // shard reading its host's checkout leaves it for the host.
+    if (task.checkout?.ownerNum === task.num) {
+      const owner = await store.getProject(projectId).catch(() => null);
+      if (owner) {
+        await git
+          .removePullRequestCheckout(owner, task.num)
+          .catch((err) => log.warn(`[service] checkout cleanup failed for ${task.ref}: ${err}`));
+      }
+    }
     // A completed drafting task seals its pack; a canceled one discards the
     // draft tree, because a half-finished proposal is worse than none — the
     // user cannot tell which parts the gezel stood behind.
@@ -1804,6 +1890,7 @@ async function bootProductService(
   // bulk during night shift, folder/architecture rollups once files drain.
   // Built later (it needs the connector manager); synopses arrive afterwards.
   let websitesRef: WebsiteService | null = null;
+  let websiteActingRef: WebsiteActing | null = null;
   const indexEnrichment = new IndexEnrichmentManager({
     onWebPageSummaries: (projectId, summaries) =>
       void websitesRef?.noteSummaries(projectId, summaries).catch(() => {}),
@@ -2075,6 +2162,10 @@ async function bootProductService(
     ...(connectorFetch ? { fetch: connectorFetch } : {}),
     capturer: pageCapture,
     onBindingsChanged: () => void liveConnectorsRef?.reconcile(),
+    onStopped: (filter) => {
+      void websitesRef?.closeFor(filter);
+      void websiteActingRef?.closeFor(filter);
+    },
     liveStatus: (projectId) => liveConnectorsRef?.status(projectId) ?? [],
     onSynced: (projectId, info) => {
       chatEvents.publishProjectEvent(projectId, {
@@ -2091,10 +2182,24 @@ async function bootProductService(
   });
   const websites = new WebsiteService({ store, connectors, secrets, capturer: pageCapture });
   websitesRef = websites;
+  const websiteActing = new WebsiteActing({
+    store,
+    secrets,
+    connectors,
+    websites,
+    // The simulator's capturer cannot act; every open is refused there.
+    capturer: pageCapture instanceof PageCaptureService ? pageCapture : {},
+    chat,
+    chatEvents,
+    history,
+  });
+  websiteActingRef = websiteActing;
   const promptConnectors = createPromptConnectors({ store, catalog, websites });
   chat.setPromptConnectors(promptConnectors);
   /** Set below once the lookout engine exists: website changes feed it. */
   let websiteSyncedHook: ((projectId: string, info: ConnectorSyncedInfo) => void) | null = null;
+  /** Set below too: the sync loop asks it which connections a lookout follows. */
+  let lookoutsRef: LookoutManager | null = null;
   const connectorActions = new ConnectorActionManager({
     store,
     secrets,
@@ -2104,12 +2209,16 @@ async function bootProductService(
     locks: connectorLocks,
     ...(connectorFetch ? { fetch: connectorFetch } : {}),
   });
+  connectorActionsRef.value = connectorActions;
   const connectorSync = new ConnectorSyncManager({
     store,
     chat,
     idle: systemIdle,
     isNightShiftActive: () => nightShift.isActive(),
-    source: connectorSyncSource(connectors),
+    source: connectorSyncSource(
+      connectors,
+      (projectId, bindingId) => lookoutsRef?.watchesBinding(projectId, bindingId) ?? false,
+    ),
   });
   // A network wake before connectorSync.start() is a no-op: tickSoon waits for the loop.
   const stopConnectorHousekeeping = startConnectorHousekeeping({
@@ -2144,14 +2253,6 @@ async function bootProductService(
     publishGlobal: (event) => chatEvents.publishGlobalEvent(event),
   });
   liveConnectorsRef = liveConnectors;
-  const craftbookRunDeps = {
-    store,
-    tasks,
-    taskRunner,
-    history,
-    craftbookResolver,
-    resolveRole: roleResolverClosure,
-  };
   const lookouts = new LookoutManager({
     home,
     store,
@@ -2159,63 +2260,24 @@ async function bootProductService(
     publishProject: (projectId, event) => chatEvents.publishProjectEvent(projectId, event),
     publishGlobal: (event) => chatEvents.publishGlobalEvent(event),
     sound: soundPlayer,
-    push: (text) => channels.send(text, { source: 'lookout' }),
-    pushConfigured: async () => (await channels.list()).some((c) => c.configured),
-    speak: async (text, signal) =>
-      (await (await tts.providerForModel(undefined)).synthesize({ text, signal })).wav,
-    email: async ({ projectId, bindingId, recipients, subject, body }) => {
-      const project = await store.getProject(projectId);
-      if (!project) throw new Error(`project not found: ${projectId}`);
-      const { draftId } = await connectorActions.draft(project, {
-        bindingId,
-        action: 'send',
-        input: { to: recipients, subject, body },
-      });
-      const result = await connectorActions.commit(project, draftId, {
-        standingRecipients: recipients,
-      });
-      return result.status === 'committed' ? 'sent' : 'queued';
-    },
-    deliverReaction: (args) => chat.deliverReaction(args),
-    providerForGezel: (gezelId) => chat.providerForGezel(gezelId),
-    gezelName: async (gezelId) =>
-      (await store.getGezel(gezelId).catch(() => null))?.parsed.frontmatter.name,
-    craftbookOwner: async (projectId, craftbookId) => {
-      const resolved = await craftbookResolver
-        .resolve(craftbookId, { projectId })
-        .catch(() => null);
-      if (!resolved) return undefined;
-      const m = resolved.craftbook;
-      const role = m.steps.find((step) => step.id === m.entryStepId)?.suggestedRole;
-      const owner = await resolveCraftbookOwner(craftbookRunDeps, projectId, role);
-      return owner.kind === 'gezel' ? owner.gezelId : undefined;
-    },
-    craftbookExists: async (projectId, craftbookId) =>
-      Boolean(await craftbookResolver.resolve(craftbookId, { projectId }).catch(() => null)),
-    craftbookInputParam: async (projectId, craftbookId) => {
-      const resolved = await craftbookResolver
-        .resolve(craftbookId, { projectId })
-        .catch(() => null);
-      const props = (
-        resolved?.craftbook.paramSchema as { properties?: Record<string, unknown> } | undefined
-      )?.properties;
-      return Object.entries(props ?? {}).find(
-        ([, schema]) => !!schema && typeof schema === 'object' && 'input' in (schema as object),
-      )?.[0];
-    },
-    runCraftbook: async (input) => ({
-      taskRef: (await startCraftbookRun(craftbookRunDeps, input)).task.ref,
+    ...lookoutActionDeps({
+      store,
+      channels,
+      tts,
+      connectorActions,
+      chat,
+      tasks,
+      craftbookRun: {
+        store,
+        tasks,
+        taskRunner,
+        history,
+        craftbookResolver,
+        resolveRole: roleResolverClosure,
+      },
     }),
-    liveRunFor: async (projectId, lookoutId) => {
-      for (const status of ['active', 'paused'] as const) {
-        const live = await tasks.list({ projectId, status }).catch(() => []);
-        if (live.some((t) => t.origin?.kind === 'lookout' && t.origin.lookoutId === lookoutId)) {
-          return true;
-        }
-      }
-      return false;
-    },
   });
+  lookoutsRef = lookouts;
   cameras.setLookoutSink(lookouts);
   websiteSyncedHook = websiteLookoutFeed({ store, connectors, lookouts });
 
@@ -2224,7 +2286,7 @@ async function bootProductService(
   // reviews local artifact files instead of needing live API tools mid-turn.
   // Registered here (rather than as a TaskManager dependency) so the task
   // layer stays free of the connector subsystem.
-  wireProductConnectorTaskPreparation({ store, connectors, tasks, git, gitHubPrs });
+  wireProductConnectorTaskPreparation({ store, connectors, tasks, git, gitHubPrs, lookouts });
 
   // In-chat terminal: per-(project, workingDir) thread manager + its
   // own pub/sub bus. Separate from `chatEvents` because the chat
@@ -2434,6 +2496,7 @@ async function bootProductService(
     connectors,
     connectorActions,
     websites,
+    websiteActing,
     promptConnectors,
     liveConnectors,
     cameras,
@@ -2474,6 +2537,7 @@ async function bootProductService(
         : Promise.resolve(null),
     remotes,
     remoteReachability,
+    modelServers,
     lanBrowser,
     ...(machineEngine ? { machineEngine } : {}),
     remoteServing,
@@ -2663,11 +2727,14 @@ async function bootProductService(
     );
   });
   await officeIntegrations.reconcile();
-  scheduler.start();
-  nightShift.start();
-  await ensureNightShiftOversightTask(store, tasks).catch((err) => {
-    log.warn('[night-shift] oversight ensure failed:', err instanceof Error ? err.message : err);
-  });
+  // Nudges, schedules and the night shift are work nobody asked for.
+  if (!unattended) {
+    scheduler.start();
+    nightShift.start();
+    await ensureNightShiftOversightTask(store, tasks).catch((err) => {
+      log.warn('[night-shift] oversight ensure failed:', err instanceof Error ? err.message : err);
+    });
+  }
   // `afterRestart` is what charges each resumed step to its restart
   // budget; the night-shift and per-project rehydrations below/elsewhere
   // are a running process re-reading its own queue and must not count.
@@ -2690,9 +2757,11 @@ async function bootProductService(
   void chat.resumeInterruptedTurns().catch((err) => {
     log.warn('[chat] interrupted-turn resume failed:', err instanceof Error ? err.message : err);
   });
-  await ensureIndexingJobTask(store, tasks).catch((err) => {
-    log.warn('[indexing-job] ensure failed:', err instanceof Error ? err.message : err);
-  });
+  if (!unattended) {
+    await ensureIndexingJobTask(store, tasks).catch((err) => {
+      log.warn('[indexing-job] ensure failed:', err instanceof Error ? err.message : err);
+    });
+  }
   await channels.start();
 
   // System-toolset bootstrap — installs pinned packages (e.g. @playwright/mcp)
@@ -2771,7 +2840,7 @@ async function bootProductService(
   // wrapper. No-op if embeddings are disabled.
   const memoryHealth = new MemoryHealthMonitor({ memory, store });
   stopMaintenance.push(() => memoryHealth.stop());
-  memoryHealth.start();
+  if (!unattended) memoryHealth.start();
 
   // Periodic Klerk-driven memory compaction — dedups/merges aged daily
   // memory files (and refreshes each gezel's lessons.md) so the corpus
@@ -2787,7 +2856,7 @@ async function bootProductService(
     oneShot: (prompt, timeoutMs, opts) => chat.oneShotCompletion(prompt, timeoutMs, opts),
   });
   stopMaintenance.push(() => memoryCompactor.stop());
-  memoryCompactor.start();
+  if (!unattended) memoryCompactor.start();
 
   // Weekly "what changed" digests per project — commits + history + sessions
   // distilled by the Klerk into reports/digest-YYYY-Www.md. Same gating
@@ -2811,11 +2880,13 @@ async function bootProductService(
   promptDraftSweeper.start();
   inputStaging.startSweeping(store);
   stopMaintenance.push(() => digestGenerator.stop());
-  digestGenerator.start();
-  gildeUpdates.startScheduler();
   activityTracker.start();
-  meesterStatus.start();
-  ambientDashboard.start();
+  if (!unattended) {
+    digestGenerator.start();
+    gildeUpdates.startScheduler();
+    meesterStatus.start();
+    ambientDashboard.start();
+  }
 
   // Keurmeester harvest digest: aggregates supervision case records into
   // daily findings + proposed systemic improvements. Self-throttled
@@ -2828,25 +2899,41 @@ async function bootProductService(
     oneShot: (prompt, timeoutMs, opts) => chat.oneShotCompletion(prompt, timeoutMs, opts),
   });
   stopMaintenance.push(() => keurmeesterDigest.stop());
-  keurmeesterDigest.start();
-  workspaceIndex.start();
-  workspaceWatch.start();
-  // Benchmarks (evals) disable the background tick and drive enrichment
-  // explicitly via POST /:id/index/enrich, so tick-vs-drive contention can't
-  // double-pay summarizer calls or skew cost measurements.
-  if (process.env.GEZEL_DISABLE_BACKGROUND_ENRICH !== '1') {
-    indexEnrichment.start();
+  // An unattended daemon indexes nothing and syncs nothing on its own: a run
+  // still reads and searches the folder through its tools.
+  if (!unattended) {
+    keurmeesterDigest.start();
+    workspaceIndex.start();
+    workspaceWatch.start();
+    // Benchmarks (evals) disable the background tick and drive enrichment
+    // explicitly via POST /:id/index/enrich, so tick-vs-drive contention can't
+    // double-pay summarizer calls or skew cost measurements.
+    if (process.env.GEZEL_DISABLE_BACKGROUND_ENRICH !== '1') {
+      indexEnrichment.start();
+    }
+    globalIndexManager.start();
+    connectorSync.start();
   }
-  globalIndexManager.start();
-  connectorSync.start();
   // Lookouts load before cameras start, so the first episode already knows
   // what to ask.
   void lookouts
     .load()
     .catch((err) => log.warn('[lookouts] load failed:', err instanceof Error ? err.message : err))
     .finally(() => {
-      if (!stopping) return liveConnectors.start();
+      if (!stopping && !unattended) return liveConnectors.start();
     });
+  // Pull request checkouts whose task settled, or whose launch failed, while
+  // nothing was there to remove them. A checkout of a live task stays.
+  void git
+    .sweepPullRequestCheckouts(async (projectId, ownerNum) => {
+      const owner = await tasks.getByRef(`${projectId}/${ownerNum}`).catch(() => null);
+      return Boolean(owner && owner.status !== 'complete' && owner.status !== 'canceled');
+    })
+    .then((removed) => {
+      if (removed > 0)
+        log.info(`[git] removed ${removed} pull request checkout(s) of settled tasks`);
+    })
+    .catch((err) => log.warn(`[git] pull request checkout sweep failed: ${String(err)}`));
 
   stopMaintenance.push(startMemoryDiagnostics());
   const bootMaintenance = startBootMaintenance({
@@ -2857,6 +2944,7 @@ async function bootProductService(
     relevance,
     mediaSearch,
     optionalDownloads,
+    unattended,
     isStopping: () => stopping,
   });
   stopMaintenance.push(() => bootMaintenance.stop());
@@ -2894,6 +2982,10 @@ async function bootProductService(
     // outlive it as an orphan.
     const systemBootstrapsStopped = stopSystemBootstraps();
     const windowsScriptSandboxStopped = stopWindowsScriptSandbox?.();
+    // Each gezel shell command leads its own process group, so one still
+    // running when the turn ends would outlive this process.
+    const shellsStopped = stopRunningShellCommands();
+    if (shellsStopped > 0) log.info(`[service] stopped ${shellsStopped} running shell command(s)`);
     // Quiesce chat before tearing down any callback dependencies. In
     // particular, keep the HTTP listener alive while MCP subprocesses and
     // active provider turns unwind; otherwise their service callbacks fail
@@ -2922,7 +3014,8 @@ async function bootProductService(
     await shutdownStep('document audit flush', () => store.flushDocumentAudit().catch(() => {}));
     connectorSync.stop();
     connectors.cancelPasses({}, 'Gezel is shutting down');
-    websites.closeAll();
+    await shutdownStep('sign-in windows', () => websites.closeAll());
+    await shutdownStep('acting sessions', () => websiteActing.closeFor({}));
     await shutdownStep('cameras', async () => {
       await liveConnectors.stop();
       await cameras.stop();
@@ -2931,6 +3024,7 @@ async function bootProductService(
     cacheController.stop();
     imagePulls.clear();
     imageLoraPulls.clear();
+    stopResumingInstalls();
     chatInstalls.llamaCpp.clear();
     chatInstalls.ds4.clear();
     chatInstalls.mlx.clear();
@@ -2970,6 +3064,7 @@ async function bootProductService(
     // budget twice when one fire-and-forget task never settled, consuming
     // Electron's complete 30-second graceful-quit window.
     await shutdownStep('chat manager', () => chat.shutdown().catch(() => {}));
+    await shutdownStep('model servers', () => modelServers.shutdown().catch(() => {}));
     await shutdownStep('HTTP server', () => closeListener(server));
     // After the listener: a streamed reply the bridge proxies to the UI
     // (Settings → About holds some open) ends only when its client hangs

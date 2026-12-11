@@ -15,6 +15,7 @@ import { type Browser, chromium } from 'playwright';
 import type { SvgRenderer } from './judge.ts';
 
 const WIDTH = 800;
+const RENDER_TIMEOUT_MS = 30_000;
 
 function page(svg: string): string {
   return [
@@ -50,8 +51,22 @@ export async function openSvgRenderer(dir: string): Promise<SvgRenderSession> {
     try {
       await context.route('**/*', (route) => route.abort());
       const tab = await context.newPage();
-      await tab.setContent(page(svg), { waitUntil: 'load' });
-      await tab.locator('svg').first().screenshot({ path: file });
+      await tab.setContent(page(svg), { waitUntil: 'load', timeout: RENDER_TIMEOUT_MS });
+      // An element screenshot waits for the element to stop moving, and an SVG
+      // that animates itself forever never does: Llama 3.2 3B's root
+      // `animateTransform repeatCount="indefinite"` held docbench 0.5.1's
+      // judging for 10 hours (2026-12-10). Clip a page screenshot instead.
+      const box = await tab
+        .locator('svg')
+        .first()
+        .boundingBox({ timeout: RENDER_TIMEOUT_MS })
+        .catch(() => null);
+      await tab.screenshot({
+        path: file,
+        animations: 'disabled',
+        timeout: RENDER_TIMEOUT_MS,
+        ...(box && box.width > 0 && box.height > 0 ? { clip: box } : { fullPage: true }),
+      });
       return file;
     } finally {
       await context.close();

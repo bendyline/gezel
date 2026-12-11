@@ -517,7 +517,81 @@ CREATE VIRTUAL TABLE IF NOT EXISTS fts_history
 // pass after the upgrade fills file_edges.
 // v16: git_commits and git_commit_files, the history the Timeline view reads.
 // Additive; the next git-stats ingest fills them.
-const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 16;
+
+/**
+ * Columns added after their tables were first shipped, as
+ * `[table, column, type]`. `applySchema` adds any that are missing; the
+ * read-only check below requires all of them.
+ */
+const ADDED_COLUMNS: ReadonlyArray<readonly [string, string, string]> = [
+  // v2 → v3.
+  ['files', 'loc', 'INTEGER'],
+  ['symbols', 'parent', 'TEXT'],
+  // v6 → v7: named import bindings (JSON ImportBinding[]) on dependency edges.
+  ['imports', 'bindings', 'TEXT'],
+  // v14 → v15: import flags; NULL on rows extracted before the bump.
+  ['imports', 'flags', 'INTEGER'],
+  // v7 → v8: capped summarize retries on the enrichment gate.
+  ['enrichments', 'attempts', 'INTEGER DEFAULT 0'],
+  // v12 → v13: the last failure reason behind a capped-out hash. No backfill —
+  // older rows keep a null reason and the status popover names the file only.
+  ['enrichments', 'last_error', 'TEXT'],
+  // v9 → v10: provenance stamps on every LLM-written row ("reviewed by
+  // <model>, <gezel>, gezel <version> on <date>"). No backfill — provenance
+  // for pre-existing rows is genuinely unknown; renderers degrade to the
+  // model-only line. Rubric/input hashes are untouched, so nothing re-reviews.
+  ...['summaries', 'symbol_summaries', 'area_summaries', 'file_reviews'].flatMap((table) =>
+    (['provider', 'gezel_id', 'gezel_name', 'app_version'] as const).map(
+      (column) => [table, column, 'TEXT'] as const,
+    ),
+  ),
+];
+
+/** Every table {@link BASE_DDL} creates. */
+const BASE_TABLES = [...BASE_DDL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map(
+  (match) => match[1]!,
+);
+
+/** The tables {@link FTS_DDL} creates; all present means FTS is available. */
+const FTS_TABLES = ['fts_symbols', 'fts_summaries', 'fts_docs', 'fts_metadata', 'fts_history'];
+
+function declaresColumn(createSql: string, column: string): boolean {
+  return new RegExp(`[\\s(,"\`\\[]${column}[\\s"\`\\],)]`).test(createSql);
+}
+
+/**
+ * The capabilities of an index that is already at {@link SCHEMA_VERSION},
+ * read without writing, or null when `applySchema` has work to do (an older
+ * schema, a missing FTS or vector table). Lets a read open skip the DDL and
+ * the version write it would otherwise run every time (docs/footprint.md).
+ */
+export function currentSchemaCaps(
+  db: SqliteDriver,
+  opts: { vectors?: boolean } = {},
+): { fts: boolean; vec: boolean } | null {
+  const version = db
+    .prepare("SELECT value FROM meta WHERE key = 'schema_version'")
+    .get<{ value: string }>()?.value;
+  if (version !== String(SCHEMA_VERSION)) return null;
+  const tables = new Map(
+    db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table'")
+      .all<{ name: string; sql: string | null }>()
+      .map((row) => [row.name, row.sql ?? '']),
+  );
+  // Damage or a hand edit can leave a current version number over a missing
+  // table or column; open repairs those through the full path.
+  if (!BASE_TABLES.every((table) => tables.has(table))) return null;
+  if (!FTS_TABLES.every((table) => tables.has(table))) return null;
+  if (tables.has('image_vectors')) return null;
+  for (const [table, column] of ADDED_COLUMNS) {
+    if (!declaresColumn(tables.get(table) ?? '', column)) return null;
+  }
+  const vec = Boolean(db.vecAvailable) && opts.vectors !== false;
+  if (vec && !tables.has('vec_text')) return null;
+  return { fts: true, vec };
+}
 
 /**
  * Add a column to an existing table if it isn't already present. SQLite has no
@@ -569,18 +643,7 @@ export function applySchema(
   }
   db.exec(BASE_DDL);
 
-  // Additive migrations for DBs created before these columns existed (v2 → v3).
-  addColumnIfMissing(db, 'files', 'loc', 'INTEGER');
-  addColumnIfMissing(db, 'symbols', 'parent', 'TEXT');
-  // v6 → v7: named import bindings (JSON ImportBinding[]) on dependency edges.
-  addColumnIfMissing(db, 'imports', 'bindings', 'TEXT');
-  // v14 → v15: import flags; NULL on rows extracted before the bump.
-  addColumnIfMissing(db, 'imports', 'flags', 'INTEGER');
-  // v7 → v8: capped summarize retries on the enrichment gate.
-  addColumnIfMissing(db, 'enrichments', 'attempts', 'INTEGER DEFAULT 0');
-  // v12 → v13: the last failure reason behind a capped-out hash. No backfill —
-  // older rows keep a null reason and the status popover names the file only.
-  addColumnIfMissing(db, 'enrichments', 'last_error', 'TEXT');
+  for (const [table, column, type] of ADDED_COLUMNS) addColumnIfMissing(db, table, column, type);
   // v8 → v9: lifecycle actions require a stable identity. Older/partial
   // scanner rows may have left fingerprint null even though the column
   // existed from the first security schema.
@@ -593,17 +656,6 @@ export function applySchema(
       WHERE fingerprint IS NULL OR fingerprint = ''`);
   } catch {
     /* cache migration is best-effort; rowToFinding still degrades safely */
-  }
-
-  // v9 → v10: provenance stamps on every LLM-written row ("reviewed by
-  // <model>, <gezel>, gezel <version> on <date>"). No backfill — provenance
-  // for pre-existing rows is genuinely unknown; renderers degrade to the
-  // model-only line. Rubric/input hashes are untouched, so nothing re-reviews.
-  for (const table of ['summaries', 'symbol_summaries', 'area_summaries', 'file_reviews']) {
-    addColumnIfMissing(db, table, 'provider', 'TEXT');
-    addColumnIfMissing(db, table, 'gezel_id', 'TEXT');
-    addColumnIfMissing(db, table, 'gezel_name', 'TEXT');
-    addColumnIfMissing(db, table, 'app_version', 'TEXT');
   }
 
   let fts = true;

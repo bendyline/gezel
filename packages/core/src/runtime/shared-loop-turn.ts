@@ -22,6 +22,7 @@ import { turnCancelledMessage } from '../turn-cancel.js';
 import {
   LOCAL_TURN_TIMEOUT_MS,
   NATIVE_ENGINE_BASE_URL,
+  NATIVE_LOOP_WATCHDOGS,
   type PortableEngineHost,
   PortableToolExecutor,
   nativeChatFetch,
@@ -30,11 +31,6 @@ import { type PortableToolActions, PortableToolArgumentError } from './product-t
 import type { PortableStore } from './store.js';
 import type { PortableToolSpec, StructuredChatSettings } from './tool-loop.js';
 import { recordPortableToolCall } from './tool-loop.js';
-
-/** The desktop's llama.cpp watchdogs; phones get the slow-host prefill allowance. */
-const STREAMING_IDLE_MS = 300_000;
-const PRE_FIRST_BYTE_IDLE_MS = 1_500_000;
-const POST_REASONING_WATCHDOG_MS = 30_000;
 
 export interface SharedLoopTurnOptions {
   store: PortableStore;
@@ -219,9 +215,7 @@ export async function runSharedLoopTurn(
     ...(options.activeCraftbookStep ? { activeCraftbookStep: options.activeCraftbookStep } : {}),
     queue: options.host.queue,
     provider: options.host,
-    streamingIdleMs: STREAMING_IDLE_MS,
-    preFirstByteIdleMs: PRE_FIRST_BYTE_IDLE_MS,
-    postReasoningWatchdogMs: POST_REASONING_WATCHDOG_MS,
+    ...NATIVE_LOOP_WATCHDOGS,
     constrainedToolNoSignalMs: constrainedToolNoSignalMsForModel(
       options.catalogId ?? options.modelId,
     ),

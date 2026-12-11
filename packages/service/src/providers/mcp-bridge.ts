@@ -154,6 +154,11 @@ export const TOOL_TIMEOUT_MS: Record<string, number> = {
   run_playwright_script: 15 * 60 * 1000,
   run_nodejs_script: 10 * 60 * 1000,
   run_npx: 10 * 60 * 1000,
+  // `run_command`: just past its own 60-minute ceiling, so the route's
+  // timeout (which stops the process tree) always reports first.
+  run_command: 61 * 60 * 1000,
+  // Waits up to 10 minutes for a command it left running (shell-runs.ts).
+  read_command_output: 11 * 60 * 1000,
   npm_install: 10 * 60 * 1000,
   extract_archive: 10 * 60 * 1000,
   render_image: 10 * 60 * 1000,
@@ -172,6 +177,14 @@ export const TOOL_TIMEOUT_MS: Record<string, number> = {
   // An outcome task under review runs its reviewer inside this call (an eval
   // option, `strategyOptions.review`), bounded at 25 minutes on its own.
   advance_task_step: 35 * 60 * 1000,
+  // Acting on a signed-in site: a request the page sends waits up to 4
+  // minutes for the person (website-acting.ts HOLD_TIMEOUT_MS), and the
+  // command's own budget is 2 minutes past that. The transport must outlast
+  // both, or the call dies while the person is reading the question.
+  open_live_page: 8 * 60 * 1000,
+  click_live_page: 8 * 60 * 1000,
+  type_live_page: 8 * 60 * 1000,
+  choose_live_page: 8 * 60 * 1000,
 };
 
 /**
@@ -525,7 +538,7 @@ export class McpBridge {
   }
 
   async start(spec: McpServerSpec): Promise<void> {
-    const transport = buildTransport(spec);
+    const transport = await buildTransport(spec);
     const client = new Client(
       { name: 'gezel-openai-bridge', version: '1.0.0' },
       { capabilities: {} },
@@ -1295,8 +1308,10 @@ export class McpBridge {
  * bridge's `start()` stays transport-agnostic and so unit tests can
  * exercise the branching without spinning up a real server.
  */
-export function buildTransport(spec: McpServerSpec): Transport {
-  if (isInMemorySpec(spec)) return spec.connect() as Transport;
+export function buildTransport(spec: McpServerSpec): Transport | Promise<Transport> {
+  // An in-memory server may need to load before it can connect (gezel's own
+  // tool server hosted in the daemon), so its transport can arrive later.
+  if (isInMemorySpec(spec)) return spec.connect() as Transport | Promise<Transport>;
   if (isHttpSpec(spec)) {
     const url = new URL(spec.url);
     const requestInit: RequestInit = {

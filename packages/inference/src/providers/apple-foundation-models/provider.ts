@@ -264,6 +264,9 @@ export class AppleFoundationSession extends StreamingSessionBase implements LLMS
     let usage: AppleFoundationModelsUsage | undefined;
     let calls = 0;
     let ended: string | null = null;
+    // A tool result asked for the turn to end without a reply of its own: the
+    // reply is then what the model had already said.
+    let endedByTool = false;
     const failures = new Map<string, number>();
     // Apple's model issues calls in parallel (it wrote a file in the same
     // breath as reading its source). One at a time keeps each result in view.
@@ -271,7 +274,7 @@ export class AppleFoundationSession extends StreamingSessionBase implements LLMS
 
     const runTool = async (name: string, rawArgs: string, tools: NativeTool[]) => {
       if (signal.aborted) return { output: '', endTurn: true };
-      if (ended !== null) return { output: '', endTurn: true };
+      if (ended !== null || endedByTool) return { output: '', endTurn: true };
       if (++calls > MAX_TOOL_CALLS) {
         ended = ACTION_LIMIT_TEXT;
         return { output: '', endTurn: true };
@@ -290,6 +293,10 @@ export class AppleFoundationSession extends StreamingSessionBase implements LLMS
           : {};
       let output: string;
       let isError = false;
+      // Set from inside the call: an app's result with `endTurn`, or the
+      // executor closing a turn past its tool-call limit. Without this the
+      // model kept going and an `endTurn: { text }` reply was dropped.
+      let endRequest: { text?: string } | null = null;
       if (this.deps.bridges.hasTool(name)) {
         try {
           const rich = await this.deps.bridges.callToolRich(name, args, {
@@ -298,6 +305,9 @@ export class AppleFoundationSession extends StreamingSessionBase implements LLMS
               this.systemMessage.length + history.reduce((n, m) => n + m.content.length, 0),
             ),
             numCtxTokens: this.deps.contextTokens,
+            onEndTurn: (closing) => {
+              endRequest = closing ? { text: closing } : {};
+            },
           });
           output = rich.text;
           isError = rich.isError;
@@ -308,6 +318,12 @@ export class AppleFoundationSession extends StreamingSessionBase implements LLMS
       } else {
         output = `ERROR: tool ${name} is not available`;
         isError = true;
+      }
+      const requested = endRequest as { text?: string } | null;
+      if (requested) {
+        if (requested.text) ended = requested.text;
+        else endedByTool = true;
+        return { output, endTurn: true };
       }
       if (isError) {
         const key = `${name}\n${stableJson(args)}\n${output}`;

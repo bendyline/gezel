@@ -90,6 +90,14 @@ const HistoryEventKinds = [
   'project.connector.paused',
   'project.connector.resumed',
   /**
+   * A gezel opened a signed-in site to act on it, and a request a page sent
+   * while it acted was allowed or declined by the person (ADR 0037).
+   * `{ bindingId, host, method?, url?, sessionId }`.
+   */
+  'project.connector.acting.opened',
+  'project.connector.acting.allowed',
+  'project.connector.acting.declined',
+  /**
    * A lookout matched and its actions ran (`fired`), or matched but every
    * action was held by a gate (`held`). `details` carries
    * `{ lookoutId, firingId, bindingId, episodeId, outcomes }`.
@@ -114,6 +122,12 @@ const HistoryEventKinds = [
   'workspace.script.declined',
   'workspace.npx.run',
   'workspace.npx.declined',
+  /**
+   * A gezel ran a shell command through `run_command` (ADR 0039). `details`
+   * carries `{ command, cwd, exitCode, durationMs, timedOut }`, the session,
+   * task and step it ran for, and the tails of its output.
+   */
+  'workspace.command.run',
   /**
    * The user typed a command into the in-chat terminal and it ran. Distinct
    * from `workspace.script.run` / `workspace.npx.run`, which fire when a
@@ -180,6 +194,15 @@ const HistoryEventKinds = [
   'ai-app.enabled',
   'ai-app.disabled',
   /**
+   * A model server was added, changed or removed (Settings → Model servers).
+   * `details` carries `{ serverId, changed?: string[] }`; a change to
+   * "Restrict personal or cloud data" names `restrictPersonalData` in
+   * `changed` and states the new choice in the summary. Never the key.
+   */
+  'model-server.added',
+  'model-server.changed',
+  'model-server.removed',
+  /**
    * An installed AI App was applied to a project. `details` carries
    * `{ appId, version }`; the project association rides `projectId`.
    */
@@ -192,8 +215,9 @@ const HistoryEventKinds = [
   'app-serve.stopped',
   /**
    * A third-party app completed a chat turn through the public
-   * OpenAI-compatible surface (`/v1/responses`, `/v1/chat/completions`) or the Ollama
-   * facade/emulation. `details` carries `{ appId, surface, model,
+   * OpenAI-compatible surface (`/v1/responses`, `/v1/chat/completions`), an
+   * app turn (`/v1/turns`, `surface: 'turns'`, with its `finishReason`), or
+   * the Ollama facade/emulation. `details` carries `{ appId, surface, model,
    * provider, inputTokens?, outputTokens? }` — `appId` is
    * `'unauthenticated'` for the no-auth Ollama emulation listener.
    */
@@ -432,81 +456,7 @@ export const HistoryEntrySchema = z.discriminatedUnion('entryType', [
 ]);
 export type HistoryEntry = z.infer<typeof HistoryEntrySchema>;
 
-/**
- * Events a person would recognize as something that happened to their work:
- * a project or document changing, a task starting or settling, a question,
- * a proposal or report ready. Everything else (tool calls, prompts, workspace
- * writes, crew messages, routing) is the machine room — still logged, shown
- * in debug mode and through an explicit kind filter.
- *
- * Level-ups stay out: with social mode off nothing may show growth, and the
- * log has no way to know which register the viewer is in.
- */
-export const PERSON_FACING_HISTORY_KINDS: ReadonlySet<HistoryEventKind> = new Set<HistoryEventKind>(
-  [
-    'gezel.created',
-    'gezel.deleted',
-    'gezel.renamed',
-    'gezel.settings.updated',
-    'project.created',
-    'project.inferred',
-    'project.deleted',
-    'project.updated',
-    'project.type.updated',
-    'project.about.updated',
-    'project.mission.updated',
-    'project.voorman.changed',
-    'project.suggested-work.enabled',
-    'project.suggested-work.disabled',
-    'project.status.changed',
-    'project.github.linked',
-    'project.github.unlinked',
-    'project.review.requested',
-    'project.review.settled',
-    'project.diffpack.sealed',
-    'project.diffpack.applied',
-    'project.diffpack.dismissed',
-    'project.connector.bound',
-    'project.connector.unbound',
-    'project.connector.updated',
-    'project.connector.cloud.allowed',
-    'project.connector.cloud.stopped',
-    'project.connector.paused',
-    'project.connector.resumed',
-    'project.digest.generated',
-    'report.action.fired',
-    'report.action.dismissed',
-    'lookout.fired',
-    'lookout.changed',
-    'document.created',
-    'document.folder.created',
-    'document.updated',
-    'document.renamed',
-    'document.deleted',
-    'account.created',
-    'account.disabled',
-    'account.enabled',
-    'account.removed',
-    'account.password.changed',
-    'meester.changed',
-    'ai-app.installed',
-    'ai-app.removed',
-    'ai-app.applied',
-    'app-serve.started',
-    'app-serve.stopped',
-    'night-shift.window-settled',
-    'task.created',
-    'task.status.changed',
-    'task.canceled',
-    'render.generated',
-    'user.question.asked',
-    'user.question.answered',
-    'knowledge.catalog.installed',
-    'knowledge.catalog.removed',
-    'knowledge.catalog.enabled',
-    'knowledge.catalog.disabled',
-  ],
-);
+export { PERSON_FACING_HISTORY_KINDS } from '../history-kinds.js';
 
 export const HistoryFilterSchema = z.object({
   projectId: z.string().optional(),

@@ -8,6 +8,13 @@ import { GezelApiError, describeTransportError } from './api-error.js';
 import { withReadTransportRetry } from './read-retry.js';
 export { GezelApiError, apiErrorMessage } from './api-error.js';
 import type {
+  ModelServerFlavor,
+  ModelServerModelSettings,
+  ModelServerModelSettingsPatch,
+  ModelServerProbe,
+  ModelServerProbeStage,
+} from '@bendyline/gezel';
+import type {
   AppToolCallResultRequest,
   AppleFoundationModelsStatus,
   AudioEngineStatusResponse,
@@ -19,6 +26,7 @@ import type {
   AudioSynthesizeResponse,
   AudioTranscribeRequest,
   AudioTranscribeResponse,
+  CommandRunStatus,
   ImageEngineStatusResponse,
   ImageGenerationRequest,
   ImageGenerationResponse,
@@ -516,7 +524,8 @@ import type {
   WritableReportKind,
   WritePromptDraftContentResponse,
 } from '@bendyline/gezel';
-import { type ChatEvent, KnowledgeInstallEventSchema, parseTaskRef } from '@bendyline/gezel';
+import type { AtifTrajectory, ChatEvent } from '@bendyline/gezel';
+import { parseTaskRef } from '@bendyline/gezel/base';
 import type {
   EvalCatalog,
   EvalJob,
@@ -537,21 +546,14 @@ import type {
   TaskHandoffBucket,
   TaskRunnerState,
 } from '@bendyline/gezel/queue-status';
-import {
-  AudioModelPullEventSchema,
-  AudioSynthesizeEventSchema,
-  ImageModelPullEventSchema,
-  type ImageRecognition,
-  type ImageStaticMeta,
-  type ListInstalledRecognitionModelsResponse,
-  type ListRecognitionCatalogResponse,
-  NativeEngineResolveEventSchema,
-  type RecognitionHealth,
-  type RecognitionPullEvent,
-  RecognitionPullEventSchema,
-  type RecognitionRequest,
-  SystemToolsetInstallEventSchema,
-  VideoModelPullEventSchema,
+import type {
+  ImageRecognition,
+  ImageStaticMeta,
+  ListInstalledRecognitionModelsResponse,
+  ListRecognitionCatalogResponse,
+  RecognitionHealth,
+  RecognitionPullEvent,
+  RecognitionRequest,
 } from '@bendyline/gezel/schemas';
 import { AccountsClient } from './accounts.js';
 import {
@@ -578,6 +580,7 @@ import type {
   FoldersStatusResponse,
 } from './folders.js';
 import { IssueTriageClient } from './issue-triage.js';
+import { wireSchema } from './lazy-schemas.js';
 import type { LlamaCppInstalledModel } from './llama-cpp-model.js';
 import type {
   Ds4ContextPlan,
@@ -654,6 +657,25 @@ export type {
   RemoteServerModelsResponse,
   RemoteServerStatus,
 } from './remote-serving.js';
+
+/** What an acting command on a signed-in site answers (ADR 0037). */
+export interface LivePageResult {
+  ok: boolean;
+  /** Why the command failed, or a note about it (a popup the site opened). */
+  message?: string;
+  /** The connection's host the page is on. */
+  site: string;
+  url: string;
+  title: string;
+  /** The page as an accessibility snapshot; elements carry `[ref=…]` for click, type and choose. */
+  snapshot: string;
+  /** Requests the person was asked about during the command, and whether they allowed each. */
+  held: { method: string; url: string; allowed: boolean }[];
+  /** Changing requests stopped without asking: nothing of the gezel's had caused them. */
+  blocked: number;
+  /** The page shows a password field; the site may have signed out. */
+  signedOut?: boolean;
+}
 
 export interface ScanModelBundleOptions {
   scanId?: string;
@@ -793,6 +815,79 @@ export interface ModelSpeed {
   turns: number;
 }
 
+/** A model server as Settings shows it. Never the key. */
+export interface ModelServerView {
+  id: string;
+  name: string;
+  baseUrl: string;
+  flavor: ModelServerFlavor;
+  concurrency?: number;
+  models?: Record<string, ModelServerModelSettings>;
+  probe?: ModelServerProbe;
+  certificate?: { fingerprint256: string; confirmedAt: string };
+  hasKey: boolean;
+  /** "Restrict personal or cloud data from being sent to this server", resolved. */
+  restrictsPersonalData: boolean;
+  /** Whether the person chose it, rather than it following the address. */
+  restrictPersonalDataChosen: boolean;
+  onThisComputer: boolean;
+  /** The strictest security level allows only servers on this computer. */
+  allowedBySecurityLevel: boolean;
+  /** Whether Test may find a model's context size (the server refuses an oversized prompt). */
+  canFindContextSize: boolean;
+  /**
+   * For each model, the catalog entry whose settings (sampling, reply length,
+   * reasoning) its chats run with, or null when Gezel has none for it and the
+   * server's own defaults decide. Absent from older daemons.
+   */
+  modelSettingsFrom?: Record<string, { catalogId: string; name: string } | null>;
+}
+
+/** What one of Test's pressed stages found. */
+export interface ModelServerPressedResult {
+  stage: ModelServerProbeStage;
+  firstTokenSeconds?: number;
+  suggestedFlavor?: ModelServerFlavor;
+  /** Tokens, when finding the context size succeeded. */
+  contextWindow?: number;
+}
+
+export interface ModelServersResponse {
+  servers: ModelServerView[];
+  flavors: Array<{ id: ModelServerFlavor; label: string }>;
+}
+
+export interface ModelServerWriteRequest {
+  name: string;
+  baseUrl: string;
+  flavor?: ModelServerFlavor;
+  /** A new key; `null` clears it; absent leaves it. */
+  apiKey?: string | null;
+  concurrency?: number | null;
+  /** `null` returns the choice to following the address. */
+  restrictPersonalData?: boolean | null;
+  /** SHA-256 fingerprint of a self-signed certificate the person confirmed. */
+  confirmCertificate?: string | null;
+  /** Merged by model id and field: `null` for a model removes its settings, for a field clears it. */
+  models?: Record<string, ModelServerModelSettingsPatch | null>;
+}
+
+export interface ModelServerTestResult {
+  probe: ModelServerProbe;
+  certificate?: {
+    trusted: boolean;
+    untrustedReason?: string;
+    fingerprint256: string;
+    subject?: string;
+    issuer?: string;
+    validFrom?: string;
+    validTo?: string;
+  };
+  needsCertificateConfirmation?: boolean;
+  suggestedBaseUrl?: string;
+  models: Array<{ id: string; contextWindow?: number }>;
+}
+
 export interface UsageResponse {
   providers: {
     copilot?: ProviderUsage;
@@ -807,6 +902,7 @@ export interface UsageResponse {
     mlx?: ProviderUsage;
     ds4?: ProviderUsage;
     remote?: ProviderUsage;
+    'openai-compatible'?: ProviderUsage;
   };
   lastUpdated: string | null;
 }
@@ -1638,7 +1734,7 @@ export class GezelClient {
       headers: { Authorization: `Bearer ${this.token}` },
       signal,
       fetch: this.fetchImpl,
-      schema: KnowledgeInstallEventSchema,
+      schema: wireSchema((m) => m.KnowledgeInstallEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: `Knowledge install stream for "${catalogId}"`,
@@ -1657,7 +1753,7 @@ export class GezelClient {
       headers: { Authorization: `Bearer ${this.token}` },
       signal,
       fetch: this.fetchImpl,
-      schema: KnowledgeInstallEventSchema,
+      schema: wireSchema((m) => m.KnowledgeInstallEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: `Knowledge install stream for job "${jobId}"`,
@@ -2513,6 +2609,59 @@ export class GezelClient {
   }
 
   // ── Ollama-specific endpoints ──
+
+  /** Settings → Model servers: OpenAI-compatible servers added by address. */
+  listModelServers(): Promise<ModelServersResponse> {
+    return this.request('GET', '/api/model-servers');
+  }
+
+  addModelServer(body: ModelServerWriteRequest): Promise<ModelServerView> {
+    return this.request('POST', '/api/model-servers', body);
+  }
+
+  updateModelServer(id: string, body: Partial<ModelServerWriteRequest>): Promise<ModelServerView> {
+    return this.request('PUT', `/api/model-servers/${encodeURIComponent(id)}`, body);
+  }
+
+  removeModelServer(id: string): Promise<{ ok: boolean }> {
+    return this.request('DELETE', `/api/model-servers/${encodeURIComponent(id)}`);
+  }
+
+  /** Test an address before saving it. The key is used for this test only. */
+  testModelServerDraft(body: {
+    name?: string;
+    baseUrl: string;
+    flavor?: ModelServerFlavor;
+    apiKey?: string;
+    confirmCertificate?: string;
+  }): Promise<ModelServerTestResult> {
+    return this.request('POST', '/api/model-servers/test', body);
+  }
+
+  /**
+   * Test's pressed stages for one model on a saved server: a short reply
+   * with one tool, or finding the context size from the server's refusal of
+   * an oversized prompt (saved for the model when found).
+   */
+  testModelServerTurn(id: string, model: string): Promise<ModelServerPressedResult> {
+    return this.request('POST', `/api/model-servers/${encodeURIComponent(id)}/test/turn`, {
+      model,
+    });
+  }
+
+  findModelServerContextSize(id: string, model: string): Promise<ModelServerPressedResult> {
+    return this.request('POST', `/api/model-servers/${encodeURIComponent(id)}/test/context-size`, {
+      model,
+    });
+  }
+
+  /** Test a saved server; what it finds is stored on the server. */
+  testModelServer(
+    id: string,
+    body: { apiKey?: string; confirmCertificate?: string } = {},
+  ): Promise<ModelServerTestResult> {
+    return this.request('POST', `/api/model-servers/${encodeURIComponent(id)}/test`, body);
+  }
 
   ollamaStatus(): Promise<
     | { ok: true; baseUrl: string; modelCount: number }
@@ -3385,7 +3534,7 @@ export class GezelClient {
       },
       signal,
       fetch: this.fetchImpl,
-      schema: NativeEngineResolveEventSchema,
+      schema: wireSchema((m) => m.NativeEngineResolveEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: `Native engine install stream for "${engine}"`,
@@ -3574,7 +3723,7 @@ export class GezelClient {
       },
       signal,
       fetch: this.fetchImpl,
-      schema: ImageModelPullEventSchema,
+      schema: wireSchema((m) => m.ImageModelPullEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: 'Image model pull stream',
@@ -3678,7 +3827,7 @@ export class GezelClient {
       },
       signal,
       fetch: this.fetchImpl,
-      schema: VideoModelPullEventSchema,
+      schema: wireSchema((m) => m.VideoModelPullEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: 'Video model pull stream',
@@ -3720,7 +3869,7 @@ export class GezelClient {
       body: JSON.stringify(body),
       signal,
       fetch: this.fetchImpl,
-      schema: AudioSynthesizeEventSchema,
+      schema: wireSchema((m) => m.AudioSynthesizeEventSchema),
       onEvent: (event) => {
         if (event.type === 'progress') callbacks.onProgress(event.progress);
         if (event.type === 'chunk' && callbacks.onChunk) {
@@ -3789,7 +3938,7 @@ export class GezelClient {
       headers: { Authorization: `Bearer ${this.token}` },
       signal,
       fetch: this.fetchImpl,
-      schema: AudioModelPullEventSchema,
+      schema: wireSchema((m) => m.AudioModelPullEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: 'Audio model pull stream',
@@ -3861,7 +4010,7 @@ export class GezelClient {
       headers: { Authorization: `Bearer ${this.token}` },
       signal,
       fetch: this.fetchImpl,
-      schema: RecognitionPullEventSchema,
+      schema: wireSchema((m) => m.RecognitionPullEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: 'Recognition model pull stream',
@@ -4140,6 +4289,19 @@ export class GezelClient {
 
   getChatSession(sessionId: string): Promise<ChatSession> {
     return this.request('GET', `/api/sessions/${encodeURIComponent(sessionId)}`);
+  }
+
+  /**
+   * A session's turns as an ATIF trajectory (Harbor's `trajectory.json`),
+   * for a session opened with `recordTrajectory: true`. `settle` waits for a
+   * turn in flight to end so the trajectory is complete.
+   */
+  getChatSessionTrajectory(
+    sessionId: string,
+    opts?: { settle?: boolean },
+  ): Promise<AtifTrajectory> {
+    const qs = opts?.settle ? '?settle=1' : '';
+    return this.request('GET', `/api/sessions/${encodeURIComponent(sessionId)}/trajectory${qs}`);
   }
 
   /**
@@ -5587,6 +5749,91 @@ export class GezelClient {
     );
   }
 
+  /** Open a website connection's site in a window already signed in with its saved sign-in. */
+  openSiteBrowser(id: string, bindingId: string): Promise<{ signInId: string; host: string }> {
+    return this.request(
+      'POST',
+      `/api/projects/${encodeURIComponent(id)}/connectors/${encodeURIComponent(bindingId)}/browser`,
+      {},
+    );
+  }
+
+  /**
+   * Whether a website connection has a window open, and how the last one the
+   * person closed themselves (instead of pressing Done) was saved.
+   */
+  getSiteWindow(
+    id: string,
+    bindingId: string,
+  ): Promise<{
+    open: boolean;
+    signInId?: string;
+    host?: string;
+    mode?: 'sign-in' | 'browse';
+    last?: { ok: boolean; message: string; unverifiable?: boolean; at: string };
+  }> {
+    return this.request(
+      'GET',
+      `/api/projects/${encodeURIComponent(id)}/connectors/${encodeURIComponent(bindingId)}/sign-in`,
+    );
+  }
+
+  // ── Acting on a signed-in site (ADR 0037) ─────────────────────────────
+  // A gezel's conversation only; the session token says which. Anything a
+  // page sends that could change the site waits for the person inside the
+  // call, so these can take minutes.
+
+  /** Open an address on a website connection the person switched acting on. */
+  openLivePage(id: string, url: string): Promise<LivePageResult> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/live-pages/open`, {
+      url,
+    });
+  }
+
+  readLivePage(id: string): Promise<LivePageResult> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/live-pages/read`, {});
+  }
+
+  clickLivePage(id: string, ref: string): Promise<LivePageResult> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/live-pages/click`, {
+      ref,
+    });
+  }
+
+  typeLivePage(id: string, ref: string, text: string, submit = false): Promise<LivePageResult> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/live-pages/type`, {
+      ref,
+      text,
+      submit,
+    });
+  }
+
+  chooseLivePage(id: string, ref: string, option: string): Promise<LivePageResult> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/live-pages/choose`, {
+      ref,
+      option,
+    });
+  }
+
+  closeLivePage(id: string): Promise<{ closed: boolean }> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/live-pages/close`, {});
+  }
+
+  /** The hosts a website connection's pages were seen loading from. */
+  listSiteHosts(id: string, bindingId: string): Promise<{ hosts: string[] }> {
+    return this.request(
+      'GET',
+      `/api/projects/${encodeURIComponent(id)}/connectors/${encodeURIComponent(bindingId)}/hosts`,
+    );
+  }
+
+  forgetSiteHost(id: string, bindingId: string, host: string): Promise<{ hosts: string[] }> {
+    return this.request(
+      'DELETE',
+      `/api/projects/${encodeURIComponent(id)}/connectors/${encodeURIComponent(bindingId)}/hosts/${encodeURIComponent(host)}`,
+    );
+  }
+
   cancelSiteSignIn(id: string, bindingId: string, signInId: string): Promise<{ ok: boolean }> {
     return this.request(
       'DELETE',
@@ -6213,7 +6460,7 @@ export class GezelClient {
       },
       signal,
       fetch: this.fetchImpl,
-      schema: SystemToolsetInstallEventSchema,
+      schema: wireSchema((m) => m.SystemToolsetInstallEventSchema),
       onEvent,
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: `System toolset install stream for "${toolsetId}"`,
@@ -7337,6 +7584,68 @@ export class GezelClient {
     },
   ): Promise<RunWorkspaceCommandResult & { resolvedBinPath?: string }> {
     return this.request('POST', `/api/projects/${encodeURIComponent(id)}/run-npx`, body);
+  }
+
+  /**
+   * Run a shell command in the project's workspace as the person
+   * (`run_command`, ADR 0039). Gezel session tokens only, and only where the
+   * security level lets models run commands; `signal` stops the command.
+   */
+  runCommand(
+    id: string,
+    body: {
+      command: string;
+      cwd?: string;
+      timeoutMs?: number;
+      gezelId?: string;
+      sessionId?: string;
+      taskRef?: string;
+      stepId?: string;
+      background?: boolean;
+    },
+    opts: { signal?: AbortSignal } = {},
+  ): Promise<
+    RunWorkspaceCommandResult & {
+      cwd?: string;
+      durationMs?: number;
+      notice?: string;
+      running?: boolean;
+      runId?: string;
+    }
+  > {
+    return this.request(
+      'POST',
+      `/api/projects/${encodeURIComponent(id)}/run-command`,
+      body,
+      undefined,
+      opts.signal,
+    );
+  }
+
+  /**
+   * What a command the calling conversation left running printed since its
+   * last read, after waiting up to `waitMs` for it to finish. Session tokens only.
+   */
+  readCommandOutput(
+    id: string,
+    body: { runId: string; waitMs?: number; gezelId?: string; sessionId?: string },
+    opts: { signal?: AbortSignal } = {},
+  ): Promise<CommandRunStatus> {
+    return this.request(
+      'POST',
+      `/api/projects/${encodeURIComponent(id)}/run-command/output`,
+      body,
+      undefined,
+      opts.signal,
+    );
+  }
+
+  /** Stop a command the calling conversation left running. Session tokens only. */
+  stopCommand(
+    id: string,
+    body: { runId: string; gezelId?: string; sessionId?: string },
+  ): Promise<CommandRunStatus> {
+    return this.request('POST', `/api/projects/${encodeURIComponent(id)}/run-command/stop`, body);
   }
 
   listWorkspaceWrites(

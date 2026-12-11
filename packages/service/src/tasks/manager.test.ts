@@ -2555,6 +2555,49 @@ describe('connector-backed craftbooks', () => {
     expect(notes.some((n) => n.text.includes('Connector data pulled'))).toBe(true);
   });
 
+  it('stamps the checkout prep made for this task, and only that one', async () => {
+    resolveConnectorBook();
+    await bindConnector();
+    const handed: Array<number | undefined> = [];
+    tasks.setConnectorPrepHook(async ({ taskNum }) => {
+      handed.push(taskNum);
+      return {
+        params: { number: '52', corpusScope: 'data/github-pulls/pr-52' },
+        checkout: {
+          kind: 'pull-request',
+          number: 52,
+          headSha: 'a'.repeat(40),
+          ownerNum: taskNum ?? 0,
+        },
+      };
+    });
+    const task = await tasks.create('website', {
+      title: 'Review',
+      craftbookId: 'pull-request-review',
+      assignee: { kind: 'user' },
+    });
+    expect(handed).toEqual([task.num]);
+    expect(task.checkout).toEqual({
+      kind: 'pull-request',
+      number: 52,
+      headSha: 'a'.repeat(40),
+      ownerNum: task.num,
+    });
+    expect((await tasks.getByRef(task.ref))?.checkout?.ownerNum).toBe(task.num);
+
+    // A checkout named for another task is not this task's to read.
+    tasks.setConnectorPrepHook(async () => ({
+      params: { number: '52', corpusScope: 'data/github-pulls/pr-52' },
+      checkout: { kind: 'pull-request', number: 52, headSha: 'a'.repeat(40), ownerNum: 999 },
+    }));
+    const other = await tasks.create('website', {
+      title: 'Review again',
+      craftbookId: 'pull-request-review',
+      assignee: { kind: 'user' },
+    });
+    expect(other.checkout).toBeUndefined();
+  });
+
   it('an explicit param survives prep that does not override it', async () => {
     resolveConnectorBook();
     await bindConnector();

@@ -889,6 +889,31 @@ export const CraftbookConnectorNeedSchema = z.object({
   optional: z.boolean().optional(),
   /** Human-readable rationale shown in the launcher ("pull the PR diff"). */
   reason: z.string().optional(),
+  /**
+   * Also check out the code the connection's item points at, for the run to
+   * read in place of the project's workspace. For `github-pulls` that is the
+   * pull request's head: a review that verifies its findings with
+   * `read_file` and `grep_files` then reads the pull request, not whatever
+   * branch the person has checked out. Costs a fetch and a checkout at
+   * launch, so a book that only reads the mirrored corpus leaves it off.
+   */
+  checkout: z.boolean().optional(),
+  /**
+   * When the task completes, hand this file to the connection's `action`: a
+   * finished pull request review becomes a comment on the pull request. The
+   * runtime reads the file the gates passed and drafts the action itself, so
+   * no model retypes or edits what is published, and the action's commit
+   * holds for the person's approval unless the connection's owner gave a
+   * standing one. `file` is an artifact path; `{{param}}` and `{{task.dir}}`
+   * resolve from the task. Nothing is published when the project has no
+   * such connection, so a book declares this with `optional: true`.
+   */
+  publish: z
+    .object({
+      action: z.string().min(1),
+      file: z.string().min(1),
+    })
+    .optional(),
 });
 export type CraftbookConnectorNeed = z.infer<typeof CraftbookConnectorNeedSchema>;
 

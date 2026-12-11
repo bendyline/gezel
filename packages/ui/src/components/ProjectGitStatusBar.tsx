@@ -97,7 +97,7 @@ const CODEX_MODE_OPTIONS: ReadonlyArray<{
   {
     value: 'full',
     label: 'Full',
-    hint: 'Run without Codex sandboxing or approvals. Gezel still blocks a narrow set of unmistakably destructive commands. Only at the Unrestricted security level; below it, Codex runs as Edit.',
+    hint: 'Run without Codex sandboxing or approvals. Gezel still blocks a narrow set of unmistakably destructive commands. Only where Run commands as you is on in Security & compliance (Unrestricted); otherwise Codex runs as Edit.',
   },
 ];
 
@@ -111,12 +111,12 @@ const CLAUDE_MODE_OPTIONS: ReadonlyArray<{
   {
     value: 'acceptEdits',
     label: 'Edit',
-    hint: 'Auto-approve file edits. Claude runs commands through its shell only at the Unrestricted security level.',
+    hint: 'Auto-approve file edits. Claude runs commands through its shell only where Run commands as you is on in Security & compliance (Unrestricted).',
   },
   {
     value: 'bypassPermissions',
     label: 'Full',
-    hint: 'Bypass Claude permission prompts, including for shell commands. Only at the Unrestricted security level; below it, Claude runs as Edit.',
+    hint: 'Bypass Claude permission prompts, including for shell commands. Only where Run commands as you is on in Security & compliance (Unrestricted); otherwise Claude runs as Edit.',
   },
 ];
 

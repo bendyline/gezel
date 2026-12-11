@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { HandboekArea, HandboekTocSubcategory } from '@bendyline/gezel';
 import { HandboekAreaSchema, HandboekTocSubcategorySchema, createLogger } from '@bendyline/gezel';
-import { parseFrontmatter, splitFrontmatterBlock } from '@bendyline/squisq/markdown';
+import { parseFrontmatter, splitFrontmatterBlock } from '../squisq-lazy.js';
 
 const log = createLogger('handboek');
 

@@ -141,6 +141,11 @@ the result the person asked for, stated so any strategy can be held to it.
 - `criteria[]`: `{ id, kind: acceptance | quality, text, enforce, checks?, judge? }`.
   `enforce` is `gate` (the default; must have checks), `advisory` (shown, not
   checked) or `eval-only` (graded by the benchmark, never shown to the model).
+  A criterion that names no `enforce` and whose checks are all citation checks
+  (`claimsGrounded`, `citationsResolve`) is `advisory` (`criterionEnforce`):
+  a fresh install's first PowerPoint paused on facts it could not cite, with
+  no source anywhere to cite them from (1.26339.116 release audit). A book
+  that must hold its citations sets `enforce: 'gate'`.
 - `grounding`: `{ sources[], citationStyle: numbered | inline-path | any }`.
 
 **A contract judges the result, never the process.**

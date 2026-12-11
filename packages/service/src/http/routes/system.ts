@@ -25,6 +25,10 @@ import {
 } from '@bendyline/gezel';
 import { modelStorageRoots } from '@bendyline/gezel-inference/internal/models/storage-roots';
 import {
+  processMemoryFigures,
+  workerLiveness,
+} from '@bendyline/gezel-inference/internal/perf/footprint';
+import {
   perfSnapshot,
   recordClientPerfReport,
 } from '@bendyline/gezel-inference/internal/perf/responsiveness';
@@ -179,8 +183,20 @@ export function systemRoutes(ctx: ServiceContext): Hono {
   });
 
   // Responsiveness: main-thread stalls, slow requests, and what the renderer
-  // measured. Local-only; deliberately not part of `/diagnostics`.
-  app.get('/perf', (c) => c.json(PerfSnapshotSchema.parse(perfSnapshot())));
+  // measured, plus what the daemon holds right now. Local-only; deliberately
+  // not part of `/diagnostics`.
+  app.get('/perf', (c) =>
+    c.json(
+      PerfSnapshotSchema.parse({
+        ...perfSnapshot(),
+        footprint: {
+          memory: processMemoryFigures(),
+          ...ctx.chat.footprintCounts(),
+          workers: workerLiveness(),
+        },
+      }),
+    ),
+  );
 
   app.post('/perf/client', async (c) => {
     const parsed = ClientPerfReportSchema.safeParse(await c.req.json().catch(() => null));

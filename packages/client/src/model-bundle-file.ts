@@ -9,8 +9,9 @@ import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { Readable as NodeReadable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { type GezmodelBundleManifest, GezmodelBundleManifestSchema } from '@bendyline/gezel';
+import type { GezmodelBundleManifest } from '@bendyline/gezel';
 import * as yauzl from 'yauzl';
+import { loadWireSchemas } from './lazy-schemas.js';
 
 const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
 const PROGRESS_REPORT_BYTES = 8 * 1024 * 1024;
@@ -159,9 +160,9 @@ async function readRootManifest(
           fail(error ?? new Error('could not read export manifest'));
           return;
         }
-        void readSmallStream(stream, MAX_MANIFEST_BYTES, signal)
-          .then((contents) => {
-            const parsed = GezmodelBundleManifestSchema.parse(
+        void Promise.all([readSmallStream(stream, MAX_MANIFEST_BYTES, signal), loadWireSchemas()])
+          .then(([contents, schemas]) => {
+            const parsed = schemas.GezmodelBundleManifestSchema.parse(
               JSON.parse(contents.toString('utf8')),
             );
             if (settled) return;

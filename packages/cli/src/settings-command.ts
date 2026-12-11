@@ -18,6 +18,7 @@ import { CliError } from './connection.js';
 export const SECURITY_LEVEL_LABELS: Record<SecurityLevel, string> = {
   'super-lockdown': 'Super Lockdown',
   lockdown: 'Lockdown',
+  connected: 'Connected',
   free: 'Unrestricted',
   custom: 'Custom',
 };
@@ -65,6 +66,13 @@ const SECURITY_SWITCHES: ReadonlyArray<{
       'Show or set on/off for Gezel running package scripts and installed package binaries (outside the sandbox, with network access)',
   },
   {
+    command: 'run-commands',
+    key: 'allowAgentShell',
+    label: 'Run commands as you',
+    description:
+      'Show or set on/off for gezels running shell commands as you, CLI agents using their own shells, and third-party tool servers (needs file edits and scripts)',
+  },
+  {
     command: 'edit-package-scripts',
     key: 'allowPackageScriptEdits',
     label: 'Edit package scripts',
@@ -81,6 +89,7 @@ const CAPABILITY_LABELS: ReadonlyArray<[keyof SecurityCapabilities, string]> = [
   ['allowExternalServices', 'Web search, mail and other outside services'],
   ['allowPackageScriptExecution', 'Run package scripts'],
   ['allowPackageScriptEdits', 'Edit package scripts'],
+  ['allowAgentShell', 'Run commands as you'],
 ];
 
 /** Accepted names for each preset; `unrestricted` is the name Settings shows for `free`. */
@@ -88,6 +97,7 @@ const LEVEL_ALIASES: Readonly<Record<string, SecurityPresetLevel>> = {
   'super-lockdown': 'super-lockdown',
   superlockdown: 'super-lockdown',
   lockdown: 'lockdown',
+  connected: 'connected',
   free: 'free',
   unrestricted: 'free',
 };
@@ -97,7 +107,7 @@ export function parseSecurityLevel(input: string): SecurityPresetLevel {
   const level = LEVEL_ALIASES[input.trim().toLowerCase()];
   if (!level) {
     throw new CliError(
-      `Unknown security level "${input}". Choose super-lockdown, lockdown, or free (shown as Unrestricted in Settings).`,
+      `Unknown security level "${input}". Choose super-lockdown, lockdown, connected, or free (shown as Unrestricted in Settings).`,
     );
   }
   return level;
@@ -134,7 +144,7 @@ export function registerSecurityCommands(
   security
     .command('level [action] [level]')
     .description(
-      'Show the security level, or set a preset: `level set super-lockdown|lockdown|free`',
+      'Show the security level, or set a preset: `level set super-lockdown|lockdown|connected|free`',
     )
     .option('--json', 'Output the level and its capabilities as JSON')
     .action(
@@ -147,7 +157,7 @@ export function registerSecurityCommands(
           throw new CliError('Use `gezel security level`, `level show`, or `level set <level>`.');
         }
         if (action === 'set' && requested === undefined) {
-          throw new CliError('Name a level: super-lockdown, lockdown, or free.');
+          throw new CliError('Name a level: super-lockdown, lockdown, connected, or free.');
         }
         if (action !== 'set' && requested !== undefined) {
           throw new CliError('To change the level, use `gezel security level set <level>`.');

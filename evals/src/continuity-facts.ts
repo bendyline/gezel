@@ -104,6 +104,39 @@ export interface ContinuityFacts {
     taskBudgetHard: number;
     toolRepeatAborts: number;
   };
+  /**
+   * What kept a long unattended turn going, or cut into it, counted from the
+   * daemon log's markers. All zero for a trial that ran no unattended send.
+   */
+  unattended?: {
+    /** A loop guard stopped the turn and the run went on (unattended-guard-stop.ts). */
+    guardStops: number;
+    /** The check-before-finishing turn fired (`turn.unattended-verify`). */
+    verifyTurns: number;
+    /** Older steps of the turn folded into a summary (turn-step-fold.ts). */
+    stepFolds: number;
+    /** Tool results already read shortened inside the turn. */
+    inTurnCondensations: number;
+    /** A command cut off at the reply cap, answered "not run". */
+    capCutCommands: number;
+    /** A file write cut off at the reply cap and rejected. */
+    capCutWrites: number;
+    /** The turn hit its tool-round ceiling. */
+    roundCapAborts: number;
+  };
+}
+
+/** The unattended-turn counters, from the daemon log. */
+export function unattendedLogFacts(log: string): NonNullable<ContinuityFacts['unattended']> {
+  return {
+    guardStops: countMatches(log, /unattended turn stopped by a guard \(/),
+    verifyTurns: countMatches(log, /unattended send ending — asking for one check/),
+    stepFolds: countMatches(log, /folded \d+ earlier step\(s\) of this turn/),
+    inTurnCondensations: countMatches(log, /in-turn condensation reclaimed/),
+    capCutCommands: countMatches(log, /cap-truncated command not run/),
+    capCutWrites: countMatches(log, /cap-truncated rejected write/),
+    roundCapAborts: countMatches(log, /too many tool-call loops/),
+  };
 }
 
 export interface ContinuityHistoryEvent {
@@ -419,6 +452,7 @@ export function summarizeContinuity(input: ContinuityInputs): ContinuityFacts {
       taskBudgetHard: countMatches(log, /\[task-budget\] \S+ HARD threshold/),
       toolRepeatAborts: countMatches(log, /aborting — `/),
     },
+    unattended: unattendedLogFacts(log),
   };
 }
 

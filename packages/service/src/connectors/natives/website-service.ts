@@ -26,6 +26,7 @@ import type { PageCaptureService, SignInWindow } from '../../page-capture/servic
 import type { PageCapturer } from '../../page-capture/types.js';
 import type { ConnectorManager } from '../manager.js';
 import { crawlPageFor, readCrawlState, webPageEntries, writeCrawlState } from './website-crawl.js';
+import { addConnectionHosts, readConnectionHosts, removeConnectionHost } from './website-hosts.js';
 import {
   SESSION_FILE,
   type SavedSession,
@@ -48,7 +49,11 @@ export const GEZEL_REQUESTS_PER_DAY = 40;
 /** A saved page this fresh is answered from disk, not fetched again. */
 const REQUEST_FRESH_MS = 24 * 3_600_000;
 const SAVED_PAGES_NAME = 'Saved pages';
-const SIGN_IN_TTL_MS = 30 * 60_000;
+/** How long a window may stay open before the next check closes it. */
+const WINDOW_TTL_MS: Record<WindowMode, number> = {
+  'sign-in': 30 * 60_000,
+  browse: 4 * 3_600_000,
+};
 
 export type WebPageRequestOutcome =
   | { status: 'saved'; page: WebPageEntry }
@@ -56,10 +61,30 @@ export type WebPageRequestOutcome =
   | { status: 'needs-permission'; message: string }
   | { status: 'gone' | 'limit' | 'failed'; message: string };
 
+/** A window to sign in for the first time, or one that opens signed in. */
+export type WindowMode = 'sign-in' | 'browse';
+
+export interface WindowSaveResult {
+  ok: boolean;
+  message: string;
+  unverifiable?: boolean;
+}
+
+/** A connection's browser window, for the person's app. */
+export interface SiteWindowStatus {
+  open: boolean;
+  signInId?: string;
+  host?: string;
+  mode?: WindowMode;
+  /** How the last window to close ended, when the person closed it themselves. */
+  last?: WindowSaveResult & { at: string };
+}
+
 interface OpenSignIn {
   projectId: string;
   bindingId: string;
   host: string;
+  mode: WindowMode;
   window: SignInWindow;
   openedAt: number;
 }
@@ -67,6 +92,8 @@ interface OpenSignIn {
 export class WebsiteService {
   private readonly requestsToday = new Map<string, { day: string; count: number }>();
   private readonly signIns = new Map<string, OpenSignIn>();
+  /** Per connection: how a window the person closed themselves was saved. */
+  private readonly lastWindow = new Map<string, WindowSaveResult & { at: string }>();
 
   constructor(
     private readonly opts: {
@@ -447,37 +474,77 @@ export class WebsiteService {
   }
 
   /** Open a window for the person to sign in to the binding's site. */
-  async startSignIn(
+  startSignIn(
     project: ProjectDetail,
     bindingId: string,
+  ): Promise<{ signInId: string; host: string }> {
+    return this.openWindow(project, bindingId, 'sign-in');
+  }
+
+  /** Open the binding's site in a window already signed in with its saved sign-in. */
+  openBrowser(
+    project: ProjectDetail,
+    bindingId: string,
+  ): Promise<{ signInId: string; host: string }> {
+    return this.openWindow(project, bindingId, 'browse');
+  }
+
+  private async openWindow(
+    project: ProjectDetail,
+    bindingId: string,
+    mode: WindowMode,
   ): Promise<{ signInId: string; host: string }> {
     this.gcSignIns();
     const binding = this.websiteBindings(project).find((b) => b.id === bindingId);
     if (!binding) throw new Error('No such website connection.');
     const { config } = parseWebsiteConfig(binding.config);
-    const start = config.sites[0];
-    if (!start) throw new Error('This connection lists no address.');
-    for (const [id, open] of this.signIns) {
-      if (open.bindingId === bindingId) {
-        await open.window.close().catch(() => {});
-        this.signIns.delete(id);
-      }
+    if (!config.sites[0]) throw new Error('This connection lists no address.');
+    const stateDir = this.stateDir(project.id, bindingId);
+    const saved =
+      mode === 'browse'
+        ? await readSession(stateDir, this.opts.secrets, bindingId).catch(() => null)
+        : null;
+    if (mode === 'browse' && !saved) {
+      throw new Error('This connection has no saved sign-in. Sign in first.');
     }
+    const start = saved?.probeUrl ?? config.sites[0];
+    // A pass in flight would rotate the same cookies; it stops, and none
+    // starts while the window is open. This also closes an older window.
+    this.opts.connectors.cancelPasses({ bindingId }, 'a browser window opened for it');
+    await this.closeFor({ bindingId });
     const host = new URL(start).hostname;
+    const signInId = `si-${Math.random().toString(36).slice(2, 10)}`;
     const window = await this.capture().openSignIn({
       startUrl: start,
       host,
       privateHosts: config.scopes.map((s) => (s.port ? `${s.host}:${s.port}` : s.host)),
+      scopeHosts: config.scopes.map((s) => s.host),
+      ...(saved ? { storageState: saved.state } : {}),
+      showIntro: mode === 'sign-in',
+      leaseKey: bindingId,
+      onWindowClosed: (closed) => void this.windowClosedByPerson(signInId, closed),
     });
-    const signInId = `si-${Math.random().toString(36).slice(2, 10)}`;
     this.signIns.set(signInId, {
       projectId: project.id,
       bindingId,
       host,
+      mode,
       window,
       openedAt: Date.now(),
     });
+    this.lastWindow.delete(bindingId);
     return { signInId, host };
+  }
+
+  /** Whether the binding has a window open, and how the last one ended. */
+  windowStatus(project: ProjectDetail, bindingId: string): SiteWindowStatus {
+    this.gcSignIns();
+    const last = this.lastWindow.get(bindingId);
+    for (const [signInId, open] of this.signIns) {
+      if (open.projectId !== project.id || open.bindingId !== bindingId) continue;
+      return { open: true, signInId, host: open.host, mode: open.mode };
+    }
+    return { open: false, ...(last ? { last } : {}) };
   }
 
   async cancelSignIn(signInId: string): Promise<void> {
@@ -487,61 +554,142 @@ export class WebsiteService {
   }
 
   /**
-   * The person says they are signed in: keep the window's cookies for the
-   * site, check them in a fresh headless browser against the same page
-   * without them, and save the sign-in.
+   * The person says they are done: keep the window's cookies for the site,
+   * check them in a fresh headless browser against the same page without
+   * them, and save the sign-in. A window that opened signed in and now looks
+   * signed out keeps the sign-in saved before it.
    */
   async finishSignIn(
     project: ProjectDetail,
     bindingId: string,
     signInId: string,
-  ): Promise<{ ok: boolean; message: string; unverifiable?: boolean }> {
+  ): Promise<WindowSaveResult> {
     const open = this.signIns.get(signInId);
     if (!open || open.bindingId !== bindingId || open.projectId !== project.id) {
-      throw new Error('That sign-in window is no longer open. Start again.');
+      throw new Error('That window is no longer open. Start again.');
     }
     const state = await open.window.storageState();
     const lastUrl = await open.window.currentUrl();
+    const hosts = await open.window.learnedHosts();
     this.signIns.delete(signInId);
     await open.window.close().catch(() => {});
+    await this.keepLearnedHosts(project.id, bindingId, hosts);
     if (!state)
       return {
         ok: false,
         message: 'The window closed before the sign-in could be saved. Try again.',
       };
-    const binding = this.websiteBindings(project).find((b) => b.id === bindingId)!;
+    return this.verifyAndSave(open, state, lastUrl);
+  }
+
+  /**
+   * The person closed the window instead of pressing Done. Its local storage
+   * is gone with it, so the cookies it last had are saved beside the local
+   * storage the earlier sign-in kept, through the same check as Done.
+   */
+  private async windowClosedByPerson(
+    signInId: string,
+    closed: { cookies?: unknown[]; hosts: string[] },
+  ): Promise<void> {
+    const open = this.signIns.get(signInId);
+    if (!open) return;
+    this.signIns.delete(signInId);
+    await open.window.close().catch(() => {});
+    try {
+      await this.keepLearnedHosts(open.projectId, open.bindingId, closed.hosts);
+      if (!closed.cookies) return;
+      const earlier = await readSession(
+        this.stateDir(open.projectId, open.bindingId),
+        this.opts.secrets,
+        open.bindingId,
+      ).catch(() => null);
+      const result = await this.verifyAndSave(
+        open,
+        { cookies: closed.cookies, origins: earlier?.state.origins ?? [] },
+        undefined,
+      );
+      this.lastWindow.set(open.bindingId, { ...result, at: new Date().toISOString() });
+    } catch (err) {
+      log.warn(`website ${open.bindingId}: saving a closed window failed: ${String(err)}`);
+    }
+  }
+
+  /**
+   * Save the cookies an acting session ended with, through the same check as
+   * a window's Done: kept only if the site still recognizes them, else the
+   * sign-in saved before stays.
+   */
+  saveActingSignIn(
+    projectId: string,
+    bindingId: string,
+    host: string,
+    state: SavedSession['state'],
+    lastUrl: string | undefined,
+  ): Promise<WindowSaveResult> {
+    return this.verifyAndSave({ projectId, bindingId, host, mode: 'browse' }, state, lastUrl);
+  }
+
+  /**
+   * Save a window's sign-in only when it is one: fingerprint the page signed
+   * in and signed out, as a pass would, and write it only if the site still
+   * recognizes it. Reads the connection fresh, so a window that outlived its
+   * connection saves nothing (writing would recreate the removed key).
+   */
+  private async verifyAndSave(
+    open: Pick<OpenSignIn, 'projectId' | 'bindingId' | 'host' | 'mode'>,
+    state: SavedSession['state'],
+    lastUrl: string | undefined,
+  ): Promise<WindowSaveResult> {
+    const project = await this.opts.store.getProject(open.projectId).catch(() => null);
+    const binding = project
+      ? this.websiteBindings(project).find((b) => b.id === open.bindingId)
+      : undefined;
+    if (!binding) return { ok: false, message: 'This connection was removed.' };
     const { config } = parseWebsiteConfig(binding.config);
+    const stateDir = this.stateDir(open.projectId, open.bindingId);
+    const earlier = await readSession(stateDir, this.opts.secrets, open.bindingId).catch(
+      () => null,
+    );
     const hosts = config.scopes.map((s) => s.host);
     const lastNormalized = lastUrl ? normalizePageUrl(lastUrl) : null;
     const probeUrl =
       lastNormalized && hosts.some((h) => sameSite(new URL(lastNormalized).hostname, { host: h }))
         ? lastNormalized
-        : config.sites[0]!;
+        : (earlier?.probeUrl ?? config.sites[0]!);
     const signedIn = await this.fingerprint(config, probeUrl, state);
     const anonymous = await this.fingerprint(config, probeUrl, undefined);
     if (!signedIn || signedIn.passwordField) {
-      return {
-        ok: false,
-        message: `${open.host} still asks for a sign-in. Sign in fully in the window, then press Done.`,
-      };
+      return open.mode === 'browse' && earlier
+        ? {
+            ok: false,
+            message: `The window looked signed out of ${open.host}, so Gezel kept the sign-in it had.`,
+          }
+        : {
+            ok: false,
+            message: `${open.host} still asks for a sign-in. Sign in fully in the window, then press Done.`,
+          };
     }
     const unverifiable =
       !anonymous ||
       (anonymous.title === signedIn.title &&
         anonymous.finalUrl === signedIn.finalUrl &&
         !anonymous.passwordField);
+    const now = new Date().toISOString();
     const session: SavedSession = {
       version: 1,
       state,
-      savedAt: new Date().toISOString(),
+      savedAt: now,
       hosts,
       probeUrl,
       signedIn,
       ...(anonymous ? { anonymous } : {}),
       ...(unverifiable ? { unverifiable: true } : {}),
-      lastVerifiedAt: new Date().toISOString(),
+      lastVerifiedAt: now,
     };
-    await writeSession(this.stateDir(project.id, bindingId), this.opts.secrets, bindingId, session);
+    await writeSession(stateDir, this.opts.secrets, open.bindingId, session);
+    if (open.mode === 'browse') {
+      return { ok: true, message: `Saved the sign-in to ${open.host} again.` };
+    }
     return {
       ok: true,
       message: unverifiable
@@ -549,6 +697,37 @@ export class WebsiteService {
         : `Signed in to ${open.host}. Refreshes now see what you see when signed in.`,
       ...(unverifiable ? { unverifiable: true } : {}),
     };
+  }
+
+  private async keepLearnedHosts(
+    projectId: string,
+    bindingId: string,
+    hosts: readonly string[],
+  ): Promise<void> {
+    if (hosts.length === 0) return;
+    await addConnectionHosts(this.stateDir(projectId, bindingId), hosts).catch((err) =>
+      log.warn(`website ${bindingId}: could not keep learned hosts: ${String(err)}`),
+    );
+  }
+
+  /** The hosts this connection's pages were seen loading from. */
+  async connectionHosts(project: ProjectDetail, bindingId: string): Promise<string[]> {
+    if (!this.websiteBindings(project).some((b) => b.id === bindingId)) {
+      throw new Error('No such website connection.');
+    }
+    return readConnectionHosts(this.stateDir(project.id, bindingId));
+  }
+
+  /** The person takes a host off the connection's list. */
+  async forgetConnectionHost(
+    project: ProjectDetail,
+    bindingId: string,
+    host: string,
+  ): Promise<string[]> {
+    if (!this.websiteBindings(project).some((b) => b.id === bindingId)) {
+      throw new Error('No such website connection.');
+    }
+    return removeConnectionHost(this.stateDir(project.id, bindingId), host);
   }
 
   private async fingerprint(
@@ -647,18 +826,35 @@ export class WebsiteService {
     });
   }
 
+  /** Drop windows that stopped (a kill, a crash) and close ones open too long. */
   private gcSignIns(): void {
     for (const [id, open] of this.signIns) {
-      if (Date.now() - open.openedAt > SIGN_IN_TTL_MS || open.window.windowClosed) {
+      if (Date.now() - open.openedAt > WINDOW_TTL_MS[open.mode] || !open.window.isOpen) {
         void open.window.close().catch(() => {});
         this.signIns.delete(id);
       }
     }
   }
 
-  /** Close every open sign-in window (shutdown, emergency stop). */
-  closeAll(): void {
-    for (const open of this.signIns.values()) void open.window.close().catch(() => {});
-    this.signIns.clear();
+  /**
+   * Close the sign-in windows a stop covers: every one, one project's, or one
+   * connection's. Runs with every pass stop (App network off, pause, remove,
+   * emergency stop, shutdown), so a window never outlives the network it was
+   * allowed to use.
+   */
+  async closeFor(filter: { projectId?: string; bindingId?: string } = {}): Promise<void> {
+    const closing: Promise<void>[] = [];
+    for (const [id, open] of this.signIns) {
+      if (filter.projectId !== undefined && filter.projectId !== open.projectId) continue;
+      if (filter.bindingId !== undefined && filter.bindingId !== open.bindingId) continue;
+      this.signIns.delete(id);
+      closing.push(open.window.close().catch(() => {}));
+    }
+    await Promise.all(closing);
+  }
+
+  /** Close every open sign-in window. */
+  closeAll(): Promise<void> {
+    return this.closeFor({});
   }
 }

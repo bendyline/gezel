@@ -29,6 +29,7 @@ import { pathToFileURL } from 'node:url';
 import {
   classifyTrial,
   readDaemonLogTailSync,
+  readTaskStatusesAtEnd,
   readTrialAuthoredTaskRefs,
 } from '../failure-class.ts';
 import type { FailureClassification } from '../failure-class.ts';
@@ -174,6 +175,7 @@ async function classifyTrialDir(trialDir: string, result: TrialResult): Promise<
     failureMode: result.failureMode ?? null,
     daemonLog,
     trialAuthoredTaskRefs: readTrialAuthoredTaskRefs(trialDir),
+    taskStatusesAtEnd: readTaskStatusesAtEnd(trialDir),
   });
   // Grader re-judgment only where the model would otherwise be blamed —
   // operator/infra causes are more proximate even when the workspace

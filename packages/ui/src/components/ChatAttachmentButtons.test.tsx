@@ -45,6 +45,10 @@ function setMediaDevices(devices: Array<{ kind: string; deviceId: string }> | nu
   });
 }
 
+function attachmentActions(): HTMLElement {
+  return document.querySelector('.chat-composer-attachment-actions') as HTMLElement;
+}
+
 function mediaProvider(relativePath: string): MediaProvider {
   return {
     addMedia: vi.fn().mockResolvedValue(relativePath),
@@ -71,6 +75,7 @@ describe('ChatAttachmentButtons', () => {
     cameraDialogProps.current = null;
     setPlatform(undefined);
     setMediaDevices(null);
+    localStorage.clear();
   });
 
   afterEach(() => {
@@ -182,14 +187,44 @@ describe('ChatAttachmentButtons', () => {
     const { unmount } = render(
       <ChatAttachmentButtons mediaProvider={mediaProvider('unused')} onError={vi.fn()} />,
     );
+    fireEvent.pointerEnter(attachmentActions());
     await waitFor(() => expect(navigator.mediaDevices.enumerateDevices).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: 'Take photo' })).toBeNull();
     unmount();
 
     setMediaDevices([{ kind: 'videoinput', deviceId: '' }]);
     render(<ChatAttachmentButtons mediaProvider={mediaProvider('unused')} onError={vi.fn()} />);
+    fireEvent.pointerEnter(attachmentActions());
     expect(await screen.findByRole('button', { name: 'Take photo' })).toBeTruthy();
     expect(screen.queryByTestId('chat-camera-input')).toBeNull();
+  });
+
+  it('asks for cameras only while the attachment buttons are in use', async () => {
+    setMediaDevices([{ kind: 'videoinput', deviceId: '' }]);
+    const { unmount } = render(
+      <ChatAttachmentButtons mediaProvider={mediaProvider('unused')} onError={vi.fn()} />,
+    );
+    expect(navigator.mediaDevices.enumerateDevices).not.toHaveBeenCalled();
+    expect(navigator.mediaDevices.addEventListener).not.toHaveBeenCalled();
+
+    fireEvent.pointerEnter(attachmentActions());
+    expect(await screen.findByRole('button', { name: 'Take photo' })).toBeTruthy();
+    expect(navigator.mediaDevices.addEventListener).toHaveBeenCalledWith(
+      'devicechange',
+      expect.any(Function),
+    );
+    fireEvent.pointerLeave(attachmentActions());
+    expect(navigator.mediaDevices.removeEventListener).toHaveBeenCalledWith(
+      'devicechange',
+      expect.any(Function),
+    );
+    unmount();
+
+    // The last answer is shown at once next time, before anything is asked.
+    setMediaDevices([{ kind: 'videoinput', deviceId: '' }]);
+    render(<ChatAttachmentButtons mediaProvider={mediaProvider('unused')} onError={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Take photo' })).toBeTruthy();
+    expect(navigator.mediaDevices.enumerateDevices).not.toHaveBeenCalled();
   });
 
   it('inserts a viewfinder photo and lets the dialog report a failed upload', async () => {
@@ -197,6 +232,7 @@ describe('ChatAttachmentButtons', () => {
     const provider = mediaProvider('attachments/photo-2026.jpg');
     render(<ChatAttachmentButtons mediaProvider={provider} onError={vi.fn()} />);
 
+    fireEvent.pointerEnter(attachmentActions());
     fireEvent.click(await screen.findByRole('button', { name: 'Take photo' }));
     await screen.findByTestId('camera-dialog');
     const photo = selectableFile('photo-2026-10-06-101500.jpg', 'image/jpeg');

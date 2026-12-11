@@ -5,7 +5,7 @@ import {
   findEgressIndicators,
   resolveSecurityPolicy,
 } from '@bendyline/gezel';
-import { safeJoin } from '@bendyline/gezel-inference/internal/fs/safe-paths';
+import { intoWorkspaceRelative, safeJoin } from '@bendyline/gezel-inference/internal/fs/safe-paths';
 import { OutputRingBuffer } from '../fs/ring.js';
 import type { Store } from '../fs/store.js';
 import { denyNetBoundaryAvailable, runInSandbox } from '../sandbox/runner.js';
@@ -83,7 +83,9 @@ export async function runWorkspaceScript(
   await store.ensureWorkspaceTemplate(opts.projectId);
 
   const workspaceDir = gate.workspaceDir;
-  const scriptAbs = safeJoin(workspaceDir, opts.scriptPath);
+  // The file tools take an absolute path inside the workspace, so a model that
+  // wrote `/app/run.mjs` runs it by the same name.
+  const scriptAbs = scriptPathInWorkspace(workspaceDir, opts.scriptPath);
   if (!scriptAbs) {
     return {
       ok: false,
@@ -175,4 +177,12 @@ function clampTimeout(raw?: number): number {
   if (raw < 30_000) return 30_000;
   if (raw > 30 * 60_000) return 30 * 60_000;
   return Math.floor(raw);
+}
+
+function scriptPathInWorkspace(workspaceDir: string, scriptPath: string): string | null {
+  try {
+    return safeJoin(workspaceDir, intoWorkspaceRelative(workspaceDir, scriptPath));
+  } catch {
+    return null;
+  }
 }

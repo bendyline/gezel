@@ -13,12 +13,18 @@ import {
   type TaskCraftbookStep,
   applyStepPatch,
   isOwnerStep,
+  normalizeStepGate,
   removeStepAndCleanEdges,
 } from '@bendyline/gezel';
 
 interface Recipe {
   steps: TaskCraftbookStep[];
   entryStepId: string;
+  /**
+   * The book's embedded scripts after the change: absent when the change
+   * leaves them alone, null when it drops them all.
+   */
+  scripts?: Record<string, string> | null;
 }
 
 /** The checks a step's work is held to. A session may add one, never change or drop it. */
@@ -45,6 +51,28 @@ function stable(value: unknown): string {
  */
 const REST_OF_CHANGE =
   'Everything else in this change is allowed, so send it again with that part left as it was: step prompts, names and descriptions can change, and new steps can go between existing ones if they neither end the task nor jump elsewhere.';
+
+/**
+ * A started task's gate runs its book's script from the task's own copy, so
+ * that source is as much the check as the gate that names it: a session that
+ * could rewrite it could make any gate pass.
+ */
+function gateScriptChange(
+  task: Task,
+  next: Recipe,
+): { step: TaskCraftbookStep; name: string } | null {
+  if (next.scripts === undefined) return null;
+  for (const step of task.craftbook.steps) {
+    if (!step.gate) continue;
+    for (const ref of normalizeStepGate(step.gate).scripts) {
+      if (ref.scope !== 'craftbook') continue;
+      if (task.craftbook.scripts?.[ref.name] !== next.scripts?.[ref.name]) {
+        return { step, name: ref.name };
+      }
+    }
+  }
+  return null;
+}
 
 /** Where a step leads, in the fields a write uses, so a resend can copy it. */
 function routingWords(step: TaskCraftbookStep): string {
@@ -102,6 +130,10 @@ export function sessionRecipeRefusal(task: Task, next: Recipe): string | null {
         return `"${step.name}" keeps the checks it started with (its ${field}); a gezel can give checks to a step that has none, but cannot change or remove one. ${REST_OF_CHANGE}`;
       }
     }
+  }
+  const script = gateScriptChange(task, next);
+  if (script) {
+    return `"${script.step.name}" keeps the checks it started with, including the script "${script.name}" its gate runs; a gezel cannot change or remove that script on a started task. To fix the script, change it in the book with craftbook_write and start a fresh run. ${REST_OF_CHANGE}`;
   }
   const currentIds = new Set(current.steps.map((s) => s.id));
   for (const step of next.steps) {

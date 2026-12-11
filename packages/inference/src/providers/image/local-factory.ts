@@ -37,7 +37,7 @@ import { pressureIdleGraceMs } from '../native/capacity-broker.js';
 import type { NativeCapacityOptions } from '../native/device-capacity.js';
 import { measuredCapacityBudget } from '../native/measured-budget.js';
 import { pickFreePort } from '../native/port.js';
-import { NativeEngineSupervisor } from '../native/supervisor.js';
+import { MEDIA_ENGINE_IDLE_TIMEOUT_MS, NativeEngineSupervisor } from '../native/supervisor.js';
 import { patientFetch } from '../patient-fetch.js';
 import { MockImageProvider } from './mock.js';
 import {
@@ -162,6 +162,7 @@ export async function createLocalImageProvider(
       // init, first kernel compile. Give the readiness probe generous
       // headroom so first launch doesn't trip the restart-budget guard.
       startupTimeoutMs: 5 * 60 * 1000,
+      idleTimeoutMs: MEDIA_ENGINE_IDLE_TIMEOUT_MS,
       // An idle image engine gives its memory back when a chat model is
       // waiting for it, the same way the chat engines yield to a render.
       ...(opts.arbiter

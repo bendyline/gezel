@@ -30,7 +30,12 @@ import {
   type BenchTaskInfo,
 } from '@bendyline/gezel/eval';
 import { parseClaudeOutput } from '../bench/judge-cli.ts';
-import type { CaseJudgement, LevelCounts, MatchCounts } from './score.ts';
+import {
+  type CaseJudgement,
+  type LevelCounts,
+  type MatchCounts,
+  verdictReadOutcome,
+} from './score.ts';
 
 export { parseClaudeOutput, resolveClaudeCli } from '../bench/judge-cli.ts';
 
@@ -468,7 +473,9 @@ export async function judgeOutcome(
   } else {
     const artifact = outcome.artifact ?? { kind: 'text' as const, content: '(no output)' };
     if (spec.vision && artifact.kind === 'svg' && provider.seesImages && options.renderSvg) {
-      imagePath = await options.renderSvg(artifact.content);
+      // A picture that cannot be drawn is judged from its source, never left
+      // to stall or fail the verdict.
+      imagePath = await options.renderSvg(artifact.content).catch(() => undefined);
     }
     prompt = rubricPrompt(spec, input, artifact, imagePath !== undefined);
     schema = rubricSchema(spec);
@@ -491,17 +498,22 @@ export async function judgeOutcome(
   return { ...base(provider, spec), axes: {}, reasons: '', error: errors.join(' | ') };
 }
 
-/** Whether a saved verdict was made by this judge, prompt and rubric, so it can be reused. */
+/**
+ * Whether a saved verdict was made by this judge, prompt and rubric, and when
+ * the outcome is given, on that outcome, so it can be reused.
+ */
 export function isCurrentJudgement(
   saved: Partial<CaseJudgement> | null,
   provider: JudgeProvider,
   spec: BenchJudgeSpec,
+  outcome?: Pick<BenchCaseOutcome, 'artifact' | 'judgeInput'>,
 ): boolean {
   return (
     !!saved &&
     !saved.error &&
     saved.promptVersion === DOCBENCH_JUDGE_PROMPT_VERSION &&
     saved.judgeModel === provider.model &&
-    saved.rubricId === spec.rubricId
+    saved.rubricId === spec.rubricId &&
+    (outcome === undefined || verdictReadOutcome(saved, outcome))
   );
 }

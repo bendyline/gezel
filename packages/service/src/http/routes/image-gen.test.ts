@@ -3,7 +3,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTrustingFetch } from '@bendyline/gezel-client/node';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { ImageGenerationInput, ImageProvider } from '../../providers/image/types.js';
+import {
+  ImageCapacityError,
+  ImageEngineNotInstalledError,
+  type ImageGenerationInput,
+  type ImageProvider,
+} from '../../providers/image/types.js';
 import { type RunningService, startService } from '../../service.js';
 import {
   renderedModelPromptGuide,
@@ -281,6 +286,30 @@ describe('POST /api/image-gen/generate', () => {
     expect(status).toBe(409);
     expect(json.code).toBe('image_edit_unavailable');
     expect(rendered).toEqual([]);
+  });
+
+  it('answers a missing engine or a memory shortfall with its fix, never a bare 500', async () => {
+    // A 5xx body is replaced with an opaque `internal_error`, so on a fresh npm
+    // install `gezel create-image` printed only "Gezel API error 500".
+    for (const failure of [new ImageEngineNotInstalledError(), new ImageCapacityError('8 GiB')]) {
+      const routing = vi.spyOn(svc.context.imageProvider, 'providerForModel').mockResolvedValue({
+        name: 'sd-cpp',
+        listInstalledModels: async () => [],
+        resolveDefaultModelId: async () => undefined,
+        generate: async () => {
+          throw failure;
+        },
+      } as unknown as ImageProvider);
+      try {
+        const res = await api('POST', '/api/image-gen/generate', { prompt: 'a lighthouse' });
+        const json = (await res.json()) as Record<string, unknown>;
+        expect(res.status).toBe(409);
+        expect(json.code).toBe(failure.code);
+        expect(json.error).toBe(failure.message);
+      } finally {
+        routing.mockRestore();
+      }
+    }
   });
 
   it('refuses an edit-only model a fresh picture before its engine loads', async () => {

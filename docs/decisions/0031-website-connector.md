@@ -1,7 +1,9 @@
 # 0031 — Websites: an offline web gezels can read without reaching it
 
 Status: Accepted (2026-11). Builds on [0009](0009-observation-corpora.md) (corpus
-layout) and [0026](0026-lookouts.md) (lookouts).
+layout) and [0026](0026-lookouts.md) (lookouts). Decisions 3, 4 and 6 are
+amended by [0037](0037-website-acting.md): a gezel may act on a signed-in site
+the person switched on, and a change waits for their click.
 Contract: [website-connector.md](../website-connector.md).
 
 ## Context

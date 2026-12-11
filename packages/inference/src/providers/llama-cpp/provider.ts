@@ -60,7 +60,7 @@ import {
   defaultQueueYieldQuantumMs,
 } from '../queue.js';
 import type { EnginePhaseEvent } from '../streaming-session.js';
-import { type ToolExecutor, createToolExecutor } from '../tool-executor.js';
+import { type ToolExecutor, createToolExecutor, withoutImageInspection } from '../tool-executor.js';
 import type {
   BatchCapability,
   EngineLaunchSnapshot,
@@ -358,9 +358,10 @@ export class LlamaCppProvider implements LLMProvider {
      */
     disableThinkingRequestShape?: DisableThinkingRequestShape;
     /**
-     * Forward `SessionOpts.reasoningEffort` on each request. DS4 accepts both
-     * the top-level OpenAI field and Qwen-style chat-template kwargs; ordinary
-     * llama-server providers retain their existing catalog-only behavior.
+     * Forward `SessionOpts.reasoningEffort` beyond the tuning. A llama-server
+     * model gets the effort through its resolved tuning, written onto the
+     * template's depth variable (`none`, the default). DS4 takes it verbatim
+     * in both the top-level field and the chat-template kwargs (`ds4`).
      */
     reasoningEffortRequestShape?: ReasoningEffortRequestShape;
     concurrency?: number;
@@ -845,6 +846,15 @@ export class LlamaCppProvider implements LLMProvider {
    * the cache adapter treats that as "engine not ready, return empty
    * usage."
    */
+  /**
+   * Whether this provider drives a llama-server someone else started, at
+   * `llamaCppBaseUrl`. Such a server was not launched with the daemon's
+   * engine key, so nothing may send it that key.
+   */
+  get isExternal(): boolean {
+    return this.externalBaseUrl !== undefined;
+  }
+
   currentBaseUrl(): string | null {
     if (this.externalBaseUrl) return this.externalBaseUrl;
     return this.supervisor?.currentBaseUrl() ?? null;
@@ -909,7 +919,10 @@ export class LlamaCppProvider implements LLMProvider {
     if (this.disposed) {
       throw new ProviderDisposedError('llama-cpp');
     }
-    const bridges = await createToolExecutor(opts, '[llama-cpp]');
+    const bridges = await createToolExecutor(
+      this.visionEnabled ? opts : withoutImageInspection(opts),
+      '[llama-cpp]',
+    );
     return new LlamaCppSession({
       resolveBaseUrl: () => this.resolveBaseUrl(),
       acquireGpuLease: () => this.acquireGpuLease(),
@@ -929,6 +942,10 @@ export class LlamaCppProvider implements LLMProvider {
       disableThinkingRequestShape: this.disableThinkingRequestShape,
       reasoningEffortRequestShape: this.reasoningEffortRequestShape,
       ...(opts.reasoningEffort ? { reasoningEffort: opts.reasoningEffort } : {}),
+      ...(opts.reasoningAllowanceTokens
+        ? { reasoningAllowanceTokens: opts.reasoningAllowanceTokens }
+        : {}),
+      ...(opts.thinkingOutsideReplyCap ? { thinkingOutsideReplyCap: true } : {}),
       reasoningBudgetOverride: () => process.env.GEZEL_LLAMA_REASONING_BUDGET_TOKENS,
       systemMessage: opts.systemMessage,
       ...(opts.systemPromptLayers ? { systemPromptLayers: opts.systemPromptLayers } : {}),
@@ -970,6 +987,11 @@ export class LlamaCppProvider implements LLMProvider {
    */
   engineLaunchSnapshot(): EngineLaunchSnapshot | undefined {
     return this.supervisor?.launchSnapshot();
+  }
+
+  /** See `LLMProvider.setEngineIdleTimeout`; the freeze stage stays at half. */
+  setEngineIdleTimeout(idleMs: number): void {
+    this.supervisor?.setIdleTimeouts({ idleMs, freezeMs: Math.floor(idleMs / 2) });
   }
 
   /**

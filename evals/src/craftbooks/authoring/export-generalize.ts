@@ -12,6 +12,7 @@ import {
   findAuthoredCraftbooks,
   findTaskForCraftbookAnywhere,
   finishAuthoringPoll,
+  kickoffWorkerId,
   noDeliverableWritten,
   parseJsonRecords,
   progressBytes,
@@ -412,8 +413,14 @@ async function assessRecipe(
   // while the Q1 pass it is supposed to generalize is still unfinished.
   const failures = [...q1Failures, ...craftbookFailures, ...q2Failures, ...copyFailures];
 
+  // Launch and authoring repairs go to the worker the kickoff went to, whose
+  // turn in flight holds them back. Pinned to the idle Meester, the first one
+  // arrived 0.2 s after the kickoff in all 15 trials of the 2026-12-04
+  // scorecard; its start_work opened a second task that competed for the
+  // engine slot, and once overwrote out/q1-clean.json with [].
+  const coordinatorId = needsCoordinator ? kickoffWorkerId(ctx) : undefined;
   return {
-    ...(needsCoordinator ? { targetGezelId: ctx.meesterId } : {}),
+    ...(coordinatorId ? { targetGezelId: coordinatorId } : {}),
     scenarioId: exportGeneralizeScenario.id,
     projectId,
     totalChecks: TOTAL_CHECKS,
@@ -426,6 +433,9 @@ async function assessRecipe(
       book ? JSON.stringify(book.craftbook.steps.map((step) => step.id)) : null,
     ),
     milestones: completedTaskSteps(found?.task),
+    // The recipe's own steps rewrite the graded files, which the fast-path
+    // retry-loop detector would otherwise count as stubborn rewrites.
+    unitsUnderway: found?.task.status === 'active',
     taskProgress: runningTaskProgress(found?.task),
     // The Q1 pass is chat work done before the recipe exists, never a step's.
     executingTask: book && q1Failures.length === 0 ? found : null,

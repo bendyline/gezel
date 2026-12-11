@@ -281,9 +281,24 @@ export class KnowledgeManager {
         this.registry.quarantine(entry.ref.publisherId, entry.ref.catalogId, reason);
       });
     }
-    // After every mount, not between them: the worker runs one op at a time,
-    // and boot awaits start(), so a warm-up queued per mount would hold the
-    // next catalog's validation — and the service — behind it.
+    // Vectors are not loaded at boot: a daemon nobody is searching should not
+    // hold them. `prewarmAll` loads them when a search is likely (a chat is
+    // opened), and the worker drops a catalog's vectors once it sits
+    // unsearched (catalog-host.ts).
+  }
+
+  private lastPrewarmAllAt = 0;
+
+  /**
+   * Load every mounted catalog's vector bits ahead of a likely search, so the
+   * first one answers inside its budget. Cheap to call often: a catalog whose
+   * shards are already loaded returns at once, and calls within 30 s of the
+   * last are skipped.
+   */
+  prewarmAll(): void {
+    const now = Date.now();
+    if (now - this.lastPrewarmAllAt < 30_000) return;
+    this.lastPrewarmAllAt = now;
     for (const key of this.mountedByKey.keys()) this.prewarmVectors(key);
   }
 
@@ -756,7 +771,21 @@ export class KnowledgeManager {
         return;
       }
       const installer = this.opts.sharedInstaller;
-      if (plan.coordinate && plan.placement === 'auto' && installer?.available()) {
+      // The broker is found by its fixed system path, the shared store only
+      // through GEZEL_SHARED_ASSETS_DIR. A daemon started without it (an
+      // autostart unit before 2026-12-06) had the broker place a catalog it
+      // then recorded as shared and could never open.
+      const sharedReadable = sharedKnowledgeRoot(this.opts.env) !== null;
+      if (
+        plan.coordinate &&
+        plan.placement === 'auto' &&
+        installer?.available() &&
+        !sharedReadable
+      ) {
+        log.info(
+          `shared placement skipped for ${plan.coordinate.catalogId}: this daemon has no shared asset store; installing privately`,
+        );
+      } else if (plan.coordinate && plan.placement === 'auto' && installer?.available()) {
         const shared = yield* this.installShared(plan.coordinate, installer, abort.signal);
         if (shared.status === 'ready') {
           const ref: KnowledgeCatalogRef = {

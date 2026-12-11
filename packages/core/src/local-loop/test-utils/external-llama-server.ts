@@ -19,6 +19,7 @@ import {
   type ReasoningEffortRequestShape,
   constrainedToolNoSignalMsForModel,
 } from '../llama-cpp-session.js';
+import type { ChatWireProfile } from '../wire-profile.js';
 
 export interface ExternalLlamaServerOptions {
   baseUrl: string;
@@ -34,12 +35,16 @@ export interface ExternalLlamaServerOptions {
   postReasoningWatchdogMs?: number;
   constrainedToolNoSignalMs?: number;
   fetchImpl?: typeof fetch;
+  /** A server other than llama-server; see {@link ChatWireProfile}. */
+  wire?: ChatWireProfile;
 }
 
 export type ExternalLlamaSessionOptions = Partial<
   Pick<
     LlamaCppSessionDeps,
     | 'reasoningEffort'
+    | 'reasoningAllowanceTokens'
+    | 'thinkingOutsideReplyCap'
     | 'systemPromptLayers'
     | 'volatileContext'
     | 'priorMessages'
@@ -91,6 +96,7 @@ export class ExternalLlamaServer {
     const { opts } = this;
     return new LlamaCppSession({
       resolveBaseUrl: async () => this.baseUrl,
+      ...(opts.wire ? { wire: opts.wire } : {}),
       markUsed: () => {},
       fetchImpl: this.fetchImpl,
       model: session.model ?? this.defaultModel,
@@ -101,6 +107,10 @@ export class ExternalLlamaServer {
       disableThinkingRequestShape: opts.disableThinkingRequestShape ?? 'chat-template',
       reasoningEffortRequestShape: opts.reasoningEffortRequestShape ?? 'none',
       ...(session.reasoningEffort ? { reasoningEffort: session.reasoningEffort } : {}),
+      ...(session.reasoningAllowanceTokens
+        ? { reasoningAllowanceTokens: session.reasoningAllowanceTokens }
+        : {}),
+      ...(session.thinkingOutsideReplyCap ? { thinkingOutsideReplyCap: true } : {}),
       reasoningBudgetOverride: () => process.env.GEZEL_LLAMA_REASONING_BUDGET_TOKENS,
       systemMessage: session.systemMessage,
       ...(session.systemPromptLayers ? { systemPromptLayers: session.systemPromptLayers } : {}),

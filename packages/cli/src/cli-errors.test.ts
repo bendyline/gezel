@@ -1,6 +1,11 @@
 import { GezelApiError } from '@bendyline/gezel-client';
 import { describe, expect, it } from 'vitest';
-import { formatCliFailure } from './cli-errors.js';
+import {
+  SPEECH_RUNTIME_MISSING,
+  formatCliFailure,
+  mediaFailureText,
+  serviceErrorCode,
+} from './cli-errors.js';
 import { CliError } from './connection.js';
 
 describe('formatCliFailure', () => {
@@ -33,5 +38,57 @@ describe('formatCliFailure', () => {
 
   it('leaves unexpected errors to the caller', () => {
     expect(formatCliFailure(new TypeError('boom'))).toBeNull();
+  });
+});
+
+describe('mediaFailureText', () => {
+  const failure = (status: number, body: unknown) =>
+    new GezelApiError(`Gezel API error ${status} on POST /api/image-gen/generate`, status, body);
+
+  it('names the CLI step for a missing engine or model, not a desktop screen', () => {
+    const engine = mediaFailureText(
+      failure(409, { error: 'not installed', code: 'image_engine_not_installed' }),
+    );
+    expect(engine).toContain('gezel native install --engine sd-server');
+    expect(engine).toContain('gezel image pull');
+    // The older body shape: the code in `error`, the sentence in `hint`.
+    expect(
+      mediaFailureText(
+        failure(409, { error: 'no_local_image_model', hint: 'Download one from Settings.' }),
+      ),
+    ).toContain('gezel image pull <id>');
+    const speech = mediaFailureText(
+      failure(409, { error: 'Download Kokoro.', code: 'text_to_speech_not_ready' }),
+    );
+    expect(speech).toContain('gezel audio pull kokoro-82m-v1.0');
+    for (const text of [engine, speech]) expect(text).not.toContain('Settings');
+  });
+
+  it('names the missing speech runtime instead of a pull that cannot work', () => {
+    // npm installs leave out kokoro-js, so the catalog offers no voice model.
+    const err = failure(409, { error: 'Download Kokoro.', code: 'text_to_speech_not_ready' });
+    expect(serviceErrorCode(err)).toBe('text_to_speech_not_ready');
+    const text = mediaFailureText(err, { speechRuntimeMissing: true });
+    expect(text).toBe(SPEECH_RUNTIME_MISSING);
+    expect(text).not.toContain('gezel audio pull');
+  });
+
+  it("prints the service's sentence, never the status line", () => {
+    expect(
+      mediaFailureText(
+        failure(409, { error: 'Not enough graphics memory.', code: 'image_capacity' }),
+      ),
+    ).toBe('Not enough graphics memory.');
+    const opaque = mediaFailureText(
+      failure(500, { error: 'internal_error', requestId: 'abc-123' }),
+    );
+    expect(opaque).toContain('request abc-123');
+    expect(opaque).not.toContain('Gezel API error');
+  });
+
+  it('keeps a transport failure or a local error as it is', () => {
+    expect(mediaFailureText(new Error('connect ECONNREFUSED 127.0.0.1:6228'))).toBe(
+      'connect ECONNREFUSED 127.0.0.1:6228',
+    );
   });
 });

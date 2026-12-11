@@ -24,7 +24,9 @@ import { runtimeCapabilities } from '../runtime-capabilities.js';
 import { openSettingsSection } from '../settings-nav.js';
 import { openAddFolder } from './AddFolderSheet.js';
 import { type ComposerConnectorHandle, ComposerConnectorStrip } from './ComposerConnectorStrip.js';
+import { HeldActionApprovalForm } from './HeldActionApprovalForm.js';
 import { CardNavigation, QuestionPrompt } from './QuestionPrompt.js';
+import { WebRequestApprovalForm } from './WebRequestApprovalForm.js';
 import { PermissionIcon, WorkspacePermissionForm } from './WorkspacePermissionForm.js';
 import { RenderedMarkdown } from './chat-bubbles.js';
 import { navigateToTab, openProjectFileActions, runNavActions } from './nav-actions.js';
@@ -160,6 +162,26 @@ function QuestionBody({
             <OpenInChatButton question={question} onOpenInChat={onOpenInChat} />
           </>
         )}
+      />
+    );
+  }
+  if (question.intent?.kind === 'web-request-approval') {
+    return (
+      <WebRequestApprovalForm
+        question={question}
+        intent={question.intent}
+        onAnswered={onAnswered}
+        context={<ContextStrip question={question} />}
+      />
+    );
+  }
+  if (question.intent?.kind === 'connector-action-approval') {
+    return (
+      <HeldActionApprovalForm
+        question={question}
+        intent={question.intent}
+        onAnswered={onAnswered}
+        context={<ContextStrip question={question} />}
       />
     );
   }

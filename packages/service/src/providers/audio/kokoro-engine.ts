@@ -10,12 +10,12 @@
  * start — run it in-process.
  */
 
-import { createLogger } from '@bendyline/gezel';
 import { KokoroFrontend } from '@bendyline/gezel-inference/internal/providers/audio/kokoro-frontend';
 import {
   type LoadTransformersEnv,
   pinTransformersCacheDir,
 } from '@bendyline/gezel-inference/internal/transformers-cache';
+import { createLogger } from '@bendyline/gezel/base';
 import { disableOnnxRuntimeTelemetry } from '@bendyline/gezel/native';
 
 const log = createLogger('audio');

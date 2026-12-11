@@ -1147,6 +1147,28 @@ label.gz-setting-inline {
   margin: 0;
 }
 
+/* The hosts a connection's pages load from, each with a Forget key. */
+.website-hosts p,
+.website-hosts ul {
+  margin: 0;
+}
+
+.website-hosts ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: 0;
+  list-style: none;
+}
+
+.website-hosts li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  overflow-wrap: anywhere;
+}
+
 .connected-app-meta {
   display: flex;
   flex-direction: column;

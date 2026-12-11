@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +10,8 @@ import {
   UI_STREAM_THRESHOLD_BYTES,
   ifNoneMatchHits,
   shouldServeUiShell,
+  squisqFontRoutes,
+  squisqFormatsFontsDir,
   staticUiCacheControl,
   staticUiRoutes,
   uiFileEtag,
@@ -109,5 +112,55 @@ describe('static UI responses', () => {
       // worker as a confusing WASM compile error instead of "not found".
       expect(shouldServeUiShell(`harper/${name}`)).toBe(false);
     }
+  });
+});
+
+describe("squisq-formats' PDF fonts", () => {
+  let fontsDir: string;
+  beforeAll(async () => {
+    fontsDir = await mkdtemp(join(tmpdir(), 'gezel-squisq-fonts-'));
+    await mkdir(join(fontsDir, 'nested'));
+    await writeFile(join(fontsDir, 'DejaVuSans.ttf'), 'ttf');
+    await writeFile(join(fontsDir, 'fa-solid-900.otf'), 'otf');
+    await writeFile(join(fontsDir, 'notes.txt'), 'not a font');
+    await writeFile(join(fontsDir, 'nested', 'Hidden.ttf'), 'ttf');
+  });
+  afterAll(async () => {
+    await rm(fontsDir, { recursive: true, force: true });
+  });
+
+  it('serves each font by name, revalidated, with its font type', async () => {
+    const app = squisqFontRoutes(fontsDir);
+    const ttf = await app.request('/DejaVuSans.ttf');
+    expect(ttf.status).toBe(200);
+    expect(ttf.headers.get('content-type')).toBe('font/ttf');
+    expect(ttf.headers.get('cache-control')).toBe(UI_DOCUMENT_CACHE_CONTROL);
+    const etag = ttf.headers.get('etag');
+    expect(etag).toBeTruthy();
+    expect(
+      (await app.request('/DejaVuSans.ttf', { headers: { 'If-None-Match': etag! } })).status,
+    ).toBe(304);
+    const otf = await app.request('/fa-solid-900.otf');
+    expect(otf.headers.get('content-type')).toBe('font/otf');
+  });
+
+  it('serves nothing but the font files at its top level', async () => {
+    const app = squisqFontRoutes(fontsDir);
+    for (const path of [
+      '/notes.txt',
+      '/nested/Hidden.ttf',
+      '/..%2Fnotes.txt',
+      '/Missing.ttf',
+      '/nested',
+      '/',
+    ]) {
+      expect((await app.request(path)).status, path).toBe(404);
+    }
+  });
+
+  it("finds the fonts in the daemon's own squisq-formats", () => {
+    const dir = squisqFormatsFontsDir();
+    expect(dir).toBeTruthy();
+    expect(existsSync(join(dir!, 'DejaVuSans.ttf'))).toBe(true);
   });
 });

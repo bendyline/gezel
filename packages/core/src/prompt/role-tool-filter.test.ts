@@ -731,6 +731,23 @@ describe('computeToolAllowlist', () => {
       expect(packagesOff.has('run_package_script')).toBe(false);
     });
 
+    it("offers Gezel's own shell only at Unrestricted, and never in a read-only folder", () => {
+      const surface = (level: 'free' | 'lockdown' | 'super-lockdown', workspaceWritable = true) =>
+        computeToolAllowlist({
+          role: 'developer',
+          mode: 'always',
+          provider: 'mlx',
+          modelId: 'meta-llama/Llama-3-70B',
+          securityPolicy: resolveSecurityPolicy({ securityPolicy: securityPolicyForLevel(level) }),
+          workspaceWritable,
+        })!;
+      expect(surface('free').has('run_command')).toBe(true);
+      for (const level of ['lockdown', 'super-lockdown'] as const) {
+        expect(surface(level).has('run_command')).toBe(false);
+      }
+      expect(surface('free', false).has('run_command')).toBe(false);
+    });
+
     it('fires even when role filtering is off (mode: never)', () => {
       const allow = computeToolAllowlist({
         role: 'developer',
@@ -1088,6 +1105,26 @@ describe('computeToolAllowlist', () => {
     expect(constrained!.has('message_gezel')).toBe(false);
     expect(constrained!.has('ask_specialist')).toBe(false);
     expect(constrained!.has('start_project')).toBe(false);
+  });
+
+  it('keeps the shell in a file-work clamp only where the session was granted one', () => {
+    const prompt =
+      "Convert the R script to a Python script named '/app/pystan_analysis.py'. " +
+      "Run your converted script and save the results to '/app/alpha_est.csv'.";
+    const clamped = (level: 'free' | 'lockdown') =>
+      constrainAllowlistForDirectFileWork(
+        computeToolAllowlist({
+          role: 'Builder',
+          mode: 'always',
+          provider: 'openai-compatible',
+          securityPolicy: resolveSecurityPolicy({ securityPolicy: securityPolicyForLevel(level) }),
+        }),
+        { role: 'Builder', latestUserMessage: prompt, force: true },
+      );
+
+    expect(clamped('free')!.has('write_file')).toBe(true);
+    expect(clamped('free')!.has('run_command')).toBe(true);
+    expect(clamped('lockdown')!.has('run_command')).toBe(false);
   });
 
   it('constrains structured record-keeper CSV asks to a compact file-work surface', () => {
@@ -2234,6 +2271,11 @@ describe('BUILTIN_TOOLSETS coverage', () => {
       'documents-readonly': ['documents'],
       advisers: ['interaction', 'team-management'],
     };
+    // Tools two groups share on purpose: looking at a picture is a workspace
+    // read, and the image roles (which have no workspace reads) need it too.
+    const SHARED: Record<string, readonly string[]> = {
+      read_image_as_base64: ['workspace-fs-read', 'images'],
+    };
     const seen = new Map<string, string>();
     for (const g of BUILTIN_TOOLSETS) {
       for (const t of g.tools) {
@@ -2245,6 +2287,7 @@ describe('BUILTIN_TOOLSETS coverage', () => {
         // Allow declared subset relationships in either order.
         const allowedSubset = SUBSET_OF[g.id]?.includes(prior) || SUBSET_OF[prior]?.includes(g.id);
         if (allowedSubset) continue;
+        if (SHARED[t]?.includes(prior) && SHARED[t]?.includes(g.id)) continue;
         expect(
           undefined,
           `tool "${t}" appears in both "${prior}" and "${g.id}" — built-in groups should be disjoint or declared as a subset pair`,

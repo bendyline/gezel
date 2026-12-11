@@ -84,10 +84,10 @@ test.describe('Security & compliance — first run', () => {
     const heading = page.getByRole('heading', { name: 'Security level' });
     await expect(heading).toBeVisible({ timeout: 10000 });
 
-    // All three level pills are present. Anchor the match — "Lockdown"
+    // All four level pills are present. Anchor the match — "Lockdown"
     // is a substring of "Super Lockdown", so an unanchored regex is
     // ambiguous under Playwright strict mode.
-    for (const label of ['Super Lockdown', 'Lockdown', 'Unrestricted']) {
+    for (const label of ['Super Lockdown', 'Lockdown', 'Connected', 'Unrestricted']) {
       await expect(page.getByRole('radio', { name: new RegExp(`^${label}`) })).toBeVisible();
     }
     await shot(page, 'sec-01-firstrun.png');
@@ -134,16 +134,17 @@ test.describe('Security & compliance — settings panel', () => {
     await page.getByRole('button', { name: 'Security & compliance' }).click();
     await page.waitForTimeout(600);
 
-    // Section heading + the three level pills + the capability toggles.
+    // Section heading + the four level pills + the capability toggles.
     await expect(page.getByRole('heading', { name: 'Security level' })).toBeVisible({
       timeout: 10000,
     });
-    for (const label of ['Super Lockdown', 'Lockdown', 'Unrestricted']) {
+    for (const label of ['Super Lockdown', 'Lockdown', 'Connected', 'Unrestricted']) {
       await expect(page.getByRole('radio', { name: new RegExp(`^${label}`) })).toBeVisible();
     }
     await expect(page.getByText('Edit files', { exact: true })).toBeVisible();
     await expect(page.getByText('External chat providers', { exact: true })).toBeVisible();
     await expect(page.getByText('Execute scripts', { exact: true })).toBeVisible();
+    await expect(page.getByText('Run commands as you', { exact: true })).toBeVisible();
     await shot(page, 'sec-03-settings-panel.png');
 
     // Select Lockdown preset, then flip a single toggle → level "Custom".

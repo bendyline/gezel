@@ -182,6 +182,83 @@ describe('computeScriptDiagnostics — sandbox-hostile imports', () => {
   });
 });
 
+describe('computeScriptDiagnostics — scripts that parse but cannot run', () => {
+  const runtimeCompat = (source: string) =>
+    computeScriptDiagnostics(source, 'sample.ts', 'sample').filter(
+      (d) => d.source === 'runtime-compat',
+    );
+
+  it('errors on a top-level return, which Node refuses at load', () => {
+    const diags = runtimeCompat(
+      `${VALID}\nconst missing = true;\nif (missing) {\n  gezel.output({ ok: false });\n  return;\n}\n`,
+    );
+    expect(diags).toEqual([
+      expect.objectContaining({
+        severity: 'error',
+        message: expect.stringContaining('`return` outside a function is not allowed'),
+        line: 15,
+        column: 3,
+      }),
+    ]);
+  });
+
+  it('errors on a return in a class static block, and allows one in any function', () => {
+    expect(runtimeCompat(`${VALID}\nclass C { static { return; } }\n`)).toHaveLength(1);
+    const nested = `${VALID}
+function check(): boolean { return true; }
+const arrow = () => { return 1; };
+const fn = function () { return 2; };
+class K {
+  constructor() { if (arrow()) return; }
+  get v() { return 3; }
+  m() { return 4; }
+  static { const inner = () => { return 5; }; inner(); }
+}
+async function main() { if (!check()) return; }
+await main();
+`;
+    expect(runtimeCompat(nested)).toEqual([]);
+  });
+
+  it('errors on gateResult called with an object, naming the right call', () => {
+    const gate = (
+      call: string,
+      imports = "import { gateResult } from '@bendyline/gezel-sdk/checks';",
+    ) => runtimeCompat(`${imports}\n${VALID}\ngezel.output(${call});\n`);
+    const [diag, ...rest] = gate("gateResult({ pass: false, message: 'missing' })");
+    expect(rest).toEqual([]);
+    expect(diag).toMatchObject({ severity: 'error', line: 13, column: 25 });
+    expect(diag?.message).toContain('gateResult takes (passed: boolean, message: string)');
+    expect(diag?.message).toContain("gezel.output(gateResult(passed, 'what is missing'))");
+    expect(gate("gateResult(({ pass: true } as { pass: boolean }), 'x')")).toHaveLength(1);
+    expect(
+      gate(
+        'gr({ pass: false })',
+        "import { gateResult as gr } from '@bendyline/gezel-sdk/checks';",
+      ),
+    ).toHaveLength(1);
+    expect(
+      gate(
+        'checks.gateResult({ pass: false })',
+        "import * as checks from '@bendyline/gezel-sdk/checks';",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("leaves gateResult's real call shape, and a script's own gateResult, alone", () => {
+    expect(
+      runtimeCompat(
+        `import { gateResult } from '@bendyline/gezel-sdk/checks';\n${VALID}\nconst ok = true;\ngezel.output(gateResult(ok, 'fine'));\n`,
+      ),
+    ).toEqual([]);
+    expect(
+      runtimeCompat(
+        `${VALID}\nfunction gateResult(r: { pass: boolean }) { return r.pass; }\ngateResult({ pass: true });\n`,
+      ),
+    ).toEqual([]);
+  });
+});
+
 describe('validateCraftbookScripts', () => {
   it('returns an empty diagnostic list for a script whose meta.name matches its key', () => {
     expect(validateCraftbookScripts({ sample: VALID })).toEqual([

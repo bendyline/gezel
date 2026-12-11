@@ -1,3 +1,4 @@
+import { CONDENSED_TOOL_OUTPUT_NOTICE, FOLDED_TURN_STEPS_NOTICE } from '@bendyline/gezel';
 import {
   CapacityDeniedError,
   EngineBusyError,
@@ -5,7 +6,15 @@ import {
 import { ProviderQueue } from '@bendyline/gezel-inference/internal/providers/queue';
 import { describe, expect, it } from 'vitest';
 import type { McpBridgePool } from '../mcp-bridge-pool.js';
-import { RemoteSession } from './session.js';
+import { RemoteSession, remoteToolRoundLimit } from './session.js';
+
+describe('remoteToolRoundLimit', () => {
+  it('keeps the short bound for an ordinary turn and gives an unattended one its rounds', () => {
+    expect(remoteToolRoundLimit()).toBe(24);
+    expect(remoteToolRoundLimit(1000)).toBe(1000);
+    expect(remoteToolRoundLimit(5000)).toBe(1000);
+  });
+});
 
 /** Build a Response whose body streams the given frames as SSE `data:` events. */
 function sseResponse(frames: unknown[]): Response {
@@ -46,6 +55,47 @@ function fakeBridge(
 }
 
 describe('RemoteSession', () => {
+  it("asks B for the reduced budget after a tool result, and carries B's cut-off reply", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const passes = [
+      [
+        {
+          type: 'tool_call',
+          calls: [{ id: 't1', name: 'read_file', arguments: JSON.stringify({ path: 'a.txt' }) }],
+        },
+        { type: 'done' },
+      ],
+      [
+        { type: 'delta', text: 'Let me fix them all:' },
+        { type: 'done', cutOff: true },
+      ],
+      [{ type: 'delta', text: 'Fixed.' }, { type: 'done' }],
+    ];
+    const session = new RemoteSession({
+      baseUrl: 'https://b',
+      token: 'tok',
+      fetch: (async (_url: string, init: { body: string }) => {
+        bodies.push(JSON.parse(init.body));
+        return sseResponse(passes.shift() ?? []);
+      }) as unknown as typeof fetch,
+      queue: new ProviderQueue({ concurrency: 1 }),
+      bridges: fakeBridge({ read_file: async () => 'contents of a.txt' }),
+      systemMessage: 'sys',
+      model: 'llama-cpp:big',
+      priorMessages: [],
+      numCtx: 32_768,
+      timeoutMs: 60_000,
+    });
+
+    await session.sendAndWait('Fix the bugs.', { reducedStepThinking: true });
+    expect(bodies.map((body) => body.reducedThinking)).toEqual([undefined, true]);
+    expect(session.lastTurnCutOff).toBe(true);
+
+    await session.sendAndWait('Go on.');
+    expect(bodies[2]?.reducedThinking).toBeUndefined();
+    expect(session.lastTurnCutOff).toBe(false);
+  });
+
   it('prepares the exact user-owned prompt and posts it to the broker warm endpoint', async () => {
     let request:
       | { url: string; authorization: string | null; body: Record<string, unknown> }
@@ -907,6 +957,124 @@ describe('RemoteSession', () => {
         expect.objectContaining({ role: 'tool', content: 'tool result' }),
       ]),
     );
+  });
+
+  it("folds the turn's own older steps when one tool loop outgrows the window", async () => {
+    const requests: Array<{ priorMessages: Array<Record<string, unknown>> }> = [];
+    const steps = 20;
+    let pass = 0;
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)));
+      pass += 1;
+      return pass <= steps
+        ? sseResponse([
+            {
+              type: 'tool_call',
+              calls: [
+                {
+                  id: `c${pass}`,
+                  name: 'run_command',
+                  arguments: JSON.stringify({ command: `make t${pass}` }),
+                },
+              ],
+            },
+            { type: 'done' },
+          ])
+        : sseResponse([{ type: 'delta', text: 'built' }, { type: 'done' }]);
+    }) as unknown as typeof fetch;
+    const session = new RemoteSession({
+      baseUrl: 'https://b',
+      token: 't',
+      fetch: fetchImpl,
+      queue: new ProviderQueue({ concurrency: 1 }),
+      bridges: fakeBridge({
+        run_command: async (args) =>
+          `✓ $ ${String(args.command)} completed (exit 0)\n${'.'.repeat(300)}\ndone`,
+      }),
+      systemMessage: 'sys',
+      model: 'm',
+      priorMessages: [],
+      // Results too short to shorten, in a window 20 short steps outgrow.
+      numCtx: 2_000,
+      timeoutMs: 60_000,
+    });
+    const warnings: string[] = [];
+    session.onWarning?.((warning) => warnings.push(warning));
+
+    await expect(session.sendAndWait('Build every target.')).resolves.toBe('built');
+
+    const last = requests.at(-1)!.priorMessages;
+    const request = last.find((m) => m.role === 'user')!;
+    expect(String(request.content)).toMatch(
+      /^Build every target\.\n\n\[Gezel removed your first \d+ steps/,
+    );
+    expect(last.filter((m) => String(m.content).includes('[Gezel removed'))).toHaveLength(1);
+    expect(last.length).toBeLessThan(1 + steps * 2);
+    const callIds = new Set(
+      last.flatMap((m) =>
+        ((m.toolCalls as Array<{ id: string }> | undefined) ?? []).map((c) => c.id),
+      ),
+    );
+    for (const m of last.filter((m) => m.role === 'tool'))
+      expect(callIds.has(String(m.toolCallId))).toBe(true);
+    expect(warnings.filter((w) => w === FOLDED_TURN_STEPS_NOTICE)).toHaveLength(1);
+  });
+
+  it('shortens results B has already seen when one tool loop nears the limit', async () => {
+    const requests: Array<{ priorMessages: Array<Record<string, unknown>> }> = [];
+    const steps = 10;
+    let pass = 0;
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)));
+      pass += 1;
+      return pass <= steps
+        ? sseResponse([
+            {
+              type: 'tool_call',
+              calls: [
+                {
+                  id: `r${pass}`,
+                  name: 'read_file',
+                  arguments: JSON.stringify({ path: `src/f${pass}.ts` }),
+                },
+              ],
+            },
+            { type: 'done' },
+          ])
+        : sseResponse([{ type: 'delta', text: 'read them' }, { type: 'done' }]);
+    }) as unknown as typeof fetch;
+    const session = new RemoteSession({
+      baseUrl: 'https://b',
+      token: 't',
+      fetch: fetchImpl,
+      queue: new ProviderQueue({ concurrency: 1 }),
+      bridges: fakeBridge({
+        read_file: async (args) => `${String(args.path)}\n${'x'.repeat(3_000)}`,
+      }),
+      systemMessage: 'sys',
+      model: 'm',
+      priorMessages: [],
+      numCtx: 8_000,
+      timeoutMs: 60_000,
+    });
+    const warnings: string[] = [];
+    session.onWarning?.((warning) => warnings.push(warning));
+
+    await expect(session.sendAndWait('Read the sources.')).resolves.toBe('read them');
+
+    expect(warnings).toContain(CONDENSED_TOOL_OUTPUT_NOTICE);
+    for (const request of requests) {
+      const results = request.priorMessages.filter((m) => m.role === 'tool');
+      if (results.length > 0) expect(String(results.at(-1)!.content).length).toBeGreaterThan(3_000);
+    }
+    expect(
+      requests
+        .at(-1)!
+        .priorMessages.some(
+          (m) =>
+            m.role === 'tool' && String(m.content).startsWith('[Earlier tool response shortened'),
+        ),
+    ).toBe(true);
   });
 
   it('holds and retries tenant saturation instead of surfacing HTTP 429', async () => {

@@ -252,11 +252,11 @@ describe('ensureCraftbookSetup', () => {
       write: (text) => written.push(text),
     });
 
-    // Lockdown plus External services is not a preset — Unrestricted also
-    // runs package scripts — and the person is told so before agreeing.
-    expect(ask.questions[0]).toContain('from Lockdown to Custom');
+    // Lockdown plus External services is the Connected level (ADR 0040):
+    // no package scripts and no shell. The person is told before agreeing.
+    expect(ask.questions[0]).toContain('from Lockdown to Connected');
     expect(state.securityPolicy).toMatchObject({
-      level: 'custom',
+      level: 'connected',
       allowExternalServices: true,
       allowPackageScriptExecution: false,
     });

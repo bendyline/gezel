@@ -1,13 +1,16 @@
-import {
-  type FileReviewIssue,
-  type HistoryEvent,
-  type HistoryFilter,
-  PERSON_FACING_HISTORY_KINDS,
-  type ProjectIndexOverview,
-  nowIso,
+import type {
+  FileReviewIssue,
+  HistoryEvent,
+  HistoryFilter,
+  ProjectIndexOverview,
 } from '@bendyline/gezel';
+import { PERSON_FACING_HISTORY_KINDS, nowIso } from '@bendyline/gezel/base';
 import { imageEmbedModelId } from '../memory/image-embed-core.js';
-import { reconcileEmbedModel, reconcileImageEmbedModel } from './embed-model-reconcile.js';
+import {
+  embedModelsCurrent,
+  reconcileEmbedModel,
+  reconcileImageEmbedModel,
+} from './embed-model-reconcile.js';
 import { FACE_WIPED_AT_META_KEY } from './face/constants.js';
 import { FileEdgeTable } from './file-edge-table.js';
 import { GitHistoryTable } from './git-history-table.js';
@@ -38,8 +41,8 @@ import type {
   VectorHit,
 } from './index-store-types.js';
 import { queryTerms } from './query-terms.js';
-import { purgeSpuriousTruncationReviews } from './review-claims.js';
-import { applySchema } from './schema.js';
+import { TRUNCATION_PURGE_META_KEY, purgeSpuriousTruncationReviews } from './review-claims.js';
+import { applySchema, currentSchemaCaps } from './schema.js';
 import {
   type SqlValue,
   type SqliteDriver,
@@ -178,6 +181,58 @@ function truncateReason(reason: string | undefined): string | null {
     : trimmed;
 }
 
+/**
+ * The capabilities of an index that open needs to write nothing to: schema
+ * current, embed models unchanged, the one-shot purge done, and the
+ * collection row already describing this collection. Most of the sixty-odd
+ * opens are reads (the status bar's poll opens twice), and each used to run
+ * the DDL, two reconciles, the purge check and a collection write, taking
+ * the write lock every time (docs/footprint.md). Null sends the open down
+ * {@link prepareIndexForOpen}, which the indexing worker also runs on every
+ * scan.
+ */
+function unchangedIndexCaps(
+  db: SqliteDriver,
+  opts: OpenOptions,
+): { fts: boolean; vec: boolean } | null {
+  try {
+    const caps = currentSchemaCaps(db, { vectors: !opts.vectorless });
+    if (!caps) return null;
+    if (!opts.vectorless && !embedModelsCurrent(db)) return null;
+    const purged = db
+      .prepare('SELECT value FROM meta WHERE key = ?')
+      .get<{ value: string }>(TRUNCATION_PURGE_META_KEY)?.value;
+    if (!purged) return null;
+    const row = db
+      .prepare('SELECT kind, root_path, label FROM collections WHERE id = ?')
+      .get<{ kind: string; root_path: string; label: string | null }>(opts.collectionId);
+    if (
+      !row ||
+      row.kind !== opts.kind ||
+      row.root_path !== opts.rootPath ||
+      (row.label ?? null) !== (opts.label ?? null)
+    ) {
+      return null;
+    }
+    return caps;
+  } catch {
+    return null;
+  }
+}
+
+function prepareIndexForOpen(db: SqliteDriver, opts: OpenOptions): { fts: boolean; vec: boolean } {
+  const caps = applySchema(db, { vectors: !opts.vectorless });
+  if (!opts.vectorless) {
+    reconcileEmbedModel(db, caps.vec);
+    reconcileImageEmbedModel(db);
+  }
+  purgeSpuriousTruncationReviews(db);
+  db.prepare(
+    'INSERT OR REPLACE INTO collections (id, kind, root_path, label, created_at) VALUES (?, ?, ?, ?, ?)',
+  ).run(opts.collectionId, opts.kind, opts.rootPath, opts.label ?? null, nowIso());
+  return caps;
+}
+
 export class IndexStore {
   private constructor(
     private readonly db: SqliteDriver,
@@ -189,15 +244,7 @@ export class IndexStore {
     const db = await openIndexDatabase(dbPath);
     if (!db) return null;
     try {
-      const caps = applySchema(db, { vectors: !opts.vectorless });
-      if (!opts.vectorless) {
-        reconcileEmbedModel(db, caps.vec);
-        reconcileImageEmbedModel(db);
-      }
-      purgeSpuriousTruncationReviews(db);
-      db.prepare(
-        'INSERT OR REPLACE INTO collections (id, kind, root_path, label, created_at) VALUES (?, ?, ?, ?, ?)',
-      ).run(opts.collectionId, opts.kind, opts.rootPath, opts.label ?? null, nowIso());
+      const caps = unchangedIndexCaps(db, opts) ?? prepareIndexForOpen(db, opts);
       return new IndexStore(db, opts.collectionId, caps);
     } catch (error) {
       db.close();

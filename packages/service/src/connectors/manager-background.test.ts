@@ -132,6 +132,37 @@ describe('background sync eligibility', () => {
     expect(ids).toEqual(['reader:1', 'deferring:1']);
   });
 
+  it('judges each pinned version of a type on its own manifest', async () => {
+    // 1.1.0 adds an action; a binding still on 1.0.0 only reads.
+    const versions: Record<string, ReturnType<typeof manifest>> = {
+      '1.0.0': manifest('growing', 'bg-reader'),
+      '1.1.0': {
+        ...manifest('growing', 'bg-reader', [{ name: 'post', consentScope: 'social-publish' }]),
+        version: '1.1.0',
+      },
+    };
+    const catalog = {
+      get: async (_kind: string, _id: string, _source?: string, version?: string) => ({
+        manifest: versions[version ?? '1.1.0'],
+        sourceId: 'bundled',
+      }),
+    } as unknown as ConstructorParameters<typeof ConnectorManager>[0]['catalog'];
+    const mgr = new ConnectorManager({
+      store: {} as Store,
+      secrets: {} as SecretStore,
+      catalog,
+    });
+    const project = {
+      connectors: [
+        { id: 'growing:new', type: 'growing', version: '1.1.0', config: {} },
+        { id: 'growing:old', type: 'growing', version: '1.0.0', config: {} },
+      ],
+    };
+    const policy = { allowConnectorData: true, allowExternalServices: false };
+    const ids = (await mgr.backgroundBindings(project as never, policy)).map((b) => b.id);
+    expect(ids).toEqual(['growing:old']);
+  });
+
   it('at Unrestricted, syncs everything; with App network off, nothing', async () => {
     const h = harness('free');
     const all = await h.mgr.backgroundBindings(h.project() as never, {

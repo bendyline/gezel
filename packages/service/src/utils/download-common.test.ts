@@ -3,6 +3,7 @@ import {
   DownloadRetryBudget,
   MAX_TOTAL_ATTEMPTS,
   PROGRESS_REFUND_BYTES,
+  friendlyStatusError,
   huggingFaceRequestHeaders,
 } from '@bendyline/gezel-inference/internal/utils/download-common';
 import { describe, expect, it } from 'vitest';
@@ -127,5 +128,25 @@ describe('huggingFaceRequestHeaders', () => {
     expect(
       huggingFaceRequestHeaders('https://cdn-lfs.huggingface.co/blob', 'secret'),
     ).not.toHaveProperty('Authorization');
+  });
+});
+
+describe('friendlyStatusError', () => {
+  const resolve = 'https://huggingface.co/org/repo/resolve/abc/model.gguf';
+
+  it('reads a 403 from the storage a download was sent to as a removed file', () => {
+    const message = friendlyStatusError(
+      403,
+      'Forbidden',
+      resolve,
+      'https://cdn-lfs-us-1.hf.co/repos/6a/73/abc?X-Amz-Signature=x',
+    );
+    expect(message).toContain('no longer serves this file');
+    expect(message).not.toContain('token');
+  });
+
+  it('keeps the sign-in reading for a 403 from the host itself', () => {
+    expect(friendlyStatusError(403, 'Forbidden', resolve, resolve)).toContain('gated repo');
+    expect(friendlyStatusError(401, 'Unauthorized', resolve)).toContain('gated repo');
   });
 });

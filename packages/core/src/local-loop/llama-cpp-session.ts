@@ -10,6 +10,7 @@
 
 import {
   CONDENSED_TOOL_OUTPUT_NOTICE,
+  FOLDED_TURN_STEPS_NOTICE,
   TRIMMED_TOOL_RESULT_NOTICE,
   autoCompactedNotice,
 } from '../context-notices.js';
@@ -34,12 +35,13 @@ import {
   UNQUEUED_LEASE,
 } from '../runtime/provider-queue.js';
 import { AwakeBudget, createAwakeTimeout } from '../suspend-clock.js';
-import { LLAMA_CPP_TUNING_MAP, applyTuning } from '../tuning-apply.js';
+import { createThinkSplitter } from '../transform/think-splitter.js';
+import { applyTuning } from '../tuning-apply.js';
 import type { ResolvedTuning } from '../tuning-resolve.js';
 import { turnCancelledMessage } from '../turn-cancel.js';
 import { isProjectStartingCall } from '../work-routing/project-macro.js';
 import { prepareSalvagedCodeBlocks } from './code-block-salvage.js';
-import { condensePresentedToolOutput, requestTermsOf } from './condense-presented-output.js';
+import { IN_TURN_KEEP_INTACT, condenseTurnToolResults } from './condense-presented-output.js';
 import {
   FILE_REPAIR_MUTATION_TOOLS as SCENARIO_FILE_REPAIR_MUTATION_TOOL_NAMES,
   FILE_REPAIR_READ_TOOLS as SCENARIO_FILE_REPAIR_READ_ONLY_TOOL_NAMES,
@@ -105,7 +107,9 @@ import {
   appendCapTruncationHintToRejectedWrite,
   appendTruncationHintToToolResult,
   buildUnknownToolNudge,
+  callCutByOutputLimit,
   capRetryMaxTokens,
+  cutOffCommandNotRunOutput,
   findClaudeInvokeToolCallSpans,
   findGemmaNativeToolCallSpans,
   findHermesFunctionToolCallSpans,
@@ -117,6 +121,7 @@ import {
   findUnrecognizedToolEnvelope,
   findXmlTagToolCallSpans,
   foldPreToolPreamble,
+  isInlineCommandToolName,
   isPayloadMutationToolName,
   isWriteShapedToolName,
   parseJsonEnvelopeToolCalls,
@@ -139,6 +144,7 @@ import {
   patchOnlyRepairTools as patchOnlyExistingSourceEditTools,
   planFileTurn,
   sourceRepairTools as sourceFileScenarioRepairTools,
+  toolRoundLimit,
   turnCheckpoint,
 } from './local-turn-policy.js';
 import {
@@ -160,21 +166,29 @@ import type {
   SendAndWaitOpts,
   TerminalToolPolicy,
   ToolSurfaceSize,
+  TraceMessage,
+  TurnTraceEvent,
   WireTranscriptEntry,
 } from './provider-contract.js';
 import { runOnLiveProvider } from './provider-disposal.js';
 import { buildRambleAbortMessage } from './ramble-abort-message.js';
 import { RambleDetector, inertRambleDetector, outputIsConstrained } from './ramble-detector.js';
 import {
+  VisibleReplyTokenCounter,
   applyLlamaCppReasoningBudgetOverride,
   applyReducedThinkingBudget,
+  applyThinkingOutsideReplyCap,
+  applyUnrequestedReasoningAllowance,
   buildThinkingBudgetCorrective,
   clientThinkingBudgetForRequest,
   estimateReasoningTokens,
+  reopenedThinkingLimitForRequest,
 } from './reasoning-budget.js';
 import {
   alignReasoningDepthWithThinkingSwitch,
+  declaredReasoningDepthKwarg,
   downgradeReasoningDepthKwargs,
+  matchReasoningEffortLevel,
 } from './reasoning-depth.js';
 import {
   type RequiredInput,
@@ -192,6 +206,7 @@ import {
   TERMINAL_ACTION_SKIPPED_OUTPUT,
   terminalToolClosingText,
 } from './terminal-tool-policy.js';
+import { withRuntimeNote } from './time-budget-notes.js';
 import { coerceToolCallArgs } from './tool-arg-schema-coercion.js';
 import { capToolOutput, computeToolBudgetChars, toolSurfaceSize } from './tool-budget.js';
 import { type ToolFailureLoop, ToolFailureTracker } from './tool-failure-tracker.js';
@@ -205,7 +220,14 @@ import {
 } from './tool-grammar.js';
 import { ToolRepeatTracker } from './tool-repeat-tracker.js';
 import { TurnAbortError } from './turn-abort-error.js';
+import { type TurnStepFoldState, foldTurnSteps } from './turn-step-fold.js';
 import { buildTurnUsage } from './usage-builder.js';
+import {
+  type ChatWireProfile,
+  LLAMA_SERVER_WIRE_PROFILE,
+  applyWireProfileBodyFilter,
+  reasoningDeltaOf,
+} from './wire-profile.js';
 import { wireTranscriptOf } from './wire-transcript.js';
 
 const log = createLogger('llama-cpp');
@@ -304,13 +326,6 @@ export function parseEnvMs(raw: string | undefined): number | null {
 function isGemmaChannelProfile(profile: LocalLoopProfile | undefined): boolean {
   return profile?.style.family === 'gemma' && profile.style.reasoningFormat === 'channel';
 }
-
-/**
- * Hard ceiling on tool-call loop rounds per turn. Mirrors Ollama's
- * cap — real exploration flows chain dozens of reads; 96 leaves room
- * for the long tail without letting a runaway model spin forever.
- */
-const MAX_TOOL_LOOP_TURNS = LOCAL_TURN_LIMITS.iterations;
 
 /**
  * Default total wall-clock budget for one `sendAndWait` call. Callers
@@ -458,28 +473,33 @@ function isMuseGlimmerModel(model: string | undefined): boolean {
   return model?.startsWith('muse-glimmer') === true;
 }
 
-// LFM2.5-24B-A2B always opens <think>; its template has no no-think branch.
-// Constrained file work must allow that phase to reach a tool call instead of
-// cancelling it at the ordinary 1,024-character limit. Keep the same bounded
-// allowance as the other models that cannot disable reasoning; sibling quants
-// share the template, while smaller LFM instruct models keep the tight guard.
-function isLfm25A2bModel(model: string | undefined): boolean {
-  return model?.startsWith('lfm2.5-24b-a2b-') === true;
+// LFM2.5-24B-A2B and LFM2.5-2.6B always open <think>: their templates end the
+// generation prompt with `<|im_start|>assistant\n<think>` and have no
+// enable_thinking switch. Constrained file work must allow that phase to reach
+// a tool call instead of cancelling it at the ordinary 1,024-character limit,
+// and a capped reply must not lose its cap to thinking: the 2.6B's slide,
+// narration and design-brief answers all ran out at the cap with nothing
+// visible while asked for no reasoning (docbench 0.2.1 and 0.5.1, 2026-12-10).
+// Sibling quants share the template. LFM3 has its own and is not listed.
+const ALWAYS_THINKING_LFM_PREFIXES = ['lfm2.5-24b-a2b-', 'lfm2.5-2.6b-'] as const;
+
+function isAlwaysThinkingLfmModel(model: string | undefined): boolean {
+  return ALWAYS_THINKING_LFM_PREFIXES.some((prefix) => model?.startsWith(prefix) === true);
 }
 
 // Inkling 2 Mini's template has no enable_thinking. Constrained turns pin its
-// reasoning_effort to `none` (reasoning-depth.ts), yet on a hard repair, or a
-// turn whose instructions pull two ways, it still writes 1-3K chars of
-// analysis before the call: with `none` on the wire, conflict-synthesis and
-// wikipedia-research-brief aborted 16 times at ~1,025 chars (2026-11-27).
-// Same engine-budgeted allowance as LFM2.5-24B.
+// reasoning_effort to its least-thinking value (reasoning-depth.ts), yet on a
+// hard repair, or a turn whose instructions pull two ways, it still writes
+// 1-3K chars of analysis before the call: with `none` on the wire,
+// conflict-synthesis and wikipedia-research-brief aborted 16 times at ~1,025
+// chars (2026-11-27). Same engine-budgeted allowance as LFM2.5-24B.
 function isInklingModel(model: string | undefined): boolean {
   return model?.startsWith('inkling') === true;
 }
 
 /** Templates that cannot stop reasoning, so llama-server ends it at a token budget instead. */
 function usesEngineBudgetedConstrainedReasoning(model: string | undefined): boolean {
-  return isLfm25A2bModel(model) || isInklingModel(model);
+  return isAlwaysThinkingLfmModel(model) || isInklingModel(model);
 }
 
 function needsExpandedConstrainedToolReasoning(model: string | undefined): boolean {
@@ -558,6 +578,30 @@ const SCENARIO_FILE_REPAIR_NO_MUTATION_LIMIT = LOCAL_TURN_LIMITS.noProgress;
  * the petshop-OOM rationale and KV-cache memory budget.
  */
 export const DEFAULT_NUM_CTX = 65_536;
+
+/** A transcript message as a trace records it (`TraceMessage`). */
+function traceMessageOf(message: ChatMessage): TraceMessage {
+  const content = typeof message.content === 'string' ? message.content : '';
+  if (message.role === 'tool') {
+    return { role: 'tool', toolCallId: message.tool_call_id ?? '', content };
+  }
+  if (message.role === 'assistant') {
+    return {
+      role: 'assistant',
+      content,
+      ...(message.tool_calls?.length
+        ? {
+            toolCalls: message.tool_calls.map((call) => ({
+              id: call.id,
+              name: call.function.name,
+              arguments: call.function.arguments,
+            })),
+          }
+        : {}),
+    };
+  }
+  return { role: message.role, content };
+}
 
 /**
  * Messages kept in memory for this session. Matches the Chat
@@ -1325,21 +1369,49 @@ function setChatTemplateKwarg(body: Record<string, unknown>, key: string, value:
 }
 
 export type DisableThinkingRequestShape = 'chat-template' | 'deepseek';
-export type ReasoningEffortRequestShape = 'none' | 'ds4';
+/**
+ * How the session's reasoning effort reaches the engine beyond the tuning,
+ * which already writes it onto a template's declared depth variable
+ * (`withReasoningEffort` in tuning-resolve.ts).
+ *
+ * - `none`: the tuning is the only path.
+ * - `ds4`: ds4-server takes the effort verbatim, in the template kwargs and
+ *   the top-level field.
+ * - `openai`: a server that takes OpenAI's top-level `reasoning_effort`
+ *   (LM Studio, vLLM) gets it there when the template has no depth variable
+ *   Gezel knows, clamped to the low, medium and high that field accepts.
+ */
+export type ReasoningEffortRequestShape = 'none' | 'ds4' | 'openai';
+
+/** The values OpenAI's Chat Completions `reasoning_effort` takes on every server. */
+const OPENAI_COMPATIBLE_REASONING_EFFORTS: readonly string[] = ['low', 'medium', 'high'];
 
 /**
- * Seed ds4-server's request-scoped reasoning control from the Gezel/session
- * setting. Keep the chat-template form as the source of truth because Qwen's
- * catalog profiles already use it, then mirror it to the top-level
- * OpenAI-compatible field immediately before the request is sent.
+ * Write the session's reasoning effort in the form the engine takes, after
+ * the tuning (see {@link ReasoningEffortRequestShape}). For ds4 the
+ * chat-template form stays the source of truth because Qwen's catalog
+ * profiles already use it; {@link syncReasoningEffortRequest} mirrors it to
+ * the top-level field immediately before the request is sent.
  */
 function applySessionReasoningEffort(
   body: Record<string, unknown>,
   shape: ReasoningEffortRequestShape,
   reasoningEffort: string | undefined,
 ): void {
-  if (shape !== 'ds4' || !reasoningEffort) return;
-  setChatTemplateKwarg(body, 'reasoning_effort', reasoningEffort);
+  if (!reasoningEffort) return;
+  if (shape === 'ds4') {
+    setChatTemplateKwarg(body, 'reasoning_effort', reasoningEffort);
+    return;
+  }
+  if (shape !== 'openai') return;
+  const kwargs = body.chat_template_kwargs;
+  const declared =
+    kwargs && typeof kwargs === 'object' && !Array.isArray(kwargs)
+      ? declaredReasoningDepthKwarg(kwargs as Record<string, unknown>)
+      : undefined;
+  if (declared) return;
+  const effort = matchReasoningEffortLevel(reasoningEffort, OPENAI_COMPATIBLE_REASONING_EFFORTS);
+  if (effort) body.reasoning_effort = effort;
 }
 
 /**
@@ -1548,6 +1620,11 @@ interface ActiveTurnHandle {
 
 export interface LlamaCppSessionDeps {
   resolveBaseUrl: () => Promise<string>;
+  /**
+   * What the server accepts beyond the shared OpenAI shape. Absent: Gezel's
+   * own engines (llama-server, ds4, the phone), {@link LLAMA_SERVER_WIRE_PROFILE}.
+   */
+  wire?: ChatWireProfile;
   acquireGpuLease?: () => Promise<(() => void) | undefined>;
   markUsed: () => void;
   /** Correlate a transport teardown with a supervised child exit. */
@@ -1566,6 +1643,18 @@ export interface LlamaCppSessionDeps {
   reasoningEffortRequestShape: ReasoningEffortRequestShape;
   /** Request-scoped reasoning effort selected for this session. */
   reasoningEffort?: string;
+  /**
+   * For a caller that switched thinking off and capped its reply: thinking a
+   * model's template cannot stop may take up to this many tokens outside that
+   * cap. See {@link applyUnrequestedReasoningAllowance}.
+   */
+  reasoningAllowanceTokens?: number;
+  /**
+   * Hold a caller's `max_tokens` to the visible reply when thinking stays on,
+   * the thinking budgeted outside it. Set for capped `/v1` requests. See
+   * {@link applyThinkingOutsideReplyCap}.
+   */
+  thinkingOutsideReplyCap?: boolean;
   /**
    * Raw launch-time reasoning-budget override for controlled evals
    * (`GEZEL_LLAMA_REASONING_BUDGET_TOKENS` on the desktop), read per request.
@@ -1669,6 +1758,11 @@ const MIN_REFUSED_RESULT_CHARS = 1_000;
  */
 
 export class LlamaCppSession extends StreamingSessionBase implements LLMSession {
+  /** Whether this session sends the model images: the engine or server it talks to takes them. */
+  get supportsImageInput(): boolean {
+    return this.deps.visionEnabled === true;
+  }
+
   private readonly messages: ChatMessage[];
   /**
    * Ask the engine to force a tool call on this constrained turn, unless it
@@ -1703,6 +1797,15 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
   private forcedToolChoiceTrapsProse = false;
   private flattenToolMessagesForStrictAlternation = false;
   /**
+   * See `LLMSession.lastTurnFinish`. Reported only for a turn whose reply cap
+   * left thinking out ({@link applyUnrequestedReasoningAllowance}): there the
+   * engine's own token count includes the thinking, so a caller inferring
+   * truncation from usage would read a complete reply as cut off.
+   */
+  lastTurnFinish: { reason: 'stop' | 'length'; maxTokens?: number } | null = null;
+  /** See `LLMSession.lastTurnCutOff`. */
+  lastTurnCutOff = false;
+  /**
    * Set when the engine could not build a grammar for this request's
    * `json_schema` / JSON mode (see {@link isLlamaCppStructuredOutputSamplerError}).
    * Later requests in this session go out unconstrained instead of replaying
@@ -1730,10 +1833,20 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
    * outside an active turn.
    */
   private currentTurnStartIdx = 0;
+  /** The running turn's trace sink (`SendAndWaitOpts.trace`); null outside a traced send. */
+  private activeTrace: ((event: TurnTraceEvent) => void) | null = null;
+  /** The system prompt as last traced, so a trace records it once and again only when it changes. */
+  private tracedSystemPrompt: string | null = null;
   /** Tool results may be condensed only after a successful model request
    * has carried them. Several calls in one response must not erase an
    * earlier result before the model has received it even once. */
   private submittedToolResults = new WeakSet<ChatMessage>();
+  /**
+   * This turn's folded steps: the request they were folded into, its text
+   * before the first fold, and one line per folded call. A later fold adds
+   * lines and rewrites the note, so notes never stack.
+   */
+  private turnStepFold: TurnStepFoldState | null = null;
   /**
    * Per-turn guard: at most one mid-loop compaction per `sendAndWait`.
    * Prevents a runaway double-compaction loop if the synthesis itself
@@ -1784,6 +1897,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
 
   private readonly externalToolNames: Set<string>;
   private capturedCalls: ExternalToolCall[] = [];
+
+  /** What this session's server accepts; see {@link ChatWireProfile}. */
+  private get wire(): ChatWireProfile {
+    return this.deps.wire ?? LLAMA_SERVER_WIRE_PROFILE;
+  }
 
   constructor(private readonly deps: LlamaCppSessionDeps) {
     super();
@@ -2016,7 +2134,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         messages: wireMessages,
         stream: false,
       };
-      if (this.deps.tuning) applyTuning(body, this.deps.tuning, LLAMA_CPP_TUNING_MAP);
+      if (this.deps.tuning) applyTuning(body, this.deps.tuning, this.wire.tuningMap);
       applySessionReasoningEffort(
         body,
         this.deps.reasoningEffortRequestShape,
@@ -2043,10 +2161,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
       }
       alignReasoningDepthWithThinkingSwitch(body);
       syncReasoningEffortRequest(body, this.deps.reasoningEffortRequestShape);
-      const res = await this.deps.fetchImpl(`${baseUrl}/v1/chat/completions`, {
+      const res = await this.deps.fetchImpl(`${baseUrl}${this.wire.chatPath}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(withWireMessages(body)),
+        body: JSON.stringify(applyWireProfileBodyFilter(withWireMessages(body), this.wire)),
         signal: requestSignal,
       });
       if (!res.ok) {
@@ -2085,15 +2203,50 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
 
   async sendAndWait(prompt: string, opts?: SendAndWaitOpts): Promise<string> {
     this.lastTurnBail = null;
+    this.lastTurnFinish = null;
+    this.lastTurnCutOff = false;
     // Ask-spawned sub-sessions bypass the TS-side queue to avoid the
     // ask_specialist / ask_gezel deadlock (asker holds the only slot
     // while waiting on the consultation's reply). llama-server's own
     // `--parallel` allocator still serializes against the slot pool,
     // so bypassing the FIFO is safe. See MlxSession.sendAndWait for
     // the same rationale.
-    return runOnLiveProvider(this.deps.provider, opts, (lease) =>
-      this.sendAndWaitInner(prompt, opts, lease),
-    );
+    return runOnLiveProvider(this.deps.provider, opts, async (lease) => {
+      this.beginTrace(opts?.trace);
+      try {
+        return await this.sendAndWaitInner(prompt, opts, lease);
+      } finally {
+        this.activeTrace = null;
+      }
+    });
+  }
+
+  /**
+   * Start a traced send: record the leading system messages (the prompt and
+   * any volatile band) when the trace has not seen them as they are now.
+   */
+  private beginTrace(trace: SendAndWaitOpts['trace']): void {
+    this.activeTrace = trace ?? null;
+    if (!trace) return;
+    const system: string[] = [];
+    for (const message of this.messages) {
+      if (message.role !== 'system') break;
+      if (typeof message.content === 'string') system.push(message.content);
+    }
+    const key = system.join('\u0000');
+    if (system.length === 0 || key === this.tracedSystemPrompt) return;
+    this.tracedSystemPrompt = key;
+    const at = Date.now();
+    for (const content of system)
+      trace({ kind: 'message', at, message: { role: 'system', content } });
+  }
+
+  /** Add a message to the transcript, and to the running turn's trace. */
+  private pushMessage(message: ChatMessage): void {
+    this.messages.push(message);
+    if (this.activeTrace) {
+      this.activeTrace({ kind: 'message', at: Date.now(), message: traceMessageOf(message) });
+    }
   }
 
   /**
@@ -2136,6 +2289,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         replace: (start, count, content) => {
           this.messages.splice(start, count, { role: 'assistant', content });
           this.currentTurnStartIdx = start + 1;
+          this.activeTrace?.({
+            kind: 'compaction',
+            at: Date.now(),
+            replacedMessages: count,
+            summary: content,
+          });
         },
         warn: (error) => log.warn('Mid-loop compaction failed', { error: String(error) }),
         completed: (removed) => this.emitWarning(autoCompactedNotice(removed, this.deps.numCtx)),
@@ -2227,7 +2386,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
    * Structure is never touched — only `content` strings of `role:'tool'`
    * messages — so assistant/tool `tool_call_id` pairing stays valid and
    * the chat template still renders. Oldest results shrink first and the
-   * newest `KEEP_INTACT` stay whole: the model needs the most recent
+   * newest `IN_TURN_KEEP_INTACT` stay whole: the model needs the most recent
    * observation verbatim to take its next step, while a 40-turn-old
    * directory listing is safely summarizable.
    *
@@ -2235,61 +2394,65 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
    * shrink, which is the honest "this layer can't help" signal).
    */
   private condenseInTurnToolResults(toolHeadroomChars?: number): number {
-    const KEEP_INTACT = 2;
-    const MIN_SHRINKABLE = 400;
-    const FLOOR_CHARS = 200;
     const limitTokens = contextLimitTokens(this.deps.numCtx);
-    let estimated = this.estimatePromptChars();
-    const hasRoom = () =>
-      toolHeadroomChars === undefined
-        ? estimateTokensFromAnchor(estimated, this.tokenAnchor) <= limitTokens
-        : this.toolBudgetChars(estimated) >= toolHeadroomChars;
-    if (hasRoom()) return 0;
-
-    const shrinkable: number[] = [];
-    for (let i = this.currentTurnStartIdx; i < this.messages.length; i++) {
-      const m = this.messages[i]!;
-      if (m.role !== 'tool') continue;
-      if (typeof m.content !== 'string' || m.content.length < MIN_SHRINKABLE) continue;
-      shrinkable.push(i);
-    }
-    // Newest results are load-bearing; drop them from the candidate set.
-    const candidates = shrinkable
-      .slice(0, Math.max(0, shrinkable.length - KEEP_INTACT))
-      .filter((idx) => this.submittedToolResults.has(this.messages[idx]!));
-    if (candidates.length === 0) return 0;
-
+    const estimated = this.estimatePromptChars();
     const request = this.messages[this.currentTurnStartIdx];
-    const requestTerms =
-      request?.role === 'user' && typeof request.content === 'string'
-        ? requestTermsOf(request.content)
-        : undefined;
-    let reclaimed = 0;
-    let shortened = 0;
-    for (const idx of candidates) {
-      if (hasRoom()) break;
-      const m = this.messages[idx]!;
-      const before = (m.content as string).length;
-      // This response was already presented. A delivery-cutoff footer would
-      // tell the model to reread it, creating a read/condense/reread loop.
-      // Keep context shortening distinct from an initially incomplete read.
-      const condensed = condensePresentedToolOutput(m.content as string, FLOOR_CHARS, {
-        requestTerms,
-      });
-      if (condensed.length >= before) continue;
-      m.content = condensed;
-      const saved = before - condensed.length;
-      reclaimed += saved;
-      estimated -= saved;
-      shortened += 1;
-    }
+    const fold = this.turnStepFold;
+    const requestText = fold && fold.request === request ? fold.original : request?.content;
+    const { reclaimed, shortened } = condenseTurnToolResults({
+      messages: this.messages,
+      turnStart: this.currentTurnStartIdx,
+      presented: (message) => this.submittedToolResults.has(message),
+      ...(request?.role === 'user' && typeof requestText === 'string' ? { requestText } : {}),
+      enough: (freed) =>
+        toolHeadroomChars === undefined
+          ? estimateTokensFromAnchor(estimated - freed, this.tokenAnchor) <= limitTokens
+          : this.toolBudgetChars(estimated - freed) >= toolHeadroomChars,
+    });
     if (reclaimed > 0) {
       log.info(
-        `[llama-cpp] in-turn condensation reclaimed ${reclaimed} chars across ${shortened} tool result(s) (kept the newest ${KEEP_INTACT} intact)`,
+        `[llama-cpp] in-turn condensation reclaimed ${reclaimed} chars across ${shortened} tool result(s) (kept the newest ${IN_TURN_KEEP_INTACT} intact)`,
       );
       this.emitWarning(CONDENSED_TOOL_OUTPUT_NOTICE);
     }
     return reclaimed;
+  }
+
+  /**
+   * Fold this turn's older steps into a record on the request, keeping the
+   * request and the newest steps whole (see turn-step-fold.ts).
+   *
+   * The layer after in-turn condensation: that one shortens long results the
+   * model has read, and a turn of many short steps grows past it. Returns
+   * false when the turn has too few steps to fold, or folding them would free
+   * too little to be worth a re-prefill.
+   */
+  private foldEarlierTurnSteps(): boolean {
+    const promptChars = this.estimatePromptChars();
+    const charsPerToken = Math.min(
+      4,
+      Math.max(1, promptChars / Math.max(1, this.estimatePromptTokens())),
+    );
+    const fold = foldTurnSteps({
+      messages: this.messages,
+      turnStart: this.currentTurnStartIdx,
+      previous: this.turnStepFold,
+      limitChars: contextLimitTokens(this.deps.numCtx) * charsPerToken,
+      allow: () => this.turnPolicy.retry('inTurnFold'),
+    });
+    if (!fold) return false;
+    this.turnStepFold = fold.state;
+    this.activeTrace?.({
+      kind: 'compaction',
+      at: Date.now(),
+      replacedMessages: fold.removed,
+      summary: fold.note,
+    });
+    log.info(
+      `[llama-cpp] folded ${fold.steps} earlier step(s) of this turn (${fold.removed} messages, ${fold.freed} chars freed; ${fold.state.steps} folded in all)`,
+    );
+    if (fold.first) this.emitWarning(FOLDED_TURN_STEPS_NOTICE);
+    return true;
   }
 
   /** The adaptive tool cap can run out well before the engine overflows.
@@ -2309,6 +2472,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     this.condenseInTurnToolResults(
       Math.max(needed, Math.floor(this.deps.numCtx * IN_TURN_CONDENSE_HEADROOM_RATIO * 2.8)),
     );
+    if (this.toolBudgetChars() >= minimum) return;
+    this.foldEarlierTurnSteps();
   }
 
   private async prepareToolOutputBudget(resultChars: number): Promise<number> {
@@ -2366,6 +2531,14 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     // between them alike, so wall clock spent asleep is time no turn could
     // have used and must not be charged against it.
     const budget = new AwakeBudget(totalTimeoutMs);
+    // Hard ceiling on tool-call rounds this turn. Real exploration chains
+    // dozens of reads; the ordinary cap leaves room for the long tail
+    // without letting a runaway model spin forever, and an unattended turn
+    // gets more (`toolRoundLimit`).
+    const maxToolRounds = toolRoundLimit(opts?.maxToolRounds);
+    // The wording-driven file-turn modes below end the turn once a write
+    // lands; an unattended run has no one to take it from there.
+    const fileTurnModes = opts?.unattended !== true;
     const turnTimeoutError = () =>
       new Error(
         `[llama-cpp] timed out after ${Math.round(totalTimeoutMs / 1000)}s${budget.describeSuspension()}`,
@@ -2403,6 +2576,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     // (this turn's user msg + tool loop). Index captured BEFORE the
     // push so `currentTurnStartIdx` points at the user message itself.
     this.currentTurnStartIdx = this.messages.length;
+    this.turnStepFold = null;
     this.turnPolicy = new LocalTurnPolicy(
       turnCheckpoint(opts?.queue?.signal, () => budget.expired(), turnTimeoutError),
     );
@@ -2410,7 +2584,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     // Reset captured reasoning at the top of each turn — manager
     // reads `getLastTurnReasoning()` after this resolves.
     this.lastTurnReasoning = '';
-    if (!continueFromToolResult) this.messages.push(userMsg);
+    if (!continueFromToolResult) this.pushMessage(userMsg);
 
     // Reset captures — each sendAndWait surfaces only its own externals.
     this.capturedCalls = [];
@@ -2603,7 +2777,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     let releaseActiveEngineRequest: (() => void) | null = null;
 
     try {
-      for (let turn = 0; turn < MAX_TOOL_LOOP_TURNS; turn++) {
+      for (let turn = 0; turn < maxToolRounds; turn++) {
         this.turnPolicy.checkpoint();
         if (budget.expired()) throw turnTimeoutError();
         if (turn > 0) await this.yieldQueueSlot(lease, budget, opts);
@@ -2700,7 +2874,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           // reachable solely by scraping stdout — which meant the product had
           // no decode rate to show at all. Unknown request fields are ignored
           // by servers that predate the option, so this is safe to always send.
-          timings_per_token: true,
+          ...(this.wire.requestTimings ? { timings_per_token: true } : {}),
         };
         // Per-model tuning. Writes temperature/top_p/top_k/min_p plus
         // DRY/XTC, grammar / json_schema, tool_choice, and
@@ -2708,7 +2882,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // request body. Catalog tuning blocks live on each chat-model
         // identity; gezel frontmatter `tuning` overrides apply on top.
         if (this.deps.tuning) {
-          applyTuning(body, this.deps.tuning, LLAMA_CPP_TUNING_MAP);
+          applyTuning(body, this.deps.tuning, this.wire.tuningMap);
         }
         if (this.structuredOutputUnsupported) {
           // A raw GBNF `grammar` still works on these models; only the
@@ -2728,6 +2902,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           if (reduced && turn === 0) {
             log.info(
               `[llama-cpp] reduced thinking budget for this turn model=${this.deps.model ?? 'unknown'} budget=${reduced.from} → ${reduced.to}`,
+            );
+          }
+        } else if (opts?.reducedStepThinking && turn > 0) {
+          const reduced = applyReducedThinkingBudget(body, 'reasoning_budget_tokens');
+          if (reduced && turn === 1) {
+            log.info(
+              `[llama-cpp] reduced thinking budget between tool steps model=${this.deps.model ?? 'unknown'} budget=${reduced.from} → ${reduced.to}`,
             );
           }
         }
@@ -2761,9 +2942,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           );
           body.max_tokens = capRetryCap;
         }
-        const fileTurnPlan = writeRecovery.active
-          ? { kind: 'ordinary' as const }
-          : planFileTurn(prompt, tools, opts?.fileTurnIntent);
+        const fileTurnPlan =
+          writeRecovery.active || !fileTurnModes
+            ? { kind: 'ordinary' as const }
+            : planFileTurn(prompt, tools, opts?.fileTurnIntent);
         const unreadInputs = unreadRequiredInputs(requiredInputs, requiredInputReads);
         const immediateFileWriteTurn =
           fileTurnPlan.kind === 'create-file' && unreadInputs.length === 0;
@@ -2788,6 +2970,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // helper script mutation, before that helper is executed. Prefer the
         // scripted direct-file state machine whenever its tools are present.
         const scriptedDataFileWorkTurn =
+          fileTurnModes &&
           !writeRecovery.active &&
           !immediateFileWriteTurn &&
           shouldPreferScriptedDataFileWork(prompt, inferredDirectFileWorkTarget) &&
@@ -2796,6 +2979,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         const scenarioFileRepairTurn =
           !scriptedDataFileWorkTurn && fileTurnPlan.kind === 'repair-file';
         const existingSourceEditTurn =
+          fileTurnModes &&
           !writeRecovery.active &&
           !scriptedDataFileWorkTurn &&
           fileTurnPlan.kind === 'ordinary' &&
@@ -2805,12 +2989,14 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // explicit guards document the intended precedence — every existing
         // mode wins; this mode fills the previously-inert gap.
         const gateSurgicalEditTurn =
+          fileTurnModes &&
           !writeRecovery.active &&
           !immediateFileWriteTurn &&
           !scenarioFileRepairTurn &&
           !existingSourceEditTurn &&
           isGateSurgicalEditTurn(prompt, tools);
         const directFileWorkTurn =
+          fileTurnModes &&
           !writeRecovery.active &&
           !immediateFileWriteTurn &&
           !scenarioFileRepairTurn &&
@@ -2971,7 +3157,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           log.warn(
             `[llama-cpp] immediate-write no-mutation corrective ${immediateFileWriteNoMutationNudges}/${SCENARIO_FILE_REPAIR_NO_MUTATION_LIMIT}`,
           );
-          this.messages.push({ role: 'user', content: nudge });
+          this.pushMessage({ role: 'user', content: nudge });
         };
         const pushDirectFileWorkNoMutationCorrective = () => {
           directFileWorkNoMutationNudges = this.turnPolicy.requireProgressRetry();
@@ -2991,7 +3177,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           log.warn(
             `[llama-cpp] direct-file-work no-mutation corrective ${directFileWorkNoMutationNudges}/${SCENARIO_FILE_REPAIR_NO_MUTATION_LIMIT}`,
           );
-          this.messages.push({ role: 'user', content: nudge });
+          this.pushMessage({ role: 'user', content: nudge });
         };
         let requestTools = tools;
         // A turn whose whole job is one call (a game reaction's move): the
@@ -3553,7 +3739,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           Object.assign(body, adapter.buildRequestExtras(sessionId));
         } else if (adapter?.pinInMemory && opts?.cacheKey) {
           Object.assign(body, await adapter.pinInMemory(opts.cacheKey));
-        } else {
+        } else if (this.wire.promptCacheDefault) {
           body.cache_prompt = true;
         }
 
@@ -3940,13 +4126,39 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // Resolved at the final request boundary, after every constrained-turn
         // rewrite that may have switched thinking off for this request.
         let clientThinkingBudget: number | null = null;
+        // The decode count past which a model whose budget the engine
+        // enforces is thinking again; see reopenedThinkingLimitForRequest.
+        let reopenedThinkingLimit: number | null = null;
+        // The caller's reply cap, when thinking this model cannot stop is
+        // budgeted outside it; the stream then holds the reply to it.
+        let visibleReplyCap: number | null = null;
         try {
           // Constrained-turn rewrites above can lower the nested effort. Sync
           // only at the final boundary so the top-level field cannot retain a
           // stale, more expensive value.
           alignReasoningDepthWithThinkingSwitch(body);
           syncReasoningEffortRequest(body, this.deps.reasoningEffortRequestShape);
+          // Needs an engine that takes a request budget and reports a live
+          // decode count on every chunk, so the visible cap is exact.
+          if (
+            this.deps.disableThinkingRequestShape === 'chat-template' &&
+            this.wire.requestTimings
+          ) {
+            if (usesEngineBudgetedConstrainedReasoning(this.deps.model)) {
+              visibleReplyCap = applyUnrequestedReasoningAllowance(
+                body,
+                this.deps.reasoningAllowanceTokens,
+              );
+            }
+            if (visibleReplyCap === null && this.deps.thinkingOutsideReplyCap) {
+              visibleReplyCap = applyThinkingOutsideReplyCap(body);
+            }
+          }
           clientThinkingBudget = clientThinkingBudgetForRequest(body, unenforcedThinkingBudget);
+          reopenedThinkingLimit =
+            this.wire.requestTimings && !thinkingOffRetryPending
+              ? reopenedThinkingLimitForRequest(body, unenforcedThinkingBudget)
+              : null;
           const reasoningDiagnostic = llamaCppReasoningRequestDiagnostic(body);
           if (reasoningDiagnostic) {
             log.debug(
@@ -3954,13 +4166,16 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 model: this.deps.model,
                 iteration: turn,
                 ...reasoningDiagnostic,
+                ...(visibleReplyCap !== null
+                  ? { replyCap: visibleReplyCap, maxTokens: body.max_tokens }
+                  : {}),
               })}`,
             );
           }
-          res = await this.deps.fetchImpl(`${baseUrl}/v1/chat/completions`, {
+          res = await this.deps.fetchImpl(`${baseUrl}${this.wire.chatPath}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(withWireMessages(body)),
+            body: JSON.stringify(applyWireProfileBodyFilter(withWireMessages(body), this.wire)),
             signal: ctrl.signal,
           });
         } catch (err) {
@@ -4017,8 +4232,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             }
             throw turnTimeoutError();
           }
+          // A transport that already says what went wrong in words a person
+          // can act on (a model server's refused key or unreachable address)
+          // keeps its message; Gezel's own engines never throw one.
+          if ((err as { isActionable?: unknown } | null)?.isActionable === true) throw err;
           throw new Error(
-            `[llama-cpp] /v1/chat/completions unreachable at ${baseUrl}: ${err instanceof Error ? err.message : String(err)}`,
+            `[llama-cpp] ${this.wire.chatPath} unreachable at ${baseUrl}: ${err instanceof Error ? err.message : String(err)}`,
           );
         }
         if (!res.ok || !res.body) {
@@ -4158,10 +4377,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             // this turn's own older tool results instead. This is the
             // only layer that can see them — see condenseInTurnToolResults.
             if (this.condenseInTurnToolResults() > 0) continue;
-            // Tier 3: what does not fit is the newest result itself.
+            // Tier 3: a long turn of short steps, which condensation cannot
+            // shorten. Its older steps become a record on the request.
+            if (this.foldEarlierTurnSteps()) continue;
+            // Tier 4: what does not fit is the newest result itself.
             if (this.shrinkRefusedToolResults(overflow) > 0) continue;
             const err = new Error(
-              `On-device model ran out of working memory: ${overflow.promptTokens.toLocaleString('en-US')} tokens needed but only ${overflow.nCtx.toLocaleString('en-US')} available. Try asking a narrower question, or ask me to search for a specific piece of info rather than fetching a whole page.`,
+              `The model ran out of working memory: ${overflow.promptTokens.toLocaleString('en-US')} tokens needed but only ${overflow.nCtx.toLocaleString('en-US')} available. Try asking a narrower question, or ask me to search for a specific piece of info rather than fetching a whole page.`,
             );
             (err as Error & { isActionable: boolean }).isActionable = true;
             // Machine-readable marker: ChatManager's send loop catches this
@@ -4206,16 +4428,17 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             // came from this turn's own tool loop the prior-fold has
             // nothing to give.
             if (this.condenseInTurnToolResults() > 0) continue;
+            if (this.foldEarlierTurnSteps()) continue;
             this.emitWarning(
               'The on-device model started a tool call but its arguments got cut off mid-string before it could finish — usually means the prompt + history filled the context window. Try a shorter follow-up message, or raise `llamaCppNumCtx` in Settings → On-device → Advanced.',
             );
             if (fullText.length > 0) {
-              this.messages.push({ role: 'assistant', content: fullText });
+              this.pushMessage({ role: 'assistant', content: fullText });
             }
             return fullText;
           }
           throw new Error(
-            `[llama-cpp] /v1/chat/completions returned ${res.status} ${res.statusText}: ${txt.slice(0, 200)}`,
+            `[llama-cpp] ${this.wire.chatPath} returned ${res.status} ${res.statusText}: ${txt.slice(0, 200)}`,
           );
         }
 
@@ -4247,9 +4470,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         let iterationUsage: { prompt_tokens: number; completion_tokens: number } | null = null;
         let finishReason: string | null = null;
         let engineStreamError: string | null = null;
-        // Estimated reasoning tokens at the moment this request was cut off
-        // for overrunning `clientThinkingBudget`; null while within budget.
+        const visibleReplyTokens = visibleReplyCap !== null ? new VisibleReplyTokenCounter() : null;
+        let lastPromptTokens: number | null = null;
+        // Reasoning tokens at the moment this request was cut off for
+        // overrunning `clientThinkingBudget` or `reopenedThinkingLimit`; null
+        // while within budget.
         let thinkingBudgetOverrunTokens: number | null = null;
+        let thinkingReopened = false;
         const toolCallAccumulator = new ToolCallAccumulator();
         // Code-block salvage accumulator. When the ramble detector
         // aborts with NO recognizable tool-call markup but the buffered
@@ -4335,6 +4562,16 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             : FORCED_TOOL_CHOICE_PROSE_LIMIT_CHARS;
         let heldForcedProse = '';
         let forcedProseTrapped = false;
+        // Inline `<think>` in content goes to the reasoning channel, as the
+        // committed reply already strips it (`extractReasoningWithProfile`).
+        // Streaming it raw put Nanbeige 4.2's empty `<think></think>`, written
+        // with thinking off after the template had closed it, ahead of every
+        // JSON reply a /v1 client streamed: docbench 0.5.1 slides failed 8/8
+        // on "the reply is not a JSON object" (2026-12-10).
+        const visibleStream = createThinkSplitter({
+          onThinking: (text) => this.emitReasoningDelta(text),
+          onOutput: (text) => this.emitDelta(text),
+        });
         const streamedFileWriteDebug = (): string => {
           const rawWriteArgs = toolCallAccumulator.rawArgumentsForTool('write_file');
           const argSuffix = rawWriteArgs === null ? '' : ` argChars=${rawWriteArgs.length}`;
@@ -4372,8 +4609,14 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             const delta = choice?.delta;
             const hasContent = Boolean(delta?.content);
             const hasToolCalls = Boolean(delta?.tool_calls && delta.tool_calls.length > 0);
-            const reasoningChunk = delta?.reasoning_content ?? null;
+            const reasoningChunk = reasoningDeltaOf(delta, this.wire);
             const hasReasoning = reasoningChunk !== null && reasoningChunk.length > 0;
+            if (visibleReplyTokens !== null) {
+              const live = (chunk as { timings?: { predicted_n?: unknown; prompt_n?: unknown } })
+                .timings;
+              visibleReplyTokens.observe(live?.predicted_n, hasReasoning);
+              if (typeof live?.prompt_n === 'number') lastPromptTokens = live.prompt_n;
+            }
             // TTFT means first model activity, not merely first user-visible
             // prose. Reasoning-only and structured-tool turns can spend the
             // entire generation without a `content` delta, so measuring only
@@ -4457,8 +4700,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               // iteration with thinking off. Only while nothing actionable
               // has streamed: cutting a tool call or visible reply would
               // discard real work.
+              // An engine that enforces the budget ends thinking there once,
+              // and a model can open a second thinking block after it; the
+              // same retry covers that.
               if (
-                clientThinkingBudget !== null &&
+                (clientThinkingBudget !== null || reopenedThinkingLimit !== null) &&
                 turnContent.length === 0 &&
                 !sawStructuredToolSignal
               ) {
@@ -4468,8 +4714,18 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                   turnReasoning.length,
                   typeof liveDecoded === 'number' ? liveDecoded : undefined,
                 );
-                if (reasoningTokens > clientThinkingBudget) {
+                if (clientThinkingBudget !== null && reasoningTokens > clientThinkingBudget) {
                   thinkingBudgetOverrunTokens = reasoningTokens;
+                  ctrl.abort();
+                  break;
+                }
+                if (
+                  reopenedThinkingLimit !== null &&
+                  typeof liveDecoded === 'number' &&
+                  liveDecoded > reopenedThinkingLimit
+                ) {
+                  thinkingBudgetOverrunTokens = liveDecoded;
+                  thinkingReopened = true;
                   ctrl.abort();
                   break;
                 }
@@ -4500,7 +4756,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               if (watchForcedProse && !sawStructuredToolSignal) {
                 heldForcedProse += delta!.content!;
               } else {
-                this.emitDelta(delta!.content!);
+                visibleStream.push(delta!.content!);
               }
               const contentRun = contentRunDetector.observe(delta!.content!);
               if (contentRun) {
@@ -4513,8 +4769,16 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               }
               if (!rambleAborted && ramble.observeContent(turnContent)) {
                 rambleAborted = true;
+                const rambleMode = ramble.firedOnRepetition
+                  ? 'repetition-loop'
+                  : ramble.inPostActionMode
+                    ? 'post-action'
+                    : 'cold';
+                const repeatedUnit = ramble.firedOnRepetition
+                  ? ` unit=${JSON.stringify(ramble.repetitionText)}`
+                  : '';
                 log.error(
-                  `[llama-cpp] ABORT-FIRED reason=ramble (${ramble.firedOnRepetition ? 'repetition-loop' : ramble.inPostActionMode ? 'post-action' : 'cold'}; ${ramble.proseSinceLastAction} chars since last signal, cap ${ramble.activeThreshold}) afterMs=${Date.now() - start}`,
+                  `[llama-cpp] ABORT-FIRED reason=ramble (${rambleMode}; ${ramble.proseSinceLastAction} chars since last signal, cap ${ramble.activeThreshold}) afterMs=${Date.now() - start}${repeatedUnit}`,
                 );
                 ctrl.abort();
               }
@@ -4584,7 +4848,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             }
             if (hasToolCalls) {
               if (heldForcedProse) {
-                this.emitDelta(heldForcedProse);
+                visibleStream.push(heldForcedProse);
                 heldForcedProse = '';
               }
               sawStructuredToolSignal = true;
@@ -4677,7 +4941,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                   ? t.prompt_per_second
                   : extendedUsage.prompt_tps;
               const cacheN =
-                typeof t?.cache_n === 'number' ? t.cache_n : extendedUsage.cached_tokens;
+                typeof t?.cache_n === 'number'
+                  ? t.cache_n
+                  : (extendedUsage.cached_tokens ??
+                    (this.wire.standardCachedTokens
+                      ? chunk.usage.prompt_tokens_details?.cached_tokens
+                      : undefined));
               if (typeof t?.draft_n === 'number' && typeof t.draft_n_accepted === 'number') {
                 iterationDraft = { drafted: t.draft_n, accepted: t.draft_n_accepted };
               }
@@ -4699,6 +4968,23 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             }
             if (choice?.finish_reason) {
               finishReason = choice.finish_reason;
+            }
+            // The reply reached the caller's cap: end it here, as the engine
+            // would have without the thinking, and keep what arrived.
+            if (
+              visibleReplyCap !== null &&
+              visibleReplyTokens !== null &&
+              finishReason === null &&
+              visibleReplyTokens.visibleTokens >= visibleReplyCap
+            ) {
+              finishReason = 'length';
+              iterationUsage = {
+                prompt_tokens: lastPromptTokens ?? 0,
+                completion_tokens: visibleReplyTokens.decodedTokens,
+              };
+              lastUsage = iterationUsage;
+              ctrl.abort();
+              break;
             }
             // Wire pulse: a genuinely bare framing chunk — no content, no
             // reasoning, no tool args, no usage. Matches Ollama's behavior
@@ -4974,12 +5260,42 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           cleanupTurn();
           this.deps.markUsed();
         }
+        if (this.activeTrace) {
+          const usage = iterationUsage as {
+            prompt_tokens: number;
+            completion_tokens: number;
+            cache_n?: number;
+          } | null;
+          this.activeTrace({
+            kind: 'model_call',
+            at: requestStartedAt,
+            durationMs: Date.now() - requestStartedAt,
+            ...(turnReasoning ? { reasoning: turnReasoning } : {}),
+            ...(finishReason ? { finishReason } : {}),
+            ...(usage
+              ? {
+                  usage: {
+                    promptTokens: usage.prompt_tokens,
+                    completionTokens: usage.completion_tokens,
+                    ...(usage.cache_n !== undefined ? { cachedTokens: usage.cache_n } : {}),
+                  },
+                }
+              : {}),
+          });
+        }
 
         thinkingOffRetryPending = false;
+        if (visibleReplyCap !== null) {
+          this.lastTurnFinish = {
+            reason: finishReason === 'length' ? 'length' : 'stop',
+            maxTokens: visibleReplyCap,
+          };
+        }
         if (!forcedProseTrapped && heldForcedProse) {
-          this.emitDelta(heldForcedProse);
+          visibleStream.push(heldForcedProse);
           heldForcedProse = '';
         }
+        visibleStream.flush();
         if (degenerateRun !== null) {
           throw await this.degenerateEngineOutputError({
             kind: 'repeated-output',
@@ -5001,14 +5317,16 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         }
         if (thinkingBudgetOverrunTokens !== null) {
           log.info(
-            `[llama-cpp] thinking budget enforced client-side model=${this.deps.model ?? 'unknown'} budget=${clientThinkingBudget} reasoningTokens≈${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`,
+            thinkingReopened
+              ? `[llama-cpp] thinking resumed after the engine ended it at its budget model=${this.deps.model ?? 'unknown'} limit=${reopenedThinkingLimit} decodedTokens=${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`
+              : `[llama-cpp] thinking budget enforced client-side model=${this.deps.model ?? 'unknown'} budget=${clientThinkingBudget} reasoningTokens≈${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`,
           );
           // Keep what already streamed live in the reasoning expander.
           this.lastTurnReasoning =
             this.lastTurnReasoning.length > 0
               ? `${this.lastTurnReasoning}\n\n${turnReasoning}`
               : turnReasoning;
-          this.messages.push({
+          this.pushMessage({
             role: 'user',
             content: buildThinkingBudgetCorrective(
               Array.isArray(body.tools) && body.tools.length > 0,
@@ -5018,7 +5336,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           // Re-issue the same iteration: the next index would pick up
           // `continuationMaxTokens`, and a wrap-up cap can truncate the very
           // tool call this retry exists to get. Bounded — a thinking-off
-          // request has no client budget, so it cannot land here again.
+          // request has no client budget and no reopen limit, so it cannot
+          // land here again.
           turn -= 1;
           continue;
         }
@@ -5184,10 +5503,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               // mid-turn compactions came from here, at 10-17% of the window,
               // each telling the person the context had been compacted "so
               // the current turn could continue".
-              const recovered =
-                this.outputCutByWindow(iterationUsage) &&
-                (await this.maybeCompactMidLoop({ force: true }));
-              if (recovered || this.condenseInTurnToolResults() > 0) {
+              const cutByWindow = this.outputCutByWindow(iterationUsage);
+              const recovered = cutByWindow && (await this.maybeCompactMidLoop({ force: true }));
+              if (
+                recovered ||
+                this.condenseInTurnToolResults() > 0 ||
+                (cutByWindow && this.foldEarlierTurnSteps())
+              ) {
                 // The cut-off call was never committed or executed. Retry
                 // from the shorter prompt so the model can emit complete
                 // arguments instead of turning `{}` into a fake validation
@@ -5490,7 +5812,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         }
         if (toolCalls.length === 0 && unknownCall) {
           if (this.turnPolicy.retry('malformed', `u:${unknownCall.wanted.toLowerCase()}`)) {
-            this.messages.push({
+            this.pushMessage({
               role: 'user',
               content: buildUnknownToolNudge(
                 unknownCall.wanted,
@@ -5591,7 +5913,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           log.warn(
             `[llama-cpp] scenario-repair prerequisite-read no-progress corrective ${prerequisiteRepairNoProgressNudges}/${PREREQUISITE_REPAIR_NO_PROGRESS_LIMIT}`,
           );
-          this.messages.push({ role: 'user', content: nudge });
+          this.pushMessage({ role: 'user', content: nudge });
           continue;
         }
 
@@ -5614,7 +5936,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           log.warn(
             `[llama-cpp] direct-file-work prerequisite-read no-progress corrective ${directFileWorkPrerequisiteNoProgressNudges}/${PREREQUISITE_REPAIR_NO_PROGRESS_LIMIT}`,
           );
-          this.messages.push({ role: 'user', content: nudge });
+          this.pushMessage({ role: 'user', content: nudge });
           continue;
         }
 
@@ -5653,7 +5975,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           log.warn(
             `[llama-cpp] ${scenarioFileRepairTurn ? 'scenario-repair' : 'existing-source-edit'} no-mutation corrective ${noMutationNudges}/${SCENARIO_FILE_REPAIR_NO_MUTATION_LIMIT}`,
           );
-          this.messages.push({ role: 'user', content: nudge });
+          this.pushMessage({ role: 'user', content: nudge });
           continue;
         }
         if (toolCalls.length === 0 && immediateFileWriteTurn && !askedQuestionThisTurn) {
@@ -5693,7 +6015,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           }));
           // Commit the assistant turn so a follow-up sendAndWait sees
           // a coherent transcript even though we're halting here.
-          this.messages.push({
+          this.pushMessage({
             role: 'assistant',
             content: (this.deps.replayReasoningContent ? replayTurnContent : turnContent) || null,
             tool_calls: toolCalls,
@@ -5722,7 +6044,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
 
         if (toolCalls.length === 0) {
           // Normal turn end — commit assistant message, emit usage, return.
-          this.messages.push({
+          this.pushMessage({
             role: 'assistant',
             content: turnContent,
             ...(this.deps.replayReasoningContent && turnReasoning.length > 0
@@ -5775,6 +6097,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           // Surface a warning when the model was truncated by the
           // output length cap. Mirrors Ollama's `num_predict` warning.
           if (finishReason === 'length') {
+            this.lastTurnCutOff = true;
             this.emitWarning(
               'Model output was cut off at the length limit. The last turn may be incomplete.',
             );
@@ -5784,7 +6107,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
 
         // Tool loop: commit assistant's tool_calls message, invoke each,
         // append tool-output messages, iterate.
-        this.messages.push({
+        this.pushMessage({
           role: 'assistant',
           content: (this.deps.replayReasoningContent ? replayTurnContent : turnContent) || null,
           tool_calls: toolCalls,
@@ -5813,7 +6136,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           this.turnPolicy.checkpoint();
           this.turnPolicy.checkpoint();
           if (terminalActionClosing || endTurn.requested) {
-            this.messages.push({
+            this.pushMessage({
               role: 'tool',
               content: TERMINAL_ACTION_SKIPPED_OUTPUT,
               tool_call_id: call.id,
@@ -5875,6 +6198,31 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               );
             }
             output = `ERROR: \`${call.function.name}\` was not executed because the model emitted malformed JSON arguments. Emit one new compact call with valid JSON and every required field. Do not claim the tool succeeded.`;
+          } else if (
+            isInlineCommandToolName(call.function.name) &&
+            callCutByOutputLimit({
+              callIndex: toolCalls.indexOf(call),
+              callCount: toolCalls.length,
+              finishReason,
+              completionTokens: iterationUsage?.completion_tokens,
+              maxTokens: typeof body.max_tokens === 'number' ? body.max_tokens : null,
+            })
+          ) {
+            const cutAt = typeof body.max_tokens === 'number' ? body.max_tokens : null;
+            output = cutOffCommandNotRunOutput(call.function.name, cutAt);
+            if (cutAt !== null) {
+              capRetryCap = capRetryMaxTokens(
+                cutAt,
+                this.deps.numCtx,
+                iterationUsage?.prompt_tokens ?? this.estimatePromptTokens(),
+              );
+            }
+            log.info(
+              `[llama-cpp] cap-truncated command not run tool=${call.function.name} id=${call.id} max_tokens=${cutAt ?? 'unset'}`,
+            );
+            this.emitWarning(
+              `The model reached its output limit while writing a \`${call.function.name}\` call, so the command was not run; it was asked to send it again.`,
+            );
           } else if (
             isProjectStartingCall(call.function.name, args) &&
             startedProjectOrJobThisTurn
@@ -6273,6 +6621,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             output,
           );
           if (endTurn.text) terminalActionClosing ??= endTurn.text;
+          // A re-read of a result the runtime condensed or folded away is how
+          // the model gets it back, not a repeat.
+          const repeatKey = repeatTracker.keyFor(call.function.name, args, tracked.output);
+          repeatTracker.forgetIfOutOfView(repeatKey, this.messages);
           const repeated = repeatTracker.recordCall(call.function.name, args, tracked.output);
           const paced = deliverableReadPaceTracker?.recordCall(
             call.function.name,
@@ -6292,22 +6644,27 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               `[llama-cpp] deliverable-ready footer appended tool=${call.function.name} path=${deliverableReadySteer?.deliverableFile} fired=${deliverableReadySteer?.firedCount}`,
             );
           }
-          const toolResultContent = readyFooter
-            ? `${paced?.output ?? repeated.output}\n\n${readyFooter}`
-            : (paced?.output ?? repeated.output);
-          this.messages.push({
+          const toolResultContent = withRuntimeNote(
+            readyFooter
+              ? `${paced?.output ?? repeated.output}\n\n${readyFooter}`
+              : (paced?.output ?? repeated.output),
+            opts?.runtimeNote,
+          );
+          const toolMessage: ChatMessage = {
             role: 'tool',
             content: toolResultContent,
             tool_call_id: call.id,
-          });
+          };
+          this.pushMessage(toolMessage);
+          repeatTracker.noteShown(repeatKey, toolMessage);
           if (directFileWorkScriptHelperJustWritten) {
-            this.messages.push({
+            this.pushMessage({
               role: 'user',
               content: buildDirectFileWorkRunScriptNudge(directFileWorkTarget),
             });
           }
           if (directFileWorkScriptHelperRunFailed) {
-            this.messages.push({
+            this.pushMessage({
               role: 'user',
               content: buildDirectFileWorkScriptFailureNudge(directFileWorkTarget, output),
             });
@@ -6358,7 +6715,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           }
         }
         if (toolImages.length)
-          this.messages.push({
+          this.pushMessage({
             role: 'user',
             content:
               'Images returned by the preceding tools. Inspect the pixels before judging them.',
@@ -6412,7 +6769,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           }
         }
         if (terminalActionClosing && !abortDueToFailureLoop) {
-          this.messages.push({ role: 'assistant', content: terminalActionClosing });
+          this.pushMessage({ role: 'assistant', content: terminalActionClosing });
           fullText = terminalActionClosing;
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             this.emitUsage(
@@ -6469,7 +6826,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           !writeRecovery.active
         ) {
           const closingText = immediateFileWriteClosing(immediateFileWritePaths);
-          this.messages.push({ role: 'assistant', content: closingText });
+          this.pushMessage({ role: 'assistant', content: closingText });
           this.lastTurnBail = 'immediate-write';
           fullText = fullText ? `${fullText}\n${closingText}` : closingText;
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
@@ -6576,7 +6933,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
       }
 
       throw new Error(
-        `[llama-cpp] too many tool-call loops (>${MAX_TOOL_LOOP_TURNS}); aborting to prevent runaway`,
+        `[llama-cpp] too many tool-call loops (>${maxToolRounds}); aborting to prevent runaway`,
       );
     } finally {
       // Safety net for every escape the per-iteration `cleanupTurn` misses.
@@ -6999,34 +7356,46 @@ export function tryParseSystemMessageOrderingError(body: string): boolean {
 export function tryParseContextOverflow(
   body: string,
 ): { promptTokens: number; nCtx: number } | null {
+  let parsed: {
+    error?: { type?: string; n_prompt_tokens?: number; n_ctx?: number; message?: string } | string;
+    message?: string;
+  };
   try {
-    const parsed = JSON.parse(body) as {
-      error?: {
-        type?: string;
-        n_prompt_tokens?: number;
-        n_ctx?: number;
-        message?: string;
-      };
-    };
-    if (parsed?.error?.type === 'exceed_context_size_error') {
-      const promptTokens = parsed.error.n_prompt_tokens;
-      const nCtx = parsed.error.n_ctx;
-      if (typeof promptTokens === 'number' && typeof nCtx === 'number') {
-        return { promptTokens, nCtx };
-      }
-      // Fall through to regex fallback on the message.
-      const msg = parsed.error.message ?? '';
-      const m = msg.match(/\((\d+)\s*tokens?\)[^(]*\((\d+)\s*tokens?\)/);
-      if (m) {
-        const p = Number.parseInt(m[1]!, 10);
-        const n = Number.parseInt(m[2]!, 10);
-        if (!Number.isNaN(p) && !Number.isNaN(n)) {
-          return { promptTokens: p, nCtx: n };
-        }
-      }
-    }
+    parsed = JSON.parse(body);
   } catch {
-    /* not JSON — fall through */
+    return null;
+  }
+  const error = parsed?.error && typeof parsed.error === 'object' ? parsed.error : undefined;
+  if (error?.type === 'exceed_context_size_error') {
+    const promptTokens = error.n_prompt_tokens;
+    const nCtx = error.n_ctx;
+    if (typeof promptTokens === 'number' && typeof nCtx === 'number') {
+      return { promptTokens, nCtx };
+    }
+    // A gateway in front of llama-server can keep the type and message but
+    // drop the counts: "request (150016 tokens) exceeds the available context
+    // size (131072 tokens)".
+    const m = (error.message ?? '').match(/\((\d+)\s*tokens?\)[^(]*\((\d+)\s*tokens?\)/);
+    if (m) {
+      const p = Number.parseInt(m[1]!, 10);
+      const n = Number.parseInt(m[2]!, 10);
+      if (!Number.isNaN(p) && !Number.isNaN(n)) return { promptTokens: p, nCtx: n };
+    }
+    return null;
+  }
+  // OpenAI's wording, which other servers copy: "This model's maximum context
+  // length is 32768 tokens. However, you requested 40000 tokens" or "your
+  // messages resulted in 40000 tokens"; vLLM's "your prompt contains 40000
+  // input tokens" (v0.15+) and "your request has 40000 input tokens" (up to
+  // v0.14). The message sits under `error` or, on older vLLM, at the top level.
+  const message =
+    error?.message ?? (typeof parsed?.error === 'string' ? parsed.error : parsed?.message) ?? '';
+  const nCtx = message.match(/maximum context length is (\d+) tokens/i)?.[1];
+  const prompt = message.match(
+    /(?:requested|resulted in|contains|has) (\d+)(?: input)? tokens/i,
+  )?.[1];
+  if (nCtx && prompt) {
+    return { promptTokens: Number.parseInt(prompt, 10), nCtx: Number.parseInt(nCtx, 10) };
   }
   return null;
 }
@@ -7048,6 +7417,8 @@ interface ChatCompletionChunk {
       // or the post-reasoning watchdog mistakes "engine ruminating" for
       // "engine wedged." See the chunk handler in `sendAndWaitInner`.
       reasoning_content?: string | null;
+      /** The same channel under the name vLLM and others use; read only when the wire profile lists it. */
+      reasoning?: string | null;
       tool_calls?: ToolCallDelta[];
     };
     finish_reason?: string | null;
@@ -7056,6 +7427,7 @@ interface ChatCompletionChunk {
     prompt_tokens: number;
     completion_tokens: number;
     total_tokens?: number;
+    prompt_tokens_details?: { cached_tokens?: number };
   };
 }
 

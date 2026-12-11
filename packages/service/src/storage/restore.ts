@@ -255,6 +255,7 @@ export async function runRestore(
     if (settings) await applySettings(deps, settings);
 
     await deps.store.ensureLayout();
+    deps.store.invalidateTaskListing?.();
     invalidateStorageSummary();
     // The Store caches records in memory, and a restored gezel arriving
     // underneath it will not appear until that cache is rebuilt.

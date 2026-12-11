@@ -34,7 +34,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, open, rename, rm } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
-import { HttpStatusError, retryTransient } from '@bendyline/gezel';
+import { HttpStatusError, retryTransient } from '@bendyline/gezel/base';
 
 /**
  * A 450 MB installer over a home connection drops sometimes. Both requests

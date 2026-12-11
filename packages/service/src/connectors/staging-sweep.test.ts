@@ -32,6 +32,19 @@ describe('sweepConnectorStaging', () => {
     ]);
   });
 
+  it('removes a browser profile a crashed daemon left, and keeps an open window’s', async () => {
+    dir = await mkdtemp(join(tmpdir(), 'gezel-sweep-test-'));
+    const old = Date.now() / 1000 - 7 * 3600;
+    await mkdir(join(dir, 'gezel-capture-crashed', 'Default'), { recursive: true });
+    await writeFile(join(dir, 'gezel-capture-crashed', 'Default', 'Cookies'), 'x');
+    await utimes(join(dir, 'gezel-capture-crashed'), old, old);
+    // An open window touches its folder every ten minutes.
+    await mkdir(join(dir, 'gezel-capture-open'));
+
+    expect(await sweepConnectorStaging({ dir })).toBe(1);
+    expect(await readdir(dir)).toEqual(['gezel-capture-open']);
+  });
+
   it('a missing temp directory is not an error', async () => {
     expect(await sweepConnectorStaging({ dir: '/nonexistent/gezel-sweep' })).toBe(0);
   });

@@ -93,6 +93,41 @@ export function disablesThinking(effort: string | undefined): boolean {
 }
 
 /**
+ * Thinking a model may still do outside the reply cap of a request that
+ * switched thinking off, when its template cannot stop (llama-cpp only; see
+ * `applyUnrequestedReasoningAllowance`). The same ceiling a constrained turn
+ * gives these models, which on llama-server ends the thinking and lets the
+ * reply follow.
+ */
+export const UNREQUESTED_REASONING_ALLOWANCE_TOKENS = 1_024;
+
+/**
+ * The allowance for this request: only one that both switched thinking off and
+ * capped its reply. Without a cap there is nothing for the thinking to crowd.
+ */
+export function unrequestedReasoningAllowance(req: ChatCompletionRequest): number | undefined {
+  const replyCap = req.max_completion_tokens ?? req.max_tokens;
+  return disablesThinking(req.reasoning_effort) && replyCap !== undefined
+    ? UNREQUESTED_REASONING_ALLOWANCE_TOKENS
+    : undefined;
+}
+
+/**
+ * Whether a request's reply cap is for the visible reply alone: it caps its
+ * reply and leaves thinking on. An app's `max_tokens` is sized for what it
+ * will read, and it cannot know how long a local model thinks first, so the
+ * engine budgets the thinking outside the cap instead of returning a reply
+ * cut off inside it. OpenAI counts reasoning in `max_completion_tokens`;
+ * Gezel's on-device engines do not, because their thinking has its own
+ * budget. A request that turns thinking off is left alone here (see
+ * {@link unrequestedReasoningAllowance} for models that think anyway).
+ */
+export function thinkingOutsideReplyCap(req: ChatCompletionRequest): boolean {
+  const replyCap = req.max_completion_tokens ?? req.max_tokens;
+  return replyCap !== undefined && !disablesThinking(req.reasoning_effort);
+}
+
+/**
  * Ollama's per-request `options` block, overlaid the same way. Only the
  * sampling-shaped keys are honored; engine-level knobs (`num_ctx`,
  * `num_thread`, …) are ignored — the engine pool owns those.

@@ -49,6 +49,7 @@ import {
   friendlyErrors,
 } from '../utils/download-with-retry.js';
 import { extractZip } from '../utils/extract-zip.js';
+import { hashFileInto, sha256File } from '../utils/sha256-file.js';
 import {
   NATIVE_ENGINE_ARCHIVE_SHA256,
   SHA256SUMS_DIGEST,
@@ -634,15 +635,7 @@ async function readMxcSentinel(path: string): Promise<Partial<MxcVerifiedSentine
 async function tarballDigests(path: string): Promise<{ integrity: string; sha256: string }> {
   const sha512 = createHash('sha512');
   const sha256 = createHash('sha256');
-  await new Promise<void>((resolve, reject) => {
-    const stream = createReadStream(path, { highWaterMark: HASH_READ_BUFFER_BYTES });
-    stream.on('data', (chunk) => {
-      sha512.update(chunk);
-      sha256.update(chunk);
-    });
-    stream.on('end', () => resolve());
-    stream.on('error', reject);
-  });
+  await hashFileInto(path, [sha512, sha256]);
   return { integrity: `sha512-${sha512.digest('base64')}`, sha256: sha256.digest('hex') };
 }
 
@@ -1240,19 +1233,6 @@ function parseSums(text: string): Map<string, string> {
 // times and the hash queues behind chat/scheduler/index work. Engines is a
 // lower layer than models, so this mirrors models' MODEL_HASH_READ_BUFFER_BYTES
 // rather than importing it.
-const HASH_READ_BUFFER_BYTES = 16 * 1024 * 1024;
-
-async function sha256File(path: string): Promise<string> {
-  const hash = createHash('sha256');
-  await new Promise<void>((resolve, reject) => {
-    const stream = createReadStream(path, { highWaterMark: HASH_READ_BUFFER_BYTES });
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('end', () => resolve());
-    stream.on('error', reject);
-  });
-  return hash.digest('hex');
-}
-
 async function readSentinel(
   path: string,
 ): Promise<{ signature: SignatureResult; archiveSha?: string }> {

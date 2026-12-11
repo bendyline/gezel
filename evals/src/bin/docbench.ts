@@ -77,7 +77,14 @@ import {
   generateModel,
   runsOnDevice,
 } from '../docbench/runner.ts';
-import { type CaseJudgement, outcomeKey, scoreModel } from '../docbench/score.ts';
+import {
+  type CaseJudgement,
+  outcomeHashFor,
+  outcomeKey,
+  scoreModel,
+  verdictReadOutcome,
+} from '../docbench/score.ts';
+import { judgementFileFor } from '../docbench/stale-judgements.ts';
 import { acquireEvalDeviceLock } from '../eval-device-lock.ts';
 import { resolveLlamaBinary } from '../native-bin.ts';
 import { captureDevice } from '../scorecard.ts';
@@ -163,6 +170,21 @@ function list(value: string | boolean | undefined): string[] {
     : [];
 }
 
+/**
+ * A redo limited to some tasks or cases replaces only those outcomes, so the
+ * model keeps its full outcome count and the redo's time is added to it.
+ */
+function mergePartialGeneration(previous: GenerateResult, redo: GenerateResult): GenerateResult {
+  const catalogVersion = redo.catalogVersion ?? previous.catalogVersion;
+  return {
+    ...redo,
+    outcomes: previous.outcomes,
+    infraRetried: previous.infraRetried + redo.infraRetried,
+    seconds: previous.seconds + redo.seconds,
+    ...(catalogVersion ? { catalogVersion } : {}),
+  };
+}
+
 function text(value: string | boolean | undefined): string | undefined {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
@@ -235,11 +257,11 @@ async function judgeRun(
       for (const item of outcomes) {
         const task = manifest.tasks.find((candidate) => candidate.id === item.outcome.taskId);
         if (!task?.judge || !item.outcome.usable || !item.outcome.judgeInput) continue;
-        const verdictFile = item.file.replace(/\.json$/u, '.judge.json');
+        const verdictFile = judgementFileFor(item.file);
         const saved = existsSync(verdictFile)
           ? (JSON.parse(await readFile(verdictFile, 'utf8')) as Partial<CaseJudgement>)
           : null;
-        if (!isCurrentJudgement(saved, provider, task.judge)) pending.push(item);
+        if (!isCurrentJudgement(saved, provider, task.judge, item.outcome)) pending.push(item);
       }
       console.log(
         `[docbench] ${modelId}: judging ${String(pending.length)} outcomes with ${provider.model}`,
@@ -253,10 +275,8 @@ async function judgeRun(
           ...(renderer ? { renderSvg: renderer.render } : {}),
         });
         if (verdict) {
-          await writeFile(
-            file.replace(/\.json$/u, '.judge.json'),
-            `${JSON.stringify(verdict, null, 2)}\n`,
-          );
+          const recorded = { ...verdict, outcomeHash: outcomeHashFor(outcome) };
+          await writeFile(judgementFileFor(file), `${JSON.stringify(recorded, null, 2)}\n`);
         }
         done += 1;
         const label = verdict?.error ? `failed: ${verdict.error.slice(0, 160)}` : 'judged';
@@ -279,12 +299,17 @@ async function loadJudgements(
   const judgements = new Map<string, CaseJudgement>();
   if (!provider) return judgements;
   for (const { file, outcome } of await readOutcomes(join(runDir, modelId, 'cases'))) {
-    const verdictFile = file.replace(/\.json$/u, '.judge.json');
+    const verdictFile = judgementFileFor(file);
     if (!existsSync(verdictFile)) continue;
     const verdict = JSON.parse(await readFile(verdictFile, 'utf8')) as CaseJudgement;
     const spec = manifest.tasks.find((task) => task.id === outcome.taskId)?.judge;
     // Only this judge's verdicts count: never mix judges in one score.
-    if (spec && verdict.judgeModel === provider.model && verdict.rubricId === spec.rubricId) {
+    if (
+      spec &&
+      verdict.judgeModel === provider.model &&
+      verdict.rubricId === spec.rubricId &&
+      verdictReadOutcome(verdict, outcome)
+    ) {
       judgements.set(outcomeKey(outcome), verdict);
     }
   }
@@ -306,6 +331,7 @@ async function main(): Promise<void> {
   const pack = resolvePack(text(flags.pack), text(flags.fixtures));
   const manifest = await describePack(pack);
   const tasks = list(flags.tasks);
+  const cases = list(flags.cases);
   const unknownTasks = tasks.filter((id) => !manifest.tasks.some((task) => task.id === id));
   if (unknownTasks.length > 0) throw new Error(`The pack has no task ${unknownTasks.join(', ')}`);
 
@@ -379,7 +405,7 @@ async function main(): Promise<void> {
             ...(claudeBin ? { claudeBin } : {}),
             codexBin,
             tasks,
-            cases: list(flags.cases),
+            cases,
             now,
             seedBase: Number(text(flags['seed-base']) ?? 1000),
             ...(text(flags['source-home']) ? { sourceHome: text(flags['source-home']) } : {}),
@@ -387,11 +413,13 @@ async function main(): Promise<void> {
             keepHome: flags['keep-homes'] === true,
             log: (line) => console.log(line),
           });
-          record.generation[modelId] = result;
+          const partialRedo = done && !done.error && (tasks.length > 0 || cases.length > 0);
+          record.generation[modelId] = partialRedo ? mergePartialGeneration(done, result) : result;
           generatedHere.add(modelId);
         } catch (error: unknown) {
           const message = error instanceof Error ? error.message : String(error);
           console.error(`[docbench] ${modelId}: generation failed: ${message}`);
+          if (done && !done.error && (tasks.length > 0 || cases.length > 0)) continue;
           record.generation[modelId] = {
             outcomes: 0,
             infraRetried: 0,

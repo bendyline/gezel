@@ -16,7 +16,7 @@ Giving AI hands means deciding, carefully, what those hands may touch.
 
 **Our security model is not designed to be perfect.** In many places, the security design focuses on keeping honest models honest via layers of "defense in depth". This lets gezel still be useful without requiring you to make every fiddly technical security decision, and without requiring exotic and complicated isolation mechanisms (e.g., containers). Think of the security design like multiple 5-foot-tall chain-link fences: it keeps things corralled, but a determined attacker (a purpose-built malicious program already on your machine) could hop over them.
 
-Also, most of this guidance applies whenever a model acts through gezel's own tools — local models and direct API providers (OpenAI and Anthropic keys) alike. If you work through the Claude CLI, Codex CLI, or GitHub Copilot, those harnesses bring tools of their own and run their own tool loops under their own security designs. Gezel sets the boundaries it can. Below Unrestricted, it turns their own shell off, keeps Copilot's sandbox on and keeps their no-prompt modes off, so they run commands through gezel's tools instead. At Unrestricted, their shell runs as your account and can read anything your account can, including gezel's own connection details. At every level, their file tools are kept out of the files that hold gezel's credentials, and the files they read hold no live gezel credential. Beyond that, the enforcement is theirs. Like us, those providers put a lot of work and thought into securely managing threads, but flaws can happen anywhere.
+Also, most of this guidance applies whenever a model acts through gezel's own tools — local models and direct API providers (OpenAI and Anthropic keys) alike. If you work through the Claude CLI, Codex CLI, or GitHub Copilot, those harnesses bring tools of their own and run their own tool loops under their own security designs. Gezel sets the boundaries it can. Unless **Run commands as you** is on in Settings → Security & compliance (it is at Unrestricted, and at no other level), it turns their own shell off, keeps Copilot's sandbox on and keeps their no-prompt modes off, so they run commands through gezel's tools instead. With it on, their shell runs as your account and can read anything your account can, including gezel's own connection details. At every level, their file tools are kept out of the files that hold gezel's credentials, and the files they read hold no live gezel credential. Beyond that, the enforcement is theirs. Like us, those providers put a lot of work and thought into securely managing threads, but flaws can happen anywhere.
 
 ## How gezel secures a model's hands
 
@@ -66,7 +66,7 @@ wrapped in several independent layers:
 - **Its own small world.** The script gets a fresh scratch area, and its writes are confined to that area and the project workspace — not your disk. Node's permission model checks the file boundary as one layer of the sandbox.
 - **No calling for backup.** The script can't launch other programs, spawn workers, or load native extensions. Where the operating system can enforce it (next point), a script also can't quietly open its own connection to the internet — when a model needs the web, it goes through gezel's named tools (search, fetch, the browser), which are policy-checked and show up in History. In most configurations, whatever a script does, it does alone, inside the fence of the project workspace.
 - **The operating system holds the outer wall where it can.** Untrusted code that must run without network access starts only when Gezel can apply a supported OS boundary — macOS Seatbelt, the Windows sandbox (Microsoft's process container, on recent Windows 11), or a probed systemd boundary for compatible Linux jobs. Otherwise Gezel refuses to start it. On macOS and Windows that wall surrounds every script run, and on Windows it also holds the script to the same folders as the file limits above. Settings → Security & compliance shows whether the Windows sandbox is active on your PC, says why when it isn't, and has a switch to turn it off. One narrow compatibility path exists for byte-verified first-party scripts shipped in Gezel's standard library or catalog: where a job cannot use the OS boundary, those trusted bytes may run with the remaining filesystem limits, subprocess/worker/addon denial, environment scrubbing, and JavaScript network-denial layers. Edited, user-authored, and model-authored scripts do not receive that exception.
-- **Scripts a model writes follow your network setting where there is no wall.** On Windows when the Windows sandbox is off or not available, and on Linux without the systemd boundary, `run_nodejs_script` and `derive_file` are withheld unless your security level already lets Gezel use external services (as Free does). When it does, these scripts run with the other layers but with ordinary network access. That access is direct: it skips the checks the named web tools apply, its requests do not appear in History, and it can reach addresses on your own machine and local network. On macOS, on Windows with the sandbox active, and on Linux with the boundary, they always run without network access.
+- **Scripts a model writes follow your network setting where there is no wall.** On Windows when the Windows sandbox is off or not available, and on Linux without the systemd boundary, `run_nodejs_script` and `derive_file` are withheld unless your security level already lets Gezel use external services (as Connected and Unrestricted do). When it does, these scripts run with the other layers but with ordinary network access. That access is direct: it skips the checks the named web tools apply, its requests do not appear in History, and it can reach addresses on your own machine and local network. On macOS, on Windows with the sandbox active, and on Linux with the boundary, they always run without network access.
 - **A time and memory leash.** Every run has a deadline and can be capped on memory, so a runaway script gets stopped instead of dragging your machine down.
 
 The layers deliberately overlap, but they are defense in depth rather than a
@@ -75,7 +75,7 @@ promise that hostile code can never escape.
 Some tools deliberately run with more authority. **Package scripts and
 installed package binaries** (`run_package_script` and `run_npx`) are off
 unless Settings → Security & compliance has **Run package scripts** on, which
-Unrestricted does and Lockdown does not. When it is on, and after showing the
+Unrestricted does and Lockdown and Connected do not. When it is on, and after showing the
 exact command and receiving your approval, they run as your operating-system
 account. They may start other programs, use the network, and read or change
 files outside the project. A persistent approval is tied to the exact command,
@@ -91,6 +91,19 @@ project's `package.json` at all. A script runs later with your whole account,
 from Gezel or from your own terminal, so planting one is treated as its own
 permission. With it off, Gezel can still edit the rest of the file, and
 removing a script is always allowed.
+
+Where **Run commands as you** is on, a gezel also gets a **shell of its own**
+(`run_command`): it can run any command line, as your operating-system
+account, with the network, the same as Claude Code or Codex can with theirs
+under the same switch. It asks no approval for each command. The switch is on
+at Unrestricted and off at every other level, and it can be turned on or off
+by itself; it needs **Edit files** and **Execute scripts**. It also decides
+whether third-party tool servers load, since they run unconfined too. It gets one only in a project whose folder
+gezels may change, and never when a cloud model would see data a connection
+keeps on this computer, in a visitor's conversation, in a review, or while a
+task drafts a change proposal. With the switch off no gezel has one. Every
+command shows up in History with what it printed, and a command that names a
+data-drop or metadata service is refused before it runs (see below).
 
 One check runs on every tool call that executes or fetches, before it runs:
 Gezel refuses a call that names a cloud metadata service such as

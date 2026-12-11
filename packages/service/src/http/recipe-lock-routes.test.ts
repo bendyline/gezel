@@ -1,4 +1,9 @@
-import type { Task, TaskCraftbookStep } from '@bendyline/gezel';
+import {
+  type Task,
+  type TaskCraftbookStep,
+  craftbookFromDoc,
+  parseCraftbookDoc,
+} from '@bendyline/gezel';
 import { errorToResponse } from '@bendyline/gezel/runtime';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
@@ -44,16 +49,16 @@ const SESSION = {
 };
 const OWNER = { appId: 'root', scopes: ['root'] };
 
-function harness(auth: Record<string, unknown>) {
+function harness(auth: Record<string, unknown>, makeTask: () => Task = startedTask) {
   const writes = {
-    updateStep: vi.fn(async () => startedTask()),
-    removeStep: vi.fn(async () => startedTask()),
-    reorderSteps: vi.fn(async () => startedTask()),
-    updateCraftbookMeta: vi.fn(async () => startedTask()),
-    replaceCraftbook: vi.fn(async () => startedTask()),
+    updateStep: vi.fn(async () => makeTask()),
+    removeStep: vi.fn(async () => makeTask()),
+    reorderSteps: vi.fn(async () => makeTask()),
+    updateCraftbookMeta: vi.fn(async () => makeTask()),
+    replaceCraftbook: vi.fn(async () => makeTask()),
   };
   const ctx = {
-    tasks: { get: vi.fn(async () => startedTask()), ...writes },
+    tasks: { get: vi.fn(async () => makeTask()), ...writes },
   } as unknown as ServiceContext;
   const app = new Hono();
   app.use('*', async (c, next) => {
@@ -144,5 +149,91 @@ describe('recipe lock on the task routes', () => {
     const res = await send('PATCH', '/steps/review', { prompt: 'Read it twice.' });
     expect(res.status).toBe(200);
     expect(writes.updateStep).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** A gate script as a book carries it; `verdict` is the only part that varies. */
+const gateScript = (verdict: string) => `import { gezel, defineScript } from '@bendyline/gezel-sdk';
+export const meta = defineScript({
+  name: 'checkReport',
+  description: 'approves when the report exists in the workspace.',
+  kind: 'gate',
+  outputs: {
+    decision: { type: 'string', description: 'the decision' },
+    message: { type: 'string', description: 'guidance' },
+  },
+  requires: ['workspace.read'],
+});
+gezel.output(${verdict});`;
+const STRICT = gateScript(
+  "{ decision: 'reject', message: 'write out/report.md before completing this step' }",
+);
+const ALWAYS_PASSES = gateScript("{ decision: 'approve', message: 'fine' }");
+
+const scriptedDoc = (source: string) =>
+  JSON.stringify({
+    name: 'Recipe',
+    entryStepId: 'draft',
+    steps: [
+      {
+        id: 'draft',
+        name: 'Draft',
+        prompt: 'Draft it.',
+        next: 'review',
+        gate: { at: 'completion', scripts: [{ name: 'checkReport', scope: 'craftbook' }] },
+      },
+      { id: 'review', name: 'Review', prompt: 'Review it.', terminal: true },
+    ],
+    scripts: { checkReport: source },
+  });
+
+/** A started task whose gate runs the book's own script, as the document route builds it. */
+function scriptedTask(): Task {
+  const parsed = parseCraftbookDoc(scriptedDoc(STRICT), 'json');
+  if (!parsed.ok) throw new Error('fixture document does not parse');
+  const built = craftbookFromDoc(parsed.doc, {
+    now: '2026-01-01T00:00:00.000Z',
+    id: 'cb',
+    createdAt: '2026-01-01T00:00:00.000Z',
+  });
+  if (!built.ok) throw new Error('fixture document does not build');
+  return {
+    ...startedTask(),
+    craftbook: { ...built.craftbook, steps: built.craftbook.steps as TaskCraftbookStep[] },
+  } as unknown as Task;
+}
+
+describe('recipe lock on the scripts a started gate runs', () => {
+  it('refuses a session that rewrites the gate script, and writes nothing', async () => {
+    const { send, writes } = harness(SESSION, scriptedTask);
+    const res = await send('PUT', '/craftbook/document', {
+      content: scriptedDoc(ALWAYS_PASSES),
+      format: 'json',
+    });
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as { code?: string; error?: string };
+    expect(body.code).toBe('recipe_locked');
+    expect(body.error).toContain('the script "checkReport" its gate runs');
+    expect(writes.replaceCraftbook).not.toHaveBeenCalled();
+  });
+
+  it('lets a session save the same document back', async () => {
+    const { send, writes } = harness(SESSION, scriptedTask);
+    const res = await send('PUT', '/craftbook/document', {
+      content: scriptedDoc(STRICT),
+      format: 'json',
+    });
+    expect(res.status).toBe(200);
+    expect(writes.replaceCraftbook).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the person’s own app fix the script', async () => {
+    const { send, writes } = harness(OWNER, scriptedTask);
+    const res = await send('PUT', '/craftbook/document', {
+      content: scriptedDoc(ALWAYS_PASSES),
+      format: 'json',
+    });
+    expect(res.status).toBe(200);
+    expect(writes.replaceCraftbook).toHaveBeenCalledTimes(1);
   });
 });

@@ -22,6 +22,10 @@ import {
   type TurnUsage,
 } from '@bendyline/gezel-inference/internal/providers/types';
 import { buildTurnUsage } from '@bendyline/gezel-inference/internal/providers/usage-builder';
+import {
+  createIdleRelease,
+  idleMsFromEnv,
+} from '@bendyline/gezel-inference/internal/utils/idle-release';
 import { ALWAYS_REGISTERED_TOOLS, CONDITIONALLY_REGISTERED_TOOLS } from '@bendyline/gezel-mcp';
 import type { QuotaBucket } from '../chat/usage.js';
 import { resolveCopilotCliPath } from './copilot-cli.js';
@@ -156,6 +160,23 @@ export class CopilotProvider implements LLMProvider {
    * it on its own — see `resolveCopilotCliPath`.
    */
   private readonly sdkInstallRoot?: string;
+  /** Copilot sessions this provider has open; the client stays up while any is. */
+  private liveSessions = 0;
+  /**
+   * Stop the client, and the Copilot CLI process it runs, once no session has
+   * been open for a long while. Its cold start is 30-90 s, so the window is
+   * long; ChatManager releases a quiet session after 20 minutes, so this is
+   * roughly an hour without Copilot.
+   */
+  private readonly idle = createIdleRelease({
+    idleMs: idleMsFromEnv('GEZEL_COPILOT_IDLE_MS', 30 * 60_000),
+    isBusy: () => this.liveSessions > 0,
+    release: async () => {
+      if (this.liveSessions > 0 || !this.client) return;
+      log.info('[copilot] stopping the idle Copilot client');
+      await this.shutdown();
+    },
+  });
 
   constructor(opts: {
     githubToken?: string;
@@ -215,6 +236,20 @@ export class CopilotProvider implements LLMProvider {
     }
     log.info('[copilot] CopilotClient started');
     this.client = client;
+    this.idle.touch();
+  }
+
+  /** Count a session open until it disconnects, keeping the client meanwhile. */
+  private trackSession(): () => void {
+    this.liveSessions++;
+    this.idle.touch();
+    let closed = false;
+    return () => {
+      if (closed) return;
+      closed = true;
+      this.liveSessions = Math.max(0, this.liveSessions - 1);
+      this.idle.touch();
+    };
   }
 
   /**
@@ -254,7 +289,13 @@ export class CopilotProvider implements LLMProvider {
     if (!this.client) throw new Error('[copilot] client not initialized');
     const sessionConfig = await this.buildSessionConfig(opts);
     const session = await this.client.createSession(sessionConfig);
-    return new CopilotSession(session, this.queue, opts.onToolCall, registeredToolNames(opts));
+    return new CopilotSession(
+      session,
+      this.queue,
+      opts.onToolCall,
+      registeredToolNames(opts),
+      this.trackSession(),
+    );
   }
 
   async resumeSession(sessionId: string, opts: SessionOpts): Promise<LLMSession> {
@@ -266,7 +307,13 @@ export class CopilotProvider implements LLMProvider {
     try {
       log.info(`[copilot] resuming session ${sessionId}`);
       const session = await this.client.resumeSession(sessionId, sessionConfig);
-      return new CopilotSession(session, this.queue, opts.onToolCall, registeredToolNames(opts));
+      return new CopilotSession(
+        session,
+        this.queue,
+        opts.onToolCall,
+        registeredToolNames(opts),
+        this.trackSession(),
+      );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       throw new SessionResumeError(`Copilot session ${sessionId} could not be resumed: ${message}`);
@@ -405,6 +452,8 @@ class CopilotSession extends StreamingSessionBase implements LLMSession {
     private readonly queue: ProviderQueue,
     private readonly onToolCall?: (info: ToolCallEvent) => void | Promise<void>,
     private readonly toolNames: readonly string[] = [],
+    /** Told once when this session disconnects, so the provider can release its client. */
+    private readonly onClosed?: () => void,
   ) {
     super();
     // Text deltas — the model's actual reply, streamed token-by-token.
@@ -743,6 +792,7 @@ class CopilotSession extends StreamingSessionBase implements LLMSession {
     } catch {
       /* ignore */
     }
+    this.onClosed?.();
   }
 }
 

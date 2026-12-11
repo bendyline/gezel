@@ -11,6 +11,7 @@ import { streamSSE } from 'hono/streaming';
 
 import type { SynthesizeChunk } from '@bendyline/gezel-inference/internal/providers/audio/types';
 
+import { TextToSpeechNotReadyError } from '../../providers/audio/kokoro.js';
 import type { ServiceContext } from '../context.js';
 import { keptLocalFileRefusal } from '../kept-local-gate.js';
 import { audioModelRoutes } from './audio-models.js';
@@ -176,6 +177,9 @@ export function audioRoutes(ctx: ServiceContext): Hono {
       return c.json(await synthesize(parsed.data, c.req.raw.signal));
     } catch (err) {
       log.warn(`[synthesize] failed: ${err instanceof Error ? err.message : String(err)}`);
+      if (err instanceof TextToSpeechNotReadyError) {
+        return c.json({ error: err.message, code: err.code }, 409);
+      }
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
     }
   });

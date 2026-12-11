@@ -42,7 +42,8 @@ export async function listRequestTracks(
   const tracks = await assembleRequestTracks(
     {
       tasks,
-      session: (id) => ctx.store.findSessionById(id),
+      // Read-only, so unchanged threads come from the snapshot cache.
+      session: (id) => ctx.store.readSessionSnapshot(id),
       project: (id) => ctx.store.getProject(id),
       ...(config.meesterGezelId ? { meesterGezelId: config.meesterGezelId } : {}),
       inflight: ctx.chat.listInflight(),

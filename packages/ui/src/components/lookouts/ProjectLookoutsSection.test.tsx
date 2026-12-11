@@ -44,6 +44,17 @@ describe('ProjectLookoutsSection', () => {
     expect(screen.getByText(/Tell a camera what to keep a lookout for/)).toBeTruthy();
   });
 
+  it('offers one for a project that mirrors its pull requests', async () => {
+    vi.mocked(api.listConnectors).mockResolvedValue({
+      bindings: [
+        binding({ id: 'pulls', type: 'github-pulls', displayName: 'GitHub Pull Requests' }),
+      ],
+    } as never);
+    render(<ProjectLookoutsSection projectId="p1" />);
+    expect(await screen.findByRole('button', { name: 'Add a lookout' })).toBeTruthy();
+    expect(screen.getByText(/when a pull request opens or gets new commits/)).toBeTruthy();
+  });
+
   it('shows nothing for a project with neither', async () => {
     vi.mocked(api.listConnectors).mockResolvedValue({ bindings: [] } as never);
     const { container } = render(<ProjectLookoutsSection projectId="p1" />);

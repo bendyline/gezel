@@ -6,6 +6,7 @@ import {
   hardwareClassCoverage,
   renderDoctorModel,
   renderFitness,
+  renderToolsetStatus,
 } from './doctor-report.js';
 
 const passed: ModelFitnessEntry = {
@@ -138,5 +139,44 @@ describe('gezel doctor model report', () => {
     ).toBe(
       'Verdict: ready. m is installed and passed its fitness check; `gezel run "hello"` to talk to it, `gezel bench` to measure it.',
     );
+  });
+});
+
+describe('gezel doctor browser tools', () => {
+  const at = '2026-12-05T17:31:05.329Z';
+
+  it('says a failed install out loud, with its reason', () => {
+    // Without pnpm the install failed and only the service log said so.
+    const lines = renderToolsetStatus({
+      phase: 'error',
+      error:
+        'pnpm install for @playwright/mcp exited with code null. pnpm is not installed on this computer.\nstderr tail',
+      updatedAt: at,
+    });
+    expect(lines[0]).toContain('not installed');
+    expect(lines[1]).toContain('pnpm is not installed on this computer.');
+    expect(lines.join('\n')).not.toContain('stderr tail');
+  });
+
+  it('reports progress and readiness, and nothing before the install starts', () => {
+    expect(renderToolsetStatus({ phase: 'ready', updatedAt: at })).toEqual([
+      'browser tools: ready',
+    ]);
+    expect(
+      renderToolsetStatus({
+        phase: 'downloading-browser',
+        browserProgress: { bytesDownloaded: 52_000_000, bytesTotal: 160_000_000 },
+        updatedAt: at,
+      }),
+    ).toEqual(['browser tools: downloading the browser (52 MB of 160 MB)']);
+    expect(
+      renderToolsetStatus({
+        phase: 'downloading-browser',
+        browserProgress: { bytesDownloaded: 0, bytesTotal: null },
+        updatedAt: at,
+      }),
+    ).toEqual(['browser tools: downloading the browser']);
+    expect(renderToolsetStatus({ phase: 'idle', updatedAt: at })).toEqual([]);
+    expect(renderToolsetStatus(null)).toEqual([]);
   });
 });

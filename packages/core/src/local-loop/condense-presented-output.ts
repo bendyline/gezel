@@ -62,6 +62,63 @@ export function condensePresentedToolOutput(
   );
 }
 
+/** The newest results of a turn stay whole: the model is working from them. */
+export const IN_TURN_KEEP_INTACT = 2;
+/** Results shorter than this are not worth shortening. */
+const IN_TURN_MIN_SHRINKABLE = 400;
+const IN_TURN_FLOOR_CHARS = 200;
+
+export interface CondensableMessage {
+  role: string;
+  content: string | null;
+}
+
+/**
+ * Shorten the turn's long tool results the model has already been shown, oldest
+ * first, until `enough(reclaimed)` says the room is back. The newest
+ * {@link IN_TURN_KEEP_INTACT} results stay whole whatever their size, and a
+ * result the model has not yet read is never touched (`presented`), so this
+ * never becomes a delivery cutoff. Mutates `messages`; returns what it freed.
+ */
+export function condenseTurnToolResults<M extends CondensableMessage>(args: {
+  messages: M[];
+  turnStart: number;
+  presented: (message: M) => boolean;
+  /** The request's own text, before any step-fold note was added to it. */
+  requestText?: string;
+  enough: (reclaimedChars: number) => boolean;
+}): { reclaimed: number; shortened: number } {
+  const { messages, enough } = args;
+  if (enough(0)) return { reclaimed: 0, shortened: 0 };
+  const shrinkable: M[] = [];
+  for (let index = args.turnStart; index < messages.length; index++) {
+    const message = messages[index]!;
+    if (message.role !== 'tool' || typeof message.content !== 'string') continue;
+    if (message.content.length >= IN_TURN_MIN_SHRINKABLE) shrinkable.push(message);
+  }
+  const candidates = shrinkable
+    .slice(0, Math.max(0, shrinkable.length - IN_TURN_KEEP_INTACT))
+    .filter(args.presented);
+  const requestTerms =
+    candidates.length > 0 && args.requestText ? requestTermsOf(args.requestText) : undefined;
+  let reclaimed = 0;
+  let shortened = 0;
+  for (const message of candidates) {
+    if (enough(reclaimed)) break;
+    const before = (message.content as string).length;
+    // This response was already presented. A delivery-cutoff footer would
+    // tell the model to reread it, creating a read/condense/reread loop.
+    const condensed = condensePresentedToolOutput(message.content as string, IN_TURN_FLOOR_CHARS, {
+      requestTerms,
+    });
+    if (condensed.length >= before) continue;
+    message.content = condensed;
+    reclaimed += before - condensed.length;
+    shortened += 1;
+  }
+  return { reclaimed, shortened };
+}
+
 /**
  * The words of a request worth looking for in what a tool returned: no
  * filler, nothing under three letters, plurals folded onto their singular.

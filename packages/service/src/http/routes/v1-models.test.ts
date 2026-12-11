@@ -134,6 +134,26 @@ describe('GET /v1/models catalog metadata', () => {
     );
   });
 
+  it('offers local models for app turns only where this host can run them', async () => {
+    const ctx = modelContext();
+    const listed = async () => {
+      const response = await v1ModelsRoutes(ctx, { localOnly: true }).request('http://localhost/');
+      const body = (await response.json()) as { data: Array<Record<string, unknown>> };
+      return new Map(body.data.map((entry) => [entry.id, entry]));
+    };
+    const here = await listed();
+    expect(here.get('llama-cpp:installed-model')?.tool_loop).toMatchObject({ supported: true });
+    expect(here.get('llama-cpp:small-writer')?.tool_loop).toMatchObject({ supported: true });
+
+    // A daemon whose local models run on the machine engine reaches them
+    // through a provider that runs no app tools: `/v1/turns` refuses them.
+    (ctx.chat as { runsAppToolLoop?: (provider: string) => boolean }).runsAppToolLoop = () => false;
+    const brokered = await listed();
+    expect(brokered.get('llama-cpp:installed-model')).toBeDefined();
+    expect(brokered.get('llama-cpp:installed-model')).not.toHaveProperty('tool_loop');
+    expect(brokered.get('llama-cpp:small-writer')).not.toHaveProperty('tool_loop');
+  });
+
   it('offers native catalog weights and never enumerates Python engines in store hosts', async () => {
     vi.stubEnv('GEZEL_DISTRIBUTION_PROFILE', 'store');
     const ctx = modelContext();

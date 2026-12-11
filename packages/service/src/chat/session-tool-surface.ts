@@ -41,7 +41,9 @@ import {
   promptMandatedTools,
 } from './prompt-tool-contract.js';
 import {
+  AGENT_SHELL_TOOLS,
   EXTERNAL_SERVICE_TOOLS,
+  UNATTENDED_WITHHELD_TOOLS,
   WORK_ROUTING_TOOLS,
   type WebSearchBackendName,
   computeToolAllowlist,
@@ -118,6 +120,7 @@ export function taskStepContextualBuiltinTools(
 export type SessionToolSurface = 'prompt' | 'bridge';
 export type SessionToolClampKind =
   | 'app-item-focus'
+  | 'shell-focus'
   | 'craftbook-focus'
   | 'review-focus'
   | 'project-orchestration'
@@ -156,6 +159,14 @@ export interface ResolveSessionToolSurfaceOptions {
    * tools ride the bridge beside it.
    */
   appItemFocus?: boolean;
+  /**
+   * `tools.shell-focus` (an experiment, off by default): an unattended run
+   * with a shell and no task gets {@link SHELL_FOCUS_BUILTIN_TOOLS} in place
+   * of its role kit. The chat manager decides; set only where all of that holds.
+   * The same roster applies without it when `effectiveContextWindow` cannot
+   * hold the full roster ({@link windowHoldsFullToolRoster}).
+   */
+  shellFocus?: boolean;
   consultationMode?: boolean;
   rolesAsTools?: boolean;
   /** `tools.work-routing`: a Meester routes through suggest_work / start_work. */
@@ -171,6 +182,19 @@ export interface ResolveSessionToolSurfaceOptions {
   webSearchProvider?: WebSearchBackendName;
   /** Factual writing keeps the Wikipedia lookups on cloud models too. */
   factualWriting?: boolean;
+  /**
+   * The session may run shell commands as the person (ADR 0039): the chat
+   * manager's one decision, which also registers `run_command` in the
+   * session's MCP server. Absent, the tool is left out of every surface, so
+   * a caller that never considered the shell offers none.
+   */
+  agentShell?: boolean;
+  /**
+   * Nobody will answer this session (`ChatSession.unattended`): the tools
+   * that wait for the person are left out of every surface, and no
+   * first-move clamp narrows the run to the action its message opens with.
+   */
+  unattended?: boolean;
   githubLinked: boolean;
   isGitRepo: boolean;
   securityPolicy?: ResolvedSecurityPolicy;
@@ -190,10 +214,10 @@ export interface ResolveSessionToolSurfaceOptions {
   /** Env-gated built-ins actually enabled for this session/project. */
   contextualBuiltinTools?: readonly string[];
   /**
-   * Post-admission per-turn context window for a local engine. A medium/large
-   * coordinator whose engine was memory-clamped below the full-roster floor
-   * automatically uses its complete curated orchestration kit; otherwise its
-   * standing prompt + schemas can exceed the slot before turn one.
+   * The per-turn window the provider gives the session (after admission
+   * clamps; Ollama's num_ctx; a model server's reported or assumed window).
+   * Below {@link FULL_TOOL_ROSTER_MIN_WINDOW} every role is capped at its
+   * curated list, so the standing prompt and schemas leave room to work.
    */
   effectiveContextWindow?: number;
   latestUserMessage: string | undefined;
@@ -411,7 +435,65 @@ export function availableBuiltinToolsForAllowlist(
  */
 export { LEAN_PROFILE_BUILTIN_TOOLS };
 
+/**
+ * The roster `tools.shell-focus` gives an unattended run with a shell: run
+ * commands, read and search files, edit them, look at a picture. The
+ * incremental writers stay because a reply cut off at its cap recovers
+ * through them. Whatever the session may not have (the shell below
+ * Unrestricted, the picture reader for a model that cannot see) is still
+ * taken out after.
+ */
+export const SHELL_FOCUS_BUILTIN_TOOLS: readonly string[] = [
+  'run_command',
+  'read_command_output',
+  'stop_command',
+  'read_file',
+  'read_files',
+  'list_dir',
+  'grep_files',
+  'find_files',
+  'write_file',
+  'append_to_file',
+  'replace_in_file',
+  'replace_lines',
+  'read_image_as_base64',
+];
+
 export async function resolveSessionToolSurface(
+  opts: ResolveSessionToolSurfaceOptions,
+): Promise<ResolvedSessionToolSurface> {
+  const surface = await resolveSurfaceBeforeShell(opts);
+  const withShell = opts.agentShell ? surface : withoutTools(surface, AGENT_SHELL_TOOLS);
+  return opts.unattended ? withoutTools(withShell, UNATTENDED_WITHHELD_TOOLS) : withShell;
+}
+
+/**
+ * The surface with some tools taken out after every grant. A role kit lists
+ * `run_command` in `code-execution`, and a step prompt can name it, so the
+ * shell is removed last: the prompt then never names a shell the session's
+ * MCP server did not register. An unattended session loses
+ * `ask_user_question` and `save_memory` the same way. An unfiltered surface (`null`) stays
+ * unfiltered: the session's MCP server registers neither tool there
+ * (`GEZEL_AGENT_SHELL`, `GEZEL_SESSION_UNATTENDED`).
+ */
+function withoutTools(
+  surface: ResolvedSessionToolSurface,
+  tools: ReadonlySet<string>,
+): ResolvedSessionToolSurface {
+  const strip = (set: Set<string>): Set<string> => {
+    if (![...tools].some((name) => set.has(name))) return set;
+    const next = new Set(set);
+    for (const name of tools) next.delete(name);
+    return next;
+  };
+  return {
+    ...surface,
+    allowlist: surface.allowlist ? strip(surface.allowlist) : null,
+    ...(surface.callableAllowlist ? { callableAllowlist: strip(surface.callableAllowlist) } : {}),
+  };
+}
+
+async function resolveSurfaceBeforeShell(
   opts: ResolveSessionToolSurfaceOptions,
 ): Promise<ResolvedSessionToolSurface> {
   if (opts.routingClamps === 'callable') {
@@ -621,6 +703,41 @@ export async function resolveSessionToolSurface(
       exactCraftbookConstrained: false,
     };
   }
+  // An unattended run with a shell, trimmed to what a coding agent works
+  // with: under `tools.shell-focus`, and always when the window cannot hold
+  // the full roster (26 fixes in a 32K window passed with this roster in 85
+  // calls and failed with the full one after 534). Granted through the hard
+  // ceiling, like the focus modes above, and returned before the
+  // message-shaped clamps. Task sessions never get here: their gates read
+  // receipts that only the package-script runners write.
+  const shellFocus =
+    opts.shellFocus === true ||
+    (opts.unattended === true &&
+      opts.agentShell === true &&
+      !windowHoldsFullToolRoster(opts.effectiveContextWindow));
+  if (shellFocus && !opts.session.taskRef) {
+    const ceiling = computeToolAllowlist({
+      role: opts.role,
+      mode: 'never',
+      provider: opts.provider,
+      ...(opts.modelId !== undefined ? { modelId: opts.modelId } : {}),
+      ...(opts.parameterSize !== undefined ? { parameterSize: opts.parameterSize } : {}),
+      githubLinked: opts.githubLinked,
+      isGitRepo: opts.isGitRepo,
+      ...(opts.securityPolicy ? { securityPolicy: opts.securityPolicy } : {}),
+      ...(opts.workspaceWritable !== undefined
+        ? { workspaceWritable: opts.workspaceWritable }
+        : {}),
+    });
+    opts.onClamp?.('shell-focus');
+    return {
+      allowlist: new Set(
+        SHELL_FOCUS_BUILTIN_TOOLS.filter((name) => ceiling === null || ceiling.has(name)),
+      ),
+      projectOrchestrationConstrained: false,
+      exactCraftbookConstrained: false,
+    };
+  }
   const requiredToolHardAllowed = opts.requiredTool
     ? (() => {
         const ceiling = computeToolAllowlist({
@@ -779,8 +896,16 @@ export async function resolveSessionToolSurface(
   // Every message-shaped clamp below returns its input untouched when it does
   // not fire, so a different reference afterwards means one of them narrowed.
   const cappedAllowlist = allowlist;
+  // The first-move clamps narrow a turn to the action its message calls for,
+  // and the person's next message brings the full kit back. An unattended run
+  // is one turn that has to finish the work and check it, so they do not
+  // apply there: the direct-file-work clamp left a Terminal-Bench run with no
+  // shell to run the script it wrote, and the immediate-write one would leave
+  // `write_file` and nothing to read the result back with (2026-12-08). The
+  // local loops still put the write first, one request at a time.
+  const firstMoveClamps = !opts.unattended;
   const allowlistBeforeRetrievalFirst = allowlist;
-  if (isLocalProvider(opts.provider)) {
+  if (firstMoveClamps && isLocalProvider(opts.provider)) {
     const retrievalFirst = constrainAllowlistForProjectRetrievalFirst(allowlist, {
       role: opts.role,
       latestUserMessage: opts.latestUserMessage,
@@ -871,7 +996,9 @@ export async function resolveSessionToolSurface(
   }
 
   const allowlistBeforeNamedTool = allowlist;
-  allowlist = constrainAllowlistForImmediateNamedTool(allowlist, opts.latestUserMessage);
+  if (firstMoveClamps) {
+    allowlist = constrainAllowlistForImmediateNamedTool(allowlist, opts.latestUserMessage);
+  }
   if (allowlist !== allowlistBeforeNamedTool) opts.onClamp?.('immediate-named-tool');
 
   const immediateOpts = {
@@ -880,38 +1007,46 @@ export async function resolveSessionToolSurface(
     hasToolsetOverride,
   };
   const allowlistBeforeImmediate = allowlist;
-  const immediateModify =
-    shouldConstrainToImmediateFileWrite(immediateOpts) &&
-    (await (opts.existingSubstantialFileForImmediate?.() ?? false));
-  allowlist = constrainAllowlistForImmediateFileWrite(allowlist, {
-    ...immediateOpts,
-    existingSubstantialFile: immediateModify,
-  });
+  if (firstMoveClamps) {
+    const immediateModify =
+      shouldConstrainToImmediateFileWrite(immediateOpts) &&
+      (await (opts.existingSubstantialFileForImmediate?.() ?? false));
+    allowlist = constrainAllowlistForImmediateFileWrite(allowlist, {
+      ...immediateOpts,
+      existingSubstantialFile: immediateModify,
+    });
+  }
   if (allowlist !== allowlistBeforeImmediate) opts.onClamp?.('immediate-file-write');
 
   const allowlistBeforeDirectFileWork = allowlist;
-  allowlist = constrainAllowlistForDirectFileWork(allowlist, {
-    role: opts.role,
-    latestUserMessage: opts.latestUserMessage,
-    hasToolsetOverride,
-    force: opts.forceDirectFileWork,
-  });
+  if (firstMoveClamps) {
+    allowlist = constrainAllowlistForDirectFileWork(allowlist, {
+      role: opts.role,
+      latestUserMessage: opts.latestUserMessage,
+      hasToolsetOverride,
+      force: opts.forceDirectFileWork,
+    });
+  }
   if (allowlist !== allowlistBeforeDirectFileWork) opts.onClamp?.('direct-file-work');
 
   const allowlistBeforeRepair = allowlist;
-  allowlist = constrainAllowlistForScenarioFileRepair(allowlist, {
-    role: opts.role,
-    latestUserMessage: opts.latestUserMessage,
-    hasToolsetOverride,
-  });
+  if (firstMoveClamps) {
+    allowlist = constrainAllowlistForScenarioFileRepair(allowlist, {
+      role: opts.role,
+      latestUserMessage: opts.latestUserMessage,
+      hasToolsetOverride,
+    });
+  }
   if (allowlist !== allowlistBeforeRepair) opts.onClamp?.('scenario-file-repair');
 
   const allowlistBeforeSourceEdit = allowlist;
-  allowlist = constrainAllowlistForExistingSourceEdit(allowlist, {
-    role: opts.role,
-    latestUserMessage: opts.latestUserMessage,
-    hasToolsetOverride,
-  });
+  if (firstMoveClamps) {
+    allowlist = constrainAllowlistForExistingSourceEdit(allowlist, {
+      role: opts.role,
+      latestUserMessage: opts.latestUserMessage,
+      hasToolsetOverride,
+    });
+  }
   if (allowlist !== allowlistBeforeSourceEdit) opts.onClamp?.('existing-source-edit');
 
   // A factual session's lookups survive every message-shaped clamp. "Write a
@@ -1360,7 +1495,16 @@ const IMPLEMENTATION_TOOL_CAP_PRIORITY = [
   'list_dir',
   'stat',
   'search',
+  // The index search finds by meaning; these find a name or a string, which
+  // is how code is navigated once a small window cuts the uncurated tail.
+  'grep_files',
+  'find_files',
   'validate',
+  // Present only where the session may run commands as the person; there it
+  // does what several execution tools below do.
+  'run_command',
+  'read_command_output',
+  'stop_command',
   'run_nodejs_script',
   'derive_file',
   'apply_patch',
@@ -1475,6 +1619,44 @@ export function toolCapForTierAndRole(
   // table (meester 13, voorman 22/80, unknown 30/40 across small+medium)
   // was the maintenance treadmill that kept producing these incidents. See
   // docs/prompt-stack.md "Tool-surface budget".
+  const tierCap = toolCapForTier(tier, role, opts?.coordinatorToolDiet);
+  const windowCap = windowHoldsFullToolRoster(opts?.effectiveContextWindow)
+    ? null
+    : curatedToolCapLength(role);
+  if (tierCap === null) return windowCap;
+  return windowCap === null ? tierCap : Math.min(tierCap, windowCap);
+}
+
+/**
+ * Below this window a session cannot hold its role's whole tool roster and
+ * still have room to work. A coordinator's compact schemas measured ~40K
+ * tokens on Qwen-family tokenizers; a Builder's ~75 tools took 13.6K of a
+ * 32K window before its first step, and on 26 fixes in that window the full
+ * roster failed after 534 calls where the shell roster passed in 85
+ * (evals/harbor/LEVERS.md, 2026-12-10).
+ */
+export const FULL_TOOL_ROSTER_MIN_WINDOW = 49_152;
+
+/** A window not reported (cloud providers) holds the full roster. */
+export function windowHoldsFullToolRoster(contextWindow: number | undefined): boolean {
+  return contextWindow === undefined || contextWindow >= FULL_TOOL_ROSTER_MIN_WINDOW;
+}
+
+/**
+ * The cap a window too small for the full roster gives a role: the length of
+ * its curated priority list, so every curated tool survives and only the
+ * uncurated tail goes. A role with no list keeps the generic ladder.
+ */
+function curatedToolCapLength(role: string | undefined): number {
+  const curated = toolCapPriorityForRole(role);
+  return curated.length > 0 ? curated.length : GENERIC_TOOL_CAP_FALLBACK.length;
+}
+
+function toolCapForTier(
+  tier: LocalModelTier | undefined,
+  role: string | undefined,
+  coordinatorToolDiet: boolean | undefined,
+): number | null {
   if (tier === 'tiny') {
     // Implementation roles need a broad workbench even on tiny; keep only a
     // high sanity ceiling for pathological toolset stacks.
@@ -1507,16 +1689,12 @@ export function toolCapForTierAndRole(
   // `read_task_notes` (rank ~26), whose trimming under the old cap-of-13
   // broke a 12B meester (the incident above). Capping AT the list length
   // (never below it) is exactly what makes that safe. Medium/large sessions
-  // keep the full kit when their admitted context can hold it. A local engine
-  // clamped below the full-roster floor enables this same safe diet
-  // automatically; GEZEL_MEESTER_TOOL_DIET=1 remains available for explicit
-  // prompt-cost experiments at larger windows.
+  // keep the full kit when their window can hold it; a smaller window caps
+  // every role the same way (see FULL_TOOL_ROSTER_MIN_WINDOW).
+  // GEZEL_MEESTER_TOOL_DIET=1 remains available for explicit prompt-cost
+  // experiments at larger windows.
   if (tier === 'medium' || tier === 'large') {
-    const diet = coordinatorToolDietCap(
-      role,
-      opts?.coordinatorToolDiet,
-      opts?.effectiveContextWindow,
-    );
+    const diet = coordinatorToolDietCap(role, coordinatorToolDiet);
     if (diet !== null) return diet;
   }
   // cloud / non-coordinator small+medium+large: uncapped — schema cost
@@ -1537,17 +1715,8 @@ export function toolCapForTierAndRole(
 function coordinatorToolDietCap(
   role: string | undefined,
   enabledOverride?: boolean,
-  effectiveContextWindow?: number,
 ): number | null {
-  // A 71-tool compact schema is ~98K chars before the chat template. On
-  // Qwen-family tokenizers the complete Meester prefix measures ~40K tokens,
-  // so a slot below 48K cannot both ingest it and retain useful generation
-  // headroom. The curated coordinator lists keep every orchestration tool the
-  // prompt depends on while shedding the incidental workspace/browser tail.
-  const contextRequiresDiet =
-    effectiveContextWindow !== undefined && effectiveContextWindow < 49_152;
-  const enabled =
-    enabledOverride ?? (process.env.GEZEL_MEESTER_TOOL_DIET === '1' || contextRequiresDiet);
+  const enabled = enabledOverride ?? process.env.GEZEL_MEESTER_TOOL_DIET === '1';
   if (!enabled) return null;
   return coordinatorPriorityLength(role);
 }

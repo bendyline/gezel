@@ -24,6 +24,21 @@ export interface ChatInstallSnapshot {
 
 type Listener<E> = (event: E) => void;
 
+/**
+ * Durable record of installs that were running, so one the app quit in the
+ * middle of starts again on the next launch. A record is written when an
+ * install starts and dropped when it finishes, fails, or the person cancels
+ * it; shutting down leaves it. See {@link ChatModelInstallRegistry.resumeJournaled}.
+ */
+export interface InstallJournal<O> {
+  list(): Promise<Array<{ id: string; opts: O; attempts: number }>>;
+  record(id: string, opts: O, attempts: number): Promise<void>;
+  forget(id: string): Promise<void>;
+}
+
+/** Launches in a row that may restart one install before it is left for the person. */
+export const MAX_INSTALL_RESUME_ATTEMPTS = 3;
+
 interface Entry<E> {
   snapshot: ChatInstallSnapshot;
   /** Most recent non-terminal event — replayed on subscribe so a late
@@ -34,6 +49,8 @@ interface Entry<E> {
   /** Live iterator, kept so `cancel()` can unwind the generator. */
   iterator: AsyncIterator<E> | null;
   cancelled: boolean;
+  /** Unwound by `clear()` at shutdown, which keeps its journal record. */
+  shuttingDown: boolean;
 }
 
 /**
@@ -69,6 +86,7 @@ export class ChatModelInstallRegistry<E extends ChatInstallEventBase, O> {
   private readonly run: (id: string, opts: O) => AsyncIterable<E>;
   private readonly onDone: ((id: string) => void) | undefined;
   private readonly finishedTtlMs: number;
+  private readonly journal: InstallJournal<O> | undefined;
 
   constructor(opts: {
     /** Label used in log lines only. */
@@ -81,11 +99,40 @@ export class ChatModelInstallRegistry<E extends ChatInstallEventBase, O> {
     onDone?: (id: string) => void;
     /** How long a finished entry stays observable (default {@link FINISHED_TTL_MS}). */
     finishedTtlMs?: number;
+    /** Where running installs are recorded so a relaunch resumes them. */
+    journal?: InstallJournal<O>;
   }) {
     this.engine = opts.engine;
     this.run = opts.run;
     this.onDone = opts.onDone;
     this.finishedTtlMs = opts.finishedTtlMs ?? FINISHED_TTL_MS;
+    this.journal = opts.journal;
+  }
+
+  /**
+   * Start again every install the journal says was running when the app last
+   * stopped. Quitting mid-download left a 9.5 GB `.partial` that waited for
+   * the person to find Resume in Settings (1.26339.116 release audit). Each
+   * relaunch counts as an attempt; past {@link MAX_INSTALL_RESUME_ATTEMPTS}
+   * the record is dropped and the download waits in Settings as before.
+   */
+  async resumeJournaled(): Promise<string[]> {
+    if (!this.journal) return [];
+    const resumed: string[] = [];
+    const records = await this.journal.list().catch(() => []);
+    for (const record of records) {
+      if (record.attempts >= MAX_INSTALL_RESUME_ATTEMPTS) {
+        log.info(
+          `[${this.engine}] not resuming "${record.id}": interrupted ${record.attempts} times`,
+        );
+        await this.journal.forget(record.id).catch(() => undefined);
+        continue;
+      }
+      if (this.start(record.id, record.opts, record.attempts + 1).alreadyRunning) continue;
+      log.info(`[${this.engine}] resuming install "${record.id}" after a restart`);
+      resumed.push(record.id);
+    }
+    return resumed;
   }
 
   /**
@@ -95,7 +142,7 @@ export class ChatModelInstallRegistry<E extends ChatInstallEventBase, O> {
    * a detached `void` task; the entry is claimed synchronously so callers
    * can subscribe without racing the first event.
    */
-  start(id: string, opts: O): { alreadyRunning: boolean } {
+  start(id: string, opts: O, attempts = 0): { alreadyRunning: boolean } {
     const existing = this.entries.get(id);
     if (existing && !existing.snapshot.finished) {
       return { alreadyRunning: true };
@@ -107,8 +154,12 @@ export class ChatModelInstallRegistry<E extends ChatInstallEventBase, O> {
       listeners: new Set(),
       iterator: null,
       cancelled: false,
+      shuttingDown: false,
     };
     this.entries.set(id, entry);
+    void this.journal?.record(id, opts, attempts).catch((err) => {
+      log.warn(`[${this.engine}] could not record install "${id}": ${String(err)}`);
+    });
     void this.consume(id, entry, opts);
     return { alreadyRunning: false };
   }
@@ -179,6 +230,7 @@ export class ChatModelInstallRegistry<E extends ChatInstallEventBase, O> {
     for (const entry of this.entries.values()) {
       if (!entry.snapshot.finished) {
         entry.cancelled = true;
+        entry.shuttingDown = true;
         void entry.iterator?.return?.(undefined as never);
       }
     }
@@ -240,6 +292,11 @@ export class ChatModelInstallRegistry<E extends ChatInstallEventBase, O> {
         this.broadcast(entry, errorEvent);
       }
       entry.snapshot.finished = true;
+      // Finished, failed or cancelled by the person: nothing to resume.
+      // A shutdown keeps the record so the next launch picks it up.
+      if (!entry.shuttingDown) {
+        void this.journal?.forget(id).catch(() => undefined);
+      }
       const timer = setTimeout(() => {
         if (this.entries.get(id) === entry) this.entries.delete(id);
       }, this.finishedTtlMs);

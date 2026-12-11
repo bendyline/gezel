@@ -14,6 +14,10 @@ const THREAD_UNCHANGED = 'Your thread is unchanged.';
 export const CONDENSED_TOOL_OUTPUT_NOTICE =
   'Condensed this turn’s older tool output to stay inside the context window. The most recent results are untouched.';
 
+/** A long turn's older steps were replaced by a short record of them. */
+export const FOLDED_TURN_STEPS_NOTICE =
+  'This request ran long, so the model now sees a short record of its earlier steps in place of their full output. The most recent steps are untouched.';
+
 /** A tool result too large for the window was cut before the model read it. */
 export const TRIMMED_TOOL_RESULT_NOTICE =
   'A tool result was too large for the context window, so the model was given the start of it.';
@@ -35,6 +39,7 @@ export function isContextMaintenanceNotice(message: string): boolean {
   return (
     message.startsWith(AUTO_COMPACTED_PREFIX) ||
     message === CONDENSED_TOOL_OUTPUT_NOTICE ||
+    message === FOLDED_TURN_STEPS_NOTICE ||
     message === TRIMMED_TOOL_RESULT_NOTICE ||
     message === HISTORY_TRIMMED_NOTICE ||
     (message.startsWith(SHORTENED_PREFIX) && message.endsWith(THREAD_UNCHANGED))

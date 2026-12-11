@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import {
   type ChatMessage,
   type ChatSession,
@@ -6,6 +7,7 @@ import {
   nowIso,
 } from '@bendyline/gezel';
 import { beginPerfWork } from '@bendyline/gezel-inference/internal/perf/responsiveness';
+import { globalIndexDbFile } from '@bendyline/gezel/paths';
 import type { DocumentChangeEvent, SessionChangeEvent, Store } from '../fs/store.js';
 import type { HistoryManager } from '../history/manager.js';
 import { HISTORY_BACKFILL_META_KEY, openGlobalCollection } from './global-index.js';
@@ -40,6 +42,8 @@ const DEBOUNCE_MS = 3_000;
  */
 const SESSION_QUIET_MS = 15_000;
 const SESSION_MAX_WAIT_MS = 120_000;
+/** A kept flush connection closes after this long without a flush. */
+const FLUSH_CONNECTION_IDLE_MS = 60_000;
 const STARTUP_DELAY_MS = 15_000;
 const RECONCILE_INTERVAL_MS = 6 * 60 * 60_000;
 const MAX_TRANSCRIPT_CHUNK_CHARS = 4_000;
@@ -81,6 +85,15 @@ export class GlobalIndexManager {
   private flushQueued = false;
   private reconciling = false;
   private stopped = false;
+  /**
+   * Connections the flushes keep between runs. Opening applies the schema and
+   * closing checkpoints and fsyncs the WAL, all on the main thread; once per
+   * flush, with a model streaming its weights from the same disk, that held
+   * the API thread for seconds at a time (1.26339.116 release audit). They
+   * close after a quiet minute, so the file is checkpointed and deletable.
+   */
+  private readonly flushConnections = new Map<'sessions' | 'history', IndexStore>();
+  private idleCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(opts: GlobalIndexManagerOptions) {
     this.store = opts.store;
@@ -104,6 +117,7 @@ export class GlobalIndexManager {
 
   stop(): void {
     this.stopped = true;
+    this.closeFlushConnections();
     if (this.flushTimer) clearTimeout(this.flushTimer);
     if (this.startupTimer) clearTimeout(this.startupTimer);
     if (this.reconcileTimer) clearInterval(this.reconcileTimer);
@@ -259,6 +273,9 @@ export class GlobalIndexManager {
       await this.flush();
     } finally {
       this.reconciling = false;
+      // Reconcile is the self-heal for a wiped or replaced database: what it
+      // repaired is checkpointed now, and the next flush opens the file anew.
+      this.closeFlushConnections();
     }
   }
 
@@ -272,12 +289,54 @@ export class GlobalIndexManager {
     };
   }
 
+  /** The kept connection for a flush, opened on first use. */
+  private async flushConnection(collection: 'sessions' | 'history'): Promise<IndexStore | null> {
+    if (this.idleCloseTimer) clearTimeout(this.idleCloseTimer);
+    this.idleCloseTimer = setTimeout(() => this.closeFlushConnections(), FLUSH_CONNECTION_IDLE_MS);
+    unref(this.idleCloseTimer);
+    const kept = this.flushConnections.get(collection);
+    // Removed under it (storage cleanup on macOS or Linux, where an open file
+    // can be unlinked): a kept connection would write into the orphan.
+    if (kept && existsSync(globalIndexDbFile(this.store.homePath))) return kept;
+    if (kept) this.dropFlushConnection(collection);
+    const index = await openGlobalCollection(this.store.homePath, collection, {
+      throwOnBusy: true,
+    });
+    if (index) this.flushConnections.set(collection, index);
+    return index;
+  }
+
+  /** Drop a kept connection after a failure, so the next flush opens a fresh one. */
+  private dropFlushConnection(collection: 'sessions' | 'history'): void {
+    const kept = this.flushConnections.get(collection);
+    this.flushConnections.delete(collection);
+    try {
+      kept?.close();
+    } catch {
+      // Already broken; the next flush opens a new one.
+    }
+  }
+
+  private closeFlushConnections(): void {
+    if (this.idleCloseTimer) clearTimeout(this.idleCloseTimer);
+    this.idleCloseTimer = null;
+    if (this.flushing) {
+      // A flush is using them; it re-arms the timer when it next runs.
+      this.idleCloseTimer = setTimeout(
+        () => this.closeFlushConnections(),
+        FLUSH_CONNECTION_IDLE_MS,
+      );
+      unref(this.idleCloseTimer);
+      return;
+    }
+    for (const collection of [...this.flushConnections.keys()])
+      this.dropFlushConnection(collection);
+  }
+
   // ── sessions ───────────────────────────────────────────────────────────
 
   private async flushSessions(batch: SessionChangeEvent[]): Promise<void> {
-    const index = await openGlobalCollection(this.store.homePath, 'sessions', {
-      throwOnBusy: true,
-    });
+    const index = await this.flushConnection('sessions');
     if (!index) return;
     try {
       for (const ev of batch) {
@@ -293,8 +352,9 @@ export class GlobalIndexManager {
         }
         this.indexSession(index, session);
       }
-    } finally {
-      index.close();
+    } catch (error) {
+      this.dropFlushConnection('sessions');
+      throw error;
     }
   }
 
@@ -356,12 +416,13 @@ export class GlobalIndexManager {
   // ── history ────────────────────────────────────────────────────────────
 
   private async flushHistory(batch: HistoryEvent[]): Promise<void> {
-    const index = await openGlobalCollection(this.store.homePath, 'history', { throwOnBusy: true });
+    const index = await this.flushConnection('history');
     if (!index) return;
     try {
       index.putHistoryEvents(batch);
-    } finally {
-      index.close();
+    } catch (error) {
+      this.dropFlushConnection('history');
+      throw error;
     }
   }
 

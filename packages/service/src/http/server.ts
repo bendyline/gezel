@@ -98,6 +98,7 @@ import { mlxRoutes } from './routes/mlx.js';
 import { modelFitnessRoutes } from './routes/model-fitness.js';
 import { modelImportRoutes } from './routes/model-imports.js';
 import { modelMigrationRoutes } from './routes/model-migrations.js';
+import { modelServerRoutes } from './routes/model-servers.js';
 import { modelsRoutes } from './routes/models.js';
 import { molenRoutes } from './routes/molen.js';
 import { nightShiftRoutes } from './routes/night-shift.js';
@@ -194,7 +195,12 @@ import {
   sessionRouteGuard,
   teamRouteGuard,
 } from './scope-guard.js';
-import { staticUiRoutes } from './static-ui.js';
+import {
+  SQUISQ_FONTS_PATH,
+  squisqFontRoutes,
+  squisqFormatsFontsDir,
+  staticUiRoutes,
+} from './static-ui.js';
 
 interface BuildAppOptions {
   onUnexpectedHttpError?: UnexpectedHttpErrorHandler;
@@ -610,6 +616,7 @@ export function buildApp(baseCtx: ServiceContext, options: BuildAppOptions = {})
   app.route('/api/credentials', credentialRoutes(ctx));
   // Bring-your-own OAuth apps (per-provider client id + keychain secret).
   app.route('/api/oauth-clients', oauthClientRoutes(ctx));
+  app.route('/api/model-servers', modelServerRoutes(ctx));
   app.route('/api/memory', memoryRoutes(ctx));
   app.route(
     '/api/projects',
@@ -932,6 +939,9 @@ export function buildApp(baseCtx: ServiceContext, options: BuildAppOptions = {})
   // serve it at `/`. Otherwise return a friendly placeholder so browsers
   // hitting the daemon directly see something sensible.
   if (ctx.uiDir) {
+    const squisqFonts = squisqFormatsFontsDir();
+    if (squisqFonts) app.route(SQUISQ_FONTS_PATH, squisqFontRoutes(squisqFonts));
+    else httpLog.warn('@bendyline/squisq-formats fonts not found; PDF export in the app will fail');
     app.route('/', staticUiRoutes(ctx.uiDir));
   } else {
     app.get('/', (c) =>

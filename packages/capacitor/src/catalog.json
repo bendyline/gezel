@@ -1,6 +1,6 @@
 {
   "package": "@bendyline/gilde",
-  "version": "0.3.18",
+  "version": "0.3.20",
   "models": [
     {
       "name": "Qwen 3.5 (0.8B, Q4)",
@@ -18,18 +18,115 @@
       },
       "licenseClass": "open",
       "docbench": {
-        "score": 42.7,
-        "band": 7,
-        "version": "0.2.1",
+        "score": 47.3,
+        "band": 8,
+        "version": "0.5.1",
         "families": {
-          "review": 20.2,
-          "writing": 56,
-          "visuals": 31.9,
-          "presentations": 70,
-          "study": 46.3,
-          "narration": 66.5
+          "review": 18,
+          "writing": 60.1,
+          "visuals": 47.3,
+          "presentations": 69.7,
+          "study": 50.4,
+          "narration": 76.1
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 0.7,
+          "topP": 0.8,
+          "topK": 20,
+          "minP": 0
+        },
+        "samplingWhenThinking": {
+          "temperature": 0.6,
+          "topP": 0.95
+        },
+        "reasoning": {
+          "thinkingBudget": 2048,
+          "enableThinking": true
+        },
+        "promptTags": {
+          "enableThinkingTag": "/think",
+          "disableThinkingTag": "/no_think"
+        },
+        "engine": {
+          "llamaCpp": {
+            "spec": {
+              "mtp": true,
+              "nMax": 4
+            }
+          }
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 0.5,
+              "topP": 0.9,
+              "topK": 20,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.3,
+              "topP": 0.9,
+              "topK": 10,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.7,
+              "topP": 0.8,
+              "topK": 20,
+              "repetitionPenalty": 1.1
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 0.9,
+              "topP": 0.95,
+              "topK": 40,
+              "repetitionPenalty": 1.1
+            }
+          }
+        }
+      },
+      "reasoningFormat": "think",
+      "style": {
+        "family": "qwen",
+        "reasoningFormat": "think",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "reasoning.strip-think-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-full",
+        "fabrication.detect-past-tense-no-tools",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        {
+          "id": "turn.continuation-budget",
+          "config": {
+            "count": 4
+          }
+        },
+        "turn.ollama-num-predict-bumped",
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "prompt.prefer-writefile-edits",
+        "prompt.derive-by-execution"
+      ],
+      "parameterSize": "0.8B"
     },
     {
       "name": "MiniCPM5 (1B, Q4)",
@@ -47,18 +144,97 @@
       },
       "licenseClass": "open",
       "docbench": {
-        "score": 37.3,
-        "band": 8,
-        "version": "0.2.1",
+        "score": 40.6,
+        "band": 9,
+        "version": "0.5.1",
         "families": {
-          "review": 14.4,
-          "writing": 54,
-          "visuals": 32.3,
-          "presentations": 63,
-          "study": 33.6,
-          "narration": 47.5
+          "review": 6.5,
+          "writing": 57.8,
+          "visuals": 43.9,
+          "presentations": 68.1,
+          "study": 38,
+          "narration": 65.6
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 0.7,
+          "topP": 0.95,
+          "minP": 0
+        },
+        "samplingWhenThinking": {
+          "temperature": 0.9,
+          "topP": 0.95,
+          "minP": 0
+        },
+        "reasoning": {
+          "thinkingBudget": 2048,
+          "enableThinking": true
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 0.9,
+              "topP": 0.95,
+              "minP": 0
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 0.9,
+              "topP": 0.95,
+              "minP": 0
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "minP": 0
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.7,
+              "topP": 0.95,
+              "minP": 0
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "minP": 0
+            }
+          }
+        }
+      },
+      "reasoningFormat": "think",
+      "style": {
+        "family": "other",
+        "reasoningFormat": "think",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "reasoning.strip-think-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-full",
+        "fabrication.detect-past-tense-no-tools",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        {
+          "id": "turn.continuation-budget",
+          "config": {
+            "count": 4
+          }
+        },
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "prompt.prefer-writefile-edits",
+        "prompt.derive-by-execution"
+      ],
+      "parameterSize": "1B"
     },
     {
       "name": "LFM3 (1.7B, Q4)",
@@ -76,18 +252,98 @@
       },
       "licenseClass": "custom-restricted",
       "docbench": {
-        "score": 55.2,
-        "band": 5,
-        "version": "0.2.1",
+        "score": 62.7,
+        "band": 6,
+        "version": "0.5.1",
         "families": {
-          "review": 30.1,
-          "writing": 67.5,
-          "visuals": 70.1,
-          "presentations": 75.5,
-          "study": 57.2,
-          "narration": 12.6
+          "review": 36.7,
+          "writing": 78.4,
+          "visuals": 69.6,
+          "presentations": 73.4,
+          "study": 67.2,
+          "narration": 51.5
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 0.1,
+          "topK": 50,
+          "repetitionPenalty": 1
+        },
+        "reasoning": {
+          "thinkingBudget": 2048,
+          "enableThinking": true
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 0.1,
+              "topP": 0.95,
+              "topK": 50,
+              "repetitionPenalty": 1
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 0.1,
+              "topP": 0.9,
+              "topK": 50,
+              "repetitionPenalty": 1
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.05,
+              "topP": 0.9,
+              "topK": 20,
+              "repetitionPenalty": 1
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.1,
+              "topP": 0.95,
+              "topK": 50,
+              "repetitionPenalty": 1
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 0.3,
+              "topP": 0.95,
+              "topK": 50,
+              "repetitionPenalty": 1.05
+            }
+          }
+        }
+      },
+      "reasoningFormat": "think",
+      "style": {
+        "family": "other",
+        "reasoningFormat": "think",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "reasoning.strip-think-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-full",
+        "fabrication.detect-past-tense-no-tools",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        {
+          "id": "turn.continuation-budget",
+          "config": {
+            "count": 4
+          }
+        },
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "prompt.prefer-writefile-edits",
+        "prompt.derive-by-execution",
+        "prompt.retrieval-first"
+      ],
+      "parameterSize": "1.7B"
     },
     {
       "name": "Qwen 3.5 (2B, Q4)",
@@ -105,18 +361,115 @@
       },
       "licenseClass": "open",
       "docbench": {
-        "score": 55.5,
-        "band": 5,
-        "version": "0.2.1",
+        "score": 62,
+        "band": 6,
+        "version": "0.5.1",
         "families": {
-          "review": 30.2,
-          "writing": 74,
-          "visuals": 50.5,
-          "presentations": 74.9,
-          "study": 55.5,
-          "narration": 71.3
+          "review": 37.1,
+          "writing": 75.7,
+          "visuals": 63.3,
+          "presentations": 74.8,
+          "study": 63.7,
+          "narration": 82.7
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 0.7,
+          "topP": 0.8,
+          "topK": 20,
+          "minP": 0
+        },
+        "samplingWhenThinking": {
+          "temperature": 0.6,
+          "topP": 0.95
+        },
+        "reasoning": {
+          "thinkingBudget": 2048,
+          "enableThinking": true
+        },
+        "promptTags": {
+          "enableThinkingTag": "/think",
+          "disableThinkingTag": "/no_think"
+        },
+        "engine": {
+          "llamaCpp": {
+            "spec": {
+              "mtp": true,
+              "nMax": 4
+            }
+          }
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 0.5,
+              "topP": 0.9,
+              "topK": 20,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.3,
+              "topP": 0.9,
+              "topK": 10,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.7,
+              "topP": 0.8,
+              "topK": 20,
+              "repetitionPenalty": 1.1
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 0.9,
+              "topP": 0.95,
+              "topK": 40,
+              "repetitionPenalty": 1.1
+            }
+          }
+        }
+      },
+      "reasoningFormat": "think",
+      "style": {
+        "family": "qwen",
+        "reasoningFormat": "think",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "reasoning.strip-think-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-full",
+        "fabrication.detect-past-tense-no-tools",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        {
+          "id": "turn.continuation-budget",
+          "config": {
+            "count": 4
+          }
+        },
+        "turn.ollama-num-predict-bumped",
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "prompt.prefer-writefile-edits",
+        "prompt.derive-by-execution"
+      ],
+      "parameterSize": "2B"
     },
     {
       "name": "MiniCPM5 (2B, Q4)",
@@ -134,18 +487,102 @@
       },
       "licenseClass": "open",
       "docbench": {
-        "score": 59.3,
-        "band": 5,
-        "version": "0.2.1",
+        "score": 62.7,
+        "band": 6,
+        "version": "0.5.1",
         "families": {
-          "review": 34.6,
-          "writing": 74.2,
-          "visuals": 60.1,
-          "presentations": 75.2,
-          "study": 59,
-          "narration": 74.9
+          "review": 26.1,
+          "writing": 79.3,
+          "visuals": 74,
+          "presentations": 73.7,
+          "study": 66.9,
+          "narration": 83.3
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 1,
+          "topP": 0.95,
+          "minP": 0
+        },
+        "samplingWhenThinking": {
+          "temperature": 1,
+          "topP": 0.95,
+          "minP": 0
+        },
+        "reasoning": {
+          "thinkingBudget": 2048,
+          "enableThinking": true
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "minP": 0,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "minP": 0,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "minP": 0,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.7,
+              "topP": 0.95,
+              "minP": 0,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "minP": 0,
+              "repetitionPenalty": 1.05
+            }
+          }
+        }
+      },
+      "reasoningFormat": "think",
+      "style": {
+        "family": "other",
+        "reasoningFormat": "think",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "reasoning.strip-think-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-full",
+        "fabrication.detect-past-tense-no-tools",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        {
+          "id": "turn.continuation-budget",
+          "config": {
+            "count": 4
+          }
+        },
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "prompt.prefer-writefile-edits",
+        "prompt.derive-by-execution"
+      ],
+      "parameterSize": "2B"
     },
     {
       "name": "LFM2.5 (2.6B, Q4)",
@@ -163,18 +600,104 @@
       },
       "licenseClass": "custom-restricted",
       "docbench": {
-        "score": 46.6,
-        "band": 7,
-        "version": "0.2.1",
+        "score": 65.5,
+        "band": 5,
+        "version": "0.5.1",
         "families": {
-          "review": 40.4,
-          "writing": 71.5,
-          "visuals": 50.3,
-          "presentations": 0,
-          "study": 57.2,
-          "narration": 0
+          "review": 38.4,
+          "writing": 81.2,
+          "visuals": 68.8,
+          "presentations": 75.2,
+          "study": 69,
+          "narration": 79.9
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 0.1,
+          "topK": 50,
+          "repetitionPenalty": 1.1
+        },
+        "reasoning": {
+          "thinkingBudget": 2048,
+          "enableThinking": true
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 0.1,
+              "topP": 0.95,
+              "topK": 50,
+              "repetitionPenalty": 1.1
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 0.1,
+              "topP": 0.9,
+              "topK": 50,
+              "repetitionPenalty": 1.1
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.05,
+              "topP": 0.9,
+              "topK": 20,
+              "repetitionPenalty": 1.1
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.1,
+              "topP": 0.95,
+              "topK": 50,
+              "repetitionPenalty": 1.1
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 0.3,
+              "topP": 0.95,
+              "topK": 50,
+              "repetitionPenalty": 1.05
+            }
+          }
+        }
+      },
+      "reasoningFormat": "think",
+      "style": {
+        "family": "other",
+        "reasoningFormat": "think",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "reasoning.strip-think-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-full",
+        "fabrication.detect-past-tense-no-tools",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        {
+          "id": "turn.continuation-budget",
+          "config": {
+            "count": 4
+          }
+        },
+        "turn.ollama-num-predict-bumped",
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "prompt.prefer-writefile-edits",
+        "prompt.derive-by-execution",
+        {
+          "id": "prompt.native-tool-call-format",
+          "config": {
+            "example": "<|tool_call_start|>[write_file(path='notes.md', content='hello')]<|tool_call_end|>"
+          }
+        }
+      ],
+      "parameterSize": "2.6B"
     },
     {
       "name": "Llama 3.2 (3B, Q4)",
@@ -192,18 +715,79 @@
       },
       "licenseClass": "custom-restricted",
       "docbench": {
-        "score": 53.6,
-        "band": 6,
-        "version": "0.2.1",
+        "score": 55.9,
+        "band": 7,
+        "version": "0.5.1",
         "families": {
-          "review": 32.4,
-          "writing": 66.1,
-          "visuals": 56.3,
-          "presentations": 63.8,
-          "study": 52.9,
-          "narration": 67.7
+          "review": 27.3,
+          "writing": 68,
+          "visuals": 66,
+          "presentations": 62.5,
+          "study": 57.1,
+          "narration": 80.3
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 0.6,
+          "topP": 0.9
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 0.5,
+              "topP": 0.9,
+              "topK": 40,
+              "repetitionPenalty": 1.1
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 0.4,
+              "topP": 0.9,
+              "topK": 40,
+              "repetitionPenalty": 1.1
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.2,
+              "topP": 0.9,
+              "topK": 20,
+              "repetitionPenalty": 1.1
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.9,
+              "topK": 40,
+              "repetitionPenalty": 1.1
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 0.9,
+              "topP": 0.95,
+              "topK": 50,
+              "repetitionPenalty": 1.05
+            }
+          }
+        }
+      },
+      "reasoningFormat": "none",
+      "style": {
+        "family": "llama",
+        "reasoningFormat": "none",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "fabrication.detect-past-tense-no-tools",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields"
+      ],
+      "parameterSize": "3B"
     },
     {
       "name": "Granite 4.2 (3B, Q4)",
@@ -221,18 +805,128 @@
       },
       "licenseClass": "open",
       "docbench": {
-        "score": 58.7,
+        "score": 67.2,
         "band": 5,
-        "version": "0.2.1",
+        "version": "0.5.1",
         "families": {
-          "review": 33.5,
-          "writing": 73.6,
-          "visuals": 59.6,
-          "presentations": 77.8,
-          "study": 59,
-          "narration": 67
+          "review": 44.1,
+          "writing": 78.8,
+          "visuals": 72.5,
+          "presentations": 76.9,
+          "study": 67.3,
+          "narration": 83.4
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 1,
+          "topP": 0.95,
+          "maxTokens": 8192
+        },
+        "samplingWhenThinking": {
+          "temperature": 1,
+          "topP": 0.95
+        },
+        "reasoning": {
+          "thinkingBudget": 8192,
+          "enableThinking": true
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "maxTokens": 8192
+            },
+            "reasoning": {
+              "thinkingBudget": 8192,
+              "enableThinking": true
+            }
+          },
+          "thinking-deep": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "maxTokens": 16384
+            },
+            "reasoning": {
+              "thinkingBudget": 12288,
+              "enableThinking": true
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "maxTokens": 16384
+            },
+            "reasoning": {
+              "thinkingBudget": 8192,
+              "enableThinking": true
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "maxTokens": 8192,
+              "seed": 0
+            },
+            "reasoning": {
+              "thinkingBudget": 8192,
+              "enableThinking": true
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "maxTokens": 8192
+            },
+            "reasoning": {
+              "enableThinking": false
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "maxTokens": 8192
+            },
+            "reasoning": {
+              "enableThinking": false
+            }
+          }
+        }
+      },
+      "reasoningFormat": "think",
+      "style": {
+        "family": "granite",
+        "reasoningFormat": "think",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "reasoning.strip-think-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-full",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        "fabrication.detect-past-tense-no-tools",
+        "fabrication.detect-claim-without-tool",
+        "prompt.retrieval-first",
+        {
+          "id": "turn.continuation-budget",
+          "config": {
+            "count": 4
+          }
+        },
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "prompt.prefer-writefile-edits",
+        "prompt.derive-by-execution"
+      ],
+      "parameterSize": "3B"
     },
     {
       "name": "Gemma 4 (E2B, Q4)",
@@ -250,18 +944,135 @@
       },
       "licenseClass": "open",
       "docbench": {
-        "score": 63.7,
-        "band": 4,
-        "version": "0.2.1",
+        "score": 68.3,
+        "band": 5,
+        "version": "0.5.1",
         "families": {
-          "review": 40,
-          "writing": 74.3,
-          "visuals": 69,
-          "presentations": 80.3,
-          "study": 64.9,
-          "narration": 71.6
+          "review": 44,
+          "writing": 78.2,
+          "visuals": 77.5,
+          "presentations": 82,
+          "study": 67.7,
+          "narration": 78.5
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 1,
+          "topP": 0.95,
+          "topK": 64,
+          "repetitionPenalty": 1.1,
+          "repetitionContext": 20
+        },
+        "reasoning": {
+          "thinkingBudget": 96
+        },
+        "engine": {
+          "llamaCpp": {
+            "spec": {
+              "mtp": true,
+              "nMax": 4
+            }
+          }
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 0.8,
+              "topP": 0.95,
+              "topK": 64,
+              "repetitionPenalty": 1.1,
+              "repetitionContext": 64,
+              "dry": {
+                "multiplier": 0.8,
+                "base": 1.75,
+                "allowedLength": 2
+              }
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.9,
+              "topK": 40,
+              "repetitionPenalty": 1.05,
+              "repetitionContext": 64,
+              "dry": {
+                "multiplier": 0.8,
+                "base": 1.75,
+                "allowedLength": 2
+              }
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.3,
+              "topP": 0.9,
+              "topK": 20,
+              "seed": 0,
+              "repetitionPenalty": 1.05,
+              "repetitionContext": 64,
+              "dry": {
+                "multiplier": 0.8,
+                "base": 1.75,
+                "allowedLength": 2
+              }
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.7,
+              "topP": 0.95,
+              "topK": 64,
+              "repetitionPenalty": 1.1,
+              "repetitionContext": 64,
+              "dry": {
+                "multiplier": 0.8,
+                "base": 1.75,
+                "allowedLength": 2
+              }
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 1.1,
+              "topP": 0.95,
+              "topK": 64,
+              "repetitionPenalty": 1,
+              "repetitionContext": 20
+            }
+          }
+        }
+      },
+      "reasoningFormat": "channel",
+      "style": {
+        "family": "gemma",
+        "reasoningFormat": "channel",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "reasoning.strip-channel-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-full",
+        "fabrication.detect-past-tense-no-tools",
+        "fabrication.detect-claim-without-tool",
+        "turn.auto-acknowledge-tool-errors",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        {
+          "id": "turn.continuation-budget",
+          "config": {
+            "count": 4
+          }
+        },
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "parse.gemma-special-token",
+        "prompt.prefer-writefile-edits",
+        "prompt.derive-by-execution"
+      ],
+      "parameterSize": "2.3B"
     },
     {
       "name": "Nanbeige 4.2 (3B, Q4)",
@@ -290,7 +1101,219 @@
           "study": 69.3,
           "narration": 78.9
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 0.6,
+          "topP": 0.95,
+          "topK": 20,
+          "maxTokens": 16384
+        },
+        "samplingWhenThinking": {
+          "temperature": 0.6,
+          "topP": 0.95,
+          "topK": 20
+        },
+        "reasoning": {
+          "thinkingBudget": 8192,
+          "enableThinking": true
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 16384
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 16384
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 16384
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 8192
+            },
+            "reasoning": {
+              "enableThinking": false
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 8192
+            },
+            "reasoning": {
+              "enableThinking": false
+            }
+          }
+        }
+      },
+      "reasoningFormat": "think",
+      "style": {
+        "family": "other",
+        "reasoningFormat": "think",
+        "toolCallFormat": "hermes"
+      },
+      "behaviors": [
+        "provider.merge-system-messages",
+        "reasoning.strip-think-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-full",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        "fabrication.detect-past-tense-no-tools",
+        "prompt.retrieval-first",
+        {
+          "id": "turn.continuation-budget",
+          "config": {
+            "count": 4
+          }
+        },
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "prompt.prefer-writefile-edits"
+      ],
+      "parameterSize": "3B"
+    },
+    {
+      "name": "FrogNano 2609 (4B, Q4)",
+      "license": "Apache-2.0",
+      "approxSizeBytes": 2797526816,
+      "contextWindow": 131072,
+      "source": {
+        "catalogId": "frognano-4b-2609-q4",
+        "catalogVersion": "1.0.0",
+        "sourceId": "bundled",
+        "huggingfaceRepo": "bartowski/FrogNano-4B-2609-GGUF",
+        "revision": "dfbb801e04ddf045ffd245b9f1a546ed0c7d960f",
+        "filename": "FrogNano-4B-2609-Q4_K_M.gguf",
+        "sha256": "01fba00c57e2976399ae4947f0b4fdde4623d3e410a435bf2ae39ddf164e9b0a"
+      },
+      "licenseClass": "open",
+      "tuning": {
+        "sampling": {
+          "temperature": 0.6,
+          "topP": 0.95,
+          "topK": 20,
+          "minP": 0,
+          "maxTokens": 8192,
+          "repetitionPenalty": 1
+        },
+        "samplingWhenThinking": {
+          "temperature": 0.6,
+          "topP": 0.95
+        },
+        "reasoning": {
+          "thinkingBudget": 4096,
+          "enableThinking": true
+        },
+        "promptTags": {
+          "enableThinkingTag": "/think",
+          "disableThinkingTag": "/no_think"
+        },
+        "engine": {
+          "llamaCpp": {
+            "spec": {
+              "mtp": true,
+              "nMax": 4
+            }
+          }
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 8192,
+              "repetitionPenalty": 1
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 8192,
+              "repetitionPenalty": 1
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 8192,
+              "repetitionPenalty": 1
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.7,
+              "topP": 0.8,
+              "topK": 20,
+              "maxTokens": 8192,
+              "repetitionPenalty": 1
+            },
+            "reasoning": {
+              "enableThinking": false
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 0.9,
+              "topP": 0.95,
+              "topK": 40,
+              "maxTokens": 8192,
+              "repetitionPenalty": 1
+            },
+            "reasoning": {
+              "enableThinking": false
+            }
+          }
+        }
+      },
+      "reasoningFormat": "think",
+      "style": {
+        "family": "qwen",
+        "reasoningFormat": "think",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "provider.merge-system-messages",
+        "reasoning.strip-think-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-condensed",
+        "fabrication.detect-past-tense-no-tools",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "prompt.prefer-writefile-edits",
+        "prompt.derive-by-execution"
+      ],
+      "parameterSize": "4B"
     },
     {
       "name": "Qwen 3.5 (4B, Q4)",
@@ -308,18 +1331,110 @@
       },
       "licenseClass": "open",
       "docbench": {
-        "score": 70.7,
-        "band": 3,
-        "version": "0.2.1",
+        "score": 73.7,
+        "band": 4,
+        "version": "0.5.1",
         "families": {
-          "review": 46.5,
-          "writing": 84.8,
-          "visuals": 77,
-          "presentations": 85.5,
-          "study": 66.7,
-          "narration": 78.9
+          "review": 54.8,
+          "writing": 87.3,
+          "visuals": 74.4,
+          "presentations": 84.1,
+          "study": 70.4,
+          "narration": 86.6
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 0.7,
+          "topP": 0.8,
+          "topK": 20,
+          "minP": 0
+        },
+        "samplingWhenThinking": {
+          "temperature": 0.6,
+          "topP": 0.95
+        },
+        "reasoning": {
+          "thinkingBudget": 2048,
+          "enableThinking": true
+        },
+        "promptTags": {
+          "enableThinkingTag": "/think",
+          "disableThinkingTag": "/no_think"
+        },
+        "engine": {
+          "llamaCpp": {
+            "spec": {
+              "mtp": true,
+              "nMax": 4
+            }
+          }
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 0.5,
+              "topP": 0.9,
+              "topK": 20,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.3,
+              "topP": 0.9,
+              "topK": 10,
+              "repetitionPenalty": 1.05
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.7,
+              "topP": 0.8,
+              "topK": 20,
+              "repetitionPenalty": 1.1
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 0.9,
+              "topP": 0.95,
+              "topK": 40,
+              "repetitionPenalty": 1.1
+            }
+          }
+        }
+      },
+      "reasoningFormat": "think",
+      "style": {
+        "family": "qwen",
+        "reasoningFormat": "think",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "provider.merge-system-messages",
+        "reasoning.strip-think-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-condensed",
+        "fabrication.detect-past-tense-no-tools",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        "turn.ollama-num-predict-bumped",
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "prompt.prefer-writefile-edits",
+        "prompt.derive-by-execution"
+      ],
+      "parameterSize": "4B"
     },
     {
       "name": "Spark-X2.6 (4B, Q4)",
@@ -337,18 +1452,102 @@
       },
       "licenseClass": "open",
       "docbench": {
-        "score": 64.6,
+        "score": 69.2,
         "band": 4,
-        "version": "0.3.0",
+        "version": "0.5.1",
         "families": {
-          "review": 31.4,
+          "review": 41.8,
           "writing": 83.7,
-          "visuals": 65.7,
-          "presentations": 81.6,
-          "study": 69.8,
-          "narration": 81.7
+          "visuals": 74.3,
+          "presentations": 81,
+          "study": 70.6,
+          "narration": 86.5
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 1,
+          "topP": 0.95,
+          "maxTokens": 16384
+        },
+        "samplingWhenThinking": {
+          "temperature": 1,
+          "topP": 0.95
+        },
+        "reasoning": {
+          "thinkingBudget": 8192,
+          "enableThinking": true
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "maxTokens": 16384
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "maxTokens": 16384
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "maxTokens": 16384
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.7,
+              "topP": 0.95,
+              "maxTokens": 8192
+            },
+            "reasoning": {
+              "enableThinking": false
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "maxTokens": 8192
+            },
+            "reasoning": {
+              "enableThinking": false
+            }
+          }
+        }
+      },
+      "reasoningFormat": "think",
+      "style": {
+        "family": "other",
+        "reasoningFormat": "think",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "reasoning.strip-think-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-full",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        "fabrication.detect-past-tense-no-tools",
+        "prompt.retrieval-first",
+        {
+          "id": "turn.continuation-budget",
+          "config": {
+            "count": 4
+          }
+        },
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "prompt.prefer-writefile-edits"
+      ],
+      "parameterSize": "4B"
     },
     {
       "name": "Gemma 4 (E4B, Q4)",
@@ -366,18 +1565,123 @@
       },
       "licenseClass": "open",
       "docbench": {
-        "score": 72.6,
-        "band": 2,
-        "version": "0.2.1",
+        "score": 77.5,
+        "band": 3,
+        "version": "0.5.1",
         "families": {
-          "review": 52.3,
+          "review": 62.8,
           "writing": 85.8,
-          "visuals": 73.6,
-          "presentations": 85.7,
-          "study": 69.4,
-          "narration": 86.4
+          "visuals": 82.6,
+          "presentations": 87.2,
+          "study": 71.3,
+          "narration": 88.2
         }
-      }
+      },
+      "tuning": {
+        "sampling": {
+          "temperature": 1,
+          "topP": 0.95,
+          "topK": 64,
+          "maxTokens": 8192,
+          "repetitionPenalty": 1.1,
+          "repetitionContext": 20
+        },
+        "reasoning": {
+          "thinkingBudget": 2048,
+          "enableThinking": true
+        },
+        "engine": {
+          "llamaCpp": {
+            "spec": {
+              "mtp": true,
+              "nMax": 4
+            }
+          }
+        },
+        "taskStrategy": {
+          "strategy": "outcome",
+          "procedure": "none",
+          "review": "fresh",
+          "basis": "Strategy benchmark rounds 1 and 2: outcome without the recipe beat stepwise on contract score (+0.10) and judged quality (+0.85) at a third of the wall time. Fresh review: read-only confirmation 2026-11-12 (54 trials), blind comparison +0.19 [+0.02, +0.36], 1 regression, 2 rescues, no reviewer edits; self-review did nothing (+0.01)."
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 0.9,
+              "topP": 0.95,
+              "topK": 64,
+              "maxTokens": 8192,
+              "repetitionPenalty": 1.1,
+              "repetitionContext": 20
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 0.3,
+              "topP": 0.9,
+              "topK": 40,
+              "maxTokens": 12288,
+              "repetitionPenalty": 1.1,
+              "repetitionContext": 32
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.3,
+              "topP": 0.9,
+              "topK": 20,
+              "maxTokens": 4096,
+              "seed": 0,
+              "repetitionPenalty": 1.1,
+              "repetitionContext": 20
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.8,
+              "topP": 0.9,
+              "topK": 40,
+              "maxTokens": 4096,
+              "repetitionPenalty": 1.1,
+              "repetitionContext": 20
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "topK": 80,
+              "maxTokens": 8192,
+              "repetitionPenalty": 1.1,
+              "repetitionContext": 20
+            }
+          }
+        }
+      },
+      "reasoningFormat": "channel",
+      "style": {
+        "family": "gemma",
+        "reasoningFormat": "channel",
+        "toolCallFormat": "function-call"
+      },
+      "behaviors": [
+        "reasoning.strip-channel-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-condensed",
+        "prompt.meester-build-prelude",
+        "fabrication.detect-past-tense-no-tools",
+        "fabrication.detect-claim-without-tool",
+        "turn.auto-acknowledge-tool-errors",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "parse.gemma-special-token",
+        "prompt.prefer-writefile-edits",
+        "prompt.derive-by-execution"
+      ],
+      "parameterSize": "8B"
     }
   ]
 }

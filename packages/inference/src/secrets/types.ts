@@ -36,7 +36,10 @@ export type SecretKey =
   // generates a fresh keypair, and its write lands on an entry the OS already
   // holds — surfacing on macOS as "The specified item already exists in the
   // keychain" and taking the daemon down at boot. See remotes/identity.ts.
-  | { kind: 'deviceIdentity'; scope?: string };
+  | { kind: 'deviceIdentity'; scope?: string }
+  // A model server's API key (Settings → Model servers). Its own kind so no
+  // credential name a script or grant can spell resolves to it.
+  | { kind: 'modelServer'; serverId: string };
 
 export type ProviderCredentialName =
   | 'githubToken'
@@ -94,6 +97,8 @@ export function stringifySecretKey(key: SecretKey): string {
       return key.scope === undefined
         ? LEGACY_DEVICE_IDENTITY_ACCOUNT
         : `deviceIdentity:${key.scope}`;
+    case 'modelServer':
+      return `modelServer:${key.serverId}`;
   }
 }
 

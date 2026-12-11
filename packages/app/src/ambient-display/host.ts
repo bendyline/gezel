@@ -5,7 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { type GezelClient, streamAllChatEvents } from '@bendyline/gezel-client/node';
+import { type GezelClient, streamChatEnvelopesOfTypes } from '@bendyline/gezel-client/node';
 import { ambientDir } from '@bendyline/gezel/paths';
 import type { IpcMain } from 'electron';
 import { waitForTrayActivityRetry } from '../tray-activity.js';
@@ -160,12 +160,15 @@ export function stopAmbientMonitoring(): void {
 async function monitorAmbientEvents(client: GezelClient, signal: AbortSignal): Promise<void> {
   while (!signal.aborted) {
     try {
-      for await (const envelope of streamAllChatEvents({
-        url: client.allEventsUrl(),
-        headers: client.authHeader(),
-        fetch: client.getFetch(),
-        signal,
-      })) {
+      for await (const envelope of streamChatEnvelopesOfTypes(
+        {
+          url: client.allEventsUrl(),
+          headers: client.authHeader(),
+          fetch: client.getFetch(),
+          signal,
+        },
+        ['ambient_dashboard'],
+      )) {
         const event = envelope.event;
         if (event.type === 'ambient_dashboard' && event.state === 'ended') {
           scheduleAmbientApply();

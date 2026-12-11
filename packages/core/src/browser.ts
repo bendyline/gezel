@@ -116,6 +116,7 @@ export * from './save-copy-name.js';
 export * from './request-track/identity.js';
 export * from './request-track/stage.js';
 export * from './request-track/eta.js';
+export * from './trajectory/atif.js';
 export * from './request-track/duration-seeds.js';
 export * from './request-track/resolve.js';
 export * from './request-track/title.js';
@@ -187,12 +188,7 @@ export * from './api-compat.js';
  */
 export const GEZEL_CONTENT_COMPAT: string = '0.0.0';
 
-/**
- * Default ISO-timestamp helper so every package produces the same shape.
- */
-export function nowIso(): string {
-  return new Date().toISOString();
-}
+export { nowIso } from './now-iso.js';
 
 export * from './schemas/runtime-capabilities.js';
 
@@ -235,6 +231,7 @@ export * from './tasks/artifact-deliverables.js';
 export * from './tasks/inferred-step-inputs.js';
 export * from './tasks/status-lead.js';
 export * from './tasks/paused-card.js';
+export * from './tasks/gate-script-fault.js';
 export * from './tasks/step-activation.js';
 export * from './tasks/work-time.js';
 export * from './tasks/step-turn-steering.js';
@@ -258,6 +255,7 @@ export * from './craftbook-params.js';
 export * from './craftbook-inputs.js';
 export * from './craftbook-launch.js';
 export * from './deep-links.js';
+export * from './event-type-filter.js';
 export * from './starter-craftbooks.js';
 export * from './craftbook-setup.js';
 export * from './craftbook-invocation-key.js';
@@ -303,6 +301,7 @@ export * from './lookouts/index.js';
 export * from './web-pages/index.js';
 export * from './prompt-connectors/index.js';
 export * from './connector-cloud.js';
+export * from './model-servers.js';
 export * from './connector-corpus.js';
 
 export { documentExportTypes, documentExportMime } from './document-export-types.js';

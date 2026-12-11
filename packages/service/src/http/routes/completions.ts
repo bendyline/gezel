@@ -21,6 +21,7 @@ import {
   type ProjectCompletionResponse,
   createLogger,
 } from '@bendyline/gezel';
+import { ENGINE_FAILURE_SUMMARIES } from '@bendyline/gezel-inference/internal/http/openai-compat/engine-failure';
 import type { ResolveTuningInput } from '@bendyline/gezel-inference/internal/model-profile/tuning';
 import {
   isCapacityDeniedError,
@@ -162,8 +163,7 @@ function completionFailure(c: Context, err: unknown, label: string | undefined):
     log.warn(`[completions] ${label ?? 'workflow completion'}: ${err.message}`);
     return c.json(
       {
-        error:
-          'The local engine stopped the answer because it looked like a runaway loop. Retrying usually succeeds; a lower temperature or a smaller request makes it less likely.',
+        error: ENGINE_FAILURE_SUMMARIES.output_aborted,
         code: 'output_aborted',
       },
       422,

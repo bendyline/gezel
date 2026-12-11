@@ -148,8 +148,10 @@ export const ChatSessionSchema = z.object({
    * following the install's live default between rebuilds, but a capability-
    * routed task step is an explicit dispatch decision and must stay on the
    * selected model. Optional so pre-routing session files remain valid.
+   * `chosen`: the caller picked the provider and model for this one thread
+   * (`gezel run --model`), so neither follows the gezel or the install.
    */
-  modelSource: z.enum(['capability-routing']).optional(),
+  modelSource: z.enum(['capability-routing', 'chosen']).optional(),
   /**
    * The model that actually answered the most recent turn. `model` is stamped
    * when the session is created and never moves, while a pinned model that
@@ -178,6 +180,13 @@ export const ChatSessionSchema = z.object({
    */
   engineKey: z.string().optional(),
   reasoningEffort: z.string().optional(),
+  /**
+   * `chosen`: the caller set `reasoningEffort` for this thread alone
+   * (`gezel run --effort`), so it wins over the gezel's effort and the
+   * install's default. Otherwise the record's effort is only the default it
+   * was opened with, and the live settings win on each rebuild.
+   */
+  reasoningEffortSource: z.literal('chosen').optional(),
   title: z.string(),
   createdAt: z.string(),
   lastActivityAt: z.string(),
@@ -367,6 +376,27 @@ export const ChatSessionSchema = z.object({
    * turn on the session keeps the stripped posture.
    */
   visitorAccess: z.literal(true).optional(),
+  /**
+   * Set on a session nobody will watch or answer (`gezel run --unattended`,
+   * a benchmark harness, a script). Its turns may take
+   * `UNATTENDED_TOOL_ROUNDS` tool calls, it has no `ask_user_question`, its
+   * prompt says nobody will answer, and memory never reads it. Persisted so
+   * every later turn keeps the same posture.
+   */
+  unattended: z.literal(true).optional(),
+  /**
+   * Keep this thread's trajectory: every message the model was sent and
+   * every reply, with token counts, for `GET /api/sessions/:id/trajectory`
+   * (ATIF, `trajectory/atif.ts`). Set at creation (`gezel run
+   * --trajectory`); recorded only by providers that trace their turns.
+   */
+  recordTrajectory: z.literal(true).optional(),
+  /**
+   * Awake time an unattended send may take (`gezel run --time-limit`). The
+   * prompt names it, the model is told twice inside a long turn as it runs
+   * down, and the turn is stopped when it is spent. Unattended sessions only.
+   */
+  timeLimitMs: z.number().int().positive().optional(),
   /**
    * Optional shape-of-deliverable hint passed by the asker when this
    * session was spawned (or messaged) by another gezel. When
@@ -573,6 +603,8 @@ export const ChatSessionSummarySchema = ChatSessionSchema.pick({
   extractedUpTo: true,
   extractedAt: true,
   visitorAccess: true,
+  // Memory upkeep reads the summary list and leaves these threads alone.
+  unattended: true,
 }).extend({
   /** Messages in the transcript, computed at list time. */
   messageCount: z.number().int().nonnegative().optional(),
@@ -636,6 +668,20 @@ export const CreateChatSessionRequestSchema = z.object({
    * shared prompt prefix later sessions start from.
    */
   oneShot: z.boolean().optional(),
+  /** Nobody will watch or answer this thread; see `ChatSession.unattended`. */
+  unattended: z.boolean().optional(),
+  /**
+   * The provider and model for this thread alone, as `<provider>:<model>`
+   * (`openai-compatible:meter/Qwen/Qwen4-35B-A3B`). Neither then follows the
+   * gezel's settings or the install's default (`modelSource: 'chosen'`).
+   */
+  model: z.string().min(3).optional(),
+  /** Reasoning effort for this thread alone, as the provider takes it. */
+  reasoningEffort: z.string().min(1).max(32).optional(),
+  /** Keep the thread's trajectory; see `ChatSession.recordTrajectory`. */
+  recordTrajectory: z.boolean().optional(),
+  /** See `ChatSession.timeLimitMs`; only with `unattended`. */
+  timeLimitMs: z.number().int().positive().optional(),
 });
 export type CreateChatSessionRequest = z.infer<typeof CreateChatSessionRequestSchema>;
 

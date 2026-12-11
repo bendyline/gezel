@@ -12,6 +12,12 @@ export default defineConfig({
   testDir: './e2e-web',
   globalSetup: './e2e-web/fixtures/global-setup.ts',
   globalTeardown: './e2e-web/fixtures/global-teardown.ts',
+  // Specs import service source, which require()s script-runtime's ES modules
+  // (scripts/script-runtime-lazy.ts). Transpiled by Playwright, those modules
+  // become CommonJS whose `@bendyline/gezel` import resolves through the
+  // `require` condition core does not export; left alone, Node loads them as
+  // ES modules, as the daemon does.
+  build: { external: ['**/script-runtime/dist/**'] },
   // Boot + seed happen in the worker fixture and are charged to the first test;
   // give real headroom for a cold first boot.
   timeout: 60_000,

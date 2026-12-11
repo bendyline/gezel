@@ -258,6 +258,30 @@ describe('GET /events/chat/all — global envelope stream', () => {
     expect(contentType ?? '').toMatch(/text\/event-stream/);
     expect(events.some((e) => e.sessionId === session.id)).toBe(true);
   }, 15_000);
+
+  it('sends only the event types named in ?types=', async () => {
+    const session = (await (await api('POST', '/api/sessions', { gezelId })).json()) as {
+      id: string;
+    };
+
+    const controller = new AbortController();
+    const sendPromise = api('POST', `/api/sessions/${session.id}/send`, {
+      message: 'filtered stream',
+    });
+
+    type Envelope = { sessionId: string; event: { type: string } };
+    const { events, status } = await readSSEUntil<Envelope>(
+      `${baseUrl}/events/chat/all?types=done,error`,
+      controller,
+      (raw) => raw as Envelope,
+      (es) => es.some((e) => e.sessionId === session.id && e.event.type === 'done'),
+    );
+    await sendPromise;
+
+    expect(status).toBe(200);
+    expect(events.some((e) => e.sessionId === session.id && e.event.type === 'done')).toBe(true);
+    expect(events.every((e) => e.event.type === 'done' || e.event.type === 'error')).toBe(true);
+  }, 15_000);
 });
 
 // ── SSE protocol contract ────────────────────────────────────────────

@@ -68,30 +68,85 @@ function CameraIcon() {
   );
 }
 
+const CAMERA_PRESENT_KEY = 'gezel.camera.present';
+
+function rememberedCamera(): boolean {
+  try {
+    return localStorage.getItem(CAMERA_PRESENT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function rememberCamera(present: boolean): void {
+  try {
+    localStorage.setItem(CAMERA_PRESENT_KEY, present ? '1' : '0');
+  } catch {
+    // Storage is a convenience here; the next probe answers again.
+  }
+}
+
+type CameraWatchHandlers = Pick<
+  React.HTMLAttributes<HTMLDivElement>,
+  'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur'
+>;
+
 /**
  * Whether to offer Take photo, and how. A phone always has a camera and opens
  * its own; a desktop gets the in-app viewfinder only when it can capture and
- * a camera is actually attached, re-checked as cameras come and go.
+ * a camera is actually attached.
+ *
+ * Asking the browser for cameras starts Chromium's video-capture and audio
+ * processes, which then stay for as long as anything listens for devices. So
+ * a desktop asks only while the pointer or focus is on the attachment buttons,
+ * and shows the last answer until then (docs/footprint.md).
  */
-function useCameraCapture(): CameraCaptureMode | null {
+function useCameraCapture(): { camera: CameraCaptureMode | null; watch: CameraWatchHandlers } {
   const [mode] = useState(cameraCaptureMode);
-  const [available, setAvailable] = useState(mode === 'native');
+  const [probes] = useState(() => mode !== 'native' && supportsCameraViewfinder());
+  const [available, setAvailable] = useState(
+    () => mode === 'native' || (probes && rememberedCamera()),
+  );
+  const [pointerOver, setPointerOver] = useState(false);
+  const [focusWithin, setFocusWithin] = useState(false);
+  const mounted = useRef(true);
   useEffect(() => {
-    if (mode === 'native' || !supportsCameraViewfinder()) return;
-    let live = true;
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const watching = probes && (pointerOver || focusWithin);
+  useEffect(() => {
+    if (!watching) return;
     const refresh = () => {
       void hasVideoInput().then((present) => {
-        if (live) setAvailable(present);
+        if (!mounted.current) return;
+        rememberCamera(present);
+        setAvailable(present);
       });
     };
     refresh();
     navigator.mediaDevices.addEventListener?.('devicechange', refresh);
     return () => {
-      live = false;
       navigator.mediaDevices.removeEventListener?.('devicechange', refresh);
     };
-  }, [mode]);
-  return available ? mode : null;
+  }, [watching]);
+
+  const watch: CameraWatchHandlers = probes
+    ? {
+        onPointerEnter: () => setPointerOver(true),
+        onPointerLeave: () => setPointerOver(false),
+        onFocus: () => setFocusWithin(true),
+        onBlur: (event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+            setFocusWithin(false);
+          }
+        },
+      }
+    : {};
+  return { camera: available ? mode : null, watch };
 }
 
 function PaperclipIcon() {
@@ -123,7 +178,7 @@ export function ChatAttachmentButtons({ mediaProvider, onError }: ChatAttachment
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState<UploadKind | null>(null);
   const [viewfinderOpen, setViewfinderOpen] = useState(false);
-  const camera = useCameraCapture();
+  const { camera, watch: cameraWatch } = useCameraCapture();
 
   const store = useCallback(
     async (file: File, kind: UploadKind) => {
@@ -179,7 +234,7 @@ export function ChatAttachmentButtons({ mediaProvider, onError }: ChatAttachment
   );
 
   return (
-    <div className="chat-composer-attachment-actions">
+    <div className="chat-composer-attachment-actions" {...cameraWatch}>
       <input
         ref={imageInputRef}
         type="file"

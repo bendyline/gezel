@@ -11,10 +11,6 @@ import {
 import { realpathContained, safeJoin } from '@bendyline/gezel-inference/internal/fs/safe-paths';
 import { PageLibraryStore } from '@bendyline/gezel-inference/internal/page-libraries/store';
 import {
-  compilePreviewModule,
-  scanPreviewModuleImports,
-} from '@bendyline/gezel-script-runtime/preview-module';
-import {
   type InlineJsxCompiled,
   type PageLibraryContext,
   compileInlineJsx,
@@ -29,6 +25,10 @@ import { Hono } from 'hono';
 import { projectPinsReader } from '../../page-libraries/service.js';
 import { projectPageTypographyStyle } from '../../project-type/page-typography.js';
 import { resolvePageTools } from '../../project-type/script-tools.js';
+import {
+  compilePreviewModule,
+  scanPreviewModuleImports,
+} from '../../scripts/script-runtime-lazy.js';
 import type { ServiceContext } from '../context.js';
 import { isMediaType, mediaFileResponse } from '../media-response.js';
 import { mimeTypeForPath } from '../mime.js';

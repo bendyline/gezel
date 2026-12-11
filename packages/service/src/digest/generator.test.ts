@@ -84,6 +84,7 @@ describe('ProjectDigestGenerator', () => {
       useGezelPersona: true,
       providerName: 'mlx',
       model: 'digest-test-model',
+      tuning: { reasoning: { enableThinking: false } },
     });
 
     const week = isoWeek(new Date());

@@ -1012,6 +1012,9 @@ describe('McpBridge', () => {
     const match = create.match(/\(([a-z0-9-]+)\)/);
     expect(match).not.toBeNull();
     const id = match![1]!;
+    // The work lands in the workspace, so a kickoff project shows that tab
+    // even before anything in it reads as a codebase.
+    expect((await svc.context.store.getProject(id))?.tabVisibility).toEqual({ workspace: true });
 
     await bridge.callTool('update_project', { id, description: 'updated' });
     const listing = await bridge.callTool('list_projects', {});
@@ -1047,6 +1050,9 @@ describe('McpBridge', () => {
       const projectId = create.match(/\(([a-z0-9-]+)\)/)?.[1];
       expect(projectId).toBeTruthy();
       expect((await svc.context.store.getProject(projectId!))?.mode).toBe('solo');
+      expect((await svc.context.store.getProject(projectId!))?.tabVisibility).toEqual({
+        workspace: true,
+      });
 
       // "Fix" reads as making work, but a brief that names no file says
       // nothing about index.html, so a gate on it could never pass.

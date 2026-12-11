@@ -12,6 +12,7 @@ import {
   createLogger,
   parseExtractionReply,
   pastedOnlyWords,
+  personSpokeIn,
   unreadMessages,
 } from '@bendyline/gezel';
 import { EmbeddingsDisabledError } from '@bendyline/gezel-inference/internal/memory/embeddings';
@@ -132,6 +133,7 @@ export async function extractMemories(args: ExtractMemoriesArgs): Promise<Extrac
     const { memories, echoed } = parseExtractionReply(reply, {
       ...(args.personMemory ? { personMemory: true } : {}),
       ...(args.dropStatus ? { dropStatus: true } : {}),
+      personSpoke: personSpokeIn(messages, args.extractedUpTo),
       pastedOnly: pastedOnlyWords(unreadMessages(messages, args.extractedUpTo)),
     });
     if (echoed) {

@@ -137,6 +137,7 @@ import {
   seedCharacter,
   serializeGezelMarkdown,
 } from '@bendyline/gezel';
+import type { TrajectoryEvent } from '@bendyline/gezel';
 import { copyFileAtomic, writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
 import { ensurePrivateUserHome } from '@bendyline/gezel-inference/internal/fs/home-permissions';
 import {
@@ -158,6 +159,7 @@ import {
   gezelLocalDir,
   gezelPaths,
   gezelSessionFile,
+  gezelSessionTrajectoryFile,
   gezelSessionWireTranscriptFile,
   gezelSessionsDir,
   gezelStorageScope,
@@ -3895,7 +3897,16 @@ export class Store {
     removedWorkspace: boolean;
     workspaceSource: 'workingDir' | 'githubCheckout' | 'internal';
   }> {
-    return this.projectUpdateLocks.run(id, () => this.deleteProjectUnlocked(id, opts));
+    try {
+      return await this.projectUpdateLocks.run(id, () => this.deleteProjectUnlocked(id, opts));
+    } finally {
+      this.taskFiles.invalidateTaskListing();
+    }
+  }
+
+  /** The task folders changed outside the task store (a restore, a move): list them again. */
+  invalidateTaskListing(): void {
+    this.taskFiles.invalidateTaskListing();
   }
 
   private async deleteProjectUnlocked(
@@ -4908,12 +4919,17 @@ export class Store {
     });
   }
 
+  /**
+   * `root`, on the workspace readers below, reads another tree in the
+   * workspace's place: a pull request checked out for one task
+   * (http/workspace-read-root.ts). Same containment, a different base.
+   */
   async listProjectWorkspace(
     id: string,
     subpath = '',
-    opts?: { includeHidden?: boolean },
+    opts?: { includeHidden?: boolean; root?: string },
   ): Promise<ProjectFileEntry[]> {
-    const base = await this.projectWorkspaceDir(id);
+    const base = opts?.root ?? (await this.projectWorkspaceDir(id));
     return listDirEntries(base, intoWorkspaceRelative(base, subpath), {
       includeHidden: opts?.includeHidden === true,
     });
@@ -4937,9 +4953,9 @@ export class Store {
    */
   async listProjectWorkspaceRecursiveDetailed(
     id: string,
-    opts?: { withStats?: boolean; includeHidden?: boolean; subpath?: string },
+    opts?: { withStats?: boolean; includeHidden?: boolean; subpath?: string; root?: string },
   ): Promise<WalkDirResult> {
-    const root = await this.projectWorkspaceDir(id);
+    const root = opts?.root ?? (await this.projectWorkspaceDir(id));
     const subpath = (opts?.subpath ?? '')
       .replace(/\\/g, '/')
       .replace(/^\.?\/+/, '')
@@ -4959,8 +4975,12 @@ export class Store {
     return findHtmlPages(base, { resolveIgnoredPaths: createGitIgnoreResolver(base) });
   }
 
-  async readProjectWorkspaceFile(id: string, filePath: string): Promise<string | null> {
-    const base = await this.projectWorkspaceDir(id);
+  async readProjectWorkspaceFile(
+    id: string,
+    filePath: string,
+    opts?: { root?: string },
+  ): Promise<string | null> {
+    const base = opts?.root ?? (await this.projectWorkspaceDir(id));
     return safeReadTextFile(base, intoWorkspaceRelative(base, filePath));
   }
 
@@ -5065,8 +5085,9 @@ export class Store {
   async statProjectWorkspacePath(
     id: string,
     filePath: string,
+    opts?: { root?: string },
   ): Promise<{ kind: 'file' | 'dir' | 'missing'; size?: number; mtime?: string }> {
-    const base = await this.projectWorkspaceDir(id);
+    const base = opts?.root ?? (await this.projectWorkspaceDir(id));
     const full = await safeResolveRead(base, intoWorkspaceRelative(base, filePath));
     if (!full) return { kind: 'missing' };
     try {
@@ -5793,6 +5814,7 @@ export class Store {
     // new one is at the target path, never an in-between zeroed file.
     await writeFileAtomic(path, `${JSON.stringify(session, null, 2)}\n`);
     this.taskSessions.note(session.gezelId, session.id, session.taskRef);
+    this.sessionOwners.set(session.id, session.gezelId);
     this.notifySessionChange({ type: 'write', gezelId: session.gezelId, sessionId: session.id });
     if (!this.engineOnly) await this.startupHome.cacheSession(session).catch(() => {});
   }
@@ -5949,14 +5971,47 @@ export class Store {
   }
 
   /**
-   * Locate a session by id without knowing which gezel owns it. Scans every
-   * gezel's `sessions/` directory. Acceptable for a local app.
+   * Locate a session by id without knowing which gezel owns it: the owner
+   * remembered for that id when its file is still there, else a look in
+   * every gezel's `sessions/` folder.
    */
   async findSessionById(sessionId: string): Promise<ChatSession | null> {
-    const gezelIds = await safeReaddir(gezelPaths(this.home, this.external).gezels);
-    for (const gezelId of gezelIds) {
-      const hit = await this.getSession(gezelId, sessionId);
-      if (hit) return hit;
+    const owner = await this.sessionOwner(sessionId);
+    return owner ? this.getSession(owner, sessionId) : null;
+  }
+
+  /**
+   * A session for reading only. An unchanged file is not read or parsed
+   * again, which matters because Activity and the request tracker look up
+   * every thread they show on each poll (docs/footprint.md). The record is
+   * shared with other readers: never change it; use {@link getSession} for a
+   * copy to edit and write back.
+   */
+  async readSessionSnapshot(sessionId: string): Promise<ChatSession | null> {
+    const owner = await this.sessionOwner(sessionId);
+    if (!owner) return null;
+    const path = gezelSessionFile(this.home, owner, sessionId, this.external);
+    return this.timelineSessionCache.read(path, () =>
+      this.readSessionFile(path, `${owner}/${sessionId}`),
+    );
+  }
+
+  /** Which gezel's folder holds each session id seen; a hint, checked before use. */
+  private readonly sessionOwners = new Map<string, string>();
+
+  private async sessionOwner(sessionId: string): Promise<string | null> {
+    const exists = (gezelId: string) =>
+      stat(gezelSessionFile(this.home, gezelId, sessionId, this.external)).then(
+        (info) => info.isFile(),
+        () => false,
+      );
+    const known = this.sessionOwners.get(sessionId);
+    if (known && (await exists(known))) return known;
+    if (known) this.sessionOwners.delete(sessionId);
+    for (const gezelId of await safeReaddir(gezelPaths(this.home, this.external).gezels)) {
+      if (!(await exists(gezelId))) continue;
+      this.sessionOwners.set(sessionId, gezelId);
+      return gezelId;
     }
     return null;
   }
@@ -5969,7 +6024,9 @@ export class Store {
       /* already gone */
     }
     await this.deleteSessionWireTranscript(gezelId, sessionId);
+    await this.deleteSessionTrajectory(gezelId, sessionId);
     this.taskSessions.forget(gezelId, sessionId);
+    if (this.sessionOwners.get(sessionId) === gezelId) this.sessionOwners.delete(sessionId);
     this.notifySessionChange({ type: 'delete', gezelId, sessionId });
   }
 
@@ -6018,6 +6075,50 @@ export class Store {
     } catch {
       /* best-effort: an orphaned checkpoint is never read without its session */
     }
+  }
+
+  // ---------- recorded trajectories ----------
+  //
+  // A session's turn trace (`ChatSession.recordTrajectory`), appended as JSON
+  // Lines while the turn runs. A line cut off by a crash is skipped on read.
+
+  async appendSessionTrajectory(
+    gezelId: string,
+    sessionId: string,
+    events: readonly TrajectoryEvent[],
+  ): Promise<void> {
+    if (events.length === 0) return;
+    const path = gezelSessionTrajectoryFile(this.home, gezelId, sessionId, this.external);
+    await mkdir(dirname(path), { recursive: true });
+    await appendFile(path, events.map((event) => `${JSON.stringify(event)}\n`).join(''), 'utf8');
+  }
+
+  async readSessionTrajectory(gezelId: string, sessionId: string): Promise<TrajectoryEvent[]> {
+    let raw: string;
+    try {
+      raw = await readFile(
+        gezelSessionTrajectoryFile(this.home, gezelId, sessionId, this.external),
+        'utf8',
+      );
+    } catch {
+      return [];
+    }
+    const events: TrajectoryEvent[] = [];
+    for (const line of raw.split('\n')) {
+      if (!line.trim()) continue;
+      try {
+        events.push(JSON.parse(line) as TrajectoryEvent);
+      } catch {
+        // The last line of a run that was killed can be cut off.
+      }
+    }
+    return events;
+  }
+
+  async deleteSessionTrajectory(gezelId: string, sessionId: string): Promise<void> {
+    await rm(gezelSessionTrajectoryFile(this.home, gezelId, sessionId, this.external), {
+      force: true,
+    }).catch(() => {});
   }
 
   /**

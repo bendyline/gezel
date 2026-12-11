@@ -22,6 +22,7 @@ import {
   projectTaskNextIdFile,
   projectTaskNotesFile,
   projectTasksDir,
+  resetMachineSharedHomeCache,
 } from './paths.js';
 
 describe('gezelHome', () => {
@@ -178,6 +179,27 @@ describe('activeMachineSharedHome', () => {
         }),
       ).toBe(root);
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('reuses its answer for a few seconds outside tests', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'gezel-shared-'));
+    const vitest = process.env.VITEST;
+    delete process.env.VITEST;
+    resetMachineSharedHomeCache();
+    try {
+      const env = { GEZEL_MACHINE_SHARED_HOME: root };
+      expect(activeMachineSharedHome(env)).toBeNull();
+      await writeFile(join(root, MACHINE_SHARED_MARKER), '{}');
+      expect(activeMachineSharedHome(env)).toBeNull();
+      resetMachineSharedHomeCache();
+      expect(activeMachineSharedHome(env)).toBe(root);
+      // Another shared root is another answer, never the cached one.
+      expect(activeMachineSharedHome({ GEZEL_MACHINE_SHARED_HOME: `${root}-other` })).toBeNull();
+    } finally {
+      process.env.VITEST = vitest;
+      resetMachineSharedHomeCache();
       await rm(root, { recursive: true, force: true });
     }
   });

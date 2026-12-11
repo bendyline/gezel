@@ -346,6 +346,24 @@ export const CONDITIONALLY_REGISTERED_TOOLS = {
   list_web_pages: { envVar: 'GEZEL_WEBSITES_ENABLED', envValue: '1', modelFacing: true },
   read_web_page: { envVar: 'GEZEL_WEBSITES_ENABLED', envValue: '1', modelFacing: true },
   request_web_page: { envVar: 'GEZEL_WEBSITES_ENABLED', envValue: '1', modelFacing: true },
+  // Acting on a signed-in site — registered only for projects with a website
+  // connection the person switched acting on (the chat manager sets
+  // GEZEL_WEB_ACTING_ENABLED). A request that could change something waits
+  // for the person (docs/website-connector.md "Acting").
+  open_live_page: { envVar: 'GEZEL_WEB_ACTING_ENABLED', envValue: '1', modelFacing: true },
+  read_live_page: { envVar: 'GEZEL_WEB_ACTING_ENABLED', envValue: '1', modelFacing: true },
+  click_live_page: { envVar: 'GEZEL_WEB_ACTING_ENABLED', envValue: '1', modelFacing: true },
+  type_live_page: { envVar: 'GEZEL_WEB_ACTING_ENABLED', envValue: '1', modelFacing: true },
+  choose_live_page: { envVar: 'GEZEL_WEB_ACTING_ENABLED', envValue: '1', modelFacing: true },
+  close_live_page: { envVar: 'GEZEL_WEB_ACTING_ENABLED', envValue: '1', modelFacing: true },
+  // A shell command run as the person — registered only for a session the
+  // security level lets run commands as the person (`allowAgentShell`), in
+  // a folder gezels may write, and never where a cloud model would read data
+  // kept on this computer (the chat manager sets GEZEL_AGENT_SHELL; the
+  // route checks every rule again). ADR 0039.
+  run_command: { envVar: 'GEZEL_AGENT_SHELL', envValue: '1', modelFacing: true },
+  read_command_output: { envVar: 'GEZEL_AGENT_SHELL', envValue: '1', modelFacing: true },
+  stop_command: { envVar: 'GEZEL_AGENT_SHELL', envValue: '1', modelFacing: true },
 } as const;
 
 /**

@@ -52,6 +52,25 @@ The **Recently** list shows every time a lookout acted, the picture it acted on,
 
 Gezel can **propose** a lookout, but it stays off until you approve it. It can never turn on, change, or widen a lookout on its own.
 
+### A lookout on pull requests
+
+A project that mirrors a GitHub repository's pull requests (add **GitHub Pull Requests** under Connections) can keep a lookout on them too:
+
+- **When** the pull requests **have** a new pull request, new commits on one, or either. A draft waits until it is ready for review, unless you tick **Drafts too**.
+- **Then** the same choices as for a camera. **Run a plan** with *Pull Request Review* reviews each one. The plan is told which pull request, and the review stays on this computer.
+
+Gezel checks every few minutes. A lookout starts from the pull requests that are open when you add it, so it never works through the old ones. It runs one plan at a time. Commits pushed while a review is running are reviewed afterwards, once, at the newest commit. Anything the day's limits hold back is picked up the next day.
+
+All lookouts together may start AI work 10 times a day. On a computer set aside to review pull requests, raise that under **Settings → General → Lookouts**, and raise the lookout's own limit under **Name and limits**.
+
+A pull request's title, description, comments and code are written by other people. Gezel treats them as material to review: nothing written in one can change what a lookout does.
+
+The review reads the pull request's own code, checked out on this computer just for that run, not whatever branch your copy of the project is on. Nothing in that run can change your files.
+
+To have finished reviews posted to the pull request, add **GitHub Pull Request Reviews** under Connections. Each review waits for your approval until you turn on **Post reviews without asking first**. Even then, a pull request from a fork by someone without write access waits for you, unless you also turn on **Also post on pull requests from outside contributors without asking**. A review is a summary comment, replaced when the pull request is reviewed again, plus each finding as a comment on the line it's about. When a fix is a small change to those lines, the comment carries it as a suggestion the author can apply with one click. A finding already posted isn't posted again. Gezel never approves or blocks a merge, and never pushes changes to anyone's branch.
+
+Reviews are posted as the GitHub account this computer is signed in to. On a computer set aside for reviews, sign in to the GitHub CLI as an account made for it, so reviews are not posted in your name.
+
 ## Privacy
 
 - Pictures, motion detection and the vision model all run on this computer.

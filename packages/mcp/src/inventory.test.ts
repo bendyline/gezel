@@ -120,11 +120,13 @@ function readBuiltinToolsetGroups(): Map<string, string[]> {
  */
 function readStaticServerToolRegistrations(): string[] {
   const sourcePaths = [
-    resolve(__dirname, 'server.ts'),
+    resolve(__dirname, 'session-server.ts'),
     resolve(__dirname, 'cross-drawer-read-tools.ts'),
     resolve(__dirname, 'connector-action-tools.ts'),
     resolve(__dirname, 'camera-tools.ts'),
     resolve(__dirname, 'web-tools.ts'),
+    resolve(__dirname, 'web-act-tools.ts'),
+    resolve(__dirname, 'shell-tools.ts'),
     resolve(__dirname, 'github-tools.ts'),
   ];
   const names: string[] = [];

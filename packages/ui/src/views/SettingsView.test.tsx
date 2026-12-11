@@ -280,6 +280,7 @@ describe('SettingsView', () => {
           'anthropic',
           'anthropicCli',
           'ollama',
+          'modelServers',
           'nightShift',
           'connectedApps',
           'about',

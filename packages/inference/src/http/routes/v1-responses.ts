@@ -22,7 +22,7 @@ import {
   resolveChatTarget,
   resolvePinnedModelTarget,
 } from '../openai-compat/chat-target.js';
-import { engineFailure } from '../openai-compat/engine-failure.js';
+import { engineFailure, engineFailureMessage } from '../openai-compat/engine-failure.js';
 import {
   runResponsesNonStreaming,
   runResponsesStreaming,
@@ -384,7 +384,13 @@ export function v1ResponsesRoutes(ctx: InferenceContext, opts: V1ResponsesRouteO
         if (failure.code !== 'provider_error') {
           log.warn(`Responses request failed (${failure.code}): ${message}`);
           return c.json(
-            { error: { message, type: failure.type, code: failure.code } },
+            {
+              error: {
+                message: engineFailureMessage(failure, message),
+                type: failure.type,
+                code: failure.code,
+              },
+            },
             failure.status,
           );
         }

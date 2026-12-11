@@ -12,10 +12,15 @@ import {
 // ../service.js here shipped a second ~7.5 MB copy of the whole daemon in
 // every tarball (2026-09-26 npm ship audit), and made two bundles whose
 // import.meta.url-relative asset probes both had to stay correct.
+import { systemSharedAssetsDir } from '@bendyline/gezel-client/node';
 import { startService } from '@bendyline/gezel-service';
 import { gezelHome } from '@bendyline/gezel/paths';
 import { type DaemonLogFile, installDaemonLogFile } from './daemon-log-file.js';
-import { applyAutostartRuntimeArguments, isAutostartLaunch } from './runtime-args.js';
+import {
+  applyAutostartRuntimeArguments,
+  applyAutostartSharedAssets,
+  isAutostartLaunch,
+} from './runtime-args.js';
 
 let stopRunningService: (() => Promise<void>) | null = null;
 let fatalExitInFlight = false;
@@ -62,6 +67,7 @@ async function main() {
   // GEZEL_LOG_SINK, which would keep it to errors; its output is its own.
   setLogSink(null);
   applyAutostartRuntimeArguments(process.argv.slice(2));
+  applyAutostartSharedAssets(process.argv.slice(2), process.env, () => systemSharedAssetsDir());
   // After the autostart home is applied, so the log lands in the home
   // startService() resolves.
   daemonLog = installDaemonLogFile();

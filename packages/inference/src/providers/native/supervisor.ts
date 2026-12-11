@@ -337,6 +337,14 @@ export function __resetLiveEnginePidsForTest(): void {
   liveEnginePids.clear();
 }
 
+/**
+ * How long an image, speech-to-text or video engine stays loaded after its
+ * last request. These models hold gigabytes for work that comes in bursts; a
+ * second picture inside the window reuses the engine, one after it waits for
+ * a reload. Chat engines follow the person's "keep model loaded" setting.
+ */
+export const MEDIA_ENGINE_IDLE_TIMEOUT_MS = 10 * 60_000;
+
 export class NativeEngineSupervisor {
   private readonly capacity?: NativeCapacityOptions;
   private capacityLease: NativeCapacityLease | undefined;
@@ -388,8 +396,8 @@ export class NativeEngineSupervisor {
   }
   private state: State = { kind: 'stopped' };
   private readonly resolveLaunch: () => Promise<NativeEngineLaunch>;
-  private readonly idleTimeoutMs: number;
-  private readonly freezeTimeoutMs: number;
+  private idleTimeoutMs: number;
+  private freezeTimeoutMs: number;
   private readonly onFreeze?: () => void | Promise<void>;
   private readonly beforeStop?: (ctx: { reason: string; baseUrl: string }) => void | Promise<void>;
   private readonly beforeStopTimeoutMs: number;
@@ -492,12 +500,13 @@ export class NativeEngineSupervisor {
   constructor(opts: NativeEngineSupervisorOptions) {
     this.capacity = opts.capacity;
     this.resolveLaunch = opts.resolveLaunch;
-    // 30 min by default — aligns with `OLLAMA_TURN_TIMEOUT_MS` in chat/manager.ts,
-    // the accepted ceiling for a single local-engine turn. The previous 10-min
-    // default killed llama-server mid-stream on legitimately-long Builder
-    // generations (tankcombat trial: 1.7 MB streamed at T+10:27 →
-    // VRAM-saver fired → empty assistant message). Callers that want faster
-    // VRAM reclaim (sd-server idle policy, tests) pass an explicit value.
+    // 30 min when a caller names nothing. The idle deadline never stops a
+    // request in flight (armIdleTimer defers while engineBusy()), so this is
+    // how long an UNUSED engine stays resident. Chat engines pass the
+    // person's "keep model loaded" setting, media engines
+    // MEDIA_ENGINE_IDLE_TIMEOUT_MS. A 10-min default once killed llama-server
+    // mid-stream (tankcombat trial, T+10:27) because the busy check did not
+    // exist yet; it does now.
     this.idleTimeoutMs = opts.idleTimeoutMs ?? 30 * 60 * 1000;
     // Default freeze = half of idle when both are set. Operators get
     // the staged behavior automatically without further config; legacy
@@ -710,6 +719,29 @@ export class NativeEngineSupervisor {
     this.pressureDeadlineAt = undefined;
     this.resetIdleTimer();
     if (this.capacityLease) void this.pressureProbe();
+  }
+
+  /**
+   * Apply a new idle window without restarting the engine: the person changed
+   * "keep model loaded". A pending deadline moves at once, so a shorter window
+   * can release an idle engine on the next check. A freeze stage keeps its
+   * half-of-idle shape only where one was configured.
+   */
+  setIdleTimeouts(next: { idleMs: number; freezeMs?: number }): void {
+    if (!Number.isFinite(next.idleMs) || next.idleMs < 0) return;
+    this.idleTimeoutMs = next.idleMs;
+    if (
+      next.freezeMs !== undefined &&
+      Number.isFinite(next.freezeMs) &&
+      next.freezeMs >= 0 &&
+      this.freezeTimeoutMs > 0
+    ) {
+      this.freezeTimeoutMs = next.freezeMs;
+    }
+    if (this.state.kind === 'running' && this.idleTimer) {
+      const since = awakeNow() - this.lastUsedAwakeAt;
+      this.armIdleTimer(Math.max(0, this.idleTimeoutMs - since));
+    }
   }
 
   async stop(

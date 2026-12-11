@@ -1,7 +1,7 @@
 import { type WriteStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { REDACTED, redactCredentials } from '@bendyline/gezel';
+import { REDACTED, redactCredentials } from '@bendyline/gezel/base';
 
 /** `?token=` / `&token=` values, which redactCredentials does not cover. */
 const QUERY_TOKEN = /([?&]token=)[^\s&#]+/gi;

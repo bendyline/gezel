@@ -58,6 +58,7 @@ import { SupervisionKeurmeester } from './supervision-keurmeester.js';
 import { ToolsGezelsAsRoles } from './tools-gezels-as-roles.js';
 import { ToolsMlxGrammar } from './tools-mlx-grammar.js';
 import { ToolsMlxTemplateFix } from './tools-mlx-template-fix.js';
+import { ToolsShellFocus } from './tools-shell-focus.js';
 import { ToolsWorkRouting } from './tools-work-routing.js';
 import { TurnAutoAcknowledgeToolErrors } from './turn-auto-acknowledge-tool-errors.js';
 import { TurnContinuationBudget } from './turn-continuation-budget.js';
@@ -66,6 +67,8 @@ import { TurnPermissionStall } from './turn-permission-stall.js';
 import { TurnPreambleFolding } from './turn-preamble-folding.js';
 import { TurnRambleDetection } from './turn-ramble-detection.js';
 import { TurnSingleToolPerTurn } from './turn-single-tool-per-turn.js';
+import { TurnStepThinking } from './turn-step-thinking.js';
+import { TurnUnattendedVerify } from './turn-unattended-verify.js';
 import { ValidateInlineJsParses } from './validate-inline-js-parses.js';
 
 // Step-3 imports land here, one per migrated knob.
@@ -123,6 +126,8 @@ export const ALL_BEHAVIORS: ReadonlyArray<Behavior<unknown>> = [
   TurnAutoAcknowledgeToolErrors as Behavior<unknown>,
   TurnPermissionStall as Behavior<unknown>,
   TurnSingleToolPerTurn as Behavior<unknown>,
+  TurnUnattendedVerify as Behavior<unknown>,
+  TurnStepThinking as Behavior<unknown>,
   McpCompactToolSchemas as Behavior<unknown>,
   McpRelaxRequiredFields as Behavior<unknown>,
   McpDefaultMissingFields as Behavior<unknown>,
@@ -134,5 +139,6 @@ export const ALL_BEHAVIORS: ReadonlyArray<Behavior<unknown>> = [
   ToolsGezelsAsRoles as Behavior<unknown>,
   ToolsWorkRouting as Behavior<unknown>,
   ToolsMlxTemplateFix as Behavior<unknown>,
+  ToolsShellFocus as Behavior<unknown>,
   ValidateInlineJsParses as Behavior<unknown>,
 ];

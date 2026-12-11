@@ -15,6 +15,7 @@ import { engineCacheRoutes } from './engine-cache.js';
  * misbehaving, drop everything" via Settings.
  */
 
+import { warmEmbeddings } from '@bendyline/gezel-inference/internal/memory/embeddings';
 import { Hono } from 'hono';
 
 import type { ServiceContext } from '../context.js';
@@ -42,8 +43,21 @@ export function cacheRoutes(ctx: ServiceContext): Hono {
     // warm endpoint; an in-process native session uses its local adapter.
     // Don't await — fire-and-forget so the HTTP response returns fast.
     void ctx.chat.prewarmSession(sessionId);
+    warmRetrievalModels(ctx);
     return c.json({ ok: true, sessionId }, 202);
   });
 
   return app;
+}
+
+/**
+ * The retrieval models load on demand and unload when idle (docs/footprint.md);
+ * a chat being opened is the moment the next turn will want them. Best-effort
+ * and fire-and-forget: each part may be absent (an engine-only host, a test).
+ */
+function warmRetrievalModels(ctx: ServiceContext): void {
+  void warmEmbeddings().catch(() => {});
+  const relevance = ctx.relevance as ServiceContext['relevance'] | undefined;
+  if (relevance) void relevance.warmIfInstalled().catch(() => {});
+  ctx.knowledge?.prewarmAll();
 }

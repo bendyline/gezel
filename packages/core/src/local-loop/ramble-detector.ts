@@ -237,6 +237,17 @@ const DEFAULT_REPETITION_MIN_NOVELTY = 0.4;
 const REPETITION_MIN_DISTINCT_WORDS = 8;
 
 /**
+ * The novelty guard skips a window whose characters are at least this share
+ * markup tags. SVG and HTML repeat their element and attribute names by
+ * nature: valid drawings from every model in docbench 0.5.1 scored 0.40-0.45
+ * novelty, Claude's included, and Spark X2.6 4B lost three drawings to the
+ * guard at ~3 KB (2026-12-10). Those windows were at least 70% tags; prose
+ * loops are near 0%. The stuck-line guard still catches a markup loop.
+ */
+const MARKUP_MIN_TAG_SHARE = 0.5;
+const MARKUP_TAG_RE = /<[A-Za-z/!?][^<>]*>/g;
+
+/**
  * Consecutive trailing lines that must repeat a short cycle before the
  * stuck-line guard fires. 32 × `</function>` is ~100 tokens — a couple
  * of seconds of decode, not the minutes the loop otherwise runs.
@@ -252,6 +263,8 @@ const STUCK_LINE_LOOP_MAX_PERIOD = 4;
  * words for the novelty guard instead.
  */
 const STUCK_LINE_LOOP_SCAN_CHARS = 4096;
+/** How much of the repeated text an abort log line quotes. */
+const REPEATED_TEXT_LOG_CHARS = 160;
 
 export class RambleDetector {
   private readonly threshold: number;
@@ -385,6 +398,8 @@ export class RambleDetector {
    * loop" instead of the misleading "cold ramble (12000 chars)".
    */
   private repetitionFired = false;
+  /** What the repetition guard saw repeat, for the abort log line. */
+  private repeatedText = '';
 
   constructor(opts: RambleDetectorOpts) {
     this.threshold = opts.threshold;
@@ -437,18 +452,26 @@ export class RambleDetector {
     return { ratio: shingles.size / total, distinctWords };
   }
 
+  /** Share of `text`'s characters inside markup tags. */
+  private static markupTagShare(text: string): number {
+    if (text.length === 0) return 0;
+    let tagChars = 0;
+    for (const m of text.matchAll(MARKUP_TAG_RE)) tagChars += m[0].length;
+    return tagChars / text.length;
+  }
+
   /**
    * True when the last {@link STUCK_LINE_LOOP_MIN_LINES} non-blank lines
    * of `text` each equal the line `period` before them, for some period
    * up to {@link STUCK_LINE_LOOP_MAX_PERIOD}.
    */
-  private static endsInStuckLineLoop(text: string): boolean {
+  private static stuckLineCycle(text: string): string | null {
     const lines = text
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean);
     for (let period = 1; period <= STUCK_LINE_LOOP_MAX_PERIOD; period++) {
-      if (lines.length < STUCK_LINE_LOOP_MIN_LINES + period) return false;
+      if (lines.length < STUCK_LINE_LOOP_MIN_LINES + period) return null;
       let cycling = true;
       for (let i = lines.length - STUCK_LINE_LOOP_MIN_LINES; i < lines.length; i++) {
         if (lines[i] !== lines[i - period]) {
@@ -456,9 +479,9 @@ export class RambleDetector {
           break;
         }
       }
-      if (cycling) return true;
+      if (cycling) return lines.slice(-period).join('\n');
     }
-    return false;
+    return null;
   }
 
   /**
@@ -670,12 +693,16 @@ export class RambleDetector {
         this.lastActionAtChars,
         turnContent.length - this.repetitionWindow,
       );
-      const { ratio, distinctWords } = RambleDetector.trigramNovelty(
-        turnContent.slice(regionStart),
-      );
-      if (distinctWords >= REPETITION_MIN_DISTINCT_WORDS && ratio < this.repetitionMinNovelty) {
+      const sample = turnContent.slice(regionStart);
+      const { ratio, distinctWords } = RambleDetector.trigramNovelty(sample);
+      if (
+        distinctWords >= REPETITION_MIN_DISTINCT_WORDS &&
+        ratio < this.repetitionMinNovelty &&
+        RambleDetector.markupTagShare(sample) < MARKUP_MIN_TAG_SHARE
+      ) {
         this.aborted = true;
         this.repetitionFired = true;
+        this.repeatedText = sample.slice(-REPEATED_TEXT_LOG_CHARS);
         return true;
       }
     }
@@ -695,9 +722,11 @@ export class RambleDetector {
         this.lastActionAtChars,
         turnContent.length - STUCK_LINE_LOOP_SCAN_CHARS,
       );
-      if (RambleDetector.endsInStuckLineLoop(turnContent.slice(regionStart))) {
+      const cycle = RambleDetector.stuckLineCycle(turnContent.slice(regionStart));
+      if (cycle !== null) {
         this.aborted = true;
         this.repetitionFired = true;
+        this.repeatedText = cycle.slice(0, REPEATED_TEXT_LOG_CHARS);
         return true;
       }
     }
@@ -805,6 +834,11 @@ export class RambleDetector {
    */
   get firedOnRepetition(): boolean {
     return this.repetitionFired;
+  }
+
+  /** The text the repetition guard saw repeat (empty unless it fired). */
+  get repetitionText(): string {
+    return this.repeatedText;
   }
 
   /**

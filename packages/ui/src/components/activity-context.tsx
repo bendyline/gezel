@@ -71,6 +71,9 @@ class ActivityStore {
  * at once. A receipt would read "Answered Dismiss" and look like a dead key.
  */
 const NOTICE_KINDS = new Set(['task-finished', 'night-shift-review', 'task-paused']);
+const ACTIVITY_POLL_MS = 15_000;
+/** Three missed polls before the snapshot is shown as out of date. */
+const ACTIVITY_STALE_MS = 3 * ACTIVITY_POLL_MS;
 
 /** Whether an answered question stays in the panel as its "Answered" form. */
 export function keepsAnswerReceipt(question: Question): boolean {
@@ -216,10 +219,13 @@ export function ActivityProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     mounted.current = true;
     void refresh();
+    // Stream events below refresh the snapshot as things happen; the poll only
+    // catches what no event announces, so it can be slow. Each read lists the
+    // install's tasks on the daemon (docs/footprint.md).
     const timer = setVisibleInterval(() => {
-      if (Date.now() - lastSuccess.current > 15_000) setStale(true);
+      if (Date.now() - lastSuccess.current > ACTIVITY_STALE_MS) setStale(true);
       void refresh();
-    }, 5_000);
+    }, ACTIVITY_POLL_MS);
     const controller = new AbortController();
     const indexTimers = new Map<string, ReturnType<typeof setTimeout>>();
     const indexJobs = new Map<string, IndexingJob>();

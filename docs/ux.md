@@ -302,6 +302,13 @@ is "Allow project file edits and continue", paired with "Keep current permission
 Only structured permission requests get these controls. An ordinary question's
 choice text never changes access.
 
+A held web request (a gezel acting on a signed-in site,
+[WebRequestApprovalForm](../packages/ui/src/components/WebRequestApprovalForm.tsx)) is the
+same card for one request: Site, Request (method and address), After (what the gezel did),
+Sends (the body, secrets hidden) and "This one request, as you, signed in". The primary
+action is "Allow and send", paired with "Don’t send"; the note says that an unanswered
+request is not sent after four minutes.
+
 ## Controls: keys in trays
 
 The standard treatment for **radio-like choice controls** — any row of
@@ -1094,6 +1101,12 @@ when a video gezel is set up and an installed model can animate a picture:
 the menu never offers what the next message would turn away. It fills the
 composer with the video gezel's mention and the picture and leaves the
 words to the person, who says how it should move.
+
+**Media in a chat loads when it is looked at.** A picture a tool made shows
+as a small cached thumbnail, and the original loads only in the preview. A
+clip shows as its poster in a 280 by 158 tile with a play mark (a sanctioned
+true circle) at its center; pressing it loads the video and plays it. A long
+history therefore costs what is on screen, not every file it ever made.
 
 ## Foundation
 
@@ -2361,7 +2374,10 @@ code-category type, a coding type, or a linked repository) and in debug
 mode. The Views tab's Overview shows on every project; its other views show
 when one fits a codebase, a watched folder, a project that follows web
 sites, or debug mode. A bakery's invoice project showed `package.json` and a
-code-city map beside its board, neither of which it needed. Hiding is only a default:
+code-city map beside its board, neither of which it needed. A project the
+Meester starts to build something is the exception: its work lands in the
+workspace before anything there reads as a codebase, so `start_project` turns
+Workspace on explicitly. Hiding is only a default:
 an explicit choice in Project Settings → Project tabs always wins (the boxes
 show the default), and the tab a person is on stays visible, so opening a
 file into a hidden tab never lands on a missing one.
@@ -2827,6 +2843,18 @@ register is unchanged.
 top of a conversation (the prompt being answered and who is answering) is
 opaque, on the bubble's own paper. At 96% with a blur, the reply underneath
 still read through it as a second, fainter sentence.
+
+**Replies hang from a rail on the right.** The line that says "these answer
+the message above" is a warm 2px rail down the right side of a thread's
+reply column (`.timeline-thread-replies::after` in
+[styles/chat.css](../packages/ui/src/styles/chat.css)), 8px in from the
+column's edge. It drops from under the person's own right-aligned message, so
+the replies keep the column's left edge and line up with the composer, and it
+stays clear of a reply's hover actions. Until 1.26339 the rail ran down the
+left and indented every reply past the composer's edge. A session drawn as a
+tree (debug mode, Working notes) keeps a left trunk
+(`.timeline-thread-railed`), because its children's elbows attach under the
+session divider's icon.
 
 **A page's companion chat is that conversation only.** The chat a page
 places beside its board (`PageChat`) shows the crew
@@ -3308,7 +3336,20 @@ A website lookout is the same sentence with the site in the camera's place
 and "has" for "sees": "When [shop.test] has [A page that changed | A new
 page | Words that appear] …", the words in a one-line field, an optional
 "/pricing" field under it, and one muted line saying page text is matched
-as written. The source picker lists cameras and websites together.
+as written. The source picker lists cameras, websites and pull request
+connections together.
+
+A pull request lookout is the same sentence again: "When [GitHub Pull
+Requests] has [A new pull request or new commits | A new pull request | New
+commits on a pull request] …", a "Drafts too" checkbox, and one muted line
+saying how often it is checked and that nothing written in a pull request
+can change what the lookout does. Choosing *Run a plan* adds a line saying
+the plan is told which pull request and runs one at a time. A firing's quoted
+line names whose words it is ("The camera's model saw:", "On the page:", "On
+GitHub:"). The limits disclosure shows "Start AI work at most [4] times a
+day" only for a lookout that starts some. The install-wide ceiling on that
+work is one number under Settings → General → Lookouts, written as a
+sentence ("At most [10] times a day").
 
 **Saved web pages read like a reader, not a crawler.** The **Web pages**
 view (offered when a project follows a website) is the Reports view's
@@ -3322,9 +3363,12 @@ checked and changed times, and a synopsis labeled "written from the page";
 same page is re-presented. A link inside a saved page to another saved page
 opens it in place. A website connection's row on the Connections tab
 carries its status line, Sync now, Edit (in place, from the catalog form),
-Sign in… / Sign out and Remove; signing in shows one short instruction —
-check the address bar, sign in, come back and press Done — beside Done and
-Cancel.
+Sign in… (or Open browser and Sign out, once signed in) and Remove; signing
+in shows one short instruction — check the address bar, sign in, come back
+and press Done — beside Done and Cancel. Open browser opens the site signed
+in and says that closing the window also keeps the sign-in, so the row
+notices a window the person closed and says how it was saved. The hosts the
+site's pages load from are listed in Edit, each with a Forget key.
 
 **Offline is a state, never an error.** Gezel keeps everything on this
 computer, so losing the network takes nothing away, and the interface says

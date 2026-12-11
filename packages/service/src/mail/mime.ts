@@ -7,7 +7,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { type AddressObject, type ParsedMail, simpleParser } from 'mailparser';
+import type { AddressObject, ParsedMail } from 'mailparser';
 import { stripDataImages } from '../connectors/markdown-images.js';
 import { htmlBodyToMarkdown } from './html.js';
 import { stripQuotedAndSignature } from './quote.js';
@@ -91,6 +91,8 @@ export async function parseRawMessage(
   raw: Buffer | Uint8Array | string,
   ctx: ParseContext,
 ): Promise<MailMessage> {
+  // Loaded with the first message, not with the daemon (docs/footprint.md).
+  const { simpleParser } = await import('mailparser');
   const parsed = await simpleParser(raw as Buffer);
 
   const ownDate = headerDate(parsed);

@@ -85,7 +85,11 @@ describe('MeesterStatusGenerator', () => {
 
     expect(await gen.sweep()).toBe(true);
     expect(oneShot).toHaveBeenCalledTimes(1);
-    expect(oneShot.mock.calls[0]?.[2]).toMatchObject({ gezelId: meesterId });
+    expect(oneShot.mock.calls[0]?.[2]).toMatchObject({
+      gezelId: meesterId,
+      // A thinking model on a CPU build spent the whole budget thinking.
+      tuning: { reasoning: { enableThinking: false } },
+    });
     expect(oneShot.mock.calls[0]?.[0]).toContain(projectId);
 
     const report = await store.readMeesterStatus();
@@ -157,6 +161,40 @@ describe('MeesterStatusGenerator', () => {
     expect(await makeGenerator(oneShot).sweep()).toBe(true);
     const state = await store.readMeesterStatusState();
     expect(state.runsOnDay).toBe(1);
+  });
+
+  // "Your lighthouse PowerPoint needs a quick source check" stayed up after
+  // both questions were answered (1.26339.116 release audit).
+  it('knows when what it reported as waiting has been settled, and writes again early', async () => {
+    const projectId = await seedActiveProject();
+    const question = {
+      id: 'q-source',
+      projectId,
+      gezelId: meesterId,
+      sessionId: 's1',
+      prompt: 'Which sources should the deck cite?',
+      choices: ['Go exploratory', 'Skip'],
+      multiSelect: false,
+      createdAt: new Date(nowMs - HOUR).toISOString(),
+    };
+    await store.writeQuestion(question);
+    const oneShot = vi.fn(async () => modelOutput());
+    const gen = makeGenerator(oneShot);
+    expect(await gen.sweep()).toBe(true);
+    const report = await store.readMeesterStatus();
+    expect(report?.waitingOn).toEqual([`question:${projectId}/q-source`]);
+    expect(await gen.settledSince(report)).toBe(0);
+
+    await store.writeQuestion({
+      ...question,
+      answer: { at: new Date(nowMs).toISOString(), selectedChoices: [0] },
+    });
+    expect(await gen.settledSince(report)).toBe(1);
+    // Ten minutes later, well inside the two-hour gap, it writes again.
+    nowMs += 10 * 60_000;
+    expect(await gen.sweep()).toBe(true);
+    expect(oneShot).toHaveBeenCalledTimes(2);
+    expect(await gen.settledSince(await store.readMeesterStatus())).toBe(0);
   });
 
   it('skips when no project changed since the last run', async () => {

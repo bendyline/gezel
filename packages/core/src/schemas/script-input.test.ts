@@ -101,3 +101,44 @@ describe('validateScriptInput', () => {
     expect(out).toEqual({});
   });
 });
+
+// A step script ref's `"{{lowStockThreshold}}"` reaches the gate as "20":
+// interpolation renders every launch param as text.
+describe('validateScriptInput — interpolated craftbook params', () => {
+  const typed = meta({
+    lowStockThreshold: { type: 'number', description: 'threshold', integer: true, min: 0 },
+    ratio: { type: 'number', description: 'ratio' },
+    strict: { type: 'boolean', description: 'strict' },
+    label: { type: 'string', description: 'label' },
+  });
+
+  it('reads the text of a number or boolean param as its value', () => {
+    expect(
+      validateScriptInput(
+        typed,
+        { lowStockThreshold: '20', ratio: '-0.25', strict: 'false', label: '42' },
+        { interpolated: true },
+      ),
+    ).toEqual({ lowStockThreshold: 20, ratio: -0.25, strict: false, label: '42' });
+  });
+
+  it('still refuses text that is not one number or boolean, and the bounds still apply', () => {
+    const run = (raw: Record<string, unknown>) =>
+      validateScriptInput(typed, raw, { interpolated: true });
+    expect(() => run({ lowStockThreshold: '20 units' })).toThrow(
+      '"lowStockThreshold" must be a finite number, got string',
+    );
+    expect(() => run({ lowStockThreshold: '' })).toThrow(/must be a finite number/);
+    expect(() => run({ lowStockThreshold: '2.5' })).toThrow('must be an integer');
+    expect(() => run({ lowStockThreshold: '-1' })).toThrow('must be >= 0');
+    expect(() => run({ strict: 'yes' })).toThrow('"strict" must be boolean, got string');
+    expect(() => run({ strict: 'True' })).toThrow(/must be boolean/);
+  });
+
+  it('leaves values that did not come through interpolation alone', () => {
+    expect(() => validateScriptInput(typed, { lowStockThreshold: '20' })).toThrow(
+      '"lowStockThreshold" must be a finite number, got string',
+    );
+    expect(() => validateScriptInput(typed, { strict: 'true' })).toThrow(/must be boolean/);
+  });
+});

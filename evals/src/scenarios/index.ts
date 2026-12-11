@@ -77,6 +77,7 @@ import { toolRoutingFetchUrlScenario } from './tool-routing-fetch-url.ts';
 import { toolRoutingFormatScenarios } from './tool-routing-format.ts';
 import { toolRoutingImageScenario } from './tool-routing-image.ts';
 import { toolRoutingRetrievalScenario } from './tool-routing-retrieval.ts';
+import { UNATTENDED_SCENARIOS } from './unattended.ts';
 import { wikipediaResearchScenario } from './wikipedia-research-brief.ts';
 import { workRoutingScenarios } from './work-routing.ts';
 
@@ -92,6 +93,9 @@ export const SCENARIOS: Record<string, EvalScenario> = {
   ...Object.fromEntries(annotatedDeckScenarios().map((scenario) => [scenario.id, scenario])),
   [annotatedChatPolicyScenario.id]: annotatedChatPolicyScenario,
   [annotatedChatPolicyClosedScenario.id]: annotatedChatPolicyClosedScenario,
+  // Unattended work as `gezel run --unattended` does it: a Builder alone with
+  // its own shell, one request, graded on what the run left (suite unattended).
+  ...Object.fromEntries(UNATTENDED_SCENARIOS.map((scenario) => [scenario.id, scenario])),
   // The anchors' source files are hash-pinned (anchored.test.ts), so their
   // Chromium-graded runtime layer is declared here rather than in-file.
   [ticTacToeScenario.id]: { ...ticTacToeScenario, requires: ['chromium'] },

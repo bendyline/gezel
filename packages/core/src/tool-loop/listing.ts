@@ -74,6 +74,19 @@ export function assertToolRoster(
   }
 }
 
+/**
+ * Keywords whose value maps names to schemas. Its keys are an app's argument
+ * names, never keywords: read as keywords, an argument called `default` or
+ * `examples` vanished from the listing while `required` still named it.
+ */
+const NAMED_SCHEMAS = new Set([
+  'properties',
+  'patternProperties',
+  '$defs',
+  'definitions',
+  'dependentSchemas',
+]);
+
 function compactSchema(schema: unknown, depth: number): unknown {
   if (Array.isArray(schema)) return schema.map((entry) => compactSchema(entry, depth));
   if (typeof schema !== 'object' || schema === null || depth <= 0) return schema;
@@ -81,9 +94,17 @@ function compactSchema(schema: unknown, depth: number): unknown {
   for (const [key, value] of Object.entries(schema)) {
     if (key === 'description' && typeof value === 'string') out[key] = firstSentence(value);
     else if (key === 'examples' || key === 'default') continue;
+    else if (NAMED_SCHEMAS.has(key)) out[key] = compactNamedSchemas(value, depth - 1);
     else out[key] = compactSchema(value, depth - 1);
   }
   return out;
+}
+
+function compactNamedSchemas(map: unknown, depth: number): unknown {
+  if (typeof map !== 'object' || map === null || Array.isArray(map) || depth <= 0) return map;
+  return Object.fromEntries(
+    Object.entries(map).map(([name, schema]) => [name, compactSchema(schema, depth - 1)]),
+  );
 }
 
 /** The roster as one listing shows it. */

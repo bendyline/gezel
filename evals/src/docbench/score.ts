@@ -18,6 +18,7 @@
  *   whose intervals overlap.
  */
 
+import { createHash } from 'node:crypto';
 import type {
   BenchCaseOutcome,
   BenchComplexity,
@@ -72,6 +73,11 @@ export interface CaseJudgement {
   readonly reasons: string;
   /** The judge could not be run or parsed; the case counts as unjudged. */
   readonly error?: string;
+  /**
+   * {@link outcomeHashFor} of the outcome the judge read. Absent on verdicts
+   * written before it was recorded.
+   */
+  readonly outcomeHash?: string;
 }
 
 export interface MatchScore {
@@ -267,6 +273,26 @@ export interface ScoreOptions {
 /** The key a judgement is stored under. */
 export function outcomeKey(outcome: Pick<BenchCaseOutcome, 'taskId' | 'caseId' | 'trial'>): string {
   return `${outcome.taskId}/${outcome.caseId}#${String(outcome.trial)}`;
+}
+
+/** A digest of what a judge reads from an outcome: the reply and its judge input. */
+export function outcomeHashFor(outcome: Pick<BenchCaseOutcome, 'artifact' | 'judgeInput'>): string {
+  return createHash('sha256')
+    .update(JSON.stringify([outcome.artifact, outcome.judgeInput]))
+    .digest('hex');
+}
+
+/**
+ * Whether a verdict was made on this outcome. A verdict names its judge,
+ * rubric and prompt version but, before `outcomeHash`, not the reply it read:
+ * a regenerated case kept the score of the reply it replaced (docbench 0.5.1,
+ * 2026-12-10). A verdict without a hash cannot be checked and is taken as is.
+ */
+export function verdictReadOutcome(
+  verdict: Pick<CaseJudgement, 'outcomeHash'>,
+  outcome: Pick<BenchCaseOutcome, 'artifact' | 'judgeInput'>,
+): boolean {
+  return verdict.outcomeHash === undefined || verdict.outcomeHash === outcomeHashFor(outcome);
 }
 
 /** Score one model's outcomes against the pack that produced them. */

@@ -178,12 +178,25 @@ export class RelevanceModelManager implements RelevanceStageProvider {
   }
 
   /**
-   * Deferred boot step: log what is resolved, then warm an installed, enabled
-   * model — or download it when it is enabled but missing. New installs turn
-   * the check on in first-run, which writes config without passing through
-   * the Settings route that would otherwise start the download; so does a
-   * download that failed or was interrupted last session. `install` keeps the
-   * security policy's app-network gate.
+   * Load an installed, enabled model ahead of the turn that needs it: the app
+   * calls this when a chat is opened. Loads nothing otherwise, and never
+   * downloads. The model unloads again after it sits idle.
+   */
+  async warmIfInstalled(): Promise<void> {
+    const setting = await this.setting();
+    if (!setting.enabled || !setting.spec) return;
+    if (!(await installedRelevanceModel(this.opts.home, setting.spec))) return;
+    await this.scorer.warm(toResolvedModel(this.opts.home, setting.spec));
+  }
+
+  /**
+   * Deferred boot step: log what is resolved, and download the model when it
+   * is enabled but missing. New installs turn the check on in first-run, which
+   * writes config without passing through the Settings route that would
+   * otherwise start the download; so does a download that failed or was
+   * interrupted last session. `install` keeps the security policy's
+   * app-network gate. An installed model is not loaded here: a daemon nobody
+   * is chatting with should not hold it ({@link warmIfInstalled}).
    */
   async bootWarm(): Promise<void> {
     const setting = await this.setting();
@@ -194,10 +207,7 @@ export class RelevanceModelManager implements RelevanceStageProvider {
       `[relevance] resolved enabled=${setting.enabled} model=${setting.spec?.id ?? 'none'} source=${setting.source} surfaces=${[...setting.surfaces].join(',')} installed=${installed}`,
     );
     if (!setting.enabled || !setting.spec) return;
-    if (installed) {
-      await this.scorer.warm(toResolvedModel(this.opts.home, setting.spec));
-      return;
-    }
+    if (installed) return;
     const started = await this.install(setting.spec.id);
     if (!started.started && !started.installed && started.reason) {
       log.info(`[relevance] not downloading ${setting.spec.id}: ${started.reason}`);

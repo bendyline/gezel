@@ -110,6 +110,34 @@ export const ClientPerfReportSchema = z.discriminatedUnion('kind', [
 ]);
 export type ClientPerfReport = z.infer<typeof ClientPerfReportSchema>;
 
+/**
+ * What the daemon holds right now. The counts let tests and a person check
+ * that idle things are given back (docs/footprint.md).
+ */
+export const PerfFootprintSchema = z.object({
+  memory: z.object({
+    rssBytes: z.number().nonnegative(),
+    heapUsedBytes: z.number().nonnegative(),
+    heapTotalBytes: z.number().nonnegative(),
+    externalBytes: z.number().nonnegative(),
+    arrayBuffersBytes: z.number().nonnegative(),
+  }),
+  /** Sessions whose record is cached in memory. */
+  cachedSessions: z.number().int().nonnegative(),
+  /** Sessions holding a live provider session, and with it their tool servers. */
+  liveSessions: z.number().int().nonnegative(),
+  /** Tool-server bridges held outside a provider session, by kind. */
+  toolBridges: z.object({
+    fixedFunction: z.number().int().nonnegative(),
+    cliTool: z.number().int().nonnegative(),
+    projectTerminal: z.number().int().nonnegative(),
+  }),
+  evidenceLedgers: z.number().int().nonnegative(),
+  /** Long-lived model and indexing workers by name: true while one is running. */
+  workers: z.record(z.string(), z.boolean()),
+});
+export type PerfFootprint = z.infer<typeof PerfFootprintSchema>;
+
 export const PerfSnapshotSchema = z.object({
   running: z.boolean(),
   startedAt: z.string().nullable(),
@@ -128,5 +156,7 @@ export const PerfSnapshotSchema = z.object({
   slowRequests: z.array(PerfSlowRequestSchema),
   inflight: z.array(PerfWorkSchema),
   clientReports: z.array(z.object({ receivedAt: z.string(), report: ClientPerfReportSchema })),
+  /** Absent from hosts that keep no chat state (the phone, an engine-only daemon). */
+  footprint: PerfFootprintSchema.optional(),
 });
 export type PerfSnapshot = z.infer<typeof PerfSnapshotSchema>;

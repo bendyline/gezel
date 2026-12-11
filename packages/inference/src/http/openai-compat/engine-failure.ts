@@ -9,6 +9,7 @@
  * prose is exactly what a sanitizing proxy strips. Each internal code maps to
  * one stable wire code here; anything unrecognized stays `provider_error`.
  */
+import { isRambleAbortMessage } from '@bendyline/gezel/local-loop';
 import { ENGINE_UNSUPPORTED_CODE } from '../../providers/engine-unsupported.js';
 
 export type EngineFailureCode =
@@ -20,7 +21,8 @@ export type EngineFailureCode =
   | 'context_length_exceeded'
   | 'engine_not_ready'
   | 'model_not_ready'
-  | 'engine_unsupported';
+  | 'engine_unsupported'
+  | 'output_aborted';
 
 export interface EngineFailure {
   code: EngineFailureCode | 'provider_error';
@@ -57,7 +59,20 @@ export const ENGINE_FAILURE_SUMMARIES: Readonly<Record<EngineFailureCode, string
   model_not_ready: 'This model is not ready yet.',
   engine_unsupported:
     'This computer cannot run that engine. GET /v1/models lists the models it can run.',
+  output_aborted:
+    'The local engine stopped the answer because it looked like a runaway loop. Retrying usually succeeds; a lower temperature or a smaller request makes it less likely.',
 };
+
+/**
+ * What a route tells the caller about `failure`. A runaway-loop abort's own
+ * message is a corrective written for a gezel ("Your next message must START
+ * with a single tool call"), which means nothing to an app that sent no tools:
+ * a DocBlocks review showed it when Qwen 3.5 0.8B looped (docbench 0.5.1,
+ * 2026-12-10). Every other failure keeps the provider's message.
+ */
+export function engineFailureMessage(failure: EngineFailure, message: string): string {
+  return failure.code === 'output_aborted' ? ENGINE_FAILURE_SUMMARIES.output_aborted : message;
+}
 
 export function isEngineFailureCode(value: unknown): value is EngineFailureCode {
   return typeof value === 'string' && Object.hasOwn(ENGINE_FAILURE_SUMMARIES, value);
@@ -96,7 +111,12 @@ function internalCode(err: unknown): EngineFailureCode | undefined {
 
 export function engineFailure(err: unknown): EngineFailure {
   const code = internalCode(err);
-  if (!code) return { code: 'provider_error', type: 'server_error', status: 500 };
+  if (!code) {
+    // The local loops abort a runaway reply with a plain Error, not a code.
+    return err instanceof Error && isRambleAbortMessage(err.message)
+      ? { code: 'output_aborted', type: 'server_error', status: 500 }
+      : { code: 'provider_error', type: 'server_error', status: 500 };
+  }
   // OpenAI's own spelling and status for an over-long prompt. A 500 makes
   // every SDK retry a request that cannot fit no matter how often it is sent.
   // An engine this computer can never run is the caller's choice of model in

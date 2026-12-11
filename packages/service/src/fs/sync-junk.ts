@@ -13,9 +13,9 @@
  * actually filed, so it matches only well-known machine-generated shapes.
  */
 
-import { isOutsideInInternalPath, isSyncJunkPath } from '@bendyline/gezel';
+import { isOutsideInInternalPath, isSyncJunkPath } from '@bendyline/gezel/base';
 
-export { isOfficeLockName, isSyncJunkName, isSyncJunkPath } from '@bendyline/gezel';
+export { isOfficeLockName, isSyncJunkName, isSyncJunkPath } from '@bendyline/gezel/base';
 
 /**
  * Sync-conflict copies — the file a sync client writes when two devices edited

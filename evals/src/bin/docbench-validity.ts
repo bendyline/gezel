@@ -30,6 +30,7 @@ import {
 import { readOutcomes } from '../docbench/pack.ts';
 import { openSvgRenderer } from '../docbench/render.ts';
 import { type CaseJudgement, outcomeKey } from '../docbench/score.ts';
+import { judgementFileFor } from '../docbench/stale-judgements.ts';
 import {
   type JudgedOutcome,
   renderValidityMarkdown,
@@ -60,10 +61,10 @@ async function main(): Promise<void> {
   const judged: JudgedOutcome[] = [];
   for (const { file, outcome } of await readOutcomes(join(runDir, modelId, 'cases'))) {
     const task = manifest.tasks.find((item) => item.id === outcome.taskId);
-    const verdictFile = file.replace(/\.json$/u, '.judge.json');
+    const verdictFile = judgementFileFor(file);
     if (!task?.judge || !existsSync(verdictFile)) continue;
     const verdict = JSON.parse(await readFile(verdictFile, 'utf8')) as CaseJudgement;
-    if (!isCurrentJudgement(verdict, judge, task.judge)) continue;
+    if (!isCurrentJudgement(verdict, judge, task.judge, outcome)) continue;
     judged.push({ key: outcomeKey(outcome), outcome, task, verdict });
   }
   if (judged.length === 0) {

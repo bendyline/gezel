@@ -16,9 +16,11 @@ export type QueueLane = z.infer<typeof QueueLaneSchema>;
 
 /**
  * Providers that own a local queue. `remote` is excluded: its queue lives
- * on the paired daemon that serves it.
+ * on the paired daemon that serves it. `openai-compatible` is excluded too:
+ * each model server has its own queue, which the per-provider status shape
+ * cannot hold.
  */
-export const QueueProviderNameSchema = ProviderNameSchema.exclude(['remote']);
+export const QueueProviderNameSchema = ProviderNameSchema.exclude(['remote', 'openai-compatible']);
 export type QueueProviderName = z.infer<typeof QueueProviderNameSchema>;
 
 const QueueItemOwnerShape = {

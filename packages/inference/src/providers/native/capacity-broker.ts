@@ -25,6 +25,7 @@ import {
   LOCAL_CONTEXT_FLOOR_TOKENS,
   type LlamaCppContextSizing,
   MLX_COMPUTE_HEADROOM,
+  automaticContextCeilingTokens,
   createLogger,
   estimateLlamaCppResidentBytes,
   estimateMlxResidentBytes,
@@ -650,8 +651,7 @@ export function availableSystemRamBytes(): number {
   const cap = totalMemoryBytes() * 0.9;
   try {
     if (process.platform === 'darwin') {
-      const out = execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 3_000 });
-      const parsed = parseVmStatAvailableBytes(out);
+      const parsed = recentVmStatAvailableBytes();
       if (parsed !== null)
         return capToContainer(Math.max(Math.min(parsed, cap), freeMemoryBytes()));
     } else if (process.platform === 'linux') {
@@ -663,6 +663,24 @@ export function availableSystemRamBytes(): number {
     // Probe failure falls through to the conservative number.
   }
   return freeMemoryBytes();
+}
+
+const VM_STAT_REUSE_MS = 1_000;
+let vmStatReading: { at: number; bytes: number | null } | null = null;
+
+/**
+ * `vm_stat` runs synchronously on the daemon's thread, and an admission
+ * decision reads capacity several times in a row. One reading serves a
+ * second (docs/footprint.md).
+ */
+function recentVmStatAvailableBytes(): number | null {
+  const now = Date.now();
+  if (vmStatReading && now - vmStatReading.at >= 0 && now - vmStatReading.at < VM_STAT_REUSE_MS) {
+    return vmStatReading.bytes;
+  }
+  const out = execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 3_000 });
+  vmStatReading = { at: now, bytes: parseVmStatAvailableBytes(out) };
+  return vmStatReading.bytes;
 }
 
 /** Pure vm_stat parser (exported for tests). Returns null when the output
@@ -1026,6 +1044,40 @@ export function minViableLocalContextTokens(opts?: {
   });
 }
 
+/**
+ * `GEZEL_AUTO_CONTEXT_CEILING_TOKENS`: a token count replaces the host's
+ * automatic ceiling, `off` removes it. Unset means derive it from the host.
+ */
+function envAutoContextCeiling(): { tokens: number | null } | null {
+  const raw = process.env.GEZEL_AUTO_CONTEXT_CEILING_TOKENS?.trim();
+  if (!raw) return null;
+  if (raw.toLowerCase() === 'off') return { tokens: null };
+  const tokens = Number.parseInt(raw, 10);
+  return Number.isFinite(tokens) && tokens > 0 ? { tokens } : null;
+}
+
+/**
+ * The longest window the automatic context setting may pick on THIS host, or
+ * null when only the model and memory bound it. A small machine with no
+ * discrete card stops at 64K ({@link automaticContextCeilingTokens}); choosing
+ * a longer window by hand is unaffected. Reads the host the same way
+ * {@link minViableLocalContextTokens} does, so the floor and the ceiling
+ * judge one machine.
+ */
+export function hostAutomaticContextCeilingTokens(opts?: {
+  systemRamBytes?: number;
+  budget?: CapacityBudget;
+}): number | null {
+  const override = envAutoContextCeiling();
+  if (override !== null) return override.tokens;
+  const systemRamBytes = opts?.systemRamBytes ?? totalMemoryBytes();
+  const budget = opts?.budget ?? computeCapacityBudget({ systemRamBytes });
+  return automaticContextCeilingTokens({
+    totalRamBytes: systemRamBytes,
+    gpuVramBytes: budget.kind === 'discrete-gpu' ? budget.vramBytes : null,
+  });
+}
+
 export interface LocalContextRequirement {
   nativeContextWindow: number;
   minimumPerTurnCtxTokens: number;
@@ -1115,12 +1167,26 @@ export function resolveLlamaCppContextRequirement(opts: {
   manifestContextSize?: number;
   /** Test seam; defaults to `GEZEL_LLAMA_GROWTH_CEILING_TOKENS`, else uncapped. */
   growthCeilingTokens?: number;
+  /**
+   * The host's ceiling on the automatic window; bounds the adaptive request
+   * and growth, never an explicit number or strict model-max. Defaults to
+   * {@link hostAutomaticContextCeilingTokens}; null means none.
+   */
+  automaticCeilingTokens?: number | null;
 }): LlamaCppContextRequirement {
   const strictModelMax =
     opts.contextSizing === 'model-max' && opts.explicitContextWindow === undefined;
+  const automaticCeiling =
+    opts.automaticCeilingTokens !== undefined
+      ? opts.automaticCeilingTokens
+      : hostAutomaticContextCeilingTokens();
+  const adaptiveContextWindow =
+    opts.adaptiveContextWindow !== undefined && automaticCeiling !== null
+      ? Math.min(opts.adaptiveContextWindow, automaticCeiling)
+      : opts.adaptiveContextWindow;
   const requestedContextWindow =
     opts.explicitContextWindow ??
-    (strictModelMax ? opts.modelContextWindow : opts.adaptiveContextWindow);
+    (strictModelMax ? opts.modelContextWindow : adaptiveContextWindow);
   // Env, per-model and machine-wide numeric settings all express deliberate
   // operator intent. The automatic host floor must not silently turn a 32K
   // memory-saving request back into 64K. Resolve this here so launch and
@@ -1159,6 +1225,7 @@ export function resolveLlamaCppContextRequirement(opts: {
     const cap = Math.min(
       Math.floor(opts.modelContextWindow),
       ceiling,
+      automaticCeiling ?? Number.POSITIVE_INFINITY,
       opts.manifestContextSize && opts.manifestContextSize > 0
         ? Math.floor(opts.manifestContextSize)
         : Number.POSITIVE_INFINITY,

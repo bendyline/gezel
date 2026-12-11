@@ -64,12 +64,18 @@ export function cameraAllowsCloud(binding: ProjectConnectorBinding): boolean {
   return parseCameraBindingConfig(binding.config).allowCloudModels;
 }
 
+/**
+ * `viewerSeesHere` is the caller's answer from `ChatManager.recordRunsHere`,
+ * which knows Ollama's address and a model server's switch; without it the
+ * provider's name decides.
+ */
 function withheldFrom(
   binding: ProjectConnectorBinding | undefined,
   provider: ProviderName | undefined,
+  viewerSeesHere?: boolean,
 ): boolean {
   if (!binding || cameraAllowsCloud(binding)) return false;
-  return !provider || !isLocalProvider(provider);
+  return !(viewerSeesHere ?? (provider ? isLocalProvider(provider) : false));
 }
 
 /**
@@ -81,8 +87,9 @@ export function cameraPixelsWithheld(
   project: CameraProject,
   provider: ProviderName | undefined,
   ref: string,
+  viewerSeesHere?: boolean,
 ): boolean {
-  return withheldFrom(cameraBindingForArtifact(project, ref), provider);
+  return withheldFrom(cameraBindingForArtifact(project, ref), provider, viewerSeesHere);
 }
 
 /** {@link cameraPixelsWithheld} for the absolute file a reader will open. */
@@ -91,6 +98,11 @@ export async function cameraPixelsWithheldForFile(
   provider: ProviderName | undefined,
   artifactsDir: string,
   file: string,
+  viewerSeesHere?: boolean,
 ): Promise<boolean> {
-  return withheldFrom(await cameraBindingForFile(project, artifactsDir, file), provider);
+  return withheldFrom(
+    await cameraBindingForFile(project, artifactsDir, file),
+    provider,
+    viewerSeesHere,
+  );
 }

@@ -24,7 +24,7 @@
  */
 
 import type { ProviderName } from '../schemas/gezel.js';
-import { isLocalProvider } from '../schemas/gezel.js';
+import { usesLocalTurnLoop } from '../schemas/gezel.js';
 import type { ModelFamily } from '../schemas/model-profile.js';
 import { type ToolGrammarFormat, familyToToolGrammarHint } from './tool-grammar.js';
 
@@ -69,7 +69,7 @@ export function toolCallIdiomFor(ctx: {
   providerName: ProviderName;
   family: ModelFamily;
 }): ToolCallIdiom | null {
-  if (!isLocalProvider(ctx.providerName)) return null;
+  if (!usesLocalTurnLoop(ctx.providerName)) return null;
   const hint = familyToToolGrammarHint({ family: ctx.family });
   return hint ? IDIOMS[hint.format] : null;
 }

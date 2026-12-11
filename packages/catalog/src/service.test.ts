@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import type { CatalogItemSummary } from '@bendyline/gezel';
+import { describe, expect, it, vi } from 'vitest';
 import { CatalogService } from './service.js';
-import { BundledSource } from './source.js';
+import { BundledSource, type CatalogSource } from './source.js';
 
 /**
  * Smoke test against the bundled catalog data shipped with this package.
@@ -184,6 +185,44 @@ describe('CatalogService against bundled data', () => {
     expect(meester[0]?.yanked).toBe(false);
     const github = await service.listVersions('toolset', 'github');
     expect(github.length).toBeGreaterThan(0);
+  });
+});
+
+describe('CatalogService listing options', () => {
+  function stubSource(id: string, ids: string[]) {
+    const list = vi.fn(async () =>
+      ids.map((itemId) => ({ sourceId: id, manifest: { id: itemId } }) as CatalogItemSummary),
+    );
+    return {
+      list,
+      source: {
+        id,
+        label: id,
+        list,
+        get: async () => null,
+        listVersions: async () => [],
+        readItemFile: async () => null,
+      } as unknown as CatalogSource,
+    };
+  }
+
+  it('leaves the community registry unread when asked to, or when the named ids are found', async () => {
+    const bundled = stubSource('bundled', ['a', 'b']);
+    const community = stubSource('community', ['b', 'c']);
+    const service = new CatalogService([bundled.source, community.source]);
+
+    expect((await service.list('toolset')).map((i) => i.manifest.id)).toEqual(['a', 'b', 'c']);
+    expect(community.list).toHaveBeenCalledTimes(1);
+
+    const curated = await service.list('toolset', { community: false });
+    expect(curated.map((i) => i.manifest.id)).toEqual(['a', 'b']);
+    const named = await service.list('toolset', { ids: ['b'] });
+    expect(named.map((i) => i.manifest.id)).toEqual(['b']);
+    expect(community.list).toHaveBeenCalledTimes(1);
+
+    const reachesCommunity = await service.list('toolset', { ids: ['a', 'c'] });
+    expect(reachesCommunity.map((i) => i.manifest.id)).toEqual(['a', 'c']);
+    expect(community.list).toHaveBeenCalledTimes(2);
   });
 });
 

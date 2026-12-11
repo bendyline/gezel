@@ -40,6 +40,43 @@ describe('ToolFailureTracker', () => {
     expect(t.recordResult('create_task', 'ERROR: validation x').count).toBe(2);
   });
 
+  it('lets a shell command fail in new ways, and stops one that keeps failing the same way', () => {
+    const exit = (code: number, stderr: string) =>
+      `ERROR: ✗ $ gcc -O2 dom_eig.c -o _dom_eig.so failed (exit ${code})\nstderr:\n${stderr}`;
+    const t = new ToolFailureTracker();
+    for (const [i, stderr] of [
+      'no numpy header',
+      'incompatible types',
+      'too few arguments',
+      'undefined symbol',
+      'Segmentation fault',
+      'bad output',
+    ].entries()) {
+      const r = t.recordResult('run_command', exit(i + 1, stderr));
+      expect(r.shouldAbort).toBe(false);
+      expect(r.output).not.toContain('[runtime]');
+    }
+
+    const same = new ToolFailureTracker();
+    expect(same.recordResult('run_command', exit(1, 'same')).shouldAbort).toBe(false);
+    expect(same.recordResult('run_command', exit(1, 'same')).shouldAbort).toBe(false);
+    expect(same.recordResult('run_command', exit(1, 'same')).output).toContain(
+      'failed the same way 3 times',
+    );
+    same.recordResult('run_command', exit(1, 'same'));
+    expect(same.recordResult('run_command', exit(1, 'same')).shouldAbort).toBe(true);
+  });
+
+  it('still counts a shell refusal or timeout as a failure of the tool', () => {
+    const t = new ToolFailureTracker();
+    for (let i = 1; i <= 4; i += 1) {
+      expect(t.recordResult('run_command', `ERROR: ✗ $ sleep ${i}00 timed out`).shouldAbort).toBe(
+        false,
+      );
+    }
+    expect(t.recordResult('run_command', 'ERROR: ✗ $ sleep 500 timed out').shouldAbort).toBe(true);
+  });
+
   it('counts plain MCP teaching errors as failures too', () => {
     const t = new ToolFailureTracker({ surgicalEditsAvailable: true, delegationAvailable: true });
     t.recordResult(

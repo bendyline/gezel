@@ -72,4 +72,28 @@ describe('runWorkspaceScript', () => {
     );
     expect(pkg.type).toBe('module');
   });
+
+  // write_file takes an absolute path inside the workspace; a run of the
+  // file it just wrote by that name was refused as escaping the workspace.
+  it('runs a script named by its absolute path inside the workspace', async () => {
+    if (process.platform === 'win32') return;
+    if (process.platform === 'linux' && !(await canApplyLinuxSystemdSandbox())) return;
+    await store.writeProjectWorkspaceFile('default', 'hello.mjs', "console.log('hello');\n");
+    const gate = await store.assertWorkspaceWritable('default');
+    if (!gate.ok) throw new Error('workspace not writable');
+
+    const inside = await runWorkspaceScript(store, {
+      projectId: 'default',
+      scriptPath: join(gate.workspaceDir, 'hello.mjs'),
+    });
+    expect(inside).toMatchObject({ ok: true, code: 0 });
+    expect(inside.stdout).toContain('hello');
+
+    const outside = await runWorkspaceScript(store, {
+      projectId: 'default',
+      scriptPath: join(home, 'elsewhere.mjs'),
+    });
+    expect(outside.ok).toBe(false);
+    expect(outside.error).toContain('escapes the workspace');
+  });
 });

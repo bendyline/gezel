@@ -1,4 +1,3 @@
-import { isLocalProvider } from '@bendyline/gezel';
 import type { ProjectConnectorBinding } from '@bendyline/gezel';
 import type { Context } from 'hono';
 import { KeptLocalData, sourceNames } from '../connectors/kept-local.js';
@@ -16,10 +15,8 @@ import { keptLocalFileRefusal } from './kept-local-gate.js';
 export async function callerMaySeeLocation(ctx: ServiceContext, c: Context): Promise<boolean> {
   const auth = c.get('auth');
   if (auth?.scopes.includes('session') && auth.appId.startsWith('session:')) {
-    const session = await ctx.chat
-      .getSessionRecord(auth.appId.slice('session:'.length))
-      .catch(() => null);
-    return session?.providerName ? isLocalProvider(session.providerName) : false;
+    // Ollama by its address, a model server by its restriction switch.
+    return ctx.chat.sessionRunsOnThisComputer(auth.appId.slice('session:'.length));
   }
   return isOwnerCaller(c);
 }

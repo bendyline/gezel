@@ -84,6 +84,7 @@ export class MockProvider implements LLMProvider {
   ollamaContextConfig?: { numCtx: number; promptChars: () => number };
   private readonly responseQueue: string[] = [];
   private readonly writeBailQueue: boolean[] = [];
+  private readonly cutOffQueue: boolean[] = [];
   /** Private-reasoning chunks to emit before the next scripted reply. */
   private readonly reasoningQueue: string[][] = [];
   private readonly engineTelemetryQueue: Array<{
@@ -170,6 +171,19 @@ export class MockProvider implements LLMProvider {
 
   nextScriptedWriteBail(): boolean {
     return this.writeBailQueue.shift() ?? false;
+  }
+
+  /**
+   * Make the next `sendAndWait` report that its reply was cut off at the
+   * length limit (`LLMSession.lastTurnCutOff`).
+   */
+  scriptCutOff(): void {
+    this.cutOffQueue.push(true);
+  }
+
+  /** @internal */
+  nextScriptedCutOff(): boolean {
+    return this.cutOffQueue.shift() ?? false;
   }
 
   /**
@@ -440,6 +454,7 @@ export class MockProvider implements LLMProvider {
 
 class MockSession extends StreamingSessionBase implements LLMSession {
   private disconnected = false;
+  lastTurnCutOff = false;
   private lastTurnReasoning: string | undefined;
   /**
    * Mirrors the surface real `OllamaSession` exposes, so tests for
@@ -491,6 +506,7 @@ class MockSession extends StreamingSessionBase implements LLMSession {
     this._capturedExternalCalls = [];
     this.lastTurnReasoning = undefined;
     this.lastTurnBail = this.provider.nextScriptedWriteBail() ? 'immediate-write' : null;
+    this.lastTurnCutOff = this.provider.nextScriptedCutOff();
 
     const scriptedFailure = this.provider.nextScriptedSendFailure();
     if (scriptedFailure) {

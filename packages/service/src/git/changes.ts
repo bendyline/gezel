@@ -35,6 +35,65 @@ export interface ParsedStatusEntry {
 
 const CONFLICT_CODES = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
 
+export interface PorcelainV2Snapshot {
+  /** The branch checked out; absent when HEAD is detached. */
+  head?: string;
+  /** True before the first commit (an unborn branch). */
+  initial: boolean;
+  /** The configured upstream, printed whether or not its ref still exists. */
+  upstream?: string;
+  /** Present only when the upstream ref exists. */
+  ab?: { ahead: number; behind: number };
+  /** Entries {@link parseStatusZ} would list for the same tree. */
+  changes: number;
+  conflicts: number;
+}
+
+/**
+ * Parse `git status --porcelain=v2 --branch -z`: `# branch.*` headers, then
+ * `1` (changed), `2` (renamed or copied, followed by one extra field holding
+ * the original path), `u` (unmerged), `?` (untracked) and `!` (ignored)
+ * entries. Counts match {@link parseStatusZ} over the same tree.
+ */
+export function parseStatusV2Z(stdout: string): PorcelainV2Snapshot {
+  const snapshot: PorcelainV2Snapshot = { initial: false, changes: 0, conflicts: 0 };
+  const fields = stdout.split('\0');
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i];
+    if (!field) continue;
+    if (field.startsWith('# ')) {
+      const space = field.indexOf(' ', 2);
+      const key = space < 0 ? field.slice(2) : field.slice(2, space);
+      const value = space < 0 ? '' : field.slice(space + 1);
+      if (key === 'branch.oid') snapshot.initial = value === '(initial)';
+      else if (key === 'branch.head' && value !== '(detached)') snapshot.head = value;
+      else if (key === 'branch.upstream') snapshot.upstream = value;
+      else if (key === 'branch.ab') {
+        const match = /^\+(\d+) -(\d+)$/.exec(value);
+        if (match) snapshot.ab = { ahead: Number(match[1]), behind: Number(match[2]) };
+      }
+      continue;
+    }
+    switch (field[0]) {
+      case '1':
+      case '?':
+        snapshot.changes++;
+        break;
+      case '2':
+        snapshot.changes++;
+        i++;
+        break;
+      case 'u':
+        snapshot.changes++;
+        snapshot.conflicts++;
+        break;
+      default:
+        break;
+    }
+  }
+  return snapshot;
+}
+
 /**
  * Parse `git status --porcelain=v1 -z` output. Entries are NUL-separated
  * `XY <path>`; rename entries are followed by one extra NUL-separated

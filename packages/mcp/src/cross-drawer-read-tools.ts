@@ -169,19 +169,37 @@ function binaryMediaExtension(path: string): string | null {
   return ext && BINARY_MEDIA_EXTENSIONS.has(ext) ? ext : null;
 }
 
+// Pictures a model that sees images can open with read_image_as_base64.
+const VIEWABLE_IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp']);
+
 function binaryMediaReadResult(
   requestedTool: 'read_file' | 'read_files' | 'read_artifact' | 'read_artifacts',
   path: string,
   ext: string,
+  canViewImages: boolean,
 ): { content: Array<{ type: 'text'; text: string }>; structuredContent: Record<string, unknown> } {
+  const artifact = requestedTool === 'read_artifact' || requestedTool === 'read_artifacts';
+  // Only when this session may call it: a model that cannot see images has
+  // the tool withheld, and "its bytes carry nothing you can use" is then true.
+  const view =
+    canViewImages && VIEWABLE_IMAGE_EXTENSIONS.has(ext)
+      ? renderExactToolCall('read_image_as_base64', {
+          path,
+          ...(artifact ? { artifact: true } : {}),
+        })
+      : null;
+  const text = view
+    ? `${requestedTool} "${path}": this is a ${ext.toUpperCase()} picture, not text, so it was not read as text. To look at it, call ${view}.`
+    : `${requestedTool} "${path}": this is a binary ${ext.toUpperCase()} file, not text, so it was not read. Its bytes carry nothing you can use here; refer to the file by its path instead (for example in an <img> or <audio> element).`;
   return {
-    content: [
-      {
-        type: 'text' as const,
-        text: `${requestedTool} "${path}": this is a binary ${ext.toUpperCase()} file, not text, so it was not read. Its bytes carry nothing you can use here; refer to the file by its path instead (for example in an <img> or <audio> element).`,
-      },
-    ],
-    structuredContent: { requestedTool, requestedPath: path, binary: true, extension: ext },
+    content: [{ type: 'text' as const, text }],
+    structuredContent: {
+      requestedTool,
+      requestedPath: path,
+      binary: true,
+      extension: ext,
+      ...(view ? { viewWith: 'read_image_as_base64' } : {}),
+    },
   };
 }
 
@@ -204,7 +222,14 @@ async function rerouteBinaryDocumentRead(
       ? 'read_files'
       : 'read_file';
   const media = binaryMediaExtension(path);
-  if (media) return binaryMediaReadResult(requestedTool, path, media);
+  if (media) {
+    return binaryMediaReadResult(
+      requestedTool,
+      path,
+      media,
+      toolIsAuthorized('read_image_as_base64'),
+    );
+  }
   if (!isBinaryDocumentPath(path)) return null;
   const exactCall = renderExactToolCall('read_doc_as_markdown', {
     path,

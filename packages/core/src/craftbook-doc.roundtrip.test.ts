@@ -131,6 +131,20 @@ describe('craftbook doc round-trip', () => {
     ).toEqual([]);
   });
 
+  it('passes the authoring check that refuses unknown keys, in both encodings', async () => {
+    const { serializeCraftbookDoc } = await import('./craftbook-doc.js');
+    const doc = docFromCraftbook(FULL_BOOK);
+    for (const format of ['json', 'markdown'] as const) {
+      const parsed = parseCraftbookDoc(serializeCraftbookDoc(doc, format), format, {
+        rejectUnknownKeys: true,
+      });
+      expect(
+        parsed.ok,
+        parsed.ok ? '' : parsed.errors.map((e) => `${e.where}: ${e.message}`).join(' | '),
+      ).toBe(true);
+    }
+  });
+
   it('preserves the whole book across a full read/write/read cycle', () => {
     const once = docFromCraftbook(FULL_BOOK);
     const rebuilt = craftbookFromDoc(once, { id: FULL_BOOK.id, now: NOW, createdAt: NOW });

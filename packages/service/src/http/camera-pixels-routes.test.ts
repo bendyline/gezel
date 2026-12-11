@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { type ProviderName, modelRunsOnThisComputer } from '@bendyline/gezel';
 import type { ProjectConnectorBinding } from '@bendyline/gezel';
 import { Hono } from 'hono';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -87,7 +88,10 @@ function harness(opts: {
       writeProjectArtifactBinary: async (_id: string, p: string) => p,
       readConfig: async () => ({}),
     },
-    chat: { getSessionRecord: async () => ({ providerName: opts.session }) },
+    chat: {
+      getSessionRecord: async () => ({ providerName: opts.session }),
+      sessionRunsOnThisComputer: async () => modelRunsOnThisComputer(opts.session as ProviderName),
+    },
     renderer: {
       render: async (
         req: { layers: { artifactPath?: string }[] },

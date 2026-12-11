@@ -2,7 +2,7 @@ import { asyncHandoffReleaseInstruction, messageGezelText } from '@bendyline/gez
 import { describe, expect, it } from 'vitest';
 import { asyncHandoffClosing, asyncHandoffRecipient } from './async-file-handoff.js';
 
-// The delegate_* tools word their result in packages/mcp/src/server.ts.
+// The delegate_* tools word their result in packages/mcp/src/session-server.ts.
 function delegateResult(
   name: string,
   deliveryState: 'parked' | 'dispatched',

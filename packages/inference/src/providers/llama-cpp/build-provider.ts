@@ -38,6 +38,7 @@ import {
   NOT_ENOUGH_MEMORY_MESSAGE,
   availableSystemRamBytes,
   formatContextCapacityDenial,
+  hostAutomaticContextCeilingTokens,
   minViableLocalContextTokens,
   planAdaptiveContextGrowth,
   pressureIdleGraceMs,
@@ -538,6 +539,12 @@ export async function buildLlamaCppProvider(opts: {
   // path still clamps to the native train context.
   const explicitCtx = envNumCtx ?? perModelCtxOverride ?? config.llamaCppNumCtx;
   const hostFloorTokens = minViableLocalContextTokens();
+  const { measuredCapacityBudget } = await import('../native/measured-budget.js');
+  // Measured, not the ambient probe: the singleton path has no broker to read
+  // pools from, and a launch that plans against a card this process has not
+  // measured yet sizes its slots and its KV rung off system RAM alone — and
+  // would hold a small laptop's real graphics card to the no-card 64K ceiling.
+  const hostCapacity = await measuredCapacityBudget();
   const contextRequirement = resolveLlamaCppContextRequirement({
     modelContextWindow: modelCatalogInfo?.contextWindow,
     ...(explicitCtx !== undefined ? { explicitContextWindow: explicitCtx } : {}),
@@ -547,6 +554,7 @@ export async function buildLlamaCppProvider(opts: {
       : {}),
     contextSizing: config.llamaCppContextSizing ?? 'adaptive',
     minViableContextTokens: hostFloorTokens,
+    automaticCeilingTokens: hostAutomaticContextCeilingTokens({ budget: hostCapacity }),
   });
   // `let`: RAM-aware admission below may lower this (but never below the
   // model-aware minimum) before anything launch-visible consumes it.
@@ -566,11 +574,6 @@ export async function buildLlamaCppProvider(opts: {
     planCtxTokensForMemory,
     plannedLocalEngineSlots,
   } = await import('../native/capacity-broker.js');
-  const { measuredCapacityBudget } = await import('../native/measured-budget.js');
-  // Measured, not the ambient probe: the singleton path has no broker to read
-  // pools from, and a launch that plans against a card this process has not
-  // measured yet sizes its slots and its KV rung off system RAM alone.
-  const hostCapacity = await measuredCapacityBudget();
   // Subtract co-resident model reservations from the budget when the pool
   // broker is wired (multi-model path), using its actual (possibly config-
   // overridden) budget. Caveat: the broker tracks each model's resident

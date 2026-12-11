@@ -146,7 +146,7 @@ export class WorkspaceIndexManager {
    */
   private readonly filesCache = new Map<
     string,
-    { mtimeMs: number; size: number; files: WorkspaceFile[] }
+    { mtimeMs: number; size: number; files: WorkspaceFile[]; usedAt: number }
   >();
 
   private startupTimer: ReturnType<typeof setTimeout> | null = null;
@@ -320,10 +320,13 @@ export class WorkspaceIndexManager {
     try {
       const { mtimeMs, size } = await stat(file);
       const cached = this.filesCache.get(projectId);
-      if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.files;
+      if (cached && cached.mtimeMs === mtimeMs && cached.size === size) {
+        cached.usedAt = Date.now();
+        return cached.files;
+      }
       const parsed = JSON.parse(await readFile(file, 'utf8')) as WorkspaceFile[];
       const files = Array.isArray(parsed) ? parsed : [];
-      this.filesCache.set(projectId, { mtimeMs, size, files });
+      this.filesCache.set(projectId, { mtimeMs, size, files, usedAt: Date.now() });
       return files;
     } catch {
       this.filesCache.delete(projectId);
@@ -393,7 +396,19 @@ export class WorkspaceIndexManager {
    * exactly one. One project per tick keeps the loop bounded; with a
    * 60s cadence we cover an MRU of 5 in 5 minutes.
    */
+  /**
+   * Drop file listings nobody has read for ten minutes. A large checkout's
+   * listing is megabytes of objects, and a project left open in a tab
+   * yesterday should not hold one; the next read parses it again.
+   */
+  private pruneUnusedFileListings(now = Date.now()): void {
+    for (const [projectId, entry] of this.filesCache) {
+      if (now - entry.usedAt >= 10 * 60_000) this.filesCache.delete(projectId);
+    }
+  }
+
   private async tick(): Promise<void> {
+    this.pruneUnusedFileListings();
     const config = await this.store.readConfig().catch(() => null);
     const projects = await this.store.listProjects().catch(() => []);
     if (projects.length === 0) return;

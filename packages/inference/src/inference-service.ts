@@ -286,8 +286,6 @@ export async function startService(
     app.use('/v1/chat/*', bodyLimit({ maxSize: 4 * 1024 * 1024 }));
     app.route('/v1/chat', v1ChatRoutes(context, { allowedProviders }));
     app.route('/v1/responses', v1ResponsesRoutes(context, { allowedProviders }));
-    app.use('/v1/turns', bodyLimit({ maxSize: 4 * 1024 * 1024 }));
-    app.use('/v1/turns/*', bodyLimit({ maxSize: 4 * 1024 * 1024 }));
     app.route('/v1/turns', v1TurnsRoutes(context, { allowedProviders }));
     app.route('/v1/embeddings', v1EmbeddingsRoutes(context));
     app.route('/v1/models/ensure', v1ModelsEnsureRoutes(context));

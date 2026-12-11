@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  type BookGateScriptFault,
   type ChatSessionSummary,
   type Craftbook,
   type CraftbookCategory,
@@ -41,6 +42,8 @@ import {
   applyStepPatch,
   assertCraftbookGraph,
   assignOwnerApprovalSteps,
+  bookGateScriptFault,
+  bookGateScriptFaultRemedy,
   bookLightRouteFloor,
   bookRunsLight,
   taskRef as buildTaskRef,
@@ -143,6 +146,7 @@ import { ConnectorSetupRequiredError } from './launch-errors.js';
 import type {
   ConnectorPrepHook,
   CurrentTurnStepReactivatedHook,
+  GateScriptFaultHook,
   RequestRefResolver,
   RoleResolver,
   StepActivatedHook,
@@ -183,6 +187,7 @@ export type {
   ConnectorPrepHook,
   ConnectorPrepResult,
   CurrentTurnStepReactivatedHook,
+  GateScriptFaultHook,
   RequestRefResolver,
   RoleResolver,
   StepActivatedHook,
@@ -455,6 +460,7 @@ export class TaskManager {
   private onTaskSettled?: TaskSettledHook;
   private onTaskStatusChanged?: TaskStatusChangedHook;
   private onTaskNeedsHelp?: TaskNeedsHelpHook;
+  private onGateScriptFault?: GateScriptFaultHook;
   private onConnectorPrep?: ConnectorPrepHook;
   private inputStaging?: InputStagingManager;
   private sampleReader?: CraftbookSampleReader;
@@ -689,6 +695,10 @@ export class TaskManager {
     this.onTaskNeedsHelp = fn;
   }
 
+  setGateScriptFaultHook(fn: GateScriptFaultHook): void {
+    this.onGateScriptFault = fn;
+  }
+
   /**
    * What a launcher needs before creating a task from a craftbook: its name
    * for the default title, the paramSchema its params and inputs resolve
@@ -792,6 +802,22 @@ export class TaskManager {
     } catch (err) {
       log.warn(
         `[tasks] needs-help hook failed for ${ctx.task.ref}:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+
+  private async emitGateScriptFault(ctx: {
+    projectId: string;
+    task: Task;
+    fault: BookGateScriptFault;
+  }): Promise<void> {
+    if (!this.onGateScriptFault) return;
+    try {
+      await this.onGateScriptFault(ctx);
+    } catch (err) {
+      log.warn(
+        `[tasks] gate-script-fault hook failed for ${ctx.task.ref}:`,
         err instanceof Error ? err.message : err,
       );
     }
@@ -1107,6 +1133,7 @@ export class TaskManager {
     // concrete before they are baked into step prompts and gate paths,
     // and interpolation happens exactly once, here.
     let connectorPrepNote: string | undefined;
+    let checkout: Task['checkout'];
     if (!isDraft && mainBook.connectors && mainBook.connectors.length > 0) {
       const bound = new Set(
         ((await this.store.getProject(projectId).catch(() => null))?.connectors ?? [])
@@ -1132,6 +1159,7 @@ export class TaskManager {
           craftbookId: input.craftbookId ?? mainBook.id,
           connectors: mainBook.connectors,
           params: effectiveCraftbookParams,
+          taskNum: num,
         });
         Object.assign(craftbookParamOverrides, prep.params ?? {});
         effectiveCraftbookParams = {
@@ -1139,6 +1167,8 @@ export class TaskManager {
           ...craftbookParamOverrides,
         };
         connectorPrepNote = prep.note;
+        // Only a checkout made for THIS task: its folder is named for `num`.
+        if (prep.checkout?.ownerNum === num) checkout = prep.checkout;
       }
     }
     const artifactDir = `tasks/${num}`;
@@ -1352,6 +1382,7 @@ export class TaskManager {
         ? { spawnsCraftbookParams: input.spawnsCraftbookParams }
         : {}),
       ...(draftsDiffpack ? { diffpackId: String(num) } : {}),
+      ...(checkout ? { checkout } : {}),
       activeStepId,
       ...(input.parentTaskRef ? { parentTaskRef: input.parentTaskRef } : {}),
       ...(input.launchSessionId ? { launchSessionId: input.launchSessionId } : {}),
@@ -3629,12 +3660,16 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
       const message = outcome.message ?? 'The completion gate could not run.';
       const scriptRuns = outcome.runs.filter((run) => run.error || run.logsTail);
       const diagnostics = formatGateScriptDiagnostics(scriptRuns);
+      const bookFault = bookGateScriptFault({ task, step, runs: outcome.runs, message });
+      const remedy = bookFault
+        ? bookGateScriptFaultRemedy(bookFault)
+        : 'Fix the gate or runtime, then set the task active and retry.';
       const paused = await this.setStatus(projectId, task.num, 'paused').catch(() => ({
         ...task,
         status: 'paused' as const,
       }));
       await this.appendNote(projectId, task.num, {
-        text: `# Gate unavailable — task paused\n\n${message}${diagnostics ? `\n\n## Script diagnostics\n\n${diagnostics}` : ''}\n\nThis is a gate/runtime problem, not a failed deliverable check. No completion attempt was consumed. Fix the gate or runtime, then set the task active and retry.`,
+        text: `# Gate unavailable — task paused\n\n${message}${diagnostics ? `\n\n## Script diagnostics\n\n${diagnostics}` : ''}\n\nThis is a gate/runtime problem, not a failed deliverable check. No completion attempt was consumed. ${remedy}`,
         author: { kind: 'workflow' },
         stepId: step.id,
       }).catch(() => {});
@@ -3649,6 +3684,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
         reason: 'gate_infrastructure',
         detail: message.split('\n')[0] ?? message,
       });
+      if (bookFault) await this.emitGateScriptFault({ projectId, task, fault: bookFault });
       return {
         kind: 'held',
         task: paused,

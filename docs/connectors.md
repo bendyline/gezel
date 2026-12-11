@@ -79,7 +79,7 @@ it documents where each concern in the connector core came from. Each row genera
 | Secrets | SecretStore keyed `{toolset: mail-<provider>, field: accountId}`, OAuth re-persist on refresh | SecretStore keyed by connector type + binding |
 | Write-back | `_drafts/` → `_outbox/` → `_sent/` with a deny-by-default allowlist (mail's outbox, since folded into the consent registry) | connector **outbox** contract |
 | AI read path | **none** — the AI reads synced markdown as ordinary files | unchanged: read = files |
-| AI write path | `draft_email` / `queue_email` / `send_email` MCP tools → `/api/projects/:id/mail/*` ([mcp/server.ts](../packages/mcp/src/server.ts)) | type-declared actions, same 3-step stage/gate |
+| AI write path | `draft_email` / `queue_email` / `send_email` MCP tools → `/api/projects/:id/mail/*` ([mcp/server.ts](../packages/mcp/src/session-server.ts)) | type-declared actions, same 3-step stage/gate |
 | Posture gate | autonomous sync rides `resolveSecurityPolicy(cfg).allowMail` | `allowExternalServices` per source |
 
 The point of the table: **codifying connectors is mostly a refactor of a shape we've already
@@ -342,6 +342,13 @@ generalized from mail's original loop) serves every type. Its discipline is the 
   is off.
 - **One unit per tick, staleness-ordered.** Bounded work; the least-recently-synced due
   binding goes first.
+- **Two things run while the person is at the keyboard.** A connection whose last pass
+  could not reach its service (`waiting`), and one a lookout that is on follows
+  (`watched`: today a `github-pulls` connection with a pull request lookout). Neither
+  runs during a chat turn. A watched connection has to make an unchanged pass cheap:
+  `github-pulls` lists with the last ETag (an unchanged list is a 304 that costs nothing
+  against the rate limit) and asks nothing more about a pull request whose `updatedAt`
+  matches its cursor.
 - **Cursor-resumed.** Resume from the persisted cursor; never re-walk the whole source.
 
 ## Secrets and auth
@@ -537,6 +544,46 @@ agent:
 Ship connectors **read-only first.** Actions are phase 2. Read value (reports, cross-corpus
 analysis) is real on its own and carries none of the send-a-thing-to-the-world risk.
 
+### Publishing a finished task
+
+The counterpart of launch prep ([task-prep.ts](../packages/service/src/connectors/task-prep.ts)):
+prep pulls a corpus down before the first step, publish sends a result out after the last.
+A craftbook declares it on a connector need, `publish: { action, file }`, usually with
+`optional: true`. When the task completes, `runConnectorTaskPublish`
+([task-publish.ts](../packages/service/src/connectors/task-publish.ts)) reads that artifact, which
+the task's gates already judged, asks the type's registered publisher what to send, then drafts
+and commits the action through the path above: the consent scope runs and the commit holds unless
+the publisher reports a **standing approval** (`commit({ standingApproval })`), which waives only
+the hold. A standing approval counts only where gezels may post at all (`allowModelGit`). No model
+retypes the result or chooses where it goes, and every outcome, sent, held, skipped or failed, is a
+note on the task; a held one also gets the approval card (in the daytime).
+
+The first type is `github-review`
+([natives/github-review.ts](../packages/service/src/connectors/natives/github-review.ts)), which
+posts Pull Request Review's report (from 1.9.21) to the pull request in the task's `number`: one
+comment marked so a later review replaces it (only one this account posted), never an approval.
+Its findings also go on the lines they cite, as one review in comment mode (`postCommentReview`,
+`event: 'COMMENT'` and nothing else), each with the report's suggested change as a GitHub
+suggestion when it has one. The runtime reads them from the gated report
+([core checks/pr-review-report.ts](../packages/core/src/checks/pr-review-report.ts): the findings
+table and an optional `## Suggested changes` section) and places a finding only where every line it
+covers is in the pull request's diff, because GitHub refuses the whole review over one line outside
+it (`placeFindings`); the rest stay in the summary, which carries every finding anyway. Line comments
+are anchored to the commit the review read, and only when the pull request has not moved since; a
+finding this account already posted (matched by a hash of its file and wording) is not posted again.
+When GitHub refuses the line comments, the summary stands and the task note says so.
+It is a separate, write-only type because declaring an action on `github-pulls` would stop that
+connection syncing at Lockdown. Two person-only settings (`personOnlyKeys`): `postWithoutApproval`
+(off: every review waits for the person) and `postOnOutsidePullRequests` (off: a pull request from
+a fork by someone without write access waits even when the first is on, because its author wrote
+everything the review read). The consent check refuses a review carrying a secret-shaped string
+or an address the egress tripwire names, whoever approves it. Its scope is runtime-only
+(`registerRuntimeOnlyScope` in [consent.ts](../packages/service/src/connectors/consent.ts)): a gezel
+can neither draft a `post` nor commit a held one, because `_actions/` is the corpus's writable
+surface and an edited held draft committed in the person's turn would post the gezel's text. Reviews are posted as whatever
+account the computer is signed in to GitHub as, so a computer set aside for reviews signs in as an
+account made for it.
+
 ## Catalog modeling and relationship to project types
 
 Connector **types** are a catalog kind, using the standard gilde item layout already used by
@@ -634,6 +681,16 @@ they do not add a parallel one:
   corpus is hidden from the launcher entirely); `lockdown` moves data when the user asks;
   `free` also syncs autonomously. An `optional` connector never blocks or hides — the launch
   degrades without it.
+- **A launch may also check code out.** A craftbook's connector need can say `checkout: true`
+  (`CraftbookConnectorNeedSchema`). For `github-pulls` the launch prep then fetches the pull
+  request's head into the repository's shared clone and checks it out for that task alone
+  (`Task.checkout`, [git/pull-checkouts.ts](../packages/service/src/git/pull-checkouts.ts)),
+  under the same rule as the sync beside it: runtime-initiated, never a tool a model calls. The
+  task's workspace reads land in that tree and its workspace writes are refused
+  ([http/workspace-read-root.ts](../packages/service/src/http/workspace-read-root.ts)). A launch
+  that cannot check out fails, typed, instead of starting a review that would read the wrong
+  branch. The pull request's code is someone else's: symlinks become plain files, LFS stays as
+  pointers, and nothing runs there.
 - The corpus is `trust: untrusted-external` and injection-scanned; quarantine keeps hostile
   raw content out of the artifact tree while leaving a safe stub. This is the single largest
   new attack surface — all inbound.
@@ -674,7 +731,8 @@ mail" or "my calendar" never needs to know the provider.
 | Feeds | `rss-feed` (RSS 2.0, RSS 1.0/RDF, Atom, JSON Feed) | none | window | — |
 | Video | `youtube-videos` | Google Cloud API key | window | — |
 | Social | `x-posts`, `bluesky-posts`, `instagram-media`, `linkedin-posts` | OAuth; Bluesky app password | window | `publish` (`social-publish`) |
-| Code | `github-pulls`, `github-releases`, `github-wiki`; `github-issues` (script) | optional token | window / mirror | — |
+| Code | `github-pulls`, `github-releases`, `github-wiki`; `github-issues` (script) | optional token | window / mirror | — (a pull request lookout acts when one opens or gains commits; see [lookouts.md](./lookouts.md)) |
+| Code reviews | `github-review` (write-only: mirrors nothing) | the GitHub sign-in | — | `post` (`github-review`): a finished review, published by the runtime (see "Publishing a finished task") |
 | Data | `azure-monitor-logs`, `airtable-records` (spectral), `http-json-rows`, `linear-issues` | API keys | observation / window | — |
 | Cameras | `camera-local` (`device` driver) | none (local hardware) | window: one event record per episode; raw frames stay in a private folder | — (lookouts act on what it sees; see [lookouts.md](./lookouts.md)) |
 

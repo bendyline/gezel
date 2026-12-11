@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   classifyTrial,
+  readTaskStatusesAtEnd,
   readTrialAuthoredTaskRefs,
   summarizeNativeEngineIncidents,
 } from './failure-class.ts';
@@ -243,6 +244,33 @@ describe('classifyTrial — log-signature rules (stall-gated)', () => {
       '2026-10-06T03:00:00Z INFO [tasks] p/4 paused for help (gate_exhausted) at step "evaluate"';
     const c = classifyTrial({ ...stall, daemonLog: log });
     expect(c).toMatchObject({ failureClass: 'model', rule: 'task-paused-unrecovered' });
+  });
+
+  it('a pause the task came back from is not task-paused-unrecovered', () => {
+    // crewlog/1 paused on a stalled step and was active again when the
+    // refactor-module trial ended (qwen3.8-flash-next, 2026-12-08).
+    const log = [
+      '2026-12-08T14:40:00Z INFO [tasks] crewlog/1 paused for help (step_stalled)',
+      '2026-12-08T14:40:09Z INFO [tasks] crewlog/1 resumed',
+    ].join('\n');
+    const recovered = classifyTrial({
+      ...stall,
+      daemonLog: log,
+      taskStatusesAtEnd: new Map([['crewlog/1', 'active']]),
+    });
+    expect(recovered).toMatchObject({ failureClass: 'model', rule: 'model-default' });
+    const stillPaused = classifyTrial({
+      ...stall,
+      daemonLog: `${log}\n2026-12-08T14:50:00Z INFO [tasks] crewlog/2 paused for help (gate_exhausted)`,
+      taskStatusesAtEnd: new Map([
+        ['crewlog/1', 'active'],
+        ['crewlog/2', 'paused'],
+      ]),
+    });
+    expect(stillPaused).toMatchObject({
+      rule: 'task-paused-unrecovered',
+      evidence: expect.stringContaining('crewlog/2'),
+    });
   });
 
   it('repeated Jinja role-alternation 500s → infra chat-template-500', () => {
@@ -535,6 +563,28 @@ describe('qualification evidence alongside an artifact failure', () => {
         qualificationIssues: ['API provider returned 1 incomplete response(s): max_messages=1'],
       }),
     ).toMatchObject({ failureClass: 'operator' });
+  });
+});
+
+describe('readTaskStatusesAtEnd', () => {
+  it('reads each task status from either state.json task shape', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'gezel-eval-statuses-'));
+    try {
+      const tasks = [
+        { ref: 'crewlog/1', status: 'active' },
+        { ref: 'crewlog/2', status: 'paused' },
+      ];
+      await writeFile(join(dir, 'state.json'), JSON.stringify({ tasks: { tasks } }));
+      expect(Object.fromEntries(readTaskStatusesAtEnd(dir) ?? [])).toEqual({
+        'crewlog/1': 'active',
+        'crewlog/2': 'paused',
+      });
+      await writeFile(join(dir, 'state.json'), JSON.stringify({ tasks }));
+      expect(readTaskStatusesAtEnd(dir)?.get('crewlog/2')).toBe('paused');
+      expect(readTaskStatusesAtEnd(join(dir, 'missing'))).toBeNull();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

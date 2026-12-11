@@ -167,7 +167,7 @@ describe('ScriptsView', () => {
   it('after a successful run, surfaces the run id and status', async () => {
     render(<ScriptsView />);
     await waitFor(() => {
-      expect(screen.getByText('Hello World')).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Hello World' })).toBeInTheDocument();
     });
 
     const user = userEvent.setup();
@@ -198,8 +198,10 @@ describe('ScriptsView', () => {
     await waitFor(() => {
       expect(api.listProjectScripts).toHaveBeenCalledWith('pj-beta');
     });
+    // The lone project script is both an option and, auto-selected, the
+    // detail heading; the heading is what proves the switch landed.
     await waitFor(() => {
-      expect(screen.getByText('Beta only')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Beta only' })).toBeInTheDocument();
     });
   });
 
@@ -207,7 +209,7 @@ describe('ScriptsView', () => {
     vi.mocked(api.runProjectScript).mockRejectedValue(new Error('script timed out'));
     render(<ScriptsView />);
     await waitFor(() => {
-      expect(screen.getByText('Hello World')).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'Hello World' })).toBeInTheDocument();
     });
 
     const user = userEvent.setup();

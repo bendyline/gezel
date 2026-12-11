@@ -119,6 +119,8 @@ A gate script sets `kind: 'gate'` and returns a `GateScriptResult`. `approve` al
 
 After a script works manually, attach it from a task's step automation controls. Craftbooks can also ship scripts and connect them to step entry, exit, and gate moments. Gezel preserves a trace for each run: input, stamped output, logs, host calls, duration, trigger, and any error.
 
+A started task runs its own copy of its craftbook's scripts, and a gezel cannot change the checks of a task that has started. When a craftbook's gate script cannot run, the task pauses without using up an attempt, and the gezel that started the task is told what broke. Retrying the paused task runs the same copy again, so fix the script in the craftbook and start a fresh run.
+
 ## Reusable helpers
 
 The package has three public entry points:

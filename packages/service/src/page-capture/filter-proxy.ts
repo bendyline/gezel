@@ -74,9 +74,17 @@ export interface FilterProxyOptions {
    * listens on. Production passes nothing and loopback is always refused.
    */
   allowLoopbackPorts?: readonly number[];
+  /**
+   * The only hosts this session may reach (each with its subdomains' `www.`
+   * twin). Refused before the name is resolved, so a refused host learns
+   * nothing from a lookup either. Unset: any public host. Acting sessions
+   * always set it (ADR 0037).
+   */
+  allowedHosts?: readonly string[];
 }
 
 type Refusal =
+  | 'not-allowed'
   | 'private'
   | 'loopback'
   | 'metadata'
@@ -109,9 +117,14 @@ export class FilterProxy {
   private readonly resolveHost: (host: string) => Promise<string[]>;
   private readonly allowLoopbackPorts: Set<number>;
   private ownAddresses: Set<string> = new Set();
+  /** Hosts without `www.`; null when any public host may be reached. */
+  private readonly allowedHosts: Set<string> | null;
 
   private constructor(private readonly opts: FilterProxyOptions) {
     this.privateHosts = new Set((opts.privateHosts ?? []).map((h) => h.toLowerCase()));
+    this.allowedHosts = opts.allowedHosts
+      ? new Set(opts.allowedHosts.map((h) => h.toLowerCase().replace(/^www\./, '')))
+      : null;
     this.ports = new Set([80, 443, ...(opts.extraPorts ?? [])]);
     this.resolveHost =
       opts.resolve ??
@@ -168,6 +181,20 @@ export class FilterProxy {
     this.stats = emptyStats();
     this.pageHosts.clear();
     this.refreshOwnAddresses();
+  }
+
+  /**
+   * Start a fresh budget for the same page without closing its tunnels. A
+   * window a person keeps open for an hour would otherwise spend one budget
+   * for its whole life and then lose the network mid-browse. Returns what the
+   * period that just ended used.
+   */
+  renewBudget(): PageNetworkStats {
+    const stats = { ...this.stats, refused: { ...this.stats.refused } };
+    this.stats = emptyStats();
+    this.pageHosts.clear();
+    this.refreshOwnAddresses();
+    return stats;
   }
 
   /** Stop accounting; nothing new connects until the next `beginPage`. */
@@ -228,6 +255,9 @@ export class FilterProxy {
   private async pin(hostRaw: string, port: number): Promise<{ ip: string } | { refused: Refusal }> {
     if (this.currentHost === null) return { refused: this.refuse('no-page') };
     const host = hostRaw.replace(/^\[|\]$/g, '').toLowerCase();
+    if (this.allowedHosts && !this.allowedHosts.has(host.replace(/^www\./, ''))) {
+      return { refused: this.refuse('not-allowed') };
+    }
     const loopbackFixture = this.allowLoopbackPorts.has(port);
     if (!this.ports.has(port) && !loopbackFixture) return { refused: this.refuse('port') };
     if (this.stats.connections >= this.budget.connections) {

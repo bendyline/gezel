@@ -228,6 +228,12 @@ export interface CraftbookEvalSpec {
    * `taskSuppliedCitationPaths`.
    */
   stepPathTokens?: string[];
+  /**
+   * What the book's `contract` declares as deliverables: each one's path and
+   * its text source's, launch parameters filled in, runtime tokens such as
+   * `{{task.dir}}` left as written. Set only for a book with a contract.
+   */
+  contractDeliverablePaths?: string[];
   /** Scenario id when this spec is runnable in the eval matrix. */
   scenarioId: string;
   title: string;

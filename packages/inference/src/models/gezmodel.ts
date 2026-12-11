@@ -25,6 +25,7 @@ import { safeJoin } from '../fs/safe-paths.js';
 import type { LlamaCppModelManager } from '../providers/llama-cpp/models.js';
 import type { MlxModelManager } from '../providers/mlx/models.js';
 import { reviewedModelCodeHashes } from '../providers/mlx/vetted-code.js';
+import { sha256File } from '../utils/sha256-file.js';
 import { type ModelBundleSource, safeBundleModelPath } from './bundle-storage.js';
 import { MODEL_HASH_READ_BUFFER_BYTES } from './storage-roots.js';
 
@@ -446,13 +447,8 @@ export class GezmodelManager {
   }
 }
 
-async function hashFile(path: string): Promise<string> {
-  const hash = createHash('sha256');
-  // Big read buffer so hashing a multi-GB bundle doesn't starve inside the
-  // busy daemon event loop. See MODEL_HASH_READ_BUFFER_BYTES.
-  const stream = createReadStream(path, { highWaterMark: MODEL_HASH_READ_BUFFER_BYTES });
-  for await (const chunk of stream) hash.update(chunk as Buffer);
-  return hash.digest('hex');
+function hashFile(path: string): Promise<string> {
+  return sha256File(path);
 }
 
 function portableFilename(id: string): string {

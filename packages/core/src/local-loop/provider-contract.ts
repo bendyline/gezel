@@ -98,6 +98,34 @@ export interface SendAndWaitOpts {
    */
   classifierText?: string;
   timeoutMs?: number;
+  /**
+   * Tool-call rounds this turn may take before it stops as a runaway
+   * (`toolRoundLimit` in local-turn-policy.ts). Unset means the ordinary
+   * cap; an unattended session passes `UNATTENDED_TOOL_ROUNDS`.
+   */
+  maxToolRounds?: number;
+  /**
+   * No one checks or answers between turns (`gezel run --unattended`). The
+   * file-turn modes read from the request's wording (write this file now,
+   * repair it, edit that source) stay off: each narrows the tools and ends
+   * the turn once a write lands, so a validator or the person can respond,
+   * and in an unattended run that ending ends the whole run. A Terminal-Bench
+   * run ended on a half-written R file (2026-12-08).
+   */
+  unattended?: boolean;
+  /**
+   * A note from the runtime to add after the next tool result, when one is
+   * due (a run's time limit: `timeBudgetNotes`). Called once per tool
+   * result; the loops append what it returns with `withRuntimeNote`.
+   */
+  runtimeNote?: () => string | undefined;
+  /**
+   * Receives the turn as the model saw it (`TurnTraceEvent`): every message
+   * added to the transcript, and each engine call's timing and token counts.
+   * A session asked to record its trajectory passes it; providers that do
+   * not trace ignore it.
+   */
+  trace?: (event: TurnTraceEvent) => void;
   attachments?: ImageAttachment[];
   /**
    * Continue an externally-owned tool loop from the `tool` entry already at
@@ -156,6 +184,13 @@ export interface SendAndWaitOpts {
    * is every other turn.
    */
   reducedThinking?: boolean;
+  /**
+   * Think less between tool steps: the turn's first request keeps the
+   * session's thinking budget, and each request after a tool result runs at
+   * `reducedThinkingBudget` of it. Set for unattended sessions under
+   * `turn.step-thinking`. Engines with no thinking budget ignore it.
+   */
+  reducedStepThinking?: boolean;
   /**
    * Ties this turn's prompt cache to earlier turns of one conversation when
    * the turn has no `queue.sessionId`. A turn run for an app is kept out of
@@ -281,6 +316,13 @@ export interface LLMSession {
     readonly reason: 'stop' | 'length';
     readonly maxTokens?: number;
   } | null;
+  /**
+   * Whether the last `sendAndWait` ended on a reply cut off at the length
+   * limit (the reply cap, or a window the reply itself filled) with no tool
+   * call: a turn that stopped mid-sentence rather than one that finished.
+   * An unattended send goes on past it. Absent means the engine does not say.
+   */
+  readonly lastTurnCutOff?: boolean;
   /**
    * Cheap estimate of the complete prompt currently held by this session,
    * including system bands, prior messages, and tool schemas.
@@ -527,6 +569,36 @@ export interface ToolSurfaceSize {
  * system bands — in exactly the shape `SessionOpts.priorMessages` takes back.
  * See {@link LLMSession.getWireTranscript}.
  */
+/** A message added to a session's transcript, in the shape a trace records it. */
+export type TraceMessage =
+  | { role: 'system' | 'user'; content: string }
+  | {
+      role: 'assistant';
+      content: string;
+      toolCalls?: Array<{ id: string; name: string; arguments: string }>;
+    }
+  | { role: 'tool'; toolCallId: string; content: string };
+
+/**
+ * One event of a traced turn (`SendAndWaitOpts.trace`). `message` is what was
+ * added to the transcript, in order: the request, the model's replies with
+ * their tool calls, the tool results as the model was shown them, and any
+ * note the runtime added. `model_call` follows each engine response, before
+ * the reply it produced is added. `compaction` says older history was
+ * replaced by a summary, which later calls see instead.
+ */
+export type TurnTraceEvent =
+  | { kind: 'message'; at: number; message: TraceMessage }
+  | {
+      kind: 'model_call';
+      at: number;
+      durationMs: number;
+      reasoning?: string;
+      finishReason?: string;
+      usage?: { promptTokens: number; completionTokens: number; cachedTokens?: number };
+    }
+  | { kind: 'compaction'; at: number; replacedMessages: number; summary: string };
+
 export type WireTranscriptEntry =
   | { role: 'user' | 'assistant'; content: string }
   | { role: 'assistant'; content: string; toolCalls: ExternalToolCall[] }

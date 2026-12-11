@@ -872,9 +872,20 @@ export function scriptRunOutputFromText(text: string): unknown {
 
 // ── Roster, projects and tasks ─────────────────────────────────────────
 
-export function listGezelsText(gezels: readonly { id: string; name: string; role?: string }[]) {
+/**
+ * The roster as a model reads it. `selfId` marks the caller's own entry: told
+ * nothing, Qwen4 as the Meester described itself as "a second guildmaster"
+ * (1.26339.116 release audit).
+ */
+export function listGezelsText(
+  gezels: readonly { id: string; name: string; role?: string }[],
+  opts: { selfId?: string } = {},
+) {
   const listing = gezels
-    .map((g) => `• ${g.name}${g.role ? ` (${plainRoleTitle(g.role)})` : ''} — id: ${g.id}`)
+    .map(
+      (g) =>
+        `• ${g.name}${g.role ? ` (${plainRoleTitle(g.role)})` : ''} — id: ${g.id}${opts.selfId && g.id === opts.selfId ? ' (this is you)' : ''}`,
+    )
     .join('\n');
   const summary = gezels.length
     ? `Listed ${gezels.length} ${gezels.length === 1 ? 'gezel' : 'gezels'}.`

@@ -3,6 +3,7 @@ import {
   buildExtractionPrompt,
   parseExtractionReply,
   pastedOnlyWords,
+  personSpokeIn,
   splitPastedMaterial,
 } from './memory-extraction.js';
 import type { ChatMessage } from './schemas/gezel.js';
@@ -63,6 +64,55 @@ describe('pasted material', () => {
       'user: The user wants summaries in two sentences.',
       'project: Harbor fees rise 4% in January.',
     ]);
+  });
+});
+
+describe('a crew handoff', () => {
+  // The Meester's brief opens Colm's thread. Read as the person's words, it
+  // became "The user's name is Thandiwe" in Colm's memory (1.26339.116 audit).
+  const HANDOFF: ChatMessage[] = [
+    {
+      ...msg(
+        'user',
+        '[Message from Thandiwe]: Draw a small watercolor lighthouse. Keep it painterly.',
+      ),
+      from: { gezelId: 'thandiwe', gezelName: 'Thandiwe', kind: 'delegation' },
+    },
+    msg('assistant', 'Done: lighthouse-sunset.png, 1344x1728.'),
+  ];
+
+  it('labels the sender as a crew member, not the user', () => {
+    const prompt = buildExtractionPrompt(HANDOFF, 0) ?? '';
+    expect(prompt).toContain('Crew member Thandiwe: [Message from Thandiwe]');
+    expect(prompt).not.toContain('User: [Message from Thandiwe]');
+    expect(prompt).toMatch(/never take a crew member's name, request or taste for the user's/);
+  });
+
+  it('labels a message the app wrote as the app', () => {
+    const kickoff: ChatMessage[] = [
+      { ...msg('user', 'Task default/2 was just created.'), origin: 'system' },
+      msg('assistant', 'Starting.'),
+    ];
+    expect(buildExtractionPrompt(kickoff, 0)).toContain('App: Task default/2');
+  });
+
+  it('knows the person did not speak in it', () => {
+    expect(personSpokeIn(HANDOFF, 0)).toBe(false);
+    expect(personSpokeIn([...HANDOFF, msg('user', 'What do you know about me?')], 2)).toBe(true);
+    // A reply just past the cursor answers the person's message before it.
+    expect(personSpokeIn([msg('user', 'hi'), msg('assistant', 'hello')], 1)).toBe(true);
+  });
+
+  it('keeps no note about the person from a window they did not speak in', () => {
+    const { memories } = parseExtractionReply(
+      [
+        "USER/FACT: The user's name is Thandiwe.",
+        'GEZEL/PREF: For visual art requests, the user prefers a painterly aesthetic.',
+        'GEZEL/EXAMPLE: FLUX at 1344x1728 suits a portrait watercolor.',
+      ].join('\n'),
+      { personSpoke: false },
+    );
+    expect(memories.map((m) => m.text)).toEqual(['FLUX at 1344x1728 suits a portrait watercolor.']);
   });
 });
 

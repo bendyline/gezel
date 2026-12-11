@@ -9,6 +9,7 @@
 import { Worker } from 'node:worker_threads';
 import { createLogger } from '@bendyline/gezel';
 import { disableOnnxRuntimeTelemetry } from '@bendyline/gezel/native';
+import { registerWorkerProbe } from '../perf/footprint.js';
 import { findServiceWorkerEntry } from '../utils/service-worker-entry.js';
 import { type KnowledgeCatalogHost, createInProcessCatalogHost } from './catalog-host.js';
 
@@ -31,6 +32,7 @@ export function createWorkerCatalogHost(): KnowledgeCatalogHost {
   let fallbackPromise: Promise<KnowledgeCatalogHost> | null = null;
   /** Mounts replayed into a fresh worker (or the fallback) after a crash. */
   const mounts = new Map<string, unknown>();
+  registerWorkerProbe('knowledge', () => worker !== null);
 
   const fallback = (): Promise<KnowledgeCatalogHost> => {
     if (!allowTestFallback) {

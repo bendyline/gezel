@@ -266,6 +266,7 @@ export class TaskFilesStore {
     await writeFileAtomic(file, text, {
       noReplace: createOnly,
     });
+    this.taskWrites++;
     this.noteTask(task);
     if (description !== undefined && description.trim().length > 0) {
       await this.writeTaskAbout(task.projectId, task.num, description);
@@ -480,18 +481,57 @@ export class TaskFilesStore {
     );
   }
 
+  /** Bumped by every write through this store; a listing made since is current. */
+  private taskWrites = 0;
+  private listing: { writes: number; at: number; tasks: Task[] } | null = null;
+  /** Tests that check listing reuse turn it on; elsewhere under Vitest it is off. */
+  reuseListingInTests = false;
+
+  /**
+   * Something outside this store changed the task folders (a project
+   * deleted, restored or moved), so the next listing reads them again.
+   */
+  invalidateTaskListing(): void {
+    this.taskWrites++;
+  }
+
+  /**
+   * Every task, newest first. Activity and the request tracker ask on each
+   * poll, and a full listing stats every task file the install ever made
+   * (the "task history" work the stall log names). One listing is reused
+   * while nothing was written through this store, and for at most 30 s, so
+   * a change made by another process (a machine-shared project) shows up
+   * soon (docs/footprint.md). The array is the caller's; the tasks are the
+   * shared cached records, as they always were.
+   */
   async listAllTasks(): Promise<Task[]> {
+    const now = Date.now();
+    const reuse = !process.env.VITEST || this.reuseListingInTests;
+    const cached = this.listing;
+    if (
+      reuse &&
+      cached &&
+      cached.writes === this.taskWrites &&
+      now - cached.at >= 0 &&
+      now - cached.at < TASK_LISTING_REUSE_MS
+    ) {
+      return [...cached.tasks];
+    }
+    const writes = this.taskWrites;
     const end = beginPerfWork('task history: full global listing');
     try {
       const all: Task[] = [];
       for await (const task of this.iterateAllTasks()) all.push(task);
       all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-      return all;
+      this.listing = { writes, at: now, tasks: all };
+      return [...all];
     } finally {
       end();
     }
   }
 }
+
+const TASK_LISTING_REUSE_MS = 30_000;
 
 /**
  * The stored record as a task, or the reason it is not one. Reads and writes

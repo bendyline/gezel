@@ -2,6 +2,7 @@ import { createLogger, resolveSecurityPolicy } from '@bendyline/gezel';
 import type { Store } from '../fs/store.js';
 import type { GitManager } from '../git/manager.js';
 import type { GitHubPrs } from '../github/prs.js';
+import type { LookoutManager } from '../lookouts/manager.js';
 import { registerMailAdapters } from '../mail/registry.js';
 import { watchNetworkPresence } from '../system/network-presence.js';
 import type { TaskManager } from '../tasks/manager.js';
@@ -12,6 +13,7 @@ import { registerCalendarAdapters } from './natives/calendar-google.js';
 import { registerFilesAdapters } from './natives/files-shared.js';
 import { registerGitHubPullsAdapters } from './natives/github-pulls.js';
 import { registerGitHubReleasesAdapters } from './natives/github-releases.js';
+import { registerGitHubReviewAdapters } from './natives/github-review.js';
 import { registerGitHubWikiAdapters } from './natives/github-wiki.js';
 import { registerInstagramAdapters } from './natives/instagram-media.js';
 import { registerLinkedInAdapters } from './natives/linkedin-posts.js';
@@ -59,13 +61,19 @@ export function startConnectorHousekeeping(deps: {
 /**
  * What the background loop syncs. Read-only connections (feeds, wikis, saved
  * web pages) refresh whenever the machine may use the network for the
- * person; ones that can send or post wait for Unrestricted. Device bindings
+ * person; ones that can send or post wait for web services (Connected or
+ * Unrestricted). Device bindings
  * never sync. A binding backing off after a failure is left out until its
  * backoff ends, so it cannot keep its project due and starve the others.
  */
 export function connectorSyncSource(
   connectors: Pick<ConnectorManager, 'backgroundBindings' | 'backoffUntil' | 'syncProject'> &
     Partial<Pick<ConnectorManager, 'syncIntervalMs'>>,
+  /**
+   * Whether a lookout that is on follows this connection. Asked on every
+   * tick, so the answer must be at hand (the lookout engine's loaded list).
+   */
+  watched?: (projectId: string, bindingId: string) => boolean,
 ): ConnectorSyncSource {
   return {
     label: 'connectors',
@@ -81,6 +89,7 @@ export function connectorSyncSource(
             ...(b.lastSyncedAt ? { lastSyncedAt: b.lastSyncedAt } : {}),
             ...(intervalMs ? { intervalMs } : {}),
             ...(b.unreachable ? { waiting: true } : {}),
+            ...(watched?.(project.id, b.id) ? { watched: true } : {}),
           };
         }),
       );
@@ -119,21 +128,29 @@ export function wireProductConnectorTaskPreparation(deps: {
   tasks: TaskManager;
   git: GitManager;
   gitHubPrs: GitHubPrs;
+  /** Repo lookouts hear which pull requests each pass found open. */
+  lookouts?: Pick<LookoutManager, 'acceptRepo'>;
 }): void {
+  const { lookouts } = deps;
+  const project = async (projectId: string) => {
+    const found = await deps.store.getProject(projectId);
+    if (!found) throw new Error(`project ${projectId} not found`);
+    return found;
+  };
+  // Posts a finished review back to its pull request (task-publish.ts).
+  registerGitHubReviewAdapters({ prs: deps.gitHubPrs, project });
   registerGitHubPullsAdapters({
+    ...(lookouts ? { observed: (snapshot) => lookouts.acceptRepo(snapshot) } : {}),
+    checkout: (target, args) => deps.git.ensurePullRequestCheckout(target, args),
     prs: deps.gitHubPrs,
-    project: async (projectId) => {
-      const project = await deps.store.getProject(projectId);
-      if (!project) throw new Error(`project ${projectId} not found`);
-      return project;
-    },
+    project,
     // Degrades to the link's pinned branch rather than failing the launch
     // when the checkout is missing or git is unreadable.
     currentBranch: async (project) => (await deps.git.status(project).catch(() => null))?.branch,
   });
 
   deps.tasks.setConnectorPrepHook(
-    async ({ projectId, craftbookId, connectors: needs, params }) => {
+    async ({ projectId, craftbookId, connectors: needs, params, taskNum }) => {
       const prep = await runConnectorTaskPrep(
         {
           getProject: (id) => deps.store.getProject(id),
@@ -172,9 +189,19 @@ export function wireProductConnectorTaskPreparation(deps: {
               }
             : {}),
         },
-        { projectId, craftbookId, connectors: needs, params },
+        {
+          projectId,
+          craftbookId,
+          connectors: needs,
+          params,
+          ...(taskNum !== undefined ? { taskNum } : {}),
+        },
       );
-      return { params: prep.params, ...(prep.note ? { note: prep.note } : {}) };
+      return {
+        params: prep.params,
+        ...(prep.note ? { note: prep.note } : {}),
+        ...(prep.checkout ? { checkout: prep.checkout } : {}),
+      };
     },
     { autoPreparedTypes: ['github-pulls'] },
   );

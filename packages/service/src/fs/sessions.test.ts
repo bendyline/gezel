@@ -37,6 +37,33 @@ function sessionFixture(overrides: Partial<ChatSession> = {}): ChatSession {
   };
 }
 
+describe('finding a session by id alone', () => {
+  it('finds a session whose remembered owner no longer holds it, and forgets a deleted one', async () => {
+    await store.createGezel({ name: 'Boz', role: 'Researcher' });
+    await store.writeSession(sessionFixture({ id: 'sess-moving', title: 'First home' }));
+    expect((await store.findSessionById('sess-moving'))?.gezelId).toBe('ada');
+
+    // Written under another gezel by a second store: this store's hint is stale.
+    const other = new Store({ home });
+    await other.writeSession(sessionFixture({ id: 'sess-moving', gezelId: 'boz', title: 'Moved' }));
+    await other.deleteSession('ada', 'sess-moving');
+    expect((await store.findSessionById('sess-moving'))?.gezelId).toBe('boz');
+
+    await store.deleteSession('boz', 'sess-moving');
+    expect(await store.findSessionById('sess-moving')).toBeNull();
+    expect(await store.readSessionSnapshot('sess-moving')).toBeNull();
+  });
+
+  it('serves an unchanged session from its snapshot, and a changed one fresh', async () => {
+    await store.writeSession(sessionFixture({ id: 'sess-snap', title: 'Before' }));
+    const first = await store.readSessionSnapshot('sess-snap');
+    expect(first?.title).toBe('Before');
+    expect(await store.readSessionSnapshot('sess-snap')).toBe(first);
+    await store.writeSession(sessionFixture({ id: 'sess-snap', title: 'After' }));
+    expect((await store.readSessionSnapshot('sess-snap'))?.title).toBe('After');
+  });
+});
+
 describe('Store session CRUD', () => {
   it('writeSession then getSession round-trips', async () => {
     const session = sessionFixture({

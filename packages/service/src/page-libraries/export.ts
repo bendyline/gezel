@@ -3,10 +3,6 @@ import { join } from 'node:path';
 import { realpathContained, safeJoin } from '@bendyline/gezel-inference/internal/fs/safe-paths';
 import type { PageLibraryStore } from '@bendyline/gezel-inference/internal/page-libraries/store';
 import {
-  compilePreviewModule,
-  scanPreviewModuleImports,
-} from '@bendyline/gezel-script-runtime/preview-module';
-import {
   type PageExportResult,
   type PageExportSource,
   exportPageFolder,
@@ -14,6 +10,7 @@ import {
 } from '@bendyline/gezel/pages';
 import * as yazl from 'yazl';
 import type { Store } from '../fs/store.js';
+import { compilePreviewModule, scanPreviewModuleImports } from '../scripts/script-runtime-lazy.js';
 
 /** A page folder holding more than this is not exported: it is a project, not a page. */
 const MAX_EXPORT_FILES = 2_000;

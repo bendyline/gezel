@@ -1,6 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { createLogger } from '@bendyline/gezel';
 import { disableOnnxRuntimeTelemetry } from '@bendyline/gezel/native';
+import { registerWorkerProbe } from '../perf/footprint.js';
 import { retireModelWorker } from '../utils/retire-model-worker.js';
 import { findServiceWorkerEntry } from '../utils/service-worker-entry.js';
 import {
@@ -99,7 +100,9 @@ const coreBackend: RelevanceBackend = {
 };
 
 class RelevanceModelHost implements RelevanceScorer {
-  constructor(private readonly backend: RelevanceBackend = coreBackend) {}
+  constructor(private readonly backend: RelevanceBackend = coreBackend) {
+    registerWorkerProbe('relevance-model', () => this.worker !== null);
+  }
 
   private worker: Worker | null = null;
   private workerUsable = true;
@@ -130,6 +133,8 @@ class RelevanceModelHost implements RelevanceScorer {
       this.warming.delete(model.id);
       if (reply.ok) {
         this.readiness.set(model.id, 'ready');
+        // A warmed model that is never asked to score must still unload.
+        this.touch();
         return true;
       }
       this.readiness.delete(model.id);

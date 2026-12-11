@@ -4,8 +4,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { EarnedNotifier, type NotificationLedger } from '@bendyline/gezel';
-import { type GezelClient, streamAllChatEvents } from '@bendyline/gezel-client/node';
+import type { NotificationLedger } from '@bendyline/gezel';
+import { type GezelClient, streamChatEnvelopesOfTypes } from '@bendyline/gezel-client/node';
+import { EarnedNotifier } from '@bendyline/gezel/shell';
 import { waitForTrayActivityRetry } from './tray-activity.js';
 
 const require = createRequire(import.meta.url);
@@ -77,12 +78,15 @@ export function startEarnedNotifications(
     while (!controller.signal.aborted) {
       void catchUpLookoutAlerts().catch(() => {});
       try {
-        for await (const envelope of streamAllChatEvents({
-          url: client.allEventsUrl(),
-          headers: client.authHeader(),
-          fetch: client.getFetch(),
-          signal: controller.signal,
-        })) {
+        for await (const envelope of streamChatEnvelopesOfTypes(
+          {
+            url: client.allEventsUrl(),
+            headers: client.authHeader(),
+            fetch: client.getFetch(),
+            signal: controller.signal,
+          },
+          EarnedNotifier.EVENT_TYPES,
+        )) {
           await notifier.handle(envelope).catch(() => {});
         }
       } catch {

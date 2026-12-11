@@ -23,7 +23,8 @@ decides it once per session build. The order:
    `gezel.md` always wins. A person sets it on the gezel's page with the
    **Sources** keys: "By role", "Always cite" or "Off". The API is
    `POST /api/gezels/:id/settings` `{ factualWriting }`, with `null` to
-   follow the role again.
+   follow the role again. "Always cite" (reason `override`) is also the only
+   way to the strict write check: see [the evidence ledger](#the-evidence-ledger).
 2. **Fiction work.** A session working a task that asks for a story, a
    poem, a fable or the like is not factual, whatever the role. `asksForFiction`
    reads the task's title and its book's main subject (else the first line
@@ -66,7 +67,8 @@ One standing block, `## Facts and sources`, rendered by
 markdown guidance (`factualWriting` layer in `GEZEL_PROMPT_BREAKDOWN`). It is
 imperative and short:
 
-- State a specific fact only when evidence in this conversation shows it:
+- Memory of exact names, dates, numbers, places and quotes is often wrong,
+  even when it feels certain. Use the evidence the conversation holds:
   indexed context, a tool result, or what the person said.
 - Cite the evidence number after each sentence that uses it: `[3]`. Never
   make a number up.
@@ -75,12 +77,25 @@ imperative and short:
   itself, or follows the citation format its craftbook step gives. Otherwise a
   `citationsResolve` gate would see numbers it cannot resolve, and so would
   a reader.
-- Not in the evidence? Look it up first. The block names only the lookup
+- Unsure of a specific detail? Look it up. The line names only the lookup
   tools the session actually has (`search`, `wikipedia_search`,
-  `wikipedia_read`, `web_search`, `fetch_url`, `read_document`).
-- Still not found? Leave it out, or say plainly it could not be verified.
-  Never smooth over a gap with a plausible detail.
+  `wikipedia_read`, `web_search`, `fetch_url`, `read_document`), and is
+  left out when it has none.
+- Widely known facts the model is sure of need no source. A specific detail
+  it cannot check is left out rather than guessed, and a source is never
+  invented.
+- Do not ask the person for sources to state common knowledge, and do not
+  tag each sentence as unverified.
 - Keep the source's certainty.
+
+The middle three lines are the loosening of 1.26339.116. Before it, the block
+said "state a specific fact only when evidence shows it" and "ask the person
+for a source", and a fresh install's first PowerPoint, with no project files,
+no knowledge catalog and no web at Lockdown, dead-ended: the writer asked the
+person for source files twice, wrote "(not independently verified)" on every
+bullet including the cover, and the task paused on its citation checks.
+Common knowledge is what such a deck is made of; the guard is against
+invented specifics.
 
 Providers that run their own tool loop (Copilot, the CLI providers) never
 reach gezel's bridge, so nothing is numbered for them. Their block asks for
@@ -220,9 +235,20 @@ Each sentence ends up as one of:
 | `bad-citation` | Cites a number that is not in the evidence list. |
 | `cited` / `non-factual` | Nothing checkable: connective prose, opinion. |
 
-**Document writes are refused when a fact is invented.** Before
+**By default a write is refused only for a citation that lies.** Before
 `doc_insert_text`, `doc_replace_selection` or `slide_insert` is forwarded to
-the app, the text is checked. A write is refused when a sentence states a
+the app, and before a prose file is saved, the text is checked. In a session
+that is factual by role, task or document surface, a write is refused once
+when a sentence cites a number that is not in the evidence list
+(`bad-citation`) or cites evidence that does not show what it says
+(`unsupported`); the refusal tells the model to fix the citation or drop it
+and keep the sentence. Uncited details are not refused: they are listed in
+the reply's warning, so the person knows what to check, and the write goes
+through. `EvidenceLedger.refuseMisusedEvidence` is that path.
+
+**"Always cite" refuses invented facts too.** A gezel set to "Always cite"
+(`factualWriting: true`, reason `override`; `ChatManager` calls
+`EvidenceLedger.setStrict`) gets the strict check. A write is refused when a sentence states a
 year, number, month or quotation no evidence shows, sets a year beside the
 wrong person, or cites a number that is not in the evidence list. The refusal
 names each sentence and the detail no evidence shows, and the model is told
@@ -237,9 +263,9 @@ unverified. A turn that can never write anything is worse than one the person
 is told to check. Passing text has its `[n]` markers removed before it
 reaches the document. Indentation and Markdown links are kept.
 
-**Prose files are refused too.** `write_file`, `write_artifact` and
+**Prose files are checked too.** `write_file`, `write_artifact` and
 `write_document` of a `.md`, `.txt`, `.rst` or similar file get the same
-check. `[n]` numbers do not bind inside a file, so each fact is checked
+check, default or strict. `[n]` numbers do not bind inside a file, so each fact is checked
 against all the evidence, not just what a marker names. A file that cites
 `[n]` gets a `## Sources` list at its foot that maps each number to its
 title and link, unless it already lists its own sources. A reviewer's verdict
@@ -250,7 +276,7 @@ data files are never checked. This exists because a writer asked to "write a par
 about Martha Washington's children" saved one from memory with four wrong
 facts, and its chat reply was a single line naming the file.
 
-A refusal names the session's lookup tools and the call to make next. Told
+A strict refusal names the session's lookup tools and the call to make next. Told
 only to "look it up", Gemma 4 31B instead told the person it had no sources
 and asked for some, with `wikipedia_search` on its roster. The one refusal
 that names no next call is the one where every source file was already read

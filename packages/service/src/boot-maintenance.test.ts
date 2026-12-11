@@ -1,14 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type BootMaintenanceDeps, startBootMaintenance } from './boot-maintenance.js';
 
-vi.mock('@bendyline/gezel-inference/internal/memory/embeddings', () => ({
-  warmEmbeddings: vi.fn(async () => false),
-}));
-
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-function fakeDeps(isStopping: () => boolean = () => false) {
+function fakeDeps(isStopping: () => boolean = () => false, unattended = false) {
   const deps = {
     store: {
       refreshStartupHome: vi.fn(async () => {}),
@@ -27,6 +23,7 @@ function fakeDeps(isStopping: () => boolean = () => false) {
     relevance: { bootWarm: vi.fn(async () => {}) },
     mediaSearch: { bootWarm: vi.fn(async () => {}) },
     optionalDownloads: { boot: vi.fn(async () => {}) },
+    ...(unattended ? { unattended: true } : {}),
     isStopping,
   };
   return { deps, typed: deps as unknown as BootMaintenanceDeps };
@@ -44,8 +41,10 @@ describe('boot maintenance', () => {
     vi.advanceTimersByTime(40_000);
     expect(deps.store.refreshStartupHome).toHaveBeenCalledOnce();
     expect(deps.chat.runIdleSummarizationSweep).toHaveBeenCalledOnce();
-    vi.advanceTimersByTime(4 * 60_000);
+    // Idle sessions and tool bridges are swept every minute.
     expect(deps.chat.releaseIdleSessions).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(4 * 60_000);
+    expect(deps.chat.releaseIdleSessions).toHaveBeenCalledTimes(5);
     // Finished conversations are read into memory five minutes in, then hourly.
     expect(deps.chat.runMemoryCatchUp).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(60 * 60_000);
@@ -72,5 +71,19 @@ describe('boot maintenance', () => {
     vi.advanceTimersByTime(60_000);
     expect(deps.projectTypeUpgrader.requestSweep).not.toHaveBeenCalled();
     expect(deps.store.refreshStartupHome).not.toHaveBeenCalled();
+  });
+
+  it('keeps only the housekeeping that calls no model and fetches nothing when unattended', () => {
+    const { deps, typed } = fakeDeps(() => false, true);
+    startBootMaintenance(typed);
+    vi.advanceTimersByTime(2 * 60 * 60_000);
+    expect(deps.store.refreshStartupHome).toHaveBeenCalledOnce();
+    expect(deps.chat.releaseIdleSessions).toHaveBeenCalled();
+    expect(deps.chat.runIdleSummarizationSweep).not.toHaveBeenCalled();
+    expect(deps.chat.runMemoryCatchUp).not.toHaveBeenCalled();
+    expect(deps.projectTypeUpgrader.requestSweep).not.toHaveBeenCalled();
+    expect(deps.relevance.bootWarm).not.toHaveBeenCalled();
+    expect(deps.mediaSearch.bootWarm).not.toHaveBeenCalled();
+    expect(deps.optionalDownloads.boot).not.toHaveBeenCalled();
   });
 });

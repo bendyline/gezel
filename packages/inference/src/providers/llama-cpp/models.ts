@@ -59,6 +59,10 @@ import {
 } from '../../models/catalog-payload-identity.js';
 import { writeImportedModelEntry } from '../../models/imports/entry-store.js';
 import {
+  catalogContextWindow,
+  supportedContextWindow,
+} from '../../models/native-context-window.js';
+import {
   type IncompleteModelDownloadInfo,
   MODEL_HASH_READ_BUFFER_BYTES,
   type ModelStorageRoots,
@@ -80,6 +84,7 @@ import {
 } from '../../models/storage-roots.js';
 import { checkDiskSpace, describeDiskShortfall } from '../../utils/disk-space.js';
 import { downloadWithRetry } from '../../utils/download-with-retry.js';
+import { sha256File } from '../../utils/sha256-file.js';
 import { currentLlamaCppBackend } from './backend-health.js';
 import { ggufQuantizationTag, readGgufSummary } from './gguf-metadata.js';
 import { backfillGgufQuantization } from './gguf-quantization-backfill.js';
@@ -1037,19 +1042,7 @@ export class LlamaCppModelManager {
       // hasher never saw the earlier bytes).
       let actual = inlineSha;
       if (!actual) {
-        const hasher = createHash('sha256');
-        await new Promise<void>((resolve, reject) => {
-          // Big read buffer: a 64 KB stream starves inside the busy daemon
-          // event loop (~110k turns for a 7 GB file → 15+ min). See
-          // MODEL_HASH_READ_BUFFER_BYTES.
-          const stream = createReadStream(tmpPath, {
-            highWaterMark: MODEL_HASH_READ_BUFFER_BYTES,
-          });
-          stream.on('data', (chunk) => hasher.update(chunk));
-          stream.on('end', () => resolve());
-          stream.on('error', reject);
-        });
-        actual = hasher.digest('hex');
+        actual = await sha256File(tmpPath);
       }
       verifiedDigests[entry.destFilename] = actual;
       if (actual !== entry.sha256.toLowerCase()) {
@@ -1369,6 +1362,12 @@ export class LlamaCppModelManager {
         ...(parsed.quantization ? { catalogQuantization: parsed.quantization } : {}),
         writable: resolve(root) === resolve(this.storageRoots.writableRoot),
       }));
+    // Read here rather than at install so copies installed with the header's
+    // window are corrected too.
+    const contextWindow = supportedContextWindow({
+      header: parsed.contextWindow,
+      catalog: await catalogContextWindow(this.catalog, id),
+    });
     return {
       id: parsed.id,
       name: parsed.name,
@@ -1393,7 +1392,7 @@ export class LlamaCppModelManager {
             ...(draftModelSizeBytes > 0 ? { draftModelSizeBytes } : {}),
           }
         : {}),
-      ...(parsed.contextWindow ? { contextWindow: parsed.contextWindow } : {}),
+      ...(contextWindow ? { contextWindow } : {}),
       ...(parsed.quantization ? { quantization: parsed.quantization } : {}),
       ...(ggufQuantization ? { ggufQuantization } : {}),
       chatTemplatePresent: parsed.chatTemplatePresent ?? true,

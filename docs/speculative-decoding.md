@@ -131,6 +131,47 @@ Drafter cost is GPU memory after a long-prompt workload against the same
 launch without speculation. Muse and Bolt have no MTP head, so they ran
 without speculation before.
 
+### MTP sidecars on the DGX Spark
+
+Some models ship their MTP head as a separate GGUF instead of inside the
+weights. llama.cpp v1.1.1 (native-v0.1.66), CUDA, an NVIDIA GB10 (121 GB
+unified memory), greedy drafting, the production launch (1M-token window,
+four slots), no-speculation controls within 6% (2026-12-09,
+`evals/runs/mtp-drafters-2026-12-09/`):
+
+| Model | Head | `nMax` | Short decode | Long-context decode | Accepted | Drafter cost after use |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen4 35B-A3B Q4 | `mtp-Qwen4-35B-A3B-Q4_0` | 2 | 1.69x (52-55 → 89-91 t/s) | 1.55x (51-53 → 80-81) | 75% / 65% | +5,440 MiB |
+| | | 3 | 1.58x | 1.30x | 55% / 42% | |
+| | `mtp-Qwen4-35B-A3B-Q8_0` | 2 | 1.48x | 1.37x | 75% / 64% | |
+| | | 4 | 1.16x | 0.97x | 43% / 32% | |
+
+The Q4_0 head accepts as many drafts as the Q8_0 one and is faster to run.
+Longer drafts are accepted less often and lose: at n=6 the long-context
+decode was slower than without speculation. Most of the drafter's cost is
+its own KV cache (2.5 GiB at a 1M-token window), so it is smaller at smaller
+windows. The drafted output repeats the no-speculation output up to near-tie
+word choices, as on the 27B.
+
+The other Qwen4 quants, measured the same way (no-speculation controls within
+7%). Unsloth's builds carry the MTP head inside the GGUF, so they need no
+sidecar and run MTP whenever it is on; their head was accepted more often than
+the separate Q4_0 head. Each entry sets `nMax` 2: n=3 decodes short replies
+faster on the unsloth builds but loses at long context, where agent turns run.
+
+| Entry | Head | Short decode, n=2 | Long-context decode, n=2 | Accepted |
+| --- | --- | --- | --- | --- |
+| `qwen4-35b-a3b-q2` (unsloth UD-Q2_K_XL) | built in | 1.70x (63 → 108 t/s) | 1.46x (61 → 88) | 89% / 72% |
+| `qwen4-35b-a3b-q3` (unsloth UD-Q3_K_XL) | built in | 1.72x (57 → 97) | 1.53x (53 → 81) | 90% / 68% |
+| `qwen4-35b-a3b-q8` (ggml-org Q8_0) | `mtp-Qwen4-35B-A3B-Q4_0`, shared with the Q4 | 1.52x (50 → 76) | 1.46x (48 → 70) | 76% / 69% |
+
+Qwen 3.8 Flash Next's MTP heads (`unsloth/Qwen3.8-Flash-Next-GGUF`, `MTP/`)
+do not load on v1.1.1: the `shared-` heads need tensor borrowing the engine
+lacks (`tensor 'token_embd.weight' not found`), and the self-contained ones
+abort on the first decode (`GGML_ASSERT(buffer)` in `llama_kv_cache::set_input_k_idxs`,
+with one slot or three). Its entry runs without speculation; recheck on the
+next native bump.
+
 Per-quant and tuning results:
 
 - n=4 is best on every model: n=3, 6 and 7 are slower on the 27B and n=5
@@ -241,6 +282,7 @@ Greedy drafting, from the Gilde versions that set `minGezelVersion: 1.26312`
 | `muse-glimmer-30b-q4` | `incoai/Muse-Glimmer-30B-DFlash2-GGUF`, Q4_K_M (1.6 GB) | CUDA 4; ROCm, Vulkan 3 | 2,752 MiB |
 | `nemotron3.5-bolt-e4b-q4` | `nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-DFlash`, BF16 (0.7 GB) | CUDA 4 | 2,032 MiB |
 | `nemotron3.5-bolt-74b-iq2` | `nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF` (1.0 GB) | every backend 7; Vulkan 3 | 2,832 MiB |
+| `qwen4-35b-a3b-q4` (1.0.2), `qwen4-35b-a3b-q8` (1.0.0) | MTP head `ggml-org/Qwen4-35B-A3B-GGUF`, `mtp-Qwen4-35B-A3B-Q4_0.gguf` (1.1 GB), as `spec.mtp` with the sidecar | CUDA 2 | 5,440 MiB |
 
 `qwen3.8-27b-q4` also runs MTP at n=3 on ROCm and Vulkan; its other quants
 keep n=4 there until they are measured.

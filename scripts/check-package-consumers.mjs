@@ -72,7 +72,9 @@ if (tarballDirFlag !== -1 && !process.argv[tarballDirFlag + 1]) {
 // and dictionaries (+39 MiB) took it to 939.7 MiB, though only this check installs
 // them beside the service: no real consumer holds both. Capacitor's offline
 // speech runtime (78 MiB: both iOS slices and the Android AAR) took it to 1018.0 MiB.
-const MAX_NODE_MODULES_BYTES = 1100 * 1024 * 1024;
+// The 1.3.8 set measured 1078.0 MiB; the CLI's pinned pnpm (21.4 MiB), which
+// gives npm installs the pnpm the desktop app bundles, brings it near 1100.
+const MAX_NODE_MODULES_BYTES = 1150 * 1024 * 1024;
 
 function validateArgs(args) {
   for (let index = 0; index < args.length; index += 1) {
@@ -107,6 +109,8 @@ const IMPORTABLE = [
   '@bendyline/gezk',
   '@bendyline/gezk/node',
   '@bendyline/gezel',
+  '@bendyline/gezel/base',
+  '@bendyline/gezel/shell',
   '@bendyline/gezel/paths',
   '@bendyline/gezel/schemas',
   '@bendyline/gezel/markdown',

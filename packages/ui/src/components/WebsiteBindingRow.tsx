@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { formatAbsoluteTime, formatRelativeTime } from '../relative-time.js';
+import { setVisibleInterval } from '../visible-interval.js';
 import {
   ConnectorConfigFields,
   type ConnectorConfigValue,
@@ -59,11 +60,22 @@ function fromForm(
   return out;
 }
 
+/** An open browser window for this connection: to sign in, or already signed in. */
+interface OpenWindow {
+  signInId: string;
+  host: string;
+  mode: 'sign-in' | 'browse';
+}
+
+/** How often the row asks whether the person closed the window themselves. */
+const WINDOW_POLL_MS = 3_000;
+
 /**
  * A website connection on the Connections tab: what it has saved, Sync now,
- * Edit in place, signing in to the site, and Remove. Signing in opens a
- * browser window on this computer; the person signs in there and comes back
- * to press Done. Gezel never sees the password.
+ * Edit in place, signing in to the site, opening it signed in, and Remove.
+ * Signing in opens a browser window on this computer; the person signs in
+ * there and comes back to press Done. Gezel never sees the password. Once
+ * signed in, Open browser opens the site in that window again, signed in.
  */
 export function WebsiteBindingRow({
   projectId,
@@ -84,12 +96,14 @@ export function WebsiteBindingRow({
   const [form, setForm] = useState<Record<string, ConnectorConfigValue>>({});
   const [name, setName] = useState(binding.displayName ?? '');
   const [askFirst, setAskFirst] = useState(binding.config?.gezelRequests === 'ask');
+  const [allowActing, setAllowActing] = useState(binding.config?.allowActing === true);
   const [session, setSession] = useState<{
     signedIn: boolean;
     lastVerifiedAt?: string;
     unverifiable?: boolean;
   } | null>(null);
-  const [signIn, setSignIn] = useState<{ signInId: string; host: string } | null>(null);
+  const [signIn, setSignIn] = useState<OpenWindow | null>(null);
+  const [hosts, setHosts] = useState<string[]>([]);
 
   const loadSession = useCallback(() => {
     void api
@@ -99,6 +113,36 @@ export function WebsiteBindingRow({
   }, [projectId, binding.id]);
 
   useEffect(() => loadSession(), [loadSession]);
+
+  // A window outlives a reload of this view: pick it back up.
+  useEffect(() => {
+    void api
+      .getSiteWindow(projectId, binding.id)
+      .then((w) => {
+        if (w.open && w.signInId && w.host && w.mode) {
+          setSignIn({ signInId: w.signInId, host: w.host, mode: w.mode });
+        }
+      })
+      .catch(() => {});
+  }, [projectId, binding.id]);
+
+  // The person may close the window instead of pressing Done; the daemon
+  // saves it then, and the row says how that went.
+  const windowOpen = signIn !== null;
+  useEffect(() => {
+    if (!windowOpen) return;
+    return setVisibleInterval(() => {
+      void api
+        .getSiteWindow(projectId, binding.id)
+        .then((w) => {
+          if (w.open) return;
+          setSignIn(null);
+          if (w.last) onNotice(w.last.message, !w.last.ok);
+          loadSession();
+        })
+        .catch(() => {});
+    }, WINDOW_POLL_MS);
+  }, [windowOpen, projectId, binding.id, onNotice, loadSession]);
 
   const act = async (key: string, work: () => Promise<void>) => {
     setBusy(key);
@@ -138,7 +182,14 @@ export function WebsiteBindingRow({
       setForm(toForm(binding.config ?? {}));
       setName(binding.displayName ?? '');
       setAskFirst(binding.config?.gezelRequests === 'ask');
+      setAllowActing(binding.config?.allowActing === true);
+      setHosts((await api.listSiteHosts(projectId, binding.id).catch(() => null))?.hosts ?? []);
       setEditing(true);
+    });
+
+  const forgetHost = (host: string) =>
+    act(`host:${host}`, async () => {
+      setHosts((await api.forgetSiteHost(projectId, binding.id, host)).hosts);
     });
 
   const saveEdit = () =>
@@ -147,6 +198,8 @@ export function WebsiteBindingRow({
       const config = fromForm(manifest, form, binding.config ?? {});
       if (askFirst) config.gezelRequests = 'ask';
       else delete config.gezelRequests;
+      if (allowActing) config.allowActing = true;
+      else delete config.allowActing;
       await api.patchConnector(projectId, binding.id, { config, displayName: name });
       setEditing(false);
       onNotice('Saved. The next refresh uses the new settings.');
@@ -155,7 +208,12 @@ export function WebsiteBindingRow({
 
   const startSignIn = () =>
     act('sign-in', async () => {
-      setSignIn(await api.startSiteSignIn(projectId, binding.id));
+      setSignIn({ ...(await api.startSiteSignIn(projectId, binding.id)), mode: 'sign-in' });
+    });
+
+  const openBrowser = () =>
+    act('browse', async () => {
+      setSignIn({ ...(await api.openSiteBrowser(projectId, binding.id)), mode: 'browse' });
     });
 
   const finishSignIn = () =>
@@ -216,13 +274,29 @@ export function WebsiteBindingRow({
         {signIn ? (
           <div className="website-sign-in">
             <p className="small">
-              <output>
-                A browser window opened for <strong>{signIn.host}</strong>. Sign in there, check
-                that the address bar shows {signIn.host} or its sign-in service, then come back and
-                press Done.
-              </output>
+              {signIn.mode === 'browse' ? (
+                <output>
+                  {signIn.host} is open in a browser window, signed in. Refreshes wait while it is
+                  open. When you finish, press Done or close the window, and Gezel keeps the
+                  sign-in.
+                </output>
+              ) : (
+                <output>
+                  A browser window opened for <strong>{signIn.host}</strong>. Sign in there, check
+                  that the address bar shows {signIn.host} or its sign-in service, then come back
+                  and press Done.
+                </output>
+              )}
             </p>
-            <div className="gz-tray" role="toolbar" aria-label={`Sign in to ${signIn.host}`}>
+            <div
+              className="gz-tray"
+              role="toolbar"
+              aria-label={
+                signIn.mode === 'browse'
+                  ? `Browser window for ${signIn.host}`
+                  : `Sign in to ${signIn.host}`
+              }
+            >
               <button
                 type="button"
                 className="gz-key"
@@ -267,6 +341,39 @@ export function WebsiteBindingRow({
               />{' '}
               Ask me before Gezel saves a page it wants to read
             </label>
+            <label className="small">
+              <input
+                type="checkbox"
+                checked={allowActing}
+                onChange={(e) => setAllowActing(e.target.checked)}
+              />{' '}
+              Let gezels use this site as me, signed in. Anything that would send or change
+              something waits for me to allow it.
+            </label>
+            {hosts.length > 0 ? (
+              <div className="website-hosts small">
+                <p className="muted">
+                  Other sites this connection’s pages load from, seen in its browser window:
+                </p>
+                <ul>
+                  {hosts.map((host) => (
+                    <li key={host}>
+                      {host}{' '}
+                      <button
+                        type="button"
+                        className="gz-key"
+                        aria-label={`Forget ${host}`}
+                        title={`Forget ${host}`}
+                        disabled={busy !== null}
+                        onClick={() => void forgetHost(host)}
+                      >
+                        Forget
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <div className="gz-tray" role="toolbar" aria-label={`Edit ${label}`}>
               <button
                 type="button"
@@ -296,9 +403,18 @@ export function WebsiteBindingRow({
           Edit
         </button>
         {session?.signedIn ? (
-          <button type="button" onClick={() => void forget()} disabled={busy !== null}>
-            Sign out
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => void openBrowser()}
+              disabled={busy !== null || signIn !== null}
+            >
+              {busy === 'browse' ? 'Opening…' : 'Open browser'}
+            </button>
+            <button type="button" onClick={() => void forget()} disabled={busy !== null}>
+              Sign out
+            </button>
+          </>
         ) : (
           <button
             type="button"

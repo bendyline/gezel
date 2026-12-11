@@ -62,6 +62,39 @@ export function recordMacroResult(
   });
 }
 
+/**
+ * A dedupe cache of its own, for one tool server. A tool server hosted
+ * inside the daemon shares this module with every other session's, and the
+ * module-level cache above is keyed by name alone, so each instance needs
+ * its own or one gezel's macro would replay into another's.
+ */
+export function createMacroIdempotencyCache(): {
+  lookupMacroIdempotent: typeof lookupMacroIdempotent;
+  recordMacroResult: typeof recordMacroResult;
+} {
+  const cache = new Map<string, MacroCacheEntry>();
+  return {
+    lookupMacroIdempotent(name) {
+      const key = macroCacheKey(name);
+      const entry = cache.get(key);
+      if (!entry) return null;
+      if (entry.expiresAt < Date.now()) {
+        cache.delete(key);
+        return null;
+      }
+      return { tool: entry.tool, resultText: entry.resultText, projectId: entry.projectId };
+    },
+    recordMacroResult(tool, name, projectId, resultText) {
+      cache.set(macroCacheKey(name), {
+        tool,
+        projectId,
+        resultText,
+        expiresAt: Date.now() + MACRO_IDEMPOTENCY_TTL_MS,
+      });
+    },
+  };
+}
+
 export function createMacroProjectGuard(
   api: Pick<GezelClient, 'listProjects' | 'listProjectTasks'>,
 ) {

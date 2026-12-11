@@ -48,12 +48,14 @@ import {
 } from '../../models/storage-roots.js';
 import { downloadWithRetry } from '../../utils/download-with-retry.js';
 import { readImageMeta } from '../../utils/image-meta.js';
+import { sha256File } from '../../utils/sha256-file.js';
 import type { GpuArbiter } from '../gpu-arbiter.js';
 import type { NativeEngineSupervisor } from '../native/supervisor.js';
 import { resolveImageEditCapability } from './img2img-support.js';
 import {
   ImageCapacityError,
   type ImageEngineHealth,
+  ImageEngineNotInstalledError,
   ImageGenerationCancelledError,
   type ImageGenerationInput,
   type ImageGenerationOutput,
@@ -566,6 +568,10 @@ export class StableDiffusionCppProvider implements ImageProvider {
         if (deadline.aborted) {
           throw new Error(`sd-server did not respond within ${this.timeoutMs / 1000}s`);
         }
+        // The factory's loopback fallback: no binary and no URL, so nothing
+        // is meant to be listening. A server someone runs on the default port
+        // themselves still answers above.
+        if (!this.configured) throw new ImageEngineNotInstalledError();
         throw new Error(
           `sd-server unreachable at ${baseUrl}. Is the image engine enabled in Settings? (${err instanceof Error ? err.message : String(err)})`,
         );
@@ -1013,18 +1019,7 @@ export class StableDiffusionCppProvider implements ImageProvider {
     // would otherwise corrupt a per-chunk hasher with mid-file resumed
     // bytes).
     const partialPath = `${destPath}.partial`;
-    const hasher = createHash('sha256');
-    await new Promise<void>((resolve, reject) => {
-      // Big read buffer so the hash doesn't starve in the busy daemon event
-      // loop. See MODEL_HASH_READ_BUFFER_BYTES.
-      const stream = createReadStream(partialPath, {
-        highWaterMark: MODEL_HASH_READ_BUFFER_BYTES,
-      });
-      stream.on('data', (chunk) => hasher.update(chunk));
-      stream.on('end', () => resolve());
-      stream.on('error', reject);
-    });
-    const actual = hasher.digest('hex');
+    const actual = await sha256File(partialPath);
     if (actual !== expectedSha256.toLowerCase()) {
       await rm(partialPath, { force: true });
       return {

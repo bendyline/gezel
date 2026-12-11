@@ -75,8 +75,6 @@ type ToolsetInstallResult =
   | { ok: true; installed: InstalledToolset }
   | { ok: false; status: 400 | 403 | 404 | 500 | 501; error: string };
 
-/** The source id `CommunitySource` gives the public MCP registry's entries. */
-const COMMUNITY_SOURCE_ID = 'community';
 const TOOLSET_APPROVAL_WAIT_MS = 10 * 60 * 1000;
 const TOOLSET_APPROVAL_POLL_MS = 500;
 
@@ -444,15 +442,13 @@ export function catalogRoutes(ctx: ServiceContext): Hono {
   app.get('/:kind', compress(), async (c) => {
     const kind = CatalogKindSchema.safeParse(c.req.param('kind'));
     if (!kind.success) return c.json({ error: 'unknown kind' }, 400);
-    let items = await ctx.catalog.list(kind.data);
-    if (c.req.query('community') === '0') {
-      items = items.filter((item) => item.sourceId !== COMMUNITY_SOURCE_ID);
-    }
+    // Filtered in the catalog, so `community=0` and `ids=` never read and
+    // hold the whole community registry (docs/footprint.md).
     const ids = c.req.query('ids');
-    if (ids !== undefined) {
-      const wanted = new Set(ids.split(',').filter(Boolean));
-      items = items.filter((item) => wanted.has(item.manifest.id));
-    }
+    const items = await ctx.catalog.list(kind.data, {
+      ...(c.req.query('community') === '0' ? { community: false } : {}),
+      ...(ids !== undefined ? { ids: ids.split(',').filter(Boolean) } : {}),
+    });
     return c.json({ items });
   });
 

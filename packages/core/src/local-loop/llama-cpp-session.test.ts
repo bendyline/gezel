@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getLogLevel, setLogLevel } from '../log.js';
 import { lookupBehavior } from '../model-profile/registry.js';
+import { VLLM_TUNING_MAP } from '../tuning-apply.js';
 import { resolveTuning } from '../tuning-resolve.js';
 import { turnCancelledMessage } from '../turn-cancel.js';
 import {
@@ -38,6 +39,11 @@ import {
   tryRepairMalformedWriteToolArguments,
 } from './index.js';
 import { ExternalLlamaServer } from './test-utils/external-llama-server.js';
+import {
+  type ChatWireProfile,
+  LLAMA_SERVER_WIRE_PROFILE,
+  OPENAI_CHAT_COMPLETIONS_WIRE_PROFILE,
+} from './wire-profile.js';
 
 /**
  * Build an SSE Response body out of an array of events. Pass `'[DONE]'`
@@ -227,6 +233,30 @@ describe('llama.cpp reasoning request budgets', () => {
   );
 });
 
+describe('a reply cut off at the length limit', () => {
+  it('is reported for the turn it ended, and cleared on the next', async () => {
+    const finishes = ['length', 'stop'];
+    const provider = new ExternalLlamaServer({
+      baseUrl: 'http://llama.test',
+      fetchImpl: (async () =>
+        sseResponse([
+          { choices: [{ index: 0, delta: { content: 'Let me fix them all:' } }] },
+          { choices: [{ index: 0, finish_reason: finishes.shift() ?? 'stop' }] },
+          '[DONE]',
+        ])) as typeof fetch,
+    });
+    try {
+      const session = await provider.createSession({ systemMessage: 'You are a test.' });
+      await session.sendAndWait('Fix the bugs.');
+      expect(session.lastTurnCutOff).toBe(true);
+      await session.sendAndWait('Go on.');
+      expect(session.lastTurnCutOff).toBe(false);
+    } finally {
+      await provider.shutdown();
+    }
+  });
+});
+
 describe('client-side thinking budget (engines without a native budget)', () => {
   // Each chunk is 100 chars ≈ 25 tokens at the 4 chars/token estimate, so a
   // 64-token budget is overrun on the third chunk. Visible content follows the
@@ -334,6 +364,115 @@ describe('client-side thinking budget (engines without a native budget)', () => 
   });
 });
 
+describe('thinking that resumes after the engine ends it at its budget', () => {
+  // llama-server reports its decode count on every chunk. A 64-token budget
+  // puts the reopen limit at 64 + REOPENED_THINKING_MARGIN_TOKENS = 576.
+  const reasoningChunk = (decoded: number) => ({
+    choices: [{ index: 0, delta: { reasoning_content: 'r'.repeat(40) } }],
+    timings: { predicted_n: decoded },
+  });
+  const firstStream = (decodedCounts: number[], reply: string) =>
+    sseResponse([
+      ...decodedCounts.map(reasoningChunk),
+      {
+        choices: [{ index: 0, delta: { content: reply } }],
+        timings: { predicted_n: decodedCounts.at(-1)! + 2 },
+      },
+      { choices: [{ index: 0, finish_reason: 'stop' }] },
+      '[DONE]',
+    ]);
+  const variedReasoning = (seed: number, length: number) => {
+    const words = ['clause', 'tense', 'subject', 'memo', 'voice', 'quote', 'rule', 'date'];
+    let text = '';
+    for (let n = seed * 7919; text.length < length; n = (n * 48271 + 11) % 2147483647) {
+      text += `${words[n % words.length]}${n % 97} `;
+    }
+    return text.slice(0, length);
+  };
+  const answerStream = () =>
+    sseResponse([
+      { choices: [{ index: 0, delta: { content: 'Answered.' } }], timings: { predicted_n: 3 } },
+      { choices: [{ index: 0, finish_reason: 'stop' }] },
+      '[DONE]',
+    ]);
+
+  async function runTurn(first: () => Response, thinkingBudget = 64) {
+    const requests: Array<Record<string, unknown>> = [];
+    const provider = new ExternalLlamaServer({
+      baseUrl: 'http://engine.test',
+      disableThinkingRequestShape: 'chat-template',
+      fetchImpl: (async (_input, init) => {
+        requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return requests.length === 1 ? first() : answerStream();
+      }) as typeof fetch,
+    });
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const logLevel = getLogLevel();
+    setLogLevel('info');
+    try {
+      const session = await provider.createSession({
+        systemMessage: 'You are a test.',
+        model: 'reasoning-test-model',
+        tuning: resolveTuning({
+          catalog: {
+            sampling: { maxTokens: 4096 },
+            reasoning: { enableThinking: true, thinkingBudget },
+          },
+        }),
+      });
+      const reply = await session.sendAndWait('Review the memo.');
+      return { reply, requests, stdout: stdout.mock.calls.map((c) => String(c[0])).join('') };
+    } finally {
+      setLogLevel(logLevel);
+      stdout.mockRestore();
+      await provider.shutdown();
+    }
+  }
+
+  it('re-issues the iteration with thinking off once thinking runs past the reopen limit', async () => {
+    const { reply, requests, stdout } = await runTurn(() =>
+      firstStream([32, 64, 300, 576, 577, 900], 'Never reached.'),
+    );
+
+    expect(reply).toBe('Answered.');
+    expect(requests).toHaveLength(2);
+    expect(requests[0]?.reasoning_budget_tokens).toBe(64);
+    expect(requests[0]?.chat_template_kwargs).toMatchObject({ enable_thinking: true });
+    expect(requests[1]?.chat_template_kwargs).toMatchObject({ enable_thinking: false });
+    const retryMessages = requests[1]?.messages as Array<{ role: string; content: string }>;
+    expect(retryMessages.at(-1)?.role).toBe('user');
+    expect(retryMessages.at(-1)?.content).toMatch(/thinking ran past its budget/i);
+    expect(stdout).toContain(
+      '[llama-cpp] thinking resumed after the engine ended it at its budget model=reasoning-test-model limit=576 decodedTokens=577 → retrying iteration 0 with thinking off',
+    );
+  });
+
+  it('keeps a reply that starts just after the engine ends thinking', async () => {
+    const { reply, requests, stdout } = await runTurn(() => firstStream([32, 64, 70], 'Reviewed.'));
+
+    expect(reply).toBe('Reviewed.');
+    expect(requests).toHaveLength(1);
+    expect(stdout).not.toContain('thinking resumed');
+  });
+
+  it('never judges by the character estimate when the engine reports no decode count', async () => {
+    const { reply, requests } = await runTurn(() =>
+      sseResponse([
+        // ~12,000 chars of varied reasoning: ~3,000 tokens by the estimate.
+        ...Array.from({ length: 30 }, (_, i) => ({
+          choices: [{ index: 0, delta: { reasoning_content: variedReasoning(i, 400) } }],
+        })),
+        { choices: [{ index: 0, delta: { content: 'Thought long.' } }] },
+        { choices: [{ index: 0, finish_reason: 'stop' }] },
+        '[DONE]',
+      ]),
+    );
+
+    expect(reply).toBe('Thought long.');
+    expect(requests).toHaveLength(1);
+  });
+});
+
 describe('DS4 per-request reasoning effort', () => {
   it('preserves Qwen profile tuning and lets a session choice override it on chat and prefill', async () => {
     const requests: Array<Record<string, unknown>> = [];
@@ -387,6 +526,99 @@ describe('DS4 per-request reasoning effort', () => {
     } finally {
       await provider.shutdown();
     }
+  });
+});
+
+describe('reasoning effort on an OpenAI-compatible server', () => {
+  async function requestsFor(opts: {
+    reasoningEffort: string;
+    catalog?: Parameters<typeof resolveTuning>[0]['catalog'];
+    wire: ChatWireProfile;
+  }): Promise<Array<Record<string, unknown>>> {
+    const requests: Array<Record<string, unknown>> = [];
+    const provider = new ExternalLlamaServer({
+      baseUrl: 'http://server.test/v1',
+      wire: opts.wire,
+      reasoningEffortRequestShape: opts.wire.tuningMap['reasoning.effort'] ? 'openai' : 'none',
+      fetchImpl: (async (_input, init) => {
+        requests.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+        return sseResponse([
+          { choices: [{ index: 0, delta: { content: 'Ready.' } }] },
+          { choices: [{ index: 0, finish_reason: 'stop' }] },
+          '[DONE]',
+        ]);
+      }) as typeof fetch,
+    });
+    try {
+      const session = await provider.createSession({
+        systemMessage: 'You are a model on a server.',
+        model: 'some-model',
+        reasoningEffort: opts.reasoningEffort,
+        tuning: resolveTuning({
+          ...(opts.catalog ? { catalog: opts.catalog } : {}),
+          reasoningEffort: opts.reasoningEffort,
+        }),
+      });
+      await session.sendAndWait('Hello');
+    } finally {
+      await provider.shutdown();
+    }
+    return requests;
+  }
+
+  it('sends the top-level field, clamped to what it accepts, where the template has no dial', async () => {
+    const [xhigh] = await requestsFor({
+      reasoningEffort: 'xhigh',
+      wire: OPENAI_CHAT_COMPLETIONS_WIRE_PROFILE,
+    });
+    expect(xhigh?.reasoning_effort).toBe('high');
+    const [none] = await requestsFor({
+      reasoningEffort: 'none',
+      wire: OPENAI_CHAT_COMPLETIONS_WIRE_PROFILE,
+    });
+    expect(none?.reasoning_effort).toBe('low');
+  });
+
+  it('leaves the field off where the template dial carries the effort', async () => {
+    const [body] = await requestsFor({
+      reasoningEffort: 'low',
+      wire: {
+        ...OPENAI_CHAT_COMPLETIONS_WIRE_PROFILE,
+        tuningMap: VLLM_TUNING_MAP,
+        allowedBodyKeys: undefined,
+      },
+      catalog: {
+        reasoning: {
+          enableThinking: true,
+          templateKwargs: { reasoning_effort: 'high' },
+          effortLevels: ['xhigh', 'high', 'low', 'off'],
+        },
+      },
+    });
+    expect(body?.chat_template_kwargs).toMatchObject({
+      enable_thinking: true,
+      reasoning_effort: 'low',
+    });
+    expect(body).not.toHaveProperty('reasoning_effort');
+  });
+
+  it('reaches a llama.cpp server only through the template dial', async () => {
+    const [body] = await requestsFor({
+      reasoningEffort: 'none',
+      wire: LLAMA_SERVER_WIRE_PROFILE,
+      catalog: {
+        reasoning: {
+          enableThinking: true,
+          templateKwargs: { reasoning_effort: 'high' },
+          effortLevels: ['xhigh', 'high', 'low', 'off'],
+        },
+      },
+    });
+    expect(body?.chat_template_kwargs).toMatchObject({
+      enable_thinking: false,
+      reasoning_effort: 'off',
+    });
+    expect(body).not.toHaveProperty('reasoning_effort');
   });
 });
 
@@ -959,6 +1191,40 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     expect(deltas).toEqual(['Done.']);
   });
 
+  it('streams an inline think block on the reasoning channel, never as reply text', async () => {
+    // Nanbeige 4.2 with thinking off writes another empty `<think></think>`
+    // after the template has closed one, so llama-server passes it through
+    // as content. The committed reply already stripped it; the stream did
+    // not, and a /v1 client streaming JSON read `<think>…` first.
+    globalThis.fetch = (async () =>
+      sseResponse([
+        { choices: [{ index: 0, delta: { role: 'assistant', content: '<thi' } }] },
+        { choices: [{ index: 0, delta: { content: 'nk>\n\n</think>\n\n{"a"' } }] },
+        { choices: [{ index: 0, delta: { content: ':1}' } }] },
+        {
+          choices: [{ index: 0, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 5, completion_tokens: 9 },
+        },
+        '[DONE]',
+      ])) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://llama.test' });
+    const session = await provider.createSession({
+      systemMessage: 'You are a test.',
+      model: 'nanbeige4.2-3b-q4',
+    });
+    const deltas: string[] = [];
+    const reasoning: string[] = [];
+    session.onDelta((c) => deltas.push(c));
+    session.onReasoningDelta?.((c) => reasoning.push(c));
+
+    const reply = await session.sendAndWait('hi');
+    expect(reply).toBe('{"a":1}');
+    expect(deltas.join('')).toBe('\n\n{"a":1}');
+    expect(JSON.parse(deltas.join(''))).toEqual({ a: 1 });
+    expect(reasoning.join('')).toBe('\n\n');
+  });
+
   it('raises low catalog max_tokens caps for immediate file writes', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -1451,6 +1717,119 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     expect(warnings.some((w) => w.includes('output-token cap'))).toBe(true);
   });
 
+  it('never runs a command the output limit cut off, and retries with more room', async () => {
+    // ds4-server repairs a tool envelope cut at the generation limit, so a
+    // command missing its end arrives as valid JSON. Run, it would do only
+    // part of what was meant: here the `rm -rf` lost its folder.
+    const bodies: Array<{
+      max_tokens?: number;
+      messages?: Array<{ role: string; content?: string | null }>;
+    }> = [];
+    const toolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as (typeof bodies)[number];
+      bodies.push(body);
+      if (bodies.length === 1) {
+        return sseResponse([
+          {
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'call_ls',
+                      type: 'function',
+                      function: { name: 'run_command', arguments: '{"command":"ls"}' },
+                    },
+                    {
+                      index: 1,
+                      id: 'call_cut',
+                      type: 'function',
+                      function: {
+                        name: 'run_command',
+                        arguments: JSON.stringify({ command: 'cd build && rm -rf ' }),
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+          {
+            choices: [{ index: 0, finish_reason: 'tool_calls' }],
+            usage: { prompt_tokens: 3000, completion_tokens: 4096 },
+          },
+          '[DONE]',
+        ]);
+      }
+      return sseResponse([
+        { choices: [{ index: 0, delta: { content: 'Sending it again.' } }] },
+        {
+          choices: [{ index: 0, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 3200, completion_tokens: 10 },
+        },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({
+      baseUrl: 'http://ds4.test',
+      includeUsageInStream: true,
+    });
+    const session = await provider.createSession({
+      systemMessage: 'sys',
+      model: 'deepseek-v4-flash-284b-q2',
+      tuning: {
+        sampling: { maxTokens: 4096 },
+        reasoning: {},
+        output: {},
+        promptTags: {},
+        wasThinking: false,
+      },
+    });
+    const internal = session as unknown as {
+      deps: {
+        numCtx: number;
+        bridges: {
+          isEmpty: () => boolean;
+          getOpenAITools: () => Array<{
+            name: string;
+            description: string;
+            parameters: Record<string, unknown>;
+          }>;
+          hasTool: (name: string) => boolean;
+          callTool: (name: string, args: Record<string, unknown>) => Promise<string>;
+        };
+      };
+    };
+    internal.deps.numCtx = 65_536;
+    internal.deps.bridges = {
+      isEmpty: () => false,
+      getOpenAITools: () => [
+        { name: 'run_command', description: 'run_command tool', parameters: { type: 'object' } },
+      ],
+      hasTool: () => true,
+      callTool: async (name: string, args: Record<string, unknown>) => {
+        toolCalls.push({ name, args });
+        return '✓ $ ls completed (exit 0)';
+      },
+    };
+    const warnings: string[] = [];
+    session.onWarning?.((msg) => warnings.push(msg));
+
+    await expect(session.sendAndWait('Clean the build folder.')).resolves.toBe('Sending it again.');
+
+    // The complete first call ran; the cut-off last one did not.
+    expect(toolCalls).toEqual([{ name: 'run_command', args: { command: 'ls' } }]);
+    const sent = JSON.stringify(bodies[1]?.messages ?? []);
+    expect(sent).toContain('was not run');
+    expect(sent).toContain('output limit (4096 tokens)');
+    expect(bodies[1]?.max_tokens).toBeGreaterThan(4096);
+    expect(warnings.some((w) => w.includes('command was not run'))).toBe(true);
+  });
+
   it('steers a cap-truncated insert_at_marker whose arguments never parsed', async () => {
     // The Vampire Survivors overhaul incident: qwen3.8-27b spent all 16384
     // tokens of its `thinking-coding` cap inside one tool call's arguments,
@@ -1821,7 +2200,7 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     });
   });
 
-  it('turns Inkling reasoning off with reasoning_effort=none on constrained turns', async () => {
+  it('turns Inkling reasoning down with reasoning_effort=minimal on constrained turns', async () => {
     // Inkling's template has no enable_thinking; its `low` is effort 0.2 and
     // still thinks, so only `none` reaches a tool call inside the limit.
     const bodies: Array<Record<string, unknown>> = [];
@@ -1880,7 +2259,7 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     expect(bodies).toHaveLength(1);
     expect(bodies[0]?.chat_template_kwargs).toEqual({
       enable_thinking: false,
-      reasoning_effort: 'none',
+      reasoning_effort: 'minimal',
     });
   });
 
@@ -1986,7 +2365,9 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
   it.each([
     { model: 'lfm2.5-24b-a2b-q4', expected: 1024 },
     { model: 'inkling2-mini-26b-nvfp4', expected: 1024 },
-    { model: 'lfm2.5-2.6b-q4', expected: 4096 },
+    // Its template always opens <think> too (docbench 0.5.1, 2026-12-10).
+    { model: 'lfm2.5-2.6b-q4', expected: 1024 },
+    { model: 'lfm3-1.7b-q4', expected: 4096 },
   ])(
     'caps the engine reasoning budget on constrained turns for $model',
     async ({ model, expected }) => {
@@ -2195,6 +2576,93 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     const messages = bodies[0]?.messages as Array<{ role: string; content: string }>;
     expect(messages.at(-1)?.content).toContain('[Local-model edit mode:');
     expect(messages.at(-1)?.content).toContain('newest user/scenario message');
+  });
+
+  it('keeps an unattended turn going after a source edit lands', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      bodies.push(body);
+      if (bodies.length === 1) {
+        return sseResponse([
+          {
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'call_patch',
+                      type: 'function',
+                      function: {
+                        name: 'replace_in_file',
+                        arguments:
+                          '{"path":"index.html","find":"renderTasks();","replace":"applyPriorityFilter();\\nrenderTasks();"}',
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+          {
+            choices: [{ index: 0, finish_reason: 'tool_calls' }],
+            usage: { prompt_tokens: 20, completion_tokens: 10 },
+          },
+          '[DONE]',
+        ]);
+      }
+      return sseResponse([
+        { choices: [{ index: 0, delta: { content: 'Added the priority filter.' } }] },
+        {
+          choices: [{ index: 0, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 30, completion_tokens: 5 },
+        },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://llama.test' });
+    const session = await provider.createSession({ systemMessage: 'sys', model: 'qwen' });
+    const internal = session as unknown as {
+      deps: {
+        bridges: {
+          isEmpty: () => boolean;
+          getOpenAITools: () => Array<{
+            name: string;
+            description: string;
+            parameters: Record<string, unknown>;
+          }>;
+          hasTool: (name: string) => boolean;
+          callTool: (name: string, args: Record<string, unknown>) => Promise<string>;
+        };
+      };
+    };
+    internal.deps.bridges = {
+      isEmpty: () => false,
+      getOpenAITools: () => [
+        { name: 'read_file', description: 'Read a file.', parameters: { type: 'object' } },
+        { name: 'replace_in_file', description: 'Patch a file.', parameters: { type: 'object' } },
+        { name: 'write_file', description: 'Write a file.', parameters: { type: 'object' } },
+      ],
+      hasTool: (name: string) =>
+        name === 'read_file' || name === 'replace_in_file' || name === 'write_file',
+      callTool: async (name: string) =>
+        name === 'replace_in_file' ? 'replaced text' : 'ERROR: unexpected tool',
+    };
+
+    await expect(
+      session.sendAndWait(
+        'Phase 2: modify the existing Launch Board codebase in `index.html`, do not start over. Use workspace `replace_in_file` or `write_file` to add a visible priority filter while preserving the board.',
+        { unattended: true },
+      ),
+    ).resolves.toBe('Added the priority filter.');
+
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]?.tool_choice).not.toBe('required');
+    const messages = bodies[0]?.messages as Array<{ role: string; content: string }>;
+    expect(messages.at(-1)?.content).not.toContain('[Local-model edit mode:');
   });
 
   it('ends the turn after ask_user_question (no second generation request)', async () => {
@@ -10090,13 +10558,15 @@ describe('gate surgical edit turn detection (D4 gap: Theme B mode)', () => {
 });
 
 describe('constrained-turn reasoning allowance', () => {
-  it('keeps LFM2.5 A2B reasoning bounded without widening other LFM models', () => {
-    for (const model of ['lfm2.5-24b-a2b-q4', 'lfm2.5-24b-a2b-q8']) {
+  it('keeps always-thinking LFM2.5 reasoning bounded without widening other LFM models', () => {
+    for (const model of ['lfm2.5-24b-a2b-q4', 'lfm2.5-24b-a2b-q8', 'lfm2.5-2.6b-q4']) {
       expect(constrainedToolReasoningCharLimitForModel(model)).toBe(6_144);
       expect(constrainedToolNoSignalMsForModel(model)).toBe(90_000);
     }
-    expect(constrainedToolReasoningCharLimitForModel('lfm2.5-1.2b-q4')).toBe(1_024);
-    expect(constrainedToolNoSignalMsForModel('lfm2.5-1.2b-q4')).toBe(45_000);
+    for (const model of ['lfm2.5-1.2b-q4', 'lfm3-1.7b-q4']) {
+      expect(constrainedToolReasoningCharLimitForModel(model)).toBe(1_024);
+      expect(constrainedToolNoSignalMsForModel(model)).toBe(45_000);
+    }
   });
 
   it('gives Inkling the engine-budgeted allowance: even reasoning_effort=none writes analysis before a hard repair', () => {

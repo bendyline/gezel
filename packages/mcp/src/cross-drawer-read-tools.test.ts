@@ -208,7 +208,9 @@ describe('cross-drawer read tools', () => {
   describe('binary media', () => {
     it('answers a PNG artifact read with a notice instead of decoded bytes', async () => {
       const tools = captureTools();
-      const dependencies = createDependencies(tools.server);
+      const dependencies = createDependencies(tools.server, {
+        toolIsAuthorized: vi.fn((name: string) => name !== 'read_image_as_base64'),
+      });
       registerArtifactReadTools(dependencies);
 
       const result = await tools.handler('read_artifact')({
@@ -222,13 +224,38 @@ describe('cross-drawer read tools', () => {
 
     it('answers a workspace image read the same way, whatever the case of the extension', async () => {
       const tools = captureTools();
-      const dependencies = createDependencies(tools.server);
+      const dependencies = createDependencies(tools.server, {
+        toolIsAuthorized: vi.fn((name: string) => name !== 'read_image_as_base64'),
+      });
       registerWorkspaceReadTools(dependencies);
 
       const text = resultText(await tools.handler('read_file')({ path: 'assets/logo.PNG' }));
 
       expect(text).toContain('binary PNG file, not text');
+      expect(text).not.toContain('read_image_as_base64');
       expect(dependencies.readWorkspaceFile).not.toHaveBeenCalled();
+    });
+
+    it('sends a model that may look at pictures to the image reader', async () => {
+      // A Builder on a model that sees images was told a chess board's bytes
+      // carried nothing it could use, and never looked (2026-12-08).
+      const tools = captureTools();
+      const dependencies = createDependencies(tools.server);
+      registerWorkspaceReadTools(dependencies);
+      registerArtifactReadTools(dependencies);
+
+      const workspace = resultText(await tools.handler('read_file')({ path: 'chess_board.png' }));
+      expect(workspace).toContain('PNG picture, not text');
+      expect(workspace).toContain('read_image_as_base64({"path":"chess_board.png"})');
+      expect(workspace).not.toContain('carry nothing');
+
+      const artifact = resultText(await tools.handler('read_artifact')({ path: 'renders/a.jpg' }));
+      expect(artifact).toContain('read_image_as_base64({"path":"renders/a.jpg","artifact":true})');
+
+      // A video is not a picture: no reader for it.
+      const video = resultText(await tools.handler('read_file')({ path: 'clip.mp4' }));
+      expect(video).toContain('binary MP4 file, not text');
+      expect(video).not.toContain('read_image_as_base64');
     });
 
     it('still reads an SVG, which is text', async () => {
@@ -386,7 +413,7 @@ describe('cross-drawer read tools', () => {
 
       expect(dependencies.readWorkspaceFiles).not.toHaveBeenCalled();
       expect(text).toContain('1 ERROR assets/logo.png [binary-file]');
-      expect(text).toContain('binary PNG file, not text');
+      expect(text).toContain('read_image_as_base64({"path":"assets/logo.png"})');
       expect(result.isError).toBe(true);
     });
 

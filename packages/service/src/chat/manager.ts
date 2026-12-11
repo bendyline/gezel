@@ -15,6 +15,7 @@ import type { EngineStatsEvent as InferenceEngineStatsEvent } from '@bendyline/g
 import { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
 import type { MlxRuntimeStatusBus as InferenceMlxRuntimeStatusBus } from '@bendyline/gezel-inference/internal/python/mlx-runtime-status-bus';
 import type { UvRuntime as InferenceUvRuntime } from '@bendyline/gezel-inference/internal/python/uv-runtime';
+import { UNATTENDED_TOOL_ROUNDS, timeBudgetNotes } from '@bendyline/gezel/local-loop';
 export { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -67,6 +68,7 @@ import {
   parseImageSettingsFromText,
   withoutImageSizeKeys,
 } from '@bendyline/gezel';
+import { projectFollowsWebsites } from '@bendyline/gezel';
 import {
   ADDED_CHARS_PER_TOKEN,
   UNMEASURED_CHARS_PER_TOKEN,
@@ -82,13 +84,14 @@ import type {
   SendToSessionRequest,
   SessionWireTranscript,
   SuggestWorkResult,
+  TrajectoryEvent,
   TurnIntentPlan,
   TurnIntentPreviewRequest,
   TurnMessageOrigin,
 } from '@bendyline/gezel';
 import {
   type AIEngagementMode,
-  type AwakeBudget,
+  AwakeBudget,
   type ChatEvent,
   type ChatMessage,
   type ChatMessageToolCall,
@@ -178,6 +181,7 @@ import {
   tierAtLeast,
   tuningForStepAction,
   turnCancelledMessage,
+  usesLocalTurnLoop,
   validateScriptInput,
   withEffectiveTaskStatuses,
 } from '@bendyline/gezel';
@@ -198,6 +202,7 @@ import type { ResolvedModelProfile } from '@bendyline/gezel-inference/internal/m
 import {
   resolveCatalogIdFromModelId,
   resolveCatalogReasoningBudget,
+  resolveSettingsCatalogEntry,
 } from '@bendyline/gezel-inference/internal/providers/catalog-model-config';
 import { extractDirectFileWorkTargetPath } from '@bendyline/gezel-inference/internal/providers/direct-file-work-prompt';
 import {
@@ -228,6 +233,7 @@ import { toolsetIdsExplicitlyDisabledForStep } from '../craftbook/step-toolsets.
 import type { Store } from '../fs/store.js';
 import { rankProjectsForGezel } from '../gezels/roster.js';
 import { inspectGitWorkdir } from '../git/inspect.js';
+import { taskCheckoutDir } from '../git/pull-checkouts.js';
 import type { KeurmeesterManager } from '../keurmeester/manager.js';
 import { isSilentStallAbort, isTransportErrorMessage } from '../keurmeester/manager.js';
 import { USER_MEMORY_ID, keptMemoryTag } from '../memory/daily-markdown.js';
@@ -243,7 +249,10 @@ import { lessonsWatermark, readMemoryMaintenanceState } from '../memory/maintena
 import type { MemoryManager } from '../memory/manager.js';
 import { renderRecallBlock, runAutoRecall } from '../memory/recall.js';
 import { markSessionSummarized, summarizeSessionForMemory } from '../memory/summarizer.js';
-import { reconcileDefaultModel } from '../models/default-model-fallback.js';
+import {
+  type InstalledModelSummary,
+  reconcileDefaultModel,
+} from '../models/default-model-fallback.js';
 import { hasObservationTables } from '../observations/query.js';
 import { type PreviewLogBuffer, formatPreviewLogPrelude } from '../preview-log/buffer.js';
 import {
@@ -272,6 +281,7 @@ import {
   NON_SANDBOX_EXCLUDED_MCP_TOOLS,
 } from '../providers/copilot.js';
 import { resolveDefaultProviderName } from '../providers/default-provider.js';
+import type { ModelServerRegistry } from '../providers/openai-compatible/registry.js';
 import { type AnthropicCliPoolView, describeAnthropicCliPool } from './anthropic-cli-pool-view.js';
 import {
   promptAppSubjectFor,
@@ -391,6 +401,7 @@ import { reviewTaskFigures } from '../tasks/figure-review.js';
 import { aggregateModelGateEvidence } from '../tasks/gate-telemetry.js';
 import { findOwnerThread, findTaskLaunchSessionId } from '../tasks/owner-thread.js';
 import { taskReferencesAsRetrieval } from '../tasks/references.js';
+import { staleStepSessionRefusal } from '../tasks/stale-step-session.js';
 import { TaskFolderHandoffError, taskFolderHandoffRefusal } from '../tasks/task-folder-handoff.js';
 import {
   BUNDLED_DOCBLOCKS_TOOLSET_ID,
@@ -470,9 +481,11 @@ import {
   cameraPixelsWithheld,
   cameraPixelsWithheldForFile,
 } from '../connectors/live/camera/frame-access.js';
+import { childNodeCommand } from '../packages/managed-runtimes.js';
 import { extractReferencedTasks } from '../references/task-references.js';
 import { readTaskWithEffectiveStatus } from '../tasks/effective-status.js';
 import { artifactReadRoots } from '../workspace/artifact-read-roots.js';
+import { resolveAgentShell } from '../workspace/shell.js';
 import { artifactReadSlices } from './artifact-read-evidence.js';
 import { type ResidentModel, selectBackgroundEngine } from './background-routing.js';
 import {
@@ -654,6 +667,7 @@ import {
 } from './tool-clamps.js';
 import { buildToolEvidenceReplay, toolEvidenceBudgetChars } from './tool-evidence-replay.js';
 import type { AvailableToolInfo } from './tools-block.js';
+import { TrajectoryRecorder } from './trajectory-recorder.js';
 import { markTurnCancelled, turnCancelReasonOf } from './turn-cancel-marker.js';
 import { describeTurnError } from './turn-error.js';
 import {
@@ -667,6 +681,16 @@ import {
   isSuccessfulAsyncHandoffToolCall,
   isSuccessfulTaskLaunchToolCall,
 } from './turn-terminal-actions.js';
+import {
+  UNATTENDED_CUT_OFF_NUDGE,
+  UNATTENDED_CUT_OFF_RECOVERIES,
+  UNATTENDED_GUARD_STOP_RECOVERIES,
+  buildUnattendedCutOffWarning,
+  buildUnattendedGuardStopNudge,
+  buildUnattendedGuardStopWarning,
+  guardStopOf,
+} from './unattended-guard-stop.js';
+import { UNATTENDED_VERIFY_NUDGE, shouldVerifyUnattendedSend } from './unattended-verify.js';
 import { buildUnsavedFileClaimNudge, detectUnsavedFileClaim } from './unsaved-file-claim.js';
 import { UsageTracker } from './usage.js';
 import {
@@ -741,6 +765,15 @@ const STEPWISE_CARRIED_TRANSCRIPT_MAX_TOKENS = 8_000;
  * the user is still having keeps its warm session.
  */
 export const IDLE_SESSION_RELEASE_MS = 20 * 60 * 1000;
+/**
+ * A task session whose pass is over (its task finished, or moved past the
+ * step it served) takes no more turns for that pass, so it is released after
+ * this much quiet instead of the full idle window. A 6-step task used to hold
+ * six tool-server children for 25 minutes after it finished.
+ */
+export const FINISHED_PASS_RELEASE_MS = 2 * 60 * 1000;
+/** Tool bridges outside a provider session (terminal, CLI tools, fixed-function chats). */
+export const IDLE_TOOL_BRIDGE_RELEASE_MS = 10 * 60 * 1000;
 
 export function resolveInteractiveRecallDeadlineMs(env: NodeJS.ProcessEnv = process.env): number {
   const raw = Number.parseInt(env.GEZEL_AUTO_RECALL_INTERACTIVE_DEADLINE_MS ?? '', 10);
@@ -827,6 +860,39 @@ function hasSocialConnectorBinding(
       SOCIAL_CONNECTOR_TYPE_PREFIXES.some((prefix) => binding.type.startsWith(prefix)),
   );
 }
+
+/** A project with a camera registers look_at_camera and the lookout tools. */
+function hasCameraBinding(connectors: readonly { driver?: string }[] | undefined): boolean {
+  return !!connectors?.some((binding) => binding.driver === 'device');
+}
+
+/**
+ * A project with a website connection the person let gezels act on registers
+ * the live-page tools (ADR 0037). Whether a given call may act (the security
+ * level, the person's turn) is the route's to decide; this only says whether
+ * the tools exist.
+ */
+function hasActingWebsite(
+  connectors: readonly { type: string; disabled?: boolean; config?: unknown }[] | undefined,
+): boolean {
+  return !!connectors?.some(
+    (binding) =>
+      binding.type === 'website' &&
+      !binding.disabled &&
+      (binding.config as { allowActing?: unknown } | undefined)?.allowActing === true,
+  );
+}
+
+const WEB_PAGE_TOOLS = ['list_web_pages', 'read_web_page', 'request_web_page'] as const;
+const CAMERA_TOOLS = ['look_at_camera', 'list_lookouts', 'propose_lookout'] as const;
+const LIVE_PAGE_TOOLS = [
+  'open_live_page',
+  'read_live_page',
+  'click_live_page',
+  'type_live_page',
+  'choose_live_page',
+  'close_live_page',
+] as const;
 
 /**
  * What a task was asked to make: its title and the book's main subject, else
@@ -945,6 +1011,9 @@ export function effectiveSessionModel(args: {
   frontmatterModel?: string;
   config: Pick<GezelConfig, 'defaultModel' | 'nightShift'>;
 }): string | undefined {
+  // The person named this session's model when they opened it (`gezel run
+  // --model`): a benchmark run must not drift onto the gezel's own pin.
+  if (args.record.modelSource === 'chosen' && args.record.model) return args.record.model;
   const nightShiftModel =
     args.record.nightShift === true &&
     args.config.nightShift?.modelOverride?.enabled === true &&
@@ -965,6 +1034,29 @@ export function effectiveSessionModel(args: {
     capabilityRoutedModel ??
     args.config.defaultModel?.[args.record.providerName] ??
     args.record.model
+  );
+}
+
+/**
+ * The reasoning effort a session runs at, read once per build for both the
+ * tuning and the provider. An effort chosen for this thread (`gezel run
+ * --effort`) wins; otherwise the gezel's and the install's live settings do,
+ * so a change in Settings reaches open threads. The tuning used to read only
+ * the record and the provider only the live settings, so a run's `--effort`
+ * lost to any gezel or install default.
+ */
+export function effectiveSessionReasoningEffort(args: {
+  record: Pick<ChatSession, 'providerName' | 'reasoningEffort' | 'reasoningEffortSource'>;
+  frontmatterEffort?: string;
+  config: Pick<GezelConfig, 'defaultReasoningEffort'>;
+}): string | undefined {
+  if (args.record.reasoningEffortSource === 'chosen' && args.record.reasoningEffort) {
+    return args.record.reasoningEffort;
+  }
+  return (
+    args.frontmatterEffort ??
+    args.config.defaultReasoningEffort?.[args.record.providerName] ??
+    args.record.reasoningEffort
   );
 }
 
@@ -1517,6 +1609,14 @@ function handoffPassKey(taskRef: string, stepId: string): string {
   return `${taskRef}\u0000${stepId}`;
 }
 
+/** One in-flight synchronous ask: the asker session is parked on the target's reply. */
+interface InflightAskEdge {
+  askerGezelId: string;
+  targetSessionId: string;
+  targetGezelId: string;
+  startedAt: number;
+}
+
 export class ChatManager extends LocalEngineRuntime {
   protected override async prefillCacheSession(sessionId: string): Promise<boolean> {
     const state = await this.ensureState(sessionId);
@@ -1598,6 +1698,16 @@ export class ChatManager extends LocalEngineRuntime {
    */
   private readonly projectToolBridges = new Map<string, McpBridgePool>();
   /**
+   * When each of the three bridge maps above was last used, keyed
+   * `fixed:<sessionId>`, `cli:<sessionId>` or `project:<projectId>`, so
+   * {@link releaseIdleSessions} can stop the ones nobody is using.
+   */
+  private readonly toolBridgeUsedAt = new Map<string, number>();
+  /** Tool calls running on a CLI or project bridge, keyed like `toolBridgeUsedAt`. */
+  private readonly toolBridgeBusy = new Map<string, number>();
+  /** Bridges being built, so two first calls share one set of tool servers. */
+  private readonly toolBridgeBuilds = new Map<string, Promise<McpBridgePool>>();
+  /**
    * Sessions with a `send()` turn currently running. Keyed by sessionId;
    * the value records what's running so the "already in flight" error
    * can say something useful ("stuck on your 'plan a trip' message, 47 s
@@ -1671,6 +1781,11 @@ export class ChatManager extends LocalEngineRuntime {
   private readonly sendQueue = new SessionSendQueue<ChatMessage>({
     publish: (sessionId, event) => this.publishWithScopeLookup(sessionId, event),
     log,
+  });
+  /** Turn traces of sessions that record a trajectory (`ChatSession.recordTrajectory`). */
+  private readonly trajectory = new TrajectoryRecorder({
+    appendSessionTrajectory: (gezelId, sessionId, events) =>
+      this.store.appendSessionTrajectory(gezelId, sessionId, events),
   });
   /**
    * Background work that must not start until the current turn is idle.
@@ -1789,6 +1904,11 @@ export class ChatManager extends LocalEngineRuntime {
    */
   private readonly warnedStaleModelSessions = new Set<string>();
   /**
+   * Model-server models whose settings source was already reported, once per
+   * daemon: which catalog entry lent its settings, or that none did.
+   */
+  private readonly notedServerModelSettings = new Set<string>();
+  /**
    * Per-turn buffer of `emitWarning` messages, keyed by sessionId.
    * Anything the provider's session broadcasts via its `onWarning`
    * channel (today: mid-loop compaction events, fabricated-tool-use
@@ -1831,10 +1951,7 @@ export class ChatManager extends LocalEngineRuntime {
    * sessions in different projects, and a cycle within one project is
    * not a cycle across projects. The session id is the right unit.
    */
-  private readonly inflightAsks = new Map<
-    string,
-    { askerGezelId: string; targetSessionId: string; targetGezelId: string; startedAt: number }
-  >();
+  private readonly inflightAsks = new Map<string, InflightAskEdge>();
   /**
    * One-flight registry for identical synchronous consultations. Local
    * models can emit the same consult call more than once in a parallel tool
@@ -2214,6 +2331,19 @@ export class ChatManager extends LocalEngineRuntime {
   setRemotesRegistry(remotes: RemotesRegistry): void {
     this.remotes = remotes;
   }
+  /** Model servers used to resolve `openai-compatible` `<serverId>/<model>` providers. */
+  setModelServers(modelServers: ModelServerRegistry): void {
+    this.modelServers = modelServers;
+  }
+  private modelServers?: ModelServerRegistry;
+
+  /** The provider for a model on a model server. */
+  private async modelServerProvider(modelId: string | undefined): Promise<LLMProvider> {
+    if (!this.modelServers) {
+      throw new Error('model servers are not available in this daemon');
+    }
+    return this.modelServers.providerFor(modelId);
+  }
   private remotes?: RemotesRegistry;
   /** Whether each paired server is reachable; unreachable ones fall back (see remote-fallback.ts). */
   setRemoteReachability(reachability: RemoteReachability): void {
@@ -2230,6 +2360,21 @@ export class ChatManager extends LocalEngineRuntime {
     this.machineEngineRemoteId = resolveRemoteId;
   }
   private machineEngineRemoteId?: () => string | null;
+  /**
+   * The broker's installed models for one provider, read from its own store.
+   * Set by the machine-engine bridge beside the resolver: once a broker is
+   * adopted, it serves the turns, so its inventory is the one that counts.
+   */
+  setMachineEngineModelInventory(
+    inventory: ((name: LocalProviderName) => Promise<InstalledModelSummary[]>) | undefined,
+  ): void {
+    this.machineEngineModelInventory = inventory;
+  }
+  private machineEngineModelInventory?: (
+    name: LocalProviderName,
+  ) => Promise<InstalledModelSummary[]>;
+  /** Machine-engine fallbacks already logged this process, keyed `provider:model`. */
+  private readonly loggedMachineEngineFallbacks = new Set<string>();
   private machineEngineRetirement: Promise<void> | null = null;
   private readonly machineEngineSessionTeardowns = new Map<string, Promise<void>>();
   private readonly machineEngineRetiringProviders = new Map<ProviderName, LLMProvider>();
@@ -2403,7 +2548,11 @@ export class ChatManager extends LocalEngineRuntime {
   private async resolveEffectiveContextWindow(
     provider: LLMProvider,
     model?: string,
+    record?: Pick<ChatSession, 'numCtx'>,
   ): Promise<number | undefined> {
+    // An Ollama session's own num_ctx (the gezel's or the install's) is the
+    // window it is sent with, whatever the model's size suggests.
+    if (record?.numCtx) return record.numCtx;
     const prepared = await provider.prepareContextWindow?.(model);
     return prepared ?? provider.getContextWindow?.();
   }
@@ -2497,6 +2646,46 @@ export class ChatManager extends LocalEngineRuntime {
       log.warn(`[chat] could not verify ${name} model "${modelId}": ${(err as Error).message}`);
       return modelId;
     }
+  }
+
+  /**
+   * The model a machine-engine turn runs when nothing names one. A local
+   * engine falls back to an installed model by itself; the broker needs an id,
+   * so it is chosen here by the rule that repairs a dead pin. The choice is
+   * not saved: like the local fallback it serves the turn and leaves the pin to
+   * first run and Settings. A cold `gezel run` skips the first-run pin, so a
+   * CLI home on a computer with the desktop app had no default, and every turn
+   * failed while the broker had a model ready (2026-12-11 npm ship audit).
+   */
+  private async machineEngineModelFor(
+    name: LocalProviderName,
+    pinned: string | undefined,
+  ): Promise<string> {
+    if (pinned) return pinned;
+    let installed: readonly InstalledModelSummary[] = [];
+    try {
+      installed = this.machineEngineModelInventory
+        ? await this.machineEngineModelInventory(name)
+        : ((await this.localModelStore(name)?.listInstalled()) ?? []);
+    } catch (err) {
+      log.warn(
+        `[chat] could not list the machine engine's ${name} models: ${(err as Error).message}`,
+      );
+    }
+    const choice = reconcileDefaultModel({ installed });
+    if (choice.kind !== 'substitute') {
+      throw new Error(
+        `No ${name} model is installed on this computer's Gezel engine yet. Download a model, then try again.`,
+      );
+    }
+    const key = `${name}:${choice.modelId}`;
+    if (!this.loggedMachineEngineFallbacks.has(key)) {
+      this.loggedMachineEngineFallbacks.add(key);
+      log.info(
+        `[chat] no ${name} model is selected; using "${choice.modelId}" on the machine engine`,
+      );
+    }
+    return choice.modelId;
   }
 
   /**
@@ -3511,7 +3700,9 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   private async recordRunsHere(record: ChatSession, effectiveModel?: string): Promise<boolean> {
-    if (record.providerName !== 'ollama') return modelRunsOnThisComputer(record.providerName);
+    if (record.providerName !== 'ollama' && record.providerName !== 'openai-compatible') {
+      return modelRunsOnThisComputer(record.providerName);
+    }
     const config = await this.store.readConfig();
     const gezel = await this.store.getGezel(record.gezelId).catch(() => null);
     const models = effectiveModel
@@ -3524,21 +3715,49 @@ export class ChatManager extends LocalEngineRuntime {
             config,
           }),
         ];
-    return models.every((model) =>
-      modelRunsOnThisComputer('ollama', model, { ollamaBaseUrl: config.ollamaBaseUrl }),
+    // A model server is judged by the server each known model names; a
+    // session that has not served one yet has only its configured model.
+    const judged =
+      record.providerName === 'openai-compatible' ? models.filter((m) => m !== undefined) : models;
+    return (
+      judged.length > 0 &&
+      judged.every((model) =>
+        modelRunsOnThisComputer(record.providerName, model, {
+          ollamaBaseUrl: config.ollamaBaseUrl,
+          modelServers: config.modelServers,
+        }),
+      )
     );
   }
 
-  /** Whether a gezel's next turn would run on this computer. */
-  async gezelRunsOnThisComputer(gezelId: string): Promise<boolean> {
-    const provider = (await this.resolveProviderRoute(gezelId)).name;
-    if (provider !== 'ollama') return modelRunsOnThisComputer(provider);
+  /**
+   * Whether a gezel's next turn would run on this computer (its night turn,
+   * with `nightShift`). The one answer for what a turn may be shown: kept
+   * connection data, camera pictures, photo locations, private memories, and
+   * whether night work starts on its own. Ollama by its address and model, a
+   * model server by its restriction switch.
+   */
+  async gezelRunsOnThisComputer(
+    gezelId: string,
+    opts: { nightShift?: boolean } = {},
+  ): Promise<boolean> {
+    const provider = opts.nightShift
+      ? await this.providerForGezel(gezelId, { nightShift: true })
+      : (await this.resolveProviderRoute(gezelId)).name;
+    if (provider !== 'ollama' && provider !== 'openai-compatible') {
+      return modelRunsOnThisComputer(provider);
+    }
     const config = await this.store.readConfig();
     const gezel = await this.store.getGezel(gezelId).catch(() => null);
+    const override = config.nightShift?.modelOverride;
+    const nightModel =
+      opts.nightShift && override?.enabled && override.provider === provider
+        ? override.model
+        : undefined;
     return modelRunsOnThisComputer(
       provider,
-      gezel?.parsed.frontmatter.model ?? config.defaultModel?.ollama,
-      { ollamaBaseUrl: config.ollamaBaseUrl },
+      nightModel ?? gezel?.parsed.frontmatter.model ?? config.defaultModel?.[provider],
+      { ollamaBaseUrl: config.ollamaBaseUrl, modelServers: config.modelServers },
     );
   }
 
@@ -3758,6 +3977,8 @@ export class ChatManager extends LocalEngineRuntime {
     prompt: string,
     toolCalls: ReadonlyArray<{ name: string; success: boolean }>,
   ): Promise<boolean> {
+    // Nothing validates an unattended run between turns.
+    if (record.unattended) return false;
     if (!hasSuccessfulWorkspaceMutation(toolCalls)) return false;
     if (isValidationRepairMutationTurn(prompt, toolCalls)) return true;
     if (record.expectedDeliverable?.kind === 'file') return true;
@@ -4109,14 +4330,30 @@ export class ChatManager extends LocalEngineRuntime {
     };
     /** One question, one answer (`gezel run`); see `CreateChatSessionRequest.oneShot`. */
     oneShot?: boolean;
+    /** Nobody will watch or answer the thread; see `ChatSession.unattended`. */
+    unattended?: boolean;
+    /**
+     * A model the person chose for this one session (`gezel run --model`).
+     * It wins over the gezel's own pin and the provider default and never
+     * migrates; see `ChatSession.modelSource`.
+     */
+    chosenModel?: { provider: ProviderName; model: string };
+    /** Reasoning effort the person chose for this session. */
+    reasoningEffort?: string;
+    /** Keep a trace of every turn for export; see `ChatSession.recordTrajectory`. */
+    recordTrajectory?: boolean;
+    /** Time an unattended send may take; see `ChatSession.timeLimitMs`. */
+    timeLimitMs?: number;
   }): Promise<ChatSession> {
     const gezel = await this.store.getGezel(args.gezelId);
     if (!gezel) throw new Error(`agent ${args.gezelId} not found`);
     const projectId = args.projectId ?? DEFAULT_PROJECT_ID;
-    const providerName = await this.resolveProviderName(
-      args.gezelId,
-      args.nightShift ? { nightShift: true } : undefined,
-    );
+    const providerName =
+      args.chosenModel?.provider ??
+      (await this.resolveProviderName(
+        args.gezelId,
+        args.nightShift ? { nightShift: true } : undefined,
+      ));
     const evalProviderLocked = resolveEvalProviderLock() === providerName;
     const config = await this.store.readConfig();
     const fm = gezel.parsed.frontmatter;
@@ -4154,9 +4391,19 @@ export class ChatManager extends LocalEngineRuntime {
         // otherwise a local-only trial can silently leave the cohort or fail
         // on credentials/model availability. This env seam is never set in
         // ordinary product sessions.
-        frontmatterModel ?? nightShiftModel ?? routedModel ?? config.defaultModel?.[providerName],
-      ...(routedModel ? { modelSource: 'capability-routing' as const } : {}),
-      reasoningEffort: fm.reasoningEffort ?? config.defaultReasoningEffort?.[providerName],
+        args.chosenModel?.model ??
+        frontmatterModel ??
+        nightShiftModel ??
+        routedModel ??
+        config.defaultModel?.[providerName],
+      ...(args.chosenModel
+        ? { modelSource: 'chosen' as const }
+        : routedModel
+          ? { modelSource: 'capability-routing' as const }
+          : {}),
+      reasoningEffort:
+        args.reasoningEffort ?? fm.reasoningEffort ?? config.defaultReasoningEffort?.[providerName],
+      ...(args.reasoningEffort ? { reasoningEffortSource: 'chosen' as const } : {}),
       title: NEW_THREAD_TITLE,
       createdAt: now,
       lastActivityAt: now,
@@ -4176,6 +4423,9 @@ export class ChatManager extends LocalEngineRuntime {
       ...(args.subagentFor ? { subagentFor: args.subagentFor } : {}),
       ...(args.reviewFocus ? { reviewFocus: true } : {}),
       ...(args.visitorAccess ? { visitorAccess: true as const } : {}),
+      ...(args.unattended ? { unattended: true as const } : {}),
+      ...(args.unattended && args.timeLimitMs ? { timeLimitMs: args.timeLimitMs } : {}),
+      ...(args.recordTrajectory ? { recordTrajectory: true as const } : {}),
       ...(args.roleBasedNameOnlyMode !== undefined
         ? { roleBasedNameOnlyMode: args.roleBasedNameOnlyMode }
         : {}),
@@ -6292,12 +6542,13 @@ export class ChatManager extends LocalEngineRuntime {
 
     // Register the in-flight edge BEFORE we deliver the seed so a
     // concurrent ask going the other way can see it.
-    this.inflightAsks.set(args.fromSessionId, {
+    const askEdge: InflightAskEdge = {
       askerGezelId: args.fromGezelId,
       targetSessionId: session.id,
       targetGezelId: target.id,
       startedAt: Date.now(),
-    });
+    };
+    this.inflightAsks.set(args.fromSessionId, askEdge);
 
     // Tell the asker's stream it's now parked waiting on the target, so
     // its bubble dims and reads "Waiting on <name>" instead of looking
@@ -6402,16 +6653,27 @@ export class ChatManager extends LocalEngineRuntime {
       }
     } finally {
       releaseAudience();
-      this.inflightAsks.delete(args.fromSessionId);
-      // Un-park the asker's bubble: the wait is over (reply, timeout, or
-      // error). The asker's continuation turn will re-establish its own
-      // thinking/engine-phase labels from here.
-      this.events.publish(askerScope, {
-        type: 'awaiting_gezel',
-        state: 'ended',
-        targetGezelName: targetDisplayName,
-      });
+      this.endAsk(args.fromSessionId, askEdge, askerScope, targetDisplayName);
     }
+  }
+
+  /**
+   * Drop an ask's edge and un-park the asker's bubble (the wait is over:
+   * reply, timeout, or error), unless a newer ask from the same asker owns
+   * them now. The asker can ask again while this ask still runs, since its
+   * tool call times out at the bridge, not here. Removing the newer ask's
+   * edge stripped its target's queue bypass and parked that target behind
+   * the asker waiting on it, until the 35-minute bridge timeout (Dec 8).
+   */
+  private endAsk(
+    askerSessionId: string,
+    edge: InflightAskEdge,
+    askerScope: PublishScope,
+    targetGezelName: string,
+  ): void {
+    if (this.inflightAsks.get(askerSessionId) !== edge) return;
+    this.inflightAsks.delete(askerSessionId);
+    this.events.publish(askerScope, { type: 'awaiting_gezel', state: 'ended', targetGezelName });
   }
 
   /**
@@ -7212,6 +7474,33 @@ export class ChatManager extends LocalEngineRuntime {
       messageOrigin: 'question-answer',
       ...(args.coalescable ? { coalescable: true } : {}),
     });
+  }
+
+  /**
+   * A runtime notice that starts a turn in an existing session: something
+   * broke in work this session started, and only it can act on it (the
+   * turn-driving counterpart of {@link deliverHandoffFailureNotice}, for
+   * task events). `origin: 'system'`, so the turn is never the person's
+   * and nothing gated on {@link isUserDirectedTurn} opens for it; background
+   * lane, so it waits behind the person. Fire-and-forget, like
+   * {@link deliverReaction}. False when engagement holds work nobody asked
+   * for in the moment, the same gate as the task runner's dispatch.
+   */
+  async deliverRuntimeNotice(args: { sessionId: string; text: string }): Promise<boolean> {
+    if (this.shuttingDown) return false;
+    const config = await this.store.readConfig().catch(() => ({}));
+    if (!isTaskWorkAllowed(config)) return false;
+    this.trackBackground(
+      this.sendWithBusyRetry(args.sessionId, args.text, {
+        messageOrigin: 'system',
+        lane: 'background',
+      }).catch((err: unknown) =>
+        log.warn(
+          `[chat] runtime notice to ${args.sessionId.slice(0, 8)} failed: ${err instanceof Error ? err.message : err}`,
+        ),
+      ),
+    );
+    return true;
   }
 
   /**
@@ -8039,12 +8328,31 @@ export class ChatManager extends LocalEngineRuntime {
     // Drop any cached prompt state — archived sessions don't need
     // their KV cache pinned in engine memory.
     this.cacheController?.invalidate(sessionId);
+    // Nor their provider session and tool servers: give them back now rather
+    // than after the idle window, once any turn still running has ended.
+    const release = () => {
+      void this.releaseArchivedSession(sessionId).catch(() => {});
+    };
+    if (this.isSessionTurnPending(sessionId)) this.runAfterSessionIdle(sessionId, release);
+    else release();
     // Fire-and-forget summarization into project memory. We don't await
     // so the HTTP handler returns promptly; failures are logged inside.
     if (opts.summarize !== false) {
       this.trackBackground(this.summarizeInBackground(record, 'archive'));
     }
     return record;
+  }
+
+  /** Release an archived session's live state, unless it was unarchived and used meanwhile. */
+  private async releaseArchivedSession(sessionId: string): Promise<void> {
+    const state = this.states.get(sessionId);
+    if (state && !state.record.archived) return;
+    await this.reset(sessionId);
+    const after = this.states.get(sessionId);
+    if (!after || after.session || this.isSessionTurnPending(sessionId)) return;
+    if (!after.record.archived) return;
+    this.states.delete(sessionId);
+    this.evidenceLedgers.delete(sessionId);
   }
 
   /**
@@ -8211,6 +8519,7 @@ export class ChatManager extends LocalEngineRuntime {
       if (s.archived) continue;
       const lastMs = Date.parse(s.lastActivityAt);
       if (!Number.isFinite(lastMs) || lastMs > cutoffMs) continue;
+      if (s.unattended) continue;
       const full = await this.store.getSession(s.gezelId, s.id).catch(() => null);
       if (!full) continue;
       if (typeof full.summarizedUpTo === 'number' && full.summarizedUpTo >= full.messages.length) {
@@ -8226,6 +8535,7 @@ export class ChatManager extends LocalEngineRuntime {
     await this.reset(sessionId);
     await this.store.deleteSession(record.gezelId, sessionId);
     this.states.delete(sessionId);
+    this.evidenceLedgers.delete(sessionId);
     this.telemetry.delete(sessionId);
     this.rejectQueuedForSession(sessionId, 'session deleted');
     // Drop the cached prompt state — the session no longer exists.
@@ -8437,16 +8747,57 @@ export class ChatManager extends LocalEngineRuntime {
     try {
       const result = await this.runSend(sessionId, userText, inflightTurn, opts);
       log.debug(`runSend#${tag} EXIT ok afterMs=${Date.now() - startedAt}`);
+      this.endTrajectoryTurn(sessionId, inflightTurn.cancelled ? 'cancelled' : 'done');
       return result;
     } catch (err) {
       log.debug(
         `runSend#${tag} EXIT throw afterMs=${Date.now() - startedAt} ` +
           `${err instanceof Error ? err.message.slice(0, 200) : String(err)}`,
       );
+      this.endTrajectoryTurn(
+        sessionId,
+        inflightTurn.cancelled ? 'cancelled' : 'error',
+        err instanceof Error ? err.message : String(err),
+      );
       throw err;
     } finally {
       this.finishSessionTurn(sessionId, inflightTurn);
     }
+  }
+
+  private endTrajectoryTurn(
+    sessionId: string,
+    outcome: 'done' | 'error' | 'cancelled',
+    error?: string,
+  ): void {
+    const record = this.states.get(sessionId)?.record;
+    if (!record?.recordTrajectory) return;
+    this.trajectory.endTurn(record, outcome, outcome === 'error' ? error : undefined);
+  }
+
+  /**
+   * The recorded trace of a session that records its trajectory, with
+   * everything recorded so far on disk first. `settle` waits (up to
+   * `settleMs`) for a turn in flight to end, so the trace is complete.
+   */
+  async sessionTrajectory(
+    sessionId: string,
+    opts?: { settle?: boolean; settleMs?: number },
+  ): Promise<{ record: ChatSession; events: TrajectoryEvent[] } | null> {
+    const record =
+      this.states.get(sessionId)?.record ?? (await this.store.findSessionById(sessionId));
+    if (!record) return null;
+    if (opts?.settle) {
+      const deadline = Date.now() + (opts.settleMs ?? 30_000);
+      while (this.inflight.has(sessionId) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+    await this.trajectory.flush(sessionId);
+    const events = record.recordTrajectory
+      ? await this.store.readSessionTrajectory(record.gezelId, sessionId)
+      : [];
+    return { record, events };
   }
 
   private finishSessionTurn(sessionId: string, finishedTurn: InflightTurn): void {
@@ -8726,6 +9077,11 @@ export class ChatManager extends LocalEngineRuntime {
     inflightTurn.abort = turnAbort;
     if (inflightTurn.cancelled) turnAbort.abort();
     const engineBind = this.turnEngineBind(sessionId, preflightScope, opts, turnAbort.signal);
+    // A consultation answer keeps its queue bypass for the whole send. Its
+    // edge can go mid-turn (the ask timed out, or a newer ask from the same
+    // asker replaced it), and a continuation that lost the bypass would
+    // queue behind the engine's holder, which may be the parked asker.
+    const startedAsAskTarget = this.isInflightAskTarget(sessionId);
     try {
       try {
         state = await this.ensureState(sessionId, userText, true, engineBind);
@@ -9077,7 +9433,10 @@ export class ChatManager extends LocalEngineRuntime {
         ...(turnProject?.connectors?.some((b) => b.driver === 'device')
           ? {
               withholdPixels: async (ref: string) => {
-                if (cameraPixelsWithheld(turnProject, state.record.providerName, ref)) return true;
+                const seesHere = await this.recordRunsHere(state.record);
+                if (cameraPixelsWithheld(turnProject, state.record.providerName, ref, seesHere)) {
+                  return true;
+                }
                 // `artifacts/<path>` reads through the artifact store: judge
                 // the file it opens, which the string check cannot see.
                 const artifact = /^artifacts\/(.+)$/.exec(ref)?.[1];
@@ -9093,6 +9452,7 @@ export class ChatManager extends LocalEngineRuntime {
                       state.record.providerName,
                       this.store.projectArtifactsDir(state.record.projectId),
                       file,
+                      seesHere,
                     )
                   : false;
               },
@@ -9136,6 +9496,27 @@ export class ChatManager extends LocalEngineRuntime {
         log.warn('failed to persist image digests:', err);
       }
     }
+
+    // A run given a time limit (`gezel run --time-limit`): the model hears
+    // about it as it runs down (`timeBudgetNotes`), and the turn is stopped
+    // when it is spent, which still saves what it did. Awake time, like
+    // every other long deadline.
+    const runTimeLimitMs = state.record.unattended ? state.record.timeLimitMs : undefined;
+    const runTimeBudget = runTimeLimitMs ? new AwakeBudget(runTimeLimitMs) : null;
+    const runTimeNote = runTimeBudget ? timeBudgetNotes(runTimeBudget) : undefined;
+    const runTimeLimit = runTimeLimitMs
+      ? createAwakeTimeout(runTimeLimitMs, { pollMs: Math.min(1_000, runTimeLimitMs) })
+      : null;
+    runTimeLimit?.signal.addEventListener(
+      'abort',
+      () => {
+        log.warn(
+          `[chat] session ${sessionId}: unattended run reached its time limit — stopping it`,
+        );
+        void this.cancelInflight(sessionId, 'time-limit');
+      },
+      { once: true },
+    );
 
     try {
       // Agentic continuation loop: if the model ends a turn with intent
@@ -9475,6 +9856,16 @@ export class ChatManager extends LocalEngineRuntime {
       // explain → fill context → compact → re-explain loop and we halt
       // the turn so the user can intervene.
       let compactionsThisSend = 0;
+      let unattendedGuardStops = 0;
+      let unattendedCutOffs = 0;
+      // Re-prompts that answer for something other than a stalled reply (an
+      // unattended guard stop). They still count in `continuations`, which
+      // also says "this is not the first send", but not against the stall
+      // budget: three guard stops used to leave no nudge for the reply that
+      // stopped short after them.
+      let unbudgetedContinuations = 0;
+      const budgetedContinuations = () => continuations - unbudgetedContinuations;
+      let unattendedVerified = false;
       // Keurmeester supervision: at most one consult per send (the
       // manager's per-session budget + cooldown bound repeat sends), and
       // the granted recovery continuation must not re-trigger a consult
@@ -9501,7 +9892,7 @@ export class ChatManager extends LocalEngineRuntime {
           }
         } else {
           log.info(
-            `continuing stalled session ${sessionId} (nudge ${continuations}/${maxContinuations}, tier=${state.modelTier ?? 'unknown'})`,
+            `continuing stalled session ${sessionId} (nudge ${budgetedContinuations()}/${maxContinuations}, tier=${state.modelTier ?? 'unknown'})`,
           );
         }
         // Turn-scoped text (behavior preludes, budget warnings, and
@@ -9610,7 +10001,7 @@ export class ChatManager extends LocalEngineRuntime {
         // "legitimately slow" profile as a local engine, so give it the
         // generous local ceiling, not the tight cloud one.
         let turnTimeoutMs =
-          isLocalProvider(state.record.providerName) || state.record.providerName === 'remote'
+          usesLocalTurnLoop(state.record.providerName) || state.record.providerName === 'remote'
             ? OLLAMA_TURN_TIMEOUT_MS
             : CHAT_TURN_TIMEOUT_MS;
         if (state.record.providerName === 'ollama') {
@@ -9673,11 +10064,18 @@ export class ChatManager extends LocalEngineRuntime {
         // asyncio lock, llama-server's slot pool) still applies, so
         // bypassing is safe — we just lose this session's affinity
         // bonus for the consultation turn (one turn; negligible).
-        const isAskTarget = this.isInflightAskTarget(sessionId);
+        const isAskTarget = startedAsAskTarget || this.isInflightAskTarget(sessionId);
         const yieldsToSwap = turnWaitsForEngineSwap(opts, isAskTarget);
         const classifierText = classifierPrompt();
         const sendOpts: SendAndWaitOpts = {
           timeoutMs: turnTimeoutMs,
+          ...(state.record.unattended
+            ? { maxToolRounds: UNATTENDED_TOOL_ROUNDS, unattended: true }
+            : {}),
+          ...(runTimeNote ? { runtimeNote: runTimeNote } : {}),
+          ...(state.record.recordTrajectory
+            ? { trace: this.trajectory.traceFor(state.record) }
+            : {}),
           ...(continuations === 0 && opts?.fileTurnIntent
             ? { fileTurnIntent: opts.fileTurnIntent }
             : {}),
@@ -9688,6 +10086,11 @@ export class ChatManager extends LocalEngineRuntime {
           ...(opts?.standalone ? { standalone: true } : {}),
           ...(continuations === 0 && turnRequiredTool ? { requiredTool: turnRequiredTool } : {}),
           ...(gateRepairSend ? { reducedThinking: true } : {}),
+          ...(state.record.unattended &&
+          state.profile !== undefined &&
+          profileHasBehavior(state.profile, 'turn.step-thinking')
+            ? { reducedStepThinking: true }
+            : {}),
           queue: {
             lane: opts?.lane ?? 'interactive',
             enginePriority: engineTurnPriority(resolveTurnMessageOrigin(opts), isAskTarget),
@@ -9822,6 +10225,31 @@ export class ChatManager extends LocalEngineRuntime {
             compactionsThisSend++;
             this.telemetry.noteProviderRequestStart(sessionId);
             finalContent = await liveSession.sendAndWait(providerPrompt(), sendOpts);
+          } else if (
+            state.record.unattended === true &&
+            !inflightTurn.cancelled &&
+            unattendedGuardStops < UNATTENDED_GUARD_STOP_RECOVERIES &&
+            guardStopOf(err)
+          ) {
+            // Nobody will send the next message, so give the guard's
+            // corrective to the model as it (unattended-guard-stop.ts). The
+            // stopped step's tool calls stay in this turn's record.
+            const stop = guardStopOf(err)!;
+            unattendedGuardStops++;
+            log.warn(
+              `[chat] session ${sessionId}: unattended turn stopped by a guard (${unattendedGuardStops}/${UNATTENDED_GUARD_STOP_RECOVERIES}); continuing with its corrective: ${stop.forModel.slice(0, 200)}`,
+            );
+            this.events.publish(scope, {
+              type: 'warning',
+              message: buildUnattendedGuardStopWarning(stop.forPerson, unattendedGuardStops),
+            });
+            promptForTurn = correctivePromptForLiveRoster(
+              buildUnattendedGuardStopNudge(stop.forModel),
+              'unattended-guard-stop',
+            );
+            continuations++;
+            unbudgetedContinuations++;
+            continue;
           } else if (!isSessionGoneError(err)) throw err;
           else {
             // The provider session is no longer resumable. Rebuild from scratch
@@ -10445,12 +10873,12 @@ export class ChatManager extends LocalEngineRuntime {
           break;
         }
         if (
-          continuations >= maxContinuations &&
+          budgetedContinuations() >= maxContinuations &&
           looksStalled(finalContent) &&
           !noopConfirmationAccepted
         ) {
           log.warn(
-            `session ${sessionId}: nudge budget exhausted (${continuations}/${maxContinuations}, tier=${state.modelTier ?? 'unknown'}) — turn still looks stalled, user sees incomplete reply`,
+            `session ${sessionId}: nudge budget exhausted (${budgetedContinuations()}/${maxContinuations}, tier=${state.modelTier ?? 'unknown'}) — turn still looks stalled, user sees incomplete reply`,
           );
           // Keurmeester supervision: the existing recovery machinery has
           // given up — this is the escalation point. The consult runs a
@@ -10551,7 +10979,34 @@ export class ChatManager extends LocalEngineRuntime {
             this.events.publish(scope, { type: 'warning', message: stallWarning });
           }
         }
-        if (continuations < maxContinuations && isEngagementAllowed(nudgeConfig)) {
+        if (
+          state.record.unattended === true &&
+          // Read live: a stop can land during the awaits above.
+          (inflightTurn as { cancelled?: boolean }).cancelled !== true &&
+          liveSession.lastTurnCutOff === true &&
+          unattendedCutOffs < UNATTENDED_CUT_OFF_RECOVERIES
+        ) {
+          // A reply cut off at the length limit is not an answer, and nobody
+          // is there to say "go on" (unattended-guard-stop.ts). Checked before
+          // the stall heuristics, which read the last paragraph and so miss a
+          // reply that stopped mid-sentence.
+          unattendedCutOffs++;
+          continuations++;
+          unbudgetedContinuations++;
+          log.warn(
+            `[chat] session ${sessionId}: unattended reply cut off at the length limit (${unattendedCutOffs}/${UNATTENDED_CUT_OFF_RECOVERIES}); asking the model to go on`,
+          );
+          this.events.publish(scope, {
+            type: 'warning',
+            message: buildUnattendedCutOffWarning(unattendedCutOffs),
+          });
+          promptForTurn = correctivePromptForLiveRoster(
+            UNATTENDED_CUT_OFF_NUDGE,
+            'unattended-cut-off',
+          );
+          continue;
+        }
+        if (budgetedContinuations() < maxContinuations && isEngagementAllowed(nudgeConfig)) {
           // Profile-driven re-prompt: a `postTurnDetector` above
           // produced a `promptForNextTurn` verdict (today only
           // `fabrication.detect-claim-without-tool` does this).
@@ -10939,6 +11394,35 @@ export class ChatManager extends LocalEngineRuntime {
             continue;
           }
         }
+        if (
+          shouldVerifyUnattendedSend({
+            unattended: state.record.unattended === true,
+            taskRef: state.record.taskRef,
+            // Read live: a stop can land during the awaits above, which the
+            // compiler's narrowing of this flag does not see.
+            cancelled: (inflightTurn as { cancelled?: boolean }).cancelled === true,
+            behaviorOn:
+              state.profile !== undefined &&
+              profileHasBehavior(state.profile, 'turn.unattended-verify'),
+            alreadyVerified: unattendedVerified,
+            toolCalls: toolsAcrossContinuations,
+          })
+        ) {
+          // One look back at the request before an unattended run ends
+          // (unattended-verify.ts). Outside the stall budget: it answers for
+          // nobody being there to ask "did you run it?", not for a stall.
+          unattendedVerified = true;
+          continuations++;
+          unbudgetedContinuations++;
+          log.info(
+            `session ${sessionId}: unattended send ending — asking for one check of the work`,
+          );
+          promptForTurn = correctivePromptForLiveRoster(
+            UNATTENDED_VERIFY_NUDGE,
+            'unattended-verify',
+          );
+          continue;
+        }
         break;
       }
 
@@ -11297,6 +11781,7 @@ export class ChatManager extends LocalEngineRuntime {
         markTurnCancelled(err, inflightTurn.cancelReason ?? 'unspecified');
       throw err;
     } finally {
+      runTimeLimit?.dispose();
       liveUnsub();
       // Only tear down the buffers this turn still owns. A cancelled turn
       // whose provider call outlived the cancel gets here after its
@@ -11777,24 +12262,67 @@ export class ChatManager extends LocalEngineRuntime {
     record: ChatSession,
     gezel: GezelDetail,
   ): Promise<McpBridgePool> {
-    const cached = this.fixedFunctionBridges.get(record.id);
-    if (cached) return cached;
-    // Reuse the existing buildSessionOpts machinery so the bridge
-    // sees the same env (project id, session id, secrets) the LLM
-    // path provides. The systemMessage / model / priorMessages it
-    // returns are unused by the bridge — McpBridgePool reads only
-    // `mcpServer`, `extraMcpServers`, and the persister fields.
-    const sessionOpts = await this.buildSessionOpts(
-      record,
-      gezel.about,
-      undefined,
-      undefined,
-      undefined,
-      gezel.parsed.frontmatter.fixedFunction?.tool,
+    return this.cachedToolBridge(
+      this.fixedFunctionBridges,
+      record.id,
+      `fixed:${record.id}`,
+      async () => {
+        // Reuse the existing buildSessionOpts machinery so the bridge
+        // sees the same env (project id, session id, secrets) the LLM
+        // path provides. The systemMessage / model / priorMessages it
+        // returns are unused by the bridge — McpBridgePool reads only
+        // `mcpServer`, `extraMcpServers`, and the persister fields.
+        const sessionOpts = await this.buildSessionOpts(
+          record,
+          gezel.about,
+          undefined,
+          undefined,
+          undefined,
+          gezel.parsed.frontmatter.fixedFunction?.tool,
+        );
+        return McpBridgePool.fromSessionOpts(sessionOpts, '[fixed-function]');
+      },
     );
-    const pool = await McpBridgePool.fromSessionOpts(sessionOpts, '[fixed-function]');
-    this.fixedFunctionBridges.set(record.id, pool);
-    return pool;
+  }
+
+  /**
+   * The cached bridge for `mapKey`, built once by `build` when missing. Two
+   * first calls share one build, so neither spawns a second set of tool
+   * servers that nothing would stop. Every call stamps the bridge as used.
+   */
+  private async cachedToolBridge(
+    bridges: Map<string, McpBridgePool>,
+    mapKey: string,
+    usageKey: string,
+    build: () => Promise<McpBridgePool>,
+  ): Promise<McpBridgePool> {
+    this.toolBridgeUsedAt.set(usageKey, Date.now());
+    const cached = bridges.get(mapKey);
+    if (cached) return cached;
+    let building = this.toolBridgeBuilds.get(usageKey);
+    if (!building) {
+      building = build()
+        .then((pool) => {
+          bridges.set(mapKey, pool);
+          return pool;
+        })
+        .finally(() => this.toolBridgeBuilds.delete(usageKey));
+      this.toolBridgeBuilds.set(usageKey, building);
+    }
+    return building;
+  }
+
+  /** Run one direct tool call on a bridge, keeping it from being released meanwhile. */
+  private async withToolBridgeCall<T>(usageKey: string, run: () => Promise<T>): Promise<T> {
+    this.toolBridgeBusy.set(usageKey, (this.toolBridgeBusy.get(usageKey) ?? 0) + 1);
+    try {
+      return await run();
+    } finally {
+      const left = (this.toolBridgeBusy.get(usageKey) ?? 1) - 1;
+      if (left > 0) this.toolBridgeBusy.set(usageKey, left);
+      else this.toolBridgeBusy.delete(usageKey);
+      this.toolBridgeUsedAt.set(usageKey, Date.now());
+    }
   }
 
   /**
@@ -11974,6 +12502,7 @@ export class ChatManager extends LocalEngineRuntime {
     const effectiveContextWindow = await this.resolveEffectiveContextWindow(
       provider,
       effectiveModel,
+      record,
     );
     const sessionOpts = await this.buildSessionOpts(
       record,
@@ -12038,6 +12567,7 @@ export class ChatManager extends LocalEngineRuntime {
         projectId: record.projectId,
         query: userText,
         providerName: record.providerName,
+        seesKeptMemories: await this.recordRunsHere(record),
         config,
         memory: this.memory,
         ...(this.contentIndexRef ? { contentIndex: this.contentIndexRef } : {}),
@@ -12152,7 +12682,7 @@ export class ChatManager extends LocalEngineRuntime {
     // overflow. Copilot and OpenAI manage history server-/SDK-side, so we
     // have nothing to do for them here.
     if (
-      !isLocalProvider(record.providerName) &&
+      !usesLocalTurnLoop(record.providerName) &&
       record.providerName !== 'remote' &&
       record.providerName !== 'anthropic'
     ) {
@@ -12416,6 +12946,11 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   async reset(sessionId: string): Promise<void> {
+    // A fixed-function chat and the CLI tool surface hold bridges without any
+    // live state, so these go first: returning on a missing state left them
+    // running until the daemon stopped.
+    await this.disposeFixedFunctionBridge(sessionId);
+    await this.disposeCliToolBridge(sessionId);
     const existing = this.states.get(sessionId);
     if (!existing) return;
     if (existing.session) {
@@ -12426,11 +12961,30 @@ export class ChatManager extends LocalEngineRuntime {
       }
     }
     existing.session = null;
-    await this.disposeFixedFunctionBridge(sessionId);
-    await this.disposeCliToolBridge(sessionId);
     // The MCP subprocess that held this session's scoped token is gone;
     // drop the ephemeral token. A later re-send re-mints it (upsert).
     this.revokeSessionToken?.(`session:${sessionId}`);
+  }
+
+  /** What this manager holds right now, for the perf snapshot (docs/footprint.md). */
+  footprintCounts(): {
+    cachedSessions: number;
+    liveSessions: number;
+    toolBridges: { fixedFunction: number; cliTool: number; projectTerminal: number };
+    evidenceLedgers: number;
+  } {
+    let liveSessions = 0;
+    for (const state of this.states.values()) if (state.session) liveSessions++;
+    return {
+      cachedSessions: this.states.size,
+      liveSessions,
+      toolBridges: {
+        fixedFunction: this.fixedFunctionBridges.size,
+        cliTool: this.cliToolBridges.size,
+        projectTerminal: this.projectToolBridges.size,
+      },
+      evidenceLedgers: this.evidenceLedgers.size,
+    };
   }
 
   /**
@@ -12441,14 +12995,21 @@ export class ChatManager extends LocalEngineRuntime {
    *
    * Nothing else releases a session whose task has finished: a 27-task
    * story round left 29 gezel-mcp children (~1.5 GB) alive until the daemon
-   * stopped, and a batch of hundreds of tasks would hold hundreds.
+   * stopped, and a batch of hundreds of tasks would hold hundreds. A task
+   * session whose pass is over goes after {@link FINISHED_PASS_RELEASE_MS};
+   * tool bridges held outside a session go after
+   * {@link IDLE_TOOL_BRIDGE_RELEASE_MS}.
    */
   async releaseIdleSessions(idleMs = IDLE_SESSION_RELEASE_MS, now = Date.now()): Promise<string[]> {
     const released: string[] = [];
     for (const [sessionId, state] of Array.from(this.states)) {
       if (this.isSessionTurnPending(sessionId) || this.afterSessionIdle.has(sessionId)) continue;
       const lastActivity = Date.parse(state.record.lastActivityAt);
-      if (Number.isFinite(lastActivity) && now - lastActivity < idleMs) continue;
+      const quietMs = Number.isFinite(lastActivity) ? now - lastActivity : Number.POSITIVE_INFINITY;
+      if (quietMs < idleMs) {
+        if (quietMs < FINISHED_PASS_RELEASE_MS) continue;
+        if (!(await this.taskPassIsOver(state.record))) continue;
+      }
       await this.reset(sessionId);
       // Disconnecting the provider alone retained every transcript, prompt and
       // tool snapshot forever. Batch tasks create thousands of these records.
@@ -12463,9 +13024,60 @@ export class ChatManager extends LocalEngineRuntime {
       )
         continue;
       this.states.delete(sessionId);
+      // The ledger rebuilds from the transcript if the session is used again.
+      this.evidenceLedgers.delete(sessionId);
       released.push(sessionId);
     }
     if (released.length > 0) log.info(`released ${released.length} idle live session(s)`);
+    const bridges = await this.releaseIdleToolBridges(now);
+    if (bridges > 0) log.info(`released ${bridges} idle tool bridge(s)`);
+    return released;
+  }
+
+  /**
+   * True when a task session's work is done: its task finished, was canceled
+   * or is gone, or the task moved past the step pass this session served (the
+   * binding `staleStepSessionRefusal` judges). A paused task's sessions are
+   * kept, since Try again resumes them. A consultation for an outcome task is
+   * released only once that task is done.
+   */
+  private async taskPassIsOver(record: ChatSession): Promise<boolean> {
+    const taskRef = record.taskRef ?? record.subagentFor?.taskRef;
+    if (!taskRef) return false;
+    const ref = parseTaskRef(taskRef);
+    if (!ref) return false;
+    const task = await this.store.readTask(ref.projectId, ref.num).catch(() => null);
+    if (!task) return true;
+    if (task.status !== 'active' && task.status !== 'paused') return true;
+    if (record.subagentFor || task.status === 'paused') return false;
+    return staleStepSessionRefusal(record, task) !== null;
+  }
+
+  /**
+   * Stop the fixed-function, CLI-tool and project terminal bridges that have
+   * not been used for {@link IDLE_TOOL_BRIDGE_RELEASE_MS}. Each is rebuilt on
+   * its next use. Returns how many were stopped.
+   */
+  private async releaseIdleToolBridges(now: number): Promise<number> {
+    const idle = (usageKey: string): boolean =>
+      !this.toolBridgeBusy.has(usageKey) &&
+      now - (this.toolBridgeUsedAt.get(usageKey) ?? 0) >= IDLE_TOOL_BRIDGE_RELEASE_MS;
+    let released = 0;
+    for (const sessionId of [...this.fixedFunctionBridges.keys()]) {
+      if (this.isSessionTurnPending(sessionId) || !idle(`fixed:${sessionId}`)) continue;
+      await this.disposeFixedFunctionBridge(sessionId);
+      released++;
+    }
+    for (const sessionId of [...this.cliToolBridges.keys()]) {
+      if (!idle(`cli:${sessionId}`)) continue;
+      await this.disposeCliToolBridge(sessionId);
+      released++;
+    }
+    for (const projectId of [...this.projectToolBridges.keys()]) {
+      if (!idle(`project:${projectId}`)) continue;
+      await this.disposeProjectToolBridge(projectId);
+      released++;
+    }
     return released;
   }
 
@@ -12503,6 +13115,7 @@ export class ChatManager extends LocalEngineRuntime {
     const pool = this.fixedFunctionBridges.get(sessionId);
     if (!pool) return;
     this.fixedFunctionBridges.delete(sessionId);
+    this.toolBridgeUsedAt.delete(`fixed:${sessionId}`);
     try {
       await pool.stop();
     } catch {
@@ -12535,8 +13148,10 @@ export class ChatManager extends LocalEngineRuntime {
     name: string,
     args: Record<string, unknown>,
   ): Promise<{ text: string; images: Array<{ base64: string; mimeType: string }> }> {
-    const pool = await this.ensureCliToolBridge(sessionId);
-    return pool.callToolRich(name, args);
+    return this.withToolBridgeCall(`cli:${sessionId}`, async () => {
+      const pool = await this.ensureCliToolBridge(sessionId);
+      return pool.callToolRich(name, args);
+    });
   }
 
   /**
@@ -12547,16 +13162,14 @@ export class ChatManager extends LocalEngineRuntime {
    * are unused (the bridge is the entire runtime here).
    */
   private async ensureCliToolBridge(sessionId: string): Promise<McpBridgePool> {
-    const cached = this.cliToolBridges.get(sessionId);
-    if (cached) return cached;
-    const record = await this.getSessionRecord(sessionId);
-    if (!record) throw new Error(`session not found: ${sessionId}`);
-    const gezel = await this.store.getGezel(record.gezelId);
-    if (!gezel) throw new Error(`gezel not found for session: ${sessionId}`);
-    const sessionOpts = await this.buildSessionOpts(record, gezel.about);
-    const pool = await McpBridgePool.fromSessionOpts(sessionOpts, '[cli-tools]');
-    this.cliToolBridges.set(sessionId, pool);
-    return pool;
+    return this.cachedToolBridge(this.cliToolBridges, sessionId, `cli:${sessionId}`, async () => {
+      const record = await this.getSessionRecord(sessionId);
+      if (!record) throw new Error(`session not found: ${sessionId}`);
+      const gezel = await this.store.getGezel(record.gezelId);
+      if (!gezel) throw new Error(`gezel not found for session: ${sessionId}`);
+      const sessionOpts = await this.buildSessionOpts(record, gezel.about);
+      return McpBridgePool.fromSessionOpts(sessionOpts, '[cli-tools]');
+    });
   }
 
   /** Tear down a session's CLI-mode tool bridge pool, if any. */
@@ -12564,6 +13177,7 @@ export class ChatManager extends LocalEngineRuntime {
     const pool = this.cliToolBridges.get(sessionId);
     if (!pool) return;
     this.cliToolBridges.delete(sessionId);
+    this.toolBridgeUsedAt.delete(`cli:${sessionId}`);
     try {
       await pool.stop();
     } catch {
@@ -12595,8 +13209,10 @@ export class ChatManager extends LocalEngineRuntime {
     name: string,
     args: Record<string, unknown>,
   ): Promise<{ text: string; images: Array<{ base64: string; mimeType: string }> }> {
-    const pool = await this.ensureProjectToolBridge(projectId);
-    return pool.callToolRich(name, args);
+    return this.withToolBridgeCall(`project:${projectId}`, async () => {
+      const pool = await this.ensureProjectToolBridge(projectId);
+      return pool.callToolRich(name, args);
+    });
   }
 
   /**
@@ -12606,19 +13222,22 @@ export class ChatManager extends LocalEngineRuntime {
    * project-wide tool surface is exposed.
    */
   private async ensureProjectToolBridge(projectId: string): Promise<McpBridgePool> {
-    const cached = this.projectToolBridges.get(projectId);
-    if (cached) return cached;
-    const gezelId = await this.resolveProjectToolGezel(projectId);
-    if (!gezelId) throw new Error(`no gezel available to scope tools for project ${projectId}`);
-    const gezel = await this.store.getGezel(gezelId);
-    if (!gezel) throw new Error(`gezel not found for project tools: ${gezelId}`);
-    const record = await this.buildEphemeralToolSessionRecord(gezelId, projectId);
-    const sessionOpts = await this.buildSessionOpts(record, gezel.about);
-    // Human-operated terminal → drop role filtering; expose the full surface.
-    sessionOpts.toolAllowlist = undefined;
-    const pool = await McpBridgePool.fromSessionOpts(sessionOpts, '[project-tools]');
-    this.projectToolBridges.set(projectId, pool);
-    return pool;
+    return this.cachedToolBridge(
+      this.projectToolBridges,
+      projectId,
+      `project:${projectId}`,
+      async () => {
+        const gezelId = await this.resolveProjectToolGezel(projectId);
+        if (!gezelId) throw new Error(`no gezel available to scope tools for project ${projectId}`);
+        const gezel = await this.store.getGezel(gezelId);
+        if (!gezel) throw new Error(`gezel not found for project tools: ${gezelId}`);
+        const record = await this.buildEphemeralToolSessionRecord(gezelId, projectId);
+        const sessionOpts = await this.buildSessionOpts(record, gezel.about);
+        // Human-operated terminal → drop role filtering; expose the full surface.
+        sessionOpts.toolAllowlist = undefined;
+        return McpBridgePool.fromSessionOpts(sessionOpts, '[project-tools]');
+      },
+    );
   }
 
   /** Tear down a project's tool bridge pool, if any. */
@@ -12626,6 +13245,7 @@ export class ChatManager extends LocalEngineRuntime {
     const pool = this.projectToolBridges.get(projectId);
     if (!pool) return;
     this.projectToolBridges.delete(projectId);
+    this.toolBridgeUsedAt.delete(`project:${projectId}`);
     try {
       await pool.stop();
     } catch {
@@ -12871,6 +13491,10 @@ export class ChatManager extends LocalEngineRuntime {
         servers.map((remote) => this.remoteModelsWithStatus(remote.remoteId)),
       );
       return listed.flatMap(({ models }) => models);
+    }
+    if (name === 'openai-compatible') {
+      // Like `remote`, one name for several servers: their models combined.
+      return (await this.modelServers?.listModelInfos(signal)) ?? [];
     }
     const machineRemoteId = this.machineEngineRemoteId?.() ?? null;
     if (machineRemoteId && (name === 'llama-cpp' || name === 'mlx' || name === 'ds4')) {
@@ -13198,7 +13822,10 @@ export class ChatManager extends LocalEngineRuntime {
     const mustStayHere = (name: ProviderName, modelId: string | undefined) => {
       if (
         kept.length > 0 &&
-        !modelRunsOnThisComputer(name, modelId, { ollamaBaseUrl: config.ollamaBaseUrl })
+        !modelRunsOnThisComputer(name, modelId, {
+          ollamaBaseUrl: config.ollamaBaseUrl,
+          modelServers: config.modelServers,
+        })
       ) {
         throw new KeptLocalDataError(kept);
       }
@@ -14113,6 +14740,9 @@ export class ChatManager extends LocalEngineRuntime {
     // Visitor sessions (app-serve sites) never feed memories — a hostile
     // stranger must not be able to poison what a gezel remembers.
     if (record.visitorAccess) return false;
+    // A run nobody watched (a script, a benchmark) is not the person talking
+    // to their crew, and reading it is a model call nobody asked for.
+    if (record.unattended) return false;
     const retryNotBefore = this.extractionRetryNotBefore.get(record.id);
     if (retryNotBefore !== undefined && Date.now() < retryNotBefore) return false;
     const cursor = record.extractedUpTo ?? 0;
@@ -14449,7 +15079,7 @@ export class ChatManager extends LocalEngineRuntime {
    * with no debounce.
    */
   private isHeavyExtractionProvider(name: ProviderName): boolean {
-    return isLocalProvider(name) || name === 'anthropic-cli' || name === 'codex-cli';
+    return usesLocalTurnLoop(name) || name === 'anthropic-cli' || name === 'codex-cli';
   }
 
   /**
@@ -14682,6 +15312,7 @@ export class ChatManager extends LocalEngineRuntime {
     if (name === 'remote') {
       return this.getRemoteProvider(modelId);
     }
+    if (name === 'openai-compatible') return this.modelServerProvider(modelId);
     const { isLocalProvider } = await import(
       '@bendyline/gezel-inference/internal/providers/native/engine-key'
     );
@@ -14689,11 +15320,12 @@ export class ChatManager extends LocalEngineRuntime {
 
     const machineRemoteId = this.machineEngineRemoteId?.() ?? null;
     if (machineRemoteId) {
-      if (!modelId) {
-        throw new Error(`No ${name} model is selected for the machine engine service`);
-      }
+      const machineModel = await this.machineEngineModelFor(name, modelId);
       record.engineKey = undefined;
-      return this.getRemoteProvider(makeRemoteModelId(machineRemoteId, `${name}:${modelId}`), name);
+      return this.getRemoteProvider(
+        makeRemoteModelId(machineRemoteId, `${name}:${machineModel}`),
+        name,
+      );
     }
 
     const router = await this.getEngineRouter();
@@ -14805,6 +15437,11 @@ export class ChatManager extends LocalEngineRuntime {
   ): Promise<LLMProvider> {
     assertQualificationProvider(name);
     if (name === 'remote') return this.getRemoteProvider(modelId);
+    if (name === 'openai-compatible') {
+      const resolved =
+        modelId ?? (await this.store.readConfig()).defaultModel?.['openai-compatible'];
+      return this.modelServerProvider(resolved);
+    }
     const { isLocalProvider } = await import(
       '@bendyline/gezel-inference/internal/providers/native/engine-key'
     );
@@ -14814,15 +15451,14 @@ export class ChatManager extends LocalEngineRuntime {
     if (machineRemoteId) {
       const config = await this.store.readConfig();
       const resolved = modelId ?? config.defaultModel?.[name];
-      if (!resolved) {
-        throw new Error(`No ${name} model is selected for the machine engine service`);
-      }
       // Match the pooled path below: a caller who names a model must get
       // `404 model_not_found`, not a silent swap to something else. Only the
       // config-default fallback is allowed to reconcile itself — otherwise a
       // dead install default takes every `/v1` request down with a raw broker
       // `model_not_loaded`, exactly as it does for UI sessions.
-      const servable = await this.ensureServableLocalModel(name, resolved, config);
+      const servable = resolved
+        ? await this.ensureServableLocalModel(name, resolved, config)
+        : await this.machineEngineModelFor(name, undefined);
       if (modelId && servable !== modelId) throw new ModelNotInstalledError(name, modelId);
       return this.getRemoteProvider(
         makeRemoteModelId(machineRemoteId, `${name}:${servable}`),
@@ -14831,6 +15467,15 @@ export class ChatManager extends LocalEngineRuntime {
     }
 
     return this.getLocalProviderForModel(name, modelId, opts, () => this.ensureProvider(name));
+  }
+
+  /**
+   * Whether `/v1/turns` can run on a local engine here. While the machine
+   * engine serves this daemon's local models, {@link getProviderForModel}
+   * hands back a {@link RemoteGezelProvider}, which runs no app tools.
+   */
+  runsAppToolLoop(_name: ProviderName): boolean {
+    return !this.machineEngineRemoteId?.();
   }
 
   /**
@@ -15019,14 +15664,18 @@ export class ChatManager extends LocalEngineRuntime {
         'remote provider must be resolved from a "remote:<remoteId>/<model>" id, not as a singleton',
       );
     }
+    if (name === 'openai-compatible') {
+      // Same reason as `remote`: each model server is its own instance, picked
+      // by the `<serverId>/<model>` id, so there is no singleton to build.
+      throw new Error(
+        'a model server must be resolved from a "<serverId>/<model>" id, not as a singleton',
+      );
+    }
     if (name === 'llama-cpp' || name === 'mlx' || name === 'ds4') {
       const machineRemoteId = this.machineEngineRemoteId?.() ?? null;
       if (machineRemoteId) {
         const config = await this.store.readConfig();
-        const modelId = config.defaultModel?.[name];
-        if (!modelId) {
-          throw new Error(`No ${name} model is selected for the machine engine service`);
-        }
+        const modelId = await this.machineEngineModelFor(name, config.defaultModel?.[name]);
         return this.getRemoteProvider(
           makeRemoteModelId(machineRemoteId, `${name}:${modelId}`),
           name,
@@ -15222,7 +15871,7 @@ export class ChatManager extends LocalEngineRuntime {
       ) as Error & { isActionable?: boolean };
       error.isActionable = true;
       throw error;
-    } else {
+    } else if (name === 'ollama') {
       provider = new OllamaProvider({
         baseUrl: config.ollamaBaseUrl,
         defaultModel: config.defaultModel?.ollama,
@@ -15239,6 +15888,11 @@ export class ChatManager extends LocalEngineRuntime {
         ...(config.ollamaNumPredict ? { numPredict: config.ollamaNumPredict } : {}),
         ...(config.ollamaThink !== undefined ? { think: config.ollamaThink } : {}),
       });
+    } else {
+      // Every name needs its own branch: before this check, a provider name
+      // with none was silently built as Ollama.
+      const unbuilt: never = name;
+      throw new Error(`no builder for provider "${String(unbuilt)}"`);
     }
     try {
       await provider.initialize(signal);
@@ -15318,6 +15972,12 @@ export class ChatManager extends LocalEngineRuntime {
       return {
         ...(modelId ? { modelId } : {}),
         mlxVisionAvailable: state.session?.supportsImageInput === true,
+        nativeVisionEnabled: state.session?.supportsImageInput === true,
+      };
+    // A model server's session was built knowing whether its model takes images.
+    if (state.record.providerName === 'openai-compatible')
+      return {
+        ...(modelId ? { modelId } : {}),
         nativeVisionEnabled: state.session?.supportsImageInput === true,
       };
     const modelStore = state.record.providerName === 'ds4' ? this.ds4Models : this.llamaCppModels;
@@ -15986,12 +16646,17 @@ export class ChatManager extends LocalEngineRuntime {
     const kept = await this.inheritKeptLocal(record);
     const held =
       kept.length > 0 &&
-      !modelRunsOnThisComputer(route.name) &&
-      modelRunsOnThisComputer(record.providerName);
-    const currentProviderName = held ? record.providerName : route.name;
+      !(await this.gezelRunsOnThisComputer(record.gezelId)) &&
+      (await this.recordRunsHere(record));
+    // A model the person chose for this session keeps its provider; the
+    // kept-local check below still refuses it a cloud model.
+    const chosen = record.modelSource === 'chosen';
+    const currentProviderName = held || chosen ? record.providerName : route.name;
     const routeNotice = held
       ? this.keptLocalNotice(record.id, kept)
-      : this.remoteRouteNotice(record.id, route);
+      : chosen
+        ? null
+        : this.remoteRouteNotice(record.id, route);
     if (currentProviderName !== record.providerName) {
       log.info(
         `migrating session ${record.id.slice(0, 8)} from ${record.providerName} → ${currentProviderName}`,
@@ -16052,6 +16717,7 @@ export class ChatManager extends LocalEngineRuntime {
     const effectiveContextWindow = await this.resolveEffectiveContextWindow(
       provider,
       effectiveModel,
+      record,
     );
     const sessionOpts = await this.buildSessionOpts(
       record,
@@ -16598,6 +17264,37 @@ export class ChatManager extends LocalEngineRuntime {
     if (prompt) this.promptRecorder.compiled(record, prompt);
   }
 
+  /**
+   * Say once per model where a model server's model gets its settings: the
+   * catalog entry it matched by name goes to the log; no settings at all is
+   * worth telling the person, since the server's own defaults then decide
+   * sampling and how long a reply may be.
+   */
+  private noteServerModelSettings(
+    record: ChatSession,
+    model: string,
+    entry: { catalogId: string; byName: boolean } | undefined,
+  ): void {
+    if (this.notedServerModelSettings.has(model)) return;
+    this.notedServerModelSettings.add(model);
+    if (entry) {
+      if (entry.byName) {
+        log.info(`[chat] model server model "${model}" uses the settings of ${entry.catalogId}`);
+      }
+      return;
+    }
+    log.info(
+      `[chat] model server model "${model}" matches no catalog entry; server defaults apply`,
+    );
+    this.events.publish(
+      { sessionId: record.id, gezelId: record.gezelId, projectId: record.projectId },
+      {
+        type: 'warning',
+        message: `Gezel has no settings for ${model.slice(model.indexOf('/') + 1)}, so the server's own defaults decide its sampling and how long a reply may be.`,
+      },
+    );
+  }
+
   private async buildSessionOpts(
     record: ChatSession,
     aboutText: string,
@@ -16808,9 +17505,22 @@ export class ChatManager extends LocalEngineRuntime {
     // shape from `ollama list`) silently misses the catalog and the
     // resolved profile falls back to tier defaults, disabling every
     // per-model behavior the manifest declared.
-    const resolvedCatalogId =
-      (await resolveCatalogIdFromModelId(this.catalog, modelForTier)) ?? modelForTier;
-    const parameterSizeForTier = await resolveCatalogParameterSize(this.catalog, resolvedCatalogId);
+    // A model on a model server may also borrow the settings of the catalog
+    // entry for the same model by name (`resolveSettingsCatalogEntry`).
+    const settingsEntry = await resolveSettingsCatalogEntry(
+      this.catalog,
+      record.providerName,
+      modelForTier,
+    );
+    const resolvedCatalogId = settingsEntry?.catalogId ?? modelForTier;
+    if (record.providerName === 'openai-compatible' && modelForTier) {
+      this.noteServerModelSettings(record, modelForTier, settingsEntry);
+    }
+    const parameterSizeForTier =
+      (await resolveCatalogParameterSize(this.catalog, resolvedCatalogId)) ??
+      (record.providerName === 'openai-compatible'
+        ? await this.modelServers?.parameterSizeFor(modelForTier)
+        : undefined);
     const localModelTier = classifyLocalModelTier({
       providerName: record.providerName,
       modelId: modelForTier,
@@ -16931,10 +17641,13 @@ export class ChatManager extends LocalEngineRuntime {
     // the copy on disk, so a metadata-only catalog edit (retuning, sizing
     // hints, wording) — which the runtime has already picked up by resolving
     // from the current catalog — never tells the user to go download tens of
-    // gigabytes for a change that isn't in the weights.
+    // gigabytes for a change that isn't in the weights. Only for an engine
+    // that runs Gezel's own download: a model server serves its own copy, so
+    // a stale download of the same id on this computer says nothing about it.
     if (
       resolvedCatalogId &&
       catalogDetail?.manifest.kind === 'chat-model' &&
+      ENGINES_RUNNING_INSTALLED_MODELS.has(record.providerName) &&
       !this.warnedStaleModelSessions.has(record.id)
     ) {
       let settingsSection: 'llamaCpp' | 'ds4' | 'mlx' = 'llamaCpp';
@@ -16974,6 +17687,13 @@ export class ChatManager extends LocalEngineRuntime {
     const installDefaultProfileId = resolvedCatalogId
       ? config.modelTuningProfile?.[resolvedCatalogId]
       : undefined;
+    const sessionReasoningEffort = effectiveSessionReasoningEffort({
+      record,
+      ...(gezel?.parsed?.frontmatter?.reasoningEffort
+        ? { frontmatterEffort: gezel.parsed.frontmatter.reasoningEffort }
+        : {}),
+      config,
+    });
     const resolvedTuning = resolveTuning({
       ...(catalogTuning ? { catalog: catalogTuning } : {}),
       ...(installDefaultTuning ? { installDefault: installDefaultTuning } : {}),
@@ -16984,7 +17704,7 @@ export class ChatManager extends LocalEngineRuntime {
       ...(catalogStyle?.reasoningFormat
         ? { styleReasoningFormat: catalogStyle.reasoningFormat }
         : {}),
-      ...(record.reasoningEffort ? { reasoningEffort: record.reasoningEffort } : {}),
+      ...(sessionReasoningEffort ? { reasoningEffort: sessionReasoningEffort } : {}),
     });
     // Diagnostic: surface which tuning profile actually resolved this
     // turn (after the canonical fallback chain walked) plus the
@@ -17238,6 +17958,22 @@ export class ChatManager extends LocalEngineRuntime {
     // proposal needs; the real workspace remains untouched and read-only.
     const workspaceWritable =
       projectManagedWorkspaceWritable(project) || Boolean(taskContext?.task.diffpackId);
+    // Gezel's own shell runs as the person and reaches every file they can
+    // (ADR 0039). One decision registers `run_command` in the MCP server and
+    // admits it to both tool surfaces; the route checks the same rules again.
+    // A shell would write past a read-only folder, a draft proposal and a
+    // review's promise not to edit, and past data kept on this computer; a
+    // machine-shared folder is one any local account could have planted
+    // commands in.
+    const sessionShell =
+      securityPolicy.allowAgentShell &&
+      keptAreas.length === 0 &&
+      !record.visitorAccess &&
+      !reviewFocus &&
+      !taskContext?.task.diffpackId &&
+      !!project &&
+      projectManagedWorkspaceWritable(project) &&
+      project.storageScope !== 'machine-shared';
     const isProjectVoorman = project?.voormanGezelId === record.gezelId;
     const latestUserTextForToolFilter =
       pendingUserText ?? latestUserMessageContent(record.messages);
@@ -17272,6 +18008,11 @@ export class ChatManager extends LocalEngineRuntime {
         ? ['draft_post', 'queue_post', 'publish_post']
         : []),
       ...(project?.connectors?.length ? ['draft_connector_action'] : []),
+      // No role kit lists these groups, so without this grant a project that
+      // registered them never offered them to anyone.
+      ...(project && projectFollowsWebsites(project) ? WEB_PAGE_TOOLS : []),
+      ...(hasCameraBinding(project?.connectors) ? CAMERA_TOOLS : []),
+      ...(hasActingWebsite(project?.connectors) && !record.visitorAccess ? LIVE_PAGE_TOOLS : []),
     ];
     // Factual writing follows the gezel's role, or its explicit setting, and
     // is on for any session that can write into a person's open document.
@@ -17323,6 +18064,8 @@ export class ChatManager extends LocalEngineRuntime {
       }),
     );
     evidenceLedger?.setCodeProject(Boolean(project && projectHoldsCode(project)));
+    // Only the person's own "Always cite" choice refuses uncited facts.
+    evidenceLedger?.setStrict(factualWriting.reason === 'override');
     // Read once for both surfaces below, so the prompt and the bridge agree.
     const liveLaunchedTask = await this.sessionLaunchedLiveTask(record);
     const promptSurface = await resolveSessionToolSurface({
@@ -17347,6 +18090,11 @@ export class ChatManager extends LocalEngineRuntime {
         ? { webSearchProvider: globalConfig.webSearch.provider }
         : {}),
       ...(factualWriting.on ? { factualWriting: true } : {}),
+      ...(sessionShell ? { agentShell: true } : {}),
+      ...(record.unattended ? { unattended: true } : {}),
+      ...(sessionShell && record.unattended && profileHasBehavior(modelProfile, 'tools.shell-focus')
+        ? { shellFocus: true }
+        : {}),
       githubLinked,
       isGitRepo,
       securityPolicy,
@@ -17551,6 +18299,10 @@ export class ChatManager extends LocalEngineRuntime {
       ...(gezel?.toolsMd ? { toolsMd: gezel.toolsMd } : {}),
       ...(promptExtras?.bridgeFailed ? { bridgeFailed: true } : {}),
       ...(record.consultationMode ? { consultationMode: true } : {}),
+      ...(record.unattended ? { unattended: true } : {}),
+      ...(record.unattended && record.timeLimitMs
+        ? { unattendedTimeLimitMinutes: record.timeLimitMs / 60_000 }
+        : {}),
       ...(record.expectedDeliverable ? { expectedDeliverable: record.expectedDeliverable } : {}),
       ...(executorContextTrimActive ? { trimExecutorContext: true } : {}),
       ...(minimalContextActive ? { minimalContext: true } : {}),
@@ -17670,10 +18422,7 @@ export class ChatManager extends LocalEngineRuntime {
         frontmatterModel: gezelFm?.model,
         config,
       });
-    let resolvedReasoningEffort =
-      gezelFm?.reasoningEffort ??
-      config.defaultReasoningEffort?.[providerName] ??
-      record.reasoningEffort;
+    let resolvedReasoningEffort = sessionReasoningEffort;
     // A lighter model Efficiency mode moved this session to may not offer
     // the effort chosen for the Default one: Codex has no `ultra` on Luna,
     // and Sonnet refuses `max` with thinking off.
@@ -18003,7 +18752,7 @@ export class ChatManager extends LocalEngineRuntime {
     // OpenAI manage history server-side via resume tokens, so duplicating it
     // here would be wrong.
     const providerIsStateless =
-      isLocalProvider(record.providerName) ||
+      usesLocalTurnLoop(record.providerName) ||
       record.providerName === 'remote' ||
       record.providerName === 'anthropic';
     if (isLocalProvider(record.providerName)) {
@@ -18493,13 +19242,23 @@ export class ChatManager extends LocalEngineRuntime {
         // Only projects with bound connectors expose draft_connector_action.
         ...(project?.connectors?.length ? { GEZEL_CONNECTORS_ENABLED: '1' } : {}),
         // Only projects with a camera expose look_at_camera and the lookout tools.
-        ...(project?.connectors?.some((b) => b.driver === 'device')
-          ? { GEZEL_CAMERAS_ENABLED: '1' }
-          : {}),
+        ...(hasCameraBinding(project?.connectors) ? { GEZEL_CAMERAS_ENABLED: '1' } : {}),
         // Only projects that follow a website expose the saved-page tools.
-        ...(project?.connectors?.some((b) => b.type === 'website')
-          ? { GEZEL_WEBSITES_ENABLED: '1' }
+        ...(project && projectFollowsWebsites(project) ? { GEZEL_WEBSITES_ENABLED: '1' } : {}),
+        // Only projects with a website connection the person let gezels act
+        // on expose the live-page tools; never to a visitor.
+        ...(hasActingWebsite(project?.connectors) && !record.visitorAccess
+          ? { GEZEL_WEB_ACTING_ENABLED: '1' }
           : {}),
+        // Only a session that may run commands as the person registers
+        // run_command (see `sessionShell`). Its description names the shell,
+        // since that decides what a command may contain.
+        ...(sessionShell
+          ? { GEZEL_AGENT_SHELL: '1', GEZEL_AGENT_SHELL_KIND: resolveAgentShell().kind }
+          : {}),
+        // Nobody will answer an unattended session, so it registers no
+        // ask_user_question (the tool surface leaves it out too).
+        ...(record.unattended ? { GEZEL_SESSION_UNATTENDED: '1' } : {}),
         // Same pattern again for the observation-table tools. A project with
         // no tabular corpus would otherwise carry list_tables/describe_table/
         // query_table in every system prompt's tool listing for nothing, and
@@ -18580,7 +19339,7 @@ export class ChatManager extends LocalEngineRuntime {
         mcpEnv.GEZEL_MCP_EXCLUDE = codexCliExcludedMcpTools({ agentShell }).join(',');
       }
       opts.mcpServer = {
-        command: 'node',
+        command: childNodeCommand(),
         args: [mcpPath],
         env: mcpEnv,
       };
@@ -18839,7 +19598,7 @@ export class ChatManager extends LocalEngineRuntime {
       const spec: StdioMcpServerSpec = {
         toolsetId: t.toolsetId,
         kind: 'stdio',
-        command: 'node',
+        command: childNodeCommand(),
         args: [runtimeEntry, ...runtimeArgs, ...extraArgs],
         env,
       };
@@ -18969,11 +19728,18 @@ export class ChatManager extends LocalEngineRuntime {
     // `claudeBuiltinsToDisallow` (Claude CLI built-ins surface) below.
     const providerNameForFilter = record.providerName;
     const modelForFilter = record.model ?? globalConfig.defaultModel?.[providerNameForFilter];
+    // A task that reads a checked-out pull request runs an agent CLI in that
+    // tree, so its own Read and Grep see what Gezel's tools see, and in the
+    // CLI's read-only mode: nothing in that task may change files.
+    const checkout = taskContext?.task.checkout;
+    const checkoutDir =
+      checkout && project ? taskCheckoutDir(this.home, project, checkout.ownerNum) : null;
+    const cliReadOnly = Boolean(reviewFocus || checkoutDir);
 
     if (record.providerName === 'anthropic-cli') {
-      const cwd = await this.store.projectWorkspaceDir(record.projectId);
+      const cwd = checkoutDir ?? (await this.store.projectWorkspaceDir(record.projectId));
       // `plan` keeps Claude's own edit and shell tools out of a review.
-      const chosenClaudeMode = reviewFocus
+      const chosenClaudeMode = cliReadOnly
         ? 'plan'
         : (project?.claudePermissionMode ??
           gezelFm?.claudePermissionMode ??
@@ -19034,12 +19800,12 @@ export class ChatManager extends LocalEngineRuntime {
     }
 
     if (record.providerName === 'codex-cli') {
-      const cwd = await this.store.projectWorkspaceDir(record.projectId);
+      const cwd = checkoutDir ?? (await this.store.projectWorkspaceDir(record.projectId));
       // The project status-bar control is authoritative, followed by the
       // Codex-specific gezel override. Fall back to the historical shared
       // Claude field so existing gezel files retain their prior behavior.
       // `plan` runs Codex in its read-only sandbox for a review.
-      const chosenCodexMode = reviewFocus
+      const chosenCodexMode = cliReadOnly
         ? 'plan'
         : normalizeCodexPermissionMode(
             project?.codexPermissionMode ??
@@ -19090,6 +19856,11 @@ export class ChatManager extends LocalEngineRuntime {
         ? { webSearchProvider: globalConfig.webSearch.provider }
         : {}),
       ...(factualWriting.on ? { factualWriting: true } : {}),
+      ...(sessionShell ? { agentShell: true } : {}),
+      ...(record.unattended ? { unattended: true } : {}),
+      ...(sessionShell && record.unattended && profileHasBehavior(modelProfile, 'tools.shell-focus')
+        ? { shellFocus: true }
+        : {}),
       githubLinked,
       isGitRepo,
       securityPolicy,
@@ -19106,7 +19877,7 @@ export class ChatManager extends LocalEngineRuntime {
       ...(requiredBridgeTool ? { requiredTool: requiredBridgeTool } : {}),
       onCapTrim: ({ before, after, dropped }) => {
         log.warn(
-          `tool-cap: ${localModelTier} tier trimmed bridge ${before} -> ${after} tools for ${record.gezelId} (role=${gezel?.role ?? 'unknown'}): ${dropped.join(', ')}`,
+          `tool-cap: ${localModelTier} tier, window ${runtime?.effectiveContextWindow ?? 'unreported'}, trimmed bridge ${before} -> ${after} tools for ${record.gezelId} (role=${gezel?.role ?? 'unknown'}): ${dropped.join(', ')}`,
         );
         // Debug-only in the chat surface, same reasoning as the heavy-roster
         // advisory in `refreshLiveToolSurface`: the trim is the tier policy
@@ -19191,7 +19962,7 @@ export class ChatManager extends LocalEngineRuntime {
     // transcripts client-side. RemoteGezelProvider is the exception to its
     // cloud-like transport shape: B is stateless and A owns the transcript,
     // so it needs the same compaction callback as an in-process local.
-    if (isLocalProvider(record.providerName) || record.providerName === 'remote') {
+    if (usesLocalTurnLoop(record.providerName) || record.providerName === 'remote') {
       const sessionRef = record;
       opts.requestCompaction = async ({
         priorMessages,
@@ -19470,6 +20241,9 @@ export function buildGateRejectionNudge(message: string): string {
   return `Continue. This step's automated gate checked your deliverable and REJECTED it — the step is NOT complete. The gate's verdict:\n\n${message}\n\nFix exactly what is named above by editing the actual files. The gate re-checks automatically once the deliverable changes. Do not summarize, do not claim completion, and do not try to advance until the gate approves.`;
 }
 
+/** Providers that run the model files Gezel downloaded, which can go stale. */
+const ENGINES_RUNNING_INSTALLED_MODELS: ReadonlySet<string> = new Set(['llama-cpp', 'ds4', 'mlx']);
+
 const INCOMPLETE_TOOL_CALL_PREFIXES = new Set([
   'write_file',
   'append_to_file',
@@ -19657,7 +20431,7 @@ const MEMORY_CATCH_UP_STATUS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** Whether a listed session is one the catch-up pass should read. */
 export function catchUpCandidate(summary: ChatSessionSummary, now: number): boolean {
-  if (summary.visitorAccess || summary.turnStartedAt) return false;
+  if (summary.visitorAccess || summary.unattended || summary.turnStartedAt) return false;
   const last = Date.parse(summary.lastActivityAt);
   if (!Number.isFinite(last)) return false;
   const quiet = now - last;

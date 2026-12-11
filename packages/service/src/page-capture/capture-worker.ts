@@ -18,12 +18,13 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { type SiteScope, scopeOfUrl } from '@bendyline/gezel';
+import { type SiteScope, sameSite, scopeOfUrl } from '@bendyline/gezel/base';
 import type { BrowserContext, CDPSession, Page, Request, Response, Route } from 'playwright-core';
+import { LAUNCH_ARGS, seedProfile, verifySandbox } from './browser-launch.js';
 import {
   EXTRACT_SCRIPT,
   FINALIZE_SCRIPT,
@@ -47,6 +48,11 @@ export type WorkerRequest =
       startUrl?: string;
       /** Headed only: the host the person is signing in to, shown first. */
       signInHost?: string;
+      /**
+       * Headed only: the connection's own hosts. Other hosts that pages on
+       * them load from are learned, for the connection to recognize later.
+       */
+      scopeHosts?: string[];
     }
   | {
       type: 'capture';
@@ -60,6 +66,7 @@ export type WorkerRequest =
     }
   | { type: 'storage-state'; id: number }
   | { type: 'current-url'; id: number }
+  | { type: 'learned-hosts'; id: number }
   | { type: 'close' };
 
 export type WorkerReply =
@@ -68,7 +75,13 @@ export type WorkerReply =
   | { type: 'result'; id: number; outcome: PageCaptureOutcome }
   | { type: 'storage-state'; id: number; state?: unknown }
   | { type: 'current-url'; id: number; url?: string }
-  | { type: 'window-closed' };
+  | { type: 'learned-hosts'; id: number; hosts: string[] }
+  /**
+   * The person closed the window (its last tab). `cookies` is the window's
+   * cookie jar as of its last main-frame navigation: once the window is gone
+   * nothing can be read from it.
+   */
+  | { type: 'window-closed'; cookies?: unknown[]; hosts?: string[] };
 
 const VIEWPORT = { width: 1280, height: 900 } as const;
 const TILE_HEIGHT = 1600;
@@ -81,33 +94,6 @@ const QUIET_CAP_MS = 6_000;
 /** Bot checks and challenge pages, by title. */
 const CHALLENGE_TITLE =
   /just a moment|attention required|access denied|are you a (ro)?bot|verify (that )?you are (a )?human|security check|please wait|captcha|checking your browser|request blocked|pardon our interruption/i;
-
-/** Profile preferences every capture browser starts from. */
-const SEEDED_PREFERENCES = {
-  webrtc: {
-    ip_handling_policy: 'disable_non_proxied_udp',
-    multiple_routes_enabled: false,
-    nonproxied_udp_enabled: false,
-  },
-  credentials_enable_service: false,
-  profile: { password_manager_enabled: false },
-  autofill: { enabled: false, profile_enabled: false, credit_card_enabled: false },
-  safebrowsing: { enabled: false },
-  translate: { enabled: false },
-  download: { prompt_for_download: false },
-} as const;
-
-const LAUNCH_ARGS = [
-  '--disable-quic',
-  '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
-  '--dns-prefetch-disable',
-  '--disable-sync',
-  '--no-pings',
-  '--disable-component-update',
-  '--disable-domain-reliability',
-  '--disable-background-networking',
-  '--js-flags=--max-old-space-size=1024',
-];
 
 let context: BrowserContext | null = null;
 let browserVersion = '';
@@ -136,6 +122,82 @@ function send(msg: WorkerReply): void {
   process.send?.(msg);
 }
 
+/** Headed only: the connection's own hosts. */
+let windowScopeHosts: string[] = [];
+/** Hosts that pages on the connection's sites loaded from (headed only). */
+const learnedHosts = new Set<string>();
+const MAX_LEARNED_HOSTS = 200;
+/** The window's cookies as of its last main-frame navigation (headed only). */
+let lastCookies: unknown[] | undefined;
+let windowClosedSent = false;
+
+function onConnectionSite(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return windowScopeHosts.some((h) => sameSite(host, { host: h }));
+  } catch {
+    return false;
+  }
+}
+
+/** Tell the daemon the person closed the window, once. */
+function windowClosed(): void {
+  if (windowClosedSent) return;
+  windowClosedSent = true;
+  send({
+    type: 'window-closed',
+    ...(lastCookies ? { cookies: lastCookies } : {}),
+    hosts: [...learnedHosts],
+  });
+}
+
+/**
+ * Observe a window a person drives. Nothing here acts on a page: it reads
+ * the cookie jar after each main-frame navigation, notes which hosts pages
+ * on the connection's sites load from, and notices the last tab closing.
+ * Closing the last tab does not always end the browser process (macOS keeps
+ * it running), so that, not the context closing, is the window closing.
+ */
+function watchWindow(ctx: BrowserContext): void {
+  const watchPage = (p: Page) => {
+    p.on('framenavigated', (frame) => {
+      if (frame !== p.mainFrame()) return;
+      void ctx
+        .cookies()
+        .then((cookies) => {
+          lastCookies = cookies;
+        })
+        .catch(() => {});
+    });
+    p.on('close', () => {
+      if (ctx.pages().every((other) => other === p || other.isClosed())) windowClosed();
+    });
+  };
+  for (const p of ctx.pages()) watchPage(p);
+  ctx.on('page', watchPage);
+  ctx.on('request', (request) => {
+    if (learnedHosts.size >= MAX_LEARNED_HOSTS) return;
+    let page: Page;
+    try {
+      page = request.frame().page();
+    } catch {
+      return;
+    }
+    // A main-frame navigation is judged by where it lands, not by the page
+    // it leaves: a link off the site is not a host the site uses.
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) return;
+    if (!onConnectionSite(page.mainFrame().url())) return;
+    try {
+      const url = new URL(request.url());
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') return;
+      const host = url.hostname.toLowerCase();
+      if (host && !onConnectionSite(url.href)) learnedHosts.add(host);
+    } catch {
+      /* not an address */
+    }
+  });
+}
+
 async function readability(): Promise<string> {
   if (readabilitySource !== null) return readabilitySource;
   const require = createRequire(import.meta.url);
@@ -147,8 +209,7 @@ async function readability(): Promise<string> {
 }
 
 async function open(req: Extract<WorkerRequest, { type: 'open' }>): Promise<void> {
-  mkdirSync(join(req.profileDir, 'Default'), { recursive: true });
-  writeFileSync(join(req.profileDir, 'Default', 'Preferences'), JSON.stringify(SEEDED_PREFERENCES));
+  seedProfile(req.profileDir);
   allowScriptPost = req.allowScriptPost;
   const { chromium } = await import('playwright-core');
   const headed = req.headed === true;
@@ -182,14 +243,16 @@ async function open(req: Extract<WorkerRequest, { type: 'open' }>): Promise<void
     // keeps its tabs, since the person drives it.
     if (!headed && openingOwnPages === 0 && !ownPages.has(p)) void p.close().catch(() => {});
   });
-  ctx.on('close', () => {
-    if (headed) send({ type: 'window-closed' });
-  });
+  if (headed) {
+    windowScopeHosts = (req.scopeHosts ?? []).map((h) => h.toLowerCase());
+    watchWindow(ctx);
+    ctx.on('close', windowClosed);
+  }
   // A person drives the sign-in window; the capture rules are for pages no
   // one is watching. The filter proxy still carries every request.
   if (!headed) await ctx.route('**/*', (route) => routeRequest(route, req.signedIn));
 
-  const sandboxVerified = headed ? true : await verifySandbox(ctx);
+  const sandboxVerified = headed ? true : await verifySandbox(ctx, newOwnPage);
   if (!headed && sandboxVerified === false) {
     throw new Error('the browser started without its sandbox');
   }
@@ -205,27 +268,6 @@ async function open(req: Extract<WorkerRequest, { type: 'open' }>): Promise<void
       await page.goto(req.startUrl, { waitUntil: 'domcontentloaded' }).catch(() => {});
   }
   send({ type: 'opened', version: browserVersion, sandboxVerified: sandboxVerified !== null });
-}
-
-/**
- * Confirm the renderers run sandboxed, where Chromium can say so. True when
- * confirmed, false when it reports a renderer outside the sandbox, null where
- * the page does not exist (macOS) — the launch itself asked for the sandbox.
- */
-async function verifySandbox(ctx: BrowserContext): Promise<boolean | null> {
-  if (process.platform !== 'win32' && process.platform !== 'linux') return null;
-  const page = await newOwnPage(ctx);
-  try {
-    await page.goto('chrome://sandbox', { timeout: 10_000 });
-    const text = await page.locator('body').innerText({ timeout: 5_000 });
-    const rendererRows = text.split('\n').filter((l) => /\bRenderer\b/.test(l));
-    if (rendererRows.length === 0) return null;
-    return !rendererRows.some((l) => /not sandboxed/i.test(l));
-  } catch {
-    return null;
-  } finally {
-    await page.close().catch(() => {});
-  }
 }
 
 interface PageState {
@@ -645,6 +687,9 @@ process.on('message', (raw: unknown) => {
         send({ type: 'current-url', id: msg.id, ...(url ? { url } : {}) });
         return;
       }
+      case 'learned-hosts':
+        send({ type: 'learned-hosts', id: msg.id, hosts: [...learnedHosts] });
+        return;
       case 'close':
         await shutdown(0);
         return;

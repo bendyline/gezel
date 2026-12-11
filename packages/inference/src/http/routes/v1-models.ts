@@ -43,6 +43,7 @@ import type { InferenceContext as ServiceContext } from '../inference-context.js
 import { appleSystemModel } from '../openai-compat/apple-model.js';
 import { servesCallerOwnedTurns } from '../openai-compat/caller-providers.js';
 import { resolveFallbackGezelId } from '../openai-compat/chat-target.js';
+import { TOOL_LOOP_PROVIDERS } from '../openai-compat/tool-loop-providers.js';
 
 /**
  * `/v1/models` — OpenAI-compatible model directory aggregated across
@@ -155,9 +156,22 @@ function catalogCapabilities(
   };
 }
 
-/** Engines whose sessions run a whole tool loop for `/v1/turns`. */
+/**
+ * Engines whose sessions run a whole tool loop for `/v1/turns`. Apple's model
+ * is one, and its entry is built by `appleSystemModel` with a text transcript.
+ */
 function runsToolLoop(provider: string): boolean {
-  return provider === 'llama-cpp' || provider === 'mlx' || provider === 'ds4';
+  return TOOL_LOOP_PROVIDERS.has(provider);
+}
+
+/**
+ * Whether this host runs `/v1/turns` on that engine. The engine kind is not
+ * enough: a daemon on a machine-engine install (the default packaged setup)
+ * reaches its local models through a provider that cannot, and listing them
+ * as `tool_loop.supported` sent apps to a turn that was always refused.
+ */
+function servesToolLoop(ctx: ServiceContext, provider: ProviderName): boolean {
+  return runsToolLoop(provider) && (ctx.chat.runsAppToolLoop?.(provider) ?? true);
 }
 
 /**
@@ -291,6 +305,7 @@ async function downloadableCatalogEntries(
   created: number,
   existingIds: ReadonlySet<string>,
   memoryProfile: () => Promise<MemoryProfile>,
+  toolLoop: (provider: ProviderName) => boolean,
 ): Promise<OpenAIModelEntry[]> {
   const candidates = items.flatMap<DownloadCandidate>((item) => {
     const manifest = item.manifest;
@@ -320,7 +335,7 @@ async function downloadableCatalogEntries(
           download_bytes: manifest.approxSizeBytes,
           ...(manifest.contextWindow ? { context_window: manifest.contextWindow } : {}),
           capabilities: catalogCapabilities(manifest, provider),
-          tool_loop: LOCAL_TOOL_LOOP,
+          ...(toolLoop(provider) ? { tool_loop: LOCAL_TOOL_LOOP } : {}),
           ...withDocbench(manifest, provider),
         },
       },
@@ -468,7 +483,7 @@ async function buildModelEntries(
             : {}),
           ...(m.contextWindow ? { context_window: m.contextWindow } : {}),
           ...(windows[index] ? { launch_context_window: windows[index] } : {}),
-          ...(runsToolLoop(provider) ? { tool_loop: LOCAL_TOOL_LOOP } : {}),
+          ...(servesToolLoop(ctx, provider) ? { tool_loop: LOCAL_TOOL_LOOP } : {}),
           ...(m.supportsReasoning ? { supports_reasoning: true } : {}),
           ...(enforcesResponseFormat(provider) && manifests.has(m.id)
             ? { capabilities: catalogCapabilities(manifests.get(m.id)!, provider) }
@@ -489,6 +504,7 @@ async function buildModelEntries(
     created,
     existingIds,
     options.memoryProfile ?? (() => detectMemoryProfileCached()),
+    (provider) => servesToolLoop(ctx, provider),
   );
   const apple = await appleSystemModel(created);
   return [...gezelEntries, ...apple, ...availableEntries, ...downloadable];

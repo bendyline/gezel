@@ -1,5 +1,6 @@
-import { existsSync } from 'node:fs';
-import { delimiter, dirname, posix, win32 } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { delimiter, dirname, join, posix, win32 } from 'node:path';
 
 export interface ManagedScriptRuntimeDeps {
   execPath?: string;
@@ -37,6 +38,56 @@ export function discoverManagedScriptRuntimes(
   if (exists(managedPnpm)) env.GEZEL_PNPM_PATH ??= managedPnpm;
 }
 
+export interface PackagedPnpmDeps {
+  env?: NodeJS.ProcessEnv;
+  exists?: (path: string) => boolean;
+  /** Path of the `pnpm` package's package.json beside this service, if any. */
+  resolvePackageJson?: () => string | undefined;
+  readVersion?: (packageJsonPath: string) => string | undefined;
+}
+
+/**
+ * An npm install of the CLI carries the pinned pnpm the desktop app bundles,
+ * as an ordinary dependency beside this service. Its daemon has no supervisor
+ * to set `GEZEL_PNPM_PATH`, so the toolset install fell back to whatever pnpm
+ * was on PATH, and with none failed without telling anyone (2026-12-05 ship
+ * audit). Adopt that copy when no launcher chose one. It also wins over a pnpm
+ * on PATH, which may be too old for the flags the managed trees need. pnpm's
+ * `exports` maps the package root to its package.json; `bin/pnpm.mjs` sits
+ * beside it.
+ */
+export function adoptPackagedPnpm(deps: PackagedPnpmDeps = {}): string | undefined {
+  const env = deps.env ?? process.env;
+  if (env.GEZEL_PNPM_PATH) return undefined;
+  const exists = deps.exists ?? existsSync;
+  const packageJson = (deps.resolvePackageJson ?? resolvePnpmPackageJson)();
+  if (!packageJson) return undefined;
+  const major = Number.parseInt((deps.readVersion ?? readPackageVersion)(packageJson) ?? '', 10);
+  if (!Number.isFinite(major) || major < 10) return undefined;
+  const entry = join(dirname(packageJson), 'bin', 'pnpm.mjs');
+  if (!exists(entry)) return undefined;
+  env.GEZEL_PNPM_PATH = entry;
+  return entry;
+}
+
+function resolvePnpmPackageJson(): string | undefined {
+  try {
+    return createRequire(import.meta.url).resolve('pnpm');
+  } catch {
+    return undefined;
+  }
+}
+
+function readPackageVersion(packageJsonPath: string): string | undefined {
+  try {
+    const version = (JSON.parse(readFileSync(packageJsonPath, 'utf8')) as { version?: unknown })
+      .version;
+    return typeof version === 'string' ? version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface BundledNodePathDeps {
   env?: NodeJS.ProcessEnv;
   exists?: (path: string) => boolean;
@@ -59,4 +110,32 @@ export function ensureBundledNodeOnPath(deps: BundledNodePathDeps = {}): void {
   const parts = current.split(delimiter).filter(Boolean);
   if (parts.includes(dir)) return;
   env.PATH = current.length === 0 ? dir : `${dir}${delimiter}${current}`;
+}
+
+export interface ChildNodeCommandDeps {
+  env?: NodeJS.ProcessEnv;
+  execPath?: string;
+  isElectron?: boolean;
+  exists?: (path: string) => boolean;
+}
+
+/**
+ * The Node that runs Gezel's own child processes (its tool server, npm
+ * toolsets): the runtime a launcher pinned in `GEZEL_NODE_PATH`, else the
+ * Node running this daemon, else `node` from PATH (an Electron daemon with no
+ * bundled runtime, as in a development launch, where `process.execPath` is
+ * the app). A bare `node` used to be the only answer, and an npm install
+ * started by its full path (nvm without shell setup, a service unit, a
+ * container) has none on PATH: every session there ran without tools on
+ * `spawn node ENOENT` (Harbor trial, 2026-12-07). The daemon's own Node also
+ * meets Gezel's version floor, which an older `node` on PATH may not.
+ */
+export function childNodeCommand(deps: ChildNodeCommandDeps = {}): string {
+  const env = deps.env ?? process.env;
+  const exists = deps.exists ?? existsSync;
+  const pinned = env.GEZEL_NODE_PATH?.trim();
+  if (pinned && exists(pinned)) return pinned;
+  const isElectron = deps.isElectron ?? Boolean(process.versions.electron);
+  if (!isElectron) return deps.execPath ?? process.execPath;
+  return 'node';
 }

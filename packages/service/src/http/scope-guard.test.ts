@@ -435,6 +435,18 @@ describe('sessionRouteGuard', () => {
     expect((await post('/api/projects/proj-a/connectors/bind')).status).toBe(403);
     expect((await post('/api/projects/proj-a/connectors/website:1/sync')).status).toBe(403);
     expect((await post('/api/projects/proj-a/connectors/website:1/sign-in')).status).toBe(403);
+    expect((await app.request('/api/projects/proj-a/connectors/website:1/sign-in')).status).toBe(
+      403,
+    );
+    expect((await post('/api/projects/proj-a/connectors/website:1/browser')).status).toBe(403);
+    expect((await app.request('/api/projects/proj-a/connectors/website:1/hosts')).status).toBe(403);
+    expect(
+      (
+        await app.request('/api/projects/proj-a/connectors/website:1/hosts/cdn.example.com', {
+          method: 'DELETE',
+        })
+      ).status,
+    ).toBe(403);
     expect((await post('/api/projects/proj-a/connectors/mail-imap:1/reconnect')).status).toBe(403);
     expect((await post('/api/projects/proj-a/connectors/mail-imap:1/check')).status).toBe(403);
     expect((await app.request('/api/projects/proj-a/connectors/website:1/session')).status).toBe(
@@ -1338,6 +1350,19 @@ describe('sessionRouteGuard', () => {
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ path: 'out.txt', content: 'missing attribution' }),
         })
+      ).status,
+    ).toBe(403);
+    // A shell command's receipt names who ran it (ADR 0039).
+    const ownCommand = { command: 'ls', gezelId: 'gz-1', sessionId: 'proj-a' };
+    expect(
+      (await app.request('/api/projects/proj-a/run-command', jsonPost(ownCommand))).status,
+    ).toBe(200);
+    expect(
+      (
+        await app.request(
+          '/api/projects/proj-a/run-command',
+          jsonPost({ ...ownCommand, sessionId: 'other' }),
+        )
       ).status,
     ).toBe(403);
     expect(

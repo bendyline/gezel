@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { estimateTokens } from '../retrieval-budget.js';
 import type { ProjectDetail } from '../schemas/project.js';
-import { type BuildInstructionsOptions, buildInstructions } from './instructions.js';
+import {
+  type BuildInstructionsOptions,
+  UNATTENDED_ADDENDUM,
+  UNATTENDED_SHELL_NOTE,
+  buildInstructions,
+  unattendedTimeLimitNote,
+} from './instructions.js';
 
 const base = {
   name: 'Wren',
@@ -64,5 +70,49 @@ describe('buildInstructions section sizes', () => {
     expect(names).toContain('focusedStepIntro');
     expect(names).toContain('taskContext');
     expect(names).not.toContain('about (persona body)');
+  });
+});
+
+describe('unattended sessions', () => {
+  // Layered and focused prompts drop a band's leading rule, so match from the heading.
+  const note = UNATTENDED_ADDENDUM.slice(UNATTENDED_ADDENDUM.indexOf('## Working'));
+
+  it('tells the model nobody will answer, in every prompt shape', () => {
+    for (const opts of [
+      { ...base, unattended: true },
+      { ...base, unattended: true, layeredPrefixCache: true },
+      { ...base, unattended: true, task, focusedTaskContext: true },
+    ] satisfies BuildInstructionsOptions[]) {
+      const { names, text } = sized(opts);
+      expect(text).toContain(note);
+      expect(names).toContain('unattendedAddendum');
+    }
+  });
+
+  it('says the shell acts on this computer only when the run has one', () => {
+    const shell = { name: 'run_command', description: 'Run a shell command.' };
+    expect(sized({ ...base, unattended: true }).text).not.toContain(UNATTENDED_SHELL_NOTE.trim());
+    expect(
+      sized({ ...base, unattended: true, availableTools: [...base.availableTools, shell] }).text,
+    ).toContain(UNATTENDED_SHELL_NOTE.trim());
+    expect(sized({ ...base, availableTools: [...base.availableTools, shell] }).text).not.toContain(
+      UNATTENDED_SHELL_NOTE.trim(),
+    );
+  });
+
+  it('leaves an ordinary session unchanged', () => {
+    expect(sized(base).text).not.toContain('Working unattended');
+    expect(buildInstructions({ ...base, unattended: false }).full).toBe(
+      buildInstructions(base).full,
+    );
+  });
+
+  it('names a time limit once, only for an unattended run', () => {
+    const limited = sized({ ...base, unattended: true, unattendedTimeLimitMinutes: 15 }).text;
+    expect(limited).toContain(unattendedTimeLimitNote(15).trim());
+    expect(limited).toContain('about 15 minutes');
+    expect(sized({ ...base, unattendedTimeLimitMinutes: 15 }).text).not.toContain(
+      'about 15 minutes',
+    );
   });
 });

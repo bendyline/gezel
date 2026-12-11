@@ -60,7 +60,8 @@ describe('authenticated mutation authority', () => {
       });
     }
     tokens.revokeSession('session:revoked');
-    diffpacks = new DiffpackManager({ home, store, tasks: new TaskManager(store) });
+    const tasks = new TaskManager(store);
+    diffpacks = new DiffpackManager({ home, store, tasks });
     app = new Hono();
     app.use('/api/*', bearerAuth(tokens));
     app.use('/api/*', requireInternalApiAccess());
@@ -68,10 +69,14 @@ describe('authenticated mutation authority', () => {
     app.use('/api/*', projectScopeGuard({ mode: 'enforce' }));
     app.use('/api/*', teamRouteGuard({ mode: 'enforce' }));
     app.use('/api/*', gezelScopeGuard({ mode: 'enforce' }));
+    // Workspace writes first ask whether the caller's task reads a checked-out
+    // pull request (http/workspace-read-root.ts); these sessions have no task.
     const context = {
       home,
       store,
       diffpacks,
+      tasks,
+      chat: { getSessionRecord: async () => null },
       git: { discardChanges: discard, commit },
     } as unknown as ServiceContext;
     app.route('/api/projects', projectRoutes(context));

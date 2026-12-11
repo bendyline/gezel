@@ -123,6 +123,9 @@ export function evalSpecFromTestSpec(
     ...(spec.mocks.length > 0 ? { mocks: spec.mocks } : {}),
     testSpecVersion: loaded.version,
     ...(loaded.stepPathTokens.length > 0 ? { stepPathTokens: loaded.stepPathTokens } : {}),
+    ...(loaded.contractDeliverablePaths
+      ? { contractDeliverablePaths: loaded.contractDeliverablePaths }
+      : {}),
     ...(override?.timeoutMs !== undefined ? { timeoutMs: override.timeoutMs } : {}),
     ...(override?.progressTimeoutMs !== undefined
       ? { progressTimeoutMs: override.progressTimeoutMs }

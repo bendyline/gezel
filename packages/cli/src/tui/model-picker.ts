@@ -94,6 +94,8 @@ export function modelProviderLabel(provider: ProviderName): string {
       return 'DwarfStar (ds4)';
     case 'remote':
       return 'Remote';
+    case 'openai-compatible':
+      return 'Model server';
   }
 }
 

@@ -16,6 +16,9 @@ import { InstalledAiAppsSource } from './installed-ai-apps-source.js';
 import { LocalCatalogSource } from './local-source.js';
 import { BundledSource, type CatalogSource } from './source.js';
 
+/** The id `CommunitySource` reports; `list({ community: false })` skips it. */
+const COMMUNITY_SOURCE_ID = 'community';
+
 /**
  * Composes one or more `CatalogSource`s behind a single API. Order is
  * priority order — earlier sources shadow later ones on id collision:
@@ -119,14 +122,27 @@ export class CatalogService {
   /**
    * Merged listing across sources. Items from earlier sources
    * shadow later sources (remote) on id collision.
+   *
+   * `community: false` leaves out the community registry, the one source that
+   * is tens of megabytes to read and hold. `ids` keeps only the named items,
+   * and reads the community registry only for ids no earlier source has.
    */
-  async list(kind: CatalogKind): Promise<CatalogItemSummary[]> {
+  async list(
+    kind: CatalogKind,
+    opts: { community?: boolean; ids?: readonly string[] } = {},
+  ): Promise<CatalogItemSummary[]> {
+    const wanted = opts.ids ? new Set(opts.ids) : null;
     const seen = new Set<string>();
     const merged: CatalogItemSummary[] = [];
     for (const source of this.sources) {
+      if (source.id === COMMUNITY_SOURCE_ID) {
+        if (opts.community === false) continue;
+        if (wanted && [...wanted].every((id) => seen.has(id))) continue;
+      }
       const items = await source.list(kind);
       for (const item of items) {
         if (seen.has(item.manifest.id)) continue;
+        if (wanted && !wanted.has(item.manifest.id)) continue;
         seen.add(item.manifest.id);
         merged.push(item);
       }

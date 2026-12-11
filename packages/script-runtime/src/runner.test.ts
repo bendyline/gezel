@@ -74,6 +74,36 @@ describe('portable script runner', () => {
     expect(host.persistRun).not.toHaveBeenCalled();
   });
 
+  it("reads a step script's interpolated param text as the number it stands for", async () => {
+    const inputs: string[] = [];
+    const { host, runner } = setup(async (options) => {
+      inputs.push(JSON.stringify(options.init.input));
+    });
+    host.resolve = async () => ({
+      source: '',
+      scope: 'standard',
+      meta: {
+        ...meta,
+        inputs: { lowStockThreshold: { type: 'number', description: 'Threshold' } },
+      },
+    });
+    const step = {
+      kind: 'step' as const,
+      taskRef: 'default/1',
+      stepId: 'verify',
+      moment: 'gate' as const,
+    };
+    await runner.run({ ...request, inputs: { lowStockThreshold: '20' }, trigger: step });
+    expect(inputs).toEqual(['{"lowStockThreshold":20}']);
+    await expect(
+      runner.run({ ...request, inputs: { lowStockThreshold: 'twenty' }, trigger: step }),
+    ).rejects.toThrow('"lowStockThreshold" must be a finite number, got string');
+    // Text a person or a model passed directly is still held to the declared type.
+    await expect(runner.run({ ...request, inputs: { lowStockThreshold: '20' } })).rejects.toThrow(
+      'must be a finite number',
+    );
+  });
+
   it('stops effects if the audit cannot be persisted', async () => {
     const { runner, host } = setup(async (options) => {
       await options.onRequest('artifact.write', { path: 'note', content: 'body' });

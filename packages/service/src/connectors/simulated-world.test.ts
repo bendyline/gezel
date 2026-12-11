@@ -403,7 +403,13 @@ describe('connectors against the simulated world', { timeout: 30_000 }, () => {
         config: { handle: world.bluesky.handle, service: world.bluesky.service },
         credential: JSON.stringify({ appPassword: world.bluesky.appPassword }),
       },
-      { type: 'instagram-media', credential: JSON.stringify(world.instagram.credential()) },
+      // The product wiring runs the adapter on the real clock, so the token's
+      // expiry counts from it, not from the world's pinned date: counted from
+      // 2026-10-19, it lapsed on 2026-12-08 and the sync refused it.
+      {
+        type: 'instagram-media',
+        credential: JSON.stringify(world.instagram.credential(50, new Date())),
+      },
     ];
     for (const c of cases) {
       const binding = await connectors.bind(project(), {

@@ -1,0 +1,171 @@
+{
+  "requests": [
+    {
+      "url": "http://engine.test/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "model": "qwen3.8-27b-q4",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant."
+          },
+          {
+            "role": "user",
+            "content": "What does notes.md say?"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "timings_per_token": true,
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.05,
+        "max_tokens": 4096,
+        "seed": 7,
+        "repeat_penalty": 1.05,
+        "repeat_last_n": 256,
+        "frequency_penalty": 0.1,
+        "presence_penalty": 0.2,
+        "dry_multiplier": 0.8,
+        "dry_base": 1.75,
+        "dry_allowed_length": 2,
+        "xtc_probability": 0.5,
+        "xtc_threshold": 0.1,
+        "reasoning_budget_tokens": 2048,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read a workspace text file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "pattern": "^[^/].*"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ],
+        "cache_prompt": true
+      }
+    },
+    {
+      "url": "http://engine.test/v1/chat/completions",
+      "method": "POST",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "model": "qwen3.8-27b-q4",
+        "messages": [
+          {
+            "role": "system",
+            "content": "You are a careful assistant."
+          },
+          {
+            "role": "user",
+            "content": "What does notes.md say?"
+          },
+          {
+            "role": "assistant",
+            "content": null,
+            "tool_calls": [
+              {
+                "id": "call-1",
+                "type": "function",
+                "function": {
+                  "name": "read_file",
+                  "arguments": "{\"path\":\"notes.md\"}"
+                }
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "content": "buy milk",
+            "tool_call_id": "call-1"
+          }
+        ],
+        "stream": true,
+        "stream_options": {
+          "include_usage": true
+        },
+        "timings_per_token": true,
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "top_k": 20,
+        "min_p": 0.05,
+        "max_tokens": 4096,
+        "seed": 7,
+        "repeat_penalty": 1.05,
+        "repeat_last_n": 256,
+        "frequency_penalty": 0.1,
+        "presence_penalty": 0.2,
+        "dry_multiplier": 0.8,
+        "dry_base": 1.75,
+        "dry_allowed_length": 2,
+        "xtc_probability": 0.5,
+        "xtc_threshold": 0.1,
+        "reasoning_budget_tokens": 2048,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "reasoning_effort": "high"
+        },
+        "tool_choice": "auto",
+        "tools": [
+          {
+            "type": "function",
+            "function": {
+              "name": "read_file",
+              "description": "Read a workspace text file.",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "pattern": "^[^/].*"
+                  }
+                },
+                "required": [
+                  "path"
+                ]
+              }
+            }
+          }
+        ],
+        "cache_prompt": true
+      }
+    }
+  ],
+  "executed": [
+    [
+      "read_file",
+      {
+        "path": "notes.md"
+      }
+    ]
+  ],
+  "result": "It says: buy milk.",
+  "deltas": "It says: buy milk.",
+  "reasoning": "",
+  "warnings": []
+}

@@ -50,6 +50,7 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   list_package_scripts: 'List package scripts',
   run_package_script: 'Run package script',
   run_npx: 'Run an npx command',
+  run_command: 'Run a command',
   run_nodejs_script: 'Run Node.js script',
   derive_file: 'Compute a data file',
   list_packages: 'List packages',
@@ -230,6 +231,12 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   list_web_pages: 'Check saved web pages',
   read_web_page: 'Read a saved web page',
   request_web_page: 'Ask for a web page',
+  open_live_page: 'Open a signed-in site',
+  read_live_page: 'Read the open page',
+  click_live_page: 'Click on the page',
+  type_live_page: 'Type on the page',
+  choose_live_page: 'Choose an option on the page',
+  close_live_page: 'Close the page',
   draft_connector_action: 'Draft an action',
 
   // GitHub

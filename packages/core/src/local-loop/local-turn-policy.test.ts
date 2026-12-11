@@ -2,11 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { salvageImmediateFileWriteArgs } from './immediate-write-salvage.js';
 import {
   ConstrainedWriteRecovery,
+  LOCAL_TURN_LIMITS,
   LocalTurnPolicy,
+  UNATTENDED_TOOL_ROUNDS,
   compactLocalTurn,
   isMissingRepairTargetOutput,
   isNoProgressTurnMessage,
   planFileTurn,
+  toolRoundLimit,
   turnCheckpoint,
 } from './local-turn-policy.js';
 import { ToolFailureTracker } from './tool-failure-tracker.js';
@@ -287,5 +290,20 @@ describe('grounding recovery', () => {
       tools,
     );
     expect(recovery).toMatchObject({ active: true, lookupPending: null });
+  });
+});
+
+describe('toolRoundLimit', () => {
+  it('keeps the ordinary cap unless a turn asks for its own', () => {
+    expect(toolRoundLimit(undefined)).toBe(LOCAL_TURN_LIMITS.iterations);
+    expect(toolRoundLimit(Number.NaN)).toBe(LOCAL_TURN_LIMITS.iterations);
+    expect(toolRoundLimit(UNATTENDED_TOOL_ROUNDS)).toBe(UNATTENDED_TOOL_ROUNDS);
+    expect(toolRoundLimit(12.7)).toBe(12);
+  });
+
+  it('never runs a turn unbounded, and never below one round', () => {
+    expect(toolRoundLimit(Number.POSITIVE_INFINITY)).toBe(LOCAL_TURN_LIMITS.iterations);
+    expect(toolRoundLimit(1_000_000)).toBe(UNATTENDED_TOOL_ROUNDS);
+    expect(toolRoundLimit(0)).toBe(1);
   });
 });

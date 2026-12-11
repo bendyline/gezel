@@ -18,7 +18,8 @@ export const HEADROOM_MULTIPLIER = 1.5;
 
 export const GRANDFATHERED = new Map([
   ['packages/service/src/chat/manager.ts', 16_898],
-  ['packages/mcp/src/server.ts', 12_293],
+  // The tool server's body, moved from server.ts (12_293) into its factory.
+  ['packages/mcp/src/session-server.ts', 12_293],
   // Moved from service/providers/llama-cpp/provider.test.ts (10_290) with the
   // session it tests; re-measured at the move.
   ['packages/core/src/local-loop/llama-cpp-session.test.ts', 9_783],
@@ -42,6 +43,16 @@ export const GRANDFATHERED = new Map([
   // Crossed the threshold with kept-local enforcement (2026-11-24).
   ['packages/service/src/http/routes/projects.ts', 3_066],
   ['packages/service/src/tasks/manager.test.ts', 3_015],
+]);
+
+// Composition roots: files whose job is to build and wire every subsystem, so
+// each new feature adds its construction and shutdown to them. Held to the
+// flat threshold they tripped on routine feature work, and splitting them to
+// make room moved wiring into helpers with one caller. A raised limit is a
+// fixed ceiling with no ratchet: the file may shrink and grow freely below it.
+export const RAISED_LIMITS = new Map([
+  // About 1.5x its 2026-12-07 size (2_978 lines).
+  ['packages/service/src/product-service.ts', 4_500],
 ]);
 
 const IGNORED_DIRS = new Set(['dist', 'node_modules', 'generated', '__snapshots__']);
@@ -71,6 +82,7 @@ export async function checkModuleSizes({
   threshold = FLAT_THRESHOLD,
   headroom = HEADROOM_MULTIPLIER,
   grandfathered = GRANDFATHERED,
+  raised = RAISED_LIMITS,
 } = {}) {
   const files = [];
   let packageDirs = [];
@@ -90,6 +102,15 @@ export async function checkModuleSizes({
     const key = relative(rootDir, path).replaceAll('\\', '/');
     seen.add(key);
     const lines = countLines(await readFile(path, 'utf8'));
+    const limit = raised.get(key);
+    if (limit !== undefined) {
+      if (lines > limit) {
+        failures.push(
+          `${key}: ${lines} lines exceeds its raised limit ${limit}; extract a focused module`,
+        );
+      }
+      continue;
+    }
     const baseline = grandfathered.get(key);
     if (baseline === undefined) {
       if (lines > threshold) {
@@ -117,6 +138,11 @@ export async function checkModuleSizes({
   for (const key of grandfathered.keys()) {
     if (!seen.has(key)) {
       failures.push(`${key}: grandfathered but no longer exists; remove its entry`);
+    }
+  }
+  for (const key of raised.keys()) {
+    if (!seen.has(key)) {
+      failures.push(`${key}: has a raised limit but no longer exists; remove its entry`);
     }
   }
   return failures.sort();

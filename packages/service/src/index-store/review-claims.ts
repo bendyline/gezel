@@ -41,7 +41,8 @@ export function isSpuriousTruncationClaim(text: string): boolean {
   return TRUNCATION_CLAIM_RES.some((re) => re.test(text));
 }
 
-const PURGE_META_KEY = 'truncation_claim_purge';
+export const TRUNCATION_PURGE_META_KEY = 'truncation_claim_purge';
+const PURGE_META_KEY = TRUNCATION_PURGE_META_KEY;
 
 /**
  * One-shot deletion of multi-window reviews whose health_reason is a

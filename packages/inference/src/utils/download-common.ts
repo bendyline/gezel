@@ -243,8 +243,32 @@ export function friendlyStreamError(err: unknown): string {
   return 'Download stream failed';
 }
 
-export function friendlyStatusError(status: number, statusText: string, _url: string): string {
+/**
+ * A 403 from the storage host a download was redirected to is not a sign-in
+ * problem: the signed link is fine and the stored file is gone. NVIDIA re-uploaded
+ * Nemotron 3.5 Bolt E4B on 2026-12-04, and the pinned file answered S3
+ * `AccessDenied` from cdn-lfs-us-1.hf.co while installs said "gated repo or
+ * expired token?" (docbench 0.5.1, 2026-12-10).
+ */
+function redirectedToAnotherHost(url: string, finalUrl: string | undefined): boolean {
+  if (!finalUrl || finalUrl === url) return false;
+  try {
+    return new URL(finalUrl).hostname !== new URL(url).hostname;
+  } catch {
+    return false;
+  }
+}
+
+export function friendlyStatusError(
+  status: number,
+  statusText: string,
+  url: string,
+  finalUrl?: string,
+): string {
   if (status === 404) return 'Model file not found on the host (404)';
+  if (status === 403 && redirectedToAnotherHost(url, finalUrl)) {
+    return 'The model host no longer serves this file (403 from its file storage). The upload this catalog version pins may have been replaced.';
+  }
   if (status === 401 || status === 403) {
     return `Access denied by the model host (${status}) — gated repo or expired token?`;
   }

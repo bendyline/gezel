@@ -202,3 +202,41 @@ describe('buildOutboardSummary', () => {
     expect(summary).toContain('lines: { start, count }');
   });
 });
+
+describe('OutboardStorage — run_command', () => {
+  it('leaves a diff-sized output inline', async () => {
+    const writeArtifact = vi.fn();
+    const result: McpToolResult = {
+      text: `✓ $ git diff completed (exit 0)\n${'+ line\n'.repeat(1500)}`,
+      images: [],
+    };
+    const out = await OutboardStorage.postProcess!(
+      'run_command',
+      {},
+      result,
+      makeCtx({ writeArtifact }),
+    );
+    expect(out).toBe(result);
+    expect(writeArtifact).not.toHaveBeenCalled();
+  });
+
+  it('saves a large output and keeps its head and tail inline', async () => {
+    let savedPath = '';
+    const writeArtifact = vi.fn(async (path: string) => {
+      savedPath = path;
+    });
+    const text = `✗ $ npm test failed (exit 1)\n${'ok\n'.repeat(10_000)}FAIL src/a.test.js: expected 2`;
+    const out = await OutboardStorage.postProcess!(
+      'run_command',
+      {},
+      { text, images: [] },
+      makeCtx({ writeArtifact }),
+    );
+    expect(savedPath).toMatch(/^auto\/run_command\/.+\.txt$/);
+    expect(out.text).toContain('✗ $ npm test failed (exit 1)');
+    expect(out.text).toContain('FAIL src/a.test.js: expected 2');
+    expect(out.text).toContain('First 6,000 and last 4,000 chars:');
+    expect(out.text).toContain('chars between, in the file');
+    expect(out.text.length).toBeLessThan(11_000);
+  });
+});

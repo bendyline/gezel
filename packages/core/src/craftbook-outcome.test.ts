@@ -363,11 +363,8 @@ describe('withTerminalContractGate', () => {
     };
     const gate = normalizeStepGate(withTerminalContractGate(b).steps[3]!.gate!);
     expect(gate.onReject).toBe('evaluate');
-    expect(gate.checks.map((c) => c.kind)).toEqual([
-      'minBytes',
-      'researchEvidence',
-      'claimsGrounded',
-    ]);
+    // The source check advises rather than gates; see `criterionEnforce`.
+    expect(gate.checks.map((c) => c.kind)).toEqual(['minBytes', 'researchEvidence']);
   });
 
   it('leaves an escalation exit the recipe only jumps to alone', () => {

@@ -1,6 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads';
-import { awakeNow, startSuspendMonitor, stopSuspendMonitor } from '@bendyline/gezel';
 import { QuickJSScriptExecutor } from '@bendyline/gezel-script-runtime/quickjs';
+import { awakeNow, startSuspendMonitor, stopSuspendMonitor } from '@bendyline/gezel/base';
 import type {
   QuickJSHostReply,
   QuickJSWorkerData,

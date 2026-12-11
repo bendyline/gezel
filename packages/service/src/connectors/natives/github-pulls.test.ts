@@ -1,4 +1,4 @@
-import type { GitHubPullFile, ProjectDetail } from '@bendyline/gezel';
+import type { GitHubPullFile, ProjectDetail, RepoLookoutSnapshot } from '@bendyline/gezel';
 import type { SecretStore } from '@bendyline/gezel-inference/internal/secrets/types';
 import { PATCH_LINE_LEGEND, parsePatchRecord } from '@bendyline/gezel/checks';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -39,7 +39,7 @@ function deps(): AdapterDeps {
 }
 
 interface RuntimeOpts {
-  open?: { number: number; headRef: string }[];
+  open?: { number: number; headRef: string; headSha?: string; draft?: boolean }[];
   /** What HEAD points at in the checkout; `null` = detached/unreadable. */
   currentBranch?: string | null;
   files?: {
@@ -51,10 +51,13 @@ interface RuntimeOpts {
   }[];
   diff?: string;
   patchLimits?: number[];
+  /** When the pull requests last moved; a push or a comment makes it later. */
+  updatedAt?: string;
 }
 
 function runtime(opts: RuntimeOpts = {}): GitHubPullsRuntime {
   const open = opts.open ?? [{ number: 52, headRef: 'feature-x' }];
+  const updatedAt = opts.updatedAt ?? '2026-08-10T00:00:00Z';
   const files =
     opts.files ??
     ([
@@ -74,9 +77,10 @@ function runtime(opts: RuntimeOpts = {}): GitHubPullsRuntime {
           title: `PR ${p.number}`,
           author: 'kim',
           headRef: p.headRef,
+          ...(p.headSha ? { headSha: p.headSha } : {}),
           baseRef: 'main',
-          draft: false,
-          updatedAt: '2026-08-10T00:00:00Z',
+          draft: p.draft ?? false,
+          updatedAt,
           url: `https://github.com/bendyline/gezel/pull/${p.number}`,
         })) as never,
       getPullRequest: async (_p, num) =>
@@ -87,7 +91,7 @@ function runtime(opts: RuntimeOpts = {}): GitHubPullsRuntime {
           headRef: 'feature-x',
           baseRef: 'main',
           draft: false,
-          updatedAt: '2026-08-10T00:00:00Z',
+          updatedAt,
           url: `https://github.com/bendyline/gezel/pull/${num}`,
           body: 'Adds an auth fallback.',
           state: 'open',
@@ -204,6 +208,93 @@ describe('GitHubPullsAdapter', () => {
     );
     await adapter.ensureAuth();
     expect(await adapter.listScopes()).toEqual(['pr-52', 'pr-41']);
+  });
+
+  it('asks nothing more about a pull request that has not moved since its cursor', async () => {
+    const rt = runtime();
+    let detailCalls = 0;
+    const getPullRequest = rt.prs.getPullRequest;
+    rt.prs.getPullRequest = async (p, num) => {
+      detailCalls++;
+      return getPullRequest(p, num);
+    };
+    const first = new GitHubPullsAdapter(binding(), deps(), rt);
+    await first.ensureAuth();
+    await first.listScopes();
+    const { cursor } = await first.listChangesSince('pr-52', undefined);
+    expect(detailCalls).toBe(1);
+
+    // The next pass's listing shows the same `updatedAt`, so that is the answer.
+    const second = new GitHubPullsAdapter(binding(), deps(), rt);
+    await second.ensureAuth();
+    await second.listScopes();
+    expect(await second.listChangesSince('pr-52', cursor)).toEqual({ records: [], cursor });
+    expect(detailCalls).toBe(1);
+
+    // A cursor still paging is not finished, and a pull request the listing
+    // does not hold (a task naming one the window scrolled past) has no
+    // summary to go by: both ask.
+    await second.listChangesSince('pr-52', `${cursor}#1`);
+    expect(detailCalls).toBe(2);
+    await second.listChangesSince('pr-901', cursor);
+    expect(detailCalls).toBe(3);
+
+    // A listing that moved sends the pass to the detail call.
+    const listPullRequests = rt.prs.listPullRequests;
+    rt.prs.listPullRequests = async (p) =>
+      (await listPullRequests(p)).map((pull) => ({ ...pull, updatedAt: '2026-08-11T00:00:00Z' }));
+    const moved = new GitHubPullsAdapter(binding(), deps(), rt);
+    await moved.ensureAuth();
+    await moved.listScopes();
+    await moved.listChangesSince('pr-52', cursor);
+    expect(detailCalls).toBe(4);
+  });
+
+  it('reports the open pull requests once the pass ends, for the lookouts', async () => {
+    const seen: RepoLookoutSnapshot[] = [];
+    const rt: GitHubPullsRuntime = {
+      ...runtime({
+        open: [
+          { number: 52, headRef: 'feature-x', headSha: 'a'.repeat(40) },
+          { number: 41, headRef: 'other', headSha: 'b'.repeat(40), draft: true },
+          // An older daemon's listing carries no commit; nothing can be said about it.
+          { number: 7, headRef: 'old' },
+        ],
+      }),
+      observed: (snapshot) => void seen.push(snapshot),
+    };
+    const adapter = new GitHubPullsAdapter(binding({ maxPulls: 1 }), deps(), rt);
+    await adapter.ensureAuth();
+    await adapter.listScopes();
+    expect(seen).toEqual([]);
+    await adapter.close();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      projectId: 'p1',
+      bindingId: 'pulls-binding',
+      repoLabel: 'bendyline/gezel',
+      complete: true,
+      corpusDir: 'data/github-pulls',
+      mirrored: [52],
+      pulls: [
+        { number: 52, headSha: 'a'.repeat(40), draft: false, title: 'PR 52' },
+        { number: 41, headSha: 'b'.repeat(40), draft: true, title: 'PR 41' },
+      ],
+    });
+
+    // A pass that never listed has nothing to report, and neither does a
+    // watcher that throws stop the pass from closing.
+    await adapter.close();
+    expect(seen).toHaveLength(1);
+    const noisy = new GitHubPullsAdapter(binding(), deps(), {
+      ...rt,
+      observed: () => {
+        throw new Error('watcher failed');
+      },
+    });
+    await noisy.ensureAuth();
+    await noisy.listScopes();
+    await expect(noisy.close()).resolves.toBeUndefined();
   });
 
   it('emits an overview record plus one record per changed file', async () => {
@@ -447,11 +538,12 @@ describe('GitHubPullsAdapter', () => {
         patch: '@@ -1 +1 @@\n+x',
       });
       let files = [file('src/a.ts'), file('src/b.ts'), file('src/c.ts')];
+      let updatedAt = '2026-08-10T00:00:00Z';
       const pass = async (cursor: unknown) =>
         syncWithAdapter(
           new GitHubPullsAdapter(binding(), env.deps(), {
             ...runtime(),
-            ...{ prs: { ...runtime({ files }).prs } },
+            ...{ prs: { ...runtime({ files, updatedAt }).prs } },
           }),
           {
             storageDir: env.artifactsDir,
@@ -465,8 +557,9 @@ describe('GitHubPullsAdapter', () => {
       const first = await pass(undefined);
       const second = await pass(first.cursor);
       expect((await readCorpus(env.artifactsDir, 'data/prs')).length).toBe(4);
-      // A force-push drops b.ts from the pull request.
+      // A force-push drops b.ts from the pull request, and moves its timestamp.
       files = [file('src/a.ts'), file('src/c.ts')];
+      updatedAt = '2026-08-10T01:00:00Z';
       let cursor = second.cursor;
       for (let i = 0; i < 3; i++) cursor = (await pass(cursor)).cursor;
       const titles = (await readCorpus(env.artifactsDir, 'data/prs')).map((r) => r.path);
@@ -503,6 +596,7 @@ describe('launch prep', () => {
     const result = await prep!({
       project: project(),
       binding: { id: 'pulls-binding', type: 'github-pulls', corpusDir: 'data/github-pulls' },
+      need: { typeId: 'github-pulls' },
       params: {},
       sync: async (bindingId, opts) => {
         synced.push({
@@ -531,6 +625,7 @@ describe('launch prep', () => {
       prep!({
         project: project(),
         binding: { id: 'pulls-binding', type: 'github-pulls', corpusDir: 'data/github-pulls' },
+        need: { typeId: 'github-pulls' },
         params: {},
         sync: async () => ({
           written: 0,
@@ -552,6 +647,7 @@ describe('launch prep', () => {
       prep!({
         project: project(),
         binding: { id: 'pulls-binding', type: 'github-pulls', corpusDir: 'data/github-pulls' },
+        need: { typeId: 'github-pulls' },
         params: {},
         sync: async () => ({
           written: 1,
@@ -563,6 +659,93 @@ describe('launch prep', () => {
         }),
       }),
     ).rejects.toThrow(/Could not pull down PR #52: 1 record failed to sync/);
+  });
+
+  const syncedOk = async () => ({
+    written: 2,
+    quarantined: 0,
+    skipped: 0,
+    pruned: 0,
+    errors: 0,
+    cursor: undefined,
+  });
+
+  it('checks the pull request out for a book that asks, at the commit the API gave', async () => {
+    const asked: Array<{ ownerNum: number; number: number; headSha?: string }> = [];
+    const rt = runtime();
+    const getPullRequest = rt.prs.getPullRequest;
+    rt.prs.getPullRequest = async (p, num) => ({
+      ...(await getPullRequest(p, num)),
+      headSha: 'a'.repeat(40),
+    });
+    registerGitHubPullsAdapters({
+      ...rt,
+      checkout: async (_project, args) => {
+        asked.push(args);
+        return { headSha: args.headSha ?? 'b'.repeat(40) };
+      },
+    });
+    const prep = connectorTaskPrepFor('github-pulls');
+    const result = await prep!({
+      project: project(),
+      binding: { id: 'pulls-binding', type: 'github-pulls', corpusDir: 'data/github-pulls' },
+      need: { typeId: 'github-pulls', checkout: true },
+      taskNum: 7,
+      params: { number: '52' },
+      sync: syncedOk,
+    });
+    expect(asked).toEqual([{ ownerNum: 7, number: 52, headSha: 'a'.repeat(40) }]);
+    expect(result.checkout).toEqual({
+      kind: 'pull-request',
+      number: 52,
+      headSha: 'a'.repeat(40),
+      ownerNum: 7,
+    });
+    expect(result.summary).toContain(`checked out at \`${'a'.repeat(12)}\``);
+
+    // A book that does not ask gets the corpus alone.
+    const plain = await prep!({
+      project: project(),
+      binding: { id: 'pulls-binding', type: 'github-pulls', corpusDir: 'data/github-pulls' },
+      need: { typeId: 'github-pulls' },
+      taskNum: 8,
+      params: { number: '52' },
+      sync: syncedOk,
+    });
+    expect(plain.checkout).toBeUndefined();
+    expect(asked).toHaveLength(1);
+  });
+
+  it('fails the launch rather than review the wrong tree when no checkout can be made', async () => {
+    registerGitHubPullsAdapters({
+      ...runtime(),
+      checkout: async () => {
+        throw new Error('git is not installed (or not on PATH).');
+      },
+    });
+    const prep = connectorTaskPrepFor('github-pulls');
+    await expect(
+      prep!({
+        project: project(),
+        binding: { id: 'pulls-binding', type: 'github-pulls', corpusDir: 'data/github-pulls' },
+        need: { typeId: 'github-pulls', checkout: true },
+        taskNum: 7,
+        params: { number: '52' },
+        sync: syncedOk,
+      }),
+    ).rejects.toThrow(/git is not installed/);
+
+    registerGitHubPullsAdapters(runtime());
+    await expect(
+      connectorTaskPrepFor('github-pulls')!({
+        project: project(),
+        binding: { id: 'pulls-binding', type: 'github-pulls', corpusDir: 'data/github-pulls' },
+        need: { typeId: 'github-pulls', checkout: true },
+        taskNum: 7,
+        params: { number: '52' },
+        sync: syncedOk,
+      }),
+    ).rejects.toThrow(/could not be checked out/);
   });
 });
 

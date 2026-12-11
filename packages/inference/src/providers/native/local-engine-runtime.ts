@@ -622,7 +622,10 @@ export class LocalEngineRuntime {
         // save: MISSED`) — the only symptom was cold prefills and a 5-second
         // drip of `unauthorized: Invalid API Key` in the engine log, ~300 per
         // trial. Resolved per call, not captured: the key is generated lazily.
-        resolveAuthToken: () => engineApiKey(),
+        // Only to an engine this daemon launched with that key: a server at
+        // `llamaCppBaseUrl` is someone else's, often on another computer, and
+        // the key is this daemon's secret, not theirs.
+        resolveAuthToken: () => (llamaProvider.isExternal ? null : engineApiKey()),
         // The ENGINE slot count (`--parallel N`), not `queue.concurrency`:
         // the queue reserves a background lane above the engine slots, so
         // on a single-slot launch it reads 2 and the adapter would bind
@@ -912,6 +915,17 @@ export class LocalEngineRuntime {
     const router = this.engineRouter ?? this.engineRouterCache;
     if (!router || !router.pool.has(makeEngineKey(provider, modelId, replicaIdx))) return false;
     return router.unloadIdle(provider, modelId, replicaIdx);
+  }
+
+  /**
+   * Apply a changed "keep model loaded" window to engines already running,
+   * pooled or singleton, without restarting them or building the router.
+   * Engines built later read the setting from config as before.
+   */
+  applyEngineIdleTimeout(idleMs: number): void {
+    const router = this.engineRouter ?? this.engineRouterCache;
+    router?.pool.applyEngineIdleTimeout(idleMs);
+    for (const provider of this.providers.values()) provider.setEngineIdleTimeout?.(idleMs);
   }
 
   /**
@@ -1216,6 +1230,7 @@ export class LocalEngineRuntime {
     };
   }> {
     let residentContextWindow: number | undefined;
+    let residentLaunch: Record<string, string | number | boolean> | undefined;
     for (const resident of this.peekResidentLocalProviders(name, modelId)) {
       const residentModel = resident.getEffectiveModelId?.();
       if (residentModel && residentModel !== modelId) continue;
@@ -1223,6 +1238,7 @@ export class LocalEngineRuntime {
       const live = prepared ?? resident.getContextWindow?.();
       if (live && Number.isFinite(live) && live > 0) {
         residentContextWindow = Math.floor(live);
+        residentLaunch = resident.engineLaunchSnapshot?.()?.diagnostics;
         break;
       }
     }
@@ -1374,15 +1390,16 @@ export class LocalEngineRuntime {
               return { bytesPerToken, fixedBytes: Math.max(0, a * scale - bytesPerToken * 8_192) };
             })()
           : undefined;
+      // A running engine keeps its launch window; price the footprint at the
+      // window shown, not at the one a fresh launch would plan.
+      const shownCtx = useResidentOr(plan.grantedCtx, plan.minimum);
       return {
-        contextWindow: useResidentOr(plan.grantedCtx, plan.minimum),
+        contextWindow: shownCtx,
         ...(plan.slots !== undefined && plan.kvBytesPerToken !== undefined
           ? {
-              plannedResidentBytes: Math.round(
-                weightsResident + plan.kvBytesPerToken * plan.grantedCtx,
-              ),
+              plannedResidentBytes: Math.round(weightsResident + plan.kvBytesPerToken * shownCtx),
               reservedResidentBytes: Math.round(
-                weightsResident + plan.kvBytesPerToken * plan.grantedCtx * plan.slots,
+                weightsResident + plan.kvBytesPerToken * shownCtx * plan.slots,
               ),
               plannedSlots: plan.slots,
               weightsResidentBytes: weightsResident,
@@ -1795,20 +1812,32 @@ export class LocalEngineRuntime {
         effectiveNumCtx,
         contextRequirement.minimumPerTurnCtxTokens,
       );
-      // Memory-aware slot count, same as the main path below. The raw tier
-      // default is what a launch would *like*; on a constrained host the
-      // ceiling is what it can actually have, and quoting the former made
-      // this branch advertise reservations the broker would never admit.
+      // A running engine is described by its own launch: the KV planner and
+      // growth can change slots and cache type, so re-deriving them here
+      // showed q8_0 at 3 chats beside an engine running f16 at 2.
+      const launchedKv =
+        typeof residentLaunch?.kvCacheType === 'string' ? residentLaunch.kvCacheType : undefined;
+      const launchedSlots =
+        typeof residentLaunch?.slots === 'number' && residentLaunch.slots > 0
+          ? Math.floor(residentLaunch.slots)
+          : undefined;
+      const residentKv = launchedKv ?? kvCacheType;
+      // Memory-aware slot count, same as the main path below, for an engine
+      // that reports no launch. The raw tier default is what a launch would
+      // *like*; on a constrained host the ceiling is what it can actually
+      // have, and quoting the former advertised reservations the broker
+      // would never admit.
       const planned = plannedFor(
         contextWindow,
-        plannedLocalEngineSlots({
-          configuredSlots,
-          ceiling: ceilingAt(contextWindow, kvCacheType),
-          tierDefault: defaultLocalEngineSlots(fastBudgetBytes),
-        }),
-        kvCacheType,
+        launchedSlots ??
+          plannedLocalEngineSlots({
+            configuredSlots,
+            ceiling: ceilingAt(contextWindow, kvCacheType),
+            tierDefault: defaultLocalEngineSlots(fastBudgetBytes),
+          }),
+        residentKv,
       );
-      const lin = kvLinearizationFor(kvCacheType);
+      const lin = kvLinearizationFor(residentKv);
       return {
         contextWindow,
         ...(planned !== undefined

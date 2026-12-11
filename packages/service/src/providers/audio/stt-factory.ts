@@ -32,6 +32,7 @@ import { WhisperCppProvider } from '@bendyline/gezel-inference/internal/provider
 import { estimateNativeLaunchMemory } from '@bendyline/gezel-inference/internal/providers/native/device-capacity';
 import { pickFreePort } from '@bendyline/gezel-inference/internal/providers/native/port';
 import {
+  MEDIA_ENGINE_IDLE_TIMEOUT_MS,
   type NativeEngineLaunch,
   NativeEngineSupervisor,
 } from '@bendyline/gezel-inference/internal/providers/native/supervisor';
@@ -111,6 +112,7 @@ export async function createSpeechToTextProvider(
       // whisper-server exposes a real /health, so the default readiness
       // path works — no readyOnAnyResponse needed unlike sd-server.
       startupTimeoutMs: 2 * 60 * 1000,
+      idleTimeoutMs: MEDIA_ENGINE_IDLE_TIMEOUT_MS,
       resolveLaunch: async () => {
         const port = cachedPort ?? (await pickFreePort());
         cachedPort = port;

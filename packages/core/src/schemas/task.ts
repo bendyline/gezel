@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MIN_TASK_DESCRIPTION_LENGTH } from '../craftbook-launch.js';
 import { TASK_EXECUTION_MODES } from '../generalist-mode.js';
+import { parseTaskRef } from '../task-ref.js';
 import { TASK_STRATEGIES } from '../task-strategy.js';
 import { TaskAssigneeSchema } from './assignee.js';
 import { CraftbookContractSchema } from './craftbook-contract.js';
@@ -516,6 +517,30 @@ export const TaskReferencesSchema = z.object({
 });
 export type TaskReferences = z.infer<typeof TaskReferencesSchema>;
 
+/**
+ * Code checked out for one run to read instead of the project's workspace.
+ * Today only a pull request's head: a review that verifies its findings in
+ * the project's own folder reads whatever branch the person has checked
+ * out, with whatever they have not committed, which is not the pull request.
+ *
+ * Holds identity only. The folder is derived from the project's repository
+ * and `ownerNum` (git/pull-checkouts.ts), so a task record never carries a
+ * path a later reader would trust.
+ */
+export const TaskCheckoutSchema = z.object({
+  kind: z.literal('pull-request'),
+  number: z.number().int().positive(),
+  /** The commit checked out. */
+  headSha: z.string().regex(/^[0-9a-f]{40,64}$/),
+  /**
+   * The task whose launch made the checkout, which names its folder. Fanout
+   * children inherit the record verbatim and read the same folder; only the
+   * owner settling removes it.
+   */
+  ownerNum: z.number().int().positive(),
+});
+export type TaskCheckout = z.infer<typeof TaskCheckoutSchema>;
+
 /* ─── Task ────────────────────────────────────────────────────────────── */
 
 /**
@@ -671,6 +696,15 @@ export const TaskSchema = z.object({
    * by callers, because it is a capability boundary, not a preference.
    */
   diffpackId: z.string().optional(),
+  /**
+   * The code this task reads in place of the project's workspace: a pull
+   * request's head, checked out read-only for the run. While set, workspace
+   * reads by this task's sessions (`read_file`, `grep_files`, `list_dir`,
+   * `stat`, `find_files`) see that tree, and workspace writes are refused.
+   * Stamped by the service at create from connector prep, never by callers,
+   * and inherited verbatim by fanout children. See `TaskCheckoutSchema`.
+   */
+  checkout: TaskCheckoutSchema.optional(),
   /**
    * Provenance for service-materialized tasks (today: project-type
    * schedule hosts). The dedup key that makes re-applying a type
@@ -1326,22 +1360,7 @@ export type UpdateTaskNoteResponse = z.infer<typeof UpdateTaskNoteResponseSchema
 
 /* ─── Helpers ─────────────────────────────────────────────────────────── */
 
-/** Build the stable `projectId/num` ref string used across UI, MCP, HTTP. */
-export function taskRef(projectId: string, num: number): string {
-  return `${projectId}/${num}`;
-}
-
-/** Parse a `projectId/num` ref. Returns null if the shape doesn't match. */
-export function parseTaskRef(ref: string): { projectId: string; num: number } | null {
-  const idx = ref.lastIndexOf('/');
-  if (idx < 0 || idx === ref.length - 1) return null;
-  const projectId = ref.slice(0, idx);
-  const numStr = ref.slice(idx + 1);
-  if (!projectId) return null;
-  const num = Number.parseInt(numStr, 10);
-  if (!Number.isFinite(num) || num <= 0 || String(num) !== numStr) return null;
-  return { projectId, num };
-}
+export { parseTaskRef, taskRef } from '../task-ref.js';
 
 /** Canonical `projectId/num` task reference accepted at API/tool boundaries. */
 export const TaskRefSchema = z.string().refine((ref) => parseTaskRef(ref) !== null, {

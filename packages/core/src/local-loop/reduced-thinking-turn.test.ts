@@ -154,6 +154,32 @@ describe('a reduced-thinking turn on llama.cpp', () => {
     }
   });
 
+  it('thinks on the whole budget first and the reduced one after each tool result', async () => {
+    setLogLevel('info');
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const { provider, session, requests } = await startSession(
+      [readCall, readCall, () => answer('Fixed.'), () => answer('Next.')],
+      4096,
+    );
+    try {
+      expect(await session.sendAndWait('Fix the bug.', { reducedStepThinking: true })).toBe(
+        'Fixed.',
+      );
+      expect(requests.map((request) => request.reasoning_budget_tokens)).toEqual([
+        4096, 1024, 1024,
+      ]);
+
+      // The next send plans again on the whole budget.
+      await session.sendAndWait('Carry on.', { reducedStepThinking: true });
+      expect(requests[3]?.reasoning_budget_tokens).toBe(4096);
+
+      const logged = stdout.mock.calls.map((call) => String(call[0])).join('');
+      expect(logged.match(/reduced thinking budget between tool steps/g)).toHaveLength(1);
+    } finally {
+      await provider.shutdown();
+    }
+  });
+
   it('leaves a model with no thinking budget alone', async () => {
     const { provider, session, requests } = await startSession(
       [() => answer('Rewritten.')],

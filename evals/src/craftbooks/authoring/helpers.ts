@@ -103,6 +103,9 @@ export async function ensureAuthoringWorker(ctx: EvalContext, name: string): Pro
   }
 }
 
+/** Per-trial state key: the worker the kickoff went to. */
+const KICKOFF_WORKER = 'authoring-kickoff-worker';
+
 /** Send the scenario kickoff directly to the authoring worker, scoped to the project. */
 export async function sendWorkerKickoff(
   ctx: EvalContext,
@@ -111,7 +114,14 @@ export async function sendWorkerKickoff(
   message: string,
 ): Promise<void> {
   await ctx.client.sendChatMessage(workerId, { message, projectId });
+  ctx.state?.set(KICKOFF_WORKER, workerId);
   ctx.log(`[authoring:setup] sent kickoff to worker ${workerId} in project ${projectId}`);
+}
+
+/** The worker this trial's kickoff went to, when the runner keeps per-trial state. */
+export function kickoffWorkerId(ctx: EvalContext): string | undefined {
+  const id = ctx.state?.get(KICKOFF_WORKER);
+  return typeof id === 'string' ? id : undefined;
 }
 
 /** Find-or-create the scenario project and return its id. */
@@ -574,8 +584,10 @@ export function unfinishedTaskFailure(args: {
   unownedStep?: { id: string; name?: string };
 }): string {
   const source = args.source ? ` (${args.source})` : '';
+  // The grader credits whichever run of the recipe completes, so the line
+  // must not claim a second task cannot count; it costs the work done so far.
   const again =
-    'Do NOT invoke the recipe again or create a second task: a new task starts the work over and does not count.';
+    'Do NOT invoke the recipe again or create a second task: a new task starts the work over from the beginning and throws away what this one has done.';
   if (args.unownedStep) {
     const step = args.unownedStep.name ?? args.unownedStep.id;
     return `task ${args.ref}${source} is waiting on its step "${step}", which no gezel owns, so nobody is working on it — assign it with assign_task({ ref: "${args.ref}", assignee: "<a gezel's name or a role>" }), which starts the step. Do not complete the step yourself. ${again}`;

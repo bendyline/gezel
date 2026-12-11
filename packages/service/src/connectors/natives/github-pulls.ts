@@ -16,11 +16,18 @@
  * model-callable fetch.
  */
 
-import type { GitHubPullComment, GitHubPullDetail, GitHubPullFile } from '@bendyline/gezel';
+import type {
+  GitHubPullComment,
+  GitHubPullDetail,
+  GitHubPullFile,
+  GitHubPullSummary,
+  RepoLookoutSnapshot,
+} from '@bendyline/gezel';
 import { createLogger, prioritizePullsForCurrentBranch } from '@bendyline/gezel';
 import type { ProjectDetail } from '@bendyline/gezel';
 import { PATCH_LINE_LEGEND, generatedFileKind, numberUnifiedPatch } from '@bendyline/gezel/checks';
-import { type GitHubPrs, filterUnifiedDiffByPath } from '../../github/prs.js';
+import { type GitHubPrs, OPEN_PULLS_LISTED, filterUnifiedDiffByPath } from '../../github/prs.js';
+import { parseGitHubUrl } from '../../github/url.js';
 import { registerNativeAdapter } from '../registry.js';
 import { assertConnectorTaskSync, registerConnectorTaskPrep } from '../task-prep.js';
 import type {
@@ -157,6 +164,21 @@ export interface GitHubPullsRuntime {
    * all" — the launch failed on every project that had never pinned one.
    */
   currentBranch(project: ProjectDetail): Promise<string | undefined>;
+  /**
+   * Told, once a pass is over, which pull requests it found open. The
+   * lookout engine compares that with what each lookout has acted on. The
+   * adapter still takes no instruction from anyone: this only reports.
+   */
+  observed?(snapshot: RepoLookoutSnapshot): void;
+  /**
+   * Check out a pull request's head for a task to read in place of its
+   * workspace (git/pull-checkouts.ts). Asked only for a craftbook whose
+   * connector need says `checkout: true`.
+   */
+  checkout?(
+    project: ProjectDetail,
+    args: { ownerNum: number; number: number; headSha?: string },
+  ): Promise<{ headSha: string }>;
 }
 
 /** What one `pr-<n>` scope resolves to; assembled once per scope per pass. */
@@ -175,6 +197,8 @@ export class GitHubPullsAdapter implements ConnectorAdapter {
   private project?: ProjectDetail;
   private readonly bundles = new Map<number, PullBundle>();
   private readonly details = new Map<number, Promise<GitHubPullDetail>>();
+  /** This pass's listing of the open pull requests, newest activity first. */
+  private listed?: GitHubPullSummary[];
 
   constructor(
     private readonly binding: ConnectorBindingRef,
@@ -200,6 +224,7 @@ export class GitHubPullsAdapter implements ConnectorAdapter {
   async listScopes(): Promise<string[]> {
     const { project, config } = this.ready();
     const open = await this.runtime.prs.listPullRequests(project);
+    this.listed = open;
     return open.slice(0, config.maxPulls).map((p) => pullScope(p.number));
   }
 
@@ -213,9 +238,18 @@ export class GitHubPullsAdapter implements ConnectorAdapter {
     if (num === null) return { records: [], cursor: '' };
 
     // `updatedAt` is the change signal for a PR: a new commit, a force-push
-    // or a new comment moves it. It comes from the detail call alone, so an
-    // unchanged PR costs that one request and never loads its files, comments
-    // or diff.
+    // or a new comment moves it. The pass's listing already carries it, so a
+    // pull request that has not moved since its cursor costs no request of
+    // its own. A cursor still paging (`#offset`) is not finished and goes on.
+    const summary = this.listed?.find((p) => p.number === num);
+    if (summary && typeof cursor === 'string') {
+      const unchanged = `${CURSOR_SCHEMA}:${summary.updatedAt}:${summary.headRef}:`;
+      if (cursor.startsWith(unchanged) && /^\d*$/.test(cursor.slice(unchanged.length))) {
+        return { records: [], cursor };
+      }
+    }
+    // Otherwise the detail call decides, so a changed PR costs that one
+    // request before its files, comments or diff are loaded.
     const detail = await this.loadDetail(project, num);
     const signature = `${CURSOR_SCHEMA}:${detail.updatedAt}:${detail.headRef}:${detail.changedFiles ?? ''}`;
     const prior = typeof cursor === 'string' ? cursor : '';
@@ -282,6 +316,40 @@ export class GitHubPullsAdapter implements ConnectorAdapter {
   async close(): Promise<void> {
     this.bundles.clear();
     this.details.clear();
+    const listed = this.listed;
+    this.listed = undefined;
+    if (listed) this.reportOpenPulls(listed);
+  }
+
+  /**
+   * Hand the pass's listing to whoever watches the repository. Sent as the
+   * pass ends, so a mirrored pull request is on disk before a lookout points
+   * a gezel at it; a pass that failed part-way still listed truthfully.
+   */
+  private reportOpenPulls(listed: GitHubPullSummary[]): void {
+    const { project, config } = this;
+    const projectId = this.deps.projectId;
+    if (!this.runtime.observed || !project || !config || !projectId) return;
+    const repo = project.github?.url ? parseGitHubUrl(project.github.url) : null;
+    const corpusDir = project.connectors?.find((b) => b.id === this.binding.id)?.corpusDir;
+    try {
+      this.runtime.observed({
+        projectId,
+        bindingId: this.binding.id,
+        at: new Date().toISOString(),
+        repoLabel: repo ? `${repo.owner}/${repo.repo}` : 'the repository',
+        pulls: listed.flatMap((p) =>
+          p.headSha
+            ? [{ number: p.number, headSha: p.headSha, draft: p.draft, title: p.title }]
+            : [],
+        ),
+        complete: listed.length < OPEN_PULLS_LISTED,
+        corpusDir: corpusScopeRoot(corpusDir),
+        mirrored: listed.slice(0, config.maxPulls).map((p) => p.number),
+      });
+    } catch (err) {
+      log.warn(`github-pulls: could not report the open pull requests: ${err}`);
+    }
   }
 
   private ready(): { project: ProjectDetail; config: GitHubPullsConfig } {
@@ -554,6 +622,20 @@ export async function resolveLaunchPullNumber(
   );
 }
 
+/**
+ * The artifact-relative folder a binding's pull requests are mirrored under.
+ * `corpusDir` already carries the `data/` prefix (resolveCorpusDir).
+ *
+ * Model-facing artifact paths are always relative to the artifact root. The
+ * MCP layer still strips a legacy `artifacts/` prefix for persisted tasks,
+ * but emitting that storage-label prefix here taught models to use the
+ * workspace reader on a path that looked like an ordinary directory.
+ */
+function corpusScopeRoot(corpusDir: string | undefined): string {
+  const dir = corpusDir ?? 'data/github-pulls';
+  return dir.startsWith('data/') ? dir : `data/${dir}`;
+}
+
 /** Register the GitHub Pulls native adapter and its launch-time prep. */
 export function registerGitHubPullsAdapters(runtime: GitHubPullsRuntime): void {
   registerNativeAdapter('github-pulls', async (binding, deps) =>
@@ -579,16 +661,27 @@ export function registerGitHubPullsAdapters(runtime: GitHubPullsRuntime): void {
     assertConnectorTaskSync(result, `PR #${num}`);
     // `corpusScope` is the path the craftbook's step prompts and gate
     // checks interpolate, so a recipe never hard-codes the corpus name.
-    // `corpusDir` already carries the `data/` prefix (resolveCorpusDir).
-    const corpusDir = ctx.binding.corpusDir ?? 'data/github-pulls';
-    // Model-facing artifact paths are always relative to the artifact root.
-    // The MCP layer still strips a legacy `artifacts/` prefix for persisted
-    // tasks, but emitting that storage-label prefix here taught models to use
-    // the workspace reader on a path that looked like an ordinary directory.
-    const corpusScope = `${corpusDir.startsWith('data/') ? corpusDir : `data/${corpusDir}`}/${scope}`;
+    const corpusScope = `${corpusScopeRoot(ctx.binding.corpusDir)}/${scope}`;
+    const summary = `PR #${num} → \`${corpusScope}/\` (${result.written} record(s) written)`;
+    if (!ctx.need.checkout) return { params: { number: String(num), corpusScope }, summary };
+
+    // The book verifies in the code itself, so it gets the pull request's
+    // head rather than the person's checkout. A launch that cannot check it
+    // out fails here, typed: a review reading the wrong tree would cite
+    // lines that are not in the pull request.
+    if (!runtime.checkout || ctx.taskNum === undefined) {
+      throw new Error(`PR #${num} could not be checked out on this computer.`);
+    }
+    const detail = await runtime.prs.getPullRequest(ctx.project, num);
+    const { headSha } = await runtime.checkout(ctx.project, {
+      ownerNum: ctx.taskNum,
+      number: num,
+      ...(detail.headSha ? { headSha: detail.headSha } : {}),
+    });
     return {
       params: { number: String(num), corpusScope },
-      summary: `PR #${num} → \`${corpusScope}/\` (${result.written} record(s) written)`,
+      summary: `${summary}; checked out at \`${headSha.slice(0, 12)}\` for workspace reads`,
+      checkout: { kind: 'pull-request', number: num, headSha, ownerNum: ctx.taskNum },
     };
   });
 }

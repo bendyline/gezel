@@ -10,6 +10,7 @@ import type {
 } from '@bendyline/gezel-inference/internal/providers/mlx/models';
 import { decideAutoInstall } from '../providers/recognition/auto-install.js';
 import type { RecognitionManager } from '../providers/recognition/manager.js';
+import { fileInstallJournal, pendingInstallsPath } from './install-journal.js';
 
 const log = createLogger('models');
 
@@ -68,18 +69,45 @@ export function buildChatModelInstallRegistries(opts: {
     engine: 'llama-cpp',
     run: (id, o) => runGgufInstallWithCompanion(id, o, opts),
     onDone: (id) => opts.onDone('llama-cpp', id),
+    journal: fileInstallJournal(pendingInstallsPath(opts.home, 'llama-cpp')),
   });
   const ds4: GgufInstallRegistry = new ChatModelInstallRegistry({
     engine: 'ds4',
     run: (id, o) => opts.ds4Models.install(id, o),
     onDone: (id) => opts.onDone('ds4', id),
+    journal: fileInstallJournal(pendingInstallsPath(opts.home, 'ds4')),
   });
   const mlx: MlxChatInstallRegistry = new ChatModelInstallRegistry({
     engine: 'mlx',
     run: (id, o) => opts.mlxModels.install(id, o),
     onDone: (id) => opts.onDone('mlx', id),
+    journal: fileInstallJournal(pendingInstallsPath(opts.home, 'mlx')),
   });
   return { llamaCpp, ds4, mlx };
+}
+
+/** How long after startup an interrupted download resumes, leaving boot to finish first. */
+const RESUME_INSTALLS_DELAY_MS = 20_000;
+
+/**
+ * Resume the downloads the app quit in the middle of, a little after startup.
+ * Returns a cancel for shutdown.
+ */
+export function resumeInterruptedInstallsSoon(registries: ChatModelInstallRegistries): () => void {
+  const timer = setTimeout(() => {
+    const resumes = [
+      () => registries.llamaCpp.resumeJournaled(),
+      () => registries.ds4.resumeJournaled(),
+      () => registries.mlx.resumeJournaled(),
+    ];
+    for (const resume of resumes) {
+      void resume().catch((err) =>
+        log.warn(`could not resume interrupted installs: ${String(err)}`),
+      );
+    }
+  }, RESUME_INSTALLS_DELAY_MS);
+  timer.unref?.();
+  return () => clearTimeout(timer);
 }
 
 async function* runGgufInstallWithCompanion(

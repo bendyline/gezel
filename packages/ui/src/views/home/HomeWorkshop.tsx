@@ -365,13 +365,24 @@ export function HomeWorkshop({
   useEffect(() => {
     refreshStatus();
   }, [refreshStatus]);
+  // An answered question or a task that moved can settle what the report is
+  // about; the daemon says so (`settledSince`). Coalesced: a running task
+  // sends many events.
+  const statusRecheck = useRef<number | undefined>(undefined);
+  const recheckStatus = useCallback(() => {
+    window.clearTimeout(statusRecheck.current);
+    statusRecheck.current = window.setTimeout(refreshStatus, 1500);
+  }, [refreshStatus]);
+  useEffect(() => () => window.clearTimeout(statusRecheck.current), []);
   useAllChatEvents(({ event: ev }) => {
     if (ev.type === 'question_asked' || ev.type === 'question_answered') {
       refreshQuestions();
+      if (ev.type === 'question_answered') recheckStatus();
       return;
     }
     if (ev.type === 'task_event') {
       refreshTasks();
+      recheckStatus();
       return;
     }
     if (ev.type !== 'meester_status') return;
@@ -386,6 +397,7 @@ export function HomeWorkshop({
   // Staleness decay: an old report falls back to the plain time-of-day
   // greeting rather than greeting the user with last week's news.
   const statusReport = useMemo(() => freshStatusReport(status?.report), [status]);
+  const statusOutOfDate = (status?.settledSince ?? 0) > 0;
 
   // Last night's review — the "Night shift" tab appears only while the
   // window's end is recent (~12h) and the shift actually did something.
@@ -543,6 +555,7 @@ export function HomeWorkshop({
             onLeaveStartupReading={() => setStartupReading(undefined)}
             onTabChange={selectTab}
             statusReport={statusReport}
+            statusOutOfDate={statusOutOfDate}
             statusRunning={statusRunning}
             onRunStatusReport={runtimeCapabilities().background ? runStatusReport : undefined}
             nightReview={nightReview}

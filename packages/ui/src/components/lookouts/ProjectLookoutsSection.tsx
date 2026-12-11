@@ -39,8 +39,24 @@ function conditionWords(lookout: Lookout): string {
       return `a new page${c.pathPrefix ? ` under ${c.pathPrefix}` : ''}`;
     case 'text-appears':
       return `“${c.text}” appearing${c.pathPrefix ? ` under ${c.pathPrefix}` : ''}`;
+    case 'pull-request': {
+      const what =
+        c.events.length > 1
+          ? 'a new pull request or new commits'
+          : c.events[0] === 'updated'
+            ? 'new commits on a pull request'
+            : 'a new pull request';
+      return `${what}${c.includeDrafts ? ', drafts too' : ''}`;
+    }
   }
 }
+
+/** Whose words a firing's quoted line is, by what the lookout follows. */
+const SUMMARY_LEAD: Record<Lookout['source']['kind'], string> = {
+  camera: 'The camera’s model saw:',
+  website: 'On the page:',
+  repo: 'On GitHub:',
+};
 
 function sentence(lookout: Lookout, cameraName: string): string {
   const actions = lookout.actions.map((a) =>
@@ -50,7 +66,7 @@ function sentence(lookout: Lookout, cameraName: string): string {
     actions.length <= 1
       ? (actions[0] ?? '')
       : `${actions.slice(0, -1).join(', ')} and ${actions[actions.length - 1]}`;
-  const verb = lookout.source.kind === 'website' ? 'has' : 'sees';
+  const verb = lookout.source.kind === 'camera' ? 'sees' : 'has';
   return `When ${cameraName} ${verb} ${conditionWords(lookout)}, ${then}.`;
 }
 
@@ -94,7 +110,8 @@ function FiringFrame({ projectId, path }: { projectId: string; path: string }) {
 /**
  * The project's lookouts: what each one watches for and does, when it last
  * acted and why anything was held, and the sentence builder to add one.
- * Shown once the project has a camera.
+ * Shown once the project has something a lookout can follow: a camera, a
+ * website, or its pull requests.
  */
 export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
   const [data, setData] = useState<LookoutListResponse | null>(null);
@@ -119,6 +136,9 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
         websites: connectors.bindings
           .filter((b) => b.type === 'website')
           .map((b) => ({ id: b.id, name: b.displayName || 'Website' })),
+        repos: connectors.bindings
+          .filter((b) => b.type === 'github-pulls')
+          .map((b) => ({ id: b.id, name: b.displayName || 'Pull requests' })),
         mailAccounts: connectors.bindings
           .filter((b) => b.type.startsWith('mail-'))
           .map((b) => ({ id: b.id, name: b.displayName || b.type })),
@@ -139,6 +159,7 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
       setChoices((current) => ({
         cameras: current?.cameras ?? [],
         websites: current?.websites ?? [],
+        repos: current?.repos ?? [],
         mailAccounts: current?.mailAccounts ?? [],
         gezels: (g.gezels as Array<{ id: string; name: string }>).map((x) => ({
           id: x.id,
@@ -188,15 +209,18 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
   };
 
   if (!data || !choices) return null;
-  if (choices.cameras.length === 0 && choices.websites.length === 0 && data.lookouts.length === 0) {
-    return null;
-  }
+  const canFollow =
+    choices.cameras.length > 0 || choices.websites.length > 0 || choices.repos.length > 0;
+  if (!canFollow && data.lookouts.length === 0) return null;
 
   const cameraName = (id: string) =>
     choices.cameras.find((c) => c.id === id)?.name ??
     choices.websites.find((c) => c.id === id)?.name ??
+    choices.repos.find((c) => c.id === id)?.name ??
     'the camera';
   const nameOf = (id: string) => data.lookouts.find((l) => l.id === id)?.name ?? 'A lookout';
+  const summaryLead = (lookoutId: string) =>
+    SUMMARY_LEAD[data.lookouts.find((l) => l.id === lookoutId)?.source.kind ?? 'camera'];
 
   const row = (lookout: LookoutWithStatus) => {
     const snoozed = lookout.snoozedUntil && Date.parse(lookout.snoozedUntil) > Date.now();
@@ -321,7 +345,7 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
     <section className="settings-section lookouts-section" aria-labelledby="project-lookouts-title">
       <div className="gz-mail-header">
         <h3 id="project-lookouts-title">Lookouts</h3>
-        {editing !== 'new' && (choices.cameras.length > 0 || choices.websites.length > 0) ? (
+        {editing !== 'new' && canFollow ? (
           <button type="button" onClick={() => setEditing('new')}>
             Add a lookout
           </button>
@@ -349,7 +373,9 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
         <p className="muted">
           {choices.cameras.length > 0
             ? 'Tell a camera what to keep a lookout for and what to do when it sees it: play a sound, tell you, or have Gezel follow up.'
-            : 'Tell Gezel what to watch for on a site, such as a page that changed, a new page or words that appear, and what to do then: play a sound, tell you, or have Gezel follow up.'}
+            : choices.websites.length > 0
+              ? 'Tell Gezel what to watch for on a site, such as a page that changed, a new page or words that appear, and what to do then: play a sound, tell you, or have Gezel follow up.'
+              : 'Tell Gezel what to do when a pull request opens or gets new commits: tell you, have someone on the crew look, or run a plan such as a review.'}
         </p>
       ) : (
         <ul className="settings-list">{data.lookouts.map(row)}</ul>
@@ -392,7 +418,9 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
                     </span>
                   </div>
                   {f.summary ? (
-                    <div className="small muted">The camera's model saw: “{f.summary}”</div>
+                    <div className="small muted">
+                      {summaryLead(f.lookoutId)} “{f.summary}”
+                    </div>
                   ) : null}
                   <div className="small">
                     {f.interrupted ? 'Interrupted when Gezel stopped.' : outcomeWords(f)}

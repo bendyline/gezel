@@ -42,11 +42,16 @@ export const BUILTIN_TOOLSETS: BuiltinToolsetGroup[] = [
     id: 'workspace-fs-read',
     name: 'Workspace File Reading',
     description:
-      "Read, list, search, and diff files in the project workspace, and retrieve a referenced tracked issue's durable metadata. Mirrors Node's `fs` reads plus content/glob search. Diagnose-only — pair with `workspace-fs-write` to actually mutate.",
+      "Read, list, search, and diff files in the project workspace, look at its pictures, and retrieve a referenced tracked issue's durable metadata. Mirrors Node's `fs` reads plus content/glob search. Diagnose-only — pair with `workspace-fs-write` to actually mutate.",
+    // Looking at a picture in the folder is a read. With the reader only in
+    // `images`, a Builder asked what a chess board showed had no way to see
+    // it (Terminal-Bench chess-best-move, 2026-12-08). A session whose model
+    // cannot see images has it withheld by its provider.
     tools: [
       'list_dir',
       'read_file',
       'read_files',
+      'read_image_as_base64',
       'stat',
       'validate',
       'grep_files',
@@ -180,6 +185,20 @@ export const BUILTIN_TOOLSETS: BuiltinToolsetGroup[] = [
     tools: ['list_web_pages', 'read_web_page', 'request_web_page'],
   },
   {
+    id: 'live-pages',
+    name: 'Signed-in Sites',
+    description:
+      'Look around and click on a site the person signed in to and switched on for acting, as them. Anything that would send or change something on the site waits for the person to allow it.',
+    tools: [
+      'open_live_page',
+      'read_live_page',
+      'click_live_page',
+      'type_live_page',
+      'choose_live_page',
+      'close_live_page',
+    ],
+  },
+  {
     id: 'data-tables',
     name: 'Data Tables',
     description:
@@ -306,8 +325,11 @@ export const BUILTIN_TOOLSETS: BuiltinToolsetGroup[] = [
     id: 'code-execution',
     name: 'Code Execution',
     description:
-      'Run Node scripts, npm install, run package scripts, invoke npx. Sandboxed to the project workspace.',
+      'Run Node scripts, npm install, run package scripts, invoke npx. Sandboxed to the project workspace. Where the security settings let gezels run commands as you (Unrestricted), also run shell commands (`run_command`, with `read_command_output` and `stop_command` for those left running).',
     tools: [
+      'run_command',
+      'read_command_output',
+      'stop_command',
       'run_nodejs_script',
       'derive_file',
       'npm_install',
@@ -442,5 +464,8 @@ export const BUILTIN_TOOLSETS: BuiltinToolsetGroup[] = [
 
 /** Built-in tool name → the group that carries it. */
 export const BUILTIN_TOOL_TO_GROUP = new Map<string, BuiltinToolsetGroup>(
-  BUILTIN_TOOLSETS.flatMap((g) => g.tools.map((toolName) => [toolName, g] as const)),
+  // A tool in two groups (`read_image_as_base64`) belongs to the first.
+  [...BUILTIN_TOOLSETS]
+    .reverse()
+    .flatMap((g) => g.tools.map((toolName) => [toolName, g] as const)),
 );

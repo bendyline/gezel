@@ -11,6 +11,86 @@ describe('ToolRepeatTracker', () => {
     expect(r.output).toBe('file contents...');
   });
 
+  it('lets a command rerun after each edit, and stops one whose output never changes', () => {
+    const t = new ToolRepeatTracker();
+    const args = { command: 'cd /app && python3 check.py' };
+    for (let attempt = 1; attempt <= 6; attempt += 1) {
+      const r = t.recordCall(
+        'run_command',
+        args,
+        `✗ $ cd /app && python3 check.py failed (exit 1)\nstdout:\n${attempt} rows recovered`,
+      );
+      expect(r.shouldAbort).toBe(false);
+      expect(r.output).not.toContain('[runtime]');
+    }
+
+    const stuck = new ToolRepeatTracker();
+    const same = '✓ $ tail -3 run.log completed (exit 0)\nstdout:\nstill sampling';
+    for (let i = 1; i <= 4; i += 1)
+      stuck.recordCall('run_command', { command: 'tail -3 run.log' }, same);
+    expect(stuck.recordCall('run_command', { command: 'tail -3 run.log' }, same).shouldAbort).toBe(
+      true,
+    );
+  });
+
+  it('lets a file be read back after each edit, and stops rereading an unchanged one', () => {
+    const t = new ToolRepeatTracker();
+    for (let edit = 1; edit <= 6; edit += 1) {
+      const r = t.recordCall('read_file', { path: 'eigen.c' }, `1→/* revision ${edit} */`);
+      expect(r.shouldAbort).toBe(false);
+    }
+    const same = new ToolRepeatTracker();
+    for (let i = 1; i <= 4; i += 1) same.recordCall('read_file', { path: 'eigen.c' }, '1→int x;');
+    expect(same.recordCall('read_file', { path: 'eigen.c' }, '1→int x;').shouldAbort).toBe(true);
+  });
+
+  it('starts over on a read whose earlier results were taken out of view', () => {
+    const t = new ToolRepeatTracker();
+    const read = () => t.recordCall('read_file', { path: 'lib/text.js' }, '1→function wrap() {}');
+    for (let i = 1; i <= 4; i += 1) read();
+    t.forget(t.keyFor('read_file', { path: 'lib/text.js' }, '1→function wrap() {}'));
+    expect(read()).toMatchObject({ count: 1, shouldAbort: false });
+    // Other keys keep their counts.
+    expect(t.keyFor('read_file', { path: 'lib/text.js' }, 'other')).not.toBe(
+      t.keyFor('read_file', { path: 'lib/text.js' }, '1→function wrap() {}'),
+    );
+  });
+
+  it('forgets a call only once every result it showed was condensed or folded away', () => {
+    const t = new ToolRepeatTracker();
+    const args = { path: 'lib/text.js' };
+    const out = '1→function wrap() {}';
+    const key = t.keyFor('read_file', args, out);
+    const messages: Array<{ role: string; content: string }> = [];
+    const readAndShow = () => {
+      t.forgetIfOutOfView(key, messages);
+      const result = t.recordCall('read_file', args, out);
+      const message = { role: 'tool', content: result.output };
+      messages.push(message);
+      t.noteShown(key, message);
+      return result;
+    };
+    readAndShow();
+    readAndShow();
+    // Both results still in view: the third read counts.
+    expect(readAndShow().count).toBe(3);
+
+    // Condense two of them and fold the third out: nothing is in view.
+    messages[0]!.content = '[condensed]';
+    messages[1]!.content = '[condensed]';
+    messages.splice(2, 1);
+    expect(readAndShow().count).toBe(1);
+
+    // One result in view again: counting resumes from there.
+    expect(readAndShow().count).toBe(2);
+
+    // A key never shown keeps its count.
+    const other = t.keyFor('list_dir', { path: '.' }, 'a\nb');
+    t.recordCall('list_dir', { path: '.' }, 'a\nb');
+    t.forgetIfOutOfView(other, []);
+    expect(t.recordCall('list_dir', { path: '.' }, 'a\nb').count).toBe(2);
+  });
+
   it('passes the second call through with count=2, no warning', () => {
     const t = new ToolRepeatTracker();
     t.recordCall('read_file', { path: 'package.json' }, 'contents');
@@ -102,6 +182,23 @@ describe('ToolRepeatTracker', () => {
     t.recordCall('write_file', { path: 'script.js', content: 'four' }, 'wrote');
     const hard = t.recordCall('write_file', { path: 'script.js', content: 'five' }, 'wrote');
     expect(hard.count).toBe(5);
+    expect(hard.shouldAbort).toBe(true);
+  });
+
+  it('counts a rewrite after running the file as a new iteration', () => {
+    const t = new ToolRepeatTracker();
+    for (let i = 0; i < 6; i += 1) {
+      const wrote = t.recordCall('write_file', { path: 'user.cpp', content: `v${i}` }, 'wrote');
+      expect(wrote.count).toBe(1);
+      t.recordCall('run_command', { command: 'g++ user.cpp && ./a.out' }, `exit ${i}`);
+    }
+    t.recordCall('write_file', { path: 'user.cpp', content: 'blind 1' }, 'wrote');
+    t.recordCall('write_file', { path: 'user.cpp', content: 'blind 2' }, 'wrote');
+    const soft = t.recordCall('write_file', { path: 'user.cpp', content: 'blind 3' }, 'wrote');
+    expect(soft.count).toBe(3);
+    expect(soft.output).toContain('Stop re-writing');
+    t.recordCall('write_file', { path: 'user.cpp', content: 'blind 4' }, 'wrote');
+    const hard = t.recordCall('write_file', { path: 'user.cpp', content: 'blind 5' }, 'wrote');
     expect(hard.shouldAbort).toBe(true);
   });
 
@@ -621,6 +718,17 @@ describe('ToolRepeatTracker', () => {
       expect(msg, `${tool} should hit write-loop branch`).toContain('already written');
       expect(msg, `${tool} should drop "Stop re-reading"`).not.toContain('Stop re-reading');
     }
+  });
+
+  it('offers running the file after a write loop when a run tool is wired', () => {
+    const msg = ToolRepeatTracker.buildAbortMessage({
+      providerLabel: 'llama.cpp',
+      toolName: 'make_dir',
+      count: 5,
+      registeredTools: ['make_dir', 'write_artifact', 'run_command', 'set_task_status'],
+    });
+    expect(msg).toContain('run it');
+    expect(msg).toContain('`run_command`');
   });
 
   it('routes source write_file + replace_in_file loops to a full-source corrective', () => {

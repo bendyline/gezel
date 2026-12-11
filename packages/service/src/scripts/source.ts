@@ -197,4 +197,4 @@ export {
   validateCraftbookScripts,
   craftbookScriptErrors,
   scaffoldScript,
-} from '@bendyline/gezel-script-runtime/source';
+} from './script-runtime-lazy.js';

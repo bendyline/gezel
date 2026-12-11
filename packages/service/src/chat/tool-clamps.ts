@@ -112,6 +112,9 @@ export async function scenarioFileRepairConstraintActive(
   gezel: GezelDetail,
   pendingUserText?: string,
 ): Promise<boolean> {
+  // The clamp ends the turn after the write for a validator to answer; an
+  // unattended run has none, so the ending would end the run.
+  if (record.unattended) return false;
   const latestUserMessage = pendingUserText ?? latestUserMessageContent(record.messages);
   let hasToolsetOverride = false;
   try {
@@ -136,6 +139,9 @@ export async function directFileWorkConstraintActive(
   gezel: GezelDetail,
   pendingUserText?: string,
 ): Promise<boolean> {
+  // The clamp ends the turn after the write for a validator to answer; an
+  // unattended run has none, so the ending would end the run.
+  if (record.unattended) return false;
   const latestUserMessage = pendingUserText ?? latestUserMessageContent(record.messages);
   let hasToolsetOverride = false;
   try {

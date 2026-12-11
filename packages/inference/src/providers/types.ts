@@ -72,6 +72,20 @@ export interface SessionOpts {
   /** Reasoning effort level — only honored by models that advertise support. */
   reasoningEffort?: string;
   /**
+   * For a caller that switched thinking off and capped its reply: thinking a
+   * model's template cannot stop (Inkling 2 Mini, LFM2.5-24B) may take up to
+   * this many tokens outside that cap, so the cap stays the reply's. Honored by
+   * llama-cpp; other providers ignore it.
+   */
+  reasoningAllowanceTokens?: number;
+  /**
+   * The caller's reply cap is for the visible reply: a capped request that
+   * leaves thinking on gets the model's thinking budget outside the cap.
+   * Set by the `/v1` chat route; llama-cpp and mlx honor it, other providers
+   * ignore it.
+   */
+  thinkingOutsideReplyCap?: boolean;
+  /**
    * OpenAI only: pre-seed the session with a `previous_response_id` so the
    * next turn continues a server-side conversation instead of starting fresh.
    */
@@ -827,6 +841,12 @@ export interface LLMProvider {
    * `/api/system/diagnostics` `localEngines` and Settings → About.
    */
   engineLaunchSnapshot?(): EngineLaunchSnapshot | undefined;
+  /**
+   * Apply a new "keep model loaded" window to the provider's live engine
+   * without restarting it. Supervised native providers delegate to their
+   * supervisor; others have nothing to change.
+   */
+  setEngineIdleTimeout?(idleMs: number): void;
   /**
    * Broker-ledger reservation this provider's engine actually needs:
    * resident weights plus KV at the granted context window and cache

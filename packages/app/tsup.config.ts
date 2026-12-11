@@ -2,8 +2,26 @@ import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'tsup';
+import {
+  CORE_VERSION_SOURCE,
+  readCoreVersionStamp,
+  releaseStampFromEnv,
+} from '../../scripts/core-version-stamp.mjs';
+
+/**
+ * Core's `GEZEL_VERSION`, for main.ts. It lives in core's browser.ts, the
+ * file the release stamp rewrites, and importing it from the root would load
+ * every schema into Electron's main process (docs/footprint.md).
+ */
+function coreVersion(): string {
+  const stamped = releaseStampFromEnv(process.env)?.version;
+  if (stamped) return stamped;
+  const source = readFileSync(resolve(__dirname, '..', '..', CORE_VERSION_SOURCE), 'utf8');
+  return readCoreVersionStamp(source).version ?? '0.0.0';
+}
 
 export default defineConfig({
+  define: { __GEZEL_CORE_VERSION__: JSON.stringify(coreVersion()) },
   entry: {
     main: 'src/main.ts',
     // Install-time CLI invoked by per-platform installers (NSIS / PKG

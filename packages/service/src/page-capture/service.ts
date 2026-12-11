@@ -7,14 +7,13 @@
  * emergency stop and shutdown stop captures mid-page.
  */
 
-import { type ChildProcess, spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import type { ChildProcess } from 'node:child_process';
+import { mkdtemp, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createAwakeTimeout, createLogger } from '@bendyline/gezel';
 import { findServiceBundleResource } from '@bendyline/gezel-inference/internal/utils/service-worker-entry';
-import { playwrightBrowsersDir } from '@bendyline/gezel/paths';
-import { browserScriptEnv } from '../sandbox/runner.js';
+import { ActingBrowserSession, type ActingSessionOptions } from '../page-act/session.js';
 import type { WorkerReply, WorkerRequest } from './capture-worker.js';
 import {
   DEFAULT_PAGE_NETWORK_BUDGET,
@@ -33,6 +32,7 @@ import {
   type PageCapturer,
   type StorageStateLike,
 } from './types.js';
+import { spawnBrowserWorker } from './worker-process.js';
 
 const log = createLogger('page-capture');
 
@@ -56,11 +56,48 @@ export interface PageCaptureServiceOptions {
 
 /** A sign-in window the person drives. */
 export interface SignInWindow {
+  /** The person closed it themselves. */
   readonly windowClosed: boolean;
+  /** Still running: not closed by anyone and not stopped. */
+  readonly isOpen: boolean;
   currentUrl(): Promise<string | undefined>;
   storageState(): Promise<StorageStateLike | undefined>;
+  /** Hosts pages on the connection's sites loaded from, so far. */
+  learnedHosts(): Promise<string[]>;
   close(): Promise<void>;
 }
+
+/** What a window had when the person closed it themselves. */
+export interface ClosedWindowState {
+  /** Its cookies as of its last main-frame navigation; local storage is lost. */
+  cookies?: unknown[];
+  hosts: string[];
+}
+
+export interface OpenWindowOptions {
+  startUrl: string;
+  /** The host the window is for, named on its first page. */
+  host: string;
+  privateHosts: readonly string[];
+  /** The connection's own hosts, for learning the others its pages use. */
+  scopeHosts?: readonly string[];
+  /** A saved sign-in to open with: the window opens signed in. */
+  storageState?: StorageStateLike;
+  /** Show the page naming Gezel and the host first (sign-in). Default true. */
+  showIntro?: boolean;
+  /**
+   * While the window is open, a capture session asking for this key is
+   * refused, so a pass and the window never use one sign-in at once.
+   */
+  leaseKey?: string;
+  /** The person closed the window themselves. */
+  onWindowClosed?: (state: ClosedWindowState) => void;
+}
+
+/** How often an open window re-checks the network setting. */
+const WINDOW_POLICY_CHECK_MS = 30_000;
+/** How long one network budget lasts in an open window. */
+const WINDOW_BUDGET_PERIOD_MS = 10 * 60_000;
 
 export interface CaptureBrowserStatus {
   available: boolean;
@@ -143,25 +180,89 @@ export class PageCaptureService implements PageCapturer {
     return { available: true };
   }
 
-  /** Kill every running capture and sign-in window now. */
+  /** Kill every running capture, sign-in window and acting session now. */
   cancelAll(reason: string): void {
     for (const s of this.live) s.kill(reason);
     for (const w of this.signIns) w.kill(reason);
+    for (const a of this.acting) a.kill(reason);
   }
 
   private readonly signIns = new Set<BrowserCaptureSession>();
+  /**
+   * One holder per connection: the person's window or a gezel's acting
+   * session. Each rotates the same sign-in's cookies, so two at once would
+   * sign each other out; a pass checks it too (`windowOpenFor`).
+   */
+  private readonly leases = new Map<
+    string,
+    { kind: 'window' | 'acting'; close(): Promise<void> }
+  >();
+  private readonly acting = new Set<ActingBrowserSession>();
+
+  /** Whether a window or an acting session holds this lease key. */
+  windowOpenFor(leaseKey: string): boolean {
+    return this.leases.has(leaseKey);
+  }
+
+  /** Who holds a lease key, if anyone. */
+  leaseHolder(leaseKey: string): 'window' | 'acting' | null {
+    return this.leases.get(leaseKey)?.kind ?? null;
+  }
 
   /**
-   * Open a visible browser window for the person to sign in to a site. Same
-   * browser, proxy and sandbox as captures; it does not take the capture
-   * slot, since a person may keep it open for minutes. Gezel sends it no
-   * input; the person drives it.
+   * Open an acting session for a gezel (ADR 0037): the same contained browser,
+   * headless, driven by the acting worker, reaching only `hosts`. Refused
+   * while the person has the connection's window open.
    */
-  async openSignIn(opts: {
-    startUrl: string;
-    host: string;
-    privateHosts: readonly string[];
-  }): Promise<SignInWindow> {
+  async openActing(
+    opts: Omit<ActingSessionOptions, 'executable' | 'home' | 'isAllowed' | 'proxyTestOptions'> & {
+      leaseKey: string;
+    },
+  ): Promise<ActingBrowserSession> {
+    if (!(await this.opts.isAllowed())) {
+      throw new CaptureUnavailableError('Acting on sites is off at this security level.');
+    }
+    if (process.env.GEZEL_CAPTURE_BROWSER === 'off') {
+      throw new CaptureUnavailableError('The browser is turned off on this computer.');
+    }
+    const holder = this.leases.get(opts.leaseKey);
+    if (holder?.kind === 'window') {
+      throw new CaptureUnavailableError(
+        'This site is open in a browser window. Ask the person to close it first.',
+      );
+    }
+    await holder?.close();
+    const executable = await (
+      this.opts.resolveBrowser ?? (() => resolveCaptureChromium(this.opts.home))
+    )();
+    if (!executable) {
+      throw new CaptureUnavailableError('The browser Gezel uses is still being set up.');
+    }
+    const { leaseKey, ...session } = opts;
+    const started = await ActingBrowserSession.start({
+      ...session,
+      executable,
+      home: this.opts.home,
+      isAllowed: this.opts.isAllowed,
+      ...(this.opts.proxyTestOptions ? { proxyTestOptions: this.opts.proxyTestOptions } : {}),
+    });
+    const lease = { kind: 'acting' as const, close: () => started.close() };
+    this.leases.set(leaseKey, lease);
+    this.acting.add(started);
+    started.onClosed = () => {
+      this.acting.delete(started);
+      if (this.leases.get(leaseKey) === lease) this.leases.delete(leaseKey);
+    };
+    return started;
+  }
+
+  /**
+   * Open a visible browser window for the person: to sign in to a site, or
+   * to use one they signed in to before. Same browser, proxy and sandbox as
+   * captures; it does not take the capture slot, since a person may keep it
+   * open for an hour. Gezel sends it no input; the person drives it.
+   */
+  async openSignIn(opts: OpenWindowOptions): Promise<SignInWindow> {
     if (!(await this.opts.isAllowed())) {
       throw new CaptureUnavailableError('Signing in to sites is off at this security level.');
     }
@@ -178,16 +279,38 @@ export class PageCaptureService implements PageCapturer {
         'The browser Gezel uses is still being set up. Try again in a few minutes.',
       );
     }
+    if (opts.leaseKey) {
+      // One window per lease: the newer one replaces the older.
+      await this.leases.get(opts.leaseKey)?.close();
+    }
     const window = await BrowserCaptureSession.start({
       executable,
-      options: { privateHosts: opts.privateHosts, browser: true, allowScriptPost: true },
+      options: {
+        privateHosts: opts.privateHosts,
+        browser: true,
+        allowScriptPost: true,
+        ...(opts.storageState ? { storageState: opts.storageState } : {}),
+      },
       home: this.opts.home,
       isAllowed: this.opts.isAllowed,
-      headed: { startUrl: opts.startUrl, host: opts.host },
+      headed: {
+        startUrl: opts.startUrl,
+        host: opts.host,
+        showIntro: opts.showIntro !== false,
+        scopeHosts: [...(opts.scopeHosts ?? [])],
+      },
       ...(this.opts.proxyTestOptions ? { proxyTestOptions: this.opts.proxyTestOptions } : {}),
     });
     this.signIns.add(window);
-    window.onClosed = () => this.signIns.delete(window);
+    const lease = { kind: 'window' as const, close: () => window.close() };
+    if (opts.leaseKey) this.leases.set(opts.leaseKey, lease);
+    window.onWindowClosed = opts.onWindowClosed ?? null;
+    window.onClosed = () => {
+      this.signIns.delete(window);
+      if (opts.leaseKey && this.leases.get(opts.leaseKey) === lease) {
+        this.leases.delete(opts.leaseKey);
+      }
+    };
     return window;
   }
 
@@ -210,6 +333,8 @@ interface Pending {
 class BrowserCaptureSession implements CaptureSession {
   readonly render = 'browser' as const;
   onClosed: (() => void) | null = null;
+  onWindowClosed: ((state: ClosedWindowState) => void) | null = null;
+  private windowTimers: ReturnType<typeof setInterval>[] = [];
   private child: ChildProcess | null = null;
   private nextId = 1;
   private readonly pending = new Map<number, Pending>();
@@ -226,8 +351,8 @@ class BrowserCaptureSession implements CaptureSession {
       home: string;
       isAllowed: () => Promise<boolean>;
       proxyTestOptions?: Pick<FilterProxyOptions, 'resolve' | 'allowLoopbackPorts'>;
-      /** A visible window for signing in, not a capture session. */
-      headed?: { startUrl: string; host: string };
+      /** A visible window a person drives, not a capture session. */
+      headed?: { startUrl: string; host: string; showIntro: boolean; scopeHosts: string[] };
     },
     private readonly proxy: FilterProxy,
     private readonly profileDir: string,
@@ -261,25 +386,45 @@ class BrowserCaptureSession implements CaptureSession {
       args.options.signal.addEventListener('abort', onAbort, { once: true });
       session.removeAbort = () => args.options.signal?.removeEventListener('abort', onAbort);
     }
+    if (args.headed) session.watchOpenWindow();
     return session;
+  }
+
+  /**
+   * An open window outlives any one request, so it re-checks what a capture
+   * checks per page. The network setting can go off without a stop reaching
+   * it; its budget renews so an hour of browsing does not run it dry; and its
+   * profile folder is touched so the stale-folder sweep leaves it alone.
+   */
+  private watchOpenWindow(): void {
+    const policy = setInterval(() => {
+      void this.args
+        .isAllowed()
+        .then((allowed) => {
+          if (!allowed) this.kill('App network was turned off');
+        })
+        .catch(() => {});
+    }, WINDOW_POLICY_CHECK_MS);
+    const period = setInterval(() => {
+      const used = this.proxy.renewBudget();
+      if (used.overBudget) {
+        log.info(
+          `browser window for ${this.args.headed?.host} hit its network budget (${used.bytes} bytes, ${used.connections} connections)`,
+        );
+      }
+      const now = new Date();
+      void utimes(this.profileDir, now, now).catch(() => {});
+    }, WINDOW_BUDGET_PERIOD_MS);
+    policy.unref();
+    period.unref();
+    this.windowTimers.push(policy, period);
   }
 
   private async launch(): Promise<void> {
     // Built only: the worker's relative imports do not resolve from source.
     const entry = findServiceBundleResource(import.meta.url, ['page-capture/capture-worker.js']);
     if (!entry) throw new Error('the capture worker is not built');
-    const env: Record<string, string> = browserScriptEnv(process.env);
-    for (const k of Object.keys(env)) {
-      if (/^(https?|all|no)_proxy$/i.test(k)) delete env[k];
-    }
-    env.PLAYWRIGHT_BROWSERS_PATH = playwrightBrowsersDir(this.args.home);
-    if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
-    const node = process.env.GEZEL_NODE_PATH || process.execPath;
-    const child = spawn(node, [entry], {
-      stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-      env,
-      windowsHide: true,
-    });
+    const child = spawnBrowserWorker(entry, this.args.home);
     this.child = child;
     child.stderr?.on('data', (d: Buffer) =>
       log.debug(`worker: ${d.toString('utf8').slice(0, 400)}`),
@@ -319,7 +464,8 @@ class BrowserCaptureSession implements CaptureSession {
             ? {
                 headed: true,
                 startUrl: this.args.headed.startUrl,
-                signInHost: this.args.headed.host,
+                ...(this.args.headed.showIntro ? { signInHost: this.args.headed.host } : {}),
+                scopeHosts: this.args.headed.scopeHosts,
               }
             : {}),
         });
@@ -343,16 +489,30 @@ class BrowserCaptureSession implements CaptureSession {
   /** The person closed the sign-in window themselves. */
   windowClosed = false;
 
+  get isOpen(): boolean {
+    return !this.closed && !this.windowClosed && this.stopReason === null;
+  }
+
   private onMessage(msg: WorkerReply): void {
     if (msg.type === 'window-closed') {
+      if (this.windowClosed) return;
       this.windowClosed = true;
+      this.onWindowClosed?.({
+        ...(msg.cookies ? { cookies: msg.cookies } : {}),
+        hosts: msg.hosts ?? [],
+      });
       return;
     }
     if (msg.type === 'opened' || msg.type === 'open-failed') {
       this.openWaiter?.resolve(msg);
       return;
     }
-    if (msg.type === 'result' || msg.type === 'storage-state' || msg.type === 'current-url') {
+    if (
+      msg.type === 'result' ||
+      msg.type === 'storage-state' ||
+      msg.type === 'current-url' ||
+      msg.type === 'learned-hosts'
+    ) {
       const p = this.pending.get(msg.id);
       if (p) {
         this.pending.delete(msg.id);
@@ -490,6 +650,14 @@ class BrowserCaptureSession implements CaptureSession {
       : undefined;
   }
 
+  async learnedHosts(): Promise<string[]> {
+    if (!this.child) return [];
+    const reply = await this.request({ type: 'learned-hosts', id: this.nextId++ }, 15_000).catch(
+      () => null,
+    );
+    return reply?.type === 'learned-hosts' ? reply.hosts : [];
+  }
+
   /** Stop now: kill the worker and refuse further captures. */
   kill(reason: string): void {
     this.stopReason = reason;
@@ -526,6 +694,7 @@ class BrowserCaptureSession implements CaptureSession {
   }
 
   private async teardown(): Promise<void> {
+    for (const t of this.windowTimers.splice(0)) clearInterval(t);
     // A browser that failed to start leaves its worker running; a host
     // without Chrome's sandbox retried hourly and piled up idle workers.
     const child = this.child;

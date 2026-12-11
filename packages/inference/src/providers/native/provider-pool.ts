@@ -1622,6 +1622,11 @@ export class ProviderPool {
    * snapshot (pid, start time, granted context) from the provider's
    * supervisor. Providers without a supervised engine contribute nothing.
    */
+  /** Give every pooled engine a new "keep model loaded" window, without a restart. */
+  applyEngineIdleTimeout(idleMs: number): void {
+    for (const entry of this.entries.values()) entry.provider.setEngineIdleTimeout?.(idleMs);
+  }
+
   engineLaunchSnapshots(): Array<{
     provider: LocalProviderName;
     modelId: string;

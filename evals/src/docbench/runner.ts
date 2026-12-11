@@ -38,6 +38,7 @@ import { chatModelInstallIdentity } from '../model-sources.ts';
 import { appleFmHelperPath } from '../providers.ts';
 import { type ReferenceModel, referenceModel, startCliEndpoint } from './cli-endpoint.ts';
 import { type PackCommand, readOutcomes, runPackTrial } from './pack.ts';
+import { dropStaleJudgements } from './stale-judgements.ts';
 
 /** The launch context: what a constrained laptop gets (`model-fit.ts`'s 32K floor). */
 export const DOCBENCH_LAUNCH_CONTEXT = 32_768;
@@ -337,6 +338,11 @@ export async function generateModel(options: GenerateOptions): Promise<GenerateR
       ...(catalogVersion ? { catalogVersion } : {}),
     };
   } finally {
+    // Also after a failed pass: the cases it did rewrite must be judged again.
+    const stale = await dropStaleJudgements(join(options.modelDir, 'cases'), started).catch(
+      () => [],
+    );
+    if (stale.length > 0) log(`dropped ${String(stale.length)} verdicts on rewritten cases`);
     if (home) {
       if (options.keepHome) log(`trial home kept at ${home}`);
       else await rm(home, { recursive: true, force: true }).catch(() => undefined);

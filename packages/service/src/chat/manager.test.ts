@@ -14,6 +14,7 @@ import {
   NOT_ENOUGH_MEMORY_MESSAGE,
 } from '@bendyline/gezel-inference/internal/providers/native/capacity-broker';
 import { MlxRuntimeStatusBus } from '@bendyline/gezel-inference/internal/python/mlx-runtime-status-bus';
+import { UNATTENDED_TOOL_ROUNDS } from '@bendyline/gezel/local-loop';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../fs/store.js';
 import type { MemoryManager } from '../memory/manager.js';
@@ -26,8 +27,12 @@ import {
   describeDelegateFailureForAsker,
 } from './consultation.js';
 import { ChatEventBus } from './events.js';
-import { ChatManager } from './manager.js';
+import { ChatManager, catchUpCandidate } from './manager.js';
 import { turnCancelReasonOf } from './turn-cancel-marker.js';
+import {
+  UNATTENDED_CUT_OFF_RECOVERIES,
+  UNATTENDED_GUARD_STOP_RECOVERIES,
+} from './unattended-guard-stop.js';
 
 describe('consultationIdleTimeoutMsForModel', () => {
   it('protects DS4 and frontier local models from too-short caller guesses', () => {
@@ -115,6 +120,22 @@ describe('resolveMlxEffectiveNumCtx', () => {
       }),
     ).toBe(32_768);
     expect(resolveMlxEffectiveNumCtx({ minViableContextTokens: 32_768 })).toBe(32_768);
+  });
+
+  it('stops the automatic window at the host ceiling but not a chosen limit', () => {
+    expect(
+      resolveMlxEffectiveNumCtx({ modelContextWindow: 262_144, automaticCeilingTokens: 65_536 }),
+    ).toBe(65_536);
+    expect(
+      resolveMlxEffectiveNumCtx({
+        modelContextWindow: 262_144,
+        configuredLimit: 131_072,
+        automaticCeilingTokens: 65_536,
+      }),
+    ).toBe(131_072);
+    expect(
+      resolveMlxEffectiveNumCtx({ modelContextWindow: 32_768, automaticCeilingTokens: 65_536 }),
+    ).toBe(32_768);
   });
 });
 
@@ -353,6 +374,243 @@ describe('ChatManager — session lifecycle', () => {
 });
 
 describe('ChatManager — send + persistence', () => {
+  it('wires a shell of its own only at Unrestricted (ADR 0039)', async () => {
+    const shellEnvOfNextSession = async () => {
+      const session = await manager.createSession({ gezelId: 'ada' });
+      mock.script('ok');
+      await manager.send(session.id, 'build it');
+      const create = mock.calls.filter((call) => call.kind === 'create').at(-1);
+      return {
+        env: create?.opts?.mcpServer?.env.GEZEL_AGENT_SHELL,
+        named: create?.opts?.toolAllowlist?.has('run_command') ?? false,
+      };
+    };
+    await store.writeConfig({
+      provider: 'copilot',
+      securityPolicy: securityPolicyForLevel('lockdown'),
+    });
+    expect(await shellEnvOfNextSession()).toEqual({ env: undefined, named: false });
+    await store.writeConfig({
+      provider: 'copilot',
+      securityPolicy: securityPolicyForLevel('connected'),
+    });
+    expect(await shellEnvOfNextSession()).toEqual({ env: undefined, named: false });
+    await store.writeConfig({
+      provider: 'copilot',
+      securityPolicy: securityPolicyForLevel('free'),
+    });
+    expect(await shellEnvOfNextSession()).toEqual({ env: '1', named: true });
+    // The switch by itself, at Lockdown otherwise (ADR 0040).
+    await store.writeConfig({
+      provider: 'copilot',
+      securityPolicy: {
+        ...securityPolicyForLevel('lockdown'),
+        level: 'custom',
+        allowAgentShell: true,
+      },
+    });
+    expect(await shellEnvOfNextSession()).toEqual({ env: '1', named: true });
+  });
+
+  it('runs an unattended session with more tool rounds, no questions, and no memory reading', async () => {
+    const session = await manager.createSession({ gezelId: 'ada', unattended: true });
+    expect((await store.getSession('ada', session.id))?.unattended).toBe(true);
+    mock.script('done');
+    await manager.send(session.id, 'build it and run the tests');
+
+    const create = mock.calls.filter((call) => call.kind === 'create').at(-1);
+    expect(create?.opts?.systemMessage).toContain('Working unattended');
+    expect(create?.opts?.toolAllowlist?.has('ask_user_question')).toBe(false);
+    expect(create?.opts?.mcpServer?.env.GEZEL_SESSION_UNATTENDED).toBe('1');
+    const send = mock.calls.filter((call) => call.kind === 'send').at(-1);
+    expect(send?.sendOpts?.maxToolRounds).toBe(UNATTENDED_TOOL_ROUNDS);
+    expect(send?.sendOpts?.unattended).toBe(true);
+
+    const summary = (await store.listSessions()).find((s) => s.id === session.id);
+    expect(summary?.unattended).toBe(true);
+    const longQuiet = Date.parse(summary!.lastActivityAt) + 30 * 60_000;
+    expect(catchUpCandidate({ ...summary!, messageCount: 4 }, longQuiet)).toBe(false);
+    expect(
+      catchUpCandidate({ ...summary!, unattended: undefined, messageCount: 4 }, longQuiet),
+    ).toBe(true);
+  });
+
+  it('carries an unattended turn past a guard stop with its corrective', async () => {
+    const guardStop = {
+      code: 'turn-aborted',
+      userMessage: 'The model got stuck repeating the same action, so the turn was stopped.',
+    };
+    const stopText =
+      '[llama.cpp] aborting — `write_file` was called for the same path `user.cpp` 5 times this turn without making progress. Stop re-writing. Hand off with `assign_task`. Validate it with `run_command`.';
+
+    const unattended = await manager.createSession({ gezelId: 'ada', unattended: true });
+    mock.scriptSendFailure(stopText, guardStop);
+    mock.script('done');
+    const reply = await manager.send(unattended.id, 'fix user.cpp');
+    expect(reply.content).toBe('done');
+    const followUp = mock.calls.filter((call) => call.kind === 'send').at(-1)?.prompt ?? '';
+    expect(followUp).toContain('The runtime stopped your last step:');
+    expect(followUp).toContain('Stop re-writing.');
+    expect(followUp).not.toContain('[llama.cpp]');
+    expect((await store.getSession('ada', unattended.id))?.lastTurnError).toBeUndefined();
+
+    for (let i = 0; i <= UNATTENDED_GUARD_STOP_RECOVERIES; i += 1) {
+      mock.scriptSendFailure(stopText, guardStop);
+    }
+    await expect(manager.send(unattended.id, 'fix it again')).rejects.toThrow('aborting');
+
+    const attended = await manager.createSession({ gezelId: 'ada' });
+    mock.scriptSendFailure(stopText, guardStop);
+    await expect(manager.send(attended.id, 'fix user.cpp')).rejects.toThrow('aborting');
+  });
+
+  it('gives an unattended run its time limit: named in the prompt, noted in the turn, stopped at the end', async () => {
+    const session = await manager.createSession({
+      gezelId: 'ada',
+      unattended: true,
+      timeLimitMs: 1_500,
+    });
+    expect((await store.getSession('ada', session.id))?.timeLimitMs).toBe(1_500);
+    mock.scriptStreamThenHang('working on it');
+    await expect(manager.send(session.id, 'build it')).rejects.toThrow();
+    const create = mock.calls.filter((call) => call.kind === 'create').at(-1);
+    expect(create?.opts?.systemMessage).toContain('for this request');
+    const send = mock.calls.filter((call) => call.kind === 'send').at(-1);
+    expect(typeof send?.sendOpts?.runtimeNote).toBe('function');
+    const saved = await store.getSession('ada', session.id);
+    expect(saved?.messages.at(-1)?.content ?? '').toContain('working on it');
+    expect(JSON.stringify(saved?.messages.at(-1) ?? {})).toContain('time limit');
+
+    // Only an unattended session takes one.
+    const watched = await manager.createSession({ gezelId: 'ada', timeLimitMs: 1_500 });
+    expect(watched.timeLimitMs).toBeUndefined();
+  });
+
+  it('carries an unattended turn past a reply cut off at the length limit', async () => {
+    const unattended = await manager.createSession({ gezelId: 'ada', unattended: true });
+    mock.scriptCutOff();
+    mock.script(
+      'Now I can see all the bugs. Let me fix them all:\n\n1. **text.js** the small words',
+    );
+    mock.script('Fixed all of them; the tests pass.');
+    const reply = await manager.send(unattended.id, 'fix the bugs in lib/');
+    expect(reply.content).toBe('Fixed all of them; the tests pass.');
+    const followUp = mock.calls.filter((call) => call.kind === 'send').at(-1)?.prompt ?? '';
+    expect(followUp).toContain('cut off at the length limit');
+    expect(followUp).toContain('Do not repeat your plan.');
+
+    // At most UNATTENDED_CUT_OFF_RECOVERIES times a send.
+    for (let i = 0; i <= UNATTENDED_CUT_OFF_RECOVERIES; i += 1) {
+      mock.scriptCutOff();
+      mock.script(`Part ${i} of the plan, then`);
+    }
+    const sendsBefore = mock.calls.filter((call) => call.kind === 'send').length;
+    await manager.send(unattended.id, 'fix the rest');
+    const sends = mock.calls.filter((call) => call.kind === 'send').length - sendsBefore;
+    expect(sends).toBe(UNATTENDED_CUT_OFF_RECOVERIES + 1);
+
+    // An attended reply that was cut off is the person's to continue.
+    const attended = await manager.createSession({ gezelId: 'ada' });
+    mock.scriptCutOff();
+    mock.script('A long answer that stops');
+    const attendedReply = await manager.send(attended.id, 'explain it all');
+    expect(attendedReply.content).toBe('A long answer that stops');
+  });
+
+  it('still nudges a reply that stops short after guard stops used their own recoveries', async () => {
+    const guardStop = {
+      code: 'turn-aborted',
+      userMessage: 'The model got stuck repeating the same action, so the turn was stopped.',
+    };
+    const stopText =
+      '[llama.cpp] aborting — `run_command` failed 5 times in a row with the same output.';
+    const unattended = await manager.createSession({ gezelId: 'ada', unattended: true });
+    for (let i = 0; i < UNATTENDED_GUARD_STOP_RECOVERIES; i += 1) {
+      mock.scriptSendFailure(stopText, guardStop);
+    }
+    mock.script('Got it. I will now read the file.');
+    mock.script('Fixed and tested.');
+    const reply = await manager.send(unattended.id, 'fix user.cpp');
+    expect(reply.content).toBe('Fixed and tested.');
+  });
+
+  it('keeps a chosen model and provider over the gezel pin and the default', async () => {
+    const openai = new MockProvider({ name: 'openai' });
+    const chosenManager = new ChatManager({
+      store,
+      events,
+      memory: noopMemory,
+      getPort: () => 0,
+      getToken: () => 'test-token',
+      home,
+      providers: [
+        ['copilot', mock],
+        ['openai', openai],
+      ],
+      catalog: new CatalogService(),
+      secrets: new FileSecretStore(home),
+    });
+    try {
+      await store.writeConfig({ provider: 'copilot', defaultModel: { openai: 'gpt-default' } });
+      const session = await chosenManager.createSession({
+        gezelId: 'ada',
+        chosenModel: { provider: 'openai', model: 'gpt-chosen' },
+        reasoningEffort: 'high',
+      });
+      expect(session).toMatchObject({
+        providerName: 'openai',
+        model: 'gpt-chosen',
+        modelSource: 'chosen',
+        reasoningEffort: 'high',
+      });
+      openai.script('done');
+      await chosenManager.send(session.id, 'hello');
+      expect(openai.calls.filter((call) => call.kind === 'send')).toHaveLength(1);
+      expect(mock.calls.filter((call) => call.kind === 'send')).toHaveLength(0);
+      expect(openai.calls.find((call) => call.kind === 'create')?.opts?.model).toBe('gpt-chosen');
+      expect(await store.getSession('ada', session.id)).toMatchObject({
+        providerName: 'openai',
+        model: 'gpt-chosen',
+        modelSource: 'chosen',
+      });
+    } finally {
+      await chosenManager.drainBackground();
+      await chosenManager.shutdown();
+    }
+  });
+
+  it('records the trajectory of a session that asked, and ends each turn', async () => {
+    const session = await manager.createSession({ gezelId: 'ada', recordTrajectory: true });
+    mock.script('done');
+    await manager.send(session.id, 'build it');
+    const send = mock.calls.filter((call) => call.kind === 'send').at(-1);
+    expect(typeof send?.sendOpts?.trace).toBe('function');
+    send?.sendOpts?.trace?.({ kind: 'message', at: 1, message: { role: 'user', content: 'late' } });
+
+    const found = await manager.sessionTrajectory(session.id, { settle: true });
+    expect(found?.record.recordTrajectory).toBe(true);
+    expect(found?.events.map((event) => event.kind)).toEqual(['turn_end', 'message']);
+    expect(found?.events[0]).toMatchObject({ outcome: 'done' });
+
+    const plain = await manager.createSession({ gezelId: 'ada' });
+    mock.script('done');
+    await manager.send(plain.id, 'hello');
+    expect(
+      mock.calls.filter((call) => call.kind === 'send').at(-1)?.sendOpts?.trace,
+    ).toBeUndefined();
+    expect((await manager.sessionTrajectory(plain.id))?.events).toEqual([]);
+  });
+
+  it('leaves an ordinary session on the ordinary tool-round cap', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    mock.script('done');
+    await manager.send(session.id, 'hello');
+    const send = mock.calls.filter((call) => call.kind === 'send').at(-1);
+    expect(send?.sendOpts?.maxToolRounds).toBeUndefined();
+    const create = mock.calls.filter((call) => call.kind === 'create').at(-1);
+    expect(create?.opts?.mcpServer?.env.GEZEL_SESSION_UNATTENDED).toBeUndefined();
+  });
+
   it('shows a submitted first message as pending while the provider session starts', async () => {
     const session = await manager.createSession({ gezelId: 'ada' });
     const received: Array<{ type: string; preview?: string }> = [];
@@ -1478,6 +1736,73 @@ describe('ChatManager — idle session release', () => {
     const reply = await manager.send(quiet.id, 'still there?');
     expect(reply.content).toBe('three');
     expect(mock.calls.some((c) => c.kind === 'resume')).toBe(true);
+  });
+
+  async function taskWithSession(status: 'active' | 'complete' | 'paused', num = 31) {
+    const now = new Date().toISOString();
+    await store.writeTask({
+      projectId: 'default',
+      num,
+      ref: `default/${num}`,
+      title: 'Weekly admin',
+      status,
+      assignee: { kind: 'gezel', gezelId: 'ada' },
+      craftbook: {
+        id: 'admin',
+        name: 'Weekly admin',
+        steps: [{ id: 'scope', name: 'Scope', createdAt: now, lastActivatedAt: now }],
+        entryStepId: 'scope',
+        createdAt: now,
+        updatedAt: now,
+      },
+      activeStepId: 'scope',
+      createdAt: now,
+      updatedAt: now,
+      createdBy: { kind: 'user' },
+    });
+    const session = await manager.createSession({ gezelId: 'ada', taskRef: `default/${num}` });
+    mock.script('done');
+    await manager.send(session.id, 'work');
+    const at = Date.parse((await store.getSession('ada', session.id))!.lastActivityAt);
+    return { session, at };
+  }
+
+  it('releases a finished task session after the short window, not the idle one', async () => {
+    const { session, at } = await taskWithSession('complete');
+    // One minute in: inside both windows.
+    expect(await manager.releaseIdleSessions(20 * 60_000, at + 60_000)).toEqual([]);
+    // Three minutes in: past the finished-pass window, well inside the idle one.
+    expect(await manager.releaseIdleSessions(20 * 60_000, at + 3 * 60_000)).toContain(session.id);
+    expect(manager.footprintCounts().cachedSessions).toBe(0);
+  });
+
+  it('keeps an active or paused task session for the full idle window', async () => {
+    for (const [num, status] of [
+      [32, 'active'],
+      [33, 'paused'],
+    ] as const) {
+      const { session, at } = await taskWithSession(status, num);
+      expect(await manager.releaseIdleSessions(20 * 60_000, at + 3 * 60_000)).not.toContain(
+        session.id,
+      );
+      await manager.deleteSession(session.id);
+    }
+  });
+
+  it('stops a terminal tool bridge that sits unused, and rebuilds it on the next use', async () => {
+    await manager.listProjectTools('default');
+    expect(manager.footprintCounts().toolBridges.projectTerminal).toBe(1);
+    expect(await manager.releaseIdleSessions(20 * 60_000, Date.now() + 60_000)).toEqual([]);
+    expect(manager.footprintCounts().toolBridges.projectTerminal).toBe(1);
+    await manager.releaseIdleSessions(20 * 60_000, Date.now() + 11 * 60_000);
+    expect(manager.footprintCounts().toolBridges.projectTerminal).toBe(0);
+    await manager.listProjectTools('default');
+    expect(manager.footprintCounts().toolBridges.projectTerminal).toBe(1);
+  });
+
+  it('builds one terminal tool bridge for two concurrent first calls', async () => {
+    await Promise.all([manager.listProjectTools('default'), manager.listProjectTools('default')]);
+    expect(manager.footprintCounts().toolBridges.projectTerminal).toBe(1);
   });
 });
 
@@ -5826,6 +6151,63 @@ describe('ChatManager — askGezelAndWait (sync consultation)', () => {
     expect(inflight.size).toBe(0);
   });
 
+  // Dec 8: the asker's bridge timed its first ask out and the asker asked
+  // again. When the first ask finally settled, its cleanup deleted the
+  // asker's entry — which by then pointed at the second target — so that
+  // target's next send lost its queue bypass and parked behind the asker
+  // waiting on it.
+  it("a stale ask's cleanup leaves the newer ask's edge from the same asker in place", async () => {
+    await store.createGezel({ name: 'Maya', role: 'Voorman' });
+    const adaSession = await manager.createSession({ gezelId: 'ada' });
+    const firstTurn = mock.scriptStreamThenStall('first answer');
+    const secondTurn = mock.scriptStreamThenStall('second answer');
+    mock.script('NONE', 'NONE');
+    const m = manager as unknown as {
+      inflightAsks: Map<string, { targetSessionId: string }>;
+      isInflightAskTarget(sessionId: string): boolean;
+    };
+    const turnStarted = (question: string): boolean =>
+      mock.calls.some((c) => c.kind === 'send' && c.prompt?.includes(question) === true);
+    const ask = (text: string) =>
+      manager.askGezelAndWait({
+        fromGezelId: 'ada',
+        fromSessionId: adaSession.id,
+        toGezelIdOrName: 'maya',
+        text,
+      });
+
+    // Each ask starts its target session's tool bridge before the send: about
+    // 1.2 s on a workstation, past vi.waitFor's 1 s default, so this failed
+    // on every run.
+    const turnWait = { timeout: 15_000, interval: 10 };
+
+    const firstAsk = ask('first question');
+    await vi.waitFor(() => expect(turnStarted('first question')).toBe(true), turnWait);
+    const firstTarget = m.inflightAsks.get(adaSession.id)?.targetSessionId;
+    expect(firstTarget).toBeDefined();
+
+    const secondAsk = ask('second question');
+    await vi.waitFor(() => expect(turnStarted('second question')).toBe(true), turnWait);
+    const secondTarget = m.inflightAsks.get(adaSession.id)?.targetSessionId;
+    expect(secondTarget).toBeDefined();
+    expect(secondTarget).not.toBe(firstTarget);
+    const secondSend = mock.calls.find(
+      (c) => c.kind === 'send' && c.prompt?.includes('second question') === true,
+    );
+    expect(secondSend?.sendOpts?.queue?.bypassQueue).toBe(true);
+
+    firstTurn.release();
+    expect((await firstAsk).outcome).toBe('reply');
+    expect(m.inflightAsks.get(adaSession.id)?.targetSessionId).toBe(secondTarget);
+    expect(m.isInflightAskTarget(secondTarget!)).toBe(true);
+
+    secondTurn.release();
+    const second = await secondAsk;
+    expect(second.outcome).toBe('reply');
+    if (second.outcome === 'reply') expect(second.text).toBe('second answer');
+    expect(m.inflightAsks.size).toBe(0);
+  });
+
   it('still permits askGezelAndWait under aiEngagementMode=reactive', async () => {
     // Cross-gezel consultation in response to the user's send is part
     // of fulfilling the already-asked question, not new ambient
@@ -6464,7 +6846,7 @@ describe('ChatManager — mission objectives are voorman-only context', () => {
   });
 
   it('gives a CLI agent its own shell and no-sandbox modes only at Unrestricted', async () => {
-    for (const level of ['lockdown', 'free'] as const) {
+    for (const level of ['lockdown', 'connected', 'free'] as const) {
       for (const provider of ['anthropic-cli', 'codex-cli'] as const) {
         await manager.shutdown();
         mock = new MockProvider({ name: 'copilot' });

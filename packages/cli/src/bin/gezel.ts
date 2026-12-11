@@ -81,7 +81,7 @@ import {
   workspaceCraftbookId,
 } from '../craftbook-shorthand.js';
 import { type DaemonStopHealth, planDaemonStop } from '../daemon-stop.js';
-import { doctorVerdict, renderDoctorModel } from '../doctor-report.js';
+import { doctorVerdict, renderDoctorModel, renderToolsetStatus } from '../doctor-report.js';
 import {
   CLI_ENGAGEMENT_MODE_USAGE,
   cliEngagementModeOption,
@@ -90,6 +90,7 @@ import {
 import { registerGenerateCommands } from '../generate-command.js';
 import { resolveKnowledgeInstallSource } from '../knowledge-install.js';
 import { registerMcpCommands } from '../mcp-command.js';
+import { registerMediaModelCommands } from '../media-model-commands.js';
 import {
   availableChatModels,
   formatAvailableChatModels,
@@ -109,6 +110,20 @@ import {
 } from '../native-command.js';
 import { stderrProgress } from '../progress-output.js';
 import { resolveCrewMember, resolveRunGezel } from '../run-gezel.js';
+import {
+  RUN_SERVER_KEY_ENV,
+  type RunModelOptions,
+  type RunModelPlan,
+  RunTrajectoryWriter,
+  ensureRunServerModel,
+  planRunModel,
+} from '../run-model.js';
+import {
+  allowRunEdits,
+  runErrorExitCode,
+  runTimeLimitMs,
+  unattendedRequested,
+} from '../run-options.js';
 import { RunProgress } from '../run-progress.js';
 import { resolveRunPrompt } from '../run-prompt.js';
 import { canOfferRunSetup, checkRunReadiness } from '../run-readiness.js';
@@ -143,7 +158,7 @@ import {
   craftbookStartRequest,
   normalizeCraftbooks,
 } from '../tui/craftbook-start.js';
-import { closestCommand, unknownCommandMessage } from '../unknown-command.js';
+import { unknownCommandMessage } from '../unknown-command.js';
 import { runWorkflow } from '../workflow-command.js';
 import { unsupportedNodeMessage } from './node-version.js';
 
@@ -219,14 +234,14 @@ async function resolveCraftbookShorthand(
   const word = parts[0] ?? '';
   const builtins = builtinCommandNames();
   const unknown = unknownCommandMessage(parts, builtins);
-  // A word one slip from a built-in is a typo unless a craftbook answers to
-  // it. Ask a service that is already running, else the disk; never start one.
-  let running: GezelClient | null = null;
-  if (closestCommand(word, builtins)) {
-    running = await connectRunning(cliGlobals()).catch(() => null);
+  // A word is a mistyped command unless a craftbook answers to it. Ask a
+  // service that is already running, else the disk; start one only once the
+  // disk names a book, so a typo leaves no service behind.
+  const running = await connectRunning(cliGlobals()).catch(() => null);
+  if (!running) {
     const project = cliGlobals().project;
     const folder = resolvePath(typeof project === 'string' ? project : process.cwd());
-    if (!running && !(await localCraftbookNamed(word, folder))) throw new CliError(unknown);
+    if (!(await localCraftbookNamed(word, folder))) throw new CliError(unknown);
   }
   let client: GezelClient;
   let id: string | undefined;
@@ -838,16 +853,75 @@ program
     console.log(`AI mode → ${current.name} — ${current.description}`);
   });
 
+interface RunCommandOptions extends RunModelOptions {
+  gezel?: string;
+  unattended?: boolean;
+  allowEdits?: boolean;
+  trajectory?: string;
+  timeLimit?: string;
+}
+
 program
   .command('run [prompt...]')
   .description('Send a prompt to Gezel and print the reply (use - to read stdin)')
   .option('-g, --gezel <ref>', "crew member id or name (default: this project's crew lead)")
+  .option(
+    '--unattended',
+    'nobody is watching: no questions, up to 1,000 tool calls, and no background work. Also GEZEL_UNATTENDED=1',
+  )
+  .option('--allow-edits', "let Gezel change files in this project's folder for this run")
+  .option(
+    '--model <model>',
+    'the model for this run: <provider>:<model>, or with --server the id the server serves',
+  )
+  .option(
+    '--server <url>',
+    `an OpenAI-compatible server to run --model on, such as http://127.0.0.1:8080/v1 (key in ${RUN_SERVER_KEY_ENV})`,
+  )
+  .option('--context-window <tokens>', "the model's context window on --server")
+  .option(
+    '--server-type <type>',
+    'what --server is (generic, llama-cpp, lm-studio, vllm), so Gezel sends the settings it understands; generic by default',
+  )
+  .option(
+    '--images',
+    'send the model on --server images: Gezel can show it pictures it reads (a llama.cpp server says this itself)',
+  )
+  .option('--no-images', 'never send the model on --server images')
+  .option(
+    '--effort <level>',
+    'reasoning effort for this run (none, low, medium, high, xhigh, max); a local model gets the nearest level its catalog entry says it takes',
+  )
+  .option(
+    '--trajectory <path>',
+    'keep a record of every turn and write it to this file as ATIF JSON, updated as the run goes',
+  )
+  .option(
+    '--time-limit <duration>',
+    'with --unattended: how long the run may take (90s, 15m, 1h). Gezel tells the model, reminds it as time runs down, and stops the run at the limit (exit 124)',
+  )
   .addHelpText(
     'after',
-    '\nExamples:\n  gezel run "Summarize this project"\n  gezel run "Summarize these notes" < notes.txt\n  printf \'Summarize these notes:\\nThe launch is Friday.\\n\' | gezel run -\n  gezel run - < prompt.txt\n\nA sole - reads UTF-8 stdin to EOF. Empty input is rejected.\nWith a prompt, text piped or redirected to stdin is sent after it,\nseparated by a blank line. A pipe that sends nothing within a moment is\nleft unread; use - to wait for a slow one.\nReplies go to stdout; diagnostics go to stderr.\nWith no model set up yet, a run in a terminal first offers to download one,\nthen runs the prompt.',
+    '\nExamples:\n  gezel run "Summarize this project"\n  gezel run "Summarize these notes" < notes.txt\n  printf \'Summarize these notes:\\nThe launch is Friday.\\n\' | gezel run -\n  gezel run - < prompt.txt\n\nA sole - reads UTF-8 stdin to EOF. Empty input is rejected.\nWith a prompt, text piped or redirected to stdin is sent after it,\nseparated by a blank line. A pipe that sends nothing within a moment is\nleft unread; use - to wait for a slow one.\nReplies go to stdout; diagnostics go to stderr.\nWith no model set up yet, a run in a terminal first offers to download one,\nthen runs the prompt. An unattended run asks nothing: add --download to\nfetch a missing model, and --allow-edits to let it change the folder.',
   )
-  .action(async (promptParts: string[], opts: { gezel?: string }) => {
+  .action(async (promptParts: string[], opts: RunCommandOptions) => {
     const prompt = await resolveRunPrompt(promptParts);
+    // A run nobody watches asks nothing and, when this command has to start
+    // the service itself, starts one that does no work of its own
+    // (unattended.ts in the service). A daemon already running keeps its own
+    // settings; the session is unattended either way.
+    const unattended = opts.unattended === true || unattendedRequested(process.env);
+    let modelPlan: RunModelPlan;
+    let timeLimitMs: number | undefined;
+    try {
+      modelPlan = planRunModel(opts, process.env);
+      timeLimitMs = runTimeLimitMs(opts.timeLimit, unattended);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 2;
+      return;
+    }
+    if (unattended) process.env.GEZEL_UNATTENDED ??= '1';
     // stdout is the command's result channel. A fresh-home run starts the
     // service in this process, so route its structured info/debug records to
     // stderr for the whole owned-service lifetime and restore the caller's
@@ -860,9 +934,20 @@ program
     if (!process.env.GEZEL_LOG_LEVEL && previousLogLevel === 'info') setLogLevel('warn');
     let conn: Awaited<ReturnType<typeof connectForRun>> | undefined;
     let removeSignalCleanup: (() => void) | undefined;
+    let restoreEdits: (() => Promise<void>) | null = null;
+    let trajectory: RunTrajectoryWriter | null = null;
     try {
       conn = await connectForRun(cliGlobals());
-      removeSignalCleanup = installSignalCleanup(conn.stop, {
+      const stopService = conn.stop;
+      // A run that is stopped still leaves its trajectory behind.
+      const onSignal =
+        opts.trajectory || stopService
+          ? async () => {
+              await trajectory?.final(false);
+              await stopService?.();
+            }
+          : undefined;
+      removeSignalCleanup = installSignalCleanup(onSignal, {
         onError: (error) => {
           console.error(
             `shutdown failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -874,13 +959,23 @@ program
       const gezelId = opts.gezel
         ? await resolveRunGezel(client, opts.gezel)
         : await ensureCliProjectLead(client, projectId);
-      let readiness = await checkRunReadiness(client, gezelId);
+      const chosenModel =
+        modelPlan.kind === 'server'
+          ? await ensureRunServerModel(client, modelPlan)
+          : modelPlan.kind === 'chosen'
+            ? modelPlan.model
+            : undefined;
+      // A model this run names is judged by the turn itself, not by the
+      // gezel's own model being installed.
+      let readiness = chosenModel
+        ? ({ ready: true } as const)
+        : await checkRunReadiness(client, gezelId);
       if (!readiness.ready && autoDownloadRequested(cliGlobals())) {
         // Nobody needs to be at the keyboard: an agent or a script asked for
         // the downloads up front. Progress goes to stderr; stdout stays the reply.
         await downloadForRun(client, { gezelId, write: stderrProgress() });
         readiness = await checkRunReadiness(client, gezelId);
-      } else if (!readiness.ready && canOfferRunSetup()) {
+      } else if (!readiness.ready && !unattended && canOfferRunSetup()) {
         // A first `npx gezel-cli run …` in a terminal sets up a model and then
         // runs the request, instead of sending the person off to `gezel`.
         // Keep the path indirect so Ink stays out of the main bin.
@@ -907,16 +1002,36 @@ program
         process.exitCode = 1;
         return;
       }
-      const session = await client.createChatSession({ gezelId, projectId, oneShot: true });
+      if (opts.allowEdits) {
+        restoreEdits = await allowRunEdits(client, projectId, (text) => process.stderr.write(text));
+      }
+      const session = await client.createChatSession({
+        gezelId,
+        projectId,
+        oneShot: true,
+        ...(unattended ? { unattended: true } : {}),
+        ...(timeLimitMs ? { timeLimitMs } : {}),
+        ...(chosenModel ? { model: chosenModel } : {}),
+        ...(opts.effort ? { reasoningEffort: opts.effort } : {}),
+        ...(opts.trajectory ? { recordTrajectory: true } : {}),
+      });
+      if (opts.trajectory) {
+        trajectory = new RunTrajectoryWriter(
+          opts.trajectory,
+          (settle) => client.getChatSessionTrajectory(session.id, { settle }),
+          (text) => process.stderr.write(text),
+        );
+      }
       await client.sendToChatSession(session.id, prompt);
       const reply = new RunOutput((text) => process.stdout.write(text));
       const progress = new RunProgress((text) => process.stderr.write(text));
-      let errored = false;
+      const errors: string[] = [];
       for await (const ev of streamChatEvents({
         url: client.sessionEventsUrl(session.id),
         headers: client.authHeader(),
         fetch: client.getFetch(),
       })) {
+        trajectory?.poke();
         if (ev.type === 'engine_phase') {
           progress.phase(ev);
         } else if (ev.type === 'delta') {
@@ -924,6 +1039,10 @@ program
           reply.push(ev.content);
         } else if (ev.type === 'tool') {
           reply.toolCalled();
+        } else if (ev.type === 'warning') {
+          // The app shows these on the reply; a script's log is the only place here.
+          progress.settle();
+          process.stderr.write(`Warning: ${ev.message}\n`);
         } else if (ev.type === 'complete') {
           progress.settle();
           // The saved message stands in for providers that send it whole.
@@ -931,15 +1050,23 @@ program
         } else if (ev.type === 'error') {
           progress.settle();
           console.error(`\n${ev.error}`);
-          errored = true;
+          errors.push(ev.error);
         }
       }
       progress.settle();
       if (reply.finish()) process.stdout.write('\n');
-      if (errored) process.exitCode = 1;
+      if (errors.length > 0) process.exitCode = runErrorExitCode(errors);
+      await trajectory?.final(true);
     } finally {
       removeSignalCleanup?.();
+      // A run that threw still writes what it recorded (a no-op after the final write).
+      await trajectory?.final(false);
       try {
+        await restoreEdits?.().catch((error: unknown) => {
+          console.error(
+            `Could not set the folder back to read-only: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
         if (conn?.stop) await conn.stop();
       } finally {
         setLogOutput(previousLogOutput);
@@ -2293,77 +2420,8 @@ native
     console.log(formatNativeStatus(status));
   });
 
-// ── Image model management (pull/list for the create-image engine) ──
-const image = program.command('image').description('Manage image-generation models');
-
-image
-  .command('status')
-  .description('Show the image engine status and local model count')
-  .action(async () => {
-    const client = await connectOwned(cliGlobals());
-    const { engine, modelCount } = await client.getImageEngineStatus();
-    console.log(
-      `engine: ${engine.provider ?? 'unknown'} (${engine.kind ?? '?'}) — ${engine.status}`,
-    );
-    if (engine.error) console.log(`  ${engine.error}`);
-    console.log(`local models: ${modelCount}`);
-  });
-
-image
-  .command('models')
-  .description('List local image models')
-  .action(async () => {
-    const client = await connectOwned(cliGlobals());
-    const { models } = await client.listInstalledImageModels();
-    if (models.length === 0) {
-      console.log('(no local image models — download one with `gezel image pull <id>`)');
-      return;
-    }
-    for (const m of models) {
-      console.log(
-        `${m.id.padEnd(24)}  ${(m.approxSizeBytes / 1e9).toFixed(2).padStart(6)} GB  ${m.name}`,
-      );
-    }
-  });
-
-image
-  .command('pull <id>')
-  .description('Download an image model from the catalog (e.g. krea-2-turbo-q4)')
-  .action(async (id: string) => {
-    const client = await connectOwned(cliGlobals());
-    let lastPct = -1;
-    let pullError: string | undefined;
-    const progress = stderrProgress();
-    await client.pullImageModel(id, (ev) => {
-      if (ev.type === 'progress') {
-        const total = ev.totalBytes ?? 0;
-        const pct = total > 0 ? Math.floor((ev.bytesWritten / total) * 100) : 0;
-        if (pct !== lastPct) {
-          lastPct = pct;
-          progress(
-            `\rpulling ${id}: ${String(pct).padStart(3)}%  ${(ev.bytesWritten / 1e9).toFixed(2)}/${(total / 1e9).toFixed(2)} GB`,
-          );
-        }
-      } else if (ev.type === 'retrying') {
-        progress(`\n  retry ${ev.attempt}/${ev.maxAttempts}: ${ev.reason}\n`);
-      } else if (ev.type === 'error') {
-        pullError = ev.error;
-        progress('\n');
-      } else if (ev.type === 'done' && !pullError) {
-        progress(`\rpulled ${id}${' '.repeat(48)}\n`);
-      }
-    });
-    if (pullError) throw new CliError(`pull failed: ${pullError}`);
-  });
-
-image
-  .command('rm <id>')
-  .description('Delete a local image model')
-  .action(async (id: string) => {
-    const client = await connectOwned(cliGlobals());
-    await client.deleteImageModel(id);
-    console.log(`removed ${id}`);
-  });
+// ── Image and audio models (for create-image / create-audio) ────
+registerMediaModelCommands(program, () => connectOwned(cliGlobals()));
 
 const model = program.command('model').description('Manage local chat models (MLX / llama)');
 
@@ -2655,7 +2713,7 @@ program
     if (serviceReachable || globals.connect) {
       try {
         await withTransientConnection(globals, async (client) => {
-          const [config, fitness, health] = await Promise.all([
+          const [config, fitness, health, toolsets] = await Promise.all([
             client.getConfig(),
             client
               .listModelFitness()
@@ -2664,7 +2722,9 @@ program
                 probing: [],
               })),
             client.health().catch(() => null),
+            client.getSystemToolsetStatus().catch(() => null),
           ]);
+          for (const line of renderToolsetStatus(toolsets)) console.log(line);
           const provider = config.provider ?? 'llama-cpp';
           modelId = config.defaultModel?.[provider as keyof typeof config.defaultModel];
           const key = modelId ? `${provider}:${modelId}` : '';

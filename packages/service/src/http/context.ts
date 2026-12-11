@@ -2,6 +2,7 @@ import type { ProviderName } from '@bendyline/gezel';
 import type { PageLibraryManager } from '@bendyline/gezel-inference/internal/page-libraries/manager';
 import type { RelevanceModelManager as InferenceRelevanceModelManager } from '@bendyline/gezel-inference/internal/relevance/manager';
 import type { AppToolRelayRegistry } from '../app-tools/relay-registry.js';
+import type { ModelServerRegistry } from '../providers/openai-compatible/registry.js';
 
 import type { AmbientDashboardGenerator } from '../ambient/dashboard-generator.js';
 import type { AppServeController } from '../app-serve/controller.js';
@@ -13,6 +14,7 @@ import type { ConnectorActionManager } from '../connectors/actions.js';
 import type { CameraService } from '../connectors/live/camera/service.js';
 import type { LiveConnectorHost } from '../connectors/live/host.js';
 import type { ConnectorManager } from '../connectors/manager.js';
+import type { WebsiteActing } from '../connectors/natives/website-acting.js';
 import type { WebsiteService } from '../connectors/natives/website-service.js';
 import type { HarnessToolsManager } from '../harness-tools/manager.js';
 import type { LookoutManager } from '../lookouts/manager.js';
@@ -182,6 +184,8 @@ export interface ServiceContext extends EngineContext {
   connectorActions: ConnectorActionManager;
   /** Saved web pages: listing, saving one page, gezel requests, signing in (docs/website-connector.md). */
   websites: WebsiteService;
+  /** Gezels acting on signed-in sites; held requests wait here (ADR 0037). */
+  websiteActing?: WebsiteActing;
   /** Connections a draft calls for: composer offers and what a turn is given (docs/prompt-connectors.md). */
   promptConnectors: PromptConnectorService;
   /** Keeps device bindings (cameras) running; see docs/device-connectors.md. */
@@ -213,6 +217,8 @@ export interface ServiceContext extends EngineContext {
    * the user pairs. See [remotes/registry.ts](../remotes/registry.ts).
    */
   remotes: RemotesRegistry;
+  /** OpenAI-compatible model servers the person added (Settings → Model servers). */
+  modelServers: ModelServerRegistry;
   /** Whether each paired server is reachable now. See [remotes/reachability.ts](../remotes/reachability.ts). */
   remoteReachability?: RemoteReachability;
   /** Finds gezel servers on the local network (mDNS); null when discovery is off. */

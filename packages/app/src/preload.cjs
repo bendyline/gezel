@@ -256,6 +256,11 @@ if (appDocument) {
     // The sandboxed preview iframe is a null-origin document, so this is the
     // only route by which a project-type page learns the user picked Dark.
     setNativeTheme: (pref) => ipcRenderer.send('gezel:set-native-theme', pref),
+    // A window closed to the tray is released after a while to give its
+    // memory back. A named hold keeps it while the page does something a
+    // person would miss: a recording, an export.
+    setWindowReleaseHold: (name, held) =>
+      ipcRenderer.send('gezel:release-hold', String(name), held === true),
     // Fired when the tray menu changes the engagement mode, so the in-app
     // header menu reflects it. Mirrors onNavigate's callback-proxy pattern
     // (DOM CustomEvents don't cross the contextIsolation boundary, so the

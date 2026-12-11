@@ -101,6 +101,16 @@ export class EarnedNotifier {
     };
   }
 
+  /** Every event type `handle` acts on; a host may subscribe to only these. */
+  static readonly EVENT_TYPES = [
+    'reminders_updated',
+    'gezel_created',
+    'lookout_fired',
+    'question_asked',
+    'task_settled',
+    'growth_level_up',
+  ] as const satisfies readonly ChatEventEnvelope['event']['type'][];
+
   async handle(envelope: ChatEventEnvelope): Promise<void> {
     const event = envelope.event;
     if (event.type === 'reminders_updated') return this.replanReminders();

@@ -23,7 +23,7 @@ import { AGENT_SHELL_COVERED_MCP_TOOLS } from '../anthropic-cli/excluded-mcp-too
  *
  * Filtering happens at MCP-registration time via `GEZEL_MCP_EXCLUDE` —
  * the gezel-mcp server's `server.tool` patcher in
- * `packages/mcp/src/server.ts` returns no-op stubs for excluded names so
+ * `packages/mcp/src/session-server.ts` returns no-op stubs for excluded names so
  * they never appear in the `tools/list` response.
  *
  * This deliberately differs from `CLAUDE_CLI_EXCLUDED_MCP_TOOLS`: Claude's
@@ -43,6 +43,10 @@ export const CODEX_CLI_EXCLUDED_MCP_TOOLS = [
   // `run_npx` and `list_package_scripts` stay advertised for the same reason
   // as on the Claude CLI: they write the run receipts a `commandEvidence`
   // gate checks, and a shell run leaves none (see the Claude list's header).
+  // `run_command` is Gezel's own shell, never offered beside Codex's.
+  'run_command',
+  'read_command_output',
+  'stop_command',
   'npm_install',
   'run_nodejs_script',
   'run_playwright_script',

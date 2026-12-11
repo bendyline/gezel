@@ -31,6 +31,8 @@ import { randomUUID } from 'node:crypto';
 
 import {
   AwakeBudget,
+  CONDENSED_TOOL_OUTPUT_NOTICE,
+  FOLDED_TURN_STEPS_NOTICE,
   autoCompactedNotice,
   createAwakeTimeout,
   createLogger,
@@ -39,8 +41,13 @@ import {
   turnCancelledMessage,
 } from '@bendyline/gezel';
 import {
+  type TurnStepFoldState,
+  VisibleReplyTokenCounter,
   applyReducedThinkingBudget,
+  applyThinkingOutsideReplyCap,
+  foldTurnSteps,
   leadingSystemMessages,
+  makeRoomInLongTurn,
   standaloneTurnMessages,
   toolSurfaceSize,
 } from '@bendyline/gezel/local-loop';
@@ -60,17 +67,21 @@ import {
   appendCapTruncationHintToRejectedWrite,
   appendTruncationHintToToolResult,
   buildUnknownToolNudge,
+  callCutByOutputLimit,
   capRetryMaxTokens,
+  cutOffCommandNotRunOutput,
   describeMalformation,
   findTruncatedProseToolCall,
   findUnrecognizedFunctionMarkup,
   findUnrecognizedToolEnvelope,
   foldPreToolPreamble,
   formatToolMenu,
+  isInlineCommandToolName,
   isWriteShapedToolName,
   parseGemmaNativeToolCall,
   parseGemmaToolCall,
   uniqueWantedToolNames,
+  withRuntimeNote,
 } from '../local-tool-call-salvage.js';
 import type {
   NativeEngineLifecycleSnapshot,
@@ -108,7 +119,7 @@ import {
   terminalToolClosingText,
 } from '../terminal-tool-policy.js';
 import { coerceToolCallArgs } from '../tool-arg-schema-coercion.js';
-import { type ToolExecutor, createToolExecutor } from '../tool-executor.js';
+import { type ToolExecutor, createToolExecutor, withoutImageInspection } from '../tool-executor.js';
 import { type ToolFailureLoop, ToolFailureTracker } from '../tool-failure-tracker.js';
 import { ToolRepeatTracker } from '../tool-repeat-tracker.js';
 import type {
@@ -217,10 +228,10 @@ import {
   compactLocalTurn,
   planFileTurn,
   repairTools,
+  toolRoundLimit,
   turnCheckpoint,
 } from '../local-turn-policy.js';
 
-const MAX_TOOL_LOOP_TURNS = LOCAL_TURN_LIMITS.iterations;
 // Hard per-turn ceiling when the caller doesn't pass `opts.timeoutMs`.
 // 10 minutes matches what the manager passes for local providers in
 // short-form sessions; the original 3-minute floor was too tight for
@@ -604,6 +615,11 @@ export class MlxProvider implements LLMProvider {
     return this.numCtx;
   }
 
+  /** See `LLMProvider.setEngineIdleTimeout`; the freeze stage stays at half. */
+  setEngineIdleTimeout(idleMs: number): void {
+    this.supervisor?.setIdleTimeouts({ idleMs, freezeMs: Math.floor(idleMs / 2) });
+  }
+
   /** See `LLMProvider.plannedReservationBytes`. */
   plannedReservationBytes(): number | undefined {
     return this.plannedReservation;
@@ -633,7 +649,10 @@ export class MlxProvider implements LLMProvider {
     if (this.disposed) {
       throw new ProviderDisposedError('mlx');
     }
-    const bridges = await createToolExecutor(opts, '[mlx]');
+    const bridges = await createToolExecutor(
+      this.supportsImageInput ? opts : withoutImageInspection(opts),
+      '[mlx]',
+    );
     return new MlxSession({
       resolveBaseUrl: () => this.resolveBaseUrl(),
       markUsed: () => this.supervisor?.markUsed(),
@@ -667,6 +686,7 @@ export class MlxProvider implements LLMProvider {
       ...(opts.singleToolCallTurn ? { singleToolCallTurn: true } : {}),
       ...(opts.terminalToolPolicy ? { terminalToolPolicy: opts.terminalToolPolicy } : {}),
       ...(opts.onWireTranscript ? { onWireTranscript: opts.onWireTranscript } : {}),
+      ...(opts.thinkingOutsideReplyCap ? { thinkingOutsideReplyCap: true } : {}),
     });
   }
 
@@ -813,6 +833,8 @@ interface MlxSessionDeps {
   terminalToolPolicy?: NonNullable<SessionOpts['terminalToolPolicy']>;
   /** See {@link SessionOpts.onWireTranscript}. */
   onWireTranscript?: NonNullable<SessionOpts['onWireTranscript']>;
+  /** See {@link SessionOpts.thinkingOutsideReplyCap}. */
+  thinkingOutsideReplyCap?: boolean;
 }
 
 class MlxSession extends StreamingSessionBase implements LLMSession {
@@ -837,6 +859,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
   /** See LlamaCppSession.currentTurnStartIdx — same role here. */
   private currentTurnStartIdx = 0;
   private turnPolicy = new LocalTurnPolicy();
+  /** This turn's folded steps; see {@link makeRoomInTurn}. */
+  private turnStepFold: TurnStepFoldState | null = null;
+  /** Tool results already sent to the engine, the only ones a turn may shorten. */
+  private presentedToolResults = new WeakSet<ChatMessage>();
   /**
    * Aggregated `<think>` / `<reasoning>` text captured this turn,
    * across every iteration of the tool loop. Reset at the top of each
@@ -855,6 +881,15 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
    * message for the debug bundle. Reset at the top of `sendAndWaitInner`.
    */
   private lastTurnAttemptedToolCalls: Array<{ body: string; reason?: string }> = [];
+
+  /**
+   * See `LLMSession.lastTurnFinish`. Reported only for a turn whose reply cap
+   * was held to the visible reply ({@link MlxSessionDeps.thinkingOutsideReplyCap}):
+   * its usage counts the thinking too, so it cannot say whether the cap cut it.
+   */
+  lastTurnFinish: { reason: 'stop' | 'length'; maxTokens?: number } | null = null;
+  /** See `LLMSession.lastTurnCutOff`. */
+  lastTurnCutOff = false;
 
   /**
    * Watchdog reset hook owned by the in-flight `sendAndWaitInner`. Set
@@ -1148,6 +1183,45 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     );
   }
 
+  /**
+   * Fold this turn's older steps into a record on the request once the
+   * prompt leaves less than a turn's room under the limit. Folding earlier
+   * turns cannot reach the turn in progress, and this loop has no in-turn
+   * condensation or recovery from a refused prompt, so a turn of many steps
+   * otherwise runs into the window (see turn-step-fold.ts).
+   */
+  private makeRoomInTurn(): void {
+    const room = makeRoomInLongTurn({
+      messages: this.messages,
+      turnStart: this.currentTurnStartIdx,
+      numCtx: this.deps.numCtx,
+      estimatePromptChars: () => this.estimatePromptChars(),
+      presented: (message) => this.presentedToolResults.has(message),
+      previousFold: this.turnStepFold,
+      fold: (limitChars) =>
+        foldTurnSteps({
+          messages: this.messages,
+          turnStart: this.currentTurnStartIdx,
+          previous: this.turnStepFold,
+          limitChars,
+          allow: () => this.turnPolicy.retry('inTurnFold'),
+        }),
+    });
+    if (room.reclaimed > 0) {
+      log.info(
+        `[mlx] in-turn condensation reclaimed ${room.reclaimed} chars across ${room.shortened} tool result(s)`,
+      );
+      this.emitWarning(CONDENSED_TOOL_OUTPUT_NOTICE);
+    }
+    const fold = room.fold;
+    if (!fold) return;
+    this.turnStepFold = fold.state;
+    log.info(
+      `[mlx] folded ${fold.steps} earlier step(s) of this turn (${fold.removed} messages, ${fold.freed} chars freed; ${fold.state.steps} folded in all)`,
+    );
+    if (fold.first) this.emitWarning(FOLDED_TURN_STEPS_NOTICE);
+  }
+
   get isDisposed(): boolean {
     return this.deps.provider.isDisposed;
   }
@@ -1193,6 +1267,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     // still across a suspension and gives up on its own terms when one nap is
     // long enough to mean the machine was put away for good.
     const budget = new AwakeBudget(totalTimeoutMs);
+    // The ordinary cap, or an unattended turn's (`toolRoundLimit`).
+    const maxToolRounds = toolRoundLimit(opts?.maxToolRounds);
     const turnTimeoutError = () =>
       new Error(
         `[Mac AI] timed out after ${Math.round(totalTimeoutMs / 1000)}s${budget.describeSuspension()}`,
@@ -1231,6 +1307,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     // history (compactable) from in-flight tool loop (preserve verbatim).
     // See LlamaCppSession.sendAndWaitInner for the rationale.
     this.currentTurnStartIdx = this.messages.length;
+    this.turnStepFold = null;
     this.turnPolicy = new LocalTurnPolicy(
       turnCheckpoint(opts?.queue?.signal, () => budget.expired(), turnTimeoutError),
     );
@@ -1242,6 +1319,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     // by manager after the turn resolves, populated only when the
     // salvage retry budget exhausts below.
     this.lastTurnAttemptedToolCalls = [];
+    this.lastTurnFinish = null;
+    this.lastTurnCutOff = false;
     if (!continueFromToolResult) this.messages.push(userMsg);
 
     // Reset captures — each sendAndWait surfaces only its own externals.
@@ -1391,7 +1470,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     // a "STOP" message. Some local models (gemma4-26b on MLX, wild-caught)
     // misread that as "your call was
     // malformed, retry it" and keep emitting envelopes until
-    // MAX_TOOL_LOOP_TURNS bails — minutes of blank bubble for the
+    // the tool-round cap bails — minutes of blank bubble for the
     // user. After `PROJECT_MACRO_INTERCEPT_CAP` redundant attempts,
     // we force end-of-turn with a synthesized closing summary
     // derived from the first successful result.
@@ -1478,10 +1557,11 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     let capRetryCap: number | null = null;
 
     try {
-      for (let turn = 0; turn < MAX_TOOL_LOOP_TURNS; turn++) {
+      for (let turn = 0; turn < maxToolRounds; turn++) {
         this.turnPolicy.checkpoint();
         // Shared pressure check preserves all system bands and active tool results.
         await this.maybeCompactMidLoop();
+        this.makeRoomInTurn();
 
         lastIterationStartedAt = Date.now();
         lastIterationFirstTokenAt = null;
@@ -1519,6 +1599,13 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           if (reduced && turn === 0) {
             log.info(
               `turn#${seq} reduced thinking budget for this turn ${reduced.from} → ${reduced.to} tokens`,
+            );
+          }
+        } else if (opts?.reducedStepThinking && turn > 0) {
+          const reduced = applyReducedThinkingBudget(body, 'max_thinking_tokens');
+          if (reduced && turn === 1) {
+            log.info(
+              `turn#${seq} reduced thinking budget between tool steps ${reduced.from} → ${reduced.to} tokens`,
             );
           }
         }
@@ -1559,9 +1646,12 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             log.debug(`turn#${seq}.${turn} required-call turn: ${opts.requiredTool} only`);
           }
         }
-        const fileTurnPlan = writeRecovery.active
-          ? { kind: 'ordinary' as const }
-          : planFileTurn(prompt, tools, opts?.fileTurnIntent);
+        // An unattended run keeps none of the wording-driven file-turn modes:
+        // each ends the turn once a write lands, and no one takes it from there.
+        const fileTurnPlan =
+          writeRecovery.active || opts?.unattended === true
+            ? { kind: 'ordinary' as const }
+            : planFileTurn(prompt, tools, opts?.fileTurnIntent);
         const unreadInputs = unreadRequiredInputs(requiredInputs, requiredInputReads);
         const immediateFileWriteTurn =
           fileTurnPlan.kind === 'create-file' && unreadInputs.length === 0;
@@ -1972,6 +2062,20 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // After every constrained-turn rewrite above, which can switch
         // thinking off beside a depth the template refuses to pair with it.
         alignReasoningDepthWithThinkingSwitch(body);
+        // A caller's reply cap is for the reply: the thinking gets its own
+        // budget outside it, and the stream below holds the reply to the cap.
+        const visibleReplyCap = this.deps.thinkingOutsideReplyCap
+          ? applyThinkingOutsideReplyCap(body, 'max_thinking_tokens')
+          : null;
+        if (visibleReplyCap !== null && debugOn) {
+          log.debug(
+            `turn#${seq}.${turn} reply cap ${visibleReplyCap} held to the reply ` +
+              `(thinking budget ${String(body.max_thinking_tokens)}, max_tokens ${String(body.max_tokens)})`,
+          );
+        }
+        for (const message of this.messages) {
+          if (message.role === 'tool') this.presentedToolResults.add(message);
+        }
         let res: Response;
         try {
           res = await this.deps.fetchImpl(`${baseUrl}/v1/chat/completions`, {
@@ -2116,6 +2220,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // model drafts while thinking can't end the turn early.
         let singleCallComplete = false;
         let singleCallVisible = '';
+        // The reply reached the caller's cap with its thinking left out.
+        const visibleReplyTokens = visibleReplyCap !== null ? new VisibleReplyTokenCounter() : null;
         // Tool name for the live tool-args channel — only the first
         // fragment of a streamed tool call carries `function.name`.
         let liveToolArgsName = '';
@@ -2191,6 +2297,11 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             const delta = choice?.delta;
             const hasContent = Boolean(delta?.content);
             const hasToolCalls = Boolean(delta?.tool_calls && delta.tool_calls.length > 0);
+            // Which channel this chunk's text went to, for the reply cap. A
+            // chunk that only closes the thinking still counts as thinking.
+            const thinkingBeforeChunk = reasoningSplit.insideReasoning;
+            let chunkShowedReply = false;
+            let chunkShowedThinking = false;
             // mlx_vlm.server emits Responses-API field names; older
             // OpenAI-compatible servers use the Chat-Completions ones.
             // Read both so this code works against either shape.
@@ -2277,6 +2388,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
                 const live = reasoningSplit.push(safeContent);
                 if (live.visible.length > 0) this.emitDelta(live.visible);
                 if (live.reasoning.length > 0) this.emitReasoningDelta(live.reasoning);
+                chunkShowedReply = live.visible.length > 0;
+                chunkShowedThinking = live.reasoning.length > 0;
                 if (
                   this.deps.singleToolCallTurn &&
                   !singleCallComplete &&
@@ -2334,6 +2447,25 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             }
             if (choice?.finish_reason) {
               finishReason = choice.finish_reason;
+            }
+            if (visibleReplyTokens !== null && visibleReplyCap !== null) {
+              visibleReplyTokens.observe(
+                completionTokens,
+                !hasToolCalls &&
+                  !chunkShowedReply &&
+                  (chunkShowedThinking || thinkingBeforeChunk || reasoningSplit.insideReasoning),
+              );
+              // The reply reached the caller's cap: end it here, as the engine
+              // would have without the thinking, and keep what arrived.
+              if (finishReason === null && visibleReplyTokens.visibleTokens >= visibleReplyCap) {
+                finishReason = 'length';
+                log.info(
+                  `turn#${seq}.${turn} reply cap ${visibleReplyCap} reached ` +
+                    `(${visibleReplyTokens.decodedTokens} tokens with the thinking)`,
+                );
+                ctrl.abort();
+                break;
+              }
             }
             if (!hasContent && !hasToolCalls && !chunk.usage) {
               this.emitWirePulse();
@@ -2513,6 +2645,12 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           lastIterationFinishedAt = Date.now();
           cleanupTurn();
           this.deps.markUsed();
+        }
+        if (visibleReplyCap !== null) {
+          this.lastTurnFinish = {
+            reason: finishReason === 'length' ? 'length' : 'stop',
+            maxTokens: visibleReplyCap,
+          };
         }
 
         // Drain any safely-buffered tail from the marker stripper. If
@@ -3167,6 +3305,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         if (toolCalls.length === 0) {
           this.messages.push({ role: 'assistant', content: turnContent });
           if (finishReason === 'length') {
+            this.lastTurnCutOff = true;
             this.emitWarning(
               'Model output was cut off at the length limit. The last turn may be incomplete.',
             );
@@ -3259,6 +3398,31 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             args = {};
             output = `ERROR: ${call.function.name} was not executed because its arguments are not a valid JSON object. Retry with the declared fields.`;
           } else if (
+            isInlineCommandToolName(call.function.name) &&
+            callCutByOutputLimit({
+              callIndex: toolCalls.indexOf(call),
+              callCount: toolCalls.length,
+              finishReason,
+              completionTokens: null,
+              maxTokens: null,
+            })
+          ) {
+            const cutAt = typeof body.max_tokens === 'number' ? body.max_tokens : null;
+            output = cutOffCommandNotRunOutput(call.function.name, cutAt);
+            if (cutAt !== null) {
+              capRetryCap = capRetryMaxTokens(
+                cutAt,
+                this.deps.numCtx,
+                estimatePromptTokens(body.messages, body.tools),
+              );
+            }
+            log.info(
+              `turn#${seq}.${turn} cap-truncated command not run tool=${call.function.name} id=${call.id} max_tokens=${cutAt ?? 'unset'}`,
+            );
+            this.emitWarning(
+              `The model reached its output limit while writing a \`${call.function.name}\` call, so the command was not run; it was asked to send it again.`,
+            );
+          } else if (
             !this.supportsImageInput &&
             call.function.name.replaceAll('-', '_') === 'read_image_as_base64'
           ) {
@@ -3301,7 +3465,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             // Success-led phrasing — wild-caught on gemma4-26b/MLX,
             // the previous "DO NOT call..." wording got misread by
             // the model as "your call was malformed, retry it" and
-            // looped for 10+ iterations before MAX_TOOL_LOOP_TURNS
+            // looped for 10+ iterations before the tool-round cap
             // bailed. Leading with "✓ created" + the original
             // tool result makes the success unambiguous; the STOP
             // instruction is the closing emphasis, not the framing.
@@ -3434,6 +3598,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           // the repeat tracker catches "tool keeps succeeding with the
           // same args while the model spins on planning prose" — the
           // narrative-spinning loop the user reported on Ada.
+          // A re-read of a result the runtime condensed or folded away is how
+          // the model gets it back, not a repeat.
+          const repeatKey = repeatTracker.keyFor(call.function.name, args, tracked.output);
+          repeatTracker.forgetIfOutOfView(repeatKey, this.messages);
           const repeated = repeatTracker.recordCall(call.function.name, args, tracked.output);
           const paced = deliverableReadPaceTracker?.recordCall(
             call.function.name,
@@ -3457,13 +3625,19 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           // transcript reflects what the model would see — even on
           // hard abort, debugging the runaway is easier with the
           // last context preserved.
-          this.messages.push({
-            role: 'tool',
-            content: readyFooter
+          const toolContent = withRuntimeNote(
+            readyFooter
               ? `${paced?.output ?? repeated.output}\n\n${readyFooter}`
               : (paced?.output ?? repeated.output),
+            opts?.runtimeNote,
+          );
+          const toolMessage: ChatMessage = {
+            role: 'tool',
+            content: toolContent,
             tool_call_id: call.id,
-          });
+          };
+          this.messages.push(toolMessage);
+          repeatTracker.noteShown(repeatKey, toolMessage);
           if (tracked.shouldAbort) {
             abortDueToFailureLoop = {
               tool: call.function.name,
@@ -3611,7 +3785,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         if (askedQuestionThisTurn || endTurn.requested) return fullText;
       }
       throw new Error(
-        `[mlx] too many tool-call loops (>${MAX_TOOL_LOOP_TURNS}); aborting to prevent runaway`,
+        `[mlx] too many tool-call loops (>${maxToolRounds}); aborting to prevent runaway`,
       );
     } catch (err) {
       turnFailed = true;

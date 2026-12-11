@@ -11,7 +11,7 @@ import {
   resolveTuning,
 } from '../model-profile/index.js';
 import { applyBehaviorEnvOverrides } from '../model-profile/runtime.js';
-import { resolveCatalogIdFromModelId } from './catalog-model-config.js';
+import { resolveSettingsCatalogEntry } from './catalog-model-config.js';
 export async function resolveModelSessionDefaults(
   store: Pick<ConfigStore, 'readConfig'>,
   catalog: CatalogService,
@@ -27,7 +27,8 @@ export async function resolveModelSessionDefaults(
   const config = await store.readConfig();
   const resolvedModelId = modelId ?? config.defaultModel?.[providerName];
   const resolvedCatalogId =
-    (await resolveCatalogIdFromModelId(catalog, resolvedModelId)) ?? resolvedModelId;
+    (await resolveSettingsCatalogEntry(catalog, providerName, resolvedModelId))?.catalogId ??
+    resolvedModelId;
   const tier = classifyLocalModelTier({
     providerName,
     modelId: resolvedModelId,

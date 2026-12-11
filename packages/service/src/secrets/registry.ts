@@ -6,17 +6,24 @@ import type {
 import type { Store } from '../fs/store.js';
 import type { HistoryManager } from '../history/manager.js';
 
-/** All known provider-credential names we enumerate at screen time. */
-const ALL_PROVIDER_CREDENTIAL_NAMES: ProviderCredentialName[] = [
-  'githubToken',
-  'openaiApiKey',
-  'openaiOrganization',
-  'anthropicApiKey',
-  'webhookBearerToken',
-  'webhookBasicAuth',
-  'braveSearchApiKey',
-  'tavilyApiKey',
-];
+/**
+ * Every provider-credential name, enumerated at screen time. Typed as a
+ * record over the union so a new credential name fails to compile until it
+ * is listed: `googleAiApiKey` was missing here, and a key that is not listed
+ * is not screened.
+ */
+const SCREENED: Record<ProviderCredentialName, true> = {
+  githubToken: true,
+  openaiApiKey: true,
+  openaiOrganization: true,
+  anthropicApiKey: true,
+  googleAiApiKey: true,
+  webhookBearerToken: true,
+  webhookBasicAuth: true,
+  braveSearchApiKey: true,
+  tavilyApiKey: true,
+};
+const ALL_PROVIDER_CREDENTIAL_NAMES = Object.keys(SCREENED) as ProviderCredentialName[];
 
 /**
  * Gather every currently-stored provider-credential value in the
@@ -26,10 +33,20 @@ const ALL_PROVIDER_CREDENTIAL_NAMES: ProviderCredentialName[] = [
  * global. Returns empty strings filtered out; callers receive only
  * real, non-empty secret values.
  */
-export async function collectProviderSecretValues(secrets: SecretStore): Promise<string[]> {
+export async function collectProviderSecretValues(
+  secrets: SecretStore,
+  store?: Pick<Store, 'readConfig'>,
+): Promise<string[]> {
   const out: string[] = [];
   for (const name of ALL_PROVIDER_CREDENTIAL_NAMES) {
     const v = await secrets.get({ kind: 'providerCredential', name });
+    if (typeof v === 'string' && v.length > 0) out.push(v);
+  }
+  // Model server keys are keyed by server, so the configured servers say
+  // which to read.
+  const servers = store ? ((await store.readConfig().catch(() => null))?.modelServers ?? []) : [];
+  for (const server of servers) {
+    const v = await secrets.get({ kind: 'modelServer', serverId: server.id }).catch(() => null);
     if (typeof v === 'string' && v.length > 0) out.push(v);
   }
   return out;

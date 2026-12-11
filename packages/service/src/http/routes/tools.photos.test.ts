@@ -1,3 +1,4 @@
+import { type ProviderName, modelRunsOnThisComputer } from '@bendyline/gezel';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
 import type { ServiceContext } from '../context.js';
@@ -20,6 +21,8 @@ async function locationSeenBy(
     contentIndex: { listPhotos, photoGroups },
     chat: {
       getSessionRecord: async () => (sessionProvider ? { providerName: sessionProvider } : null),
+      sessionRunsOnThisComputer: async () =>
+        sessionProvider ? modelRunsOnThisComputer(sessionProvider as ProviderName) : false,
     },
   } as unknown as ServiceContext;
   const app = new Hono();

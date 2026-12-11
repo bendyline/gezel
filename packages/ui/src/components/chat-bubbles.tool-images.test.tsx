@@ -5,6 +5,7 @@ import { ToolHistoryExpando } from './chat-bubbles.js';
 
 const apiMocks = vi.hoisted(() => ({
   fetchProjectArtifactBlob: vi.fn(),
+  fetchProjectThumbnail: vi.fn(),
 }));
 
 vi.mock('../api.js', () => ({ api: apiMocks }));
@@ -27,6 +28,8 @@ describe('tool image preview', () => {
     apiMocks.fetchProjectArtifactBlob.mockResolvedValue(
       new Blob(['screenshot'], { type: 'image/png' }),
     );
+    apiMocks.fetchProjectThumbnail.mockReset();
+    apiMocks.fetchProjectThumbnail.mockResolvedValue(new Blob(['thumb'], { type: 'image/jpeg' }));
     let nextObjectUrl = 0;
     Object.defineProperty(URL, 'createObjectURL', {
       configurable: true,
@@ -48,7 +51,9 @@ describe('tool image preview', () => {
     const preview = await screen.findByRole('img', { name: 'Tool screenshot' });
     const previewSrc = preview.getAttribute('src');
     expect(previewSrc).toMatch(/^blob:tool-image-/);
-    await waitFor(() => expect(apiMocks.fetchProjectArtifactBlob).toHaveBeenCalledTimes(2));
+    // The tile is the cached thumbnail; only the preview reads the original.
+    await waitFor(() => expect(apiMocks.fetchProjectArtifactBlob).toHaveBeenCalledTimes(1));
+    expect(apiMocks.fetchProjectThumbnail).toHaveBeenCalledTimes(1);
 
     // Live turns update their parent bubble as tokens and tool events arrive.
     // The image path is unchanged, so that update must not revoke/refetch the
@@ -59,7 +64,7 @@ describe('tool image preview', () => {
       await Promise.resolve();
     });
 
-    expect(apiMocks.fetchProjectArtifactBlob).toHaveBeenCalledTimes(2);
+    expect(apiMocks.fetchProjectArtifactBlob).toHaveBeenCalledTimes(1);
     expect(URL.revokeObjectURL).not.toHaveBeenCalledWith(previewSrc);
     expect(screen.getByRole('img', { name: 'Tool screenshot' })).toHaveAttribute('src', previewSrc);
   });

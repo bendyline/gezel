@@ -291,8 +291,9 @@ jumping a task to a step. Admitted only inside a turn the person started: moving
 folder (`workingDir`, on create too), switching on a schedule, night work or suggested work,
 and answering growth proposals. The task routes refuse a session's recipe edit that would
 change or remove the person's own step, or route around it, and on a started task one that
-changes or removes a check (`gate`, `advanceWhen`, `toolPolicy`) or rewires steps; adding
-steps and checks stays open (`tasks/session-recipe-guard.ts`). Below the guard, the Store
+changes or removes a check (`gate`, `advanceWhen`, `toolPolicy`), changes the source of a book
+script a gate runs from the task's own copy, or rewires steps; adding steps and checks stays
+open (`tasks/session-recipe-guard.ts`). Below the guard, the Store
 starts a moved folder read-only for every caller and keeps the shared library's marker
 where it is, and a moved folder passes the same forbidden-root check as a new one.
 
@@ -328,17 +329,24 @@ level. The
 axis that matters is **agency** — these gate what *the model* may do autonomously; user-
 initiated actions (a human pulling a repo, the app's own npm/CLI processes) are exempt.
 
-| Capability | `super-lockdown` | `lockdown` | `free` |
-|---|---|---|---|
-| `allowFileEdits` (model Git/GitHub + script `documents.write`) | ✗ | ✓ | ✓ |
-| `allowExternalChat` (cloud LLM providers) | ✗ | ✓ | ✓ |
-| `allowExternalServices` (web search, `fetch_url`, …) | ✗ | ✗ | ✓ |
-| `allowScriptExecution` (gate-scripts, code-exec) | ✗ | ✓ | ✓ |
-| `allowAppNetwork` (background app egress) | ✗ | ✓ | ✓ |
-| `allowPackageScriptExecution` (`run_package_script`, `run_npx`) | ✗ | ✗ | ✓ |
-| `allowPackageScriptEdits` (gezel edits to a package manifest's `scripts`) | ✗ | ✗ | ✓ |
-| *derived* `allowModelGit` (= `allowFileEdits`) | ✗ | ✓ | ✓ |
-| *derived* `allowNonBuiltinToolsets` (= services ∧ scripts) | ✗ | ✗ | ✓ |
+| Capability | `super-lockdown` | `lockdown` | `connected` | `free` |
+|---|---|---|---|---|
+| `allowFileEdits` (model Git/GitHub + script `documents.write`) | ✗ | ✓ | ✓ | ✓ |
+| `allowExternalChat` (cloud LLM providers, and model servers not on this computer) | ✗ | ✓ | ✓ | ✓ |
+| `allowExternalServices` (web search, `fetch_url`, mail, publishing, background connector sync, …) | ✗ | ✗ | ✓ | ✓ |
+| `allowScriptExecution` (gate-scripts, code-exec) | ✗ | ✓ | ✓ | ✓ |
+| `allowAppNetwork` (background app egress) | ✗ | ✓ | ✓ | ✓ |
+| `allowPackageScriptExecution` (`run_package_script`, `run_npx`) | ✗ | ✗ | ✗ | ✓ |
+| `allowPackageScriptEdits` (gezel edits to a package manifest's `scripts`) | ✗ | ✗ | ✗ | ✓ |
+| `allowAgentShell` ("Run commands as you": `run_command`, CLI agents' own shells and no-sandbox modes; needs edits ∧ scripts) | ✗ | ✗ | ✗ | ✓ |
+| *derived* `allowModelGit` (= `allowFileEdits`) | ✗ | ✓ | ✓ | ✓ |
+| *derived* `allowNonBuiltinToolsets` (= `allowAgentShell`; services ∧ scripts for a policy saved before that switch) | ✗ | ✗ | ✗ | ✓ |
+
+`connected` ([ADR 0040](decisions/0040-shell-switch-and-connected-level.md)) is Lockdown plus
+internet services, which every reach through a named tool with its own checks and receipts,
+and nothing that runs unconfined as the person. `allowAgentShell` is stored: a policy saved
+before it existed derives it as before (package scripts ∧ services ∧ scripts ∧ edits), so no
+install changes on upgrade.
 
 There is one deliberately narrower exception to `allowNonBuiltinToolsets`:
 the exact system-managed `@playwright/mcp` package may run for an eligible
@@ -558,9 +566,18 @@ argument. Cross-project/team tools (`message_gezel`, `create_task`, `update_proj
   scripts off. Package scripts run unsandboxed with the network, so they would reach the open
   web the level promises to keep closed; each package switch can be turned on by itself.
   Cloud CLI agents (Claude Code, Codex, Copilot) run here too, without their own shell (§7.1).
-- **free** — adds `fetch_url`/`web_search` (SSRF-guarded), non-builtin MCP toolsets
-  (unconfined third-party code — the riskiest surface, `free` only), and a CLI agent's own
-  shell and no-sandbox modes, which run as the person (§7.1).
+- **connected** — adds `fetch_url`/`web_search` (SSRF-guarded), mail, publishing,
+  background connector sync and website acting outside the person's own turn: outbound
+  actions that each go through a named tool with its own checks, receipts and the egress
+  tripwire. Still no shell, no third-party toolsets and no package scripts ([ADR
+  0040](decisions/0040-shell-switch-and-connected-level.md)). Sandboxed scripts get the
+  network here, as everywhere services are on; the sandbox still confines them to the
+  project.
+- **free** — adds non-builtin MCP toolsets (unconfined third-party code — the riskiest
+  surface), package scripts, a CLI agent's own shell and no-sandbox modes, and Gezel's own
+  shell (`run_command`), all of which run as the person (§7.1). The shell and the toolsets
+  follow one stored switch, "Run commands as you" (`allowAgentShell`), which can also be
+  turned on or off by itself.
 
 **Self-escalation is contained:** no MCP tool writes `securityPolicy`, the session guard
 refuses every field that would widen a session's reach (§4.2), and the daemon token never
@@ -571,14 +588,29 @@ reaches scripts (env scrub), so a script can't flip the policy via the config ro
 Claude Code, Codex and Copilot bring their own shell and file tools beside Gezel's. Those run
 as the person, with the network and no Gezel gate in between, and the person's own credential
 (`runtime/auth-token`, the first-party client token) sits in a file that account can read. So
-they follow the resolved policy's `allowAgentShell` (core `security/policy.ts`): package
-scripts, external services, scripts and edits all on, which holds only at `free`. Below it,
+they follow the resolved policy's `allowAgentShell` (core `security/policy.ts`), the stored
+"Run commands as you" switch: on at `free`, off at every other level, and settable by itself
+as long as edits and scripts are on ([ADR 0040](decisions/0040-shell-switch-and-connected-level.md);
+a policy saved before the switch derives it from package scripts, external services, scripts
+and edits). Where it is off,
 `chat/manager.ts` disallows Claude's `Bash`/`PowerShell` for every role, sets Codex's
 `shell_tool` and `unified_exec` off, keeps Copilot's sandbox on, and clamps
 `bypassPermissions` and Codex `full` to their edit modes; the agent runs code through Gezel's
 own tools instead, which `claudeCliExcludedMcpTools` / `codexCliExcludedMcpTools` then stop
-hiding. At `free` the agent's shell can read anything the person can, including that
-credential: that is what the level means.
+hiding. Where the switch is on, the agent's shell can read anything the person can, including
+that credential: that is what the switch means.
+
+Every other gezel gets a shell of Gezel's own where the switch is on: `run_command` ([ADR
+0039](decisions/0039-native-shell.md)), one command line per call in bash or PowerShell, run as
+the person with the network. It follows the same `allowAgentShell` (`AGENT_SHELL_TOOLS` in core
+`prompt/role-tool-filter.ts`). The chat manager wires it (`GEZEL_AGENT_SHELL`) only where the
+project's folder is writable by gezels and no cloud model would see kept-local data. It is
+also withheld from visitor sessions, fresh-eyes reviews, change-proposal drafting and
+machine-shared projects. `POST /api/projects/:id/run-command` admits only a session token and
+checks every one of those again (`workspace/shell.ts`). Its environment is the CLI agents'
+(`agentCliEnv`), the egress tripwire reads the command first, and each run leaves a
+`workspace.command.run` History receipt. Claude Code and Codex hide it at every level, since
+wherever it exists they have their own.
 
 Three more layers keep credentials out of what an agent's own tools can reach at any level:
 
@@ -767,9 +799,11 @@ fix and is not yet implemented.
 
 ### 11.0 The website connector's capture browser
 
-`packages/service/src/page-capture/` — the one place a daemon-launched browser
-loads live, untrusted pages ([website-connector.md](./website-connector.md),
-[ADR 0031](./decisions/0031-website-connector.md)). Its boundary is not
+`packages/service/src/page-capture/` and `packages/service/src/page-act/` — the
+places a daemon-launched browser loads live, untrusted pages
+([website-connector.md](./website-connector.md),
+[ADR 0031](./decisions/0031-website-connector.md),
+[ADR 0037](./decisions/0037-website-acting.md)). Their boundary is not
 `assertPublicUrl`:
 
 - **A filtering forward proxy with a connect-time pin** (`filter-proxy.ts`). Chromium
@@ -785,10 +819,23 @@ loads live, untrusted pages ([website-connector.md](./website-connector.md),
 - **Chromium's own sandbox on**, in a child process the daemon kills to stop it
   (`chromiumSandbox: true`, verified on `chrome://sandbox` where available); no
   unsandboxed fallback, text-only instead.
-- **No input and GET-only navigation**, enforced in the worker (`no-input.test.ts`).
-- Gezels never drive it: bind, sync, sign-in and Save page refuse session tokens, and
-  `request_web_page` fetches only an address that exactly matches a link the crawler
-  already found on a followed site.
+- **No input and GET-only navigation** in capture, enforced in the worker
+  (`no-input.test.ts` scans every capture file).
+- Gezels never drive capture: bind, sync, sign-in, Open browser, the hosts list and
+  Save page refuse session tokens, and `request_web_page` fetches only an address that
+  exactly matches a link the crawler already found on a followed site.
+- **Acting is a separate worker a gezel drives, and a change waits for the person.** Only
+  on a connection whose `allowActing` the person set (a person-only key: the manager
+  refuses it from any other caller), only through fixed commands (open an address on
+  the connection's sites, read, click, type, choose; no page script, cookie access,
+  upload or download), and at Lockdown only inside a turn the person started. Its
+  proxy reaches only the connection's hosts, refused before the lookup. Every request
+  is classified (`page-act/rules.ts`): a non-GET while a click settles is held and
+  becomes a `web-request-approval` question only the person's app may answer; the
+  answer route settles the request before recording the answer and refuses one that
+  stopped waiting; anything the page sends on its own is stopped. WebSockets are
+  closed, worker requests that change something are stopped. `act.real.test.ts`
+  proves each rule at a fixture server.
 - **A message that names an address is saved by the composer, never by the daemon's
   send path.** The composer shows the address above the message ("… will be saved here
   and included in the chat", host and path, a query as `?…`, the full address in the
@@ -989,11 +1036,11 @@ architecture fixed. Preserve them.
 
 ## 14. Known limitations & deferred work
 
-### A CLI agent's shell can act as the person at `free`
+### A CLI agent's shell can act as the person where "Run commands as you" is on
 
-At `free`, Claude Code's, Codex's and an unsandboxed Copilot's own shells run as the person's
-OS account, so they can read `runtime/auth-token` and every other file that account can, and
-reach the daemon over loopback (§7.1). The per-session codes, environment filtering and deny
+Where `allowAgentShell` is on (`free`, or the switch by itself), Claude Code's, Codex's and an unsandboxed Copilot's own shells, and Gezel's own
+`run_command`, run as the person's OS account, so they can read `runtime/auth-token` and every
+other file that account can, and reach the daemon over loopback (§7.1). The per-session codes, environment filtering and deny
 rules narrow what leaks by accident; they do not stop a shell that sets out to read the file.
 Two designs would: running the CLI inside an OS boundary that hides the Gezel home and blocks
 loopback (MXC on Windows, bubblewrap or landlock on Linux, a seatbelt profile on macOS), or

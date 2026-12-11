@@ -99,6 +99,7 @@ export interface UsageSummary {
     mlx?: ProviderUsage;
     ds4?: ProviderUsage;
     remote?: ProviderUsage;
+    'openai-compatible'?: ProviderUsage;
   };
   lastUpdated: string | null;
 }

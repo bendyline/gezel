@@ -7,8 +7,13 @@ import { type PortableInference, createNativeInference } from '@bendyline/gezel/
 import { AnswerText } from './answer-text.js';
 import { prepareChat } from './chat.js';
 import type { GezelRuntimePlugin } from './definitions.js';
+import { claimEngineForChat } from './engine-lease.js';
 import { listModels, requireModel } from './models.js';
 import { generateText } from './native-text.js';
+import { createTurnRoutes } from './turns.js';
+
+/** `/v1/turns/<id>` and `/v1/turns/<id>/tool-results`, with the id's own syntax. */
+const TURN_PATH = /^\/v1\/turns\/([A-Za-z0-9_-]{8,128})(\/tool-results)?$/;
 
 const origin = 'https://gezel.native.invalid';
 const jsonResponse = (value: unknown) =>
@@ -34,6 +39,7 @@ export function connectRuntime(plugin: GezelRuntimePlugin): GezelApp<'portable'>
   const inference = createNativeInference(plugin);
   const token = crypto.randomUUID();
   const runs = new Map<string, { stop(): Promise<void>; done: Promise<void> }>();
+  const turns = createTurnRoutes(inference);
   let closed = false;
   const assertOpen = (signal?: AbortSignal | null) => {
     if (signal?.aborted) throw abortError();
@@ -62,6 +68,11 @@ export function connectRuntime(plugin: GezelRuntimePlugin): GezelApp<'portable'>
       assertOpen(request.signal);
       return jsonResponse({ status: 'ready', model_id: input.model });
     }
+    if (url.pathname === '/v1/turns' && request.method === 'POST') return turns.start(request);
+    const turn = TURN_PATH.exec(url.pathname);
+    if (turn?.[1] && turn[2] && request.method === 'POST')
+      return turns.toolResult(turn[1], request);
+    if (turn?.[1] && !turn[2] && request.method === 'DELETE') return turns.stop(turn[1]);
     if (url.pathname !== '/v1/chat/completions' || request.method !== 'POST') {
       throw new GezelSdkError('This operation is unavailable in the on-device text runtime', {
         code: 'unsupported_capability',
@@ -69,7 +80,13 @@ export function connectRuntime(plugin: GezelRuntimePlugin): GezelApp<'portable'>
     }
     const prepared = await prepareChat(inference, await request.json());
     assertOpen(request.signal);
-    return runChat(inference, prepared, request.signal, runs);
+    const release = claimEngineForChat(inference);
+    try {
+      return runChat(inference, prepared, request.signal, runs, release);
+    } catch (error) {
+      release();
+      throw error;
+    }
   };
 
   const fetchNative: typeof fetch = async (input, init) => {
@@ -88,12 +105,13 @@ export function connectRuntime(plugin: GezelRuntimePlugin): GezelApp<'portable'>
     close: async () => {
       closed = true;
       // This client owns its requests, not other clients' shared native runtime.
-      await Promise.all(
-        [...runs.values()].map(async (run) => {
+      await Promise.all([
+        turns.close(),
+        ...[...runs.values()].map(async (run) => {
           await run.stop();
           await run.done;
         }),
-      );
+      ]);
     },
   });
 }
@@ -103,6 +121,8 @@ async function runChat(
   prepared: Awaited<ReturnType<typeof prepareChat>>,
   signal: AbortSignal,
   runs: Map<string, { stop(): Promise<void>; done: Promise<void> }>,
+  /** Lets go of the phone's engine (`claimEngineForChat`) once the response has ended. */
+  release: () => void,
 ): Promise<Response> {
   const id = crypto.randomUUID();
   const created = Math.floor(Date.now() / 1000);
@@ -115,9 +135,9 @@ async function runChat(
   let answer = '';
   const filter = new AnswerText();
   let terminalError: Error | undefined;
-  let release!: () => void;
+  let releaseRun!: () => void;
   const done = new Promise<void>((resolve) => {
-    release = resolve;
+    releaseRun = resolve;
   });
   const stop = async () => {
     stopped = true;
@@ -262,6 +282,7 @@ async function runChat(
       settled = true;
       signal.removeEventListener('abort', onAbort);
       runs.delete(id);
+      releaseRun();
       release();
     });
   return stream

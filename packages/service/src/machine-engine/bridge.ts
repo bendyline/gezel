@@ -17,6 +17,7 @@ import {
   createPinnedFetch,
   getPairedRemoteFetch,
 } from '@bendyline/gezel-inference/internal/remotes/pinned-fetch';
+import { z } from 'zod';
 import type { ChatManager } from '../chat/manager.js';
 import type { PairedRemote, RemotesRegistry } from '../remotes/registry.js';
 
@@ -24,6 +25,17 @@ const log = createLogger('machine-engine');
 const MACHINE_REMOTE_ID = 'this-machine';
 const REFRESH_INTERVAL_MS = 5_000;
 const RETIREMENT_RETRY_INITIAL_MS = 250;
+
+/** The broker's `/api/<provider>/models` rows, as far as choosing a default needs them. */
+const BrokerInstalledModelsSchema = z.object({
+  models: z.array(
+    z.object({
+      id: z.string(),
+      approxSizeBytes: z.number().catch(0),
+      installedAt: z.string().catch(''),
+    }),
+  ),
+});
 
 /**
  * An expired broker leaf is an outage with a one-step fix (restart the
@@ -194,7 +206,7 @@ export async function startMachineEngineBridge(args: {
   }, REFRESH_INTERVAL_MS);
   timer.unref();
 
-  return {
+  const bridge: MachineEngineBridge = {
     isConnected: () => healthy,
     // Once the user daemon has observed a machine broker, local native
     // inference must not silently reappear during a broker restart.
@@ -256,6 +268,7 @@ export async function startMachineEngineBridge(args: {
       await refreshInFlight?.catch(() => undefined);
       await retirementInFlight?.catch(() => undefined);
       args.chat.setMachineEngineRemoteResolver(undefined);
+      args.chat.setMachineEngineModelInventory(undefined);
       args.remotes.removeEphemeral(MACHINE_REMOTE_ID);
       current = null;
       machineOwnershipObserved = false;
@@ -263,4 +276,17 @@ export async function startMachineEngineBridge(args: {
       await closePairedRemoteFetches(args.remotes, MACHINE_REMOTE_ID);
     },
   };
+  // A turn that names no model needs one the broker can serve. Read through the
+  // same proxy as the UI's model lists, so the two can never disagree.
+  args.chat.setMachineEngineModelInventory(async (provider) => {
+    const sourcePrefix = `/api/${provider}`;
+    const res = await bridge.proxy(
+      new Request(`http://gezel.local${sourcePrefix}/models`),
+      sourcePrefix,
+      `/v1/remote/manage/${provider}`,
+    );
+    if (!res.ok) throw new Error(`the machine engine answered HTTP ${res.status} for its models`);
+    return BrokerInstalledModelsSchema.parse(await res.json()).models;
+  });
+  return bridge;
 }

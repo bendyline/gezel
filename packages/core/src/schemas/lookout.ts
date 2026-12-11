@@ -16,6 +16,8 @@ export const LookoutSourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('camera'), bindingId: z.string().min(1) }),
   /** A website connection: its pages changing, appearing, or saying something new. */
   z.object({ kind: z.literal('website'), bindingId: z.string().min(1) }),
+  /** A pull requests connection: pull requests opening and gaining commits. */
+  z.object({ kind: z.literal('repo'), bindingId: z.string().min(1) }),
 ]);
 export type LookoutSource = z.infer<typeof LookoutSourceSchema>;
 
@@ -50,6 +52,19 @@ export const LookoutConditionSchema = z.discriminatedUnion('kind', [
     text: z.string().trim().min(2).max(200),
     pathPrefix: z.string().trim().max(300).optional(),
   }),
+  /**
+   * Repo: a pull request was opened (`opened`, which includes leaving draft)
+   * or gained commits (`updated`). A draft waits until it is ready for review
+   * unless `includeDrafts` is on.
+   */
+  z.object({
+    kind: z.literal('pull-request'),
+    events: z
+      .array(z.enum(['opened', 'updated']))
+      .min(1)
+      .max(2),
+    includeDrafts: z.boolean().default(false),
+  }),
 ]);
 export type LookoutCondition = z.infer<typeof LookoutConditionSchema>;
 
@@ -57,6 +72,8 @@ export type LookoutCondition = z.infer<typeof LookoutConditionSchema>;
 export const WEBSITE_LOOKOUT_CONDITIONS = ['page-changed', 'page-added', 'text-appears'] as const;
 /** Conditions a camera lookout can use. */
 export const CAMERA_LOOKOUT_CONDITIONS = ['motion', 'subject', 'ask'] as const;
+/** Conditions a repo lookout can use; never judged by a model. */
+export const REPO_LOOKOUT_CONDITIONS = ['pull-request'] as const;
 
 /** Whether a condition makes sense for a source (a camera cannot see a page change). */
 export function lookoutConditionFitsSource(
@@ -64,7 +81,11 @@ export function lookoutConditionFitsSource(
   condition: Pick<LookoutCondition, 'kind'>,
 ): boolean {
   const fits: readonly string[] =
-    source.kind === 'website' ? WEBSITE_LOOKOUT_CONDITIONS : CAMERA_LOOKOUT_CONDITIONS;
+    source.kind === 'website'
+      ? WEBSITE_LOOKOUT_CONDITIONS
+      : source.kind === 'repo'
+        ? REPO_LOOKOUT_CONDITIONS
+        : CAMERA_LOOKOUT_CONDITIONS;
   return fits.includes(condition.kind);
 }
 
@@ -230,8 +251,28 @@ export const LookoutCounterSchema = z.object({
   firedEpisodes: z.array(z.string()).default([]),
   /** `sure` lookouts: yes answers seen per episode so far. */
   yesByEpisode: z.record(z.string(), z.number().int().nonnegative()).default({}),
+  /**
+   * Repo lookouts: the commit this lookout last acted on (or started from),
+   * per pull request (`pr-12`). Absent until its first look at the repository.
+   */
+  subjects: z.record(z.string(), z.string()).optional(),
 });
 export type LookoutCounter = z.infer<typeof LookoutCounterSchema>;
+
+/** The most any install-wide daily ceiling may be raised to. */
+export const LOOKOUT_DAILY_CEILING_MAX = 1000;
+
+/**
+ * Install-wide daily ceilings a person may change (`config.lookouts.dailyCeilings`).
+ * Absent values keep the defaults in `LOOKOUT_DAILY_CEILINGS`. `followUps` or
+ * `outbound` at 0 turns that kind of action off for every lookout.
+ */
+export const LookoutDailyCeilingsConfigSchema = z.object({
+  firings: z.number().int().min(1).max(LOOKOUT_DAILY_CEILING_MAX).optional(),
+  outbound: z.number().int().min(0).max(LOOKOUT_DAILY_CEILING_MAX).optional(),
+  followUps: z.number().int().min(0).max(LOOKOUT_DAILY_CEILING_MAX).optional(),
+});
+export type LookoutDailyCeilingsConfig = z.infer<typeof LookoutDailyCeilingsConfigSchema>;
 
 export const LookoutStateFileSchema = z.object({
   version: z.literal(1),

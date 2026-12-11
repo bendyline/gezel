@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "publicationId": "2026-12-09-spark-qwen4-sizes",
+  "regenerate": "node scripts/run-with-dependency-lease.mjs --direct-node scripts/import-spark-qwen4-sizes-scorecard.mjs",
+  "check": "node scripts/run-with-dependency-lease.mjs --direct-node scripts/import-spark-qwen4-sizes-scorecard.mjs --check",
+  "files": [
+    {
+      "path": "packages/core/src/scorecard/data/runs/2026-12-09-spark-qwen4-sizes.json",
+      "bytes": 87841,
+      "sha256": "e1f604352336429b1f4420c2ddce33ade247098148a6d61aa86ccb38a38a5de5"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/runs/2026-12-09-spark-qwen4-sizes.json",
+      "bytes": 87841,
+      "sha256": "e1f604352336429b1f4420c2ddce33ade247098148a6d61aa86ccb38a38a5de5"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/scorecard.json",
+      "bytes": 87841,
+      "sha256": "e1f604352336429b1f4420c2ddce33ade247098148a6d61aa86ccb38a38a5de5"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/scorecard-details.json",
+      "bytes": 11158503,
+      "sha256": "039def5d988d536eb880e8e4e2a66867828fd0431d1bd70860eac7ed87e09fc2"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/paired-analysis.json",
+      "bytes": 127013,
+      "sha256": "137551ece08e0d03b73b4a07e8ca0cc8aadc264373260a484e58c776fff277ee"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/judging/judge-report-r1.json",
+      "bytes": 37948,
+      "sha256": "f95f361a74b7ac45d8ed582fb17e91f7d3c416bfe589cdfe9d7d23b6c9f61ab0"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/judging/judge-report-r2.json",
+      "bytes": 37934,
+      "sha256": "e7f92461bf27c9ac929b44fc642a3b1d7e5284f9b1edd4e11271b8f60bbffa7f"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/judging/judge-report-r3.json",
+      "bytes": 37937,
+      "sha256": "debd2b78e02f9c6398ceada3fe4862fc8c07d1b79d0b14a366a8bed1ea1d8ba6"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/judging/work-record-reviews.json",
+      "bytes": 427009,
+      "sha256": "c014e030488501ea3e79accfef24c96c335c1645f51623845f9d72e615a2ed70"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/trials.csv",
+      "bytes": 186526,
+      "sha256": "02a2da0946a1ccde8a818f52a53e1226efc5b33a34db6b6f8d9d1f0573ba5008"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/report.md",
+      "bytes": 8801,
+      "sha256": "f13a17c3fca952c5cccd132992d329a115e03033681c6d24e482a927d2f5d423"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/PLAN.md",
+      "bytes": 3310,
+      "sha256": "236157351f7fb1b632e1719dc8bf1e3345b07a73ac703ccd618dc4b9006b687d"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/results.md",
+      "bytes": 10574,
+      "sha256": "438f1ecf84bf7af7e4b092403fff3b281bdbb7dad2233433ed53d14b5364557a"
+    },
+    {
+      "path": "docs/handboek/assets/scorecards/2026-12-09-spark-qwen4-sizes/verification.json",
+      "bytes": 1174,
+      "sha256": "58a9419638475ad64c78057c484188860d9accb2e4bc334ae28da66f3dc1241c"
+    }
+  ]
+}

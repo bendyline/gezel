@@ -28,6 +28,80 @@ export function formatCliFailure(
   return lines.join('\n');
 }
 
+/**
+ * The CLI's next step for an expected media state the service names by code.
+ * The service's own sentence points at the desktop app's Settings, which a
+ * terminal user may not have.
+ */
+const MEDIA_NEXT_STEPS: Readonly<Record<string, string>> = {
+  image_engine_not_installed:
+    "this computer's image engine is not installed yet. Install it with `gezel native install --engine sd-server`, then download a model with `gezel image pull <id>`, for example `gezel image pull krea-2-turbo-q4`.",
+  no_local_image_model:
+    'no image model is downloaded yet. Download one with `gezel image pull <id>`, for example `gezel image pull krea-2-turbo-q4`.',
+  text_to_speech_not_ready:
+    'no voice model is downloaded yet. Download one with `gezel audio pull kokoro-82m-v1.0`.',
+};
+
+/**
+ * Speech on an npm install: the Kokoro runtime is an optional peer of the
+ * service, and a global install cannot apply the override that keeps it on the
+ * service's Transformers.js, so no voice model is offered at all.
+ */
+export const SPEECH_RUNTIME_MISSING =
+  'speech needs the Kokoro runtime, which an npm install of Gezel leaves out. The Gezel desktop app includes it; for a project install, the @bendyline/gezel-service README lists the two packages and the overrides it needs.';
+
+/** `no_local_image_model`, `internal_error`: a machine code, not a sentence. */
+const SERVICE_ERROR_CODE = /^[a-z0-9_.:-]+$/;
+
+function serviceErrorBody(err: unknown): Record<string, unknown> {
+  if (!(err instanceof Error) || err.name !== 'GezelApiError') return {};
+  const details = (err as Error & { details?: unknown }).details;
+  return details && typeof details === 'object' ? (details as Record<string, unknown>) : {};
+}
+
+/** The machine code a service error carries: `code`, or an `error` that is one. */
+export function serviceErrorCode(err: unknown): string | undefined {
+  const body = serviceErrorBody(err);
+  if (typeof body.code === 'string') return body.code;
+  return typeof body.error === 'string' && SERVICE_ERROR_CODE.test(body.error)
+    ? body.error
+    : undefined;
+}
+
+/**
+ * What `create-image`, `create-video` and `create-audio` print after
+ * "… failed:". A `GezelApiError`'s own message is only the status line
+ * ("Gezel API error 500 on POST /api/image-gen/generate"), which is all a fresh
+ * npm install showed (2026-12-05 ship audit); the reason is in the body.
+ * `speechRuntimeMissing` is the caller's finding that the service offers no
+ * voice model to download, so `gezel audio pull` would not help.
+ */
+export function mediaFailureText(
+  err: unknown,
+  options: { speechRuntimeMissing?: boolean } = {},
+): string {
+  if (!(err instanceof Error)) return String(err);
+  if (err.name !== 'GezelApiError') return err.message;
+  const body = serviceErrorBody(err);
+  const code = serviceErrorCode(err);
+  if (code === 'text_to_speech_not_ready' && options.speechRuntimeMissing) {
+    return SPEECH_RUNTIME_MISSING;
+  }
+  const nextStep = code ? MEDIA_NEXT_STEPS[code] : undefined;
+  if (nextStep) return nextStep;
+  for (const key of ['hint', 'message', 'error'] as const) {
+    const value = body[key];
+    if (typeof value === 'string' && value.trim() && !SERVICE_ERROR_CODE.test(value.trim())) {
+      return value.trim();
+    }
+  }
+  if (code === 'internal_error') {
+    const request = typeof body.requestId === 'string' ? ` (request ${body.requestId})` : '';
+    return `Gezel hit an unexpected error${request}. The service log in your Gezel home's logs folder has the details.`;
+  }
+  return err.message;
+}
+
 /** A service 404, recognized by name so it survives chunk-duplicated classes. */
 export function isNotFound(err: unknown): boolean {
   return (

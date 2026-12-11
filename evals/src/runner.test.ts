@@ -2656,6 +2656,34 @@ describe('trialContextOverflow', () => {
     });
   });
 
+  it('reads the wording the daemon uses now', async () => {
+    const now =
+      'The model ran out of working memory: 37,328 tokens needed but only 32,768 available.';
+    await withLog(
+      `DEBUG [chat] runSend#4aa3db76 EXIT throw afterMs=180640 ${now}\n`,
+      async (path) => {
+        expect(readContextOverflowEventsFromLog(path)).toEqual([
+          { sessionPrefix: '4aa3db76', reason: now },
+        ]);
+        expect(readContextOverflowFromLog(path)).toBe(now);
+      },
+    );
+  });
+
+  it('never ends a trial on an engine refusal the session recovered from', async () => {
+    const recovered = [
+      'DEBUG [chat] runSend#4aa3db76 ENTRY userTextLen=220',
+      'send_error: task id = 3326, error: request (37328 tokens) exceeds the available context size (32768 tokens), try increasing it',
+      'INFO  [llama-cpp] engine refused 37328/32768 tokens — cut 28180 chars from the newest tool result(s) at 2.60 chars/token',
+      '',
+    ].join('\n');
+    await withLog(recovered, async (path) => {
+      await expect(
+        trialContextOverflow({} as EvalScenario, ctxWith([]), path, new Set(), () => {}),
+      ).resolves.toBeNull();
+    });
+  });
+
   it('counts any overflow when the scenario names no task', async () => {
     await withLog(log, async (path) => {
       const ctx = ctxWith([]);

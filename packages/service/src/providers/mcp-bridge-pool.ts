@@ -2,14 +2,43 @@ import { createLogger } from '@bendyline/gezel';
 import type { SessionOpts } from '@bendyline/gezel-inference/internal/providers/types';
 import { TOOL_REGISTRY, canonicalToolName } from '@bendyline/gezel-mcp';
 import {
+  inProcessToolServerSpec,
+  isGezelToolServerSpec,
+  toolServerHost,
+} from './in-process-tool-server.js';
+import {
   type AnthropicTool,
   McpBridge,
   type OpenAIFunctionTool,
   type ToolOutputBudgetOptions,
 } from './mcp-bridge.js';
+import type { McpServerSpec } from './mcp-spec.js';
 import { UnresolvedToolFailureLedger } from './unresolved-tool-failure-ledger.js';
 
 const log = createLogger('mcp-bridge');
+
+/**
+ * Start a session's primary bridge on gezel's own tool server: hosted in this
+ * process when `GEZEL_MCP_HOST=inproc` (docs/footprint.md), else the child.
+ * A server that fails to host in-process falls back to the child, so the
+ * session never loses its tools to the switch.
+ */
+async function startGezelToolServer(
+  bridge: McpBridge,
+  spec: McpServerSpec,
+  logPrefix: string,
+): Promise<void> {
+  if (toolServerHost() === 'inproc' && isGezelToolServerSpec(spec)) {
+    try {
+      await bridge.start(inProcessToolServerSpec(spec));
+      return;
+    } catch (err) {
+      log.warn(`${logPrefix} in-process tool server failed to start; starting the child:`, err);
+      await bridge.stop().catch(() => {});
+    }
+  }
+  await bridge.start(spec);
+}
 
 /**
  * A small coordinator that owns the primary `McpBridge` (built-in gezel-mcp)
@@ -99,7 +128,7 @@ export class McpBridgePool {
         primary.installCraftbookHooks(entry.craftbookId, entry.hooks);
       }
       try {
-        await primary.start(opts.mcpServer);
+        await startGezelToolServer(primary, opts.mcpServer, logPrefix);
         pool.bridges.push({ id: 'gezel', bridge: primary });
       } catch (err) {
         if (debugOn) {

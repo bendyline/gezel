@@ -10,7 +10,7 @@ import {
   OPENAI_TUNING_MAP,
   applyTuning,
 } from './tuning-apply.js';
-import { isReasoningEngaged, resolveTuning } from './tuning-resolve.js';
+import { isReasoningEngaged, resolveTuning, withReasoningEffort } from './tuning-resolve.js';
 
 describe('resolveTuning', () => {
   it('returns empty blocks when nothing is set anywhere', () => {
@@ -400,6 +400,114 @@ describe('isReasoningEngaged', () => {
         tuning: { reasoning: { enableThinking: true } },
       }),
     ).toBe(true);
+  });
+
+  it('an effort of none does not engage thinking', () => {
+    expect(
+      isReasoningEngaged({ tuning: {}, styleReasoningFormat: 'think', reasoningEffort: 'none' }),
+    ).toBe(false);
+    expect(
+      isReasoningEngaged({ tuning: {}, styleReasoningFormat: 'think', reasoningEffort: 'low' }),
+    ).toBe(true);
+  });
+});
+
+describe("resolveTuning — the person's reasoning effort on a local template", () => {
+  // The shape of Gilde's qwen4-35b-a3b entry: the base thinks at high, a
+  // coding profile at xhigh, and instruct turns thinking off with `off`.
+  const qwen4: ChatModelTuning = {
+    reasoning: {
+      enableThinking: true,
+      thinkingBudget: 4096,
+      templateKwargs: { reasoning_effort: 'high' },
+    },
+    samplingWhenThinking: { temperature: 0.6 },
+    sampling: { temperature: 0.7 },
+    profiles: {
+      'thinking-coding': {
+        reasoning: { enableThinking: true, templateKwargs: { reasoning_effort: 'xhigh' } },
+      },
+      instruct: {
+        reasoning: { enableThinking: false, templateKwargs: { reasoning_effort: 'off' } },
+      },
+    },
+  };
+
+  it('leaves the catalog depth alone without an effort', () => {
+    const out = resolveTuning({ catalog: qwen4, tuningProfileId: 'thinking-coding' });
+    expect(out.reasoning.templateKwargs).toEqual({ reasoning_effort: 'xhigh' });
+  });
+
+  it('writes a level the catalog already sends', () => {
+    const out = resolveTuning({ catalog: qwen4, reasoningEffort: 'xhigh' });
+    expect(out.reasoning.templateKwargs).toEqual({ reasoning_effort: 'xhigh' });
+    expect(out.reasoning.enableThinking).toBe(true);
+  });
+
+  it('uses the declared effortLevels over the values the profiles send', () => {
+    const declared: ChatModelTuning = {
+      ...qwen4,
+      reasoning: { ...qwen4.reasoning, effortLevels: ['xhigh', 'high', 'low', 'off'] },
+    };
+    expect(
+      resolveTuning({ catalog: declared, reasoningEffort: 'low' }).reasoning.templateKwargs,
+    ).toEqual({ reasoning_effort: 'low' });
+    // Without the list, `low` is not a value this entry sends: the nearest
+    // thinking level it does send is high.
+    expect(
+      resolveTuning({ catalog: qwen4, reasoningEffort: 'low' }).reasoning.templateKwargs,
+    ).toEqual({ reasoning_effort: 'high' });
+  });
+
+  it('turns thinking off with the off level, so Qwen4 never sees off beside thinking', () => {
+    const out = resolveTuning({ catalog: qwen4, reasoningEffort: 'none' });
+    expect(out.reasoning.templateKwargs).toEqual({ reasoning_effort: 'off' });
+    expect(out.reasoning.enableThinking).toBe(false);
+    expect(out.wasThinking).toBe(false);
+    expect(out.sampling.temperature).toBe(0.7);
+  });
+
+  it('turns thinking on when the effort asks for it on a profile that had it off', () => {
+    const out = resolveTuning({
+      catalog: qwen4,
+      tuningProfileId: 'instruct',
+      reasoningEffort: 'high',
+    });
+    expect(out.reasoning.templateKwargs).toEqual({ reasoning_effort: 'high' });
+    expect(out.reasoning.enableThinking).toBe(true);
+  });
+
+  it('keeps a depth the gezel or the install set in their own tuning', () => {
+    const out = resolveTuning({
+      catalog: qwen4,
+      override: { reasoning: { templateKwargs: { reasoning_effort: 'low' } } },
+      reasoningEffort: 'xhigh',
+    });
+    expect(out.reasoning.templateKwargs).toEqual({ reasoning_effort: 'low' });
+  });
+
+  it('changes nothing on a model whose template has no depth variable', () => {
+    const reasoning = { enableThinking: true, thinkingBudget: 2048 };
+    expect(withReasoningEffort(reasoning, 'high', { catalog: { reasoning } })).toBe(reasoning);
+  });
+
+  it('changes nothing for an effort the model has no level for', () => {
+    const reasoning = { templateKwargs: { reasoning_strength: 'high' } };
+    expect(withReasoningEffort(reasoning, 'turbo', { catalog: { reasoning } })).toBe(reasoning);
+  });
+
+  it("writes a switchless template's dial without inventing a switch", () => {
+    // Inkling reads only reasoning_effort; its least-thinking value is minimal.
+    const inkling: ChatModelTuning = {
+      reasoning: { templateKwargs: { reasoning_effort: 'medium' } },
+      profiles: {
+        'thinking-coding': { reasoning: { templateKwargs: { reasoning_effort: 'high' } } },
+        terse: { reasoning: { templateKwargs: { reasoning_effort: 'minimal' } } },
+      },
+    };
+    const out = resolveTuning({ catalog: inkling, reasoningEffort: 'low' });
+    expect(out.reasoning.templateKwargs).toEqual({ reasoning_effort: 'minimal' });
+    expect(out.reasoning.enableThinking).toBeUndefined();
   });
 });
 

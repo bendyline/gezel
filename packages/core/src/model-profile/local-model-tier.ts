@@ -48,7 +48,7 @@ import { createLogger } from '../log.js';
 import type { ModelTier } from '../roles/tier.js';
 import { MODEL_TIER_ORDER } from '../roles/tier.js';
 import type { ProviderName } from '../schemas/gezel.js';
-import { isLocalProvider } from '../schemas/gezel.js';
+import { isLocalProvider, usesLocalTurnLoop } from '../schemas/gezel.js';
 
 const log = createLogger('chat');
 
@@ -178,12 +178,15 @@ export function classifyModelTier(args: {
       forcedTierWarned = true;
       log.warn(`GEZEL_FORCE_MODEL_TIER=${forced} — overriding every local tier classification`);
     }
-    if (isLocalProvider(args.providerName)) return forced as ModelTier;
+    if (usesLocalTurnLoop(args.providerName)) return forced as ModelTier;
   }
-  if (!isLocalProvider(args.providerName)) return 'cloud';
+  if (!usesLocalTurnLoop(args.providerName)) return 'cloud';
   const billions =
     parseBillionsFromParameterSize(args.parameterSize) ?? parseBillionsFromModelId(args.modelId);
-  if (billions === undefined) return 'tiny';
+  // A model server's model with no size in its id or settings: `small`, not
+  // the on-device `tiny`. Someone who runs a server usually runs something
+  // bigger than a phone model, and `tiny` strips most of the prompt.
+  if (billions === undefined) return isLocalProvider(args.providerName) ? 'tiny' : 'small';
   if (billions < 5) return 'tiny';
   if (billions < 12) return 'small';
   if (billions < 45) return 'medium';

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { AudioPlayer } from './AudioPlayer.js';
 import { ImagePreview } from './ImagePreview.js';
+import { PhotoThumb } from './PhotoThumb.js';
 import { queueComposerPrefill } from './composer-prefill.js';
 
 /**
@@ -72,7 +73,17 @@ export function ToolImageRow({
               title={img.path}
               aria-label={`Open screenshot ${i + 1}`}
             >
-              <ToolImageThumbnail projectId={projectId} path={img.path} />
+              {/* A small cached copy, loaded when the row scrolls into view; the
+                  original loads only in the preview (docs/footprint.md). */}
+              <PhotoThumb
+                projectId={projectId}
+                path={img.path}
+                kind="artifact"
+                width={320}
+                alt=""
+                className="thinking-tool-thumb"
+                fallback={<ToolImageThumbnail projectId={projectId} path={img.path} />}
+              />
             </button>
             <ImageActionsMenu projectId={projectId} path={img.path} />
           </li>
@@ -111,51 +122,90 @@ export function ToolVideoRow({
   );
 }
 
+/**
+ * The poster loads with the row; the video itself only when the person
+ * presses play. Every clip in a long history used to arrive as a blob on
+ * open, tens of megabytes each, held for as long as the row was mounted
+ * (docs/footprint.md).
+ */
 function ToolVideoPlayer({ projectId, video }: { projectId: string; video: ToolCallVideo }) {
+  const [requested, setRequested] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
   const [posterSrc, setPosterSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    if (!video.posterPath) return;
     let revoked = false;
-    const urls: string[] = [];
-    void (async () => {
-      try {
-        const blob = await api.fetchProjectArtifactBlob(projectId, video.path);
+    let url: string | null = null;
+    void api
+      .fetchProjectArtifactBlob(projectId, video.posterPath)
+      .then((poster) => {
         if (revoked) return;
-        const url = URL.createObjectURL(blob);
-        urls.push(url);
-        setSrc(url);
-      } catch (err) {
-        console.warn('[tool-video] load failed', { path: video.path, err });
-        if (!revoked) setFailed(true);
-      }
-      if (video.posterPath) {
-        try {
-          const poster = await api.fetchProjectArtifactBlob(projectId, video.posterPath);
-          if (revoked) return;
-          const purl = URL.createObjectURL(poster);
-          urls.push(purl);
-          setPosterSrc(purl);
-        } catch {
-          /* poster is optional */
-        }
-      }
-    })();
+        url = URL.createObjectURL(poster);
+        setPosterSrc(url);
+      })
+      .catch(() => {
+        /* poster is optional */
+      });
     return () => {
       revoked = true;
-      for (const u of urls) URL.revokeObjectURL(u);
+      if (url) URL.revokeObjectURL(url);
     };
-  }, [projectId, video.path, video.posterPath]);
+  }, [projectId, video.posterPath]);
+  useEffect(() => {
+    if (!requested) return;
+    let revoked = false;
+    let url: string | null = null;
+    void api
+      .fetchProjectArtifactBlob(projectId, video.path)
+      .then((blob) => {
+        if (revoked) return;
+        url = URL.createObjectURL(blob);
+        setSrc(url);
+      })
+      .catch((err: unknown) => {
+        console.warn('[tool-video] load failed', { path: video.path, err });
+        if (!revoked) setFailed(true);
+      });
+    return () => {
+      revoked = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [requested, projectId, video.path]);
   if (failed) {
     return <span className="thinking-tool-video-error">Couldn't load video ({video.path})</span>;
   }
-  if (!src) return <span className="thinking-tool-video-loading" aria-hidden />;
+  if (!src) {
+    return (
+      <button
+        type="button"
+        className="thinking-tool-video-start"
+        onClick={() => setRequested(true)}
+        disabled={requested}
+        aria-label={requested ? 'Loading video' : 'Play video'}
+        aria-busy={requested}
+        title={video.path}
+      >
+        {posterSrc ? <img src={posterSrc} alt="" /> : null}
+        <span className="thinking-tool-video-play" aria-hidden>
+          {requested ? (
+            '…'
+          ) : (
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+              <path d="M4 2.5v9l7.5-4.5z" />
+            </svg>
+          )}
+        </span>
+      </button>
+    );
+  }
   return (
     <video
       className="thinking-tool-video"
       src={src}
       {...(posterSrc ? { poster: posterSrc } : {})}
       controls
+      autoPlay
       preload="metadata"
       playsInline
     />
@@ -311,9 +361,9 @@ function ImageActionsMenu({ projectId, path }: { projectId: string; path: string
 }
 
 /**
- * Per-thumbnail image loader. Fetches the artifact blob via the
- * authenticated client, renders an `<img>` against a `blob:` URL.
- * Revokes the URL on unmount so we don't leak per-render.
+ * The whole image as a tile, for a file the thumbnail route cannot shrink.
+ * Fetches the artifact blob via the authenticated client, renders an
+ * `<img>` against a `blob:` URL, and revokes the URL on unmount.
  */
 function ToolImageThumbnail({ projectId, path }: { projectId: string; path: string }) {
   const [src, setSrc] = useState<string | null>(null);

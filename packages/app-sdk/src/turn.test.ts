@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GezelSdkError } from './errors.js';
-import { GezelTurnError, type RunTurnInput, runTurn } from './turn.js';
+import { GezelTurnError, type RunTurnInput, historyForRequest, runTurn } from './turn.js';
 
 const TURN_ID = 'turn-0001-abcd';
 
@@ -317,5 +317,59 @@ describe('runTurn', () => {
     const failure = await runTurn(engine.connection, input()).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(GezelSdkError);
     expect(failure).toMatchObject({ code: 'stream_ended' });
+  });
+});
+
+describe('historyForRequest', () => {
+  /** `turns` exchanges of a question, a tool call, its result and an answer. */
+  const conversation = (turns: number, size = 10) =>
+    Array.from({ length: turns }, (_, index) => [
+      { role: 'user' as const, content: `Question ${index}` },
+      {
+        role: 'assistant' as const,
+        content: '',
+        toolCalls: [{ id: `call_${index}`, name: 'read_note', arguments: '{"path":"Todo.md"}' }],
+      },
+      { role: 'tool' as const, toolCallId: `call_${index}`, content: 'x'.repeat(size) },
+      { role: 'assistant' as const, content: `Answer ${index}` },
+    ]).flat();
+
+  it('sends a conversation that fits as it is', () => {
+    const messages = conversation(10);
+    expect(historyForRequest(messages)).toEqual(messages);
+  });
+
+  it('keeps the newest 512 entries at most, starting at a question', () => {
+    const messages = conversation(200);
+    const sent = historyForRequest(messages);
+    expect(sent.length).toBeLessThanOrEqual(512);
+    expect(sent[0]).toMatchObject({ role: 'user' });
+    expect(sent.at(-1)).toEqual(messages.at(-1));
+    // Never a tool result without the call it answers.
+    expect(sent.length % 4).toBe(0);
+  });
+
+  it('keeps what fits in the request body, newest first', () => {
+    const messages = conversation(8, 1024 * 1024);
+    const sent = historyForRequest(messages, 1024);
+    const bytes = new TextEncoder().encode(JSON.stringify(sent)).length;
+    expect(bytes).toBeLessThan(4 * 1024 * 1024);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent[0]).toMatchObject({ role: 'user' });
+    expect(sent.at(-1)).toEqual(messages.at(-1));
+  });
+});
+
+describe('runTurn with a long conversation', () => {
+  it('sends the newest part instead of a request the engine would refuse', async () => {
+    const engine = fakeEngine({ open: [started, done('Done.')] });
+    const messages = Array.from({ length: 700 }, (_, index) => ({
+      role: index % 2 === 0 ? ('user' as const) : ('assistant' as const),
+      content: `Message ${index}`,
+    }));
+    await runTurn(engine.connection, input({ messages }));
+    const sent = (engine.requests[0]?.body as { messages: unknown[] }).messages;
+    expect(sent.length).toBeLessThanOrEqual(512);
+    expect(sent.at(-1)).toEqual(messages.at(-1));
   });
 });

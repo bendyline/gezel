@@ -650,8 +650,8 @@ export function ProjectOutputPane({
   ) : (
     <div className="project-output-empty">
       <p className="muted small">
-        No previewable HTML in this workspace yet. When Gezel writes an <code>index.html</code>,
-        it'll show up here.
+        No previewable HTML in this workspace yet. When Gezel writes an <code>.html</code> page, it
+        shows up here.
       </p>
     </div>
   );

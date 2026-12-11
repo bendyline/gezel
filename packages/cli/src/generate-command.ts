@@ -6,6 +6,7 @@ import {
 } from '@bendyline/gezel';
 import type { GezelClient } from '@bendyline/gezel-client/node';
 import type { Command } from 'commander';
+import { mediaFailureText, serviceErrorCode } from './cli-errors.js';
 import { CliError } from './connection.js';
 import {
   enumOpt,
@@ -86,9 +87,7 @@ export function registerGenerateCommands(
             ...(seed !== undefined ? { seed } : {}),
           });
         } catch (err) {
-          throw new CliError(
-            `image generation failed: ${err instanceof Error ? err.message : String(err)}`,
-          );
+          throw new CliError(`image generation failed: ${mediaFailureText(err)}`);
         }
         const dest = await saveArtifact(client, projectId, res.artifactPath, opts.output);
         const m = res.meta;
@@ -163,9 +162,7 @@ export function registerGenerateCommands(
             ...(seed !== undefined ? { seed } : {}),
           });
         } catch (err) {
-          throw new CliError(
-            `video generation failed: ${err instanceof Error ? err.message : String(err)}`,
-          );
+          throw new CliError(`video generation failed: ${mediaFailureText(err)}`);
         }
         const dest = await saveArtifact(client, projectId, res.artifactPath, opts.output);
         const m = res.meta;
@@ -203,8 +200,16 @@ export function registerGenerateCommands(
             ...(speed !== undefined ? { speed } : {}),
           });
         } catch (err) {
+          // Without the Kokoro runtime the catalog offers no voice, so name
+          // what is missing rather than a `gezel audio pull` that cannot work.
+          const speechRuntimeMissing =
+            serviceErrorCode(err) === 'text_to_speech_not_ready' &&
+            (await client.listAudioCatalog().then(
+              (catalog) => catalog.tts.length === 0,
+              () => false,
+            ));
           throw new CliError(
-            `speech synthesis failed: ${err instanceof Error ? err.message : String(err)}`,
+            `speech synthesis failed: ${mediaFailureText(err, { speechRuntimeMissing })}`,
           );
         }
         if (!res.artifactPath) throw new CliError('speech synthesis returned no saved audio');

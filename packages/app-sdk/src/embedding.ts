@@ -91,6 +91,13 @@ export function createEmbedding(options: EmbeddingOptions) {
   function run<T>(
     signal: AbortSignal | undefined,
     action: (value: EmbeddingConnection, signal: AbortSignal) => Promise<T>,
+    options: {
+      /**
+       * The action answers a stop with a result of its own (a turn resolves
+       * `cancelled` with what it had done), which the caller must receive.
+       */
+      resolvesOnStop?: boolean;
+    } = {},
   ): Promise<T> {
     const controller = new AbortController();
     const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -99,7 +106,7 @@ export function createEmbedding(options: EmbeddingOptions) {
       const value = await getConnection();
       combined.throwIfAborted();
       const result = await action(value, combined);
-      combined.throwIfAborted();
+      if (!options.resolvesOnStop) combined.throwIfAborted();
       return result;
     })().catch((error) => {
       throw sdkError(error);
@@ -203,10 +210,13 @@ export function createEmbedding(options: EmbeddingOptions) {
     /**
      * `GezelApp.runTurn` under this embedding's lifecycle: it connects on
      * first use, and disabling, suspending or closing the embedding stops
-     * the turn.
+     * the turn. A stopped turn resolves `cancelled` with its transcript, as
+     * `GezelApp.runTurn` does: a tool may already have run.
      */
     runTurn(input: RunTurnInput, opts: RunTurnOptions = {}): Promise<RunTurnResult> {
-      return run(opts.signal, (value, signal) => value.app.runTurn(input, { ...opts, signal }));
+      return run(opts.signal, (value, signal) => value.app.runTurn(input, { ...opts, signal }), {
+        resolvesOnStop: true,
+      });
     },
   };
 }

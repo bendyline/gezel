@@ -11,30 +11,32 @@ subcategory:
 
 # What leaves this computer
 
-Gezel has no Bendyline account and no Bendyline server between you and your work. Your projects, chats and files stay on this machine unless something on this page sends them somewhere. Below is every kind of traffic Gezel can make, what it carries, and which of the three security levels allows it.
+Gezel has no Bendyline account and no Bendyline server between you and your work. Your projects, chats and files stay on this machine unless something on this page sends them somewhere. Below is every kind of traffic Gezel can make, what it carries, and which of the four security levels allows it.
 
 You choose the level in **Settings → Security & compliance**, or with `gezel security level set <level>` on the command line. A new install starts at `lockdown`.
 
 ## The table
 
-| Traffic | What it carries | `super-lockdown` | `lockdown` | `free` |
-| --- | --- | --- | --- | --- |
-| Local models (llama.cpp, MLX, DwarfStar, Ollama) | Nothing leaves; the model runs on this machine | Allowed | Allowed | Allowed |
-| Cloud model providers (API keys, Claude and Codex command-line tools, Copilot) | Your conversation, and any files Gezel reads in it, to the provider you chose | **Blocked** | Allowed | Allowed |
-| Web search, Wikipedia lookups, and pages a gezel opens on its own | What Gezel searches for or the address it opens | **Blocked** | **Blocked** | Allowed |
-| Saved web pages: sites a project follows, a web address in a message you send, and links a gezel asks for from a followed site | Requests for those pages, with your saved sign-in for a site you signed in to | **Blocked** | Allowed, and followed sites refresh on their own | Allowed, and followed sites refresh on their own |
-| Mail sync and sending | Your mailbox, to and from your mail provider | **Blocked** | **Blocked** | Allowed |
-| Connectors (mail, calendars, issue trackers and similar) | The connected account's data, copied into the project | **Blocked**: no data moves | When you start a sync; connections that only read, such as feeds and wikis, also refresh on their own | Also syncs in the background |
-| Repositories a gezel clones | The repository's address, to the code host | **Blocked** | Public code hosts only: GitHub, GitLab, Bitbucket, Codeberg, Gitea and SourceHut | Any host |
-| Third-party toolsets (community MCP servers) | Whatever that toolset sends; it is outside code Gezel cannot confine | **Blocked** | **Blocked** | Allowed |
-| Package scripts Gezel runs (`npm run`, `npx`) | Whatever the script sends; package scripts run with network access | **Blocked** | **Blocked** | Allowed |
-| Automatic update checks (the app, and live catalog updates if you turn them on) | Version checks to Gezel's GitHub releases and to npm | **Blocked** | Allowed | Allowed |
-| Downloads you start: models, on-device engines, knowledge catalogs, page libraries | Requests for those files, from Hugging Face, Gezel's GitHub releases and npm | Allowed | Allowed | Allowed |
-| Models Gezel downloads on its own when it first needs them: the text search model, and an image reader for an on-device chat model that cannot read images | Requests for those model files, from Hugging Face | Allowed | Allowed | Allowed |
-| Search models Gezel downloads on its own: the relevance model and the media-search model | Requests for those model files, from Hugging Face | **Blocked** | Allowed | Allowed |
-| Page libraries Gezel downloads on its own the first time a page needs one (three.js, Chart.js, React and others) | Requests for those packages, from npm | **Blocked** | Allowed | Allowed |
-| Catalog updates you turn on: installed knowledge catalogs, and live catalog content | Requests for the new versions, from Hugging Face and npm | **Blocked** | Allowed | Allowed |
-| First-start tool setup | Downloads of the browser-automation tools from npm and Playwright | Allowed | Allowed | Allowed |
+| Traffic | What it carries | `super-lockdown` | `lockdown` | `connected` | `free` |
+| --- | --- | --- | --- | --- | --- |
+| Local models (llama.cpp, MLX, DwarfStar, Ollama) | Nothing leaves; the model runs on this machine | Allowed | Allowed | Allowed | Allowed |
+| Cloud model providers (API keys, Claude and Codex command-line tools, Copilot) | Your conversation, and any files Gezel reads in it, to the provider you chose | **Blocked** | Allowed | Allowed | Allowed |
+| Model servers you added at another address (LM Studio, vLLM, llama.cpp's server) | Your conversation, and any files Gezel reads in it, to that server. Data kept on this computer only if you turn off its restriction switch | **Blocked** | Allowed | Allowed | Allowed |
+| Web search, Wikipedia lookups, and pages a gezel opens on its own | What Gezel searches for or the address it opens | **Blocked** | **Blocked** | Allowed | Allowed |
+| Saved web pages: sites a project follows, a web address in a message you send, and links a gezel asks for from a followed site | Requests for those pages, with your saved sign-in for a site you signed in to | **Blocked** | Allowed, and followed sites refresh on their own | Allowed, and followed sites refresh on their own | Allowed, and followed sites refresh on their own |
+| Mail sync and sending | Your mailbox, to and from your mail provider | **Blocked** | **Blocked** | Allowed | Allowed |
+| Connectors (mail, calendars, issue trackers and similar) | The connected account's data, copied into the project | **Blocked**: no data moves | When you start a sync; connections that only read, such as feeds and wikis, also refresh on their own | Also syncs in the background | Also syncs in the background |
+| Repositories a gezel clones | The repository's address, to the code host | **Blocked** | Public code hosts only: GitHub, GitLab, Bitbucket, Codeberg, Gitea and SourceHut | Any host | Any host |
+| Third-party toolsets (community MCP servers) | Whatever that toolset sends; it is outside code Gezel cannot confine | **Blocked** | **Blocked** | **Blocked** | Allowed |
+| Package scripts Gezel runs (`npm run`, `npx`) | Whatever the script sends; package scripts run with network access | **Blocked** | **Blocked** | **Blocked** | Allowed |
+| Commands a gezel runs as you (its own shell, and the shells of Claude Code, Codex and Copilot) | Whatever the command sends; a shell runs as your account, with the network | **Blocked** | **Blocked** | **Blocked** | Allowed, through the "Run commands as you" switch |
+| Automatic update checks (the app, and live catalog updates if you turn them on) | Version checks to Gezel's GitHub releases and to npm | **Blocked** | Allowed | Allowed | Allowed |
+| Downloads you start: models, on-device engines, knowledge catalogs, page libraries | Requests for those files, from Hugging Face, Gezel's GitHub releases and npm | Allowed | Allowed | Allowed | Allowed |
+| Models Gezel downloads on its own when it first needs them: the text search model, and an image reader for an on-device chat model that cannot read images | Requests for those model files, from Hugging Face | Allowed | Allowed | Allowed | Allowed |
+| Search models Gezel downloads on its own: the relevance model and the media-search model | Requests for those model files, from Hugging Face | **Blocked** | Allowed | Allowed | Allowed |
+| Page libraries Gezel downloads on its own the first time a page needs one (three.js, Chart.js, React and others) | Requests for those packages, from npm | **Blocked** | Allowed | Allowed | Allowed |
+| Catalog updates you turn on: installed knowledge catalogs, and live catalog content | Requests for the new versions, from Hugging Face and npm | **Blocked** | Allowed | Allowed | Allowed |
+| First-start tool setup | Downloads of the browser-automation tools from npm and Playwright | Allowed | Allowed | Allowed | Allowed |
 
 The levels are presets. **Settings → Security & compliance** can turn individual switches on or off; a combination that matches no preset is shown as **Custom**.
 

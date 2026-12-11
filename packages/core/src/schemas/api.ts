@@ -137,6 +137,8 @@ import { GezelGrowthStateSchema } from './growth.js';
 import { HarnessToolsConfigSchema } from './harness-tools.js';
 import { ProjectKnowledgeCatalogsSchema } from './knowledge.js';
 import { LlamaCppV4ConfigResetSchema, LlamaCppV4ConfigSchema } from './llama-cpp-config.js';
+import { LookoutDailyCeilingsConfigSchema } from './lookout.js';
+import { ModelServersSchema } from './model-servers.js';
 import { ChatModelTuningSchema } from './model-tuning.js';
 import { NativeEngineNameSchema } from './native-engines.js';
 import { NotificationsConfigSchema } from './notifications.js';
@@ -165,7 +167,9 @@ import {
   RequestedPermissionSchema,
 } from './question.js';
 import { RecognitionModeSchema } from './recognition.js';
+import { ReferenceFileLocationRequestSchema } from './reference-file-location.js';
 import { RetrievalPolicySchema, RetrievalSourceSchema } from './retrieval.js';
+import { SecurityPolicySchema } from './security-policy.js';
 import { ExpectedDeliverableSchema, ExternalRequestDiagnosticsSchema } from './session.js';
 import { TaskRefSchema } from './task.js';
 import { TuningProfileIdSchema } from './tuning-profile-registry.js';
@@ -745,47 +749,7 @@ export const ExternalFoldersSchema = z.object({
 });
 export type ExternalFolders = z.infer<typeof ExternalFoldersSchema>;
 
-/**
- * Centralized security & compliance policy. The `level` is the
- * user-facing slider position; the capability booleans are the authoritative
- * capability set the rest of the system enforces. A preset level
- * (`super-lockdown` / `lockdown` / `free`) keeps the booleans in lockstep
- * with {@link SECURITY_PRESETS}; `custom` is set automatically when the
- * user flips an individual toggle off-preset.
- *
- * Resolution and the preset table live in
- * `packages/core/src/security/policy.ts` — when this field is **absent**,
- * `resolveSecurityPolicy` returns the fail-safe `lockdown` posture. The
- * first-run migration persists `free` for an existing configured install
- * that predates this field, and `lockdown` for a genuinely new install.
- */
-export const SecurityPolicySchema = z.object({
-  level: z.enum(['super-lockdown', 'lockdown', 'free', 'custom']),
-  /** Gate model Git/GitHub tools and script-declared shared-document writes. Managed project-workspace writes use the per-project managed-write policy; artifacts and builtin document tools remain available. */
-  allowFileEdits: z.boolean(),
-  /** Expose non-local (cloud) chat providers — Copilot, OpenAI, Anthropic, the CLIs. When false, only local engines are offered. */
-  allowExternalChat: z.boolean(),
-  /** Allow model-initiated outbound services — web/Wikipedia search, URL fetch, toolset downloads. User-initiated HF model pulls are exempt. */
-  allowExternalServices: z.boolean(),
-  /** Allow model-initiated script execution — `script.run`, the code-execution tools, and craftbook script steps. App-driven npm/node/CLI/MCP runs are exempt. */
-  allowScriptExecution: z.boolean(),
-  /** Desktop-shell network gate: updater/background traffic and renderer-originated off-daemon requests. */
-  allowAppNetwork: z.boolean(),
-  /**
-   * Allow gezels to change the `scripts` of a package manifest (`package.json`,
-   * `package.json5`, `package.yaml`) anywhere in a workspace. Absent on a
-   * policy saved before the switch existed; `resolveSecurityPolicy` derives it.
-   */
-  allowPackageScriptEdits: z.boolean().optional(),
-  /**
-   * Allow gezels to run package scripts and installed package binaries
-   * (`run_package_script`, `run_npx`). These run outside the script sandbox,
-   * as the person's account, with network access. Absent on a policy saved
-   * before the switch existed; `resolveSecurityPolicy` derives it.
-   */
-  allowPackageScriptExecution: z.boolean().optional(),
-});
-export type SecurityPolicy = z.infer<typeof SecurityPolicySchema>;
+export { type SecurityPolicy, SecurityPolicySchema } from './security-policy.js';
 
 /**
  * Admission policy for sustained native accelerator workloads.
@@ -1138,9 +1102,15 @@ const GezelConfigObject = z.object({
   /**
    * Lookouts ("keep a lookout for X, then do Y"). `paused` holds every
    * lookout's actions on the install without changing any of them; cameras
-   * keep watching and recording. See docs/lookouts.md.
+   * keep watching and recording. `dailyCeilings` raises or lowers the
+   * install-wide daily limits. See docs/lookouts.md.
    */
-  lookouts: z.object({ paused: z.boolean().optional() }).optional(),
+  lookouts: z
+    .object({
+      paused: z.boolean().optional(),
+      dailyCeilings: LookoutDailyCeilingsConfigSchema.optional(),
+    })
+    .optional(),
   /**
    * When true, the chat UI calls `/api/audio/synthesize` for each
    * completed assistant message and plays the resulting WAV using the
@@ -1396,6 +1366,8 @@ const GezelConfigObject = z.object({
       // models are normally pinned per-gezel — but present so the per-provider
       // default lookup stays total over ProviderName.
       remote: z.string().optional(),
+      // A namespaced `<serverId>/<model>` default for model servers.
+      'openai-compatible': z.string().optional(),
     })
     .optional(),
   /** Default reasoning effort per provider, for models that support it. */
@@ -1413,6 +1385,7 @@ const GezelConfigObject = z.object({
       mlx: z.string().optional(),
       ds4: z.string().optional(),
       remote: z.string().optional(),
+      'openai-compatible': z.string().optional(),
     })
     .optional(),
   /**
@@ -3102,6 +3075,7 @@ const GezelConfigObject = z.object({
       mlx: z.string().optional(),
       ds4: z.string().optional(),
       remote: z.string().optional(),
+      'openai-compatible': z.string().optional(),
     })
     .optional(),
   /**
@@ -3229,6 +3203,13 @@ const GezelConfigObject = z.object({
    * via the config PUT endpoint. See {@link ExternalFoldersSchema}.
    */
   externalFolders: ExternalFoldersSchema.optional(),
+  /**
+   * OpenAI-compatible servers the person added (Settings → Model servers).
+   * Written only by `/api/model-servers`; `PUT /api/config` refuses it. A list
+   * that does not parse reads as unset, and the routes then refuse to write
+   * over it rather than discard it. See {@link ModelServerSchema}.
+   */
+  modelServers: ModelServersSchema.optional().catch(undefined),
 });
 /**
  * Named so the declarations that build on the config ({@link
@@ -4152,21 +4133,12 @@ export const TaskOpenQuestionsResponseSchema = z.object({
 });
 export type TaskOpenQuestionsResponse = z.infer<typeof TaskOpenQuestionsResponseSchema>;
 
-/**
- * Resolve a file shown in the References pane to its canonical path on the
- * daemon host. The desktop shell consumes this response directly so the
- * renderer never needs to construct or receive host filesystem paths.
- */
-export const ReferenceFileLocationRequestSchema = z.object({
-  kind: z.enum(['artifact', 'document', 'workspace']),
-  path: z.string().min(1).max(4096),
-});
-export type ReferenceFileLocationRequest = z.infer<typeof ReferenceFileLocationRequestSchema>;
-
-export const ReferenceFileLocationResponseSchema = z.object({
-  path: z.string().min(1),
-});
-export type ReferenceFileLocationResponse = z.infer<typeof ReferenceFileLocationResponseSchema>;
+export {
+  type ReferenceFileLocationRequest,
+  ReferenceFileLocationRequestSchema,
+  type ReferenceFileLocationResponse,
+  ReferenceFileLocationResponseSchema,
+} from './reference-file-location.js';
 
 /**
  * Classify and prepare a file for the References viewer without decoding
@@ -5228,6 +5200,73 @@ export const RunNpxRequestSchema = z.object({
 export type RunNpxRequest = z.infer<typeof RunNpxRequestSchema>;
 export const RunNpxResponseSchema = RunWorkspaceCommandResponseSchema;
 export type RunNpxResponse = z.infer<typeof RunNpxResponseSchema>;
+
+/**
+ * Longest command `run_command` accepts. Generous on purpose: a model writes
+ * files with heredocs, and a cut command would run a different program.
+ */
+export const RUN_COMMAND_MAX_CHARS = 200_000;
+
+/** A gezel's shell command (`run_command`, ADR 0039). Session callers only. */
+export const RunCommandRequestSchema = z.object({
+  command: z.string().min(1).max(RUN_COMMAND_MAX_CHARS),
+  /** A folder inside the workspace to run in, relative to its root. */
+  cwd: z.string().optional(),
+  timeoutMs: z.number().int().positive().optional(),
+  /** Start it and return at once; read it later with the run's id. */
+  background: z.boolean().optional(),
+  gezelId: z.string().optional(),
+  sessionId: z.string().optional(),
+  taskRef: z.string().optional(),
+  stepId: z.string().optional(),
+});
+export type RunCommandRequest = z.infer<typeof RunCommandRequestSchema>;
+export const RunCommandResponseSchema = RunWorkspaceCommandResponseSchema.extend({
+  /** The folder the command ran in, relative to the workspace root. */
+  cwd: z.string().optional(),
+  durationMs: z.number().optional(),
+  /** Damage the command did to the computer that later commands would trip over, and the repair. */
+  notice: z.string().optional(),
+  /** Still running (started in the background, or the call stopped waiting), as `runId`. */
+  running: z.boolean().optional(),
+  runId: z.string().optional(),
+});
+export type RunCommandResponse = z.infer<typeof RunCommandResponseSchema>;
+
+/** Read what a still-running command printed since the last read. Session callers only. */
+export const CommandRunReadRequestSchema = z.object({
+  runId: z.string().min(1),
+  /** Wait up to this long (at most 10 minutes) for it to finish first. */
+  waitMs: z.number().int().nonnegative().optional(),
+  gezelId: z.string().optional(),
+  sessionId: z.string().optional(),
+});
+export type CommandRunReadRequest = z.infer<typeof CommandRunReadRequestSchema>;
+
+/** Stop a command its conversation left running. Session callers only. */
+export const CommandRunStopRequestSchema = z.object({
+  runId: z.string().min(1),
+  gezelId: z.string().optional(),
+  sessionId: z.string().optional(),
+});
+export type CommandRunStopRequest = z.infer<typeof CommandRunStopRequestSchema>;
+
+export const CommandRunStatusSchema = z.object({
+  ok: z.boolean(),
+  runId: z.string(),
+  command: z.string(),
+  running: z.boolean(),
+  exitCode: z.number().optional(),
+  durationMs: z.number(),
+  /** What it printed since the last read. */
+  output: z.string(),
+  /** Earlier output was left out of `output`. */
+  outputSkipped: z.boolean(),
+  /** The file a background command writes to. */
+  logPath: z.string().optional(),
+  error: z.string().optional(),
+});
+export type CommandRunStatus = z.infer<typeof CommandRunStatusSchema>;
 
 /**
  * Aggregated approval state for a project — what the user has explicitly

@@ -155,6 +155,7 @@ import {
   markKeptLocalMemory,
 } from '../kept-local-gate.js';
 import { classifyUpstreamFetchError, describeError } from '../upstream-fetch-error.js';
+import { CheckoutGoneError, workspaceReadRoot } from '../workspace-read-root.js';
 
 const log = createLogger('tools');
 
@@ -228,10 +229,30 @@ function upstreamFailureResponse(
 export function toolRoutes(ctx: ServiceContext): Hono {
   const app = new Hono();
 
+  /**
+   * The tree a caller's workspace reads land in: the workspace, or its task's
+   * checkout. A task whose checkout went missing gets a refusal to return,
+   * never the workspace in its place (http/workspace-read-root.ts).
+   */
+  const readBase = async (c: Context, projectId: string): Promise<string | Response> => {
+    try {
+      return (
+        (await workspaceReadRoot(c, ctx, projectId)) ??
+        (await ctx.store.projectWorkspaceDir(projectId))
+      );
+    } catch (err) {
+      if (err instanceof CheckoutGoneError) {
+        return c.json({ error: err.message, code: 'checkout_gone' }, 409);
+      }
+      throw err;
+    }
+  };
+
   app.post('/:id/tools/read-files', async (c) => {
     const id = c.req.param('id');
     const body = ReadWorkspaceFilesRequestSchema.parse(await c.req.json());
-    const workspaceDir = await ctx.store.projectWorkspaceDir(id);
+    const workspaceDir = await readBase(c, id);
+    if (workspaceDir instanceof Response) return workspaceDir;
     return c.json(await readWorkspaceFiles({ workspaceDir, ...body }));
   });
 
@@ -247,7 +268,7 @@ export function toolRoutes(ctx: ServiceContext): Hono {
     // headers, or body of an outbound request, refuse the fetch.
     // Deliberately generic error — revealing WHICH credential
     // matched would itself be a leak.
-    const storedSecrets = await collectProviderSecretValues(ctx.secrets);
+    const storedSecrets = await collectProviderSecretValues(ctx.secrets, ctx.store);
     const payloadScan = stringsContainingAnySecret(
       [body.url, body.body ?? '', ...Object.values(body.headers ?? {})],
       storedSecrets,
@@ -384,7 +405,7 @@ export function toolRoutes(ctx: ServiceContext): Hono {
 
     // Same outbound credential-leak screen as fetch-url. Generic error
     // by design — naming the matched credential would itself leak.
-    const storedSecrets = await collectProviderSecretValues(ctx.secrets);
+    const storedSecrets = await collectProviderSecretValues(ctx.secrets, ctx.store);
     if (stringsContainingAnySecret([body.query], storedSecrets)) {
       return c.json(
         {
@@ -449,7 +470,7 @@ export function toolRoutes(ctx: ServiceContext): Hono {
     const policyDenial = checkQueryPolicy(body.query, config.webSearch);
     if (policyDenial) return c.json({ error: policyDenial }, 403);
 
-    const storedSecrets = await collectProviderSecretValues(ctx.secrets);
+    const storedSecrets = await collectProviderSecretValues(ctx.secrets, ctx.store);
     if (stringsContainingAnySecret([body.query], storedSecrets)) {
       return c.json(
         {
@@ -528,7 +549,7 @@ export function toolRoutes(ctx: ServiceContext): Hono {
     const config = await ctx.store.readConfig();
     const denial = checkQueryPolicy(body.query, config.webSearch);
     if (denial) return c.json({ error: denial }, 403);
-    const secrets = await collectProviderSecretValues(ctx.secrets);
+    const secrets = await collectProviderSecretValues(ctx.secrets, ctx.store);
     if (stringsContainingAnySecret([body.query], secrets)) {
       return c.json(
         {
@@ -572,7 +593,7 @@ export function toolRoutes(ctx: ServiceContext): Hono {
     const policyDenial = checkQueryPolicy(body.title, config.webSearch);
     if (policyDenial) return c.json({ error: policyDenial }, 403);
 
-    const storedSecrets = await collectProviderSecretValues(ctx.secrets);
+    const storedSecrets = await collectProviderSecretValues(ctx.secrets, ctx.store);
     if (stringsContainingAnySecret([body.title], storedSecrets)) {
       return c.json(
         {
@@ -637,7 +658,8 @@ export function toolRoutes(ctx: ServiceContext): Hono {
     const project = await ctx.store.getProject(id);
     if (!project) return c.json({ error: 'project not found' }, 404);
     const body = SearchFilesRequestSchema.parse(await c.req.json());
-    const baseDir = await ctx.store.projectWorkspaceDir(id);
+    const baseDir = await readBase(c, id);
+    if (baseDir instanceof Response) return baseDir;
     try {
       return c.json(await grepWorkspace({ workspaceDir: baseDir, ...body }));
     } catch (err) {
@@ -747,7 +769,8 @@ export function toolRoutes(ctx: ServiceContext): Hono {
     const project = await ctx.store.getProject(id);
     if (!project) return c.json({ error: 'project not found' }, 404);
     const body = FindFilesRequestSchema.parse(await c.req.json());
-    const baseDir = await ctx.store.projectWorkspaceDir(id);
+    const baseDir = await readBase(c, id);
+    if (baseDir instanceof Response) return baseDir;
     const startPath = safeJoin(baseDir, body.path ?? '');
     if (!startPath) return c.json({ error: 'path traversal' }, 400);
     const { default: fg } = await import('fast-glob');

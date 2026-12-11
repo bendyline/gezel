@@ -4,6 +4,7 @@ import {
   LLAMA_CPP_WEIGHTS_MULTIPLIER,
   MLX_FIXED_ENGINE_BYTES,
   MLX_WEIGHTS_MULTIPLIER,
+  automaticContextCeilingTokens,
   computeModelFit,
   ds4SsdStreamingSupported,
   estimateLlamaCppResidentBytes,
@@ -243,6 +244,36 @@ describe('localContextFloorTokens', () => {
     expect(estimateManifestKvBytes(manifest, { ctxTokens: localContextFloorTokens(small) })).toBe(
       Math.round(140_000 * 32_768 * 0.55),
     );
+  });
+});
+
+describe('automaticContextCeilingTokens', () => {
+  it('stops the automatic window at 64K on a small host with no discrete card', () => {
+    // A "16 GB" Windows laptop reports a little under 16 GiB.
+    expect(automaticContextCeilingTokens({ totalRamBytes: 15.7 * GiB, gpuVramBytes: null })).toBe(
+      65_536,
+    );
+    expect(automaticContextCeilingTokens({ totalRamBytes: 24 * GiB, gpuVramBytes: null })).toBe(
+      65_536,
+    );
+    expect(automaticContextCeilingTokens({ totalRamBytes: 24 * GiB, gpuVramBytes: 0 })).toBe(
+      65_536,
+    );
+  });
+
+  it('leaves larger hosts and any discrete card uncapped', () => {
+    expect(automaticContextCeilingTokens({ totalRamBytes: 32 * GiB, gpuVramBytes: null })).toBe(
+      null,
+    );
+    // The KV lives on the card, not in the pool the browser shares.
+    expect(
+      automaticContextCeilingTokens({
+        totalRamBytes: 16 * GiB,
+        gpuVramBytes: Math.floor(8 * GiB * 0.95),
+      }),
+    ).toBe(null);
+    expect(automaticContextCeilingTokens({ totalRamBytes: 0, gpuVramBytes: null })).toBe(null);
+    expect(automaticContextCeilingTokens()).toBe(null);
   });
 });
 

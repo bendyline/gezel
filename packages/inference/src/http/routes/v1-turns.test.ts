@@ -5,7 +5,9 @@ import type { AppTurnEvent } from '@bendyline/gezel/app-models';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type RunningInferenceService, startService } from '../../inference-service.js';
 import { LlamaCppProvider } from '../../providers/llama-cpp/provider.js';
-import type { LLMProvider } from '../../providers/types.js';
+import type { LLMProvider, SessionOpts } from '../../providers/types.js';
+import type { InferenceContext } from '../inference-context.js';
+import { v1TurnsRoutes } from './v1-turns.js';
 
 vi.mock('../../memory/embeddings.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../memory/embeddings.js')>()),
@@ -298,6 +300,62 @@ describe('POST /v1/turns', () => {
     expect(done.transcript.append[0]).toMatchObject({ role: 'user' });
   });
 
+  it('drops a turn whose client left while its model was loading, and frees the conversation', async () => {
+    let opened = () => {};
+    const opening = new Promise<void>((resolve) => {
+      opened = resolve;
+    });
+    let sessions = 0;
+    let disconnects = 0;
+    let sends = 0;
+    const loading: LLMProvider = {
+      name: 'llama-cpp',
+      supportsPriorMessages: true,
+      supportsToolExecutor: true,
+      initialize: async () => {},
+      shutdown: async () => {},
+      listModels: async () => [{ id: 'fixture', name: 'Fixture' }],
+      createSession: async () => {
+        sessions += 1;
+        if (sessions > 1) throw new Error('the engine is not ready');
+        await opening;
+        return {
+          sendAndWait: async () => {
+            sends += 1;
+            return '';
+          },
+          disconnect: async () => {
+            disconnects += 1;
+          },
+          onUsage: () => () => {},
+        } as never;
+      },
+    };
+    await start([], loading);
+    const body = turn({ conversationId: 'chat-0002-abcd' });
+    const client = new AbortController();
+    const first = running!.fetch('http://gezel.local/v1/turns', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${running!.clientToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+      signal: client.signal,
+    });
+    await vi.waitFor(() => expect(sessions).toBe(1));
+    client.abort();
+    opened();
+    const answered = await first;
+    expect(await answered.json()).toMatchObject({ error: { code: 'cancelled' } });
+    expect(disconnects).toBe(1);
+    expect(sends).toBe(0);
+    // The conversation is free again: the next request reaches the engine.
+    const second = await call('/v1/turns', { body });
+    expect(second.status).not.toBe(409);
+    expect(sessions).toBe(2);
+  });
+
   it('runs one turn at a time for a conversation', async () => {
     await start([calls('call_a', 'read_note', { path: 'Todo.md' }), says('Done.')]);
     const body = turn({ conversationId: 'chat-0001-abcd' });
@@ -335,5 +393,174 @@ describe('discovering turns', () => {
       supported: true,
       transcript: 'wire',
     });
+  });
+});
+
+describe('the supporting behaviors switch', () => {
+  /** A host whose engine records the session it is asked for, then stops the turn. */
+  function host(supportingBehaviors: boolean | undefined) {
+    const opened: SessionOpts[] = [];
+    const engine: LLMProvider = {
+      name: 'llama-cpp',
+      supportsPriorMessages: true,
+      supportsToolExecutor: true,
+      initialize: async () => {},
+      shutdown: async () => {},
+      listModels: async () => [{ id: 'fixture', name: 'Fixture' }],
+      createSession: async (opts) => {
+        opened.push(opts);
+        throw new Error('recorded');
+      },
+    };
+    const ctx = {
+      store: {
+        readConfig: async () =>
+          supportingBehaviors === undefined ? {} : { openaiEndpoints: { supportingBehaviors } },
+      },
+      chat: {
+        getProviderForModel: async () => engine,
+        listModelsForProvider: async () => [],
+        resolveModelSessionDefaults: async () => ({
+          profile: { tier: 'small', behaviors: [] },
+          tuning: { sampling: {} },
+        }),
+      },
+    } as unknown as InferenceContext;
+    const app = v1TurnsRoutes(ctx);
+    return {
+      opened,
+      run: () =>
+        app.request('/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(turn()),
+        }),
+    };
+  }
+
+  it('runs a turn with the model profile while the switch is on, and without it when off', async () => {
+    const on = host(undefined);
+    await on.run();
+    expect(on.opened[0]?.profile).toMatchObject({ tier: 'small' });
+
+    const off = host(false);
+    await off.run();
+    expect(off.opened).toHaveLength(1);
+    expect(off.opened[0]).not.toHaveProperty('profile');
+  });
+});
+
+describe('refusing a turn before its model loads', () => {
+  function host() {
+    const resolved: string[] = [];
+    const ctx = {
+      store: { readConfig: async () => ({}) },
+      chat: {
+        getProviderForModel: async (name: string) => {
+          resolved.push(name);
+          throw new Error('a provider must not be built for this request');
+        },
+        listModelsForProvider: async () => [],
+        resolveModelSessionDefaults: async () => null,
+      },
+    } as unknown as InferenceContext;
+    const app = v1TurnsRoutes(ctx);
+    return {
+      resolved,
+      run: (body: unknown) =>
+        app.request('/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+    };
+  }
+
+  it("refuses a roster that takes one of Gezel's tool names without touching the engine", async () => {
+    const { resolved, run } = host();
+    const response = await run(
+      turn({
+        tools: [{ ...READ_NOTE, name: 'write_file' }],
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: 'tool_name_reserved' } });
+    expect(resolved).toEqual([]);
+  });
+
+  it('refuses a request body over 4 MiB on any host', async () => {
+    const { resolved, run } = host();
+    const response = await run(turn({ input: 'x'.repeat(4 * 1024 * 1024 + 1) }));
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: { code: 'request_too_large' } });
+    expect(resolved).toEqual([]);
+  });
+
+  it('refuses a model whose engine cannot run turns without building its provider', async () => {
+    const { resolved, run } = host();
+    const response = await run(turn({ model: 'openai:gpt-6.1' }));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: 'tool_loop_not_supported' } });
+    expect(resolved).toEqual([]);
+  });
+});
+
+describe('what a finished turn leaves behind', () => {
+  it('counts its tokens in Usage and writes one History entry', async () => {
+    const engine = new LlamaCppProvider({
+      baseUrl: 'http://llama.test',
+      defaultModel: 'fixture',
+      fetchImpl: (async () =>
+        sse([
+          { choices: [{ index: 0, delta: { content: 'Two items left.' } }] },
+          {
+            choices: [{ index: 0, finish_reason: 'stop' }],
+            usage: { prompt_tokens: 120, completion_tokens: 4 },
+          },
+          '[DONE]',
+        ])) as typeof fetch,
+    });
+    const usage: unknown[] = [];
+    const history: Array<{ kind: string; details?: Record<string, unknown> }> = [];
+    const ctx = {
+      store: { readConfig: async () => ({}) },
+      chat: {
+        getProviderForModel: async () => engine,
+        listModelsForProvider: async () => [],
+        resolveModelSessionDefaults: async () => null,
+        recordExternalUsage: (provider: string, turnUsage: unknown) =>
+          usage.push({ provider, turnUsage }),
+      },
+      history: {
+        log: async (event: { kind: string; details?: Record<string, unknown> }) => {
+          history.push(event);
+        },
+      },
+    } as unknown as InferenceContext;
+    const response = await v1TurnsRoutes(ctx).request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(turn()),
+    });
+    const events = await readEvents(response);
+    expect(events.at(-1)).toMatchObject({ type: 'done', text: 'Two items left.' });
+    expect(usage).toEqual([
+      expect.objectContaining({
+        provider: 'llama-cpp',
+        turnUsage: expect.objectContaining({ inputTokens: 120, outputTokens: 4 }),
+      }),
+    ]);
+    expect(history).toEqual([
+      expect.objectContaining({
+        kind: 'v1.chat.completion',
+        details: expect.objectContaining({
+          surface: 'turns',
+          model: 'llama-cpp:fixture',
+          finishReason: 'stop',
+          inputTokens: 120,
+          outputTokens: 4,
+        }),
+      }),
+    ]);
   });
 });

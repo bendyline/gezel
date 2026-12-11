@@ -1,11 +1,12 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { StreamingSessionBase } from '@bendyline/gezel/local-loop';
+import { StreamingSessionBase, buildRambleAbortMessage } from '@bendyline/gezel/local-loop';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type RunningInferenceService, startService } from '../../inference-service.js';
 import { engineUnsupportedError } from '../../providers/engine-unsupported.js';
 import { type LLMProvider, ModelNotInstalledError } from '../../providers/types.js';
+import { ENGINE_FAILURE_SUMMARIES } from '../openai-compat/engine-failure.js';
 
 vi.mock('../../memory/embeddings.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../memory/embeddings.js')>()),
@@ -134,6 +135,38 @@ describe('an on-device engine failure on /v1/chat/completions', () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({
       error: { type: 'invalid_request_error', code: 'context_length_exceeded' },
+    });
+  });
+
+  // Qwen 3.5 0.8B looped in a DocBlocks review (docbench 0.5.1): the app was
+  // told to "START with a single tool call" on a request that sent no tools.
+  describe('a reply the engine stopped as a runaway loop', () => {
+    const loop = new Error(
+      buildRambleAbortMessage({
+        providerLabel: '[llama-cpp]',
+        charCount: 2849,
+        knownToolNames: new Set(),
+      }),
+    );
+
+    it('says so in words an app can show, before the stream starts', async () => {
+      running = await startFailingEngine(loop);
+      const res = await post(chat);
+      expect(res.status).toBe(500);
+      const body = (await res.json()) as { error: { message: string; code: string } };
+      expect(body.error.code).toBe('output_aborted');
+      expect(body.error.message).toContain('runaway loop');
+      expect(body.error.message).not.toMatch(/tool call|Stop planning/);
+    });
+
+    it('says the same on a stream already under way', async () => {
+      running = await startFailingEngine(loop);
+      const res = await post({ ...chat, stream: true });
+      expect(await streamedError(res)).toEqual({
+        message: ENGINE_FAILURE_SUMMARIES.output_aborted,
+        type: 'server_error',
+        code: 'output_aborted',
+      });
     });
   });
 

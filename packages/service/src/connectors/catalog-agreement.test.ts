@@ -2,6 +2,7 @@ import { type ConnectorTypeManifest, connectorSourceProblems } from '@bendyline/
 import { CatalogService } from '@bendyline/gezel-catalog';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { registerGitHubPullsAdapters } from './natives/github-pulls.js';
+import { registerGitHubReviewAdapters } from './natives/github-review.js';
 import { registerProductConnectorAdapters } from './product-wiring.js';
 import { NATIVE_ADAPTERS } from './registry.js';
 
@@ -21,8 +22,15 @@ let manifests: ConnectorTypeManifest[] = [];
 
 beforeAll(async () => {
   registerProductConnectorAdapters();
-  // github-pulls needs the PR service, so service boot registers it from
-  // wireProductConnectorTaskPreparation; the factory is never invoked here.
+  // github-pulls and github-review need the PR service, so service boot
+  // registers them from wireProductConnectorTaskPreparation; the factories
+  // are never invoked here.
+  registerGitHubReviewAdapters({
+    prs: {} as never,
+    project: async () => {
+      throw new Error('not used');
+    },
+  });
   registerGitHubPullsAdapters({
     prs: {} as never,
     project: async () => {

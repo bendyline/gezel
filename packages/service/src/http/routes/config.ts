@@ -211,6 +211,17 @@ export function configRoutes(ctx: ServiceContext): Hono {
         409,
       );
     }
+    // A model server's address is where its key is sent, so its own routes
+    // own the list (first-party only, with the certificate and key rules).
+    if (body.modelServers !== undefined) {
+      return c.json(
+        {
+          error: 'wrong-route',
+          hint: 'Use /api/model-servers to add, change or remove model servers.',
+        },
+        409,
+      );
+    }
     // On machine installs the broker owns the LAN listener (it holds the
     // engines and serves headless); flipping this daemon's copy on would
     // double-bind 6229. Managed through /api/machine-serving instead.
@@ -261,6 +272,11 @@ export function configRoutes(ctx: ServiceContext): Hono {
       !ctx.distribution.allowOllamaEmulation
     ) {
       plainPatch.openaiEndpoints = { ...plainPatch.openaiEndpoints, emulateOllama: false };
+    }
+    // `lookouts` holds two unrelated settings, the pause and the daily
+    // ceilings, and each has its own control. A patch of one keeps the other.
+    if (plainPatch.lookouts) {
+      plainPatch.lookouts = { ...previous.lookouts, ...plainPatch.lookouts };
     }
     const updated = await ctx.store.writeConfig(plainPatch);
     // Engagement and the security level decide which cameras may run.
@@ -448,6 +464,13 @@ export function configRoutes(ctx: ServiceContext): Hono {
         JSON.stringify(updated.nightShift?.modelOverride ?? null);
     const hardReset =
       changedCredentials.length > 0 || hardResetFields.some((f) => body[f] !== undefined);
+    if (
+      updated.localEngineIdleTimeoutMs !== undefined &&
+      updated.localEngineIdleTimeoutMs !== previous.localEngineIdleTimeoutMs
+    ) {
+      // A running engine keeps the window it was built with unless told.
+      ctx.chat.applyEngineIdleTimeout(updated.localEngineIdleTimeoutMs);
+    }
     if (hardReset) {
       await ctx.chat.resetClient();
       invalidateModelsCache();

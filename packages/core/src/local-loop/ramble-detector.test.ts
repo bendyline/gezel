@@ -694,6 +694,7 @@ describe('RambleDetector', () => {
         });
         expect(d.observeContent('</invoke>\n</function>\n'.repeat(20))).toBe(true);
         expect(d.firedOnRepetition).toBe(true);
+        expect(d.repetitionText).toBe('</invoke>\n</function>');
       });
 
       it('does NOT fire on repeated lines inside a fenced code block', () => {
@@ -704,6 +705,36 @@ describe('RambleDetector', () => {
         });
         expect(d.observeContent(`\`\`\`xml\n${'</function>\n'.repeat(60)}`)).toBe(false);
         expect(d.hasAborted).toBe(false);
+      });
+
+      it('does NOT fire on a valid SVG whose markup repeats its attribute names', () => {
+        // Spark X2.6 4B lost three docbench drawings to the novelty guard at
+        // ~3 KB (2026-12-10): markup scores 0.40-0.45 even when it is valid.
+        const d = new RambleDetector({
+          threshold: 6000,
+          enabled: false,
+          repetitionGuardEnabled: true,
+        });
+        const rows = Array.from(
+          { length: 40 },
+          (_, i) =>
+            `  <rect x="40" y="${20 + i * 11}" width="560" height="8" rx="2" fill="#4a90d9" stroke="#1f3b57" stroke-width="1" opacity="0.8"/>`,
+        ).join('\n');
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">\n${rows}\n</svg>`;
+        expect(svg.length).toBeGreaterThan(4000);
+        expect(d.observeContent(svg)).toBe(false);
+        expect(d.hasAborted).toBe(false);
+      });
+
+      it('still fires on a prose loop that follows a drawing', () => {
+        const d = new RambleDetector({
+          threshold: 6000,
+          enabled: false,
+          repetitionGuardEnabled: true,
+        });
+        const svg = '<svg width="10" height="10"><circle cx="5" cy="5" r="4"/></svg>\n';
+        expect(d.observeContent(svg + circling)).toBe(true);
+        expect(d.firedOnRepetition).toBe(true);
       });
 
       it('does NOT fire on a varied list of short lines', () => {

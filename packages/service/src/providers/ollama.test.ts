@@ -1,6 +1,11 @@
-import { turnCancelledMessage } from '@bendyline/gezel';
+import {
+  CONDENSED_TOOL_OUTPUT_NOTICE,
+  FOLDED_TURN_STEPS_NOTICE,
+  turnCancelledMessage,
+} from '@bendyline/gezel';
 import type { TurnUsage } from '@bendyline/gezel-inference/internal/providers/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { McpBridgePool } from './mcp-bridge-pool.js';
 import {
   OllamaProvider,
   type ToolCallEntry,
@@ -238,6 +243,132 @@ describe('OllamaProvider chat turn', () => {
   });
 });
 
+describe("OllamaSession folds a long turn's own steps", () => {
+  it('replaces older steps with a record once one tool loop outgrows the window', async () => {
+    // Results under the 400 characters worth shortening: only a fold makes room.
+    const steps = 40;
+    const bodies: Array<{ messages: Array<Record<string, unknown>> }> = [];
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/tags')) return new Response(JSON.stringify({ models: [] }));
+      const body = JSON.parse(String(init?.body));
+      bodies.push(body);
+      const pass = bodies.length;
+      return ndjsonResponse([
+        pass <= steps
+          ? {
+              message: {
+                role: 'assistant',
+                content: '',
+                tool_calls: [
+                  { function: { name: 'run_command', arguments: { command: `make t${pass}` } } },
+                ],
+              },
+              done: true,
+            }
+          : { message: { role: 'assistant', content: 'built' }, done: true },
+      ]);
+    }) as typeof fetch;
+    vi.spyOn(McpBridgePool, 'fromSessionOpts').mockResolvedValue({
+      isEmpty: () => false,
+      getOpenAITools: () => [
+        { type: 'function', name: 'run_command', description: '', parameters: { type: 'object' } },
+      ],
+      hasTool: (name: string) => name === 'run_command',
+      callTool: async (_name: string, args: Record<string, unknown>) =>
+        `✓ $ ${String(args.command)} completed (exit 0)\n${'.'.repeat(300)}\ndone`,
+      stop: async () => {},
+    } as unknown as McpBridgePool);
+
+    const provider = new OllamaProvider({ baseUrl: 'http://ollama.test' });
+    const session = await provider.createSession({
+      systemMessage: 'sys',
+      model: 'qwen3',
+      numCtx: 4_000,
+    });
+    const warnings: string[] = [];
+    session.onWarning?.((warning) => warnings.push(warning));
+
+    await expect(session.sendAndWait('Build every target.')).resolves.toBe('built');
+
+    const last = bodies.at(-1)!.messages;
+    const request = last.find((m) => m.role === 'user')!;
+    expect(String(request.content)).toMatch(
+      /^Build every target\.\n\n\[Gezel removed your first \d+ steps/,
+    );
+    expect(String(request.content)).toContain('- run_command: ✓ $ make t1 completed (exit 0)');
+    expect(last.filter((m) => String(m.content).includes('[Gezel removed'))).toHaveLength(1);
+    expect(last.length).toBeLessThan(2 + steps * 2);
+    // Every result still follows the call it answers.
+    last.forEach((m, index) => {
+      if (m.role === 'tool') expect(['assistant', 'tool']).toContain(last[index - 1]?.role);
+    });
+    expect(warnings.filter((w) => w === FOLDED_TURN_STEPS_NOTICE)).toHaveLength(1);
+  });
+});
+
+describe('OllamaSession shortens results it has read in a long turn', () => {
+  it('keeps the newest results whole and never shortens one Ollama has not seen', async () => {
+    const steps = 10;
+    const bodies: Array<{ messages: Array<Record<string, unknown>> }> = [];
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/tags')) return new Response(JSON.stringify({ models: [] }));
+      bodies.push(JSON.parse(String(init?.body)));
+      const pass = bodies.length;
+      return ndjsonResponse([
+        pass <= steps
+          ? {
+              message: {
+                role: 'assistant',
+                content: '',
+                tool_calls: [
+                  { function: { name: 'read_file', arguments: { path: `src/f${pass}.ts` } } },
+                ],
+              },
+              done: true,
+            }
+          : { message: { role: 'assistant', content: 'read them' }, done: true },
+      ]);
+    }) as typeof fetch;
+    vi.spyOn(McpBridgePool, 'fromSessionOpts').mockResolvedValue({
+      isEmpty: () => false,
+      getOpenAITools: () => [
+        { type: 'function', name: 'read_file', description: '', parameters: { type: 'object' } },
+      ],
+      hasTool: (name: string) => name === 'read_file',
+      callTool: async (_name: string, args: Record<string, unknown>) =>
+        `${String(args.path)}\n${'x'.repeat(3_000)}`,
+      stop: async () => {},
+    } as unknown as McpBridgePool);
+
+    const provider = new OllamaProvider({ baseUrl: 'http://ollama.test' });
+    const session = await provider.createSession({
+      systemMessage: 'sys',
+      model: 'qwen3',
+      numCtx: 8_000,
+    });
+    const warnings: string[] = [];
+    session.onWarning?.((warning) => warnings.push(warning));
+
+    await expect(session.sendAndWait('Read the sources.')).resolves.toBe('read them');
+
+    expect(warnings).toContain(CONDENSED_TOOL_OUTPUT_NOTICE);
+    for (const body of bodies) {
+      const results = body.messages.filter((m) => m.role === 'tool');
+      if (results.length > 0) expect(String(results.at(-1)!.content).length).toBeGreaterThan(3_000);
+    }
+    expect(
+      bodies
+        .at(-1)!
+        .messages.some(
+          (m) =>
+            m.role === 'tool' && String(m.content).startsWith('[Earlier tool response shortened'),
+        ),
+    ).toBe(true);
+  });
+});
+
 describe('OllamaSession num_ctx wiring', () => {
   it('sends the caller-supplied num_ctx via options.num_ctx', async () => {
     const chatBodies: unknown[] = [];
@@ -294,6 +425,60 @@ describe('OllamaSession num_ctx wiring', () => {
 
     const body = chatBodies[0] as { options?: Record<string, number> };
     expect(body.options?.num_ctx).toBe(16384);
+  });
+
+  it('says when a reply was cut off at the length limit, and only for that turn', async () => {
+    const replies = [
+      [
+        {
+          message: { role: 'assistant', content: 'Let me fix them all:' },
+          done: true,
+          done_reason: 'length',
+        },
+      ],
+      [{ message: { role: 'assistant', content: 'Fixed.' }, done: true, done_reason: 'stop' }],
+    ];
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/tags')) {
+        return new Response(JSON.stringify({ models: [] }), { status: 200 });
+      }
+      if (url.includes('/api/chat')) return ndjsonResponse(replies.shift() ?? []);
+      throw new Error(`[test-fetch] no handler for ${url}`);
+    }) as typeof fetch;
+
+    const provider = new OllamaProvider({ baseUrl: 'http://ollama.test' });
+    const session = await provider.createSession({
+      systemMessage: 'SYS',
+      model: 'llama3.2',
+      numCtx: 16384,
+    });
+    await session.sendAndWait('Fix the bugs.');
+    expect(session.lastTurnCutOff).toBe(true);
+    await session.sendAndWait('Go on.');
+    expect(session.lastTurnCutOff).toBe(false);
+  });
+
+  it('reports the window a session will get before the prompt is built', async () => {
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/tags')) {
+        return new Response(
+          JSON.stringify({
+            models: [
+              { name: 'tiny-model', details: { parameter_size: '3B' } },
+              { name: 'big-model', details: { parameter_size: '32B' } },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`[test-fetch] no handler for ${url}`);
+    }) as typeof fetch;
+
+    const provider = new OllamaProvider({ baseUrl: 'http://ollama.test' });
+    expect(await provider.prepareContextWindow('tiny-model')).toBe(16384);
+    expect(await provider.prepareContextWindow('big-model')).toBe(65536);
   });
 });
 

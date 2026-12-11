@@ -88,7 +88,7 @@ export async function planModelClone(
   if (!known && !policy.allowExternalServices) {
     return {
       status: 403,
-      error: `request denied: at the current security level gezels clone only over https from ${[...KNOWN_GIT_HOSTS].join(', ')}. Other hosts need web services, which only Unrestricted allows.`,
+      error: `request denied: at the current security level gezels clone only over https from ${[...KNOWN_GIT_HOSTS].join(', ')}. Other hosts need web services, which the Connected and Unrestricted levels allow.`,
     };
   }
   const indicators = findEgressIndicators(rawUrl);

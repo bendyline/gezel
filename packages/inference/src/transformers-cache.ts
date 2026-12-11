@@ -19,7 +19,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { createLogger } from '@bendyline/gezel';
+import { createLogger } from '@bendyline/gezel/base';
 import { disableOnnxRuntimeTelemetry } from '@bendyline/gezel/native';
 import { isPathInside } from './fs/safe-paths.js';
 

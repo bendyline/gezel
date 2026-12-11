@@ -8,7 +8,7 @@ import type {
   ScriptExecutionResult,
   ScriptExecutor,
 } from '@bendyline/gezel-script-runtime';
-import ts from 'typescript';
+import { typescript } from '../typescript-lazy.js';
 import {
   QUICKJS_MAX_CALLS,
   QUICKJS_MAX_MESSAGE_CHARS,
@@ -51,6 +51,7 @@ export class QuickJSWorkerExecutor implements ScriptExecutor {
         readFile(join(sdk, 'dist', 'portable.js'), 'utf8'),
         readFile(join(sdk, 'dist', 'checks.js'), 'utf8'),
       ]);
+      const ts = typescript();
       const compiled = ts.transpileModule(options.source, {
         fileName: 'gezel-script.ts',
         compilerOptions: {

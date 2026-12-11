@@ -16,9 +16,11 @@ import { ScriptMetaError, parseScriptMeta } from './meta.js';
  *                        time (scripts execute via `--experimental-strip-types`,
  *                        see sandbox/runner.ts): enums, namespaces with
  *                        runtime code, constructor parameter properties,
- *                        `import =` / `export =`. Monaco's bundled TS
- *                        doesn't know the flag, so the save path is where
- *                        users find out — before the step hook does.
+ *                        `import =` / `export =`, a `return` outside a
+ *                        function. Monaco's bundled TS doesn't know the
+ *                        flag, so the save path is where users find out —
+ *                        before the step hook does. The same layer catches
+ *                        SDK calls that parse but can never work.
  */
 export function computeScriptDiagnostics(
   source: string,
@@ -62,8 +64,89 @@ export function computeScriptDiagnostics(
   }
 
   walkErasableSyntax(sf, sf, diagnostics);
+  walkTopLevelReturns(sf, diagnostics);
   walkSandboxHostileImports(sf, diagnostics);
+  walkGateResultObjectCalls(sf, diagnostics);
   return diagnostics;
+}
+
+/**
+ * The parser accepts a `return` outside any function (the type checker is
+ * what reports it, and only the parser runs here). A script is a module,
+ * though, and Node refuses the whole file when it loads:
+ * `SyntaxError [ERR_INVALID_TYPESCRIPT_SYNTAX]: Return statement is not
+ * allowed here`. A gate written that way fails every attempt as an
+ * infrastructure error. A class static block allows no `return` either.
+ */
+function walkTopLevelReturns(sf: ts.SourceFile, out: ScriptDiagnostic[]): void {
+  const visit = (node: ts.Node, inFunction: boolean): void => {
+    if (ts.isReturnStatement(node) && !inFunction) {
+      out.push({
+        severity: 'error',
+        source: 'runtime-compat',
+        message:
+          '`return` outside a function is not allowed: a script runs as a module, and Node refuses the whole file ("Return statement is not allowed here"). To stop early, put the rest in an `else` branch, or move the body into an async function and `await` it.',
+        ...positionOf(sf, node.getStart(sf)),
+      });
+    }
+    const childInFunction = ts.isFunctionLike(node)
+      ? true
+      : ts.isClassStaticBlockDeclaration(node)
+        ? false
+        : inFunction;
+    ts.forEachChild(node, (child) => visit(child, childInFunction));
+  };
+  visit(sf, false);
+}
+
+const SDK_MODULE = /^@bendyline\/gezel-sdk(?:\/|$)/;
+
+/**
+ * `gateResult(passed, message)` from the SDK, called with an object instead
+ * (`gateResult({ pass: false, message })`). It parses, and saving runs no
+ * type checker, so it saved; then every run answered "gateResult expects a
+ * boolean first argument", which the gate counts as a rejection of the work:
+ * each try burns an attempt on a check that cannot pass.
+ */
+function walkGateResultObjectCalls(sf: ts.SourceFile, out: ScriptDiagnostic[]): void {
+  const direct = new Set<string>();
+  const namespaces = new Set<string>();
+  for (const stmt of sf.statements) {
+    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+    if (!SDK_MODULE.test(stmt.moduleSpecifier.text)) continue;
+    const bindings = stmt.importClause?.namedBindings;
+    if (!bindings) continue;
+    if (ts.isNamespaceImport(bindings)) {
+      namespaces.add(bindings.name.text);
+      continue;
+    }
+    for (const el of bindings.elements) {
+      if ((el.propertyName ?? el.name).text === 'gateResult') direct.add(el.name.text);
+    }
+  }
+  if (direct.size === 0 && namespaces.size === 0) return;
+  const callsGateResult = (callee: ts.Expression): boolean =>
+    (ts.isIdentifier(callee) && direct.has(callee.text)) ||
+    (ts.isPropertyAccessExpression(callee) &&
+      callee.name.text === 'gateResult' &&
+      ts.isIdentifier(callee.expression) &&
+      namespaces.has(callee.expression.text));
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && callsGateResult(node.expression)) {
+      const first = node.arguments[0] && unwrapExpression(node.arguments[0]);
+      if (first && ts.isObjectLiteralExpression(first)) {
+        out.push({
+          severity: 'error',
+          source: 'runtime-compat',
+          message:
+            'gateResult takes (passed: boolean, message: string), not an object: write `gezel.output(gateResult(passed, \'what is missing\'))`. Called with an object it answers "gateResult expects a boolean first argument" and rejects every attempt.',
+          ...positionOf(sf, first.getStart(sf)),
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
 }
 
 /**
@@ -155,6 +238,21 @@ export function craftbookScriptErrors(scripts: Record<string, string>): string[]
     }
   }
   return problems;
+}
+
+/** The expression under any parentheses, `as`, `satisfies`, `!` or `<T>` wrapping. */
+function unwrapExpression(node: ts.Expression): ts.Expression {
+  let current = node;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isTypeAssertionExpression(current)
+  ) {
+    current = current.expression;
+  }
+  return current;
 }
 
 function positionOf(

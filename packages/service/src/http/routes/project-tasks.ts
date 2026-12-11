@@ -566,7 +566,7 @@ export function projectTaskRoutes(ctx: ServiceContext): Hono {
       .object({ content: z.string().min(1), format: z.enum(['json', 'md', 'markdown']).optional() })
       .parse(await c.req.json());
     const format = taskDocFormat(body.format);
-    const parsed = parseCraftbookDoc(body.content, format);
+    const parsed = parseCraftbookDoc(body.content, format, { rejectUnknownKeys: true });
     if (!parsed.ok) return c.json(taskDocRejection(format, parsed.errors), 422);
     const built = craftbookFromDoc(parsed.doc, {
       now: nowIso(),
@@ -590,6 +590,7 @@ export function projectTaskRoutes(ctx: ServiceContext): Hono {
       const refusal = sessionRecipeRefusal(existing, {
         steps: built.craftbook.steps as TaskCraftbookStep[],
         entryStepId: built.craftbook.entryStepId,
+        scripts: built.craftbook.scripts ?? null,
       });
       if (refusal) return recipeRefused(c, refusal);
     }

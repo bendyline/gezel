@@ -106,6 +106,11 @@ export class Ds4Provider implements LLMProvider {
     return this.inner.getContextWindow();
   }
 
+  /** See `LLMProvider.setEngineIdleTimeout`. */
+  setEngineIdleTimeout(idleMs: number): void {
+    this.inner.setEngineIdleTimeout(idleMs);
+  }
+
   /** Persistent ds4-server stdout/stderr, exposed to diagnostics/routes. */
   getLogFile(): LlamaCppLogFile | undefined {
     return this.inner.getLogFile();

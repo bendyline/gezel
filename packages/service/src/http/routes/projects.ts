@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import {
   ApplyPatchToProjectWorkspaceFileRequestSchema,
   ApplyProjectTypeRequestSchema,
+  CommandRunReadRequestSchema,
+  CommandRunStopRequestSchema,
   CopyArtifactToWorkspaceRequestSchema,
   CreateProjectRequestSchema,
   CreateTypedProjectRequestSchema,
@@ -25,6 +27,7 @@ import {
   ReferenceFileLocationResponseSchema,
   ReplaceInProjectWorkspaceFileRequestSchema,
   ReplaceLinesInProjectWorkspaceFileRequestSchema,
+  RunCommandRequestSchema,
   UpdateProjectRequestSchema,
   createLogger,
   getEngagementMode,
@@ -125,11 +128,14 @@ import {
 } from '../../workspace/npm.js';
 import { runWorkspaceScript } from '../../workspace/runner.js';
 import { checkPlaywrightApproval, runNpx, runPackageScript } from '../../workspace/scripts.js';
+import { readCommandRun, stopCommandRun } from '../../workspace/shell-runs.js';
+import { runAgentShellCommand, sessionShellRefusal } from '../../workspace/shell.js';
 import { isFirstPartyCaller, isOwnerCaller } from '../auth.js';
 import { CAMERA_PIXELS_WITHHELD, callerMaySeeFilePixels } from '../caller-location.js';
 import type { ServiceContext } from '../context.js';
 import { revealInFileManager } from '../file-manager.js';
 import {
+  callerSessionId,
   carryKeptLocal,
   keptLocalFileRefusal,
   keptLocalGate,
@@ -137,6 +143,11 @@ import {
   rememberKeptLocalWrite,
 } from '../kept-local-gate.js';
 import { mutationActor } from '../mutation-actor.js';
+import {
+  CheckoutGoneError,
+  checkoutWriteRefusal,
+  workspaceReadRoot,
+} from '../workspace-read-root.js';
 import { buildTimeline } from './timeline.js';
 
 const log = createLogger('http');
@@ -164,6 +175,9 @@ function mapWorkspaceError(err: unknown): { status: number; body: Record<string,
   }
   if (err instanceof WorkspaceEditError) {
     return { status: 400, body: { error: err.message, code: err.code } };
+  }
+  if (err instanceof CheckoutGoneError) {
+    return { status: 409, body: { error: err.message, code: 'checkout_gone' } };
   }
   const message = err instanceof Error ? err.message : String(err);
   return { status: 500, body: { error: message } };
@@ -1961,6 +1975,15 @@ export function projectRoutes(ctx: ServiceContext): Hono {
 
   // ── workspace (read-only, external or internal) ──
 
+  // A task reading a checked-out pull request reads that tree; it writes
+  // neither it nor the workspace (http/workspace-read-root.ts).
+  app.use('/:id/workspace/*', async (c, next) => {
+    if (c.req.method === 'GET' || c.req.method === 'HEAD') return next();
+    const refusal = await checkoutWriteRefusal(c, ctx, c.req.param('id') ?? '');
+    if (refusal) return c.json({ error: refusal, code: 'checkout_read_only' }, 409);
+    return next();
+  });
+
   app.get('/:id/workspace/html-pages', async (c) => {
     const id = c.req.param('id');
     const entries = await ctx.store.listProjectWorkspaceHtmlPages(id);
@@ -1979,16 +2002,21 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     // which are listed but still never walked into.
     const includeHidden = c.req.query('hidden') === '1';
     try {
+      const root = await workspaceReadRoot(c, ctx, id);
       if (recursive) {
         const detailed = await ctx.store.listProjectWorkspaceRecursiveDetailed(id, {
           ...(withStats ? { withStats: true } : {}),
           ...(includeHidden ? { includeHidden: true } : {}),
           ...(subpath ? { subpath } : {}),
+          ...(root ? { root } : {}),
         });
         return c.json({ files: detailed.entries, truncated: detailed.truncated });
       }
       return c.json({
-        files: await ctx.store.listProjectWorkspace(id, subpath, { includeHidden }),
+        files: await ctx.store.listProjectWorkspace(id, subpath, {
+          includeHidden,
+          ...(root ? { root } : {}),
+        }),
       });
     } catch (err) {
       const mapped = mapWorkspaceError(err);
@@ -2001,16 +2029,18 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     const filePath = c.req.query('path');
     if (!filePath) return c.json({ error: 'missing ?path=' }, 400);
     try {
+      const root = await workspaceReadRoot(c, ctx, id);
+      const inRoot = root ? { root } : {};
       if (c.req.query('raw') === '1') {
-        const base = await ctx.store.projectWorkspaceDir(id);
+        const base = root ?? (await ctx.store.projectWorkspaceDir(id));
         return serveRawFile(c, base, intoWorkspaceRelative(base, filePath));
       }
-      const content = await ctx.store.readProjectWorkspaceFile(id, filePath);
+      const content = await ctx.store.readProjectWorkspaceFile(id, filePath, inRoot);
       if (content === null) return c.json({ error: 'not found' }, 404);
       // Byte size rides along so a viewer that cannot preview the content
       // (binaries) can still say how big the file is. The decoded string's
       // length does not answer that — UTF-8 replacement chars destroy it.
-      const info = await ctx.store.statProjectWorkspacePath(id, filePath);
+      const info = await ctx.store.statProjectWorkspacePath(id, filePath, inRoot);
       return c.json({
         path: filePath,
         content,
@@ -2029,7 +2059,8 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     const filePath = c.req.query('path');
     if (!filePath) return c.json({ error: 'missing ?path=' }, 400);
     try {
-      const result = await ctx.store.statProjectWorkspacePath(id, filePath);
+      const root = await workspaceReadRoot(c, ctx, id);
+      const result = await ctx.store.statProjectWorkspacePath(id, filePath, root ? { root } : {});
       return c.json(result);
     } catch (err) {
       const mapped = mapWorkspaceError(err);
@@ -2959,6 +2990,90 @@ export function projectRoutes(ctx: ServiceContext): Hono {
       const mapped = mapWorkspaceError(err);
       return c.json(mapped.body, mapped.status as 400 | 403 | 500);
     }
+  });
+
+  // A gezel's own shell (ADR 0039). Only a gezel session calls it, and the
+  // route re-checks everything the chat manager weighed when it wired the
+  // tool, because a session token can reach the route without the tool.
+  app.post('/:id/run-command', async (c) => {
+    const id = c.req.param('id');
+    const parsed = RunCommandRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'command is required' }, 400);
+    const body = parsed.data;
+    const sessionId = callerSessionId(c);
+    if (!sessionId) return c.json({ error: 'run-command is for gezel sessions' }, 403);
+    try {
+      const project = await ctx.store.getProject(id).catch(() => null);
+      const session = await ctx.chat.getSessionRecord(sessionId).catch(() => null);
+      const refused = await sessionShellRefusal({ store: ctx.store, session, project });
+      if (refused) return c.json({ error: refused }, 403);
+      // A shell reads anything in the project, so a cloud model may not have
+      // one where a connection keeps its data here, and a session here that
+      // runs one is marked as having seen all of it.
+      const kept = await keptLocalGate(ctx, c, id);
+      const keptRefusal = kept ? await kept.refusalForAll() : null;
+      if (keptRefusal) return c.json({ error: keptRefusal }, 403);
+      await kept?.settle();
+      const result = await runAgentShellCommand({
+        store: ctx.store,
+        projectId: id,
+        history: ctx.history,
+        command: body.command,
+        ...(body.cwd ? { cwd: body.cwd } : {}),
+        ...(body.timeoutMs ? { timeoutMs: body.timeoutMs } : {}),
+        signal: c.req.raw.signal,
+        ...mutationActor(c, body),
+        ...(body.taskRef ? { taskRef: body.taskRef } : {}),
+        ...(body.stepId ? { stepId: body.stepId } : {}),
+        ...(body.background ? { background: true } : {}),
+      });
+      return c.json(result);
+    } catch (err) {
+      const mapped = mapWorkspaceError(err);
+      return c.json(mapped.body, mapped.status as 400 | 403 | 500);
+    }
+  });
+
+  // A command its conversation left running (workspace/shell-runs.ts): read
+  // what it printed since the last read, or stop it. Only the conversation
+  // that started it reaches it, and the same shell checks apply again, since
+  // a session may have lost its shell since it started one.
+  const commandRunCaller = async (
+    c: Context,
+    id: string,
+  ): Promise<{ sessionId: string } | { error: string; status: 400 | 403 }> => {
+    const sessionId = callerSessionId(c);
+    if (!sessionId) return { error: 'run-command is for gezel sessions', status: 403 };
+    const project = await ctx.store.getProject(id).catch(() => null);
+    const session = await ctx.chat.getSessionRecord(sessionId).catch(() => null);
+    const refused = await sessionShellRefusal({ store: ctx.store, session, project });
+    if (refused) return { error: refused, status: 403 };
+    return { sessionId };
+  };
+
+  app.post('/:id/run-command/output', async (c) => {
+    const id = c.req.param('id');
+    const parsed = CommandRunReadRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'runId is required' }, 400);
+    const caller = await commandRunCaller(c, id);
+    if ('error' in caller) return c.json({ error: caller.error }, caller.status);
+    const status = await readCommandRun({
+      runId: parsed.data.runId,
+      sessionId: caller.sessionId,
+      ...(parsed.data.waitMs ? { waitMs: parsed.data.waitMs } : {}),
+      signal: c.req.raw.signal,
+    });
+    return 'error' in status ? c.json({ error: status.error }, 404) : c.json(status);
+  });
+
+  app.post('/:id/run-command/stop', async (c) => {
+    const id = c.req.param('id');
+    const parsed = CommandRunStopRequestSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: 'runId is required' }, 400);
+    const caller = await commandRunCaller(c, id);
+    if ('error' in caller) return c.json({ error: caller.error }, caller.status);
+    const status = await stopCommandRun({ runId: parsed.data.runId, sessionId: caller.sessionId });
+    return 'error' in status ? c.json({ error: status.error }, 404) : c.json(status);
   });
 
   return app;

@@ -5,9 +5,11 @@
  * autonomous `allowExternalServices` posture — that gates the background loop.
  */
 
+import { type ProjectDetail, createLogger } from '@bendyline/gezel';
 import type { Context } from 'hono';
 import { Hono } from 'hono';
 import { z } from 'zod';
+import { fileHeldActionCard, withdrawHeldActionCards } from '../../connectors/action-cards.js';
 import { ConnectorPolicyError, corpusDirFor } from '../../connectors/manager.js';
 import { isFirstPartyCaller } from '../auth.js';
 import type { ServiceContext } from '../context.js';
@@ -25,6 +27,35 @@ function commitIsAttended(ctx: ServiceContext, c: Context): boolean {
   const auth = c.get('auth');
   if (!auth?.scopes.includes('session') || !auth.appId.startsWith('session:')) return false;
   return ctx.chat.isUserDirectedTurn(auth.appId.slice('session:'.length));
+}
+
+const log = createLogger('connectors');
+
+function cardDeps(ctx: ServiceContext) {
+  return { store: ctx.store, chatEvents: ctx.chatEvents, connectorActions: ctx.connectorActions };
+}
+
+/**
+ * A gezel's send was held: in the daytime, also ask the person with a card,
+ * so it reaches Activity and Home. At night the outbox and the morning are
+ * enough; a card would earn a notification at 3 a.m.
+ */
+async function fileCardForHold(
+  ctx: ServiceContext,
+  c: Context,
+  project: ProjectDetail,
+  draftId: string,
+): Promise<void> {
+  if (ctx.nightShift?.isActive()) return;
+  const auth = c.get('auth');
+  if (!auth?.scopes.includes('session') || !auth.appId.startsWith('session:')) return;
+  const sessionId = auth.appId.slice('session:'.length);
+  const record = await ctx.chat.getSessionRecord(sessionId).catch(() => null);
+  if (!record) return;
+  await fileHeldActionCard(cardDeps(ctx), project, draftId, {
+    sessionId,
+    gezelId: record.gezelId,
+  }).catch((err) => log.warn(`could not file a card for held action ${draftId}: ${String(err)}`));
 }
 
 const BindRequestSchema = z.object({
@@ -131,6 +162,7 @@ export function connectorRoutes(ctx: ServiceContext): Hono {
         ...(body.config ? { config: body.config } : {}),
         ...(credential !== undefined ? { credential } : {}),
         ...(body.allowCloudModels && isFirstPartyCaller(c) ? { allowCloudModels: true } : {}),
+        firstParty: isFirstPartyCaller(c),
       });
       return c.json({ ok: true, binding });
     } catch (err) {
@@ -375,11 +407,17 @@ export function connectorRoutes(ctx: ServiceContext): Hono {
   app.post('/:id/connectors/actions/:draftId/commit', async (c) => {
     const project = await ctx.store.getProject(c.req.param('id'));
     if (!project) return c.json({ error: 'not found' }, 404);
+    const draftId = c.req.param('draftId');
     try {
-      const result = await ctx.connectorActions.commit(project, c.req.param('draftId'), {
+      const result = await ctx.connectorActions.commit(project, draftId, {
         agentInitiated: !isFirstPartyCaller(c),
         attended: commitIsAttended(ctx, c),
       });
+      if (result.status === 'committed') {
+        await withdrawHeldActionCards(cardDeps(ctx), project.id, draftId);
+      } else {
+        await fileCardForHold(ctx, c, project, draftId);
+      }
       return c.json({ ok: true, ...result });
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
@@ -390,6 +428,7 @@ export function connectorRoutes(ctx: ServiceContext): Hono {
     const project = await ctx.store.getProject(c.req.param('id'));
     if (!project) return c.json({ error: 'not found' }, 404);
     await ctx.connectorActions.discard(project, c.req.param('draftId'));
+    await withdrawHeldActionCards(cardDeps(ctx), project.id, c.req.param('draftId'));
     return c.body(null, 204);
   });
 
@@ -399,11 +438,15 @@ export function connectorRoutes(ctx: ServiceContext): Hono {
     if (!project) return c.json({ error: 'not found' }, 404);
     const body = ActionDraftSchema.parse(await c.req.json());
     try {
-      const result = await ctx.connectorActions.draft(project, {
-        bindingId: c.req.param('bindingId'),
-        action: body.action,
-        input: body.input,
-      });
+      const result = await ctx.connectorActions.draft(
+        project,
+        {
+          bindingId: c.req.param('bindingId'),
+          action: body.action,
+          input: body.input,
+        },
+        { agentInitiated: !isFirstPartyCaller(c) },
+      );
       return c.json({ ok: true, ...result });
     } catch (err) {
       return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);

@@ -374,6 +374,19 @@ export interface BuildInstructionsOptions {
    */
   consultationMode?: boolean;
   /**
+   * Nobody will watch or answer this session (`ChatSession.unattended`).
+   * Adds a short note in the recency band: work to the end, check the
+   * result, and decide instead of asking. Pairs with the surface's removal
+   * of `ask_user_question`.
+   */
+  unattended?: boolean;
+  /**
+   * Minutes an unattended run has (`gezel run --time-limit`). Adds one
+   * sentence to the unattended note: get a complete version in place early.
+   * Stable for the whole run, so the cached prompt prefix never changes.
+   */
+  unattendedTimeLimitMinutes?: number;
+  /**
    * Shape-of-deliverable hint persisted on the session. When
    * `kind: "file"`, the consultation-mode addendum swaps its
    * "reply in chat" guidance for a file-deliverable variant
@@ -547,6 +560,40 @@ const MINIMAL_CONTEXT_NATIVE_TOOLS_CONDUCT = `\n\n---\n\nThis is a lightweight s
 const MINIMAL_CONTEXT_CONDUCT =
   '\n\n---\n\nThis is a lightweight chat. You have no tools and no workspace this turn — reply directly to the user in plain prose. Do not narrate a process, list steps, or claim to run tools or save files; just converse and write.';
 
+/** For a session nobody will watch or answer (`ChatSession.unattended`). */
+export const UNATTENDED_ADDENDUM =
+  '\n\n---\n\n## Working unattended\n\nNobody is watching this run, and nobody can answer a question before it ends. Do not stop to ask or to offer choices: decide, and say what you assumed. Keep working until the request is done, check the result yourself (run it, test it, or read it back), then end with a short summary of what you did and anything left undone.';
+
+/**
+ * Follows the unattended note when the session has a shell. Without it a
+ * gezel asked to "configure a git server so that I can clone
+ * user@server:/git/server" wrote setup scripts, tested them under /tmp on
+ * another port "to avoid clashing", and left instructions: the request was
+ * about the computer the shell runs on (Terminal-Bench, 2026-12-08).
+ *
+ * The last sentence: to test pushes to a git server without typing its
+ * password, a gezel set root's global `core.sshCommand` to `sshpass -p
+ * password` and left it there, so the next person's clone never asked for the
+ * password the request said it should (git-multibranch, Terminal-Bench,
+ * 2026-12-08).
+ */
+export const UNATTENDED_SHELL_NOTE =
+  ' Your shell (`run_command`) runs on the computer this request is about. When it asks you to install, set up, configure or start something, do it here, at the paths and ports it names, and leave what should keep running still running when you finish. Scripts or instructions for someone else to run do not finish such a request. Before you finish, undo settings and test data you added only to check your own work.';
+
+/**
+ * Follows the unattended note when the run has a time limit. Three tasks of a
+ * Terminal-Bench pilot ran out of time without ever writing the file they
+ * were asked for, so they were graded on nothing (regex-chess after 60
+ * minutes, protein-assembly, train-fasttext; 2026-12-08). A rough version
+ * saved early would have counted for something.
+ */
+export function unattendedTimeLimitNote(minutes: number): string {
+  const whole = Math.round(minutes);
+  const amount =
+    whole < 1 ? 'less than a minute' : whole === 1 ? 'about a minute' : `about ${whole} minutes`;
+  return ` You have ${amount} for this request. Get a complete, working version of what it asks for in place early, then improve it.`;
+}
+
 /**
  * Return the first tool the craftbook procedure actually names.
  *
@@ -683,6 +730,8 @@ export function buildInstructions(opts: BuildInstructionsOptions): BuiltInstruct
     toolsMd,
     bridgeFailed,
     consultationMode,
+    unattended,
+    unattendedTimeLimitMinutes,
     expectedDeliverable,
     voormanGender,
     trimExecutorContext,
@@ -1797,6 +1846,16 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
     consultationAddendum = `\n\n---\n\n## Consultation mode\n\nYou were invoked by another gezel via \`ask_specialist\` (or \`ask_gezel\`) to answer **one specific question**. They are parked waiting for your reply right now — your only job this turn is to **answer that question directly**.\n\n- **Don't recruit other gezels** or propose to fan out further consultations. The team-management and onward-consultation tools (\`ensure_gezel\`, \`message_gezel\`, \`ask_specialist\`, \`ask_gezel\`, \`start_project\`, …) have been intentionally removed from your roster for this turn — the asker has them, you don't. They'll handle next steps based on your answer.\n- **Don't propose a multi-step plan-as-deliverable** unless the question literally asked for one. A short, concrete answer is the deliverable.\n${deliverableBullet}\n- **Don't ask the user a clarifying question** unless the question is genuinely ambiguous. Take your best shot first; the asker can refine.\n\nEnd your turn with ${consultationCloser}.`;
   }
 
+  // Unattended addendum: no one reads the reply until the run is over, and
+  // nothing answers a question before then. Without it a model stops at the
+  // first natural pause to ask whether to go on.
+  const unattendedAddendum =
+    unattended && !consultationMode
+      ? `${UNATTENDED_ADDENDUM}${availableToolNameSet.has('run_command') ? UNATTENDED_SHELL_NOTE : ''}${
+          unattendedTimeLimitMinutes ? unattendedTimeLimitNote(unattendedTimeLimitMinutes) : ''
+        }`
+      : '';
+
   // Fresh-project addendum. When the workspace has only a handful of
   // bootstrap files (typically `package.json` + `tsconfig.json` on a
   // newly-started project), the read-shaped tools (`list_artifacts`,
@@ -1942,6 +2001,7 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
     ['assignedTasks', assignedTasksContext, 'volatile'],
     ['recall (memory)', recall, 'volatile'],
     ['consultationAddendum', consultationAddendum, 'volatile'],
+    ['unattendedAddendum', unattendedAddendum, 'volatile'],
     ['freshProjectAddendum', freshProjectAddendum, 'volatile'],
     ['appSubject', appSubjectBlock, 'volatile'],
     ['activeTaskAnchor', activeTaskAnchor, 'volatile'],
@@ -2024,7 +2084,7 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
     const actionGuidance = actDontNarrate ? `\n\n${actDontNarrate}` : '';
     const focusedIntro = `\n\nYou are executing a focused craftbook step. The active step procedure below overrides standing role habits; use only the tools listed for this turn.${actionGuidance}\n\n`;
     const stable = `${header}${focusedIntro}${markdownGuidance}${untrustedContentBlock}${factualWritingBlock}${localHints}${availableToolsBlock}${fileEditsDisabledNote}`;
-    const volatile = `${taskContext}${consultationAddendum}${activeTaskAnchor}`
+    const volatile = `${taskContext}${consultationAddendum}${unattendedAddendum}${activeTaskAnchor}`
       .replace(/^\n+(?:---\n+)?/, '')
       .trim();
     const focusedSections = promptSectionSizes([
@@ -2038,6 +2098,7 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
       ['fileEditsDisabledNote', fileEditsDisabledNote, 'stable'],
       ['taskContext', taskContext, 'volatile'],
       ['consultationAddendum', consultationAddendum, 'volatile'],
+      ['unattendedAddendum', unattendedAddendum, 'volatile'],
       ['activeTaskAnchor', activeTaskAnchor, 'volatile'],
     ]);
     if (layeredPrefixCache) {
@@ -2048,7 +2109,7 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
         sections: focusedSections,
       };
     }
-    const full = `${stable}${taskContext}${consultationAddendum}${activeTaskAnchor}`;
+    const full = `${stable}${taskContext}${consultationAddendum}${unattendedAddendum}${activeTaskAnchor}`;
     return { full, sharedPrefix: stable, sections: focusedSections };
   }
 
@@ -2059,7 +2120,7 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
     // everything up to `taskContext` identically. Concatenation order is
     // unchanged, so `full` stays byte-identical to the single-string form.
     const sharedPrefix = `${header}${delegationGuardrail}${exactFormatGuidance}${aboutIntro}${body}${traitsBlock}${characterBlock}${lessonsBlock}${personBlock}${projectContext}${workspaceGestaltBlock}${workspaceFilesBlock}${documentsContext}`;
-    const sessionTail = `${taskContext}${assignedTasksContext}${recall}${operationalGuidanceSection}${responseGuidanceSection}${consultationAddendum}${freshProjectAddendum}${appSubjectBlock}${activeTaskAnchor}`;
+    const sessionTail = `${taskContext}${assignedTasksContext}${recall}${operationalGuidanceSection}${responseGuidanceSection}${consultationAddendum}${unattendedAddendum}${freshProjectAddendum}${appSubjectBlock}${activeTaskAnchor}`;
     return {
       full: `${sharedPrefix}${sessionTail}`,
       sharedPrefix,
@@ -2082,7 +2143,7 @@ ${workspaceOrientation} ${workspaceDelegationGuidance}`;
   // self-separates (leading `\n\n---\n\n` or `\n\n###`); strip a leading
   // separator so the standalone message doesn't open with a horizontal rule.
   const volatileContext =
-    `${workspaceGestaltBlock}${workspaceFilesBlock}${documentsContext}${taskContext}${assignedTasksContext}${recall}${consultationAddendum}${freshProjectAddendum}${appSubjectBlock}${activeTaskAnchor}`
+    `${workspaceGestaltBlock}${workspaceFilesBlock}${documentsContext}${taskContext}${assignedTasksContext}${recall}${consultationAddendum}${unattendedAddendum}${freshProjectAddendum}${appSubjectBlock}${activeTaskAnchor}`
       .replace(/^\n+(?:---\n+)?/, '')
       .trim();
 

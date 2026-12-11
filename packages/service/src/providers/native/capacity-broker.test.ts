@@ -15,6 +15,7 @@ import {
   fastMemoryBudgetBytes,
   formatCapacityDenial,
   formatContextCapacityDenial,
+  hostAutomaticContextCeilingTokens,
   liveRamOsReserveBytes,
   llamaCppSlotCeiling,
   localEngineKvBudgetBytes,
@@ -1364,6 +1365,112 @@ describe('adaptive context growth', () => {
           contextSizing: 'adaptive',
         }).growthTargetTokens,
       ).toBe(98_304);
+    });
+
+    it('holds the automatic window to the host ceiling, request and growth alike', () => {
+      // Spark-X2.6 on a 16 GB laptop: a 262K model whose small cache let
+      // growth reach 220K.
+      const small = resolveLlamaCppContextRequirement({
+        modelContextWindow: 262_144,
+        adaptiveContextWindow: 65_536,
+        contextSizing: 'adaptive',
+        minViableContextTokens: 32_768,
+        automaticCeilingTokens: 65_536,
+      });
+      expect(small.requestedPerTurnCtxTokens).toBe(65_536);
+      expect(small.growthTargetTokens).toBeUndefined();
+      // An authored recommendation above the ceiling is held to it too.
+      expect(
+        resolveLlamaCppContextRequirement({
+          modelContextWindow: 262_144,
+          adaptiveContextWindow: 131_072,
+          manifestContextSize: 131_072,
+          contextSizing: 'adaptive',
+          automaticCeilingTokens: 65_536,
+        }).requestedPerTurnCtxTokens,
+      ).toBe(65_536);
+      // A request below the ceiling still grows, but only up to it.
+      expect(
+        resolveLlamaCppContextRequirement({
+          modelContextWindow: 262_144,
+          adaptiveContextWindow: 32_768,
+          contextSizing: 'adaptive',
+          minViableContextTokens: 32_768,
+          automaticCeilingTokens: 65_536,
+        }).growthTargetTokens,
+      ).toBe(65_536);
+    });
+
+    it('never applies the automatic ceiling to a window the person chose', () => {
+      expect(
+        resolveLlamaCppContextRequirement({
+          modelContextWindow: 262_144,
+          explicitContextWindow: 229_376,
+          contextSizing: 'adaptive',
+          automaticCeilingTokens: 65_536,
+        }).requestedPerTurnCtxTokens,
+      ).toBe(229_376);
+      expect(
+        resolveLlamaCppContextRequirement({
+          modelContextWindow: 262_144,
+          contextSizing: 'model-max',
+          automaticCeilingTokens: 65_536,
+        }).requestedPerTurnCtxTokens,
+      ).toBe(262_144);
+    });
+  });
+
+  describe('hostAutomaticContextCeilingTokens', () => {
+    const ambient = () => {
+      // The suite turns the ceiling off so assertions are host-independent;
+      // these cases are about the host derivation itself.
+      vi.stubEnv('GEZEL_AUTO_CONTEXT_CEILING_TOKENS', '');
+    };
+
+    it('caps a 16 GB CPU-only host and a 24 GB Mac, not a 32 GB one', () => {
+      ambient();
+      const cpu = computeCapacityBudget({
+        systemRamBytes: 16 * GB,
+        gpuVramBytes: null,
+        unifiedMemory: false,
+      });
+      expect(hostAutomaticContextCeilingTokens({ systemRamBytes: 16 * GB, budget: cpu })).toBe(
+        65_536,
+      );
+      const mac = computeCapacityBudget({ systemRamBytes: 24 * GB, unifiedMemory: true });
+      expect(hostAutomaticContextCeilingTokens({ systemRamBytes: 24 * GB, budget: mac })).toBe(
+        65_536,
+      );
+      const roomy = computeCapacityBudget({ systemRamBytes: 32 * GB, unifiedMemory: true });
+      expect(hostAutomaticContextCeilingTokens({ systemRamBytes: 32 * GB, budget: roomy })).toBe(
+        null,
+      );
+    });
+
+    it('leaves a host with a discrete card uncapped', () => {
+      ambient();
+      const card = computeCapacityBudget({
+        systemRamBytes: 16 * GB,
+        gpuVramBytes: 12 * GB,
+        unifiedMemory: false,
+      });
+      expect(hostAutomaticContextCeilingTokens({ systemRamBytes: 16 * GB, budget: card })).toBe(
+        null,
+      );
+    });
+
+    it('honors GEZEL_AUTO_CONTEXT_CEILING_TOKENS over the host derivation', () => {
+      const cpu = computeCapacityBudget({
+        systemRamBytes: 16 * GB,
+        gpuVramBytes: null,
+        unifiedMemory: false,
+      });
+      vi.stubEnv('GEZEL_AUTO_CONTEXT_CEILING_TOKENS', 'off');
+      expect(hostAutomaticContextCeilingTokens({ systemRamBytes: 16 * GB, budget: cpu })).toBe(
+        null,
+      );
+      vi.stubEnv('GEZEL_AUTO_CONTEXT_CEILING_TOKENS', '98304');
+      expect(hostAutomaticContextCeilingTokens({ systemRamBytes: 64 * GB })).toBe(98_304);
     });
   });
 

@@ -1,6 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
-import { type CreateProjectRequest, forbiddenFolderPlainName } from '@bendyline/gezel';
+import type { CreateProjectRequest } from '@bendyline/gezel';
+import { forbiddenFolderPlainName } from '@bendyline/gezel/base';
 import { GezelApiError } from './api-error.js';
 import type { GezelClient } from './client.js';
 

@@ -1,6 +1,8 @@
 import type {
+  BookGateScriptFault,
   CraftbookConnectorNeed,
   Task,
+  TaskCheckout,
   TaskCraftbookSource,
   TaskCraftbookStep,
   TaskStatus,
@@ -14,6 +16,8 @@ import type {
 export interface ConnectorPrepResult {
   params?: Record<string, string>;
   note?: string;
+  /** Stamped as `Task.checkout`: the code the task reads in place of its workspace. */
+  checkout?: TaskCheckout;
 }
 
 /**
@@ -31,6 +35,8 @@ export type ConnectorPrepHook = (ctx: {
   craftbookId: string;
   connectors: CraftbookConnectorNeed[];
   params: Record<string, string>;
+  /** The number the task being launched will have (names its checkout). */
+  taskNum?: number;
 }) => Promise<ConnectorPrepResult>;
 
 /**
@@ -127,6 +133,17 @@ export type TaskNeedsHelpHook = (ctx: {
   stepId?: string;
   reason: TaskNeedsHelpReason;
   detail: string;
+}) => Promise<void> | void;
+
+/**
+ * Fired after a gate pauses a task because one of its book's own scripts
+ * could not run (after the needs-help hook). The step worker cannot repair
+ * it, so the session that launched the task is told (gate-fault-notice.ts).
+ */
+export type GateScriptFaultHook = (ctx: {
+  projectId: string;
+  task: Task;
+  fault: BookGateScriptFault;
 }) => Promise<void> | void;
 
 /**

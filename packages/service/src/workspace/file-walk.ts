@@ -1,6 +1,6 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
-import { isSyncJunkName, isSyncJunkPath } from '@bendyline/gezel';
+import { isSyncJunkName, isSyncJunkPath } from '@bendyline/gezel/base';
 import { runGit } from '../git/git.js';
 
 /** Directories that are never useful to either workspace index. */

@@ -235,6 +235,118 @@ describe('parseCraftbookDoc — repair-grade errors', () => {
   });
 });
 
+// A model wrote `"fanout": {…}` on the book and its steps (2026-12-08); the
+// schema stripped it, craftbook_write reported success, and the fan-out was
+// gone. Authoring refuses keys nothing reads; reads of stored books still
+// strip them.
+describe('parseCraftbookDoc — unknown keys on the authoring path', () => {
+  const authoring = { rejectUnknownKeys: true } as const;
+  const withKeys = (extra: { doc?: object; step?: object; spawnStep?: object }) =>
+    JSON.stringify({
+      ...FULL_DOC,
+      ...extra.doc,
+      steps: [{ ...FULL_DOC.steps[0], ...extra.step }, FULL_DOC.steps[1]],
+      ...(extra.spawnStep
+        ? {
+            spawn: {
+              overFile: 'items.json',
+              steps: [{ id: 'item', name: 'Item', terminal: true, ...extra.spawnStep }],
+            },
+          }
+        : {}),
+    });
+
+  it('refuses an unknown document key and names it, with the real fan-out shape', () => {
+    const res = parseCraftbookDoc(
+      withKeys({ doc: { fanout: { over: 'items.json' } } }),
+      'json',
+      authoring,
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors).toHaveLength(1);
+    expect(res.errors[0]?.where).toBe('document');
+    expect(res.errors[0]?.message).toBe('unknown field(s): fanout.');
+    expect(res.errors[0]?.fix).toContain('top-level `spawn` block');
+  });
+
+  it('refuses an unknown step key, naming the step, and suggests a near spelling', () => {
+    const res = parseCraftbookDoc(
+      withKeys({ step: { fanout: true, advanceWhn: { file: 'prices.csv' } } }),
+      'json',
+      authoring,
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    const message = formatCraftbookDocErrors(res.errors);
+    expect(message).toContain('steps[0] (id "fetch"): unknown field(s): fanout, advanceWhn.');
+    expect(message).toContain('`"spawnFanout": true`');
+    expect(message).toContain('"advanceWhn": did you mean "advanceWhen"?');
+  });
+
+  it('refuses an unknown key on a spawn step', () => {
+    const res = parseCraftbookDoc(
+      withKeys({ step: { spawnFanout: true }, spawnStep: { deliverable: { path: 'x.md' } } }),
+      'json',
+      authoring,
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.errors.map((e) => e.where)).toEqual(['spawn.steps[0] (id "item")']);
+    expect(res.errors[0]?.fix).toContain('`advanceWhen` and `gate` directly');
+  });
+
+  it('reports unknown keys beside the schema errors of a broken document', () => {
+    const res = parseCraftbookDoc(
+      JSON.stringify({ name: 'X', stepz: [{ name: 'Build' }] }),
+      'json',
+      authoring,
+    );
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    const message = formatCraftbookDocErrors(res.errors);
+    expect(message).toContain('steps: expected array, got undefined.');
+    expect(message).toContain('"stepz": did you mean "steps"?');
+  });
+
+  it('catches unknown step keys in a markdown book too', () => {
+    const res = parseCraftbookDoc(
+      '---\nname: X\n---\n\n## Step: Build\n\n```yaml\nfanout: true\nterminal: true\n```\n\ndo it\n',
+      'markdown',
+      authoring,
+    );
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.errors[0]?.message).toBe('unknown field(s): fanout.');
+  });
+
+  it('accepts a valid book, and the keys the runtime stamps on a stored or task copy', () => {
+    expect(parseCraftbookDoc(JSON.stringify(FULL_DOC), 'json', authoring).ok).toBe(true);
+    const stamped = parseCraftbookDoc(
+      withKeys({
+        doc: { createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z' },
+        step: {
+          createdAt: '2026-12-01T00:00:00.000Z',
+          evidenceSince: '2026-12-01T00:00:00.000Z',
+          gateAttempts: 2,
+          workMs: 1200,
+        },
+      }),
+      'json',
+      authoring,
+    );
+    expect(stamped.ok, stamped.ok ? '' : formatCraftbookDocErrors(stamped.errors)).toBe(true);
+    if (stamped.ok) expect(stamped.doc.steps[0]).not.toHaveProperty('gateAttempts');
+  });
+
+  it('leaves reads of stored books stripping unknown keys, as before', () => {
+    const text = withKeys({ doc: { fanout: {} }, step: { fanout: true } });
+    const strictRead = parseCraftbookDoc(text, 'json');
+    expect(strictRead.ok).toBe(true);
+    if (strictRead.ok) expect(strictRead.doc).not.toHaveProperty('fanout');
+    expect(parseCraftbookDoc(text, 'json', { tolerant: true }).ok).toBe(true);
+  });
+});
+
 describe('craftbookFromDoc', () => {
   it('refuses a gate pattern JavaScript cannot run, and accepts an inline flag', () => {
     const book = (pattern: string): CraftbookDoc => ({

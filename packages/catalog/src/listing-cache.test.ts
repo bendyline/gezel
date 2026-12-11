@@ -33,6 +33,23 @@ describe('catalog listing snapshots', () => {
     expect(await cache.read('toolset', '/a', 'index', resolve)).toBe(2);
   });
 
+  it('drops a listing nobody read for the idle window and rebuilds it on demand', async () => {
+    vi.useFakeTimers();
+    try {
+      const cache = new ListingCache<number>(1_000);
+      const resolve = vi.fn(async () => ({ items: 1, cacheable: true }));
+      await cache.read('toolset', '/a', 'index', resolve);
+      vi.advanceTimersByTime(600);
+      await cache.read('toolset', '/a', 'index', resolve);
+      expect(resolve).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(2_500);
+      await cache.read('toolset', '/a', 'index', resolve);
+      expect(resolve).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not poison later requests after a failed resolution', async () => {
     const cache = new ListingCache<number>();
     await expect(
