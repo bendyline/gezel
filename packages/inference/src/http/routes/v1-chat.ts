@@ -34,7 +34,7 @@ import {
   resolvePinnedModelTarget,
 } from '../openai-compat/chat-target.js';
 import type { ChatTarget } from '../openai-compat/chat-target.js';
-import { engineFailure } from '../openai-compat/engine-failure.js';
+import { engineFailure, engineFailureMessage } from '../openai-compat/engine-failure.js';
 import {
   overlayOpenAiRequestTuning,
   thinkingOutsideReplyCap,
@@ -69,6 +69,15 @@ const CALLER_OWNED_CLOUD_TURN_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 // that ceiling moved, and "match ChatManager" is only true if it cannot drift.
 const CALLER_OWNED_LOCAL_TURN_TIMEOUT_MS = OLLAMA_TURN_TIMEOUT_MS;
 
+/**
+ * How long a streamed reply may stay silent before Gezel sends an SSE comment.
+ * Node's fetch drops a response after five minutes without a byte, and a model
+ * that thinks before it answers sends none: DocBlocks reviews on Inkling ended
+ * in "terminated" at 301 s (docbench 0.5.1, 2026-12-09). OpenAI-compatible
+ * parsers ignore comments.
+ */
+export const V1_STREAM_KEEPALIVE_INTERVAL_MS = 15_000;
+
 function callerOwnedTurnTimeoutMs(provider: ProviderName): number {
   return isLocalProvider(provider) || provider === 'remote'
     ? CALLER_OWNED_LOCAL_TURN_TIMEOUT_MS
@@ -102,8 +111,9 @@ export interface V1ChatRoutesOptions {
    */
   includeReasoning?: boolean;
   /**
-   * Emit ignorable SSE comments during otherwise silent generation. Used by
-   * pi to stay below its HTTP body-idle timeout; absent means no keepalive.
+   * Milliseconds of silence before a stream gets an ignorable SSE comment, so
+   * a client's body-idle timeout never ends a reply the model is still
+   * thinking about. Default {@link V1_STREAM_KEEPALIVE_INTERVAL_MS}; 0 sends none.
    */
   keepaliveIntervalMs?: number;
   /**
@@ -663,9 +673,7 @@ export function v1ChatRoutes(ctx: ServiceContext, opts: V1ChatRoutesOptions = {}
                 ...(attachments.length > 0 ? { attachments } : {}),
                 sendOptions: { queue, timeoutMs: turnTimeoutMs },
                 ...(opts.includeReasoning === true ? { includeReasoning: true } : {}),
-                ...(opts.keepaliveIntervalMs !== undefined
-                  ? { keepaliveIntervalMs: opts.keepaliveIntervalMs }
-                  : {}),
+                keepaliveIntervalMs: opts.keepaliveIntervalMs ?? V1_STREAM_KEEPALIVE_INTERVAL_MS,
                 toolCallScreen,
                 ...(opts.streamToolCallDeltas === true ? { streamToolCallDeltas: true } : {}),
                 ...(opts.streamToolCallDeltas === true && externalTools
@@ -738,7 +746,11 @@ export function v1ChatRoutes(ctx: ServiceContext, opts: V1ChatRoutesOptions = {}
                   error:
                     err instanceof UnsupportedResponseFormatError
                       ? { message, type: 'invalid_request_error', code: err.code }
-                      : { message, type: failure.type, code: failure.code },
+                      : {
+                          message: engineFailureMessage(failure, message),
+                          type: failure.type,
+                          code: failure.code,
+                        },
                 }),
               })
               .catch((sseErr) => {
@@ -873,7 +885,13 @@ export function v1ChatRoutes(ctx: ServiceContext, opts: V1ChatRoutesOptions = {}
       if (failure.code !== 'provider_error') {
         log.warn(`chat completion failed (${failure.code}): ${message}`);
         return c.json(
-          { error: { message, type: failure.type, code: failure.code } },
+          {
+            error: {
+              message: engineFailureMessage(failure, message),
+              type: failure.type,
+              code: failure.code,
+            },
+          },
           failure.status,
         );
       }

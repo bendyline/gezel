@@ -11,6 +11,7 @@ import {
   parseClaudeOutput,
   readMatch,
 } from './judge.ts';
+import { outcomeHashFor } from './score.ts';
 
 const matcherTask: BenchTaskInfo = {
   id: 'review-resume',
@@ -187,6 +188,11 @@ describe('docbench judge', () => {
       match: { found: 1, keyTotal: 2, valid: 1, trivial: 1, wrong: 0 },
     });
     expect(isCurrentJudgement(verdict, judge, matcherTask.judge!)).toBe(true);
+    const judged = outcome({});
+    const recorded = { ...verdict, outcomeHash: outcomeHashFor(judged) };
+    expect(isCurrentJudgement(recorded, judge, matcherTask.judge!, judged)).toBe(true);
+    const rewritten = outcome({ artifact: { kind: 'json', content: '[]' } });
+    expect(isCurrentJudgement(recorded, judge, matcherTask.judge!, rewritten)).toBe(false);
   });
 
   it('scores an empty review without asking, and skips unusable outcomes', async () => {

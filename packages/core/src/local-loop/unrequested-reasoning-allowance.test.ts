@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { resolveTuning } from '../tuning-resolve.js';
 import {
+  REOPENED_THINKING_MARGIN_TOKENS,
   THINKING_OUTSIDE_REPLY_CAP_FALLBACK_TOKENS,
   VisibleReplyTokenCounter,
   applyThinkingOutsideReplyCap,
   applyUnrequestedReasoningAllowance,
+  reopenedThinkingLimitForRequest,
 } from './reasoning-budget.js';
 import { ExternalLlamaServer } from './test-utils/external-llama-server.js';
 
@@ -203,6 +205,21 @@ describe('a capped request on a model that cannot stop thinking', () => {
     expect(session.lastTurnFinish).toBeNull();
   });
 
+  // Its template ends every prompt with `<think>` and has no switch, so its
+  // slide, narration and design-brief replies ran out at the cap with nothing
+  // visible (docbench 0.5.1, 2026-12-10).
+  it('budgets LFM2.5 2.6B the same way', async () => {
+    const { session, requests } = await startSession(
+      'lfm2.5-2.6b-q4',
+      () => thinkThenReply(300, 120, 'stop'),
+      1024,
+    );
+    const reply = await session.sendAndWait('Plan two charts.');
+    expect(reply.trim().split(' ')).toHaveLength(120);
+    expect(requests[0]).toMatchObject({ max_tokens: 1424, reasoning_budget_tokens: 1024 });
+    expect(session.lastTurnFinish).toEqual({ reason: 'stop', maxTokens: 400 });
+  });
+
   it('changes nothing for a model that can stop thinking', async () => {
     const { session, requests } = await startSession(
       'qwen3.8-27b-q4',
@@ -306,5 +323,26 @@ describe('the thinking-outside-reply-cap experiment', () => {
     await session.sendAndWait('Plan two charts.');
     expect(requests[0]).toMatchObject({ max_tokens: 400, reasoning_budget_tokens: 4096 });
     expect(session.lastTurnFinish).toBeNull();
+  });
+});
+
+describe('reopenedThinkingLimitForRequest', () => {
+  it('watches a budget the engine enforces, past the margin', () => {
+    expect(reopenedThinkingLimitForRequest({ reasoning_budget_tokens: 8192 }, undefined)).toBe(
+      8192 + REOPENED_THINKING_MARGIN_TOKENS,
+    );
+  });
+
+  it('watches nothing without a budget, with thinking off, or when the engine cannot enforce one', () => {
+    expect(reopenedThinkingLimitForRequest({}, undefined)).toBeNull();
+    expect(reopenedThinkingLimitForRequest({ reasoning_budget_tokens: 0 }, undefined)).toBeNull();
+    expect(
+      reopenedThinkingLimitForRequest(
+        { reasoning_budget_tokens: 8192, chat_template_kwargs: { enable_thinking: false } },
+        undefined,
+      ),
+    ).toBeNull();
+    // DS4: the client budget covers it instead.
+    expect(reopenedThinkingLimitForRequest({}, 4096)).toBeNull();
   });
 });

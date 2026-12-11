@@ -28,6 +28,7 @@ import {
   unrunnableBuildExit,
 } from '../native/unrunnable-build.js';
 import { leaksUntaggedReasoning } from '../ollama-models.js';
+import { createThinkSplitter } from '../transform/think-splitter.js';
 import {
   AbortedWhileQueuedError,
   type ProviderQueue,
@@ -178,6 +179,7 @@ import {
   buildThinkingBudgetCorrective,
   clientThinkingBudgetForRequest,
   estimateReasoningTokens,
+  reopenedThinkingLimitForRequest,
 } from './reasoning-budget.js';
 import {
   alignReasoningDepthWithThinkingSwitch,
@@ -467,13 +469,18 @@ function isMuseGlimmerModel(model: string | undefined): boolean {
   return model?.startsWith('muse-glimmer') === true;
 }
 
-// LFM2.5-24B-A2B always opens <think>; its template has no no-think branch.
-// Constrained file work must allow that phase to reach a tool call instead of
-// cancelling it at the ordinary 1,024-character limit. Keep the same bounded
-// allowance as the other models that cannot disable reasoning; sibling quants
-// share the template, while smaller LFM instruct models keep the tight guard.
-function isLfm25A2bModel(model: string | undefined): boolean {
-  return model?.startsWith('lfm2.5-24b-a2b-') === true;
+// LFM2.5-24B-A2B and LFM2.5-2.6B always open <think>: their templates end the
+// generation prompt with `<|im_start|>assistant\n<think>` and have no
+// enable_thinking switch. Constrained file work must allow that phase to reach
+// a tool call instead of cancelling it at the ordinary 1,024-character limit,
+// and a capped reply must not lose its cap to thinking: the 2.6B's slide,
+// narration and design-brief answers all ran out at the cap with nothing
+// visible while asked for no reasoning (docbench 0.2.1 and 0.5.1, 2026-12-10).
+// Sibling quants share the template. LFM3 has its own and is not listed.
+const ALWAYS_THINKING_LFM_PREFIXES = ['lfm2.5-24b-a2b-', 'lfm2.5-2.6b-'] as const;
+
+function isAlwaysThinkingLfmModel(model: string | undefined): boolean {
+  return ALWAYS_THINKING_LFM_PREFIXES.some((prefix) => model?.startsWith(prefix) === true);
 }
 
 // Inkling 2 Mini's template has no enable_thinking. Constrained turns pin its
@@ -488,7 +495,7 @@ function isInklingModel(model: string | undefined): boolean {
 
 /** Templates that cannot stop reasoning, so llama-server ends it at a token budget instead. */
 function usesEngineBudgetedConstrainedReasoning(model: string | undefined): boolean {
-  return isLfm25A2bModel(model) || isInklingModel(model);
+  return isAlwaysThinkingLfmModel(model) || isInklingModel(model);
 }
 
 function needsExpandedConstrainedToolReasoning(model: string | undefined): boolean {
@@ -4105,6 +4112,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // Resolved at the final request boundary, after every constrained-turn
         // rewrite that may have switched thinking off for this request.
         let clientThinkingBudget: number | null = null;
+        // The decode count past which a model whose budget the engine
+        // enforces is thinking again; see reopenedThinkingLimitForRequest.
+        let reopenedThinkingLimit: number | null = null;
         // The caller's reply cap, when thinking this model cannot stop is
         // budgeted outside it; the stream then holds the reply to it.
         let visibleReplyCap: number | null = null;
@@ -4131,6 +4141,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             }
           }
           clientThinkingBudget = clientThinkingBudgetForRequest(body, unenforcedThinkingBudget);
+          reopenedThinkingLimit =
+            this.wire.requestTimings && !thinkingOffRetryPending
+              ? reopenedThinkingLimitForRequest(body, unenforcedThinkingBudget)
+              : null;
           const reasoningDiagnostic = llamaCppReasoningRequestDiagnostic(body);
           if (reasoningDiagnostic) {
             log.debug(
@@ -4444,9 +4458,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         let engineStreamError: string | null = null;
         const visibleReplyTokens = visibleReplyCap !== null ? new VisibleReplyTokenCounter() : null;
         let lastPromptTokens: number | null = null;
-        // Estimated reasoning tokens at the moment this request was cut off
-        // for overrunning `clientThinkingBudget`; null while within budget.
+        // Reasoning tokens at the moment this request was cut off for
+        // overrunning `clientThinkingBudget` or `reopenedThinkingLimit`; null
+        // while within budget.
         let thinkingBudgetOverrunTokens: number | null = null;
+        let thinkingReopened = false;
         const toolCallAccumulator = new ToolCallAccumulator();
         // Code-block salvage accumulator. When the ramble detector
         // aborts with NO recognizable tool-call markup but the buffered
@@ -4532,6 +4548,16 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             : FORCED_TOOL_CHOICE_PROSE_LIMIT_CHARS;
         let heldForcedProse = '';
         let forcedProseTrapped = false;
+        // Inline `<think>` in content goes to the reasoning channel, as the
+        // committed reply already strips it (`extractReasoningWithProfile`).
+        // Streaming it raw put Nanbeige 4.2's empty `<think></think>`, written
+        // with thinking off after the template had closed it, ahead of every
+        // JSON reply a /v1 client streamed: docbench 0.5.1 slides failed 8/8
+        // on "the reply is not a JSON object" (2026-12-10).
+        const visibleStream = createThinkSplitter({
+          onThinking: (text) => this.emitReasoningDelta(text),
+          onOutput: (text) => this.emitDelta(text),
+        });
         const streamedFileWriteDebug = (): string => {
           const rawWriteArgs = toolCallAccumulator.rawArgumentsForTool('write_file');
           const argSuffix = rawWriteArgs === null ? '' : ` argChars=${rawWriteArgs.length}`;
@@ -4660,8 +4686,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               // iteration with thinking off. Only while nothing actionable
               // has streamed: cutting a tool call or visible reply would
               // discard real work.
+              // An engine that enforces the budget ends thinking there once,
+              // and a model can open a second thinking block after it; the
+              // same retry covers that.
               if (
-                clientThinkingBudget !== null &&
+                (clientThinkingBudget !== null || reopenedThinkingLimit !== null) &&
                 turnContent.length === 0 &&
                 !sawStructuredToolSignal
               ) {
@@ -4671,8 +4700,18 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                   turnReasoning.length,
                   typeof liveDecoded === 'number' ? liveDecoded : undefined,
                 );
-                if (reasoningTokens > clientThinkingBudget) {
+                if (clientThinkingBudget !== null && reasoningTokens > clientThinkingBudget) {
                   thinkingBudgetOverrunTokens = reasoningTokens;
+                  ctrl.abort();
+                  break;
+                }
+                if (
+                  reopenedThinkingLimit !== null &&
+                  typeof liveDecoded === 'number' &&
+                  liveDecoded > reopenedThinkingLimit
+                ) {
+                  thinkingBudgetOverrunTokens = liveDecoded;
+                  thinkingReopened = true;
                   ctrl.abort();
                   break;
                 }
@@ -4703,7 +4742,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               if (watchForcedProse && !sawStructuredToolSignal) {
                 heldForcedProse += delta!.content!;
               } else {
-                this.emitDelta(delta!.content!);
+                visibleStream.push(delta!.content!);
               }
               const contentRun = contentRunDetector.observe(delta!.content!);
               if (contentRun) {
@@ -4787,7 +4826,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             }
             if (hasToolCalls) {
               if (heldForcedProse) {
-                this.emitDelta(heldForcedProse);
+                visibleStream.push(heldForcedProse);
                 heldForcedProse = '';
               }
               sawStructuredToolSignal = true;
@@ -5231,9 +5270,10 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           };
         }
         if (!forcedProseTrapped && heldForcedProse) {
-          this.emitDelta(heldForcedProse);
+          visibleStream.push(heldForcedProse);
           heldForcedProse = '';
         }
+        visibleStream.flush();
         if (degenerateRun !== null) {
           throw await this.degenerateEngineOutputError({
             kind: 'repeated-output',
@@ -5255,7 +5295,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         }
         if (thinkingBudgetOverrunTokens !== null) {
           log.info(
-            `[llama-cpp] thinking budget enforced client-side model=${this.deps.model ?? 'unknown'} budget=${clientThinkingBudget} reasoningTokens≈${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`,
+            thinkingReopened
+              ? `[llama-cpp] thinking resumed after the engine ended it at its budget model=${this.deps.model ?? 'unknown'} limit=${reopenedThinkingLimit} decodedTokens=${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`
+              : `[llama-cpp] thinking budget enforced client-side model=${this.deps.model ?? 'unknown'} budget=${clientThinkingBudget} reasoningTokens≈${thinkingBudgetOverrunTokens} → retrying iteration ${turn} with thinking off`,
           );
           // Keep what already streamed live in the reasoning expander.
           this.lastTurnReasoning =
@@ -5272,7 +5314,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           // Re-issue the same iteration: the next index would pick up
           // `continuationMaxTokens`, and a wrap-up cap can truncate the very
           // tool call this retry exists to get. Bounded — a thinking-off
-          // request has no client budget, so it cannot land here again.
+          // request has no client budget and no reopen limit, so it cannot
+          // land here again.
           turn -= 1;
           continue;
         }

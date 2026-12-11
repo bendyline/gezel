@@ -226,6 +226,39 @@ export function clientThinkingBudgetForRequest(
   return thinkingDisabledOnRequest(body) ? null : unenforcedBudget;
 }
 
+/**
+ * How far past an engine-enforced thinking budget a request may decode, with
+ * no reply yet, before the turn loop treats the model as thinking again. A
+ * model that accepts the engine's end of its thinking starts the reply within
+ * a few tokens: Inkling 2 Mini, 6 tokens past a 512-token budget.
+ */
+export const REOPENED_THINKING_MARGIN_TOKENS = 512;
+
+/**
+ * The decode count past which a request whose thinking budget the engine
+ * enforces has started thinking again, or null when there is nothing to
+ * watch: the engine cannot enforce a budget (see
+ * {@link clientThinkingBudgetForRequest}), the request carries none, or it
+ * already runs with thinking off.
+ *
+ * llama-server ends thinking at the budget by forcing the end marker once. It
+ * cannot stop a model from opening a second thinking block, and Inkling 2 Mini
+ * does: with an 8,192-token budget it ended, reopened, and thought until
+ * `max_tokens`, so six of its 31 DocBlocks reviews came back empty after
+ * 16,384 tokens and ~460 s each (docbench 0.5.1, 2026-12-09). The turn loop
+ * compares this limit only with the engine's own decode count, never the
+ * character estimate, which can overshoot a budget the engine honored.
+ */
+export function reopenedThinkingLimitForRequest(
+  body: Record<string, unknown>,
+  unenforcedBudget: number | undefined,
+): number | null {
+  if (unenforcedBudget !== undefined || thinkingDisabledOnRequest(body)) return null;
+  const budget = body.reasoning_budget_tokens;
+  if (typeof budget !== 'number' || !Number.isSafeInteger(budget) || budget <= 0) return null;
+  return budget + REOPENED_THINKING_MARGIN_TOKENS;
+}
+
 /** Prefer the engine's live decode count; fall back to the char estimate. */
 export function estimateReasoningTokens(
   reasoningChars: number,

@@ -237,6 +237,17 @@ const DEFAULT_REPETITION_MIN_NOVELTY = 0.4;
 const REPETITION_MIN_DISTINCT_WORDS = 8;
 
 /**
+ * The novelty guard skips a window whose characters are at least this share
+ * markup tags. SVG and HTML repeat their element and attribute names by
+ * nature: valid drawings from every model in docbench 0.5.1 scored 0.40-0.45
+ * novelty, Claude's included, and Spark X2.6 4B lost three drawings to the
+ * guard at ~3 KB (2026-12-10). Those windows were at least 70% tags; prose
+ * loops are near 0%. The stuck-line guard still catches a markup loop.
+ */
+const MARKUP_MIN_TAG_SHARE = 0.5;
+const MARKUP_TAG_RE = /<[A-Za-z/!?][^<>]*>/g;
+
+/**
  * Consecutive trailing lines that must repeat a short cycle before the
  * stuck-line guard fires. 32 × `</function>` is ~100 tokens — a couple
  * of seconds of decode, not the minutes the loop otherwise runs.
@@ -435,6 +446,14 @@ export class RambleDetector {
       shingles.add(`${words[i]} ${words[i + 1]} ${words[i + 2]}`);
     }
     return { ratio: shingles.size / total, distinctWords };
+  }
+
+  /** Share of `text`'s characters inside markup tags. */
+  private static markupTagShare(text: string): number {
+    if (text.length === 0) return 0;
+    let tagChars = 0;
+    for (const m of text.matchAll(MARKUP_TAG_RE)) tagChars += m[0].length;
+    return tagChars / text.length;
   }
 
   /**
@@ -670,10 +689,13 @@ export class RambleDetector {
         this.lastActionAtChars,
         turnContent.length - this.repetitionWindow,
       );
-      const { ratio, distinctWords } = RambleDetector.trigramNovelty(
-        turnContent.slice(regionStart),
-      );
-      if (distinctWords >= REPETITION_MIN_DISTINCT_WORDS && ratio < this.repetitionMinNovelty) {
+      const sample = turnContent.slice(regionStart);
+      const { ratio, distinctWords } = RambleDetector.trigramNovelty(sample);
+      if (
+        distinctWords >= REPETITION_MIN_DISTINCT_WORDS &&
+        ratio < this.repetitionMinNovelty &&
+        RambleDetector.markupTagShare(sample) < MARKUP_MIN_TAG_SHARE
+      ) {
         this.aborted = true;
         this.repetitionFired = true;
         return true;

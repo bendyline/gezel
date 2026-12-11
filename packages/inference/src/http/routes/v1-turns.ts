@@ -31,7 +31,7 @@ import { ModelNotInstalledError, type SessionOpts } from '../../providers/types.
 import type { InferenceContext } from '../inference-context.js';
 import { profileForCallerOwnedInference } from '../openai-compat/caller-owned-profile.js';
 import { callerOwnedTargetRefusal } from '../openai-compat/caller-providers.js';
-import { engineFailure } from '../openai-compat/engine-failure.js';
+import { engineFailure, engineFailureMessage } from '../openai-compat/engine-failure.js';
 import { TOOL_LOOP_PROVIDERS } from '../openai-compat/tool-loop-providers.js';
 import { resolveModelTarget } from '../openai-compat/translate.js';
 
@@ -328,7 +328,16 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
       const failure = engineFailure(error);
       const message = error instanceof Error ? error.message : String(error);
       log.warn(`turn could not start on ${request.model}: ${message}`);
-      return c.json({ error: { code: failure.code, message, type: failure.type } }, failure.status);
+      return c.json(
+        {
+          error: {
+            code: failure.code,
+            message: engineFailureMessage(failure, message),
+            type: failure.type,
+          },
+        },
+        failure.status,
+      );
     }
 
     if (live.controller.signal.aborted) {
@@ -387,10 +396,11 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         const partial = error instanceof ToolLoopError ? error.partial : undefined;
+        const failure = error instanceof ToolLoopError ? null : engineFailure(error);
         send({
           type: 'error',
-          code: error instanceof ToolLoopError ? error.code : engineFailure(error).code,
-          message,
+          code: failure ? failure.code : (error as ToolLoopError).code,
+          message: failure ? engineFailureMessage(failure, message) : message,
           ...(partial
             ? { transcript: { append: partial.append.map(messageFromWireEntry), complete: false } }
             : {}),

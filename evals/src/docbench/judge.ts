@@ -30,7 +30,12 @@ import {
   type BenchTaskInfo,
 } from '@bendyline/gezel/eval';
 import { parseClaudeOutput } from '../bench/judge-cli.ts';
-import type { CaseJudgement, LevelCounts, MatchCounts } from './score.ts';
+import {
+  type CaseJudgement,
+  type LevelCounts,
+  type MatchCounts,
+  verdictReadOutcome,
+} from './score.ts';
 
 export { parseClaudeOutput, resolveClaudeCli } from '../bench/judge-cli.ts';
 
@@ -491,17 +496,22 @@ export async function judgeOutcome(
   return { ...base(provider, spec), axes: {}, reasons: '', error: errors.join(' | ') };
 }
 
-/** Whether a saved verdict was made by this judge, prompt and rubric, so it can be reused. */
+/**
+ * Whether a saved verdict was made by this judge, prompt and rubric, and when
+ * the outcome is given, on that outcome, so it can be reused.
+ */
 export function isCurrentJudgement(
   saved: Partial<CaseJudgement> | null,
   provider: JudgeProvider,
   spec: BenchJudgeSpec,
+  outcome?: Pick<BenchCaseOutcome, 'artifact' | 'judgeInput'>,
 ): boolean {
   return (
     !!saved &&
     !saved.error &&
     saved.promptVersion === DOCBENCH_JUDGE_PROMPT_VERSION &&
     saved.judgeModel === provider.model &&
-    saved.rubricId === spec.rubricId
+    saved.rubricId === spec.rubricId &&
+    (outcome === undefined || verdictReadOutcome(saved, outcome))
   );
 }
