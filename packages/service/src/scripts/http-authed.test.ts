@@ -42,6 +42,13 @@ let runner: ScriptRunner;
 let fetchCalls: Array<{ url: string; init?: RequestInit }> = [];
 let fetchResponse: Response = new Response('{"ok":true}', { status: 200 });
 
+const literalPublic = async (url: string) => {
+  const host = new URL(url).hostname;
+  if (/^(localhost|127\.|10\.|192\.168\.|169\.254\.)/.test(host)) {
+    throw new Error(`refusing a private address: ${host}`);
+  }
+};
+
 beforeEach(async () => {
   fetchCalls = [];
   fetchResponse = new Response('{"ok":true}', { status: 200 });
@@ -71,7 +78,15 @@ beforeEach(async () => {
     catalog: new CatalogService(),
     secrets,
   });
-  runner = new ScriptRunner({ store, chat: manager, secrets });
+  // The real check resolves the host through the runner's DNS, so a CI
+  // resolver that answered api.github.com with a private address failed every
+  // authed call here (2026-12-10) while fetch itself was stubbed.
+  runner = new ScriptRunner({
+    store,
+    chat: manager,
+    secrets,
+    http: { assertPublicUrl: literalPublic },
+  });
 });
 
 afterEach(async () => {

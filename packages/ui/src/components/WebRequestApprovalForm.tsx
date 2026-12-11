@@ -47,8 +47,8 @@ export function WebRequestApprovalForm({
         <strong>Permission request</strong>
       </div>
       <p className="pending-question-prompt">
-        A gezel acting on <strong>{intent.host}</strong> made the page send something. Nothing is
-        sent until you allow it.
+        A crew member acting on <strong>{intent.host}</strong> made the page send something. Nothing
+        is sent until you allow it.
       </p>
       <dl className="workspace-permission-scope">
         <dt>Site</dt>

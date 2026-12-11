@@ -6176,13 +6176,18 @@ describe('ChatManager — askGezelAndWait (sync consultation)', () => {
         text,
       });
 
+    // Each ask starts its target session's tool bridge before the send: about
+    // 1.2 s on a workstation, past vi.waitFor's 1 s default, so this failed
+    // on every run.
+    const turnWait = { timeout: 15_000, interval: 10 };
+
     const firstAsk = ask('first question');
-    await vi.waitFor(() => expect(turnStarted('first question')).toBe(true));
+    await vi.waitFor(() => expect(turnStarted('first question')).toBe(true), turnWait);
     const firstTarget = m.inflightAsks.get(adaSession.id)?.targetSessionId;
     expect(firstTarget).toBeDefined();
 
     const secondAsk = ask('second question');
-    await vi.waitFor(() => expect(turnStarted('second question')).toBe(true));
+    await vi.waitFor(() => expect(turnStarted('second question')).toBe(true), turnWait);
     const secondTarget = m.inflightAsks.get(adaSession.id)?.targetSessionId;
     expect(secondTarget).toBeDefined();
     expect(secondTarget).not.toBe(firstTarget);
