@@ -1592,6 +1592,9 @@ function PendingForm({
             >
               Skip
             </button>
+            <span className="muted small">
+              {skipHint ?? 'Skip dismisses this question without sending an answer.'}
+            </span>
           </>
         )}
         <TaskLifecycleActions

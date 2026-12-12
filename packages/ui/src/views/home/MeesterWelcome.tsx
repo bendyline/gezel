@@ -7,6 +7,7 @@ import {
   interestArea,
 } from '@bendyline/gezel';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { EverydayJobs, ResumeDraft } from '../../components/EverydayJobs.js';
 import { GezelIcon } from '../../components/GezelIcon.js';
 import { InterestPicker } from '../../components/InterestPicker.js';
 import { ReportErrorLink } from '../../components/ReportErrorLink.js';
@@ -194,6 +195,7 @@ export function MeesterWelcome({
   // Send holds a request written now and sends it when the tools arrive.
   const canQueue = firstRun && !askingForTools;
   const capabilities = runtimeCapabilities();
+  const [explore, setExplore] = useState(false);
   const firsts = firstProjectsFor({
     interests: interests.areas,
     canRunCraftbooks: capabilities.tasks && capabilities.chatTaskLaunch !== false,
@@ -202,6 +204,9 @@ export function MeesterWelcome({
   // The question promises a start for what was picked. Until a first project
   // serves an area, New Task's For you shelf does: picking Data and Work used
   // to leave the same trip, language and party cards (2026-10-12).
+  const visibleFirsts = firsts.filter(
+    (first) => explore || !interests.areas.length || interests.areas.includes(first.area),
+  );
   const served = new Set(firsts.map((first) => first.area));
   const unserved = interests.areas.filter((area) => !served.has(area));
   // A first project that needs the person's own details asks for them here,
@@ -231,6 +236,7 @@ export function MeesterWelcome({
           {greeting}. {introduce(meesterName)} — I run things here.
         </h2>
 
+        <ResumeDraft />
         {setup && <WelcomeTools setup={setup} />}
 
         {/* One thing at a time: while the tools are still to be asked for,
@@ -308,26 +314,41 @@ export function MeesterWelcome({
                 illustrator's two clients there. A typed one ends on a board the
                 crew fills in; a craftbook one arrives with its book (and its
                 sample) attached. See FIRST_PROJECTS and firstProjectsFor. */}
-            <fieldset
-              className="meester-welcome-openers gz-tray"
-              aria-label="Something to start with"
-            >
-              {firsts.map((first) => (
-                <button
-                  key={first.id}
-                  type="button"
-                  className="gz-key gz-key--stacked meester-welcome-opener"
-                  aria-pressed={first.ask ? askedId === first.id : undefined}
-                  onClick={() => {
-                    setAskedId(first.ask ? first.id : null);
-                    startFirstProject(projectId, first);
-                  }}
-                >
-                  <span className="gz-key-label">{first.title}</span>
-                  <span className="gz-key-hint">{first.hint}</span>
-                </button>
-              ))}
-            </fieldset>
+            {interests.areas.length > 0 && capabilities.tasks && (
+              <EverydayJobs projectId={projectId} only={interests.areas} limit={2} />
+            )}
+            {visibleFirsts.length > 0 && (
+              <fieldset
+                className="meester-welcome-openers gz-tray"
+                aria-label="Something to start with"
+              >
+                {visibleFirsts.map((first) => (
+                  <button
+                    key={first.id}
+                    type="button"
+                    className="gz-key gz-key--stacked meester-welcome-opener"
+                    aria-pressed={first.ask ? askedId === first.id : undefined}
+                    onClick={() => {
+                      setAskedId(first.ask ? first.id : null);
+                      startFirstProject(projectId, first);
+                    }}
+                  >
+                    <span className="gz-key-label">{first.title}</span>
+                    <span className="gz-key-hint">{first.hint}</span>
+                  </button>
+                ))}
+              </fieldset>
+            )}
+            {interests.areas.length > 0 && (
+              <button
+                type="button"
+                className="gz-link-button meester-welcome-quiet-link"
+                aria-expanded={explore}
+                onClick={() => setExplore(!explore)}
+              >
+                {explore ? 'Show my picks' : 'Explore more'}
+              </button>
+            )}
             {unserved.length > 0 && onBrowseForYou && (
               <p className="meester-welcome-alternatives">
                 <button

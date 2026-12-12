@@ -14,6 +14,42 @@ The aesthetic is aspirational; today the app is functional and utilitarian.
 Read this as the direction we're heading, not a description of what's already
 on screen. Every new surface should nudge us toward it.
 
+## Everyday work
+
+Start with what the person wants to have in hand. On a return visit the
+default Home puts the next question above the request field. When there
+is no question, show three short jobs and the latest result. The greeting
+and its tips remain available through the greeting tab. Respect an explicit
+preference to open that sheet.
+
+- Use the same editable briefs on Home, Create, New task, Help and in
+  search. The first two choices for a business owner are **Draft a reply**
+  and **Prepare a quote**. Teaching and learning leads with **Make a class
+  quiz** and **Plan a lesson**. For an interest with one relevant job,
+  show that job and **Explore more**. These one-step briefs are separate
+  from the evaluated first projects. An example fills the field. It never
+  starts the job or sends a message.
+- One-off requests can stay in Default. On a repeat, **Keep these together**
+  offers a project for new work. Let the person edit its name and purpose.
+  Never move earlier results as a side effect.
+- A saved task must survive setup and await an explicit start. On a phone,
+  distinguish a running foreground step, a step waiting on someone and one
+  ready to continue. Show recovery beside the brief. Keep the route, raw
+  references and owner controls in **Details**. Retain meaningful plan checks.
+- Show the AI destination and possible cost with the request. Confirm external
+  processing separately from any action that publishes or sends the result.
+  Keep the brief if permission is declined. Saving locally describes storage
+  only. A change of provider or recipient needs a fresh decision.
+- **Report this result** opens an in-app draft. Keep notes private to the
+  Gezel profile. The GitHub preview includes only a result type and a reason
+  chosen from a fixed list. GitHub issues are public, and the person posts
+  from GitHub. Opening the form is never proof of submission. No report
+  upload runs in the background.
+- Use **Results**, **My source files** and **Shared documents** as distinct
+  destinations in Files. Keep the underlying locations, permissions and
+  versions intact. Recent results retain the owning project and open in it.
+  Use the recorded export number when there is one.
+
 ## Feel
 
 Three words that should describe any screen:
@@ -1254,8 +1290,11 @@ fall to one per row when two would not fit.
 
 The compact layout runs one notch denser than desktop on Android and in a narrow
 desktop window: `html[data-layout="mobile"]` sets the root to 87.5%, so the whole
-`--text-*` rem scale shrinks together. iOS uses a 19px root instead (118.75%),
-because iPhone text read too small at 87.5%, at the desktop 16px, and at 17px.
+`--text-*` rem scale shrinks together. iOS starts at 19px (118.75%).
+The native host measures Dynamic Type with `-apple-system-body` and follows
+changes up to a 32px root (200% of the browser default). The largest
+settings share this ceiling because spacing also scales with the root.
+At large sizes the welcome gives the title the full width.
 Never shrink a single view to compensate. Editable fields are the one floor:
 on iOS they stay at 16px or more, because iOS zooms the page into a focused
 field with smaller text. It also narrows the main gutter
@@ -1308,18 +1347,18 @@ windows, including narrow ones, keep the warm dark canvas.
 Interactive targets are at least 44px on touch input, which is
 `@media (any-pointer: coarse)` and never the window width alone. A narrow
 desktop window driven by a mouse keeps the desktop navigation's row heights
-and caret column. Project and conversation tabs drop to icons only when
-their labels no longer fit (see [Tab rows fit by shedding labels](#patterns)),
-and narrow file browsers use list → detail/back while keeping editors mounted.
+and caret column. Project sections keep visible labels. Conversation tabs can fall
+back to icons when their labels no longer fit. Narrow file browsers use
+list → detail/back while keeping editors mounted.
 Every master/detail area does the same below 640px of its own width — Tasks,
 Plans, History, Crew: the list first, the item in its place when
 tapped, and a secondary "Back to …" key above it. Side by side at phone width
 they left the editor about 70px wide. A chat whose only pane is Chat shows no
 pane tab row. A described tray stays one row on a phone, its keys sharing the
 width and wrapping their words, because the stem to its readout can only reach
-from the first row. In a compact layout Settings chooses its section from one dropdown beside
-its heading instead of a list, because a list in a short box above the form
-hid every section past the fourth. Sections under a group heading are
+from the first row. Compact Settings uses one dropdown. Stack it below
+the heading when space is tight. Use **AI setup** in the picker and keep
+the first useful model control in view at 320px with 200% text. Sections under a group heading are
 indented in the dropdown's menu, a heading that only groups others is not an
 entry, and the sidebar-position choice is hidden, since the rail's side only
 shows in a wide window. The Settings dropdown and the row action menus take
@@ -2351,22 +2390,17 @@ only while that tab is open. It does not get a row of its own above the
 content. It keeps a fixed width so the tabs after it stay put when the choice
 changes; a long value ends in an ellipsis.
 
-**Tab rows fit by shedding labels, not by scrolling.** A tab row that
-names where you can go must show every destination at once. The project
-section tabs and the compact conversation tabs (Chat / Task / Skills /
-Files) render through `FittedTabsList`, which steps down in three
-stages as the row narrows: every label; icons with the current tab still
-named beside its icon; icons alone. Labels win whenever they fit, so a
-desktop window never shows an icon row it has room to spell out. An
-iconified tab keeps its label as visually hidden text (its accessible name
-never changes with width) and shows it in a tooltip on hover. The fit is
-measured, not guessed from breakpoints: a hidden probe row lays out each tab
-in all three faces with the live classes. So owner CSS styles a face through
-the trigger's `data-face`, never the list's `data-fit`. Glyphs come from
-`SectionIcon`; Tasks and Settings reuse the navigation rail's drawings so
-one concept keeps one picture. To keep every section on a phone, an
-iconified project tab may narrow below 44px wide, down to WCAG's 24px
-minimum. It keeps the 44px height.
+**Project sections keep their names.** Work leads to the board or the
+project's main view. Files switches among the permitted locations. Ask
+brings the conversation back. More reveals specialized sections on demand.
+A project's own named view can retain its title. Preserve the active
+selection when collapsing the rest. On touch screens allow room for a
+44px target. Keep the selected tab in view at large text sizes.
+
+Conversation tabs use the measured faces in `FittedTabsList`. When they
+cannot fit, the current tab keeps its name as long as possible. An icon
+alone retains its accessible name and a tooltip. Project sections use
+`keepLabels`. Use `SectionIcon` and the trigger's `data-face` for styling.
 
 **Developer tabs belong to code projects.** Tools and Workspace show by
 default only for a codebase (core's `projectHoldsCode`: a code folder, a

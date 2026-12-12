@@ -27,6 +27,7 @@ import {
 } from '@bendyline/gezel';
 import type { MediaProvider } from '@bendyline/squisq';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { ReportResult } from './ResultReport.js';
 import { formatDebugBundle } from './chat-debug-bundle.js';
 import { humanizeChatError } from './chat-error-copy.js';
 import { queueNoticeIsFresh } from './chat-live-slot.js';
@@ -1221,6 +1222,7 @@ function MessageBubbleView({
             →
           </span>
           <span className="msg-handoff-receiver">{receiverLabel ?? authorLabel}</span>
+          {role === 'assistant' && <ReportResult compact />}
           {projectLabel && <span className="msg-handoff-project">re: {projectLabel}</span>}
           {timestampLabel && <span className="msg-role-time">· {timestampLabel}</span>}
         </div>
@@ -1310,9 +1312,11 @@ function MessageBubbleView({
             </>
           )}
           {projectLabel && <span className="msg-role-project muted">· in {projectLabel}</span>}
+          {!isUser && <ReportResult compact />}
           {timestampLabel && <span className="msg-role-time">· {timestampLabel}</span>}
         </div>
       )}
+      {headerless && <ReportResult compact />}
       {!isUser && toolCalls && toolCalls.length > 0 && (
         <ToolHistoryExpando
           tools={toolCalls}

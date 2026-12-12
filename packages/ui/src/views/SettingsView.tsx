@@ -16,6 +16,7 @@ import { api } from '../api.js';
 import { AppleFoundationModelsStatus } from '../components/AppleFoundationModelsStatus.js';
 import { CopilotInstallCard } from '../components/CopilotInstallCard.js';
 import { CopilotLoginCommand } from '../components/CopilotLoginCommand.js';
+import { EverydayJobs } from '../components/EverydayJobs.js';
 import { GezelIcon } from '../components/GezelIcon.js';
 import { HealthStrip } from '../components/HealthStrip.js';
 import { InstallModelTuningEditor } from '../components/InstallModelTuningEditor.js';
@@ -29,8 +30,10 @@ import {
   useRemoteServers,
 } from '../components/ModelPicker.js';
 import { NotificationsSetting } from '../components/NotificationsSetting.js';
+import { processingTarget } from '../components/ProcessingNotice.js';
 import { RecommendedMediaDownloads } from '../components/RecommendedMediaDownloads.js';
 import { ReportErrorLink } from '../components/ReportErrorLink.js';
+import { PrivacyAndReports } from '../components/ResultReport.js';
 import {
   SettingCheck,
   SettingField,
@@ -1648,8 +1651,10 @@ function DaemonSettingsView() {
   // label. Cloud providers show the configured id, which is already the name
   // people use for those models ("gpt-6.1-sol").
   const configuredDefaultModel = config?.defaultModel?.[provider];
+  const [modelSize, setModelSize] = useState<number>();
   const [defaultModelName, setDefaultModelName] = useState<string | undefined>(undefined);
   useEffect(() => {
+    setModelSize(undefined);
     if (provider !== 'mlx' && provider !== 'llama-cpp' && provider !== 'ds4') {
       setDefaultModelName(configuredDefaultModel);
       return;
@@ -1670,6 +1675,7 @@ function DaemonSettingsView() {
         const match = configuredDefaultModel
           ? models.find((m) => m.id === configuredDefaultModel)
           : models[0];
+        setModelSize(match?.approxSizeBytes);
         setDefaultModelName(match?.name ?? configuredDefaultModel);
       } catch {
         if (!cancelled) setDefaultModelName(configuredDefaultModel);
@@ -1967,6 +1973,7 @@ function DaemonSettingsView() {
           {section === 'general' && (
             <>
               <SettingsInterests />
+              <PrivacyAndReports />
               <SettingsSection id="settings-appearance" title="Appearance">
                 <SettingField label="Theme" hint="Light or dark mode, or follow the OS.">
                   <ThemePicker />
@@ -2471,577 +2478,610 @@ function DaemonSettingsView() {
           {section === 'defaults' && (
             <>
               <SettingsSection
-                id="settings-default-provider"
-                title="Default provider"
-                hint="Which AI chat provider handles chat and one-shot generations. Individual crew members can override this in their detail pane."
+                id="settings-answers"
+                title="Where answers run"
+                hint="A conversation or helper can use a different model. Check the destination beside your request."
               >
-                <SettingField label="AI model host">
-                  <div className="provider-switch" data-testid="default-provider-switch">
-                    <button
-                      type="button"
-                      className={`provider-pill${provider === onDeviceProvider ? ' provider-pill-active' : ''}`}
-                      onClick={() => void setProvider(onDeviceProvider)}
-                      title="Run models directly on this device — weights live on disk, no separate software, no cloud round-trip."
-                    >
-                      {onDeviceLabel}
-                    </button>
-                    {isDarwin && (
-                      <button
-                        type="button"
-                        className={`provider-pill${provider === 'llama-cpp' ? ' provider-pill-active' : ''}`}
-                        onClick={() => void setProvider('llama-cpp')}
-                        title="Cross-platform llama runtime — an alternative on-device engine on Mac for cases where MLX isn't a fit."
-                      >
-                        {llamaCppTabLabel}
-                      </button>
-                    )}
-                    {showDs4Provider && (
-                      <button
-                        type="button"
-                        className={`provider-pill${provider === 'ds4' ? ' provider-pill-active' : ''}`}
-                        onClick={() => void setProvider('ds4')}
-                        title="DwarfStar (ds4) — antirez's specialized engine for very large mixture-of-experts models (DeepSeek V4, GLM 5.2/5.3). Streams the experts from disk so a frontier-class model runs on this device."
-                      >
-                        {ds4TabLabel}
-                      </button>
-                    )}
-                    {showAppleProvider && (
-                      <button
-                        type="button"
-                        className={`provider-pill${provider === 'apple-foundation-models' ? ' provider-pill-active' : ''}`}
-                        onClick={() => void setProvider('apple-foundation-models')}
-                        title="Apple Intelligence on this Mac, managed by macOS. Works offline for chat, notes and short tasks."
-                      >
-                        {providerLabel('apple-foundation-models', uiPlatform)}
-                      </button>
-                    )}
-                    {showRemoteProvider && (
-                      <button
-                        type="button"
-                        className={`provider-pill${provider === 'remote' ? ' provider-pill-active' : ''}`}
-                        onClick={selectRemoteProvider}
-                        title={remoteProviderTitle}
-                      >
-                        {remoteProviderLabel}
-                      </button>
-                    )}
-                    {showModelServerProvider && (
-                      <button
-                        type="button"
-                        className={`provider-pill${provider === 'openai-compatible' ? ' provider-pill-active' : ''}`}
-                        onClick={() => void setProvider('openai-compatible')}
-                        title="Run on a model server you added in Model servers."
-                      >
-                        Model server
-                      </button>
-                    )}
-                    {showCopilotProvider && (
-                      <button
-                        type="button"
-                        className={`provider-pill${provider === 'copilot' ? ' provider-pill-active' : ''}`}
-                        onClick={() => void setProvider('copilot')}
-                        disabled={providerBlocked('copilot')}
-                        title={
-                          providerBlocked('copilot') ? blockedProviderTitle('copilot') : undefined
-                        }
-                      >
-                        GitHub Copilot
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className={`provider-pill${provider === 'openai' ? ' provider-pill-active' : ''}`}
-                      onClick={() => void setProvider('openai')}
-                      disabled={providerBlocked('openai')}
-                      title={providerBlocked('openai') ? blockedProviderTitle('openai') : undefined}
-                    >
-                      OpenAI
-                    </button>
-                    <button
-                      type="button"
-                      className={`provider-pill${provider === 'codex-cli' ? ' provider-pill-active' : ''}`}
-                      onClick={() => void setProvider('codex-cli')}
-                      disabled={providerBlocked('codex-cli')}
-                      title={
-                        providerBlocked('codex-cli')
-                          ? blockedProviderTitle('codex-cli')
-                          : 'Drive a locally-installed `codex` CLI per turn. Auth is whatever the CLI is logged in with on this host — no API key needed here.'
-                      }
-                    >
-                      OpenAI Codex CLI
-                    </button>
-                    <button
-                      type="button"
-                      className={`provider-pill${provider === 'anthropic' ? ' provider-pill-active' : ''}`}
-                      onClick={() => void setProvider('anthropic')}
-                      disabled={providerBlocked('anthropic')}
-                      title={
-                        providerBlocked('anthropic') ? blockedProviderTitle('anthropic') : undefined
-                      }
-                    >
-                      Anthropic Claude
-                    </button>
-                    <button
-                      type="button"
-                      className={`provider-pill${provider === 'anthropic-cli' ? ' provider-pill-active' : ''}`}
-                      onClick={() => void setProvider('anthropic-cli')}
-                      disabled={providerBlocked('anthropic-cli')}
-                      title={
-                        providerBlocked('anthropic-cli')
-                          ? blockedProviderTitle('anthropic-cli')
-                          : 'Drive a locally-installed `claude` CLI per turn. Auth is whatever the CLI is logged in with on this host — no API key needed here.'
-                      }
-                    >
-                      Anthropic Claude CLI
-                    </button>
-                    <button
-                      type="button"
-                      className={`provider-pill${provider === 'ollama' ? ' provider-pill-active' : ''}`}
-                      onClick={() => void setProvider('ollama')}
-                    >
-                      Ollama
-                    </button>
-                  </div>
-                </SettingField>
-
-                {externalChatBlocked && (
-                  <p className="gz-setting-hint">
-                    {providerBlocked(provider) ? (
-                      <>
-                        <strong>{providerLabel(provider, uiPlatform)}</strong> is your default
-                        provider, but {securityLevelLabel} keeps every chat on this device — no one
-                        can use it until you pick an on-device engine above.{' '}
-                      </>
-                    ) : (
-                      <>
-                        Cloud and CLI providers are grayed out because {securityLevelLabel} keeps
-                        every chat on this device.{' '}
-                      </>
-                    )}
-                    Change the level in{' '}
-                    <button
-                      type="button"
-                      className="gz-link-button"
-                      onClick={() => setSection('securityCompliance')}
-                    >
-                      Security &amp; compliance
-                    </button>{' '}
-                    to use them.
+                {config && (
+                  <p>
+                    {processingTarget(config).label} · {processingTarget(config).cost}
                   </p>
                 )}
-
-                {provider === 'copilot' && !externalChatBlocked && (
-                  <SettingField label="Default model">
-                    <div className="gz-setting-row">
-                      <ModelPicker
-                        provider="copilot"
-                        value={config?.defaultModel?.copilot}
-                        onChange={(v) => void saveDefaultModel('copilot', v)}
-                      />
-                      <EffortPicker
-                        provider="copilot"
-                        model={config?.defaultModel?.copilot}
-                        value={config?.defaultReasoningEffort?.copilot}
-                        onChange={(v) => void saveDefaultEffort('copilot', v)}
-                      />
-                    </div>
-                  </SettingField>
-                )}
-
-                {provider === 'codex-cli' && !externalChatBlocked && (
-                  <>
-                    {codexCliProbe.kind === 'ok' && (
-                      <SettingField label="Default model">
-                        <ModelPicker
-                          provider="codex-cli"
-                          value={config?.defaultModel?.['codex-cli']}
-                          onChange={(v) => void saveDefaultModel('codex-cli', v)}
-                        />
-                      </SettingField>
-                    )}
-                    {codexCliProbe.kind === 'ok' && codexCliReasoningSupported !== false && (
-                      <SettingField label="Reasoning effort">
-                        <EffortTray
-                          provider="codex-cli"
-                          model={config?.defaultModel?.['codex-cli']}
-                          defaultModel="gpt-6.1-sol"
-                          value={config?.codexCli?.defaultReasoningEffort ?? ''}
-                          onChange={(value) =>
-                            void saveCodexCli({
-                              defaultReasoningEffort: value as CodexCliReasoningEffort | undefined,
-                            })
-                          }
-                        />
-                      </SettingField>
-                    )}
-                    <p className="gz-setting-hint">
-                      {codexCliProbe.kind === 'fail'
-                        ? 'The Codex CLI is not connected yet. Set it up in the '
-                        : codexCliProbe.kind === 'ok'
-                          ? 'Permissions and advanced settings live in the '
-                          : 'Checking the Codex CLI connection… Settings live in the '}
+                <p>
+                  {aiDefaultSubline}
+                  {modelSize ? ` · About ${(modelSize / 1e9).toFixed(1)} GB on disk` : ''}
+                </p>
+                <p>
+                  Try making a checklist with a short sample to check that AI can answer. Text tasks
+                  don’t need image or audio models.
+                </p>
+                <EverydayJobs query="checklist" limit={1} />
+              </SettingsSection>
+              <details className="ai-manage">
+                <summary>Manage AI providers, models and limits</summary>
+                <SettingsSection
+                  id="settings-default-provider"
+                  title="Default provider"
+                  hint="Which AI chat provider handles chat and one-shot generations. Individual crew members can override this in their detail pane."
+                >
+                  <SettingField label="AI model host">
+                    <div className="provider-switch" data-testid="default-provider-switch">
                       <button
                         type="button"
-                        className="gz-link-button"
-                        onClick={() => setSection('codexCli')}
+                        className={`provider-pill${provider === onDeviceProvider ? ' provider-pill-active' : ''}`}
+                        onClick={() => void setProvider(onDeviceProvider)}
+                        title="Run models directly on this device — weights live on disk, no separate software, no cloud round-trip."
+                      >
+                        {onDeviceLabel}
+                      </button>
+                      {isDarwin && (
+                        <button
+                          type="button"
+                          className={`provider-pill${provider === 'llama-cpp' ? ' provider-pill-active' : ''}`}
+                          onClick={() => void setProvider('llama-cpp')}
+                          title="Cross-platform llama runtime — an alternative on-device engine on Mac for cases where MLX isn't a fit."
+                        >
+                          {llamaCppTabLabel}
+                        </button>
+                      )}
+                      {showDs4Provider && (
+                        <button
+                          type="button"
+                          className={`provider-pill${provider === 'ds4' ? ' provider-pill-active' : ''}`}
+                          onClick={() => void setProvider('ds4')}
+                          title="DwarfStar (ds4) — antirez's specialized engine for very large mixture-of-experts models (DeepSeek V4, GLM 5.2/5.3). Streams the experts from disk so a frontier-class model runs on this device."
+                        >
+                          {ds4TabLabel}
+                        </button>
+                      )}
+                      {showAppleProvider && (
+                        <button
+                          type="button"
+                          className={`provider-pill${provider === 'apple-foundation-models' ? ' provider-pill-active' : ''}`}
+                          onClick={() => void setProvider('apple-foundation-models')}
+                          title="Apple Intelligence on this Mac, managed by macOS. Works offline for chat, notes and short tasks."
+                        >
+                          {providerLabel('apple-foundation-models', uiPlatform)}
+                        </button>
+                      )}
+                      {showRemoteProvider && (
+                        <button
+                          type="button"
+                          className={`provider-pill${provider === 'remote' ? ' provider-pill-active' : ''}`}
+                          onClick={selectRemoteProvider}
+                          title={remoteProviderTitle}
+                        >
+                          {remoteProviderLabel}
+                        </button>
+                      )}
+                      {showModelServerProvider && (
+                        <button
+                          type="button"
+                          className={`provider-pill${provider === 'openai-compatible' ? ' provider-pill-active' : ''}`}
+                          onClick={() => void setProvider('openai-compatible')}
+                          title="Run on a model server you added in Model servers."
+                        >
+                          Model server
+                        </button>
+                      )}
+                      {showCopilotProvider && (
+                        <button
+                          type="button"
+                          className={`provider-pill${provider === 'copilot' ? ' provider-pill-active' : ''}`}
+                          onClick={() => void setProvider('copilot')}
+                          disabled={providerBlocked('copilot')}
+                          title={
+                            providerBlocked('copilot') ? blockedProviderTitle('copilot') : undefined
+                          }
+                        >
+                          GitHub Copilot
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={`provider-pill${provider === 'openai' ? ' provider-pill-active' : ''}`}
+                        onClick={() => void setProvider('openai')}
+                        disabled={providerBlocked('openai')}
+                        title={
+                          providerBlocked('openai') ? blockedProviderTitle('openai') : undefined
+                        }
+                      >
+                        OpenAI
+                      </button>
+                      <button
+                        type="button"
+                        className={`provider-pill${provider === 'codex-cli' ? ' provider-pill-active' : ''}`}
+                        onClick={() => void setProvider('codex-cli')}
+                        disabled={providerBlocked('codex-cli')}
+                        title={
+                          providerBlocked('codex-cli')
+                            ? blockedProviderTitle('codex-cli')
+                            : 'Drive a locally-installed `codex` CLI per turn. Auth is whatever the CLI is logged in with on this host — no API key needed here.'
+                        }
                       >
                         OpenAI Codex CLI
-                      </button>{' '}
-                      tab.
-                    </p>
-                  </>
-                )}
+                      </button>
+                      <button
+                        type="button"
+                        className={`provider-pill${provider === 'anthropic' ? ' provider-pill-active' : ''}`}
+                        onClick={() => void setProvider('anthropic')}
+                        disabled={providerBlocked('anthropic')}
+                        title={
+                          providerBlocked('anthropic')
+                            ? blockedProviderTitle('anthropic')
+                            : undefined
+                        }
+                      >
+                        Anthropic Claude
+                      </button>
+                      <button
+                        type="button"
+                        className={`provider-pill${provider === 'anthropic-cli' ? ' provider-pill-active' : ''}`}
+                        onClick={() => void setProvider('anthropic-cli')}
+                        disabled={providerBlocked('anthropic-cli')}
+                        title={
+                          providerBlocked('anthropic-cli')
+                            ? blockedProviderTitle('anthropic-cli')
+                            : 'Drive a locally-installed `claude` CLI per turn. Auth is whatever the CLI is logged in with on this host — no API key needed here.'
+                        }
+                      >
+                        Anthropic Claude CLI
+                      </button>
+                      <button
+                        type="button"
+                        className={`provider-pill${provider === 'ollama' ? ' provider-pill-active' : ''}`}
+                        onClick={() => void setProvider('ollama')}
+                      >
+                        Ollama
+                      </button>
+                    </div>
+                  </SettingField>
 
-                {provider === 'anthropic-cli' && !externalChatBlocked && (
-                  <>
-                    {anthropicCliProbe.kind === 'ok' && (
-                      <SettingField label="Default model">
-                        <ModelPicker
-                          provider="anthropic-cli"
-                          value={config?.defaultModel?.['anthropic-cli']}
-                          onChange={(v) => void saveDefaultModel('anthropic-cli', v)}
-                          placeholder="Gezel default (Claude Sonnet)"
-                        />
-                      </SettingField>
-                    )}
-                    {anthropicCliProbe.kind === 'ok' && anthropicCliReasoningSupported === true && (
-                      <SettingField label="Reasoning effort">
-                        <EffortPicker
-                          provider="anthropic-cli"
-                          model={config?.defaultModel?.['anthropic-cli']}
-                          value={config?.defaultReasoningEffort?.['anthropic-cli']}
-                          onChange={(value) => void saveDefaultEffort('anthropic-cli', value)}
-                        />
-                      </SettingField>
-                    )}
+                  {externalChatBlocked && (
                     <p className="gz-setting-hint">
-                      {anthropicCliProbe.kind === 'fail'
-                        ? 'The Claude CLI is not connected yet. Set it up in the '
-                        : anthropicCliProbe.kind === 'ok'
-                          ? 'Permissions and advanced settings live in the '
-                          : 'Checking the Claude CLI connection… Settings live in the '}
+                      {providerBlocked(provider) ? (
+                        <>
+                          <strong>{providerLabel(provider, uiPlatform)}</strong> is your default
+                          provider, but {securityLevelLabel} keeps every chat on this device — no
+                          one can use it until you pick an on-device engine above.{' '}
+                        </>
+                      ) : (
+                        <>
+                          Cloud and CLI providers are grayed out because {securityLevelLabel} keeps
+                          every chat on this device.{' '}
+                        </>
+                      )}
+                      Change the level in{' '}
                       <button
                         type="button"
                         className="gz-link-button"
-                        onClick={() => setSection('anthropicCli')}
+                        onClick={() => setSection('securityCompliance')}
                       >
-                        Anthropic Claude CLI
+                        Security &amp; compliance
                       </button>{' '}
-                      tab.
+                      to use them.
                     </p>
-                  </>
-                )}
+                  )}
 
-                {provider === 'ollama' && (
-                  <>
+                  {provider === 'copilot' && !externalChatBlocked && (
                     <SettingField label="Default model">
+                      <div className="gz-setting-row">
+                        <ModelPicker
+                          provider="copilot"
+                          value={config?.defaultModel?.copilot}
+                          onChange={(v) => void saveDefaultModel('copilot', v)}
+                        />
+                        <EffortPicker
+                          provider="copilot"
+                          model={config?.defaultModel?.copilot}
+                          value={config?.defaultReasoningEffort?.copilot}
+                          onChange={(v) => void saveDefaultEffort('copilot', v)}
+                        />
+                      </div>
+                    </SettingField>
+                  )}
+
+                  {provider === 'codex-cli' && !externalChatBlocked && (
+                    <>
+                      {codexCliProbe.kind === 'ok' && (
+                        <SettingField label="Default model">
+                          <ModelPicker
+                            provider="codex-cli"
+                            value={config?.defaultModel?.['codex-cli']}
+                            onChange={(v) => void saveDefaultModel('codex-cli', v)}
+                          />
+                        </SettingField>
+                      )}
+                      {codexCliProbe.kind === 'ok' && codexCliReasoningSupported !== false && (
+                        <SettingField label="Reasoning effort">
+                          <EffortTray
+                            provider="codex-cli"
+                            model={config?.defaultModel?.['codex-cli']}
+                            defaultModel="gpt-6.1-sol"
+                            value={config?.codexCli?.defaultReasoningEffort ?? ''}
+                            onChange={(value) =>
+                              void saveCodexCli({
+                                defaultReasoningEffort: value as
+                                  | CodexCliReasoningEffort
+                                  | undefined,
+                              })
+                            }
+                          />
+                        </SettingField>
+                      )}
+                      <p className="gz-setting-hint">
+                        {codexCliProbe.kind === 'fail'
+                          ? 'The Codex CLI is not connected yet. Set it up in the '
+                          : codexCliProbe.kind === 'ok'
+                            ? 'Permissions and advanced settings live in the '
+                            : 'Checking the Codex CLI connection… Settings live in the '}
+                        <button
+                          type="button"
+                          className="gz-link-button"
+                          onClick={() => setSection('codexCli')}
+                        >
+                          OpenAI Codex CLI
+                        </button>{' '}
+                        tab.
+                      </p>
+                    </>
+                  )}
+
+                  {provider === 'anthropic-cli' && !externalChatBlocked && (
+                    <>
+                      {anthropicCliProbe.kind === 'ok' && (
+                        <SettingField label="Default model">
+                          <ModelPicker
+                            provider="anthropic-cli"
+                            value={config?.defaultModel?.['anthropic-cli']}
+                            onChange={(v) => void saveDefaultModel('anthropic-cli', v)}
+                            placeholder="Gezel default (Claude Sonnet)"
+                          />
+                        </SettingField>
+                      )}
+                      {anthropicCliProbe.kind === 'ok' &&
+                        anthropicCliReasoningSupported === true && (
+                          <SettingField label="Reasoning effort">
+                            <EffortPicker
+                              provider="anthropic-cli"
+                              model={config?.defaultModel?.['anthropic-cli']}
+                              value={config?.defaultReasoningEffort?.['anthropic-cli']}
+                              onChange={(value) => void saveDefaultEffort('anthropic-cli', value)}
+                            />
+                          </SettingField>
+                        )}
+                      <p className="gz-setting-hint">
+                        {anthropicCliProbe.kind === 'fail'
+                          ? 'The Claude CLI is not connected yet. Set it up in the '
+                          : anthropicCliProbe.kind === 'ok'
+                            ? 'Permissions and advanced settings live in the '
+                            : 'Checking the Claude CLI connection… Settings live in the '}
+                        <button
+                          type="button"
+                          className="gz-link-button"
+                          onClick={() => setSection('anthropicCli')}
+                        >
+                          Anthropic Claude CLI
+                        </button>{' '}
+                        tab.
+                      </p>
+                    </>
+                  )}
+
+                  {provider === 'ollama' && (
+                    <>
+                      <SettingField label="Default model">
+                        <ModelPicker
+                          provider="ollama"
+                          value={config?.defaultModel?.ollama}
+                          onChange={(v) => void saveDefaultModel('ollama', v)}
+                          placeholder="First local model"
+                        />
+                      </SettingField>
+                      {isOllamaReasoningModel(config?.defaultModel?.ollama ?? '') && (
+                        <OllamaReasoningToggle
+                          value={config?.ollamaThink}
+                          onChange={async (next) => {
+                            const res = await api.updateConfig({ ollamaThink: next });
+                            setConfig(res);
+                          }}
+                        />
+                      )}
+                    </>
+                  )}
+
+                  {provider === 'openai-compatible' && (
+                    <SettingField
+                      label="Default model"
+                      hint={
+                        <>
+                          Only the model runs on the server; your files and chats stay here. Add or
+                          change servers in{' '}
+                          <button
+                            type="button"
+                            className="gz-link-button"
+                            onClick={() => setSection('modelServers')}
+                          >
+                            Model servers
+                          </button>
+                          .
+                        </>
+                      }
+                    >
                       <ModelPicker
-                        provider="ollama"
-                        value={config?.defaultModel?.ollama}
-                        onChange={(v) => void saveDefaultModel('ollama', v)}
+                        provider="openai-compatible"
+                        value={config?.defaultModel?.['openai-compatible']}
+                        onChange={(v) => void saveDefaultModel('openai-compatible', v)}
+                        placeholder="Choose a model"
+                      />
+                    </SettingField>
+                  )}
+
+                  {provider === 'apple-foundation-models' && <AppleFoundationModelsStatus />}
+
+                  {provider === 'remote' && (
+                    <SettingField
+                      label="Default model"
+                      hint={
+                        <>
+                          Only the model runs on the other device; your files and chats stay here.
+                          While it can't be reached, a model installed on this computer answers
+                          instead. Connect or forget devices in the{' '}
+                          <button
+                            type="button"
+                            className="gz-link-button"
+                            onClick={() => setSection('remoteServers')}
+                          >
+                            Remote servers
+                          </button>{' '}
+                          tab.
+                        </>
+                      }
+                    >
+                      <ModelPicker
+                        provider="remote"
+                        value={config?.defaultModel?.remote}
+                        // Clearing it would leave nothing that names a server.
+                        onChange={(v) => {
+                          if (v) void saveDefaultModel('remote', v);
+                        }}
+                        placeholder="Choose a model"
+                      />
+                    </SettingField>
+                  )}
+
+                  {(provider === 'llama-cpp' || provider === 'mlx') && (
+                    <SettingField
+                      label="Default model"
+                      hint={
+                        <>
+                          Download models and tune advanced settings in the{' '}
+                          <button
+                            type="button"
+                            className="gz-link-button"
+                            onClick={() => setSection(provider === 'mlx' ? 'mlx' : 'llamaCpp')}
+                          >
+                            {provider === 'mlx' ? mlxTabLabel : llamaCppTabLabel}
+                          </button>{' '}
+                          tab.
+                        </>
+                      }
+                    >
+                      <ModelPicker
+                        provider={provider}
+                        value={config?.defaultModel?.[provider]}
+                        onChange={(v) => void saveDefaultModel(provider, v)}
                         placeholder="First local model"
                       />
                     </SettingField>
-                    {isOllamaReasoningModel(config?.defaultModel?.ollama ?? '') && (
-                      <OllamaReasoningToggle
-                        value={config?.ollamaThink}
-                        onChange={async (next) => {
-                          const res = await api.updateConfig({ ollamaThink: next });
-                          setConfig(res);
-                        }}
+                  )}
+
+                  {provider === 'ds4' && (
+                    <SettingField
+                      label="Default model"
+                      hint={
+                        <>
+                          Download DwarfStar models and tune SSD streaming in the{' '}
+                          <button
+                            type="button"
+                            className="gz-link-button"
+                            onClick={() => setSection('ds4')}
+                          >
+                            {ds4TabLabel}
+                          </button>{' '}
+                          tab.
+                        </>
+                      }
+                    >
+                      <ModelPicker
+                        provider="ds4"
+                        value={config?.defaultModel?.ds4}
+                        onChange={(v) => void saveDefaultModel('ds4', v)}
+                        placeholder="First local model"
                       />
-                    )}
-                  </>
+                    </SettingField>
+                  )}
+                  <DefaultModelAdvancedTuning
+                    config={config}
+                    provider={provider}
+                    onConfigUpdated={setConfig}
+                  />
+                </SettingsSection>
+
+                {/* Work in progress until the Efficiency eval gate passes (docs/model-fitness.md). */}
+                {config?.showWorkInProgressFeatures && (
+                  <ModelUseSection
+                    config={config}
+                    provider={provider}
+                    setStatus={setStatus}
+                    onSaved={(res) => {
+                      setConfig(res);
+                      window.dispatchEvent(
+                        new CustomEvent('gezel:config-updated', { detail: res }),
+                      );
+                    }}
+                  />
                 )}
 
-                {provider === 'openai-compatible' && (
-                  <SettingField
-                    label="Default model"
-                    hint={
-                      <>
-                        Only the model runs on the server; your files and chats stay here. Add or
-                        change servers in{' '}
-                        <button
-                          type="button"
-                          className="gz-link-button"
-                          onClick={() => setSection('modelServers')}
+                <SettingsSection
+                  id="settings-night-shift-model"
+                  title="Night Shift model"
+                  hint="Night Shift uses the default provider and model unless you choose a separate, hands-off model here — a larger but slower model can think more carefully overnight. A crew member's own model choice still takes priority."
+                >
+                  <SettingCheck
+                    label="Use a specific model by default during Night Shift"
+                    checked={nightShiftModelOverride?.enabled === true}
+                    onChange={(enabled) => {
+                      const inheritedModel =
+                        nightShiftModelOverride?.model ??
+                        config?.defaultModel?.[nightShiftProvider];
+                      void saveNightShiftModelOverride({
+                        enabled,
+                        ...(enabled && inheritedModel ? { model: inheritedModel } : {}),
+                      });
+                    }}
+                  />
+                  {nightShiftModelOverride?.enabled === true && (
+                    <>
+                      <SettingField label="Provider">
+                        <div
+                          className="gz-tray"
+                          role="radiogroup"
+                          onKeyDown={onRadioKeyDown}
+                          aria-label="Night Shift provider"
                         >
-                          Model servers
-                        </button>
-                        .
-                      </>
-                    }
-                  >
-                    <ModelPicker
-                      provider="openai-compatible"
-                      value={config?.defaultModel?.['openai-compatible']}
-                      onChange={(v) => void saveDefaultModel('openai-compatible', v)}
-                      placeholder="Choose a model"
-                    />
-                  </SettingField>
-                )}
+                          {nightShiftProviderChoices.map((choice) => (
+                            <button
+                              key={choice.id}
+                              type="button"
+                              // biome-ignore lint/a11y/useSemanticElements: WAI-ARIA radiogroup of key buttons; a native radio cannot carry the keys-in-trays treatment.
+                              role="radio"
+                              aria-checked={nightShiftProvider === choice.id}
+                              tabIndex={
+                                nightShiftProvider === choice.id ||
+                                (providerBlocked(nightShiftProvider) &&
+                                  choice ===
+                                    nightShiftProviderChoices.find(
+                                      (candidate) => !providerBlocked(candidate.id),
+                                    ))
+                                  ? 0
+                                  : -1
+                              }
+                              className={`gz-key${
+                                nightShiftProvider === choice.id ? ' gz-key-active' : ''
+                              }`}
+                              disabled={providerBlocked(choice.id)}
+                              onClick={() =>
+                                void saveNightShiftModelOverride({
+                                  enabled: true,
+                                  provider: choice.id,
+                                  model:
+                                    choice.id === 'remote'
+                                      ? startingRemoteModel(config?.defaultModel?.remote)
+                                      : config?.defaultModel?.[choice.id],
+                                })
+                              }
+                              title={
+                                providerBlocked(choice.id)
+                                  ? blockedProviderTitle(choice.id)
+                                  : choice.title
+                              }
+                            >
+                              {choice.label}
+                            </button>
+                          ))}
+                        </div>
+                      </SettingField>
+                      <SettingField label="Model">
+                        <ModelPicker
+                          provider={nightShiftProvider}
+                          value={nightShiftModelOverride.model}
+                          onChange={(model) => void saveNightShiftModelOverride({ model })}
+                        />
+                      </SettingField>
+                    </>
+                  )}
+                </SettingsSection>
 
-                {provider === 'apple-foundation-models' && <AppleFoundationModelsStatus />}
+                {/* The optional media models (images, image reading, speech) used to
+                  sit on first-run setup. First run now asks only for the chat
+                  model, so the recommended set that fits this device lives here. */}
+                <SettingsSection
+                  id="settings-media-models"
+                  title="Media models"
+                  hint="Optional models that let Gezel make images, read them, and speak and listen — the ones that fit this device."
+                >
+                  <RecommendedMediaDownloads />
+                </SettingsSection>
 
-                {provider === 'remote' && (
-                  <SettingField
-                    label="Default model"
-                    hint={
-                      <>
-                        Only the model runs on the other device; your files and chats stay here.
-                        While it can't be reached, a model installed on this computer answers
-                        instead. Connect or forget devices in the{' '}
-                        <button
-                          type="button"
-                          className="gz-link-button"
-                          onClick={() => setSection('remoteServers')}
-                        >
-                          Remote servers
-                        </button>{' '}
-                        tab.
-                      </>
-                    }
-                  >
-                    <ModelPicker
-                      provider="remote"
-                      value={config?.defaultModel?.remote}
-                      // Clearing it would leave nothing that names a server.
-                      onChange={(v) => {
-                        if (v) void saveDefaultModel('remote', v);
-                      }}
-                      placeholder="Choose a model"
-                    />
-                  </SettingField>
-                )}
+                <GeneralistModeSection
+                  value={config?.generalistMode}
+                  setStatus={setStatus}
+                  onSaved={(res) => {
+                    setConfig(res);
 
-                {(provider === 'llama-cpp' || provider === 'mlx') && (
-                  <SettingField
-                    label="Default model"
-                    hint={
-                      <>
-                        Download models and tune advanced settings in the{' '}
-                        <button
-                          type="button"
-                          className="gz-link-button"
-                          onClick={() => setSection(provider === 'mlx' ? 'mlx' : 'llamaCpp')}
-                        >
-                          {provider === 'mlx' ? mlxTabLabel : llamaCppTabLabel}
-                        </button>{' '}
-                        tab.
-                      </>
-                    }
-                  >
-                    <ModelPicker
-                      provider={provider}
-                      value={config?.defaultModel?.[provider]}
-                      onChange={(v) => void saveDefaultModel(provider, v)}
-                      placeholder="First local model"
-                    />
-                  </SettingField>
-                )}
-
-                {provider === 'ds4' && (
-                  <SettingField
-                    label="Default model"
-                    hint={
-                      <>
-                        Download DwarfStar models and tune SSD streaming in the{' '}
-                        <button
-                          type="button"
-                          className="gz-link-button"
-                          onClick={() => setSection('ds4')}
-                        >
-                          {ds4TabLabel}
-                        </button>{' '}
-                        tab.
-                      </>
-                    }
-                  >
-                    <ModelPicker
-                      provider="ds4"
-                      value={config?.defaultModel?.ds4}
-                      onChange={(v) => void saveDefaultModel('ds4', v)}
-                      placeholder="First local model"
-                    />
-                  </SettingField>
-                )}
-                <DefaultModelAdvancedTuning
-                  config={config}
-                  provider={provider}
-                  onConfigUpdated={setConfig}
+                    window.dispatchEvent(new CustomEvent('gezel:config-updated', { detail: res }));
+                  }}
                 />
-              </SettingsSection>
 
-              {/* Work in progress until the Efficiency eval gate passes (docs/model-fitness.md). */}
-              {config?.showWorkInProgressFeatures && (
-                <ModelUseSection
-                  config={config}
-                  provider={provider}
+                <TaskReviewSection
+                  value={config?.taskReview}
                   setStatus={setStatus}
                   onSaved={(res) => {
                     setConfig(res);
                     window.dispatchEvent(new CustomEvent('gezel:config-updated', { detail: res }));
                   }}
                 />
-              )}
 
-              <SettingsSection
-                id="settings-night-shift-model"
-                title="Night Shift model"
-                hint="Night Shift uses the default provider and model unless you choose a separate, hands-off model here — a larger but slower model can think more carefully overnight. A crew member's own model choice still takes priority."
-              >
-                <SettingCheck
-                  label="Use a specific model by default during Night Shift"
-                  checked={nightShiftModelOverride?.enabled === true}
-                  onChange={(enabled) => {
-                    const inheritedModel =
-                      nightShiftModelOverride?.model ?? config?.defaultModel?.[nightShiftProvider];
-                    void saveNightShiftModelOverride({
-                      enabled,
-                      ...(enabled && inheritedModel ? { model: inheritedModel } : {}),
-                    });
-                  }}
+                <SettingsSection
+                  id="settings-tool-filtering"
+                  title="Tool filtering"
+                  hint="Give each crew member only the tools their role actually needs. A smaller toolbox keeps them focused and makes every reply faster and cheaper — it matters most with small on-device models. Known roles (Meester, Crew Lead, Reviewer, Copywriter, Designer, Planner) start with a sensible set; each crew member's own Toolsets tab can override it."
+                >
+                  <div className="provider-switch">
+                    <button
+                      type="button"
+                      className={`provider-pill${
+                        (config?.toolFilterMode ?? 'always') === 'always'
+                          ? ' provider-pill-active'
+                          : ''
+                      }`}
+                      onClick={() => void saveToolFilterMode('always')}
+                    >
+                      Always
+                    </button>
+                    <button
+                      type="button"
+                      className={`provider-pill${
+                        (config?.toolFilterMode ?? 'always') === 'small-model'
+                          ? ' provider-pill-active'
+                          : ''
+                      }`}
+                      onClick={() => void saveToolFilterMode('small-model')}
+                    >
+                      On small models
+                    </button>
+                    <button
+                      type="button"
+                      className={`provider-pill${
+                        (config?.toolFilterMode ?? 'always') === 'never'
+                          ? ' provider-pill-active'
+                          : ''
+                      }`}
+                      onClick={() => void saveToolFilterMode('never')}
+                    >
+                      Never
+                    </button>
+                  </div>
+                </SettingsSection>
+
+                <MemorySection
+                  config={config}
+                  onRetrievalChange={setRetrieval}
+                  onTaskReferencesChange={setTaskReferences}
+                  onSummarizationChange={setSummarization}
                 />
-                {nightShiftModelOverride?.enabled === true && (
-                  <>
-                    <SettingField label="Provider">
-                      <div
-                        className="gz-tray"
-                        role="radiogroup"
-                        onKeyDown={onRadioKeyDown}
-                        aria-label="Night Shift provider"
-                      >
-                        {nightShiftProviderChoices.map((choice) => (
-                          <button
-                            key={choice.id}
-                            type="button"
-                            // biome-ignore lint/a11y/useSemanticElements: WAI-ARIA radiogroup of key buttons; a native radio cannot carry the keys-in-trays treatment.
-                            role="radio"
-                            aria-checked={nightShiftProvider === choice.id}
-                            tabIndex={
-                              nightShiftProvider === choice.id ||
-                              (providerBlocked(nightShiftProvider) &&
-                                choice ===
-                                  nightShiftProviderChoices.find(
-                                    (candidate) => !providerBlocked(candidate.id),
-                                  ))
-                                ? 0
-                                : -1
-                            }
-                            className={`gz-key${
-                              nightShiftProvider === choice.id ? ' gz-key-active' : ''
-                            }`}
-                            disabled={providerBlocked(choice.id)}
-                            onClick={() =>
-                              void saveNightShiftModelOverride({
-                                enabled: true,
-                                provider: choice.id,
-                                model:
-                                  choice.id === 'remote'
-                                    ? startingRemoteModel(config?.defaultModel?.remote)
-                                    : config?.defaultModel?.[choice.id],
-                              })
-                            }
-                            title={
-                              providerBlocked(choice.id)
-                                ? blockedProviderTitle(choice.id)
-                                : choice.title
-                            }
-                          >
-                            {choice.label}
-                          </button>
-                        ))}
-                      </div>
-                    </SettingField>
-                    <SettingField label="Model">
-                      <ModelPicker
-                        provider={nightShiftProvider}
-                        value={nightShiftModelOverride.model}
-                        onChange={(model) => void saveNightShiftModelOverride({ model })}
-                      />
-                    </SettingField>
-                  </>
-                )}
-              </SettingsSection>
-
-              {/* The optional media models (images, image reading, speech) used to
-                  sit on first-run setup. First run now asks only for the chat
-                  model, so the recommended set that fits this device lives here. */}
-              <SettingsSection
-                id="settings-media-models"
-                title="Media models"
-                hint="Optional models that let Gezel make images, read them, and speak and listen — the ones that fit this device."
-              >
-                <RecommendedMediaDownloads />
-              </SettingsSection>
-
-              <GeneralistModeSection
-                value={config?.generalistMode}
-                setStatus={setStatus}
-                onSaved={(res) => {
-                  setConfig(res);
-
-                  window.dispatchEvent(new CustomEvent('gezel:config-updated', { detail: res }));
-                }}
-              />
-
-              <TaskReviewSection
-                value={config?.taskReview}
-                setStatus={setStatus}
-                onSaved={(res) => {
-                  setConfig(res);
-                  window.dispatchEvent(new CustomEvent('gezel:config-updated', { detail: res }));
-                }}
-              />
-
-              <SettingsSection
-                id="settings-tool-filtering"
-                title="Tool filtering"
-                hint="Give each crew member only the tools their role actually needs. A smaller toolbox keeps them focused and makes every reply faster and cheaper — it matters most with small on-device models. Known roles (Meester, Crew Lead, Reviewer, Copywriter, Designer, Planner) start with a sensible set; each crew member's own Toolsets tab can override it."
-              >
-                <div className="provider-switch">
-                  <button
-                    type="button"
-                    className={`provider-pill${
-                      (config?.toolFilterMode ?? 'always') === 'always'
-                        ? ' provider-pill-active'
-                        : ''
-                    }`}
-                    onClick={() => void saveToolFilterMode('always')}
-                  >
-                    Always
-                  </button>
-                  <button
-                    type="button"
-                    className={`provider-pill${
-                      (config?.toolFilterMode ?? 'always') === 'small-model'
-                        ? ' provider-pill-active'
-                        : ''
-                    }`}
-                    onClick={() => void saveToolFilterMode('small-model')}
-                  >
-                    On small models
-                  </button>
-                  <button
-                    type="button"
-                    className={`provider-pill${
-                      (config?.toolFilterMode ?? 'always') === 'never'
-                        ? ' provider-pill-active'
-                        : ''
-                    }`}
-                    onClick={() => void saveToolFilterMode('never')}
-                  >
-                    Never
-                  </button>
-                </div>
-              </SettingsSection>
-
-              <MemorySection
-                config={config}
-                onRetrievalChange={setRetrieval}
-                onTaskReferencesChange={setTaskReferences}
-                onSummarizationChange={setSummarization}
-              />
+              </details>
             </>
           )}
 

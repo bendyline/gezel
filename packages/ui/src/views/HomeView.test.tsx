@@ -171,13 +171,14 @@ const { resetUpdateStateForTests } = await import('../update-state.js');
 const GREETING_TAB = /^Good (morning|afternoon|evening)$/;
 
 /** Configure a "warm + onboarded" state so HomeView renders the workshop. */
-function onboard() {
+function onboard(homeGreetingCollapsed: boolean | undefined = false) {
   (window as unknown as { __GEZEL__: { mode?: string } }).__GEZEL__ = {
     ...(window as unknown as { __GEZEL__: Record<string, unknown> }).__GEZEL__,
     mode: 'remote',
   };
   vi.mocked(api.getConfig).mockResolvedValue({
     provider: 'copilot',
+    homeGreetingCollapsed,
     hasGithubToken: true,
     meesterGezelId: 'gz-meester',
   } as never);
@@ -792,7 +793,8 @@ describe('HomeView', () => {
     expect(document.querySelector('.home-workshop-rail')).not.toBeInTheDocument();
   });
 
-  it('tracks pending questions without rendering an approval rail card', async () => {
+  it('puts a pending question ahead of starters on the conversation', async () => {
+    onboard(true);
     vi.mocked(api.listQuestions).mockResolvedValue({
       questions: [
         {
@@ -810,7 +812,8 @@ describe('HomeView', () => {
       expect(screen.getByText('1 waiting on you')).toBeInTheDocument();
     });
     expect(screen.queryByText('Awaiting your nod')).not.toBeInTheDocument();
-    expect(screen.queryByText('Run npx tsx to check the frame timing?')).not.toBeInTheDocument();
+    expect(await screen.findByText('Run npx tsx to check the frame timing?')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Quick tasks' })).toBeNull();
   });
 
   // The chip looked like a button and did nothing; the only way to the

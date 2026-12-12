@@ -16,6 +16,7 @@ import {
 } from 'react';
 import { api } from '../api.js';
 import { EmptyPlace } from '../components/EmptyPlace.js';
+import { taskRecipients, useProcessing, workStatus } from '../components/ProcessingNotice.js';
 import { TASK_STATUS_KEY_ORDER, TaskStatusKeys } from '../components/TaskStatusKeys.js';
 import { sameJson } from '../components/chat-timeline-helpers.js';
 import { useCompactLayout } from '../components/useCompactLayout.js';
@@ -143,7 +144,7 @@ function filterKeyClass(value: string): string {
 const STATUS_OPTIONS: Array<{ value: '' | TaskStatus; label: string }> = [
   { value: '', label: 'All statuses' },
   { value: 'active', label: 'Active' },
-  { value: 'draft', label: 'Ready to fire' },
+  { value: 'draft', label: 'Draft saved' },
   { value: 'paused', label: 'Paused' },
   { value: 'complete', label: 'Complete' },
   { value: 'canceled', label: 'Canceled' },
@@ -159,6 +160,7 @@ function BulkTaskDetail({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const processing = useProcessing();
   const includesChild = tasks.some((task) => task.parentTaskRef);
   const sharedStatus = tasks.every(
     (task) => taskEffectiveStatus(task) === taskEffectiveStatus(tasks[0]!),
@@ -173,6 +175,26 @@ function BulkTaskDetail({
     setBusy(true);
     setMessage(null);
     setError(null);
+    if (status === 'active') {
+      try {
+        if (processing.blocked) throw new Error(processing.blocked);
+        const recipients = await taskRecipients(tasks);
+        if (
+          !(await processing.authorize(
+            'resume selected tasks',
+            `Briefs, notes and permitted project files for ${tasks.map((t) => t.title).join(', ')}.`,
+            recipients,
+          ))
+        ) {
+          setBusy(false);
+          return;
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        setBusy(false);
+        return;
+      }
+    }
     const results = await Promise.allSettled(
       tasks.map((task) =>
         task.status === 'draft' && status === 'active'
@@ -200,6 +222,7 @@ function BulkTaskDetail({
 
   return (
     <div className="task-bulk-detail" data-testid="task-bulk-detail">
+      {processing.dialog}
       <header className="task-bulk-header">
         <div>
           <span className="task-bulk-count">{tasks.length} tasks selected</span>
@@ -236,7 +259,7 @@ function BulkTaskDetail({
               <strong>{task.title}</strong>
               <span className="task-row-meta">
                 <span className="task-ref">{task.ref}</span>
-                <span className="task-bulk-current-status">{taskEffectiveStatus(task)}</span>
+                <span className="task-bulk-current-status">{workStatus(task)}</span>
               </span>
             </span>
           </li>
@@ -766,6 +789,7 @@ export function TasksView({ projectId }: TasksViewProps = {}) {
                           {g.parent.title}
                         </span>
                         <span className="task-row-meta">
+                          <span>{workStatus(g.parent)}</span>
                           <span className="task-ref">
                             {shortRef
                               ? (g.parent.ref.split('/').pop() ?? g.parent.ref)

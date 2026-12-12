@@ -15,20 +15,8 @@ import { isFirstPartyCaller } from '../auth.js';
 import type { ServiceContext } from '../context.js';
 import { keptLocalGate } from '../kept-local-gate.js';
 
-/**
- * Whether the person asked for this commit just now: they pressed Approve in
- * the app, or the gezel session committing is running a turn they started.
- * Every other caller (a scheduled or night-shift turn, a nudge, another
- * gezel's request, an app's grant) is unattended, and its commit holds for
- * approval.
- */
-function commitIsAttended(ctx: ServiceContext, c: Context): boolean {
-  if (isFirstPartyCaller(c)) return true;
-  const auth = c.get('auth');
-  if (!auth?.scopes.includes('session') || !auth.appId.startsWith('session:')) return false;
-  return ctx.chat.isUserDirectedTurn(auth.appId.slice('session:'.length));
-}
-
+// Asking for a draft in a chat never authorizes its transmission.
+// Only the explicit first-party approval can release the outbox item.
 const log = createLogger('connectors');
 
 function cardDeps(ctx: ServiceContext) {
@@ -411,7 +399,7 @@ export function connectorRoutes(ctx: ServiceContext): Hono {
     try {
       const result = await ctx.connectorActions.commit(project, draftId, {
         agentInitiated: !isFirstPartyCaller(c),
-        attended: commitIsAttended(ctx, c),
+        attended: isFirstPartyCaller(c),
       });
       if (result.status === 'committed') {
         await withdrawHeldActionCards(cardDeps(ctx), project.id, draftId);

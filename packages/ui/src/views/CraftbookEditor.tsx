@@ -54,6 +54,7 @@ function toUpdateBody(book: Craftbook) {
  * the same launch form New Task does, and copying is the secondary key.
  */
 export function CraftbookEditor({ craftbookId, source, onChanged }: CraftbookEditorProps) {
+  const [editing, setEditing] = useState(false);
   const [book, setBook] = useState<Craftbook | null>(null);
   const [resolvedSource, setResolvedSource] = useState<Source>(source ?? 'local');
   const [gezels, setGezels] = useState<GezelSummary[]>([]);
@@ -220,7 +221,7 @@ export function CraftbookEditor({ craftbookId, source, onChanged }: CraftbookEdi
     <div className="craftbook-editor" data-testid="craftbook-editor">
       <header className="craftbook-editor-header">
         <div className="craftbook-editor-title">
-          {readOnly ? (
+          {readOnly || !editing ? (
             <h3>{book.name}</h3>
           ) : (
             <input
@@ -233,8 +234,14 @@ export function CraftbookEditor({ craftbookId, source, onChanged }: CraftbookEdi
               aria-label="Plan name"
             />
           )}
-          <span className="task-ref">{book.id}</span>
-          <span className={`task-badge task-badge-${resolvedSource}`}>{resolvedSource}</span>
+          {editing && (
+            <span className="task-ref">
+              {book.id} · {resolvedSource}
+            </span>
+          )}
+          <button type="button" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+            {editing ? 'Back to plan' : readOnly ? 'Plan details' : 'Edit plan'}
+          </button>
           {/* A project's own plan runs only inside that project, which this
             page does not know; it starts from that project's New task. */}
           {resolvedSource !== 'project' && (
@@ -242,7 +249,7 @@ export function CraftbookEditor({ craftbookId, source, onChanged }: CraftbookEdi
               Start a task
             </button>
           )}
-          {readOnly && (
+          {editing && readOnly && (
             <button type="button" className="secondary" onClick={() => void fork()} disabled={busy}>
               Copy to edit
             </button>
@@ -261,88 +268,107 @@ export function CraftbookEditor({ craftbookId, source, onChanged }: CraftbookEdi
         />
       )}
 
-      <div
-        className={`task-bench-row craftbook-bench-row${
-          selectedStepId !== null || tab === 'overview' ? ' has-docked-panel' : ''
-        }${selectedStepId !== null ? ' has-selected-step' : ''}`}
-      >
-        <div className="task-bench-sidebar">
-          <fieldset className="task-tab-rail" aria-label="Plan view">
-            <button
-              type="button"
-              aria-pressed={selectedStepId === null && tab === 'overview'}
-              className={`task-tab-btn${
-                selectedStepId === null && tab === 'overview' ? ' active' : ''
-              }`}
-              onClick={() => handleSelectTab('overview')}
-            >
-              Overview
-            </button>
-            <button
-              type="button"
-              aria-pressed={selectedStepId === null && tab === 'chat'}
-              className={`task-tab-btn${selectedStepId === null && tab === 'chat' ? ' active' : ''}`}
-              onClick={() => handleSelectTab('chat')}
-            >
-              AI assist
-            </button>
-          </fieldset>
-        </div>
-        <StepTracker
-          steps={book.steps}
-          selectedStepId={selectedStepId}
-          onSelect={setSelectedStepId}
-          entryStepId={book.entryStepId}
-          busy={busy}
-          ariaLabel="Plan steps"
-          addLabel="Add step"
-          variant="bench"
-          {...(readOnly ? {} : { onAddStep, onReorder })}
-        />
-      </div>
-
-      {selectedStepId !== null && (
-        <CraftbookStepPanel
-          craftbookId={book.id}
-          steps={book.steps}
-          stepId={selectedStepId}
-          entryStepId={book.entryStepId}
-          gezels={gezels}
-          readOnly={readOnly}
-          busy={busy}
-          onPatch={onPatch}
-          onRemove={onRemove}
-          onSetEntry={onSetEntry}
-        />
-      )}
-
-      {selectedStepId === null && tab === 'overview' && (
-        <div className="task-view-panel craftbook-overview">
-          <div className="task-step-field full-width">
-            <span className="task-step-field-label">Description</span>
-            <MarkdownField
-              accessibleName="Plan description"
-              key={`cbdesc-${book.id}`}
-              value={book.description ?? ''}
-              readOnly={readOnly}
-              placeholder="What this plan is for and when to reach for it."
-              onCommit={(md) => {
-                descDraft.current = md;
-                saveDesc();
-              }}
+      {!editing ? (
+        <section className="task-view-panel">
+          <p>{book.description}</p>
+          <h4>What you need</h4>
+          <p>
+            {(book.paramSchema as { required?: string[] } | undefined)?.required?.join(', ') ||
+              'A short description of the result you want.'}
+          </p>
+          {book.triggers?.[0] && <p>For example, “{book.triggers[0]}”.</p>}
+          {resolvedSource === 'project' && <p>Open New task in this project to run this plan.</p>}
+        </section>
+      ) : (
+        <>
+          <div
+            className={`task-bench-row craftbook-bench-row${
+              selectedStepId !== null || tab === 'overview' ? ' has-docked-panel' : ''
+            }${selectedStepId !== null ? ' has-selected-step' : ''}`}
+          >
+            <div className="task-bench-sidebar">
+              <fieldset className="task-tab-rail" aria-label="Plan view">
+                <button
+                  type="button"
+                  aria-pressed={selectedStepId === null && tab === 'overview'}
+                  className={`task-tab-btn${
+                    selectedStepId === null && tab === 'overview' ? ' active' : ''
+                  }`}
+                  onClick={() => handleSelectTab('overview')}
+                >
+                  Overview
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={selectedStepId === null && tab === 'chat'}
+                  className={`task-tab-btn${selectedStepId === null && tab === 'chat' ? ' active' : ''}`}
+                  onClick={() => handleSelectTab('chat')}
+                >
+                  AI assist
+                </button>
+              </fieldset>
+            </div>
+            <StepTracker
+              steps={book.steps}
+              selectedStepId={selectedStepId}
+              onSelect={setSelectedStepId}
+              entryStepId={book.entryStepId}
+              busy={busy}
+              ariaLabel="Plan steps"
+              addLabel="Add step"
+              variant="bench"
+              {...(readOnly ? {} : { onAddStep, onReorder })}
             />
           </div>
-          {book.plan && (
-            <div className="task-step-field full-width">
-              <span className="task-step-field-label">Plan</span>
-              <p className="muted small">{book.plan}</p>
+
+          {selectedStepId !== null && (
+            <CraftbookStepPanel
+              craftbookId={book.id}
+              steps={book.steps}
+              stepId={selectedStepId}
+              entryStepId={book.entryStepId}
+              gezels={gezels}
+              readOnly={readOnly}
+              busy={busy}
+              onPatch={onPatch}
+              onRemove={onRemove}
+              onSetEntry={onSetEntry}
+            />
+          )}
+
+          {selectedStepId === null && tab === 'overview' && (
+            <div className="task-view-panel craftbook-overview">
+              <div className="task-step-field full-width">
+                <span className="task-step-field-label">Description</span>
+                <MarkdownField
+                  accessibleName="Plan description"
+                  key={`cbdesc-${book.id}`}
+                  value={book.description ?? ''}
+                  readOnly={readOnly}
+                  placeholder="What this plan is for and when to reach for it."
+                  onCommit={(md) => {
+                    descDraft.current = md;
+                    saveDesc();
+                  }}
+                />
+              </div>
+              {book.plan && (
+                <div className="task-step-field full-width">
+                  <span className="task-step-field-label">Plan</span>
+                  <p className="muted small">{book.plan}</p>
+                </div>
+              )}
             </div>
           )}
-        </div>
-      )}
 
-      {selectedStepId === null && tab === 'chat' && (
-        <CraftbookChatPane craftbookId={book.id} craftbookName={book.name} readOnly={readOnly} />
+          {selectedStepId === null && tab === 'chat' && (
+            <CraftbookChatPane
+              craftbookId={book.id}
+              craftbookName={book.name}
+              readOnly={readOnly}
+            />
+          )}
+        </>
       )}
     </div>
   );

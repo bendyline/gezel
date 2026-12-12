@@ -19,6 +19,8 @@ import {
   useState,
 } from 'react';
 import { api } from '../../api.js';
+import { EverydayJobs, ResumeDraft } from '../../components/EverydayJobs.js';
+import { PendingQuestionCard } from '../../components/PendingQuestionCard.js';
 import { type ActivityState, useActivitySelector } from '../../components/activity-context.js';
 import { sameJson } from '../../components/chat-timeline-helpers.js';
 import { navigateToTab, openUpdates } from '../../components/nav-actions.js';
@@ -130,7 +132,7 @@ export function HomeWorkshop({
   // survives Electron's per-launch port shuffle). Seed from config, then
   // reconcile once when it first arrives; toggles write through.
   const [collapsed, setCollapsed] = useState(
-    homeVisit.greeted || (config?.homeGreetingCollapsed ?? false),
+    homeVisit.greeted || (config?.homeGreetingCollapsed ?? true),
   );
   // Once this launch has greeted, the saved preference no longer reopens it.
   const reconciledCollapse = useRef(homeVisit.greeted);
@@ -141,7 +143,7 @@ export function HomeWorkshop({
   useEffect(() => {
     if (reconciledCollapse.current || userToggledCollapse.current || !config) return;
     reconciledCollapse.current = true;
-    setCollapsed(config.homeGreetingCollapsed === true);
+    setCollapsed(config.homeGreetingCollapsed !== false);
   }, [config]);
   const toggleCollapse = useCallback(() => {
     userToggledCollapse.current = true;
@@ -595,6 +597,24 @@ export function HomeWorkshop({
           tabIndex={-1}
           inert={showGreeting && !collapsed}
         >
+          {collapsed && !welcoming && (
+            <div className="home-next-action">
+              {pendingQuestions[0] ? (
+                <PendingQuestionCard
+                  key={pendingQuestions[0].id}
+                  question={pendingQuestions[0]}
+                  compact
+                  onAnswered={refreshQuestions}
+                />
+              ) : (
+                <>
+                  <ResumeDraft />
+                  <EverydayJobs projectId={deriveLaunchProjectId(config, projects)} />
+                  {runtimeCapabilities().taskOutputs && <RecentWork latest />}
+                </>
+              )}
+            </div>
+          )}
           <div className="home-workshop-main">
             {meesterGezelId ? (
               <MeesterConversation

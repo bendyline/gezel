@@ -90,7 +90,7 @@ export async function portableSessionModel(
  */
 export async function portableTurnRoute(
   host: PortableModelRoutingHost,
-  session: ChatSession,
+  session: Pick<ChatSession, 'providerName' | 'model'>,
   config: GezelConfig,
 ): Promise<PortableTurnRoute> {
   if (session.providerName !== 'remote') {

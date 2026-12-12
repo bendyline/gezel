@@ -3,6 +3,7 @@ import {
   type MentionCandidate,
   useEditorContext,
 } from '@bendyline/squisq-editor-react';
+import { useProcessing } from './ProcessingNotice.js';
 import '@bendyline/squisq-editor-react/styles';
 import {
   type GezelSummary,
@@ -12,7 +13,9 @@ import {
   type Task,
   type TurnIntentPlan,
   displayName,
+  hasPendingReview,
   isTaskOrCraftbookSession,
+  missingReviewMessage,
   parseTaskRef,
   plainRoleTitle,
   planDisplayName,
@@ -868,6 +871,29 @@ export function ChatComposer({
   // between the media provider and the send path so they can't disagree.
   const liveSessionIdRef = useRef<string | null>(sessionId ?? null);
   const [liveSessionId, setLiveSessionId] = useState<string | null>(sessionId ?? null);
+  const [pinned, setPinned] = useState<{
+    id: string;
+    provider: import('@bendyline/gezel').ProviderName;
+    model?: string | undefined;
+  }>();
+  useEffect(() => {
+    if (!liveSessionId) return;
+    let disposed = false;
+    void api
+      .getChatSession(liveSessionId)
+      .then((s) => {
+        if (!disposed && s?.providerName)
+          setPinned({ id: liveSessionId, provider: s.providerName, model: s.model });
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+    };
+  }, [liveSessionId]);
+  const processing = useProcessing(
+    pinned?.id === liveSessionId ? pinned : recipientGezels?.find((g) => g.id === gezelId),
+    false,
+  );
   useEffect(() => {
     const nextSessionId = sessionId ?? null;
     const previousSessionId = liveSessionIdRef.current;
@@ -1477,8 +1503,7 @@ export function ChatComposer({
     const userText = draftSnapshot.source.trim();
     setError(null);
     setQueuedAhead(null);
-    // What the strip said Send would save is saved first, so the turn can read it.
-    await connectorStripRef.current?.beforeSend(userText);
+
     // Whether the person asked for a new thread, read before this send files
     // its draft. A draft filed with no session yet also reads as a fresh
     // thread, so reading it after `ensureDraft` sent a message meant for the
@@ -1501,6 +1526,72 @@ export function ChatComposer({
     let activeSessionId: string;
     try {
       activeSessionId = await ensureSessionId(startedFresh);
+      const session = await api.getChatSession(activeSessionId);
+      if (!session?.providerName)
+        throw new Error('Check the AI connection and try again. Your message is still here.');
+      if (attachedLaunch?.craftbookId === 'review-reply-batch') {
+        const project = await api.getProject(projectId);
+        const log =
+          project.projectType?.id === 'customer-voice'
+            ? await api.readProjectWorkspaceFile(projectId, 'feedback.json').catch(() => null)
+            : null;
+        if (!hasPendingReview(log?.content)) throw new Error(missingReviewMessage);
+      }
+      const recipients =
+        attachedLaunch || !mentionsEnabled || !runtimeCapabilities().multiRecipientChat
+          ? []
+          : [
+              ...new Set([
+                ...extractMentions(userText),
+                ...additionalRecipientIds,
+                ...(passiveCcGezelIds ?? []),
+              ]),
+            ].filter((id) => id !== gezelId);
+      const others = await Promise.all(recipients.map((id) => api.getGezel(id)));
+      const routes = attachedLaunch
+        ? [
+            attachedLaunch.assignee?.kind === 'gezel'
+              ? await api.getGezel(attachedLaunch.assignee.gezelId)
+              : {},
+          ]
+        : [{ provider: session?.providerName, model: session?.model }, ...others];
+      if (
+        !(await processing.authorize(
+          attachedLaunch ? 'run this plan' : 'answer your message',
+          [
+            'Your message, attachments, conversation context and relevant project information, including files accessed by tools.',
+            `Project · ${projectId}`,
+            ...Array.from(
+              userText.matchAll(/!?\[([^\]]*)\]\(([^)]+)\)/g),
+              (m) => `Linked item · ${m[1] || m[2]?.split(/[?#]/)[0]?.split('/').pop()}`,
+            ),
+            ...others.map((g) => `Also shared with ${g.name}`),
+            attachedLaunch?.craftbookName,
+          ]
+            .filter(Boolean)
+            .join(' '),
+          routes,
+          imageSettings.enabled &&
+            processing.config?.imageProvider &&
+            ['openai', 'copilot', 'codex-cli', 'gemini'].includes(processing.config.imageProvider)
+            ? [processing.config.imageProvider]
+            : [],
+        ))
+      ) {
+        finishDraftSubmission();
+        return;
+      }
+      if (
+        !attachedLaunch &&
+        (!processing.target?.local ||
+          others.length ||
+          session.providerName !== processing.target.provider)
+      ) {
+        const current = await api.getChatSession(activeSessionId);
+        if (current.providerName !== session.providerName || current.model !== session.model)
+          throw new Error('The AI destination changed. Please review it and try again.');
+      }
+      await connectorStripRef.current?.beforeSend(userText);
     } catch (err) {
       setError(humanizeTransportError(apiErrorMessage(err)));
       finishDraftSubmission();
@@ -1752,6 +1843,7 @@ export function ChatComposer({
     beginDraftSubmission,
     clearAcceptedDraft,
     ensureSessionId,
+    processing,
     finishDraftSubmission,
     settleLocalTurn,
     syncInflight,
@@ -2191,6 +2283,8 @@ export function ChatComposer({
       data-setup-collapsed={setupDraftCollapsed || undefined}
       data-composer-expanded={expanded ? 'true' : undefined}
     >
+      {processing.dialog}
+      {!setupDraftCollapsed && !waitingForModel && processing.notice}
       {setupDraftCollapsed && (
         <button
           type="button"
@@ -2387,7 +2481,10 @@ export function ChatComposer({
               row, the thread picker made four layers of chrome before the
               text box. It wraps to its own line only when the row is full. */}
             {!threadBarInToolbar && !threadBarOwnRow && belowAddressLine && (
-              <div className="chat-composer-to-thread">{belowAddressLine}</div>
+              <details className="chat-composer-to-thread chat-thread-history">
+                <summary>Conversation history</summary>
+                {belowAddressLine}
+              </details>
             )}
             {recipientGezels && onPrimaryRecipientChange && recipientGezels.length > 0 && (
               <ChatRecipientPicker
@@ -2422,7 +2519,12 @@ export function ChatComposer({
             {addressLineTrailing}
           </div>
         )}
-        {!threadBarInToolbar && (threadBarOwnRow || !showAddress) && belowAddressLine}
+        {!threadBarInToolbar && (threadBarOwnRow || !showAddress) && belowAddressLine && (
+          <details className="chat-thread-history">
+            <summary>Conversation history</summary>
+            {belowAddressLine}
+          </details>
+        )}
         <div className="chat-editor-wrap">
           {openCommandQuery !== null && (
             <div className="chat-open-command-menu" role="menu" aria-label="Open targets">

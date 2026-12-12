@@ -30,6 +30,7 @@ import { PROMPT_FOOTPRINT_POLICY, resolvePromptFootprint } from '../prompt-footp
 import type { BuiltInstructions } from '../prompt/instructions.js';
 import { outstandingSessionQuestion } from '../question-format.js';
 import { parseRemoteModelId, remoteChatFetch } from '../remote/index.js';
+import { hasPendingReview, missingReviewMessage } from '../review-input.js';
 import { resolveRoleId, roleForMatching } from '../roles/index.js';
 import {
   type AnswerQuestionRequest,
@@ -48,6 +49,7 @@ import {
 } from '../schemas/mobile-provider.js';
 import type { PageLibraryLine } from '../schemas/page-library.js';
 import type { PromptDraftMeta } from '../schemas/prompt-draft.js';
+import { ReportDraftsSchema } from '../schemas/result-report.js';
 import {
   OFFLINE_RUNTIME_CAPABILITIES,
   type RuntimeCapabilities,
@@ -502,6 +504,49 @@ export class PortableProductService {
       runStep: (task, activationId, control) => this.runTaskStep(task, activationId, control),
       cancelStep: () => this.cancelTaskTurns(),
       canRun: () => this.assertNoConflict(),
+      checkReady: async (task) => {
+        const config = await store.readConfig();
+        if (!isTaskWorkAllowed(config))
+          throw new ProductError('Allow task work in Settings before starting.', 409);
+        const policy = resolveSecurityPolicy(config);
+        if (
+          task.craftbook.steps.some((step) => step.onEnter || step.onExit) &&
+          (!this.scripts || !policy.allowScriptExecution)
+        )
+          throw new ProductError(
+            'This plan requires script permission. Review your settings before starting.',
+            409,
+          );
+        if (
+          task.activeStepId === task.craftbook.entryStepId &&
+          (task.craftbook.id === 'review-reply-batch' ||
+            task.sourceCraftbookIds?.some(
+              (s) => s.role === 'main' && s.catalogId === 'review-reply-batch',
+            ))
+        ) {
+          const project = await store.getProject(task.projectId);
+          const log =
+            project?.projectType?.id === 'customer-voice'
+              ? await store.readFile('workspace', task.projectId, 'feedback.json').catch(() => null)
+              : null;
+          if (!hasPendingReview(log)) throw new ProductError(missingReviewMessage, 409);
+        }
+        const assignee = taskActiveAssignee(task);
+        if (assignee.kind !== 'gezel') return;
+        const owner = await store.getGezel(assignee.gezelId);
+        if (!owner) throw new ProductError('Choose someone on the crew first.', 409);
+        if (
+          (owner.provider ?? config.provider) === 'remote' &&
+          (!policy.allowExternalChat || !policy.allowAppNetwork)
+        )
+          throw new ProductError('This device does not allow external AI.', 409);
+        const target = await this.newSessionModel(owner, config);
+        const route = await portableTurnRoute(this.modelRoutingHost(), target, config);
+        if ((owner.provider ?? config.provider) === 'remote' && route.kind !== 'remote')
+          throw new ProductError('Reconnect your paired computer or choose on-device AI.', 409);
+        if (target.inventory && !target.inventory.models.some((item) => item.id === target.model))
+          throw new ProductError('Set up on-device AI before starting this task.', 409);
+      },
       resolveAssignee: async (_project, book, mode) =>
         (
           await this.recruit(
@@ -2881,6 +2926,14 @@ export class PortableProductService {
         'The conversation could not be saved. Retry saving it before making changes.',
         507,
       );
+    if (url.pathname === '/api/system/result-reports') {
+      if (method === 'GET') return json(await this.store.resultReportDrafts());
+      if (method === 'PUT') {
+        await this.store.saveResultReportDrafts(ReportDraftsSchema.parse(body.drafts));
+        return json({ ok: true });
+      }
+      return json({ error: 'Unsupported method' }, 405);
+    }
     if (resource === 'reminders' && !id && method === 'GET')
       return json({ reminders: await this.store.listReminders() });
     const questionResponse = await handlePortableQuestionRoute(

@@ -290,7 +290,8 @@ const DEFAULT_RESPONSES: Record<string, unknown> = {
       installed: [{ id: 'gemma4-26b-q4', provider: 'llama-cpp', parameterSize: '26B' }],
     },
   },
-  getConfig: { provider: 'mock' },
+  getConfig: { provider: 'android-mlkit' },
+  getChatSession: { providerName: 'android-mlkit' },
   listRemoteServerModels: { servers: [] },
   getHarnessTools: {
     config: { enabled: true, memory: 'save', images: 'local', newFolders: 'add' },

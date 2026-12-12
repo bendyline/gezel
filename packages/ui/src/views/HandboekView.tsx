@@ -11,6 +11,7 @@ import { getDocPlaybackDuration } from '@bendyline/squisq/schemas';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { AreaIcon } from '../components/AreaIcon.js';
+import { EverydayJobs } from '../components/EverydayJobs.js';
 import { gezelChatThemeForMode, gezelReadingSurfaceForMode } from '../components/chat-theme.js';
 import { consumeOpenHandboek } from '../components/pending-open-handboek.js';
 import { useEffectiveTheme } from '../theme.js';
@@ -367,6 +368,7 @@ export function HandboekView() {
           value={tocFilter}
           onChange={(e) => setTocFilter(e.target.value)}
         />
+        <EverydayJobs query={tocFilter} />
         {tocFilter.trim() ? (
           <section className="handboek-toc-area">
             {filteredEntries.length > 0 ? (

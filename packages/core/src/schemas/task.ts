@@ -547,7 +547,7 @@ export type TaskCheckout = z.infer<typeof TaskCheckoutSchema>;
  * Task aggregate shape. `description` is permissive on read; the create
  * request enforces the min-40 length. `plan` is the voorman's evolving
  * approach — distinct from per-step notes and not every task needs one.
- * `effectiveStatus` is the sole derived/API field and is stripped before
+ * Derived API fields such as `effectiveStatus` are stripped before
  * persistence; every other field is the durable task record.
  *
  * Three shapes, derived from fields:
@@ -582,6 +582,8 @@ export const TaskSchema = z.object({
    * on legacy callers; task read/list surfaces populate it.
    */
   effectiveStatus: TaskStatusSchema.optional(),
+  /** Portable runner snapshot, never persisted. An active step may be idle. */
+  foregroundState: z.enum(['working', 'waiting', 'idle']).optional(),
   assignee: TaskAssigneeSchema,
   /**
    * The assignee was derived, not chosen — it mirrors whoever the ENTRY

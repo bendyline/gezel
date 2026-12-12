@@ -77,8 +77,8 @@ export const INTEREST_AREAS: readonly InterestArea[] = [
   },
   {
     id: 'learning',
-    label: 'Learning and growth',
-    hint: 'A language, a skill, an exam, a career move',
+    label: 'Teaching and learning',
+    hint: 'Lesson plans, class quizzes, languages and skills',
     shipped: true,
   },
   {

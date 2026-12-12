@@ -252,7 +252,7 @@ function card(app: AppEntry, prefix = ''): string {
       ? `${app.craftbooks.length} craftbook${app.craftbooks.length === 1 ? '' : 's'}`
       : '',
   ].filter(Boolean);
-  return `<li class="app-card" data-category="${esc(app.category)}">
+  return `<li class="app-card" data-category="${esc(app.category)}"${id === 'quotes-and-bids' ? ' data-also="money"' : ''}>
 <a href="${esc(prefix + id)}/">
 ${mark(app, 160, `${prefix}${id}/logo.webp`)}
 <span class="app-card-body">
@@ -268,15 +268,24 @@ ${mark(app, 160, `${prefix}${id}/logo.webp`)}
 function indexHtml(apps: AppEntry[], ctx: PageContext): string {
   const present = CATEGORIES.filter(([id]) => apps.some((a) => a.category === id));
   const demos = apps.filter((a) => a.demo).length;
-  const description = `${apps.length} Gezel apps: an interface paired with AI that knows the job, the plans it follows, and the actions it takes. Try ${demos} of them in your browser.`;
-  return `${head('Gezel apps — a page you use, and Gezel working behind it', description, '/apps/', ctx)}
+  const description = `Try ${demos} of ${apps.length} Gezel apps with sample data. Prepare a quote, make study cards or plan meals.`;
+  const examples = [
+    ['quotes-and-bids', 'Prepare a quote'],
+    ['flashcards', 'Make study cards'],
+    ['meal-planner', 'Plan meals'],
+  ].filter(([id]) => apps.some((app) => app.manifest.id === id && app.demo));
+  return `${head('Gezel apps — start with a task', description, '/apps/', ctx)}
 <body>
 <div class="wrap">
 ${masthead()}
 <main>
 <section class="hero">
-<h1><span class="title">Gezel apps</span><span class="tagline">A page you use, and Gezel working behind it.</span></h1>
-<p class="lede">Each app pairs an interface with AI that knows the job, the step-by-step plans it follows, and actions that change the app’s own files. Try ${demos} of them right here on sample data, with a scripted conversation. In Gezel they run on your computer, on your files, with the model you choose.</p>
+<h1><span class="title">Gezel apps</span><span class="tagline">What would you like to get done?</span></h1>
+<p class="lede">Try ${demos} apps on sample data with a scripted conversation. On your computer, choose the files and model you want to use.</p>
+<div class="job-links">
+${examples.map(([id, label]) => `<a href="${id}/">${label}</a>`).join(' ')}
+</div>
+<p>For a quick plan, handout or checklist, <a href="https://docblocks.com/">try DocBlocks in your browser</a>.</p>
 </section>
 <div class="filter">
 <div class="tray" role="radiogroup" aria-label="Show apps for">
@@ -304,7 +313,7 @@ ${footer(ctx)}
   function pick(key, focus) {
     var filter = key.getAttribute('data-filter'), shown = 0;
     keys.forEach(function (k) { var on = k === key; k.setAttribute('aria-checked', String(on)); k.tabIndex = on ? 0 : -1; });
-    cards.forEach(function (c) { var show = filter === 'all' || c.getAttribute('data-category') === filter; c.hidden = !show; if (show) shown++; });
+    cards.forEach(function (c) { var show = filter === 'all' || c.getAttribute('data-category') === filter || c.getAttribute('data-also') === filter; c.hidden = !show; if (show) shown++; });
     status.textContent = shown + (shown === 1 ? ' app' : ' apps');
     if (focus) key.focus();
   }
@@ -511,6 +520,8 @@ header.masthead { display: flex; align-items: center; justify-content: space-bet
 .hero .title { display: block; font-weight: 700; font-size: clamp(2.3rem, 5.5vw, 3.4rem); line-height: 1.08; letter-spacing: -0.01em; margin: 0 0 0.3em; }
 .tagline { display: block; font-family: var(--serif); font-weight: 400; font-style: italic; font-size: clamp(1.15rem, 3vw, 1.5rem); line-height: 1.35; }
 .lede { margin: 0; font-size: 1.06rem; }
+.job-links { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 12px; }
+.job-links a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 .text-link { font-weight: 600; }
 .filter { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin: 12px 0 20px; }
 .tray { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 10px; background: color-mix(in srgb, var(--surface) 70%, transparent); border: 1px solid var(--border); box-shadow: inset 0 1px 2px rgba(0,0,0,0.08); }

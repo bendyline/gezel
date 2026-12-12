@@ -263,21 +263,27 @@ try {
   await page.getByRole('radio', { name: 'General', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Offline field notes');
   await page
-    .getByRole('textbox', { name: 'About', exact: true })
+    .getByRole('textbox', { name: 'Purpose', exact: true })
     .fill('A field journal stored on this device.');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   // Workspace is a developer tab, hidden on a project that holds no code
   // until the person turns it on. Artifacts shows on every project.
+  if (!(await page.getByRole('tab', { name: 'Settings', exact: true }).isVisible()))
+    await page
+      .locator('.project-section-tabs:visible')
+      .getByRole('button', { name: 'More', exact: true })
+      .click();
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   const projectTabs = page.getByRole('group', { name: 'Project tabs', exact: true });
   await projectTabs.getByRole('checkbox', { name: 'Workspace', exact: true }).click();
-  await page.getByRole('tab', { name: 'Workspace', exact: true }).waitFor();
-  await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
+
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+  await page.getByRole('button', { name: 'My source files', exact: true }).click();
   await createFile('brief.md', 'A quiet morning by the river.');
   await checkpoint('phone-workspace');
 
-  await page.getByRole('tab', { name: 'Artifacts', exact: true }).click();
+  await page.getByRole('button', { name: 'Results', exact: true }).click();
   await createFile('report.md', 'Field report: three herons beside the river.');
   await checkpoint('phone-artifact');
 
@@ -295,6 +301,7 @@ try {
   await checkpoint('phone-document');
 
   await (await navigation()).getByRole('button', { name: 'New crew member', exact: true }).click();
+  await page.getByText('Customize name, pronouns and appearance').click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Ada Field Guide');
   await page.getByRole('textbox', { name: 'Role', exact: true }).fill('Nature observer');
   await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
@@ -303,6 +310,11 @@ try {
   await checkpoint('phone-gezel');
 
   await openProject();
+  if (!(await page.getByRole('tab', { name: 'Settings', exact: true }).isVisible()))
+    await page
+      .locator('.project-section-tabs:visible')
+      .getByRole('button', { name: 'More', exact: true })
+      .click();
   await page.getByRole('tab', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Add crew member', exact: true }).click();
   await page
@@ -315,7 +327,7 @@ try {
     .getByText('Ada Field Guide', { exact: true })
     .waitFor();
   await checkpoint('phone-project-settings');
-  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   await page.getByRole('button', { name: 'Choose recipients', exact: true }).click();
   await page.getByRole('button', { name: 'Talk to Ada Field Guide', exact: true }).click();
   await page
@@ -334,7 +346,7 @@ try {
     .click();
   await page.getByRole('region', { name: 'On-device models' }).waitFor();
   await openProject();
-  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   await page
     .locator('.project-chat [contenteditable="true"]')
     .getByText('Review', { exact: false })
@@ -343,15 +355,16 @@ try {
   booted = false;
   await page.reload();
   await openProject();
-  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   await page.locator('[contenteditable="true"]').getByText('Review', { exact: false }).waitFor();
-  await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+  await page.getByRole('button', { name: 'My source files', exact: true }).click();
   await page.getByText('brief.md', { exact: true }).click();
   await page
     .locator('[contenteditable="true"]')
     .getByText('A quiet morning by the river.', { exact: true })
     .waitFor();
-  await page.getByRole('tab', { name: 'Artifacts', exact: true }).click();
+  await page.getByRole('button', { name: 'Results', exact: true }).click();
   await page.getByText('report.md', { exact: true }).click();
   await page
     .locator('[contenteditable="true"]')
@@ -386,17 +399,32 @@ try {
   await (await globalSearch()).press('Escape');
 
   await openProject();
-  await page.getByRole('tab', { name: 'Tasks', exact: true }).click();
+  if (!(await page.getByTestId('project-tab-tasks').isVisible()))
+    await page
+      .locator('.project-section-tabs:visible')
+      .getByRole('button', { name: 'More', exact: true })
+      .click();
+  await page.getByTestId('project-tab-tasks').click();
   await page.getByRole('button', { name: '+ New task', exact: true }).click();
   await page.getByRole('radio', { name: 'General task', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Review the field notes');
   await page
     .getByRole('textbox', { name: /Description/ })
     .fill('Read the brief and prepare a short report.');
-  await page.getByRole('button', { name: 'Create task', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   await page.getByRole('heading', { name: 'Review the field notes', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Start task', exact: true }).waitFor();
+  await page
+    .getByTestId('task-detail')
+    .getByRole('button', { name: 'Set up AI', exact: true })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByTestId('task-detail')
+      .getByRole('button', { name: /Start task|Run step|Try again/ })
+      .count(),
+    0,
+  );
   await page
     .locator('.task-notes-composer [contenteditable="true"]')
     .fill('Use the saved field guide.');
@@ -470,7 +498,8 @@ try {
   );
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await openProject();
-  await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+  await page.getByRole('button', { name: 'My source files', exact: true }).click();
   await page.getByText('brief.md', { exact: true }).click();
   await page.locator('[contenteditable="true"]').fill('A newer draft after the backup.');
   await page.getByText('Saved', { exact: true }).waitFor();
@@ -493,17 +522,37 @@ try {
     .getByRole('checkbox', { name: 'replace the one already here', exact: true })
     .all())
     await checkbox.check();
+  await page.getByRole('button', { name: 'Review replacements' }).click();
+  const reviewText = page.getByText(/Confirm replacement of/);
+  await reviewText.waitFor();
+  await page.waitForFunction(
+    (el) => {
+      const box = el.getBoundingClientRect();
+      return (
+        box.top >= 0 &&
+        box.bottom <= innerHeight &&
+        el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+      );
+    },
+    await reviewText.elementHandle(),
+  );
   await checkpoint('phone-backup-review');
   booted = false;
   await Promise.all([page.waitForEvent('load'), restoreButton.click()]);
   await openProject();
-  await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+  await page.getByRole('button', { name: 'My source files', exact: true }).click();
   await page.getByText('brief.md', { exact: true }).click();
   await page
     .locator('[contenteditable="true"]')
     .getByText('A quiet morning by the river.', { exact: true })
     .waitFor();
-  await page.getByRole('tab', { name: 'Tasks', exact: true }).click();
+  if (!(await page.getByTestId('project-tab-tasks').isVisible()))
+    await page
+      .locator('.project-section-tabs:visible')
+      .getByRole('button', { name: 'More', exact: true })
+      .click();
+  await page.getByTestId('project-tab-tasks').click();
   await page.getByRole('button', { name: /Review the field notes/ }).click();
   await page.getByRole('heading', { name: 'Review the field notes', exact: true }).waitFor();
   await page
@@ -515,7 +564,7 @@ try {
   // Below 1200px the desktop rail folds to icons until the person opens it.
   await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
   await openProject();
-  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   await page.locator('[contenteditable="true"]').getByText('Review', { exact: false }).waitFor();
   await checkpoint('tablet-project');
   const previewUrl = new URL(url);
@@ -545,9 +594,17 @@ try {
     document.documentElement.style.fontSize = '200%';
   });
   await navigation();
+  for (const name of ['Projects', 'Documents']) {
+    const rect = await page
+      .locator('.app-sidebar-group-label:visible')
+      .filter({ hasText: new RegExp(`^${name}$`) })
+      .first()
+      .boundingBox();
+    assert(rect && rect.height < 50, `Navigation label must fit on one line: ${name}`);
+  }
   await checkpoint('phone-large-text-navigation');
   await openProject();
-  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   const largeTextDraft = page.locator('.chat-composer [contenteditable="true"]');
   // The saved draft loads after the tab opens and remounts the editor; a node
   // caught before that detaches mid-scroll.
@@ -609,11 +666,45 @@ try {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.getByRole('region', { name: 'On-device models' }).waitFor();
   await openProject();
-  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   await largeTextDraft.getByText('Review', { exact: false }).waitFor();
   await (await navigation()).getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
-  await checkpoint('phone-large-text-settings');
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 640 });
+    for (const size of [100, 150, 200]) {
+      await page.evaluate((value) => {
+        document.documentElement.style.fontSize = `${value}%`;
+      }, size);
+      await page.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+      const picker = page.locator('.settings-nav-picker-trigger:visible');
+      await picker.waitFor();
+      const rect = await picker.boundingBox();
+      assert(
+        rect &&
+          rect.width >= 120 &&
+          rect.height >= 44 &&
+          rect.height < 130 &&
+          rect.x >= 0 &&
+          rect.x + rect.width <= width + 1,
+        `Readable settings picker at ${width} / ${size}`,
+      );
+      const control = page.getByRole('combobox', { name: 'Model', exact: true });
+      await control.waitFor();
+      const pos = await control.boundingBox();
+      if (width === 320 && size === 200) await checkpoint('phone-large-text-settings');
+      assert(
+        pos && pos.y + pos.height <= 640,
+        `First setup action must fit at ${width} / ${size} ${JSON.stringify(pos)}`,
+      );
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
   assert.deepEqual(
     externalRequests,
     [],

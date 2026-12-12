@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LIVE_CRAFTBOOK_LAUNCH_STATUSES } from '../craftbook-invocation-key.js';
 import { withTerminalContractGate } from '../craftbook-outcome.js';
 import {
   assertCraftbookParamRequirements,
@@ -111,7 +112,12 @@ async function assigneeExists(repo: PortableRepository, task: Pick<Task, 'assign
   if (task.assignee.kind === 'gezel') await requireGezel(repo, task.assignee.gezelId);
 }
 function taskWrites(repo: PortableRepository, input: Task): Map<string, Uint8Array> {
-  const { description, effectiveStatus: _effective, ...record } = TaskSchema.parse(input);
+  const {
+    description,
+    effectiveStatus: _effective,
+    foregroundState: _foreground,
+    ...record
+  } = TaskSchema.parse(input);
   const root = taskLocation(input.ref).root;
   return new Map([
     [`${root}/task.json`, repo.json(record)],
@@ -273,6 +279,15 @@ async function createTaskInternal(
   const previous = (await repo.text(`${base}/.next-id`))?.trim() ?? '0';
   if (!/^\d+$/.test(previous)) throw new Error('Task number record is invalid');
   const existing = staged ? [] : await listTasks(repo, { projectId });
+  if (request.craftbookInvocationKey) {
+    const prior = existing.find(
+      (item) =>
+        item.origin?.kind === 'craftbook-invocation' &&
+        item.origin.key === request.craftbookInvocationKey &&
+        LIVE_CRAFTBOOK_LAUNCH_STATUSES.has(item.status),
+    );
+    if (prior) return prior;
+  }
   const num = Math.max(Number(previous), ...existing.map((task) => task.num), 0) + 1;
   if (!Number.isSafeInteger(num)) throw new Error('Task number limit reached');
   const artifactDir = `tasks/${num}`;

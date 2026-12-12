@@ -106,6 +106,7 @@ function faceFor(fit: TabFit, active: boolean): Face {
  */
 export function FittedTabsList({
   items,
+  keepLabels = false,
   value,
   ariaLabel,
   className,
@@ -113,6 +114,7 @@ export function FittedTabsList({
   onPreload,
 }: {
   items: readonly FittedTab[];
+  keepLabels?: boolean;
   value: string;
   ariaLabel: string;
   className?: string;
@@ -196,7 +198,7 @@ export function FittedTabsList({
       >
         {items.map((item) => {
           const current = item.value === value;
-          const face = faceFor(fit, current);
+          const face = faceFor(keepLabels ? 'labels' : fit, current);
           const menu = item.menu;
           const open = menu !== undefined && openMenu === item.value;
           const trigger = (

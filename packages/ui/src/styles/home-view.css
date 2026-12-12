@@ -629,6 +629,9 @@
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
+.home-workshop-body:has(> .home-next-action) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
 .home-workshop-main {
   padding: 0;
   min-width: 0;
@@ -1154,4 +1157,19 @@
   flex: 0 0 auto;
   width: auto;
   margin: 0.2rem 0 0;
+}
+.home-update > summary,
+.chat-thread-history > summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  padding: 4px 8px;
+}
+@media (any-pointer: coarse) {
+  .home-update > summary,
+  .chat-thread-history > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
 }

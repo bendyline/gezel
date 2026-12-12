@@ -545,10 +545,22 @@ export function ActivityControl() {
                             : [
                                 nameOf(item.gezelId),
                                 project,
-                                at ? (folded ? undefined : 'Scheduled') : formatDetail(item.detail),
+                                item.heldByActivity
+                                  ? 'Automatic work paused'
+                                  : at
+                                    ? folded
+                                      ? undefined
+                                      : 'Scheduled'
+                                    : formatDetail(item.detail),
+                                item.section === 'next' &&
+                                !at &&
+                                !item.heldByActivity &&
+                                !item.scheduled
+                                  ? 'No start time set'
+                                  : undefined,
                               ]
                         }
-                        when={at ? formatWhen(at) : undefined}
+                        when={at && !item.heldByActivity ? formatWhen(at) : undefined}
                         whenTitle={at ? new Date(at).toLocaleString() : undefined}
                         onOpen={
                           !index && (item.taskRef || item.sessionId)

@@ -24,7 +24,30 @@ const pageLibraryLinesLoad = import('virtual:gezel-page-library-lines').then(
   (module) => module.default,
 );
 
+// WKWebView exposes iOS Dynamic Type through a system font. Observe its
+// measured size so a Settings change also reaches an already-open window.
+// The root scales spacing as well as copy, so constrain it in the shell CSS.
+function followReadingSize() {
+  if (Capacitor.getPlatform() !== 'ios' || !CSS.supports('font', '-apple-system-body')) return;
+  const sample = document.createElement('span');
+  sample.setAttribute('aria-hidden', 'true');
+  sample.style.cssText =
+    'position:fixed;visibility:hidden;pointer-events:none;font:-apple-system-body;width:1em;height:1em';
+  document.body.append(sample);
+  const update = () => {
+    const size = Number.parseFloat(getComputedStyle(sample).fontSize);
+    if (!Number.isFinite(size)) return;
+    const root = document.documentElement;
+    const scaled = (size * 19) / 17;
+    root.style.setProperty('--ios-reading-size', `${scaled}px`);
+    root.toggleAttribute('data-large-reading-size', scaled >= 24);
+  };
+  new ResizeObserver(update).observe(sample);
+  update();
+}
+
 async function boot() {
+  followReadingSize();
   const host = isNativeHost() ? createNativeHost() : createBrowserHost();
   const token = crypto.randomUUID();
   const store = new PortableStore({ files: host.files, version });

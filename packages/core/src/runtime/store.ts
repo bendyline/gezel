@@ -19,6 +19,7 @@ import type {
   PatchPromptDraftRequest,
 } from '../schemas/prompt-draft.js';
 import type { Question } from '../schemas/question.js';
+import { ReportDraftsSchema, type ResultReport } from '../schemas/result-report.js';
 import type { ScriptRun } from '../schemas/script.js';
 import type { ChatSession } from '../schemas/session.js';
 import type { RestoreConfirm } from '../schemas/storage.js';
@@ -168,6 +169,16 @@ export class PortableStore {
   }
   cancelRestore(id: string) {
     return this.run((repo) => backup.cancelRestore(repo, id));
+  }
+  resultReportDrafts() {
+    return this.run(
+      async (repo) => (await repo.record('result-report-drafts.json', ReportDraftsSchema)) ?? [],
+    );
+  }
+  saveResultReportDrafts(drafts: ResultReport[]) {
+    return this.run((repo) =>
+      repo.files.write('result-report-drafts.json', repo.json(ReportDraftsSchema.parse(drafts))),
+    );
   }
   writeConfig(
     patch: Partial<{ [K in keyof GezelConfig]: GezelConfig[K] | null }>,

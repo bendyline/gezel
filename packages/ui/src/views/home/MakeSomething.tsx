@@ -14,6 +14,7 @@ import {
 import { Suspense, lazy, useEffect, useMemo, useReducer, useState } from 'react';
 import { api } from '../../api.js';
 import { CatalogArtwork } from '../../components/CatalogArtwork.js';
+import { EverydayJobs } from '../../components/EverydayJobs.js';
 import { navigateToTab } from '../../components/nav-actions.js';
 import { useInterests } from '../../components/useInterests.js';
 import { useShowWorkInProgressFeatures } from '../../components/useShowWorkInProgressFeatures.js';
@@ -26,6 +27,7 @@ import {
   catalogProjectTypeGlyph,
 } from '../projects/new-project-meta.js';
 import { loadOfferedProjectTypes } from '../projects/offered-project-types.js';
+import { orderForYou } from '../tasks/new-task-meta.js';
 import { type BookItem, craftbookGlyph, toBookItems } from '../tasks/new-task-meta.js';
 import './make-something.css';
 
@@ -56,7 +58,12 @@ export function MakeSomething({ projectId, projects }: { projectId: string; proj
   // single pick never makes gezel look like it does one thing.
   const books = useMemo(
     () =>
-      pickWithRange(pool, (book) => interestAreasForCraftbook(book.manifest), interests.areas, 8),
+      pickWithRange(
+        [...new Set([...orderForYou(pool, interests.areas), ...pool])],
+        (book) => interestAreasForCraftbook(book.manifest),
+        interests.areas,
+        8,
+      ),
     [pool, interests.areas],
   );
   const projectTypes = useMemo(
@@ -134,6 +141,7 @@ export function MakeSomething({ projectId, projects }: { projectId: string; proj
           See all
         </button>
       </div>
+      <EverydayJobs projectId={projectId} />
       {failed ? (
         <output>
           Plans couldn’t be loaded.{' '}

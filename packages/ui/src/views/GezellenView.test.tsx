@@ -204,7 +204,7 @@ describe('GezellenView', () => {
     // Fill the role field via its placeholder; the label-then-querySelector
     // approach grabs the wrong input because both Name and Role labels
     // contain inputs and the first-encountered one wins.
-    const roleInput = screen.getByPlaceholderText(/Developer, Marketing/) as HTMLInputElement;
+    const roleInput = screen.getByRole('textbox', { name: 'Role' }) as HTMLInputElement;
     await user.type(roleInput, 'Designer');
     await user.click(screen.getByRole('button', { name: /^Create$/ }));
 

@@ -95,7 +95,7 @@ export function SearchPalette({
       >
         {groups.map((group) => (
           <div
-            key={group.kind}
+            key={group.label}
             className="search-palette-group"
             // biome-ignore lint/a11y/useSemanticElements: grouping rows within the listbox; <fieldset> would break the listbox/option structure.
             role="group"
@@ -150,7 +150,7 @@ export function SearchPalette({
         .map((group) =>
           onSeeAll ? (
             <button
-              key={group.kind}
+              key={group.label}
               type="button"
               className="search-palette-group-more"
               aria-label={`Show ${group.moreCount} more ${group.label.toLowerCase()}`}
@@ -160,7 +160,7 @@ export function SearchPalette({
               +{group.moreCount} more {group.label.toLowerCase()}
             </button>
           ) : (
-            <div key={group.kind} className="search-palette-group-more">
+            <div key={group.label} className="search-palette-group-more">
               +{group.moreCount} more {group.label.toLowerCase()}
             </div>
           ),

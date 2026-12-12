@@ -1,0 +1,98 @@
+.everyday-dialog {
+  width: min(30rem, calc(100vw - 24px));
+  max-height: calc(100dvh - var(--app-safe-top, 0px) - var(--app-safe-bottom, 0px) - 32px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 0.85rem;
+}
+.everyday-dialog :is(p, h2, fieldset) {
+  margin: 0;
+}
+.everyday-dialog label {
+  display: grid;
+  gap: 0.4rem;
+}
+.everyday-dialog :is(textarea, select, input:not([type="checkbox"])) {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.everyday-dialog .gz-dialog-actions {
+  flex-wrap: wrap;
+}
+.processing-notice {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.everyday-keys.gz-tray {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  gap: 4px;
+}
+.everyday-keys.gz-tray > .gz-key {
+  flex: 1 1 8rem;
+  white-space: normal;
+  min-width: 0;
+  height: auto;
+  padding: 0.6em;
+}
+.home-next-action {
+  max-height: min(42vh, 22rem);
+  overflow: auto;
+  padding: 8px 12px;
+  flex: 0 0 auto;
+}
+.home-next-action .home-recent-work {
+  padding: 0;
+}
+.home-next-action .home-recent-work > button {
+  margin-top: 6px;
+}
+@media (any-pointer: coarse) {
+  .everyday-dialog :is(button, select),
+  .everyday-keys .gz-key,
+  .report-result {
+    min-height: 44px;
+  }
+}
+.result-details {
+  grid-column: 1 / -1;
+  width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+.result-details > span {
+  display: block;
+  color: var(--text-muted);
+}
+.result-details > summary,
+.new-gezel-form summary,
+.task-detail summary {
+  cursor: pointer;
+}
+.report-flag {
+  flex: none;
+  padding: 4px 6px;
+  min-width: 26px;
+  min-height: 26px;
+  color: var(--text-muted);
+}
+@media (any-pointer: coarse) {
+  .report-flag {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+.resume-draft.gz-key {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: 44px;
+  margin-bottom: 6px;
+}

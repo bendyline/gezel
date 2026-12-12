@@ -436,57 +436,66 @@ function ScratchTab({
   return (
     <form onSubmit={handleSubmit} className="new-gezel-form">
       <label>
-        Name
-        <div className="name-row">
-          <input
-            aria-label="Name"
-            value={name}
-            onChange={(e) => setNameAndGender((prev) => ({ ...prev, name: e.target.value }))}
-            placeholder="e.g. Ada"
-          />
-          <button
-            type="button"
-            className="dice-btn"
-            onClick={reroll}
-            title="Pick a random name"
-            aria-label="Pick a random name"
-          >
-            <span className="fa-solid fa-dice" aria-hidden="true" />
-          </button>
-        </div>
-      </label>
-      <label className="new-gezel-gender-field">
-        Gender
-        <select
-          value={gender}
-          onChange={(e) =>
-            setNameAndGender((prev) => ({ ...prev, gender: e.target.value as GezelGender }))
-          }
-        >
-          <option value="male">male ({pronounsForGender('male')})</option>
-          <option value="female">female ({pronounsForGender('female')})</option>
-          <option value="non-binary">non-binary ({pronounsForGender('non-binary')})</option>
-        </select>
-      </label>
-      <label>
-        Role
+        What should they help with?
         <input
+          aria-label="Role"
           value={role}
           onChange={(e) => setRole(e.target.value)}
-          placeholder="e.g. Developer, Marketing"
+          placeholder="Lesson planning, customer replies, bookkeeping…"
         />
       </label>
-      {runtimeCapabilities().imageGeneration && (
+      <p>
+        Meet <strong>{name}</strong>
+        {role.trim() ? ` · ${role.trim()}` : ', your new helper'}.
+      </p>
+      <details>
+        <summary>Customize name, pronouns and appearance</summary>
         <label>
-          Describe the icon <span className="muted">(optional)</span>
-          <textarea
-            value={iconPrompt}
-            onChange={(e) => setIconPrompt(e.target.value)}
-            placeholder="e.g. a playful owl wearing glasses, warm colors"
-            rows={3}
-          />
+          Name
+          <div className="name-row">
+            <input
+              aria-label="Name"
+              value={name}
+              onChange={(e) => setNameAndGender((prev) => ({ ...prev, name: e.target.value }))}
+              placeholder="e.g. Ada"
+            />
+            <button
+              type="button"
+              className="dice-btn"
+              onClick={reroll}
+              title="Pick a random name"
+              aria-label="Pick a random name"
+            >
+              <span className="fa-solid fa-dice" aria-hidden="true" />
+            </button>
+          </div>
         </label>
-      )}
+        <label className="new-gezel-gender-field">
+          Gender
+          <select
+            value={gender}
+            onChange={(e) =>
+              setNameAndGender((prev) => ({ ...prev, gender: e.target.value as GezelGender }))
+            }
+          >
+            <option value="male">male ({pronounsForGender('male')})</option>
+            <option value="female">female ({pronounsForGender('female')})</option>
+            <option value="non-binary">non-binary ({pronounsForGender('non-binary')})</option>
+          </select>
+        </label>
+
+        {runtimeCapabilities().imageGeneration && (
+          <label>
+            Describe the icon <span className="muted">(optional)</span>
+            <textarea
+              value={iconPrompt}
+              onChange={(e) => setIconPrompt(e.target.value)}
+              placeholder="e.g. a playful owl wearing glasses, warm colors"
+              rows={3}
+            />
+          </label>
+        )}
+      </details>
       <Dialog.Actions>
         <button type="button" onClick={onCancel}>
           Cancel

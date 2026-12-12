@@ -392,7 +392,7 @@ describe('ProjectsView', () => {
     await screen.findByTestId('project-chat');
     expect(screen.queryByRole('button', { name: 'Archive project' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
     fireEvent.click(screen.getByRole('button', { name: 'Archive project' }));
 
     await waitFor(() =>
@@ -483,7 +483,7 @@ describe('ProjectsView', () => {
     await screen.findByTestId('project-chat');
     expect(screen.queryByText('More gezels…')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
 
     const roster = await screen.findByRole('region', { name: 'Crew' });
     expect(within(roster).getAllByRole('listitem')).toHaveLength(2);
@@ -504,7 +504,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
 
     const status = (await screen.findAllByTestId('mock-select')).find((select) =>
       within(select).queryByRole('option', { name: 'Inactive' }),
@@ -547,7 +547,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Add crew member' }));
     const dialog = await screen.findByRole('dialog');
@@ -638,7 +638,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
     fireEvent.click(await screen.findByRole('button', { name: 'Add crew member' }));
 
     const dialog = await screen.findByRole('dialog');
@@ -729,7 +729,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
     // The crew roster and the voorman picker both render the role-based name
     // here, so there is deliberately more than one match.
     await screen.findAllByText('developer');
@@ -788,7 +788,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
 
     expect(await screen.findByText(/Restricted to api\.github\.com/)).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Granted credentials' })).toBeInTheDocument();
@@ -824,7 +824,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
     await waitFor(() => expect(api.listAvailableCredentials).toHaveBeenCalled());
 
     expect(screen.queryByRole('group', { name: 'Granted credentials' })).not.toBeInTheDocument();
@@ -896,13 +896,13 @@ describe('ProjectsView', () => {
     const projectBody = separator.closest('.project-body') as HTMLDivElement;
     Object.defineProperty(projectBody, 'clientWidth', { configurable: true, value: 1_000 });
 
-    expect(projectBody.style.getPropertyValue('--project-output-width')).toBe('42.00%');
+    expect(projectBody.style.getPropertyValue('--project-output-width')).toBe('62.00%');
 
     fireEvent.mouseDown(separator, { clientX: 420 });
     fireEvent.mouseMove(window, { clientX: 520 });
 
-    expect(projectBody.style.getPropertyValue('--project-output-width')).toBe('52.00%');
-    expect(window.localStorage.getItem('gezel:project-output-fraction:v2')).toBe('0.5200');
+    expect(projectBody.style.getPropertyValue('--project-output-width')).toBe('70.00%');
+    expect(window.localStorage.getItem('gezel:project-output-fraction:v2')).toBe('0.7000');
 
     fireEvent.mouseUp(window);
   });
@@ -1112,7 +1112,7 @@ describe('ProjectsView', () => {
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
 
     const toc = await screen.findByRole('navigation', { name: 'About sections' });
     const links = within(toc).getAllByRole('link');
@@ -1150,7 +1150,7 @@ describe('ProjectsView', () => {
   it('gives Connections and Toolsets their own tab, without preview features', async () => {
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Connections' }));
+    await chooseSection('Connections');
 
     expect(await screen.findByRole('button', { name: 'Add connection' })).toBeInTheDocument();
     expect(document.querySelector('#project-connections')).not.toBeNull();
@@ -1175,7 +1175,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
 
     const editors = await screen.findAllByTestId('editor-emit');
     fireEvent.click(editors[0]!);
@@ -1205,7 +1205,7 @@ describe('ProjectsView', () => {
 
     const firstView = render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
     const firstEditors = await screen.findAllByTestId('editor-emit');
     fireEvent.click(firstEditors[0]!);
     await act(async () => {
@@ -1222,7 +1222,7 @@ describe('ProjectsView', () => {
     } as never);
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
     const restoredEditors = await screen.findAllByTestId('editor');
     expect(restoredEditors[0]).toHaveAttribute('data-initial', 'edited content');
     expect(screen.getByText('Save failed')).toHaveAttribute('title', 'still offline');
@@ -1255,7 +1255,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
 
     const checkbox = await screen.findByRole('checkbox', {
       name: 'Exclude from Meester progress check-ins',
@@ -1299,7 +1299,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
 
     const checkbox = await screen.findByRole('checkbox', {
       name: /Index this project's workspace/,
@@ -1343,7 +1343,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
 
     expect(await screen.findByText('Linked projects')).toBeInTheDocument();
     expect(screen.getByText(/0 of 32 linked/)).toBeInTheDocument();
@@ -1446,7 +1446,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }));
+    await chooseSection('Workspace');
 
     expect(await screen.findByText('Index ready')).toBeInTheDocument();
     expect(screen.getByText('1 issue')).toBeInTheDocument();
@@ -1554,7 +1554,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }));
+    await chooseSection('Workspace');
 
     await waitFor(() => {
       expect(api.listProjectWorkspace).toHaveBeenCalledWith('pj-alpha', '', true, {
@@ -1592,7 +1592,7 @@ describe('ProjectsView', () => {
   it('resizes the workspace file tree by dragging the grip and collapses it to a rail', async () => {
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }));
+    await chooseSection('Workspace');
 
     const layout = (
       await screen.findByText('Workspace', { selector: '.file-tree-title-text' })
@@ -1648,11 +1648,11 @@ describe('ProjectsView', () => {
     ).toBeNull();
     expect(window.localStorage.getItem('gezel:project-file-tree-collapsed:v1')).toBeNull();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }));
+    await chooseSection('Workspace');
     expect(
       await screen.findByText('Workspace', { selector: '.file-tree-title-text' }),
     ).toBeVisible();
-    fireEvent.click(screen.getByRole('tab', { name: 'Artifacts' }));
+    await chooseSection('Artifacts');
     expect(
       await screen.findByText('Artifacts drawer', { selector: '.file-tree-title-text' }),
     ).toBeVisible();
@@ -1689,7 +1689,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }));
+    await chooseSection('Workspace');
 
     const tray = await screen.findByRole('radiogroup', { name: 'File list view' });
     fireEvent.click(within(tray).getByRole('radio', { name: 'Files by issues' }));
@@ -1761,7 +1761,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }));
+    await chooseSection('Workspace');
 
     const tray = await screen.findByRole('radiogroup', { name: 'File list view' });
     fireEvent.click(within(tray).getByRole('radio', { name: 'Files by issues' }));
@@ -1797,7 +1797,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }));
+    await chooseSection('Workspace');
     fireEvent.click(await screen.findByRole('button', { name: 'policy.txt' }));
 
     const editor = await screen.findByTestId('editor');
@@ -1821,7 +1821,7 @@ describe('ProjectsView', () => {
 
     const readOnly = render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }));
+    await chooseSection('Workspace');
     await screen.findByTestId('file-tree');
 
     expect(screen.queryByRole('button', { name: 'New folder' })).toBeNull();
@@ -1839,7 +1839,7 @@ describe('ProjectsView', () => {
     } as never);
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }));
+    await chooseSection('Workspace');
     await screen.findByTestId('file-tree');
 
     expect(screen.getByRole('button', { name: 'New folder' })).toBeInTheDocument();
@@ -1855,7 +1855,7 @@ describe('ProjectsView', () => {
     } as never);
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Artifacts' }));
+    await chooseSection('Artifacts');
     await screen.findByTestId('file-tree');
 
     fireEvent.click(screen.getByRole('button', { name: 'delete report.md' }));
@@ -1875,7 +1875,7 @@ describe('ProjectsView', () => {
     } as never);
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Artifacts' }));
+    await chooseSection('Artifacts');
     fireEvent.click(await screen.findByRole('button', { name: 'report.md' }));
     expect(await screen.findByTestId('editor')).toHaveAttribute('data-calc-engine', 'true');
 
@@ -1930,7 +1930,7 @@ describe('ProjectsView', () => {
       vi.mocked(list).mockResolvedValue({ files: [entry], truncated: false } as never);
       render(<ProjectsView forceProjectId="pj-alpha" />);
       await screen.findByTestId('project-chat');
-      fireEvent.click(screen.getByRole('tab', { name: source }));
+      await chooseSection(source);
       fireEvent.click(await screen.findByRole('button', { name: entry.name }));
     }
 
@@ -2089,10 +2089,7 @@ describe('ProjectsView', () => {
       );
       expect(api.readProjectArtifact).not.toHaveBeenCalled();
       expect(api.writeProjectArtifactBinary).not.toHaveBeenCalled();
-      expect(screen.getByRole('tab', { name: 'Artifacts' })).toHaveAttribute(
-        'aria-selected',
-        'true',
-      );
+      expect(screen.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
     });
 
     it('reuses the destination project companion for a queued cross-project Open', async () => {
@@ -2171,7 +2168,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Artifacts' }));
+    await chooseSection('Artifacts');
 
     const tray = await screen.findByRole('radiogroup', { name: 'File list view' });
     const keys = within(tray).getAllByRole('radio');
@@ -2245,7 +2242,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Workspace' }));
+    await chooseSection('Workspace');
     fireEvent.click(await screen.findByRole('button', { name: 'audit.md' }));
     fireEvent.click(
       await screen.findByRole('button', {
@@ -2334,14 +2331,15 @@ describe('ProjectsView', () => {
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
 
-    expect(screen.getByRole('tab', { name: 'Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Ask' })).toBeInTheDocument();
+    showMoreSections();
     expect(screen.getByRole('tab', { name: 'Connections' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument();
     for (const name of ['Overview', 'Tasks', 'Tools', 'Workspace', 'Artifacts', 'Village view']) {
       expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
     }
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
     expect(screen.getByText(/Chat, Connections and Settings always stay/i)).toBeInTheDocument();
     const tasksToggle = screen.getByRole('checkbox', { name: 'Tasks' });
     expect(tasksToggle).not.toBeChecked();
@@ -2359,7 +2357,7 @@ describe('ProjectsView', () => {
         },
       });
     });
-    expect(await screen.findByRole('tab', { name: 'Tasks' })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Work' })).toBeInTheDocument();
   });
 
   it('lets an explicit Map flag override the project-type-aware default', async () => {
@@ -2377,8 +2375,8 @@ describe('ProjectsView', () => {
     await screen.findByTestId('project-chat');
 
     // The Views tab opens on the Overview, and the flag turns the other views on.
-    expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(screen.getByRole('tab', { name: 'Work' })).toBeInTheDocument();
+    await chooseSection('Settings');
     expect(screen.getByRole('checkbox', { name: 'Other views' })).toBeChecked();
   });
 
@@ -2417,9 +2415,9 @@ describe('ProjectsView', () => {
     // A view id this build doesn't know falls back to the Overview.
     // (The mocked Tabs.Trigger drops aria attributes, so the menu is covered
     // by FittedTabsList's tests and project-views/registry.test.ts.)
-    expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Work' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
     expect(screen.getByRole('checkbox', { name: 'Overview' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'Other views' })).toBeChecked();
   });
@@ -2454,16 +2452,17 @@ describe('ProjectsView', () => {
       vi.mocked(api.getProject).mockResolvedValue(plain as never);
       render(<ProjectsView forceProjectId="pj-alpha" />);
       await screen.findByTestId('project-chat');
+      showMoreSections();
       const names = tabNames();
       for (const hidden of ['Tools', 'Workspace', 'Village view']) {
         expect(names.some((n) => n.includes(hidden))).toBe(false);
       }
-      for (const shown of ['Chat', 'Overview', 'Tasks', 'Artifacts', 'Settings']) {
+      for (const shown of ['Ask', 'Work', 'Tasks', 'Files', 'Settings']) {
         expect(names.some((n) => n.includes(shown))).toBe(true);
       }
       // Settings offers them, unchecked, so a person can turn one on. The
       // Views tab is there for the Overview alone.
-      fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+      await chooseSection('Settings');
       expect(screen.getByRole('checkbox', { name: 'Workspace' })).not.toBeChecked();
       expect(screen.getByRole('checkbox', { name: 'Other views' })).not.toBeChecked();
       expect(screen.getByRole('checkbox', { name: 'Artifacts' })).toBeChecked();
@@ -2478,8 +2477,8 @@ describe('ProjectsView', () => {
       } as never);
       render(<ProjectsView forceProjectId="pj-alpha" />);
       await screen.findByTestId('project-chat');
-      expect(screen.getByRole('tab', { name: 'Overview' })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+      expect(screen.getByRole('tab', { name: 'Work' })).toBeInTheDocument();
+      await chooseSection('Settings');
       expect(screen.getByRole('checkbox', { name: 'Other views' })).toBeChecked();
     });
 
@@ -2491,8 +2490,9 @@ describe('ProjectsView', () => {
       } as never);
       const first = render(<ProjectsView forceProjectId="default" />);
       await screen.findByTestId('project-chat');
-      expect(screen.getByRole('tab', { name: 'Artifacts' })).toBeInTheDocument();
-      expect(screen.queryByRole('tab', { name: 'Workspace' })).not.toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument();
+      await chooseSection('Artifacts');
+      expect(screen.queryByRole('button', { name: 'My source files' })).not.toBeInTheDocument();
       first.unmount();
 
       vi.mocked(api.getProject).mockResolvedValue({
@@ -2503,7 +2503,7 @@ describe('ProjectsView', () => {
       } as never);
       render(<ProjectsView forceProjectId="shared" />);
       await screen.findByTestId('project-chat');
-      expect(screen.getByRole('tab', { name: 'Artifacts' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument();
     });
 
     it('hide Artifacts when the project or its app turned it off', async () => {
@@ -2513,7 +2513,7 @@ describe('ProjectsView', () => {
       } as never);
       render(<ProjectsView forceProjectId="pj-alpha" />);
       await screen.findByTestId('project-chat');
-      expect(screen.queryByRole('tab', { name: 'Artifacts' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('tab', { name: 'Files' })).not.toBeInTheDocument();
     });
 
     it('show for a plain project in debug mode', async () => {
@@ -2521,11 +2521,13 @@ describe('ProjectsView', () => {
       vi.mocked(api.getProject).mockResolvedValue(plain as never);
       render(<ProjectsView forceProjectId="pj-alpha" />);
       await screen.findByTestId('project-chat');
+      await chooseSection('Workspace');
+      showMoreSections();
       await waitFor(() =>
-        expect(screen.getByRole('tab', { name: 'Workspace' })).toBeInTheDocument(),
+        expect(screen.getByRole('button', { name: 'My source files' })).toBeInTheDocument(),
       );
       expect(screen.getByRole('tab', { name: 'Tools' })).toBeInTheDocument();
-      expect(screen.getByRole('tab', { name: 'Artifacts' })).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument();
     });
 
     it('show when the person turned one on', async () => {
@@ -2535,8 +2537,9 @@ describe('ProjectsView', () => {
       } as never);
       render(<ProjectsView forceProjectId="pj-alpha" />);
       await screen.findByTestId('project-chat');
-      expect(screen.getByRole('tab', { name: 'Artifacts' })).toBeInTheDocument();
-      expect(screen.queryByRole('tab', { name: 'Workspace' })).not.toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument();
+      await chooseSection('Artifacts');
+      expect(screen.queryByRole('button', { name: 'My source files' })).not.toBeInTheDocument();
     });
   });
 
@@ -2851,7 +2854,9 @@ describe('ProjectsView', () => {
         },
       } as never);
       render(<ProjectsView forceProjectId="pj-alpha" />);
-      expect(await screen.findByRole('tab', { name: 'Output' })).toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.getByRole('tab', { name: 'Work' })).toHaveAttribute('data-value', 'output'),
+      );
     });
 
     it('puts an app update that waits for the person over the Output page', async () => {
@@ -2919,12 +2924,12 @@ describe('ProjectsView', () => {
     it('keeps section names, selected project, and settings drafts when layout changes', async () => {
       activeWidth = 1024;
       const { rerender } = render(<ProjectsView forceProjectId="pj-alpha" />);
-      fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }));
+      await chooseSection('Settings');
       const language = await screen.findByLabelText(/designated language/i);
       fireEvent.change(language, { target: { value: 'Spanish draft' } });
 
       rerender(<ProjectsView forceProjectId="pj-alpha" compact />);
-      expect(screen.getByRole('tab', { name: 'Workspace' })).toHaveTextContent('Workspace');
+      expect(screen.getByRole('tab', { name: 'Files' })).toHaveTextContent('Files');
       expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute(
         'aria-selected',
         'true',
@@ -2938,7 +2943,7 @@ describe('ProjectsView', () => {
       window.localStorage.removeItem('gezel:projects:selectedId');
       render(<ProjectsView />);
       fireEvent.click(await screen.findByRole('button', { name: 'Alpha' }));
-      fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }));
+      await chooseSection('Settings');
       const language = screen.getByLabelText(/designated language/i);
       fireEvent.change(language, { target: { value: 'Spanish draft' } });
       fireEvent.click(screen.getByRole('button', { name: 'Projects' }));
@@ -2969,7 +2974,7 @@ describe('ProjectsView', () => {
 
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    fireEvent.click(screen.getByRole('tab', { name: 'Settings' }));
+    await chooseSection('Settings');
 
     const toggle = await screen.findByRole('checkbox', { name: /Fix problems overnight/ });
     // Unset means on: the crew that unlocks it is the opt-in.
@@ -2981,3 +2986,24 @@ describe('ProjectsView', () => {
     });
   });
 });
+
+function showMoreSections() {
+  const button = document.querySelector(
+    '.project-section-tabs button[aria-expanded="false"].gz-key',
+  );
+  if (button) fireEvent.click(button);
+}
+async function chooseSection(name: string) {
+  await screen.findByRole('tab', { name: 'Ask' });
+  if (name === 'Artifacts' || name === 'Workspace') {
+    fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: name === 'Artifacts' ? 'Results' : 'My source files',
+      }),
+    );
+  } else {
+    showMoreSections();
+    fireEvent.click(screen.getByRole('tab', { name }));
+  }
+}

@@ -12,7 +12,9 @@ import {
   catalogGroundFor,
   composeCraftbookLaunch,
   craftbookInputParams,
+  hasPendingReview,
   mainContentParamKey,
+  missingReviewMessage,
   plainRoleTitle,
   planBriefLabel,
   planDisplayName,
@@ -30,9 +32,11 @@ import { apiErrorMessage } from '../../api-error.js';
 import { api } from '../../api.js';
 import { CatalogArtwork, catalogMarkProps } from '../../components/CatalogArtwork.js';
 import { CraftbookToolsetSetup } from '../../components/CraftbookToolsetSetup.js';
+import { EverydayJobs } from '../../components/EverydayJobs.js';
 import { GallerySearch } from '../../components/GallerySearch.js';
 import { GezelJsonEditor } from '../../components/GezelJsonEditor.js';
 import { MarkdownField } from '../../components/MarkdownField.js';
+import { useProcessing } from '../../components/ProcessingNotice.js';
 import {
   inputValuesFromLaunch,
   paramAlternativesMessage,
@@ -450,7 +454,7 @@ export function NewTaskDialog({
   const forYouBooks = useMemo(
     () =>
       orderForYou(
-        books.filter((b) => !b.item.unavailableReason),
+        books.filter((b) => !b.item.unavailableReason && b.manifest.id !== 'review-reply-batch'),
         interests.areas,
         {
           starterIds,
@@ -634,6 +638,13 @@ export function NewTaskDialog({
         ? { kind: 'user' }
         : { kind: 'gezel', gezelId: resolvedAssigneeSel };
 
+  const processing = useProcessing(
+    assignee?.kind === 'gezel' ? gezels.find((g) => g.id === assignee.gezelId) : undefined,
+  );
+  const holdDraft = Boolean(processing.blocked && creationMode === 'one-time' && !composeMode);
+  const needsReviews =
+    selectedBookId === 'review-reply-batch' &&
+    projects.find((p) => p.id === projectId)?.projectType?.id !== 'customer-voice';
   const lenses = useMemo(() => taskLensesFor(books), [books]);
   const normalizedQuery = query.trim().toLowerCase();
   const searching = normalizedQuery.length > 0;
@@ -787,6 +798,12 @@ export function NewTaskDialog({
       // CRAFTBOOK: resolved from the catalog; embedded at create time.
       if (selectedBook) {
         const m = selectedBook.manifest;
+        if (needsReviews) {
+          setError(
+            'This plan needs a Customer Voice project with saved reviews. Choose Draft a reply to paste a review.',
+          );
+          return;
+        }
         if ((missingToolsets[m.id]?.length ?? 0) > 0) {
           setError('This plan needs its toolsets installed first — see the setup list.');
           return;
@@ -902,6 +919,26 @@ export function NewTaskDialog({
         submitting.current = true;
         setBusy(true);
         try {
+          if (m.id === 'review-reply-batch') {
+            const log = await api
+              .readProjectWorkspaceFile(projectId, 'feedback.json')
+              .catch(() => null);
+            if (!hasPendingReview(log?.content)) {
+              setError(missingReviewMessage);
+              return;
+            }
+          }
+          if (
+            !holdDraft &&
+            !(await processing.authorize(
+              `run ${planDisplayName(m)}`,
+              [
+                'Your brief, plan inputs and project context. Steps can read permitted files and share their results.',
+                ...Object.values(inputLabels),
+              ].join(' '),
+            ))
+          )
+            return;
           const created =
             creationMode === 'scheduled'
               ? await api.createTask(projectId, {
@@ -936,9 +973,11 @@ export function NewTaskDialog({
                     ? { craftbookSourceId: selectedBook.item.sourceId }
                     : {}),
                   ...(assignee ? { assignee } : {}),
-                  ...(creationMode === 'one-time' && !tonight
-                    ? { dispatchEntry: true }
-                    : { nightShift: { enabled: true }, dispatchEntry: true }),
+                  ...(holdDraft
+                    ? { status: 'draft' as const }
+                    : creationMode === 'one-time' && !tonight
+                      ? { dispatchEntry: true }
+                      : { nightShift: { enabled: true }, dispatchEntry: true }),
                   ...(Object.keys(stringified).length > 0 ? { craftbookParams: stringified } : {}),
                 });
           // Stamp invocation params as an entry-step note (best-effort),
@@ -981,6 +1020,20 @@ export function NewTaskDialog({
           "Description must be at least 40 characters — the job-to-be-done from the user's perspective. What does success look like?",
         );
         return;
+      }
+      if (creationMode === 'scheduled') {
+        try {
+          if (
+            !(await processing.authorize(
+              'schedule this task',
+              'The brief, saved inputs and permitted project files on each scheduled run.',
+            ))
+          )
+            return;
+        } catch (err) {
+          setError(apiErrorMessage(err));
+          return;
+        }
       }
       const steps: NewCraftbookStep[] = stepNames
         .split(/\n|,/)
@@ -1025,6 +1078,9 @@ export function NewTaskDialog({
     },
     [
       busy,
+      holdDraft,
+      processing,
+      needsReviews,
       step,
       creationMode,
       launchMode,
@@ -1078,7 +1134,11 @@ export function NewTaskDialog({
   // configure pane must not flash the blank-task form in the meantime.
   const pendingBook = Boolean(selectedBookId && (!selectedBook || !booksLoaded));
   const createDisabled =
-    busy || inputBusy || pendingBook || (selectedBook !== null && selectedNeeds.length > 0);
+    busy ||
+    needsReviews ||
+    inputBusy ||
+    pendingBook ||
+    (selectedBook !== null && selectedNeeds.length > 0);
   // A host that cannot run work in the background (a phone) refuses Night
   // Shift tasks outright, so Tonight would only lead to an error there.
   const offerTonight =
@@ -1169,6 +1229,7 @@ export function NewTaskDialog({
         <Dialog.Content
           className={`gz-npd gz-ntd gz-npd-step-${step}${compactLaunch ? ' gz-ntd-quick' : ''}`}
         >
+          {processing.dialog}
           <form onSubmit={handleSubmit} style={{ display: 'contents' }}>
             {step === 'pick' ? (
               <>
@@ -1273,6 +1334,16 @@ export function NewTaskDialog({
                     })}
                   </nav>
                   <div className="gz-npd-gallery" role="radiogroup" aria-label="Task type">
+                    {!composeMode && creationMode === 'one-time' && (
+                      <EverydayJobs
+                        projectId={projectId}
+                        query={query}
+                        onCreated={(task) => {
+                          void onCreated?.(task);
+                          onClose();
+                        }}
+                      />
+                    )}
                     {generalMatches && !composeMode && (
                       <section className="gz-npd-section">
                         <div className="gz-npd-section-head">
@@ -1459,6 +1530,23 @@ export function NewTaskDialog({
                   <div className="gz-npd-setup" hidden={pendingBook}>
                     {!selectedBook && !pendingBook && (
                       <p className="gz-npd-brief-lede">{modeCopy.generalDescription}</p>
+                    )}
+                    {needsReviews && (
+                      <>
+                        <p>
+                          For saved reviews, open a Customer Voice project. For one review, paste it
+                          into a draft.
+                        </p>
+                        <EverydayJobs
+                          projectId={projectId}
+                          query="reply"
+                          limit={1}
+                          onCreated={(task) => {
+                            void onCreated?.(task);
+                            onClose();
+                          }}
+                        />
+                      </>
                     )}
                     <div className="gz-npd-pane-form">
                       {composeMode && selectedBook ? (
@@ -1671,20 +1759,25 @@ export function NewTaskDialog({
                     <p className="gz-npd-footnote gz-ntd-launch-hint">{pullHint}</p>
                   ) : (
                     <p className="gz-npd-footnote">
-                      {composeMode
-                        ? 'Nothing runs yet. It attaches to your message and starts when you send.'
-                        : creationMode === 'one-time' && selectedBook
-                          ? offerTonight
-                            ? 'Gezel can make this now or during the next Night Shift.'
-                            : 'Gezel starts on this as soon as you press Start now.'
-                          : modeCopy.footnote}
+                      {processing.notice}
+                      {holdDraft
+                        ? `Save your draft, then choose “${processing.blocked}” to continue.`
+                        : needsReviews
+                          ? 'Saved reviews required.'
+                          : composeMode
+                            ? 'Nothing runs yet. It attaches to your message and starts when you send.'
+                            : creationMode === 'one-time' && selectedBook
+                              ? offerTonight
+                                ? 'Gezel can make this now or during the next Night Shift.'
+                                : 'Gezel starts on this as soon as you press Start now.'
+                              : modeCopy.footnote}
                     </p>
                   )}
                   <Dialog.Actions>
                     <button type="button" onClick={onClose} disabled={busy}>
                       Cancel
                     </button>
-                    {offerTonight && (
+                    {!holdDraft && offerTonight && (
                       // Not a submit key: implicit submission (Enter in any
                       // field) clicks the first one, and that must be Start
                       // now. Tonight goes through the same submit, flagged
@@ -1705,15 +1798,17 @@ export function NewTaskDialog({
                       </button>
                     )}
                     <button type="submit" className="primary" disabled={createDisabled}>
-                      {composeMode
-                        ? 'Use in chat'
-                        : busy
-                          ? creationMode === 'one-time' && selectedBook
-                            ? 'Starting…'
-                            : 'Creating…'
-                          : creationMode === 'one-time' && selectedBook
-                            ? 'Start now'
-                            : modeCopy.submitLabel}
+                      {holdDraft
+                        ? 'Save draft'
+                        : composeMode
+                          ? 'Use in chat'
+                          : busy
+                            ? creationMode === 'one-time' && selectedBook
+                              ? 'Starting…'
+                              : 'Creating…'
+                            : creationMode === 'one-time' && selectedBook
+                              ? 'Start now'
+                              : modeCopy.submitLabel}
                     </button>
                   </Dialog.Actions>
                 </div>

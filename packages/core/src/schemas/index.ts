@@ -110,3 +110,4 @@ export * from './lookout.js';
 export * from './web-pages.js';
 export * from './prompt-connectors.js';
 export * from './kept-local.js';
+export * from './result-report.js';

@@ -4,6 +4,7 @@
  * buffered GET responses retry transient connection failures at most three
  * times with the original caller signal. Mutations and streams never retry.
  */
+import type { ResultReport } from '@bendyline/gezel';
 import { GezelApiError, describeTransportError } from './api-error.js';
 import { withReadTransportRetry } from './read-retry.js';
 export { GezelApiError, apiErrorMessage } from './api-error.js';
@@ -1202,6 +1203,13 @@ export class GezelClient {
    */
   warmSessionCache(sessionId: string): Promise<{ ok: boolean; sessionId: string }> {
     return this.request('POST', '/api/cache/warm', { sessionId });
+  }
+
+  resultReportDrafts(): Promise<ResultReport[]> {
+    return this.request('GET', '/api/system/result-reports');
+  }
+  saveResultReportDrafts(drafts: ResultReport[]): Promise<{ ok: true }> {
+    return this.request('PUT', '/api/system/result-reports', { drafts });
   }
 
   getConfig(): Promise<ConfigResponse> {

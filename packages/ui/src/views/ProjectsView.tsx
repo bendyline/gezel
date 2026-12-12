@@ -404,11 +404,11 @@ function projectTabIsVisible(
 // side can be squeezed to nothing.
 // v1 values were written while the CSS grid used unsupported multiplication,
 // so dragging appeared to do nothing and the stored number did not represent
-// a choice the user could see. Start v2 at the real 42% default.
+// a choice the user could see. Explicit sizes still take precedence.
 const OUTPUT_FRACTION_STORAGE_KEY = 'gezel:project-output-fraction:v2';
 const MIN_OUTPUT_FRACTION = 0.18;
 const MAX_OUTPUT_FRACTION = 0.7;
-const DEFAULT_OUTPUT_FRACTION = 0.42;
+const DEFAULT_OUTPUT_FRACTION = 0.62;
 
 function clampOutputFraction(f: number): number {
   if (!Number.isFinite(f)) return DEFAULT_OUTPUT_FRACTION;
@@ -2795,6 +2795,37 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
               )}
             </div>
 
+            {fileTab && (
+              <fieldset className="gz-tray project-files-switch" aria-label="File location">
+                {(['artifacts', 'workspace'] as const).map(
+                  (location) =>
+                    supportsProjectSection(location) &&
+                    (projectTabIsVisible(selected, location, { debugMode }) ||
+                      location === tab) && (
+                      <button
+                        key={location}
+                        type="button"
+                        className="gz-key"
+                        aria-pressed={tab === location}
+                        onClick={() => setTab(location)}
+                      >
+                        {location === 'artifacts' ? 'Results' : 'My source files'}
+                      </button>
+                    ),
+                )}
+                <button
+                  type="button"
+                  className="gz-key"
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent('gezel:navigate', { detail: { view: 'documents' } }),
+                    )
+                  }
+                >
+                  Shared documents
+                </button>
+              </fieldset>
+            )}
             <div
               ref={projectBodyRef}
               className={`project-body${showOutputBeside ? ' has-output' : ''}${

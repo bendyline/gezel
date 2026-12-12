@@ -1,6 +1,5 @@
 /* Shared by desktop projects and the native foreground shell. Section names
-   show whenever they fit; a narrower row drops to icons (FittedTabsList)
-   rather than hiding sections behind a horizontal scroll. */
+   stay visible on narrow layouts. More reveals specialist views. */
 .project-section-tabs {
   flex: 1 1 auto;
   min-width: 0;
@@ -77,4 +76,38 @@
   justify-content: center;
   min-width: max(1.5rem, 24px);
   padding-inline: 0.55rem;
+}
+.project-section-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.project-section-tabs > :first-child {
+  min-width: 0;
+}
+.project-section-tabs .gz-tabs-list {
+  scroll-padding-inline: 4px;
+}
+.project-section-tabs.is-compact .gz-tabs-trigger {
+  padding: 6px;
+  min-height: 44px;
+}
+.project-section-tabs.is-compact > .gz-key {
+  padding: 6px;
+  min-height: 44px;
+}
+.project-files-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+.project-files-switch button {
+  white-space: normal;
+  height: auto;
+}
+@media (any-pointer: coarse) {
+  .project-files-switch button {
+    min-height: 44px;
+  }
 }

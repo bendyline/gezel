@@ -428,7 +428,7 @@ describe('/api/projects/:id/connectors', () => {
   // A consent scope is a standing permission on the connection, so the hold is
   // what stops an unattended run. It keyed on the night shift alone, and a
   // daytime scheduled task's commit went straight out.
-  it("holds a gezel's commit unless the person started the turn", async () => {
+  it('holds an outgoing action even when the person started the turn', async () => {
     const binding = await bind();
     const gezel = await svc.context.store.createGezel({ name: 'Rosa', role: 'Writer' });
     const sessionToken = svc.context.tokenStore.issueSession({
@@ -464,12 +464,12 @@ describe('/api/projects/:id/connectors', () => {
       const unattended = await commitAsSession(await draft());
       expect(unattended).toMatchObject({ status: 200, body: { status: 'held-for-approval' } });
       expect(upstream.committed).toEqual([]);
-      expect(turn).toHaveBeenCalledWith('attend-1');
+      expect(turn).not.toHaveBeenCalled();
 
       turn.mockReturnValue(true);
       const asked = await commitAsSession(await draft());
-      expect(asked).toMatchObject({ status: 200, body: { status: 'committed' } });
-      expect(upstream.committed).toHaveLength(1);
+      expect(asked).toMatchObject({ status: 200, body: { status: 'held-for-approval' } });
+      expect(upstream.committed).toHaveLength(0);
     } finally {
       turn.mockRestore();
       await svc.context.store.writeConfig({ securityPolicy: priorPolicy });

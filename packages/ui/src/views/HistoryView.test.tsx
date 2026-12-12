@@ -170,6 +170,8 @@ describe('HistoryView', () => {
     expect(within(detail).getAllByText('Maya').length).toBeGreaterThan(0);
     expect(within(detail).getByText('Reasoning effort')).toBeVisible();
     expect(within(detail).getByText('Yes')).toBeVisible();
+    expect(within(detail).getByText('Record reference')).not.toBeVisible();
+    fireEvent.click(within(detail).getByText('Record ID'));
     expect(within(detail).getByText('Record reference')).toBeVisible();
     expect(within(detail).getByText('e-99')).toBeVisible();
     expect(within(detail).queryByText('"entryType"')).not.toBeInTheDocument();

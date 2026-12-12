@@ -168,6 +168,32 @@ describe('ChatComposer keyboard hints', () => {
     );
   });
 
+  it('previews the pinned AI destination and keeps the draft when declined', async () => {
+    vi.mocked(api.getChatSession).mockResolvedValue({
+      providerName: 'openai',
+      model: 'example',
+    } as never);
+    try {
+      render(
+        <ChatComposer
+          gezelId="tomas"
+          gezelName="Tomas"
+          projectId="default"
+          sessionId="session-1"
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Fill draft' }));
+      pressSendShortcut();
+      expect(await screen.findByText('Allow this request?')).toBeVisible();
+      expect(screen.getByText('OpenAI · example')).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByText('Allow this request?')).toBeNull());
+      expect(screen.getByTestId('editor-draft')).toHaveTextContent('Hello from the test');
+      expect(api.sendToChatSession).not.toHaveBeenCalled();
+    } finally {
+      vi.mocked(api.getChatSession).mockResolvedValue({ providerName: 'android-mlkit' } as never);
+    }
+  });
   it('sends on Enter and leaves Shift+Enter to the editor', async () => {
     vi.mocked(api.sendToChatSession).mockResolvedValue(undefined as never);
     render(

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as Tabs from '../primitives/Tabs.js';
 import { type FittedTabMenu, FittedTabsList } from './FittedTabsList.js';
 import type { SectionIconName } from './SectionIcon.js';
@@ -27,6 +27,19 @@ export function ProjectSectionTabs({
   onPreload?: (value: string) => void;
   compact?: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const work =
+    items.find((i) => i.value === 'output') ??
+    items.find((i) => i.value === 'map') ??
+    items.find((i) => i.value === 'tasks');
+  const files = items.filter((i) => ['workspace', 'artifacts'].includes(i.value));
+  const file =
+    files.find((i) => i.value === value) ?? files.find((i) => i.value === 'artifacts') ?? files[0];
+  const ask = items.find((i) => i.value === 'chat');
+  const main = [work, file, ask].filter((i): i is ProjectSectionTab => !!i);
+  const other = items.filter((i) => !main.includes(i) && !files.includes(i));
+  const selected = other.find((i) => i.value === value);
+  const visible = [...main, ...(expanded ? other : selected ? [selected] : [])];
   const listRef = useRef<HTMLDivElement>(null);
   // Icons fit the row in every layout we ship, but a phone holding every
   // optional section can still overflow; keep the current tab in view then.
@@ -44,9 +57,33 @@ export function ProjectSectionTabs({
           ariaLabel="Project sections"
           value={value}
           onPreload={onPreload}
-          items={items.map((item) => ({ ...item, testId: `project-tab-${item.value}` }))}
+          keepLabels
+          items={visible.map((item) => ({
+            ...item,
+            label:
+              item === work
+                ? item.value === 'map' && item.label !== 'Overview'
+                  ? item.label
+                  : 'Work'
+                : item === file
+                  ? 'Files'
+                  : item === ask
+                    ? 'Ask'
+                    : item.label,
+            testId: `project-tab-${item.value}`,
+          }))}
         />
       </Tabs.Root>
+      {other.length > 0 && (
+        <button
+          className="gz-key"
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? 'Less' : 'More'}
+        </button>
+      )}
     </div>
   );
 }

@@ -41,6 +41,7 @@ export function BackupRestoreDialog() {
   const [plan, setPlan] = useState<BackupPlan | null>(null);
   const [review, setReview] = useState<RestoreReview | null>(null);
   const [replace, setReplace] = useState<Set<string>>(new Set());
+  const [reviewed, setReviewed] = useState('');
   const [restoreSettings, setRestoreSettings] = useState(false);
   const [skipDocuments, setSkipDocuments] = useState(false);
   const [excludeWorkspaces, setExcludeWorkspaces] = useState(false);
@@ -62,6 +63,7 @@ export function BackupRestoreDialog() {
     if (pendingReview.current) void api.cancelRestore(pendingReview.current).catch(() => {});
     pendingReview.current = null;
     setPlan(null);
+    setReviewed('');
     setReview(null);
     setReplace(new Set());
     setRestoreSettings(false);
@@ -226,6 +228,21 @@ export function BackupRestoreDialog() {
   const restorable =
     addable.length + replace.size + (restoreSettings && settingsItems.length > 0 ? 1 : 0);
 
+  const replacementKey = JSON.stringify([
+    review?.restoreId,
+    Array.from(replace),
+    restoreSettings,
+    skipDocuments,
+  ]);
+  const reviewChanges = (replace.size > 0 || restoreSettings) && reviewed !== replacementKey;
+  const reviewSummary = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!reviewed || reviewed !== replacementKey) return;
+    // On a phone the last checkbox can be a screen below the summary.
+    // Bring the exact list and the replacement count back before confirmation.
+    reviewSummary.current?.focus({ preventScroll: true });
+    reviewSummary.current?.scrollIntoView?.({ block: 'start' });
+  }, [reviewed, replacementKey]);
   const startRestore = async () => {
     if (busy || !review) return;
     setBusy(true);
@@ -385,6 +402,25 @@ export function BackupRestoreDialog() {
                 )}
                 {review && (
                   <>
+                    <div ref={reviewSummary} tabIndex={-1}>
+                      <output>
+                        {addable.length} to add · {replace.size} to replace ·{' '}
+                        {conflicts.length - replace.size} existing items kept.{' '}
+                        {restoreSettings ? 'Settings will change.' : 'Settings stay the same.'}
+                      </output>
+                      {!reviewChanges && (replace.size > 0 || restoreSettings) && (
+                        <p role="alert">
+                          Confirm replacement of{' '}
+                          {[
+                            ...contentItems
+                              .filter((item) => replace.has(`${item.kind}:${item.id}`))
+                              .map((item) => item.label),
+                            ...(restoreSettings ? ['settings'] : []),
+                          ].join(', ')}
+                          . This overwrites the current copies.
+                        </p>
+                      )}
+                    </div>
                     <ul className="storage-list">
                       {contentItems.map((item) => (
                         <li key={`${item.kind}:${item.id}`}>
@@ -510,14 +546,17 @@ export function BackupRestoreDialog() {
                   }
                   onClick={(event) => {
                     event.preventDefault();
-                    if (review) void startRestore();
+                    if (review && reviewChanges) setReviewed(replacementKey);
+                    else if (review) void startRestore();
                     else void pickRestoreFile();
                   }}
                 >
                   {busy
                     ? 'Working…'
                     : review
-                      ? `Restore ${restorable} item(s)`
+                      ? reviewChanges
+                        ? 'Review replacements'
+                        : `Restore ${restorable} item(s)`
                       : 'Choose a backup file…'}
                 </button>
               </AlertDialog.Action>

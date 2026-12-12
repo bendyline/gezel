@@ -52,9 +52,11 @@ import {
   expandStepDeliverable,
   explicitStepJump,
   gateHandoffNoteText,
+  hasPendingReview,
   isEngagementAllowed,
   isOutcomeTask,
   isScheduleHost,
+  missingReviewMessage,
   nightShiftDayKey,
   normalizeScriptRefs,
   normalizeStepGate,
@@ -1028,6 +1030,16 @@ export class TaskManager {
    * exercise task mechanics without caring about the description
    * requirement don't have to thread boilerplate through every scenario.
    */
+  private async requireReviews(projectId: string) {
+    const project = await this.store.getProject(projectId);
+    if (
+      project?.projectType?.id !== 'customer-voice' ||
+      !hasPendingReview(
+        await this.store.readProjectWorkspaceFile(projectId, 'feedback.json').catch(() => null),
+      )
+    )
+      throw new Error(missingReviewMessage);
+  }
   async create(
     projectId: string,
     input: Omit<CreateTaskRequest, 'description'> & { description?: string },
@@ -1074,6 +1086,8 @@ export class TaskManager {
   ): Promise<Task> {
     const project = await this.store.getProject(projectId);
     if (!project) throw new Error(`project ${projectId} not found`);
+    if (input.craftbookId === 'review-reply-batch' && input.status !== 'draft')
+      await this.requireReviews(projectId);
     const num = await this.store.nextProjectTaskNum(projectId);
     const now = nowIso();
     // A draft is created inert — no entry-step activation, no role
@@ -1864,6 +1878,12 @@ export class TaskManager {
     if (task.status !== 'draft') {
       throw new Error(`task ${task.ref}: only a draft can be activated (status is ${task.status})`);
     }
+    if (
+      task.sourceCraftbookIds?.some(
+        (s) => s.role === 'main' && s.catalogId === 'review-reply-batch',
+      )
+    )
+      await this.requireReviews(projectId);
     const curatedBook = task.sourceCraftbookIds?.some((s) => s.role === 'main') ?? false;
     if (!opts.force && !curatedBook) {
       const problems = planGuardrails(summarizePlanDocument(task));

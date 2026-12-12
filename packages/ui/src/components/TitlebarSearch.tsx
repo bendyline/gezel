@@ -2,10 +2,16 @@ import type { UnifiedSearchResult } from '@bendyline/gezel';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Popover } from '../primitives/index.js';
+import { runtimeCapabilities } from '../runtime-capabilities.js';
+import type { SavedWork } from '../views/home/RecentWork.js';
+import { JobBrief } from './EverydayJobs.js';
 import { SearchPalette } from './SearchPalette.js';
-import { runNavActions } from './nav-actions.js';
+import { type EverydayJob, jobs } from './everyday-jobs.js';
+import { navigateToTab, openSavedResult, runNavActions } from './nav-actions.js';
+import { everydayGroups } from './search-everyday.js';
 import { type SearchGroup, flattenGroups, groupResults, resultToActions } from './search-nav.js';
 import { openSearchResults, preloadSearchResults } from './search-results-open.js';
+import { useInterests } from './useInterests.js';
 
 type SearchMode = 'search' | 'quick-open';
 
@@ -67,9 +73,36 @@ export function TitlebarSearch({ compact = false }: { compact?: boolean }) {
     if (compactSearchActive) focusInput();
   }, [compactSearchActive, focusInput]);
 
+  const [saved, setSaved] = useState<SavedWork[]>([]);
+  const [job, setJob] = useState<EverydayJob>();
+  const { areas } = useInterests();
+  const full = paletteOpen && modeRef.current !== 'quick-open' && runtimeCapabilities().tasks;
+  useEffect(() => {
+    if (!full || !runtimeCapabilities().taskOutputs) return;
+    const ctrl = new AbortController();
+    const read = async () => {
+      const [{ recentWork }, { projects }] = await Promise.all([
+        import('../views/home/RecentWork.js'),
+        api.listProjects(),
+      ]);
+      if (ctrl.signal.aborted) return;
+      const recent = await recentWork(12, projects, ctrl.signal, 16);
+      if (!ctrl.signal.aborted) setSaved(recent.saved);
+    };
+    void read().catch(() => {
+      /* Ordinary search remains available. */
+    });
+    return () => {
+      ctrl.abort();
+      setSaved([]);
+    };
+  }, [full]);
   const groups: SearchGroup[] = useMemo(
-    () => groupResults(results, { perGroupLimit: PER_GROUP_LIMIT }),
-    [results],
+    () =>
+      full
+        ? everydayGroups(resultsQuery, results, saved, areas, PER_GROUP_LIMIT)
+        : groupResults(results, { perGroupLimit: PER_GROUP_LIMIT }),
+    [results, full, resultsQuery, saved, areas],
   );
   const flat = useMemo(() => flattenGroups(groups), [groups]);
 
@@ -173,10 +206,17 @@ export function TitlebarSearch({ compact = false }: { compact?: boolean }) {
 
   const pick = useCallback(
     (result: UnifiedSearchResult) => {
-      runNavActions(resultToActions(result));
+      const choice = result.kind === 'task' && jobs.find((j) => result.id === `brief:${j.title}`);
+      const row =
+        result.kind === 'file' &&
+        result.id.startsWith('saved:') &&
+        saved[Number(result.id.slice(6))];
+      if (choice) setJob(choice);
+      else if (row) openSavedResult(row.project.id, row.file, { hideOutput: true });
+      else runNavActions(resultToActions(result));
       reset();
     },
-    [reset],
+    [reset, saved],
   );
 
   const onInputKeyDown = useCallback(
@@ -213,112 +253,127 @@ export function TitlebarSearch({ compact = false }: { compact?: boolean }) {
   );
 
   return (
-    <Popover.Root open={paletteOpen} onOpenChange={(next) => (next ? setOpen(true) : dismiss())}>
-      <Popover.Anchor asChild>
-        {compact && !compactSearchActive ? (
-          <button
-            type="button"
-            className="titlebar-search-trigger"
-            aria-label="Search"
-            title="Search"
-            onClick={() => {
-              modeRef.current = 'search';
-              window.dispatchEvent(new CustomEvent('gezel:close-header-popovers'));
-              setCompactSearchActive(true);
+    <>
+      {job && (
+        <JobBrief
+          job={job}
+          projectId="default"
+          close={() => setJob(undefined)}
+          created={(task) => {
+            setJob(undefined);
+            navigateToTab({ kind: 'task', ref: task.ref });
+          }}
+        />
+      )}
+      <Popover.Root open={paletteOpen} onOpenChange={(next) => (next ? setOpen(true) : dismiss())}>
+        <Popover.Anchor asChild>
+          {compact && !compactSearchActive ? (
+            <button
+              type="button"
+              className="titlebar-search-trigger"
+              aria-label="Search"
+              title="Search"
+              onClick={() => {
+                modeRef.current = 'search';
+                window.dispatchEvent(new CustomEvent('gezel:close-header-popovers'));
+                setCompactSearchActive(true);
+              }}
+            >
+              <SearchIcon className="titlebar-search-trigger-icon" />
+            </button>
+          ) : (
+            <div
+              ref={wellRef}
+              className="titlebar-search"
+              data-testid="titlebar-search"
+              data-compact-search={compact ? 'active' : undefined}
+            >
+              <SearchIcon />
+              <input
+                ref={inputRef}
+                type="text"
+                className="titlebar-search-input"
+                data-testid="titlebar-search-input"
+                placeholder="Search projects, files, docs…"
+                aria-label="Search"
+                aria-keyshortcuts={shortcut.aria}
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={paletteOpen}
+                aria-controls={paletteOpen && flat.length > 0 ? resultsId : undefined}
+                aria-activedescendant={
+                  paletteOpen && flat[activeIndex]
+                    ? `${resultsId}-option-${activeIndex}`
+                    : undefined
+                }
+                value={query}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={onInputKeyDown}
+                onFocus={() => {
+                  window.dispatchEvent(new CustomEvent('gezel:close-header-popovers'));
+                  preloadSearchResults();
+                  if (query.trim() && results.length > 0) setOpen(true);
+                }}
+              />
+              {!compact && query === '' && (
+                <span className="titlebar-search-shortcut" aria-hidden="true">
+                  {shortcut.label}
+                </span>
+              )}
+              {compact && (
+                <button
+                  type="button"
+                  className="titlebar-search-close"
+                  aria-label="Close search"
+                  title="Close search"
+                  onClick={reset}
+                >
+                  <SearchCloseIcon />
+                </button>
+              )}
+            </div>
+          )}
+        </Popover.Anchor>
+        {query.trim().length > 0 ? (
+          <Popover.Content
+            className="search-palette-popover"
+            // Pinned to the well's left edge, never centered on it. The search
+            // well is the header's only shrinkable child, so every status pill
+            // that expands or collapses changes its width — and a centered
+            // palette slid sideways by half that delta while the user was
+            // reading it. The left edge is the one stable coordinate.
+            align="start"
+            sideOffset={6}
+            // Keep keyboard focus in the input while the user arrows the list.
+            onOpenAutoFocus={(e) => e.preventDefault()}
+            // A click back into the well edits the query; it is not a dismissal.
+            onInteractOutside={(e) => {
+              if (wellRef.current?.contains(e.target as Node)) e.preventDefault();
             }}
           >
-            <SearchIcon className="titlebar-search-trigger-icon" />
-          </button>
-        ) : (
-          <div
-            ref={wellRef}
-            className="titlebar-search"
-            data-testid="titlebar-search"
-            data-compact-search={compact ? 'active' : undefined}
-          >
-            <SearchIcon />
-            <input
-              ref={inputRef}
-              type="text"
-              className="titlebar-search-input"
-              data-testid="titlebar-search-input"
-              placeholder="Search projects, files, docs…"
-              aria-label="Search"
-              aria-keyshortcuts={shortcut.aria}
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded={paletteOpen}
-              aria-controls={paletteOpen && flat.length > 0 ? resultsId : undefined}
-              aria-activedescendant={
-                paletteOpen && flat[activeIndex] ? `${resultsId}-option-${activeIndex}` : undefined
-              }
-              value={query}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={onInputKeyDown}
-              onFocus={() => {
-                window.dispatchEvent(new CustomEvent('gezel:close-header-popovers'));
-                preloadSearchResults();
-                if (query.trim() && results.length > 0) setOpen(true);
+            <SearchPalette
+              id={resultsId}
+              groups={groups}
+              query={resultsQuery}
+              activeIndex={activeIndex}
+              loading={loading}
+              failed={failed}
+              sourcesIncomplete={sourcesIncomplete}
+              onPick={pick}
+              onHover={setActiveIndex}
+              onSeeAll={() => {
+                const q = query.trim();
+                if (!q) return;
+                reset();
+                openSearchResults(q);
               }}
             />
-            {!compact && query === '' && (
-              <span className="titlebar-search-shortcut" aria-hidden="true">
-                {shortcut.label}
-              </span>
-            )}
-            {compact && (
-              <button
-                type="button"
-                className="titlebar-search-close"
-                aria-label="Close search"
-                title="Close search"
-                onClick={reset}
-              >
-                <SearchCloseIcon />
-              </button>
-            )}
-          </div>
-        )}
-      </Popover.Anchor>
-      {query.trim().length > 0 ? (
-        <Popover.Content
-          className="search-palette-popover"
-          // Pinned to the well's left edge, never centered on it. The search
-          // well is the header's only shrinkable child, so every status pill
-          // that expands or collapses changes its width — and a centered
-          // palette slid sideways by half that delta while the user was
-          // reading it. The left edge is the one stable coordinate.
-          align="start"
-          sideOffset={6}
-          // Keep keyboard focus in the input while the user arrows the list.
-          onOpenAutoFocus={(e) => e.preventDefault()}
-          // A click back into the well edits the query; it is not a dismissal.
-          onInteractOutside={(e) => {
-            if (wellRef.current?.contains(e.target as Node)) e.preventDefault();
-          }}
-        >
-          <SearchPalette
-            id={resultsId}
-            groups={groups}
-            query={resultsQuery}
-            activeIndex={activeIndex}
-            loading={loading}
-            failed={failed}
-            sourcesIncomplete={sourcesIncomplete}
-            onPick={pick}
-            onHover={setActiveIndex}
-            onSeeAll={() => {
-              const q = query.trim();
-              if (!q) return;
-              reset();
-              openSearchResults(q);
-            }}
-          />
-        </Popover.Content>
-      ) : null}
-    </Popover.Root>
+          </Popover.Content>
+        ) : null}
+      </Popover.Root>
+    </>
   );
 }
 

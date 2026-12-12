@@ -36,6 +36,47 @@ function result(name: string, output: unknown = { ok: true }): ScriptRun {
   };
 }
 describe('portable foreground lifecycle execution', () => {
+  it('retains blocked drafts across reopen and starts once after setup', async () => {
+    const { store, input, options } = await fixture();
+    const draft = await store.createTask('default', {
+      ...input,
+      status: 'draft',
+      steps: [{ name: 'Draft' }],
+    });
+    const runStep = vi.fn(async () => {});
+    const checkReady = vi.fn(async () => {}).mockRejectedValueOnce(new Error('Set up AI'));
+    const runner = new PortableTaskRunner({ store, runStep, checkReady });
+    await expect(runner.run(draft.ref, false, true)).rejects.toThrow('Set up AI');
+    expect(await new PortableStore(options).getTask(draft.ref)).toMatchObject({
+      status: 'draft',
+      description: input.description,
+    });
+    expect(runStep).not.toHaveBeenCalled();
+    const attempts = await Promise.allSettled([
+      runner.run(draft.ref, false, true),
+      runner.run(draft.ref, false, true),
+    ]);
+    expect(attempts.map((a) => a.status)).toEqual(['fulfilled', 'rejected']);
+    await idle(runner);
+    expect(runStep).toHaveBeenCalledOnce();
+  });
+  it('does not dispatch when saving the launch receipt fails', async () => {
+    const { store, input } = await fixture();
+    const draft = await store.createTask('default', {
+      ...input,
+      status: 'draft',
+      steps: [{ name: 'Draft' }],
+    });
+    const runStep = vi.fn(async () => {});
+    const runner = new PortableTaskRunner({ store, runStep });
+    await expect(
+      runner.run(draft.ref, false, true, async () => {
+        throw new Error('Storage full');
+      }),
+    ).rejects.toThrow('Storage full');
+    expect((await store.getTask(draft.ref))?.status).toBe('paused');
+    expect(runStep).not.toHaveBeenCalled();
+  });
   it.each(['paused', 'canceled'] as const)(
     'stops execution even if saving %s fails, and leaves interrupted work recoverable',
     async (status) => {

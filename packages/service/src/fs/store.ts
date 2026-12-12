@@ -1,3 +1,4 @@
+import { ReportDraftsSchema, type ResultReport } from '@bendyline/gezel';
 import { pendingQuestions, sortQuestionsNewestFirst } from '@bendyline/gezel';
 import {
   HttpStatusError,
@@ -412,6 +413,22 @@ export class ProjectDeleteError extends Error {
 
 export class Store {
   private readonly config: ConfigStore;
+
+  async resultReportDrafts(): Promise<ResultReport[]> {
+    const data = await readFile(join(this.home, 'result-report-drafts.json'), 'utf8').catch(
+      (error) => {
+        if (error.code === 'ENOENT') return '[]';
+        throw error;
+      },
+    );
+    return ReportDraftsSchema.parse(JSON.parse(data));
+  }
+  async saveResultReportDrafts(drafts: ResultReport[]) {
+    await writeFileAtomic(
+      join(this.home, 'result-report-drafts.json'),
+      JSON.stringify(ReportDraftsSchema.parse(drafts)),
+    );
+  }
   readConfig(): Promise<GezelConfig> {
     return this.config.readConfig();
   }

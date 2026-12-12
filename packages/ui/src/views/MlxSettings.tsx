@@ -176,7 +176,13 @@ export function MlxSettings({ config, onConfigChanged }: Props) {
 
         <div className="new-row" style={{ marginTop: '0.75rem', alignItems: 'center' }}>
           <span className="muted small">Status:</span>
-          <span className="gz-status-pill gz-status-pill--ok">ready</span>
+          <span className="gz-status-pill">
+            {workerModel
+              ? 'Model installed'
+              : installed.length
+                ? 'Choose a model'
+                : 'No model installed'}
+          </span>
         </div>
 
         {!IS_APPLE_SILICON && (

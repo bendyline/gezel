@@ -331,7 +331,7 @@ function engineDisabled(engine: AudioEngineHealth | undefined): boolean {
 
 function EngineStatusPill({ engine }: { engine: AudioEngineHealth }) {
   if (engine.status === 'ok') {
-    return <span className="gz-status-pill gz-status-pill--ok">Ready</span>;
+    return <span className="gz-status-pill gz-status-pill--ok">Ready for audio</span>;
   }
   if (engine.status === 'no-model') {
     return <span className="gz-status-pill gz-status-pill--warn">No model</span>;

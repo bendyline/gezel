@@ -113,6 +113,8 @@ function openTaskView() {
 
 describe('TaskDetail', () => {
   beforeEach(() => {
+    vi.mocked(api.testProvider).mockResolvedValue({ ok: true, modelCount: 1 } as never);
+    vi.mocked(api.getConfig).mockResolvedValue({ provider: 'android-mlkit' } as never);
     vi.mocked(api.listTaskNotes).mockResolvedValue({ notes: [NOTE] } as never);
     vi.mocked(api.listTaskSessions).mockResolvedValue({ sessions: [] } as never);
     vi.mocked(api.listTaskChildren).mockResolvedValue({ tasks: [] } as never);
@@ -140,16 +142,24 @@ describe('TaskDetail', () => {
     const previous = window.__GEZEL__;
     window.__GEZEL__ = { token: 'test', capabilities: OFFLINE_RUNTIME_CAPABILITIES };
     try {
-      render(<TaskDetail task={TASK} gezels={GEZELS} projectName="Alpha" onChanged={vi.fn()} />);
+      render(
+        <TaskDetail
+          task={{ ...TASK, foregroundState: 'idle' }}
+          gezels={GEZELS}
+          projectName="Alpha"
+          onChanged={vi.fn()}
+        />,
+      );
       openTaskView();
       await screen.findByText('Initial findings.');
       expect(screen.getByRole('button', { name: 'Post note' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Edit note' })).toBeInTheDocument();
       expect(screen.getByTitle('Remove this note')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Details' }));
       expect(screen.getAllByRole('combobox').length).toBeGreaterThan(0);
       expect(api.listTaskChildren).not.toHaveBeenCalled();
       vi.mocked(api.retryTask).mockResolvedValue({ task: TASK, dispatched: true } as never);
-      fireEvent.click(screen.getByRole('button', { name: 'Run step' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
       await waitFor(() => expect(api.retryTask).toHaveBeenCalledWith('pj-alpha', 42));
     } finally {
       window.__GEZEL__ = previous;
@@ -158,6 +168,8 @@ describe('TaskDetail', () => {
 
   it('renders the header with ref, project name, and title', async () => {
     render(<TaskDetail task={TASK} gezels={GEZELS} projectName="Alpha" onChanged={vi.fn()} />);
+    expect(screen.queryByText('pj-alpha/42')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText('pj-alpha/42')).toBeInTheDocument();
     expect(screen.getByText('Alpha')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Bake bread' })).toBeInTheDocument();
@@ -272,6 +284,7 @@ describe('TaskDetail', () => {
     const onChanged = vi.fn();
     render(<TaskDetail task={TASK} gezels={GEZELS} projectName="Alpha" onChanged={onChanged} />);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const group = screen.getByRole('radiogroup', { name: 'Task status' });
     expect(within(group).getByRole('radio', { name: 'Active' })).toHaveAttribute(
       'aria-checked',
@@ -294,6 +307,7 @@ describe('TaskDetail', () => {
       <TaskDetail task={systemTask} gezels={GEZELS} projectName="Alpha" onChanged={vi.fn()} />,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const group = screen.getByRole('radiogroup', { name: 'Task status' });
     expect(
       within(group)
@@ -361,6 +375,7 @@ describe('TaskDetail', () => {
     vi.mocked(api.setTaskAssignee).mockResolvedValue({ ...TASK } as never);
     render(<TaskDetail task={TASK} gezels={GEZELS} projectName="Alpha" onChanged={vi.fn()} />);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const selects = screen.getAllByTestId('mock-select');
     const assigneeSelect = selects.find(
       (el) => within(el).queryByRole('option', { name: 'You' }) !== null,
@@ -386,6 +401,7 @@ describe('TaskDetail', () => {
       <TaskDetail task={systemTask} gezels={GEZELS} projectName="Alpha" onChanged={vi.fn()} />,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText('Noor')).toBeInTheDocument();
     expect(screen.getByText('· system-run')).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'You' })).not.toBeInTheDocument();
@@ -494,7 +510,7 @@ describe('TaskDetail', () => {
     const onChanged = vi.fn();
     render(<TaskDetail task={draft} gezels={GEZELS} projectName="Alpha" onChanged={onChanged} />);
 
-    expect(screen.getByText('ready')).toBeInTheDocument();
+    expect(screen.getByText('Draft saved')).toBeInTheDocument();
     const start = screen.getByRole('button', { name: 'Start task' });
     // Curated recipes skip the readiness warnings a hand-authored plan gets.
     expect(start).not.toHaveAttribute('title');
@@ -505,28 +521,33 @@ describe('TaskDetail', () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
-  it('a hand-authored draft keeps the guardrail warnings on its Start task button', async () => {
+  it('a hand-authored draft keeps the guardrail warnings on its Review plan button', async () => {
     const draft = { ...TASK, status: 'draft' } as unknown as Task;
     render(<TaskDetail task={draft} gezels={GEZELS} projectName="Alpha" onChanged={vi.fn()} />);
 
-    expect(screen.getByText('draft')).toBeInTheDocument();
+    expect(screen.getByText('Draft saved')).toBeInTheDocument();
     // The thin one-step fixture trips guardrails, shown in the button's hint.
-    const start = screen.getByRole('button', { name: 'Start task' });
+    const start = screen.getByRole('button', { name: 'Review plan' });
     expect(start).toHaveAttribute('title', expect.stringContaining('Before running'));
+    fireEvent.click(start);
+    expect(screen.getByRole('button', { name: 'Start anyway' })).toBeInTheDocument();
+    expect(api.activateTask).not.toHaveBeenCalled();
   });
 
   // Discard carried a class no stylesheet defined, so it drew as a second
   // filled primary beside Start task.
-  it('gives a draft one filled key, last in the row, with Discard a plain key', () => {
+  it('gives a draft one primary action and keeps Discard inside Details', () => {
     const draft = { ...TASK, status: 'draft' } as unknown as Task;
     render(<TaskDetail task={draft} gezels={GEZELS} projectName="Alpha" onChanged={vi.fn()} />);
 
-    const start = screen.getByRole('button', { name: 'Start task' });
+    const start = screen.getByRole('button', { name: 'Review plan' });
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const discard = screen.getByRole('button', { name: 'Discard' });
     expect(start).toHaveClass('gz-key', 'gz-key--primary');
     expect(discard).toHaveClass('gz-key');
     expect(discard).not.toHaveClass('gz-key--primary');
-    expect(discard.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
     // A draft has no status to set, so no status tray either.
     expect(screen.queryByRole('radiogroup', { name: 'Task status' })).toBeNull();
   });
@@ -534,6 +555,8 @@ describe('TaskDetail', () => {
   it("seats a running task's status keys and assignee in one tray", () => {
     render(<TaskDetail task={TASK} gezels={GEZELS} projectName="Alpha" onChanged={vi.fn()} />);
 
+    expect(screen.queryByRole('radiogroup', { name: 'Task status' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     const tray = screen.getByRole('group', { name: 'Status and assignee' });
     expect(tray).toHaveClass('gz-tray');
     const status = within(tray).getByRole('radiogroup', { name: 'Task status' });

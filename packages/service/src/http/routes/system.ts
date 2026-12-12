@@ -1,3 +1,4 @@
+import { ReportDraftsSchema } from '@bendyline/gezel';
 import { systemMemoryRoutes, systemMemoryUsageProxy } from './system-memory.js';
 export { systemMemoryRoutes } from './system-memory.js';
 import { delimiter, dirname } from 'node:path';
@@ -70,6 +71,21 @@ const log = createLogger('http');
 export function systemRoutes(ctx: ServiceContext): Hono {
   const app = new Hono();
 
+  app.use('/result-reports', async (c, next) => {
+    const auth = c.get('auth');
+    if (
+      !auth ||
+      auth.scopes.includes('session') ||
+      !auth.scopes.some((scope) => scope === 'root' || scope === 'ui')
+    )
+      return c.json({ error: 'Only the app can manage reports.' }, 403);
+    await next();
+  });
+  app.get('/result-reports', async (c) => c.json(await ctx.store.resultReportDrafts()));
+  app.put('/result-reports', async (c) => {
+    await ctx.store.saveResultReportDrafts(ReportDraftsSchema.parse((await c.req.json()).drafts));
+    return c.json({ ok: true });
+  });
   app.use('/memory/usage', systemMemoryUsageProxy(ctx));
   app.route('/memory', systemMemoryRoutes(ctx));
 

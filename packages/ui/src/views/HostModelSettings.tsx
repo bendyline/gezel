@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { requestBackupRestore } from '../components/BackupRestoreDialog.js';
 import { UserMemoriesEditor } from '../components/MemoriesTree.js';
 import { NotificationsSetting } from '../components/NotificationsSetting.js';
+import { PrivacyAndReports } from '../components/ResultReport.js';
 import { SettingCheck, SettingField, SettingsSection } from '../components/SettingsSection.js';
 import { SocialModeToggle } from '../components/SocialModeToggle.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
@@ -110,6 +111,7 @@ export function HostModelSettings() {
         ) : (
           <>
             <SettingsInterests />
+            <PrivacyAndReports />
             <SettingsSection id="settings-appearance" title="Appearance">
               <SettingField label="Theme" hint="Light or dark mode, or follow the OS.">
                 <ThemePicker />
