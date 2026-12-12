@@ -21,11 +21,20 @@
  *   - A caller in Session 0 (a service, an SSH logon) gets containers whose
  *     node.exe fails DLL init: its window station grants nothing to app
  *     containers. The probe reports such a host as unavailable.
+ *
+ * How a blocked connection surfaces differs by build. 26H2 refused loopback
+ * with EACCES. Build 28000 (Windows on Arm, measured December 2026) answers a
+ * closed loopback port with ECONNREFUSED inside or outside a container, and
+ * drops a connect to a listening host port with ETIMEDOUT while the listener
+ * sees nothing; denied egress still fails at once with EACCES. So the probe
+ * never reads a closed port: it dials a listener it owns and counts what
+ * arrives, and it tests egress against an unroutable TEST-NET address.
  */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { type AddressInfo, createServer } from 'node:net';
 import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLogger } from '@bendyline/gezel/base';
@@ -515,25 +524,45 @@ function fingerprint(path: string): LauncherFingerprint | null {
 }
 
 /**
+ * An address in TEST-NET-1 (RFC 5737), which no network routes. A container
+ * that denies egress refuses a connect to it at once with EACCES or EPERM; a
+ * host that does not gets no answer, so the probe needs no internet and sends
+ * nothing anyone receives.
+ */
+export const MXC_PROBE_EGRESS_HOST = '192.0.2.1';
+
+/**
  * Checks the boundary rather than trusting `--probe`: under LocalService in
  * Session 0, `--probe` reports a usable tier and node.exe then fails to start.
  * Runs without the permission model or the JS network neutralizer, so only
  * the container can produce the refusals it expects. Exit codes name the
  * check that failed.
+ *
+ * The network checks never read a closed port, whose ECONNREFUSED looks the
+ * same inside and outside a container. Loopback dials the listener the probe
+ * owns (its port is the fourth argument): connecting fails the probe, and any
+ * error or silence passes, since that listener accepts at once. Egress must be
+ * refused outright, because only the container refuses an unroutable address.
  */
-const MXC_PROBE_SCRIPT = [
+export const MXC_PROBE_SCRIPT = [
   "const fs=require('node:fs'),net=require('node:net'),p=require('node:path');",
-  'const [rw,ro,denied]=process.argv.slice(1);',
+  'const [rw,ro,denied,port]=process.argv.slice(1);',
   "try{fs.writeFileSync(p.join(rw,'w.txt'),'ok')}catch{process.exit(11)}",
   "try{fs.readFileSync(p.join(ro,'ro.txt'))}catch{process.exit(12)}",
   "let roWritable=true;try{fs.writeFileSync(p.join(ro,'w.txt'),'x')}catch{roWritable=false}",
   'if(roWritable)process.exit(13);',
   "let deniedReadable=true;try{fs.readFileSync(p.join(denied,'denied.txt'))}catch{deniedReadable=false}",
   'if(deniedReadable)process.exit(14);',
-  "const s=net.connect({host:'127.0.0.1',port:9});",
-  "s.once('connect',()=>process.exit(15));",
-  "s.once('error',e=>process.exit(['EACCES','EPERM'].includes(e.code)?0:16));",
-  'setTimeout(()=>process.exit(17),3000);',
+  'const dial=(o)=>new Promise(r=>{const s=net.connect(o);',
+  "const t=setTimeout(()=>{s.destroy();r('silent')},1500);",
+  "s.once('connect',()=>{clearTimeout(t);s.destroy();r('connect')});",
+  "s.once('error',e=>{clearTimeout(t);r(e.code||'error')})});",
+  '(async()=>{',
+  "if(await dial({host:'127.0.0.1',port:Number(port)})==='connect')process.exit(15);",
+  `const egress=await dial({host:'${MXC_PROBE_EGRESS_HOST}',port:9});`,
+  "process.exit(['EACCES','EPERM'].includes(egress)?0:16);",
+  '})();',
+  'setTimeout(()=>process.exit(17),6000);',
 ].join('');
 
 const PROBE_FAILURES: Record<number, { reason: string; transient: boolean }> = {
@@ -542,9 +571,28 @@ const PROBE_FAILURES: Record<number, { reason: string; transient: boolean }> = {
   13: { reason: 'a read-only grant was writable', transient: false },
   14: { reason: 'Node could read a file outside its grants', transient: false },
   15: { reason: 'Node reached host loopback', transient: false },
-  16: { reason: 'the container did not refuse a raw socket', transient: false },
+  16: { reason: 'the container did not refuse an outbound connection', transient: false },
   17: { reason: 'the network check timed out', transient: true },
 };
+
+/** A loopback listener the probe dials from inside the container, counting what arrives. */
+async function listenForProbe(): Promise<{
+  port: number;
+  connections: () => number;
+  close: () => void;
+}> {
+  let count = 0;
+  const server = createServer((socket) => {
+    count += 1;
+    socket.destroy();
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve());
+  });
+  const { port } = server.address() as AddressInfo;
+  return { port, connections: () => count, close: () => server.close() };
+}
 
 async function probeWindowsMxc(executor: string, nodeBin: string): Promise<ProbeOutcome> {
   const startedAt = Date.now();
@@ -552,7 +600,9 @@ async function probeWindowsMxc(executor: string, nodeBin: string): Promise<Probe
   const tier = await readMxcTier(executor);
   const root = await realpath(await mkdtemp(join(tmpdir(), 'gezel-mxc-probe-')));
   let outcome: Omit<ProbeOutcome, 'at' | 'launcher' | 'tier'>;
+  let listener: Awaited<ReturnType<typeof listenForProbe>> | null = null;
   try {
+    listener = await listenForProbe();
     const rw = join(root, 'rw');
     const ro = join(root, 'ro');
     const denied = join(root, 'denied');
@@ -563,7 +613,15 @@ async function probeWindowsMxc(executor: string, nodeBin: string): Promise<Probe
       executor,
       {
         command: nodeBin,
-        args: [...MXC_NODE_PATH_FLAGS, '-e', MXC_PROBE_SCRIPT, rw, ro, denied],
+        args: [
+          ...MXC_NODE_PATH_FLAGS,
+          '-e',
+          MXC_PROBE_SCRIPT,
+          rw,
+          ro,
+          denied,
+          String(listener.port),
+        ],
         cwd: rw,
         readwritePaths: [rw],
         readonlyPaths: [ro, nodeBin],
@@ -574,11 +632,12 @@ async function probeWindowsMxc(executor: string, nodeBin: string): Promise<Probe
       { protectedPaths: [executor, nodeBin] },
     );
     const run = await runCaptured(command, args, PROBE_TIMEOUT_MS + 5_000);
-    outcome = classifyProbe(run);
+    outcome = classifyProbe(run, listener.connections());
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     outcome = { ok: false, reason: `the probe could not run: ${message}`, transient: true };
   } finally {
+    listener?.close();
     await rm(root, { recursive: true, force: true }).catch(() => undefined);
   }
   const elapsed = Date.now() - startedAt;
@@ -591,7 +650,18 @@ async function probeWindowsMxc(executor: string, nodeBin: string): Promise<Probe
   return { ...outcome, ...(tier ? { tier } : {}), at: Date.now(), launcher };
 }
 
-function classifyProbe(run: CapturedRun): Omit<ProbeOutcome, 'at' | 'launcher' | 'tier'> {
+/**
+ * Reads the probe's exit code. `hostConnections` counts what reached the
+ * probe's own loopback listener: any arrival fails the probe whatever the
+ * script reported, since only an unconfined process can get there.
+ */
+export function classifyProbe(
+  run: CapturedRun,
+  hostConnections = 0,
+): Omit<ProbeOutcome, 'at' | 'launcher' | 'tier'> {
+  if (hostConnections > 0) {
+    return { ok: false, reason: 'Node reached host loopback', transient: false };
+  }
   if (run.timedOut) return { ok: false, reason: 'the sandbox probe timed out', transient: true };
   if (run.spawnError) {
     return { ok: false, reason: `the launcher did not start: ${run.spawnError}`, transient: true };
@@ -617,7 +687,7 @@ async function readMxcTier(executor: string): Promise<string | undefined> {
   }
 }
 
-interface CapturedRun {
+export interface CapturedRun {
   code: number | null;
   stdout: string;
   stderr: string;

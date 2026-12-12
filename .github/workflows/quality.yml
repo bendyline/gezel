@@ -192,9 +192,15 @@ jobs:
         run: pnpm --filter @bendyline/gezel-service... run build
       - name: Verify platform service-home resolution
         run: pnpm --filter @bendyline/gezel-client test src/system-service.test.ts src/process-lifecycle.integration.test.ts
+      # These suites check Windows behavior, not speed. On 2026-12-11 the x64
+      # runner ran every unit file here 3-5x slower than usual (store.test.ts
+      # 20 s, normally 4 s) while the same commit ran at the usual speed on
+      # Windows on ARM. Two tests that normally take ~50 ms then hit Vitest's
+      # default 5 s limit. The integration project already allows 30 s.
       - name: Exercise Windows host isolation and command shims
         run: >-
           pnpm --filter @bendyline/gezel-service test
+          --testTimeout=30000
           src/test-pool.test.ts
           src/providers/codex-cli/binary.test.ts
           src/fs/store.test.ts

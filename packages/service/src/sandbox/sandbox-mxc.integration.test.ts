@@ -118,7 +118,11 @@ process.exit(5);
   });
 
   it('holds without the permission model or the JS network neutralizer', async () => {
-    const listener = createServer((socket) => socket.end('pong')).listen(0, '127.0.0.1');
+    let arrived = 0;
+    const listener = createServer((socket) => {
+      arrived += 1;
+      socket.end('pong');
+    }).listen(0, '127.0.0.1');
     await new Promise((resolve) => listener.once('listening', resolve));
     const { port } = listener.address() as AddressInfo;
     const probe = `const fs = require('node:fs'); const net = require('node:net');
@@ -148,11 +152,12 @@ s.on('data', () => done('reached')); s.on('error', (e) => done(e.code)); setTime
       child.on('close', () => resolve(text));
     });
     listener.close();
-    expect(JSON.parse(stdout.trim())).toEqual({
-      secret: 'EPERM',
-      home: 'EPERM',
-      loopback: 'EACCES',
-    });
+    const out = JSON.parse(stdout.trim());
+    expect(out).toMatchObject({ secret: 'EPERM', home: 'EPERM' });
+    // How the block surfaces varies by build (EACCES on 26H2, ETIMEDOUT or
+    // silence on 28000); what holds everywhere is that nothing gets through.
+    expect(out.loopback).not.toBe('reached');
+    expect(arrived).toBe(0);
   });
 
   it('takes the container down when the runner times out', async () => {
