@@ -177,6 +177,10 @@ full caching-relevant argv:
   now prefers **f16 whenever the memory plan fits it, sacrificing engine slots first and then
   context above `F16_PREFERRED_CTX_CAP_TOKENS = 65_536`**, and falls back to `q8_0` only when
   f16 cannot fit a single 64k slot (~50% KV-memory saving where it is genuinely needed).
+  On a discrete card, f16 must also stay in graphics memory whenever `q8_0` does (`fitsGpu`):
+  the memory plan counts free system RAM, so f16 used to "fit" by spilling out of the card. A
+  12 GB RTX 5070 Ti Laptop ran Nanbeige 4.3 3B at 64k at 9–12 tok/s on f16 and 55 tok/s on
+  q8_0, and which one it got depended on how much RAM other programs held (2026-12-11).
   Explicit operator choices are never sacrificed: a `config.llamaCppKvCacheType` override wins
   outright, an explicit slot count is honored, and an explicit context (numeric or `model-max`
   sizing) is never capped. **The Gemma family is the deliberate exception** and keeps its

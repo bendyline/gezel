@@ -75,6 +75,16 @@ export function resolveLlamaCppKvCacheType(args: {
  * (env / per-model / machine-wide numeric, or `model-max` sizing) is
  * never capped.
  *
+ * On a discrete card, f16 must also stay in graphics memory whenever q8_0
+ * would: `fitsAt` prices the whole admission budget, graphics memory plus
+ * free system RAM, so f16 "fit" by spilling into RAM whenever a few GB were
+ * free. Nanbeige 4.3 3B (44 cache layers) on a 12 GB RTX 5070 Ti Laptop at
+ * 64k: f16 spilled and decoded at 9–12 tok/s, q8_0 stayed on the card at
+ * 55 (2026-12-11), and the choice flipped with how much RAM other programs
+ * held. A spill costs far more than q8_0's ~6% tax, so `fitsGpu` vetoes
+ * those f16 rungs. Where q8_0 cannot stay on the card either, the ladder is
+ * unchanged.
+ *
  * GEMMA IS THE DELIBERATE EXCEPTION and keeps its long-standing shape:
  * f16 for correctness (the garbling incident above), traded to q8_0
  * only when that buys a second slot — because single-slot Gemma
@@ -113,6 +123,12 @@ export function planLlamaCppKv(args: {
    * comfortably at q8_0.
    */
   fitsAt: (kv: LlamaCppKvCacheType, ctxTokens: number, slots: number) => boolean;
+  /**
+   * Does this plan keep the whole model in a discrete card's graphics
+   * memory? Omitted on unified-memory and CPU hosts, which have no separate
+   * pool to spill out of.
+   */
+  fitsGpu?: (kv: LlamaCppKvCacheType, ctxTokens: number, slots: number) => boolean;
   /** Upper bound on slots regardless of memory (policy default). */
   maxSlots: number;
 }): {
@@ -152,17 +168,18 @@ export function planLlamaCppKv(args: {
   // Non-Gemma: f16-first ladder. Every rung clears BOTH gates — the fast-pool
   // slot ceiling (KV lives on the card) and the admission the launch will
   // really run. Gating on the ceiling alone is what made this ladder always
-  // answer f16: see the `fitsAt` contract above.
+  // answer f16: see the `fitsAt` contract above. On a discrete card where
+  // q8_0 keeps the model in graphics memory, an f16 rung must too.
+  const fallbackStaysOnGpu = args.fitsGpu?.(fallback, args.requestedCtxTokens, 1) === true;
+  const f16Fits = (ctxTokens: number, slots: number) =>
+    args.fitsAt('f16', ctxTokens, slots) &&
+    (!fallbackStaysOnGpu || args.fitsGpu?.('f16', ctxTokens, slots) === true);
   const desiredSlots = args.slotsConfigured ? (args.configuredSlots ?? 1) : args.maxSlots;
   const f16AtRequested = args.ceilingFor('f16', args.requestedCtxTokens);
-  if (f16AtRequested >= desiredSlots && args.fitsAt('f16', args.requestedCtxTokens, desiredSlots)) {
+  if (f16AtRequested >= desiredSlots && f16Fits(args.requestedCtxTokens, desiredSlots)) {
     return { kvCacheType: 'f16', upgraded: false, reason: 'f16 fits the full plan' };
   }
-  if (
-    !args.slotsConfigured &&
-    f16AtRequested >= 1 &&
-    args.fitsAt('f16', args.requestedCtxTokens, 1)
-  ) {
+  if (!args.slotsConfigured && f16AtRequested >= 1 && f16Fits(args.requestedCtxTokens, 1)) {
     return {
       kvCacheType: 'f16',
       upgraded: false,
@@ -177,7 +194,7 @@ export function planLlamaCppKv(args: {
     const neededSlots = args.slotsConfigured ? desiredSlots : 1;
     if (
       args.ceilingFor('f16', F16_PREFERRED_CTX_CAP_TOKENS) >= neededSlots &&
-      args.fitsAt('f16', F16_PREFERRED_CTX_CAP_TOKENS, neededSlots)
+      f16Fits(F16_PREFERRED_CTX_CAP_TOKENS, neededSlots)
     ) {
       return {
         kvCacheType: 'f16',
@@ -190,6 +207,9 @@ export function planLlamaCppKv(args: {
   return {
     kvCacheType: fallback,
     upgraded: false,
-    reason: 'f16 does not fit the memory plan — q8_0 for the memory saving',
+    reason:
+      fallbackStaysOnGpu && args.fitsAt('f16', args.requestedCtxTokens, 1)
+        ? `f16 would spill out of graphics memory; ${fallback} keeps the model on the GPU`
+        : `f16 does not fit the memory plan — ${fallback} for the memory saving`,
   };
 }
