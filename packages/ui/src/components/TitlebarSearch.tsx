@@ -1,6 +1,7 @@
 import type { UnifiedSearchResult } from '@bendyline/gezel';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { useApiRead } from '../data/index.js';
 import { Popover } from '../primitives/index.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
 import type { SavedWork } from '../views/home/RecentWork.js';
@@ -77,14 +78,13 @@ export function TitlebarSearch({ compact = false }: { compact?: boolean }) {
   const [job, setJob] = useState<EverydayJob>();
   const { areas } = useInterests();
   const full = paletteOpen && modeRef.current !== 'quick-open' && runtimeCapabilities().tasks;
+  const projects = useApiRead('listProjects', full && runtimeCapabilities().taskOutputs ? [] : null)
+    .data?.projects;
   useEffect(() => {
-    if (!full || !runtimeCapabilities().taskOutputs) return;
+    if (!projects) return;
     const ctrl = new AbortController();
     const read = async () => {
-      const [{ recentWork }, { projects }] = await Promise.all([
-        import('../views/home/RecentWork.js'),
-        api.listProjects(),
-      ]);
+      const { recentWork } = await import('../views/home/RecentWork.js');
       if (ctrl.signal.aborted) return;
       const recent = await recentWork(12, projects, ctrl.signal, 16);
       if (!ctrl.signal.aborted) setSaved(recent.saved);
@@ -96,7 +96,7 @@ export function TitlebarSearch({ compact = false }: { compact?: boolean }) {
       ctrl.abort();
       setSaved([]);
     };
-  }, [full]);
+  }, [projects]);
   const groups: SearchGroup[] = useMemo(
     () =>
       full

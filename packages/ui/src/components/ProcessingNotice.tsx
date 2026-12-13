@@ -10,6 +10,7 @@ import {
 import type { ConfigResponse } from '@bendyline/gezel-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { callRead } from '../data/api-reads.js';
 import { useApiRead } from '../data/index.js';
 import { Dialog } from '../primitives/index.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
@@ -136,7 +137,9 @@ export function useProcessing(owner?: Owner, task = true) {
   useEffect(() => () => pending.current?.(false), []);
   const authorize = useCallback(
     async (purpose: string, scope: string, recipients: Owner[] = [], additional: string[] = []) => {
-      const latest = await api.getConfig();
+      // A cached display value cannot confirm where this request will go.
+      // Check the daemon again on both sides of the consent dialog.
+      const latest = await callRead(api, 'getConfig', []);
       if (!latest) throw new Error('Check AI setup before continuing.');
       if (task && !isTaskWorkAllowed(latest))
         throw new Error('Allow task work in Settings before starting.');
@@ -160,7 +163,7 @@ export function useProcessing(owner?: Owner, task = true) {
         setRequest({ recipients: external.join(', '), purpose, scope });
       });
       if (!allowed) return false;
-      const after = await api.getConfig();
+      const after = await callRead(api, 'getConfig', []);
       if (after) {
         for (const recipient of recipients) {
           if (!recipient.id) continue;

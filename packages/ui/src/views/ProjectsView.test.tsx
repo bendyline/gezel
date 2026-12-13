@@ -6,6 +6,14 @@ import { consumeOpenFile, queueOpenFile } from '../components/pending-open-file.
 import { flushSerializedAutosave } from '../hooks/useSerializedAutosave.js';
 import { createMockApi } from '../test-utils/mockApi.js';
 import { primitivesMock } from '../test-utils/primitivesMock.js';
+import {
+  documentContainerMocks,
+  editorMocks,
+  outsideInMocks,
+  resetProjectDocumentMocks,
+  squisqEditorMock,
+  squisqIntegrationMock,
+} from '../test-utils/projectDocumentMocks.js';
 
 vi.mock('../api.js', () => ({ api: createMockApi() }));
 // The owner's view by default; a test of the builder's readouts turns it on.
@@ -15,29 +23,8 @@ vi.mock('../primitives/index.js', () => primitivesMock);
 vi.mock('../primitives/Tabs.js', () => primitivesMock.Tabs);
 
 const chatComposerMocks = vi.hoisted(() => ({ queueComposerPrefill: vi.fn() }));
-const documentContainerMocks = vi.hoisted(() => ({
-  createArtifacts: vi.fn(() => ({})),
-  createMedia: vi.fn(() => ({ dispose: vi.fn() })),
-  createVersionCompatible: vi.fn((container: unknown) => container),
-}));
 vi.mock('../components/composer-prefill.js', () => ({
   queueComposerPrefill: chatComposerMocks.queueComposerPrefill,
-}));
-
-const outsideInMocks = vi.hoisted(() => ({
-  resolveLayout: vi.fn<(path: string) => OutsideInLayout | null>(() => null),
-  chooseSource: vi.fn<() => string | null>(() => null),
-  importDocument: vi.fn(),
-  createContainer: vi.fn(() => ({})),
-}));
-
-const editorMocks = vi.hoisted(() => ({
-  setActiveView: vi.fn(),
-  setSelection: vi.fn(),
-  revealLineInCenter: vi.fn(),
-  focus: vi.fn(),
-  getLineCount: vi.fn(() => 20),
-  getLineMaxColumn: vi.fn(() => 24),
 }));
 
 const trackedWorkspaceIssue = {
@@ -56,74 +43,7 @@ const trackedWorkspaceIssue = {
   lastSeenAt: '2026-08-11T12:00:00.000Z',
 };
 
-vi.mock('@bendyline/squisq-editor-react', () => ({
-  EditorShell: ({
-    initialMarkdown,
-    onChange,
-    statusBarSlotRight,
-    toolbarSlotRight,
-    calcEngineFactory,
-    initialView,
-    fileName,
-    readOnly,
-    showFormattingControls,
-  }: {
-    initialMarkdown?: string;
-    onChange?: (source: string) => void;
-    statusBarSlotRight?: React.ReactNode;
-    toolbarSlotRight?: React.ReactNode;
-    calcEngineFactory?: unknown;
-    initialView?: string;
-    fileName?: string;
-    readOnly?: boolean;
-    showFormattingControls?: boolean;
-  }) => (
-    <div
-      data-testid="editor"
-      data-initial={initialMarkdown}
-      data-calc-engine={typeof calcEngineFactory === 'function'}
-      data-initial-view={initialView}
-      data-file={fileName}
-      data-readonly={String(Boolean(readOnly))}
-      data-formatting={String(showFormattingControls ?? true)}
-    >
-      <div data-testid="editor-toolbar-right">{toolbarSlotRight}</div>
-      {onChange && (
-        <button type="button" data-testid="editor-emit" onClick={() => onChange('edited content')}>
-          edit
-        </button>
-      )}
-      <div data-testid="editor-status-bar-right">{statusBarSlotRight}</div>
-    </div>
-  ),
-  useEditorContext: () => ({
-    activeView: 'raw',
-    setActiveView: editorMocks.setActiveView,
-    monacoEditor: {
-      getModel: () => ({
-        getLineCount: editorMocks.getLineCount,
-        getLineMaxColumn: editorMocks.getLineMaxColumn,
-      }),
-      setSelection: editorMocks.setSelection,
-      revealLineInCenter: editorMocks.revealLineInCenter,
-      focus: editorMocks.focus,
-    },
-  }),
-  JsonEditor: ({
-    onChange,
-  }: {
-    onChange: (next: Record<string, unknown>) => void;
-  }) => (
-    <div data-testid="json-editor">
-      <button type="button" onClick={() => onChange({ language: 'French' })}>
-        Use French
-      </button>
-      <button type="button" onClick={() => onChange({ language: 'Japanese' })}>
-        Use Japanese
-      </button>
-    </div>
-  ),
-}));
+vi.mock('@bendyline/squisq-editor-react', () => squisqEditorMock);
 vi.mock('@bendyline/squisq-editor-react/styles', () => ({}));
 
 // Same Export-stack stub as in DocumentDetail.test — keeps jsdom from
@@ -131,34 +51,7 @@ vi.mock('@bendyline/squisq-editor-react/styles', () => ({}));
 vi.mock('../components/DocumentExport/index.js', () => ({
   ExportToolbarControls: () => null,
 }));
-vi.mock('../components/SquisqIntegration/index.js', () => ({
-  createDataReferenceContainer: (container: unknown) => container,
-  createDocumentsContentContainer: () => ({}),
-  createArtifactsContentContainer: documentContainerMocks.createArtifacts,
-  createProjectContentContainer: outsideInMocks.createContainer,
-  createDocumentMediaProvider: documentContainerMocks.createMedia,
-  createVersionCompatibleContentContainer: documentContainerMocks.createVersionCompatible,
-  createDocumentLinkProvider: () => async () => [],
-  chooseOutsideInSource: outsideInMocks.chooseSource,
-  importOutsideInDocument: outsideInMocks.importDocument,
-  isOutsideInMarkdownEditingEnabled: () => false,
-  isOutsideInInternalPath: () => false,
-  relativePath: (from: string, to: string) => `${from}:${to}`,
-  renderOutsideInDocument: vi.fn(),
-  resolveOutsideInLayout: outsideInMocks.resolveLayout,
-  supportsOutsideInMarkdownEditing: () => true,
-  runtimePathForTarget: () => '_squisq/squisq-player.js',
-  withOutsideInMetadata: (source: string) => source,
-  withOutsideInMarkdownEditing: (source: string) => `squisq-updatefrommarkdown: true\n${source}`,
-  deriveContainerScope: (p: string) => ({
-    root: `${p.replace(/\.[^.]+$/, '')}_files`,
-    parentDirectory: p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '',
-    companionName: `${p.replace(/^.*\//, '').replace(/\.[^.]+$/, '')}_files`,
-    primaryDocumentFilename: p.includes('/') ? p.slice(p.lastIndexOf('/') + 1) : p,
-  }),
-  documentVersionBasename: (p: string) =>
-    (p.includes('/') ? p.slice(p.lastIndexOf('/') + 1) : p).replace(/\.[^.]+$/, ''),
-}));
+vi.mock('../components/SquisqIntegration/index.js', () => squisqIntegrationMock);
 
 // ProjectsView's many heavy children — mock them out to focused stand-ins.
 vi.mock('../components/transform/TransformToolbarButton.js', () => ({
@@ -280,18 +173,8 @@ describe('ProjectsView', () => {
     view.builder = false;
     consumeOpenFile('pj-alpha');
     consumeOpenFile('pj-beta');
-    outsideInMocks.resolveLayout.mockReset().mockReturnValue(null);
-    outsideInMocks.chooseSource.mockReset().mockReturnValue(null);
-    outsideInMocks.importDocument.mockReset();
-    outsideInMocks.createContainer.mockReset().mockReturnValue({});
+    resetProjectDocumentMocks();
     chatComposerMocks.queueComposerPrefill.mockClear();
-    documentContainerMocks.createArtifacts.mockClear();
-    documentContainerMocks.createMedia.mockClear();
-    documentContainerMocks.createVersionCompatible.mockClear();
-    editorMocks.setActiveView.mockClear();
-    editorMocks.setSelection.mockClear();
-    editorMocks.revealLineInCenter.mockClear();
-    editorMocks.focus.mockClear();
     window.localStorage.removeItem('gezel.projectsSidebarCollapsed');
     window.localStorage.removeItem('gezel:project-output-fraction');
     window.localStorage.removeItem('gezel:project-output-fraction:v2');

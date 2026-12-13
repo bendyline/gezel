@@ -38,6 +38,7 @@ import { flushSync } from 'react-dom';
 import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { isBackDismiss } from '../back-dismiss.js';
+import { callRead } from '../data/api-reads.js';
 import { useConfig } from '../data/use-api-read.js';
 import { CompactAppLayout } from '../hooks/useResponsiveLayout.js';
 import { SubmitArrow } from '../primitives/index.js';
@@ -1530,7 +1531,7 @@ export function ChatComposer({
       if (!session?.providerName)
         throw new Error('Check the AI connection and try again. Your message is still here.');
       if (attachedLaunch?.craftbookId === 'review-reply-batch') {
-        const project = await api.getProject(projectId);
+        const project = await callRead(api, 'getProject', [projectId]);
         const log =
           project.projectType?.id === 'customer-voice'
             ? await api.readProjectWorkspaceFile(projectId, 'feedback.json').catch(() => null)
