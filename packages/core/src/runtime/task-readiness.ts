@@ -1,5 +1,6 @@
 import { isTaskWorkAllowed } from '../engagement.js';
 import { hasReviewWaiting, missingReviewMessage, taskNeedsWaitingReview } from '../review-input.js';
+import { normalizeScriptRefs } from '../schemas/script.js';
 import type { Task } from '../schemas/task.js';
 import { resolveSecurityPolicy } from '../security/policy.js';
 import { HttpStatusError as ProductError } from './http/errors.js';
@@ -22,7 +23,8 @@ export interface PortableTaskReadinessHost {
  * Refuses to start a task this device cannot run yet, naming what the person
  * does next: task work turned off, a plan whose hooks need scripts, a reply
  * batch with no review waiting, an owner who is gone, or a model that is not
- * here.
+ * here. A step its own script finishes asks for no model: the drive checks
+ * again before each step, so a later step that needs one is refused then.
  */
 export async function assertPortableTaskReady(
   task: Task,
@@ -53,6 +55,7 @@ export async function assertPortableTaskReady(
   if (assignee.kind !== 'gezel') return;
   const owner = await store.getGezel(assignee.gezelId);
   if (!owner) throw new ProductError('Choose someone on the crew first.', 409);
+  if (finishedByScript(task)) return;
   const remote = (owner.provider ?? config.provider) === 'remote';
   if (remote && (!policy.allowExternalChat || !policy.allowAppNetwork))
     throw new ProductError('This device does not allow external AI.', 409);
@@ -62,4 +65,12 @@ export async function assertPortableTaskReady(
     throw new ProductError('Reconnect your paired computer or choose on-device AI.', 409);
   if (target.inventory && !target.inventory.models.some((item) => item.id === target.model))
     throw new ProductError('Set up on-device AI before starting this task.', 409);
+}
+
+/** Whether the active step's on-enter script advances it, so no model turn is planned. */
+function finishedByScript(task: Task): boolean {
+  const step = task.craftbook.steps.find((item) => item.id === task.activeStepId);
+  return normalizeScriptRefs(step?.onEnter).some(
+    (ref) => ref.autoAdvanceOnSuccess === true || ref.autoAdvanceWhen !== undefined,
+  );
 }
