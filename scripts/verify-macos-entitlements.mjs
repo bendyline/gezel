@@ -117,6 +117,24 @@ export function parseBooleanEntitlementsPlist(raw, label = 'entitlements plist')
   return parsed;
 }
 
+/**
+ * codesign embeds the entitlements plist verbatim, so a comment in it ships
+ * inside every signed Mach-O and anyone can read it with `codesign -d`. The
+ * reasons for each key live in a Markdown file beside the plist instead:
+ * entitlements.mac.md here, entitlements.mas.md for the store lane.
+ */
+export function assertNoEntitlementComments(
+  raw,
+  label,
+  reasons = 'packages/app/entitlements.mac.md',
+) {
+  if (raw.includes('<!--')) {
+    throw new Error(
+      `${label} contains an XML comment; codesign would embed it in every signed binary. Keep the reasons in ${reasons}`,
+    );
+  }
+}
+
 export function assertExactReviewedEntitlements(actual, label) {
   for (const [key, why] of REVIEWED_ENTITLEMENTS) {
     if (actual.get(key) !== true) {
@@ -179,7 +197,12 @@ function codesignTeamIdentifier(path) {
   return /^TeamIdentifier=(\S+)$/m.exec(output)?.[1] ?? null;
 }
 
-function codesignEntitlements(path) {
+/**
+ * The entitlements codesign embedded in `path`, or null when it has none.
+ * `ours` marks a binary Gezel signs, whose embedded plist must carry no
+ * comment; a vendor binary keeps its publisher's plist as it is.
+ */
+function codesignEntitlements(path, { ours = true } = {}) {
   const inspected = spawnSync('codesign', ['--display', '--entitlements', ':-', path], {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -189,7 +212,9 @@ function codesignEntitlements(path) {
     throw new Error(`codesign could not inspect ${path}${detail ? `: ${detail}` : ''}`);
   }
   const output = `${inspected.stdout ?? ''}\n${inspected.stderr ?? ''}`;
-  return output.includes('<plist') ? parseBooleanEntitlementsPlist(output, path) : null;
+  if (!output.includes('<plist')) return null;
+  if (ours) assertNoEntitlementComments(output, path);
+  return parseBooleanEntitlementsPlist(output, path);
 }
 
 function isElectronExecutableHost(path, appPath) {
@@ -211,10 +236,9 @@ export async function verifyMacosEntitlements(appPath) {
     'app',
     'entitlements.mac.plist',
   );
-  const source = parseBooleanEntitlementsPlist(
-    await readFile(sourcePlist, 'utf8'),
-    'packages/app/entitlements.mac.plist',
-  );
+  const sourceRaw = await readFile(sourcePlist, 'utf8');
+  assertNoEntitlementComments(sourceRaw, 'packages/app/entitlements.mac.plist');
+  const source = parseBooleanEntitlementsPlist(sourceRaw, 'packages/app/entitlements.mac.plist');
   assertExactReviewedEntitlements(source, 'packages/app/entitlements.mac.plist');
 
   const binaries = [
@@ -247,7 +271,7 @@ export async function verifyMacosEntitlements(appPath) {
   for (const binary of resourceBinaries) {
     const rel = appRelativePath(resolvedApp, binary);
     const vendor = VENDOR_SIGNED_ENTITLEMENTS.get(rel);
-    const actual = codesignEntitlements(binary);
+    const actual = codesignEntitlements(binary, { ours: !vendor });
     if (vendor) {
       vendorSeen.add(rel);
       const team = codesignTeamIdentifier(binary);

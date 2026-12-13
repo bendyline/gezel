@@ -1,6 +1,11 @@
 import { type UnifiedSearchResult, parseKnowledgeUri } from '@bendyline/gezel';
 import {
   AppKnowledgeActionSchema,
+  AppKnowledgeArticleListSchema,
+  AppKnowledgeArticleQuerySchema,
+  AppKnowledgeArticleReadSchema,
+  AppKnowledgeArticleSchema,
+  type AppKnowledgeArticleSummary,
   AppKnowledgeQuerySchema,
   AppKnowledgeRelevanceSchema,
   AppKnowledgeRetrievalSchema,
@@ -45,6 +50,38 @@ function interleave(first: readonly Passage[], second: readonly Passage[]): Pass
  * plus references and titles) in multi-byte UTF-8 and JSON escaping.
  */
 const MAX_BODY_BYTES = 192_000;
+
+/** An article's reference: a passage reference with its fragment dropped. */
+function articleUri(uri: string): string {
+  const hash = uri.indexOf('#');
+  return hash === -1 ? uri : uri.slice(0, hash);
+}
+
+/** The catalog's summary of an article, or the first sentence of its lead. */
+function describe(summary: string | null, markdown: string): string | null {
+  const stated = summary?.replace(/\s+/g, ' ').trim();
+  if (stated) return stated.slice(0, 400);
+  const lead = markdown
+    .split(/\n\s*\n/)
+    .map((block) => block.trim())
+    // A heading, list, table, quote or picture is not the lead; "**Yakima** is…" is.
+    .find((block) => block && !/^(?:#|[-*+]\s|[|>]|\d+[.)]\s|!\[)/.test(block));
+  if (!lead) return null;
+  const sentence = lead.replace(/\s+/g, ' ').replace(/\*\*|__|\[([^\]]*)\]\([^)]*\)/g, '$1');
+  const end = sentence.search(/[.!?](?:\s|$)/);
+  return (end > 0 ? sentence.slice(0, end + 1) : sentence).slice(0, 400);
+}
+
+/** Where a page of `text` from `offset` ends: at a paragraph break in its second half, if one. */
+function pageEnd(text: string, offset: number, maxCharacters: number): number {
+  const limit = Math.min(text.length, offset + maxCharacters);
+  if (limit === text.length) return limit;
+  const paragraph = text.lastIndexOf('\n\n', limit - 2);
+  return paragraph > offset + maxCharacters / 2 ? paragraph + 2 : limit;
+}
+
+/** Search hits per article listed: enough that one article's sections do not crowd others out. */
+const ARTICLE_HITS_PER_RESULT = 3;
 
 /** Public app surface: registered catalogs and reference passages only. */
 export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relevance'>): Hono {
@@ -390,6 +427,90 @@ export function v1KnowledgeRoutes(ctx: Pick<ServiceContext, 'knowledge' | 'relev
       AppKnowledgeRetrievalSchema.parse({
         reranked: true,
         passages: fit(ordered.map(({ passage }) => passage)),
+      }),
+    );
+  });
+  app.post('/articles', async (c) => {
+    const query = AppKnowledgeArticleQuerySchema.parse(await c.req.json());
+    const manager = ctx.knowledge!;
+    const enabled = (await manager.list()).filter((entry) => entry.enabled && appCatalog(entry));
+    if (enabled.some((entry) => !entry.mounted))
+      return c.json(
+        {
+          error: {
+            code: 'knowledge_unavailable',
+            message: 'An enabled knowledge catalog is unavailable.',
+          },
+        },
+        409,
+      );
+    if (enabled.length === 0) return c.json(AppKnowledgeArticleListSchema.parse({ articles: [] }));
+    c.req.raw.signal.throwIfAborted();
+    const hits = await manager.searchUnified(query.query, {
+      vector: null,
+      localModelsOnly: true,
+      maxResults: query.maxResults * ARTICLE_HITS_PER_RESULT,
+      queryEmbedBudgetMs: 5000,
+      catalogs: enabled.map((entry) => entry.ref.catalogId),
+      chunksPerDocument: 1,
+    });
+    c.req.raw.signal.throwIfAborted();
+    const articles: AppKnowledgeArticleSummary[] = [];
+    const seen = new Set<string>();
+    for (const hit of hits) {
+      if (articles.length >= query.maxResults) break;
+      if (!hit.uri || hit.media) continue;
+      const uri = articleUri(hit.uri);
+      const parsed = parseKnowledgeUri(uri);
+      if (!parsed || seen.has(uri)) continue;
+      seen.add(uri);
+      const document = await manager
+        .getDocument(parsed.catalogId, parsed.documentId)
+        .catch(() => null);
+      if (!document) continue;
+      articles.push({
+        uri,
+        catalogId: parsed.catalogId,
+        title: document.title.slice(0, 256),
+        description: describe(document.summary, document.markdown),
+      });
+    }
+    return c.json(AppKnowledgeArticleListSchema.parse({ articles }));
+  });
+  app.post('/article', async (c) => {
+    const request = AppKnowledgeArticleReadSchema.parse(await c.req.json());
+    const notFound = () =>
+      c.json(
+        {
+          error: {
+            code: 'article_not_found',
+            message: 'That article is not in an enabled knowledge catalog.',
+          },
+        },
+        404,
+      );
+    const uri = articleUri(request.uri.trim());
+    const parsed = parseKnowledgeUri(uri);
+    if (!parsed) return notFound();
+    // Only an article an app could have been shown: an enabled, app-visible catalog's.
+    const entry = (await ctx.knowledge!.list()).find(
+      (candidate) => candidate.ref.catalogId === parsed.catalogId,
+    );
+    if (!entry?.enabled || !entry.mounted || !appCatalog(entry)) return notFound();
+    const citation = await ctx.knowledge!.resolveCitation(uri);
+    if (!citation.ok || citation.markdown === undefined) return notFound();
+    const markdown = citation.markdown;
+    const offset = Math.min(request.offset ?? 0, markdown.length);
+    const end = pageEnd(markdown, offset, request.maxCharacters);
+    return c.json(
+      AppKnowledgeArticleSchema.parse({
+        uri,
+        catalogId: parsed.catalogId,
+        title: citation.title.slice(0, 256),
+        text: markdown.slice(offset, end),
+        offset,
+        nextOffset: end < markdown.length ? end : null,
+        totalCharacters: markdown.length,
       }),
     );
   });

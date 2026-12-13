@@ -12,6 +12,7 @@ import {
   contentFtsQuery,
   documentFtsTopIds,
   documentSmokeQueryMisses,
+  namedTitleMatches,
   selectiveFtsQuery,
 } from './fts-query.js';
 
@@ -103,6 +104,40 @@ describe('documentFtsTopIds', () => {
     db.close();
   });
 
+  // "Can you create a document about the history of Yakima?" in the Pacific
+  // Northwest catalog: the city's page, "Yakima, Washington", was never named
+  // because the question does not say "Washington", so a museum and a library
+  // whose titles say "Yakima" next to "history" outranked it (2026-12-12).
+  it('names a page by the name its title gives ahead of a qualifier', () => {
+    const db = routerWith([
+      ...Array.from({ length: 300 }, (_, i) => ({
+        id: `f${i}`,
+        title: `Unrelated article ${i}`,
+        summary: 'a document on something else entirely',
+      })),
+      { id: 'city', title: 'Yakima, Washington', summary: 'City in Washington' },
+      { id: 'museum', title: 'Yakima Valley Museum', summary: 'local history museum in Yakima' },
+      { id: 'libraries', title: 'Yakima Valley Libraries', summary: 'Yakima history libraries' },
+      { id: 'seattle', title: 'History of Seattle', summary: 'history of the city' },
+      { id: 'planet', title: 'Mercury (planet)', summary: 'Smallest planet' },
+      { id: 'paris', title: 'Paris', summary: 'Capital of France' },
+      { id: 'paris-tx', title: 'Paris, Texas', summary: 'City in Texas' },
+      { id: 'csny', title: 'Crosby, Stills, Nash & Young', summary: 'Folk rock band' },
+      { id: 'band', title: 'Earth, Wind & Fire', summary: 'American band' },
+    ]);
+    expect(top(db, 'Can you create a document about the history of Yakima?')[0]).toBe('city');
+    expect(top(db, 'Yakima')[0]).toBe('city');
+    expect(top(db, 'How far is Mercury from the sun?')[0]).toBe('planet');
+    // A whole title named outranks one named only by its name.
+    expect(top(db, 'the history of Paris').slice(0, 2)).toEqual(['paris', 'paris-tx']);
+    // A list of names is a name, not a name and its place: neither is named by one word.
+    const named = (query: string) => namedTitleMatches(db, query, 5).map((m) => m.documentId);
+    expect(named('songs by David Crosby')).toEqual([]);
+    expect(named('What is the Earth made of?')).toEqual([]);
+    expect(named('history of Yakima')).toEqual(['city']);
+    db.close();
+  });
+
   it('keeps the smoke check in lockstep with search', () => {
     const db = routerWith([
       { id: 'a', title: 'Abbey', summary: 'monastery' },
@@ -163,6 +198,14 @@ describe('selectiveFtsQuery', () => {
 describe('contentFtsQuery', () => {
   it('drops request filler but keeps a query made only of it', () => {
     expect(contentFtsQuery('Please tell me about Shellac')).toBe('"Shellac"');
+    // What a request asks to have made is not what it is about.
+    expect(contentFtsQuery('Can you create a document about the history of Yakima?')).toBe(
+      '"history" OR "Yakima"',
+    );
+    expect(contentFtsQuery('write a short note summarizing Spokane')).toBe(
+      '"short" OR "summarizing" OR "Spokane"',
+    );
+    expect(contentFtsQuery('write a summary')).toBe('"write" OR "a" OR "summary"');
     expect(contentFtsQuery('how to')).toBe('"how" OR "to"');
     expect(contentFtsQuery('?!')).toBeNull();
   });

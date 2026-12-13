@@ -52,15 +52,33 @@ import type { DatabaseSync } from '../format/node-sqlite.js';
 import { QUERY_STOP_WORDS } from '../query-stopwords.js';
 
 /**
+ * What a request asks to have made, which in a reference catalog is never
+ * what it is about: "Can you create a document about the history of
+ * Yakima?" searched for "document" (matching a Surrey charter "document" in
+ * the Pacific Northwest catalog) next to the subject (2026-12-12). Kept out
+ * of `QUERY_STOP_WORDS`, which the project index shares: in a codebase
+ * `document`, `note` and `write` name real symbols and real work.
+ */
+const CATALOG_REQUEST_WORDS: ReadonlySet<string> = new Set(
+  (
+    'document documents doc docs article articles note notes summary summaries summarize ' +
+    'summarise overview overviews essay essays report reports writeup write draft outline'
+  ).split(' '),
+);
+
+/**
  * The query's words worth matching, deduped and capped: request filler
- * (`QUERY_STOP_WORDS`) dropped, unless nothing else is left — a bare "how
- * to" still searches for what was typed.
+ * (`QUERY_STOP_WORDS`, `CATALOG_REQUEST_WORDS`) dropped, unless nothing else
+ * is left — a bare "how to" still searches for what was typed.
  */
 function contentTokens(query: string): string[] {
   const tokens = [
     ...new Set((query.normalize('NFKC').match(/[\p{L}\p{N}_]+/gu) ?? []).slice(0, 16)),
   ];
-  const content = tokens.filter((t) => !QUERY_STOP_WORDS.has(t.toLowerCase()));
+  const content = tokens.filter((t) => {
+    const lower = t.toLowerCase();
+    return !QUERY_STOP_WORDS.has(lower) && !CATALOG_REQUEST_WORDS.has(lower);
+  });
   return content.length > 0 ? content : tokens;
 }
 
@@ -168,6 +186,8 @@ const TITLE_DF_CACHE_MAX = 50_000;
 /** A title spelled exactly as the query (case-insensitive), ahead of one whose words merely match. */
 const EXACT_TITLE_SCORE = Number.POSITIVE_INFINITY;
 const SAME_WORDS_SCORE = Number.MAX_VALUE;
+/** A query that is exactly a title's name ("Yakima" for "Yakima, Washington"), after any whole title it matches. */
+const SAME_NAME_SCORE = Number.MAX_VALUE / 2;
 
 /** A document the query names by title, and how specifically (higher names it more precisely). */
 export interface NamedTitleMatch {
@@ -235,13 +255,34 @@ function titleDf(stats: TitleStats, word: string): number {
 }
 
 /**
- * Documents whose title the query names — every word of the title appears
- * in the query and at least one is not a function word — most specific
- * first: a title spelled exactly as the query, then one with exactly the
- * query's words, then by summed IDF of the title's words (a word the asker
- * capitalized after the first counting double, which is what tells "ABBA"
- * from the band "The Members" in "Who were the members of ABBA?"). Ties
- * keep BM25 order. Throws on an FTS error like `documentFtsTopIds`.
+ * The name a title gives ahead of its disambiguating qualifier, or null when
+ * it has none: "Mercury (planet)" is named "Mercury", and "Yakima,
+ * Washington" "Yakima" — nobody asking about the city says "Washington".
+ * After a comma only one short qualifier counts: "Crosby, Stills, Nash &
+ * Young" and "Earth, Wind & Fire" are whole names.
+ */
+function titleName(title: string): string | null {
+  const text = title.normalize('NFKC').trim();
+  const parenthesized = /^(.+?)\s*\([^()]+\)$/u.exec(text);
+  if (parenthesized) return parenthesized[1] ?? null;
+  const qualified = /^([^,]+),\s*([^,]+)$/u.exec(text);
+  if (!qualified) return null;
+  const qualifier = qualified[2] ?? '';
+  return /&|\band\b/iu.test(qualifier) || nameWords(qualifier).length > 3
+    ? null
+    : (qualified[1] ?? null);
+}
+
+/**
+ * Documents whose title the query names — every word of the title, or of the
+ * name it gives ahead of a qualifier (`titleName`), appears in the query and
+ * at least one is not a function word — most specific first: a title spelled
+ * exactly as the query, then one with exactly the query's words, then by
+ * summed IDF of the named words (a word the asker capitalized after the first
+ * counting double, which is what tells "ABBA" from the band "The Members" in
+ * "Who were the members of ABBA?"). A whole title named outranks one named
+ * only by its name at the same score ("Paris" before "Paris, Texas"); other
+ * ties keep BM25 order. Throws on an FTS error like `documentFtsTopIds`.
  */
 export function namedTitleMatches(
   db: DatabaseSync,
@@ -271,17 +312,21 @@ export function namedTitleMatches(
           .all(expression, JSON.stringify([...allowedDocumentIds]), NAMED_TITLE_CANDIDATES)
       : stats.candidates.all(expression, NAMED_TITLE_CANDIDATES)
   ) as Array<{ document_id: string; title: string }>;
-  const named: Array<NamedTitleMatch & { order: number }> = [];
+  const named: Array<NamedTitleMatch & { order: number; whole: boolean }> = [];
   for (const row of rows) {
     const titleWords = nameWords(row.title);
-    if (titleWords.length === 0 || !titleWords.every((w) => asked.has(w))) continue;
-    const distinct = [...new Set(titleWords)].filter((w) => !NAME_STOPWORDS.has(w));
+    if (titleWords.length === 0) continue;
+    const whole = titleWords.every((w) => asked.has(w));
+    const name = whole ? null : titleName(row.title);
+    const namedWords = whole ? titleWords : name ? nameWords(name) : [];
+    if (namedWords.length === 0 || !namedWords.every((w) => asked.has(w))) continue;
+    const distinct = [...new Set(namedWords)].filter((w) => !NAME_STOPWORDS.has(w));
     if (distinct.length === 0) continue;
     let score: number;
-    if (row.title.normalize('NFKC').trim().toLowerCase() === raw.toLowerCase()) {
+    if (whole && row.title.normalize('NFKC').trim().toLowerCase() === raw.toLowerCase()) {
       score = EXACT_TITLE_SCORE;
-    } else if (titleWords.join(' ') === queryWords) {
-      score = SAME_WORDS_SCORE;
+    } else if (namedWords.join(' ') === queryWords) {
+      score = whole ? SAME_WORDS_SCORE : SAME_NAME_SCORE;
     } else {
       score = 0;
       for (const w of distinct) {
@@ -289,9 +334,12 @@ export function namedTitleMatches(
           (capitalized.has(w) ? 2 : 1) * Math.log(stats.documents / Math.max(1, titleDf(stats, w)));
       }
     }
-    named.push({ documentId: row.document_id, score, order: named.length });
+    named.push({ documentId: row.document_id, score, order: named.length, whole });
   }
-  named.sort((a, b) => compareScores(b.score, a.score) || a.order - b.order);
+  named.sort(
+    (a, b) =>
+      compareScores(b.score, a.score) || Number(b.whole) - Number(a.whole) || a.order - b.order,
+  );
   return named.slice(0, limit).map(({ documentId, score }) => ({ documentId, score }));
 }
 

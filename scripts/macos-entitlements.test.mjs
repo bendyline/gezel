@@ -27,6 +27,7 @@ import {
   appRelativePath,
   assertExactReviewedEntitlements,
   assertExactVendorEntitlements,
+  assertNoEntitlementComments,
   parseBooleanEntitlementsPlist,
 } from './verify-macos-entitlements.mjs';
 
@@ -117,6 +118,39 @@ test('source plist grants exactly the reviewed true entitlement set', async () =
   const entitlements = await sourceEntitlements();
   assertExactReviewedEntitlements(entitlements, 'packages/app/entitlements.mac.plist');
   assert.deepEqual(new Set(entitlements.keys()), new Set(REVIEWED_ENTITLEMENTS.keys()));
+});
+
+test('the signed plist carries no comments, and its reasons live beside it', async () => {
+  // codesign embeds the plist verbatim, so a comment here would ship inside
+  // every signed Mach-O. Each granted key is explained in entitlements.mac.md.
+  const [raw, reasons] = await Promise.all([
+    readFile(plistPath, 'utf8'),
+    readFile(join(appDir, 'entitlements.mac.md'), 'utf8'),
+  ]);
+  assertNoEntitlementComments(raw, 'packages/app/entitlements.mac.plist');
+  for (const key of REVIEWED_ENTITLEMENTS.keys()) {
+    assert.ok(reasons.includes(`\`${key}\``), `entitlements.mac.md must explain ${key}`);
+  }
+  for (const key of REMOVED.keys()) {
+    assert.ok(reasons.includes(key), `entitlements.mac.md must record why ${key} was removed`);
+  }
+});
+
+test('the comment check rejects a commented plist', () => {
+  assert.throws(
+    () =>
+      assertNoEntitlementComments(
+        '<?xml version="1.0"?><plist><dict><!-- internal note --><key>k</key><true/></dict></plist>',
+        'commented fixture',
+      ),
+    /commented fixture contains an XML comment/,
+  );
+  assert.doesNotThrow(() =>
+    assertNoEntitlementComments(
+      '<?xml version="1.0"?><plist><dict><key>k</key><true/></dict></plist>',
+      'clean fixture',
+    ),
+  );
 });
 
 test('strict plist parser rejects false values and malformed content', () => {

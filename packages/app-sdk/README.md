@@ -617,6 +617,18 @@ API works through the private in-process host's direct Fetch transport.
   (`interleaveKnowledgeCandidates`). `knowledgeContext(…, { candidates })`
   passes them through and still uses them when there is no client or catalog
   retrieval fails. No catalog may publish under the `local` publisher.
+- `app.knowledge.articles({ query, maxResults: 20 }, { signal })` lists the
+  articles in enabled catalogs that bear on a query, best first, as a
+  `knowledge://` reference, a title and the catalog's one-line `description`.
+  It is for a model to choose what to read: not held to the relevance bar, so
+  the page it wants is listed even when its passages rank below the ones
+  `retrieve` admits. At most 25.
+- `app.knowledge.article({ uri, offset, maxCharacters }, { signal })` reads
+  one listed article from an enabled catalog, a page of at most 24,000
+  characters at a time; a page ends at a paragraph break where one falls in
+  its second half, and `nextOffset` (null on the last page) is where the next
+  starts. An article no enabled catalog holds is refused with
+  `article_not_found`. A Gezel that predates articles refuses both with a 404.
 
 Offer `improvement` to people as better results with its size, for example
 "Improve knowledge results with a 300 MB model download", and stop showing it

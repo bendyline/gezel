@@ -106,6 +106,57 @@ export const AppKnowledgeRetrievalSchema = z
   })
   .strict();
 /**
+ * `POST /v1/knowledge/articles`: the articles in the person's enabled catalogs
+ * that bear on a query, best first, as a title and a line each, for an app's
+ * model to choose what to read (`/v1/knowledge/article`). Passages
+ * (`/retrieve`) are what to cite at once; articles are what there is to read.
+ * Not held to the relevance bar: the model judges a list of titles itself,
+ * and the page it wants may rank below the passages a fixed bar admits.
+ */
+export const AppKnowledgeArticleQuerySchema = z
+  .object({
+    query: z.string().min(1).max(8192),
+    maxResults: z.number().int().min(1).max(25),
+  })
+  .strict();
+export const AppKnowledgeArticleSummarySchema = z
+  .object({
+    /** The article's `knowledge://` reference, without a passage fragment. */
+    uri: z.string().min(1).max(2048),
+    catalogId: KnowledgeIdSchema,
+    title: label,
+    /** The catalog's one-line summary of the article, when it has one. */
+    description: z.string().max(400).nullable(),
+  })
+  .strict();
+export const AppKnowledgeArticleListSchema = z
+  .object({ articles: z.array(AppKnowledgeArticleSummarySchema).max(25) })
+  .strict();
+/**
+ * `POST /v1/knowledge/article`: one article from an enabled catalog, a page at
+ * a time. `offset` counts characters into its Markdown; a page ends at a
+ * paragraph break where one falls in its second half.
+ */
+export const AppKnowledgeArticleReadSchema = z
+  .object({
+    uri: z.string().min(1).max(2048),
+    offset: z.number().int().min(0).optional(),
+    maxCharacters: z.number().int().min(1).max(24000),
+  })
+  .strict();
+export const AppKnowledgeArticleSchema = z
+  .object({
+    uri: z.string().min(1).max(2048),
+    catalogId: KnowledgeIdSchema,
+    title: label,
+    text: z.string().max(24000),
+    offset: z.number().int().min(0),
+    /** Where the next page starts; null at the end of the article. */
+    nextOffset: z.number().int().min(0).nullable(),
+    totalCharacters: z.number().int().min(0),
+  })
+  .strict();
+/**
  * `GET /v1/knowledge/relevance`: the optional model that ranks passages. A
  * separate route rather than new `/state` fields, because SDKs parse `/state`
  * strictly and older ones would reject an unknown key.
@@ -125,3 +176,8 @@ export type AppKnowledgeAction = z.infer<typeof AppKnowledgeActionSchema>;
 export type AppKnowledgeQuery = z.infer<typeof AppKnowledgeQuerySchema>;
 export type AppKnowledgeCandidate = z.infer<typeof AppKnowledgeCandidateSchema>;
 export type AppKnowledgeRetrieval = z.infer<typeof AppKnowledgeRetrievalSchema>;
+export type AppKnowledgeArticleQuery = z.infer<typeof AppKnowledgeArticleQuerySchema>;
+export type AppKnowledgeArticleSummary = z.infer<typeof AppKnowledgeArticleSummarySchema>;
+export type AppKnowledgeArticleList = z.infer<typeof AppKnowledgeArticleListSchema>;
+export type AppKnowledgeArticleRead = z.infer<typeof AppKnowledgeArticleReadSchema>;
+export type AppKnowledgeArticle = z.infer<typeof AppKnowledgeArticleSchema>;

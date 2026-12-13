@@ -68,6 +68,11 @@ export type {
   AppKnowledgeQuery,
   AppKnowledgeRelevance,
   AppKnowledgeRetrieval,
+  AppKnowledgeArticle,
+  AppKnowledgeArticleList,
+  AppKnowledgeArticleQuery,
+  AppKnowledgeArticleRead,
+  AppKnowledgeArticleSummary,
 } from '@bendyline/gezel-client/app-models';
 export { registerAppTools } from './app-tools.js';
 export { scopeNeedsVerificationCode } from './scopes.js';

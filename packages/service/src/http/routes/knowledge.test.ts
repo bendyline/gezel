@@ -492,4 +492,51 @@ describe('knowledge 0.6 browse surface', () => {
       ).status,
     ).toBe(400);
   }, 60_000);
+  // An app's model chooses what to read from a list of articles, then reads
+  // one a page at a time: the real search, documents and paging, over HTTP.
+  it('lists the articles an app asks about and reads one a page at a time', async () => {
+    const baseUrl = `${svc.cert ? 'https' : 'http'}://127.0.0.1:${svc.port}`;
+    const httpFetch = svc.cert ? createTrustingFetch({ cert: svc.cert.certPem }) : fetch;
+    const post = async (path: string, body: unknown) => {
+      const response = await httpFetch(`${baseUrl}/v1/knowledge/${path}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${svc.context.token}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+    };
+    const listed = await post('articles', { query: 'dovetail joints', maxResults: 5 });
+    expect(listed.status).toBe(200);
+    const articles = listed.body.articles as Array<{
+      uri: string;
+      title: string;
+      catalogId: string;
+    }>;
+    expect(articles.length).toBeGreaterThan(0);
+    expect(new Set(articles.map((article) => article.uri)).size).toBe(articles.length);
+    const article = articles.find((entry) => entry.title === 'Dovetail Joints');
+    expect(article).toMatchObject({ catalogId: 'test-notes' });
+    expect(article!.uri).not.toContain('#');
+
+    let text = '';
+    let offset: number | null = 0;
+    let total = -1;
+    while (offset !== null) {
+      const page = await post('article', { uri: article!.uri, offset, maxCharacters: 80 });
+      expect(page.status).toBe(200);
+      expect((page.body.text as string).length).toBeLessThanOrEqual(80);
+      text += page.body.text as string;
+      total = page.body.totalCharacters as number;
+      offset = page.body.nextOffset as number | null;
+    }
+    expect(text.length).toBe(total);
+    expect(text).toContain('Dovetail');
+    expect(
+      (await post('article', { uri: 'knowledge://nobody/test-notes/missing', maxCharacters: 80 }))
+        .status,
+    ).toBe(404);
+  }, 90_000);
 });

@@ -1144,6 +1144,16 @@ clip shows as its poster in a 280 by 158 tile with a play mark (a sanctioned
 true circle) at its center; pressing it loads the video and plays it. A long
 history therefore costs what is on screen, not every file it ever made.
 
+**A picture from the web is a link, never a broken image.** Chat admits
+images only from the app itself (`img-src 'self' data: blob:`), so an image a
+model points at a web address never loads, and the address is often made up.
+Before parsing, `linkRemoteImages` in
+[chat-markdown.ts](../packages/ui/src/components/chat-markdown.ts) turns each
+such image into an ordinary link reading "Image: " and its alt text, which
+opens only when pressed; inside a link it becomes that text alone. Pictures a
+tool made or the person added are untouched. The browser's broken-image icon
+never shows in a reply.
+
 ## Foundation
 
 Gezel has one responsive product UX. Window width determines its layout; the

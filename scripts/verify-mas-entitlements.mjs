@@ -7,7 +7,7 @@
  * implementation with a swappable list. That script's REVIEWED_ENTITLEMENTS is
  * the hardened-runtime set, and the two are not variants of one thing: a key
  * that is load-bearing under hardened runtime can be meaningless under the
- * sandbox and vice versa (see the headers on both plists). Making one function
+ * sandbox and vice versa (see packages/app/entitlements.mas.md). Making one function
  * serve both would invite exactly the mistake both files exist to prevent —
  * a key drifting from the lane it belongs to. The parser is shaped differently
  * too: this set includes an array value, which the boolean-only parser next
@@ -21,6 +21,10 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { findMachOBinaries } from './sign-macho-tree.mjs';
+import { assertNoEntitlementComments } from './verify-macos-entitlements.mjs';
+
+/** Where the reason for every key in both MAS plists is written down. */
+export const MAS_REASONS = 'packages/app/entitlements.mas.md';
 
 /** The app group both Gezel builds share, so the store app can find a running daemon. */
 export const GEZEL_APP_GROUP = 'JXA5M4VK3V.com.bendyline.gezel';
@@ -131,7 +135,11 @@ function codesignEntitlements(path) {
     throw new Error(`codesign could not inspect ${path}${detail ? `: ${detail}` : ''}`);
   }
   const output = `${inspected.stdout ?? ''}\n${inspected.stderr ?? ''}`;
-  return output.includes('<plist') ? parseMasEntitlementsPlist(output, path) : null;
+  if (!output.includes('<plist')) return null;
+  // Every Mach-O in this lane is re-signed with our own identity, so whatever
+  // codesign embedded is ours to keep clean.
+  assertNoEntitlementComments(output, path, MAS_REASONS);
+  return parseMasEntitlementsPlist(output, path);
 }
 
 function teamIdentifier(path) {
@@ -156,17 +164,22 @@ export async function verifyMasEntitlements(appPath) {
 
   const resolvedApp = resolve(appPath);
   const appRoot = join(dirname(fileURLToPath(import.meta.url)), '..', 'packages', 'app');
-  const source = parseMasEntitlementsPlist(
-    await readFile(join(appRoot, 'entitlements.mas.plist'), 'utf8'),
-    'packages/app/entitlements.mas.plist',
-  );
+  const sourceRaw = await readFile(join(appRoot, 'entitlements.mas.plist'), 'utf8');
+  assertNoEntitlementComments(sourceRaw, 'packages/app/entitlements.mas.plist', MAS_REASONS);
+  const source = parseMasEntitlementsPlist(sourceRaw, 'packages/app/entitlements.mas.plist');
   assertExactMasEntitlements(
     source,
     'packages/app/entitlements.mas.plist',
     MAS_REVIEWED_ENTITLEMENTS,
   );
+  const inheritRaw = await readFile(join(appRoot, 'entitlements.mas.inherit.plist'), 'utf8');
+  assertNoEntitlementComments(
+    inheritRaw,
+    'packages/app/entitlements.mas.inherit.plist',
+    MAS_REASONS,
+  );
   const inherit = parseMasEntitlementsPlist(
-    await readFile(join(appRoot, 'entitlements.mas.inherit.plist'), 'utf8'),
+    inheritRaw,
     'packages/app/entitlements.mas.inherit.plist',
   );
   assertExactMasEntitlements(
