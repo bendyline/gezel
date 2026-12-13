@@ -17,7 +17,7 @@ import {
   RemoteServerUnreachableError,
 } from './remote-servers.js';
 
-interface PortableModelRoutingHost {
+export interface PortableModelRoutingHost {
   inference: Pick<PortableInference, 'models'>;
   providers(): Promise<MobileProvider[]>;
   remotes: Pick<PortableRemoteServers, 'server' | 'check' | 'admit'>;

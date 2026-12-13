@@ -60,19 +60,8 @@ test('save a private report, find a teaching job and save it without dispatch', 
   await expect(button('Open saved draft · Make a class quiz')).toBeVisible();
   await button('Draft a reply').click();
   await button('Try an example').click();
+  // The configured provider is the person's choice, so Start never asks again.
   await button('Start now').click();
-  await expect(page.getByText('Allow this request?')).toBeVisible();
-  await capture('consent');
-  await page
-    .getByRole('dialog', { name: 'Allow this request?' })
-    .getByRole('button', { name: 'Cancel' })
-    .click();
-  await expect(page.getByLabel('Paste a review or message')).toHaveValue(/pickup/);
-  expect((await client.listTasks()).tasks.filter((t) => t.title === 'Draft a reply')).toHaveLength(
-    0,
-  );
-  await button('Start now').click();
-  await button('Allow once').click();
   await expect
     .poll(
       async () =>

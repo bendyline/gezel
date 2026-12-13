@@ -168,11 +168,12 @@ describe('ChatComposer keyboard hints', () => {
     );
   });
 
-  it('previews the pinned AI destination and keeps the draft when declined', async () => {
+  it('names the pinned AI destination and sends without asking again', async () => {
     vi.mocked(api.getChatSession).mockResolvedValue({
       providerName: 'openai',
       model: 'example',
     } as never);
+    vi.mocked(api.sendToChatSession).mockResolvedValue(undefined as never);
     try {
       render(
         <ChatComposer
@@ -182,14 +183,11 @@ describe('ChatComposer keyboard hints', () => {
           sessionId="session-1"
         />,
       );
+      expect(await screen.findByText('OpenAI · example · Your provider may charge')).toBeVisible();
       fireEvent.click(screen.getByRole('button', { name: 'Fill draft' }));
       pressSendShortcut();
-      expect(await screen.findByText('Allow this request?')).toBeVisible();
-      expect(screen.getByText('OpenAI · example')).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-      await waitFor(() => expect(screen.queryByText('Allow this request?')).toBeNull());
-      expect(screen.getByTestId('editor-draft')).toHaveTextContent('Hello from the test');
-      expect(api.sendToChatSession).not.toHaveBeenCalled();
+      await waitFor(() => expect(api.sendToChatSession).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('dialog')).toBeNull();
     } finally {
       vi.mocked(api.getChatSession).mockResolvedValue({ providerName: 'android-mlkit' } as never);
     }

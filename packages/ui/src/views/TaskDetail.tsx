@@ -186,13 +186,9 @@ export function TaskDetail({
   const stepOwner = taskActiveAssignee(task);
   const ownerId = stepOwner.kind === 'gezel' ? stepOwner.gezelId : undefined;
   const processing = useProcessing(gezels.find((g) => g.id === ownerId));
-  const allowRun = async () => {
+  const checkRun = async () => {
     await descriptionAutosave.flush();
-    return processing.authorize(
-      `work on ${task.title}`,
-      `The brief, plan inputs, notes and relevant files in ${projectName || task.projectId}. Steps may use the results of earlier steps.`,
-      await taskRecipients([task]),
-    );
+    await processing.check(await taskRecipients([task]));
   };
   const [addStepOpen, setAddStepOpen] = useState(false);
   // A schedule never works its own placeholder step: its bench shows its runs
@@ -438,9 +434,10 @@ export function TaskDetail({
     [task.projectId, task.num],
   );
 
-  const setStatus = async (status: TaskStatus) => {
+  const setStatus = async (status: TaskStatus, before?: () => Promise<void>) => {
     setBusy(true);
     try {
+      await before?.();
       const updated = await api.setTaskStatus(task.projectId, task.num, status);
       await onChanged(updated);
     } catch (err) {
@@ -457,7 +454,7 @@ export function TaskDetail({
     setBusy(true);
     setError(null);
     try {
-      if (!(await allowRun())) return;
+      await checkRun();
       const result = await api.retryTask(task.projectId, task.num);
       await onChanged(result.task);
       if (!result.dispatched && result.reason && result.reason !== 'not-paused') {
@@ -480,7 +477,7 @@ export function TaskDetail({
     setBusy(true);
     setError(null);
     try {
-      if (!(await allowRun())) return;
+      await checkRun();
       const updated = await api.activateTask(task.projectId, task.num, force);
       await onChanged(updated);
     } catch (err) {
@@ -692,7 +689,6 @@ export function TaskDetail({
       className={`task-detail${chatTabActive ? ' task-detail-chat-mode' : ''}`}
       data-testid="task-detail"
     >
-      {processing.dialog}
       <header className="task-detail-header">
         <div>
           {details && <span className="task-detail-ref">{task.ref}</span>}
@@ -806,10 +802,15 @@ export function TaskDetail({
                 value={task.status}
                 options={isSystemJob ? SYSTEM_JOB_STATUS_VALUES : undefined}
                 disabled={busy}
+                // Retry clears what paused a task and puts its owner back to
+                // work. A finished task has neither, so reopening one is a
+                // plain status change that reports why when the host refuses.
                 onChange={(status) =>
-                  void (status === 'active' && !isSystemJob && !scheduleHost
-                    ? retry()
-                    : setStatus(status))
+                  void (status !== 'active' || isSystemJob || scheduleHost
+                    ? setStatus(status)
+                    : task.status === 'paused'
+                      ? retry()
+                      : setStatus(status, checkRun))
                 }
               />
             ))}

@@ -2075,3 +2075,19 @@ describe('local craftbook templates — inline scripts round-trip', () => {
     expect(loaded?.scripts && Object.keys(loaded.scripts)).toEqual(['a']);
   });
 });
+
+describe('saved result reports', () => {
+  it('sets an unreadable file aside so saving and deleting keep working', async () => {
+    const file = join(home, 'result-report-drafts.json');
+    await writeFile(file, '{not json');
+    expect(await store.resultReportDrafts()).toEqual([]);
+    const draft = { id: crypto.randomUUID(), kind: 'answer', reason: 'Privacy' } as const;
+    await store.saveResultReportDrafts([draft]);
+    expect(await store.resultReportDrafts()).toEqual([draft]);
+    const aside = (await fs.readdir(home)).filter((name) =>
+      name.startsWith('result-report-drafts.json.corrupt-'),
+    );
+    expect(aside).toHaveLength(1);
+    expect(await readFile(join(home, aside[0]!), 'utf8')).toBe('{not json');
+  });
+});

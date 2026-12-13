@@ -13,8 +13,9 @@ import {
   type Task,
   type TurnIntentPlan,
   displayName,
-  hasPendingReview,
+  hasReviewWaiting,
   isTaskOrCraftbookSession,
+  launchNeedsWaitingReview,
   missingReviewMessage,
   parseTaskRef,
   plainRoleTitle,
@@ -1504,7 +1505,6 @@ export function ChatComposer({
     const userText = draftSnapshot.source.trim();
     setError(null);
     setQueuedAhead(null);
-
     // Whether the person asked for a new thread, read before this send files
     // its draft. A draft filed with no session yet also reads as a fresh
     // thread, so reading it after `ensureDraft` sent a message meant for the
@@ -1526,72 +1526,17 @@ export function ChatComposer({
 
     let activeSessionId: string;
     try {
-      activeSessionId = await ensureSessionId(startedFresh);
-      const session = await api.getChatSession(activeSessionId);
-      if (!session?.providerName)
-        throw new Error('Check the AI connection and try again. Your message is still here.');
-      if (attachedLaunch?.craftbookId === 'review-reply-batch') {
+      // Checked before the thread exists, so a refused launch leaves none.
+      if (attachedLaunch && launchNeedsWaitingReview(attachedLaunch.craftbookId)) {
         const project = await callRead(api, 'getProject', [projectId]);
-        const log =
-          project.projectType?.id === 'customer-voice'
-            ? await api.readProjectWorkspaceFile(projectId, 'feedback.json').catch(() => null)
-            : null;
-        if (!hasPendingReview(log?.content)) throw new Error(missingReviewMessage);
+        const waiting = await hasReviewWaiting(
+          project.projectType?.id,
+          async () => (await api.readProjectWorkspaceFile(projectId, 'feedback.json')).content,
+        );
+        if (!waiting) throw new Error(missingReviewMessage);
       }
-      const recipients =
-        attachedLaunch || !mentionsEnabled || !runtimeCapabilities().multiRecipientChat
-          ? []
-          : [
-              ...new Set([
-                ...extractMentions(userText),
-                ...additionalRecipientIds,
-                ...(passiveCcGezelIds ?? []),
-              ]),
-            ].filter((id) => id !== gezelId);
-      const others = await Promise.all(recipients.map((id) => api.getGezel(id)));
-      const routes = attachedLaunch
-        ? [
-            attachedLaunch.assignee?.kind === 'gezel'
-              ? await api.getGezel(attachedLaunch.assignee.gezelId)
-              : {},
-          ]
-        : [{ provider: session?.providerName, model: session?.model }, ...others];
-      if (
-        !(await processing.authorize(
-          attachedLaunch ? 'run this plan' : 'answer your message',
-          [
-            'Your message, attachments, conversation context and relevant project information, including files accessed by tools.',
-            `Project · ${projectId}`,
-            ...Array.from(
-              userText.matchAll(/!?\[([^\]]*)\]\(([^)]+)\)/g),
-              (m) => `Linked item · ${m[1] || m[2]?.split(/[?#]/)[0]?.split('/').pop()}`,
-            ),
-            ...others.map((g) => `Also shared with ${g.name}`),
-            attachedLaunch?.craftbookName,
-          ]
-            .filter(Boolean)
-            .join(' '),
-          routes,
-          imageSettings.enabled &&
-            processing.config?.imageProvider &&
-            ['openai', 'copilot', 'codex-cli', 'gemini'].includes(processing.config.imageProvider)
-            ? [processing.config.imageProvider]
-            : [],
-        ))
-      ) {
-        finishDraftSubmission();
-        return;
-      }
-      if (
-        !attachedLaunch &&
-        (!processing.target?.local ||
-          others.length ||
-          session.providerName !== processing.target.provider)
-      ) {
-        const current = await api.getChatSession(activeSessionId);
-        if (current.providerName !== session.providerName || current.model !== session.model)
-          throw new Error('The AI destination changed. Please review it and try again.');
-      }
+      activeSessionId = await ensureSessionId(startedFresh);
+      // What the strip said Send would save is saved first, so the turn can read it.
       await connectorStripRef.current?.beforeSend(userText);
     } catch (err) {
       setError(humanizeTransportError(apiErrorMessage(err)));
@@ -1844,7 +1789,6 @@ export function ChatComposer({
     beginDraftSubmission,
     clearAcceptedDraft,
     ensureSessionId,
-    processing,
     finishDraftSubmission,
     settleLocalTurn,
     syncInflight,
@@ -2099,6 +2043,7 @@ export function ChatComposer({
     !queuedForReady &&
     !error &&
     !expanded;
+  const showProcessing = !setupDraftCollapsed && !waitingForModel;
   const setupActionKey = waitingForModel &&
     !engagementOff &&
     !queuedForReady &&
@@ -2284,8 +2229,7 @@ export function ChatComposer({
       data-setup-collapsed={setupDraftCollapsed || undefined}
       data-composer-expanded={expanded ? 'true' : undefined}
     >
-      {processing.dialog}
-      {!setupDraftCollapsed && !waitingForModel && processing.notice}
+      {!showAddress && showProcessing && processing.notice}
       {setupDraftCollapsed && (
         <button
           type="button"
@@ -2509,6 +2453,14 @@ export function ChatComposer({
                 }
               />
             )}
+            {showProcessing && (
+              <span
+                className="processing-notice chat-composer-to-processing"
+                title={processing.summary}
+              >
+                {processing.summary}
+              </span>
+            )}
             {features?.expand !== false && (
               <ComposerExpandButton
                 expanded={expanded}
@@ -2520,7 +2472,10 @@ export function ChatComposer({
             {addressLineTrailing}
           </div>
         )}
-        {!threadBarInToolbar && (threadBarOwnRow || !showAddress) && belowAddressLine && (
+        {/* Project chat's thread row is a band of the compose frame, matched
+          by the terminal's folder row, so it stays open there. */}
+        {!threadBarInToolbar && threadBarOwnRow && belowAddressLine}
+        {!threadBarInToolbar && !threadBarOwnRow && !showAddress && belowAddressLine && (
           <details className="chat-thread-history">
             <summary>Conversation history</summary>
             {belowAddressLine}

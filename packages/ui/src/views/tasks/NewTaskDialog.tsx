@@ -12,7 +12,8 @@ import {
   catalogGroundFor,
   composeCraftbookLaunch,
   craftbookInputParams,
-  hasPendingReview,
+  hasReviewWaiting,
+  launchNeedsWaitingReview,
   mainContentParamKey,
   missingReviewMessage,
   plainRoleTitle,
@@ -454,7 +455,7 @@ export function NewTaskDialog({
   const forYouBooks = useMemo(
     () =>
       orderForYou(
-        books.filter((b) => !b.item.unavailableReason && b.manifest.id !== 'review-reply-batch'),
+        books.filter((b) => !b.item.unavailableReason && !launchNeedsWaitingReview(b.manifest.id)),
         interests.areas,
         {
           starterIds,
@@ -643,7 +644,7 @@ export function NewTaskDialog({
   );
   const holdDraft = Boolean(processing.blocked && creationMode === 'one-time' && !composeMode);
   const needsReviews =
-    selectedBookId === 'review-reply-batch' &&
+    launchNeedsWaitingReview(selectedBookId) &&
     projects.find((p) => p.id === projectId)?.projectType?.id !== 'customer-voice';
   const lenses = useMemo(() => taskLensesFor(books), [books]);
   const normalizedQuery = query.trim().toLowerCase();
@@ -919,26 +920,18 @@ export function NewTaskDialog({
         submitting.current = true;
         setBusy(true);
         try {
-          if (m.id === 'review-reply-batch') {
-            const log = await api
-              .readProjectWorkspaceFile(projectId, 'feedback.json')
-              .catch(() => null);
-            if (!hasPendingReview(log?.content)) {
+          // A saved draft keeps the brief for later; only a start needs a review waiting.
+          if (!holdDraft && launchNeedsWaitingReview(m.id)) {
+            const waiting = await hasReviewWaiting(
+              projects.find((p) => p.id === projectId)?.projectType?.id,
+              async () => (await api.readProjectWorkspaceFile(projectId, 'feedback.json')).content,
+            );
+            if (!waiting) {
               setError(missingReviewMessage);
               return;
             }
           }
-          if (
-            !holdDraft &&
-            !(await processing.authorize(
-              `run ${planDisplayName(m)}`,
-              [
-                'Your brief, plan inputs and project context. Steps can read permitted files and share their results.',
-                ...Object.values(inputLabels),
-              ].join(' '),
-            ))
-          )
-            return;
+          if (!holdDraft) await processing.check();
           const created =
             creationMode === 'scheduled'
               ? await api.createTask(projectId, {
@@ -1023,13 +1016,7 @@ export function NewTaskDialog({
       }
       if (creationMode === 'scheduled') {
         try {
-          if (
-            !(await processing.authorize(
-              'schedule this task',
-              'The brief, saved inputs and permitted project files on each scheduled run.',
-            ))
-          )
-            return;
+          await processing.check();
         } catch (err) {
           setError(apiErrorMessage(err));
           return;
@@ -1085,6 +1072,7 @@ export function NewTaskDialog({
       creationMode,
       launchMode,
       projectId,
+      projects,
       selectedBookId,
       booksLoaded,
       selectedBook,
@@ -1229,7 +1217,6 @@ export function NewTaskDialog({
         <Dialog.Content
           className={`gz-npd gz-ntd gz-npd-step-${step}${compactLaunch ? ' gz-ntd-quick' : ''}`}
         >
-          {processing.dialog}
           <form onSubmit={handleSubmit} style={{ display: 'contents' }}>
             {step === 'pick' ? (
               <>

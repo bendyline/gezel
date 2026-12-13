@@ -192,6 +192,61 @@ describe('portable foreground lifecycle execution', () => {
     expect((await store.getTask(task.ref))?.status).toBe('active');
     await expect(runner.run(task.ref)).rejects.toThrow('awaits the user');
   });
+  it('says why it paused when the next step cannot start', async () => {
+    const { store, input } = await fixture();
+    const task = await store.createTask('default', {
+      ...input,
+      steps: [{ name: 'Gather' }, { name: 'Write' }],
+    });
+    const checkReady = vi
+      .fn(async () => {})
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Set up on-device AI before starting this task.'));
+    const runner = new PortableTaskRunner({
+      store,
+      checkReady,
+      runStep: async (current) => {
+        await runner.complete(current.ref, current.activeStepId!);
+      },
+    });
+    await runner.run(task.ref);
+    await idle(runner);
+    const paused = await store.getTask(task.ref);
+    expect(paused?.status).toBe('paused');
+    const notes = await store.listTaskNotes(task.ref);
+    expect(notes.at(-1)).toMatchObject({
+      author: { kind: 'workflow' },
+      stepId: paused?.activeStepId,
+      text: 'Paused before "Write". Set up on-device AI before starting this task.',
+    });
+  });
+  it('reports a failed start on create and runs the same draft when started again', async () => {
+    const { store, input } = await fixture();
+    const checkReady = vi
+      .fn(async () => {})
+      .mockRejectedValueOnce(new Error('Set up on-device AI before starting this task.'));
+    const runStep = vi.fn(async () => {});
+    const runner = new PortableTaskRunner({ store, runStep, checkReady });
+    const body = {
+      ...input,
+      steps: [{ name: 'Draft' }],
+      dispatchEntry: true,
+      craftbookInvocationKey: `craftbook-root-v1:${'a'.repeat(64)}`,
+    };
+    await expect(runner.route('POST', '/api/projects/default/tasks', body)).rejects.toMatchObject({
+      status: 409,
+      message: 'Set up on-device AI before starting this task. Your draft is saved.',
+      body: { task: { status: 'draft' } },
+    });
+    expect(runStep).not.toHaveBeenCalled();
+
+    const started = await runner.route('POST', '/api/projects/default/tasks', body);
+    expect(started?.status).toBe(200);
+    expect(await started?.json()).toMatchObject({ status: 'active' });
+    await idle(runner);
+    expect(runStep).toHaveBeenCalledOnce();
+    expect(await store.listTasks({ projectId: 'default' })).toHaveLength(1);
+  });
   it('retains completed setup hooks across an explicit model retry, and bounds cyclic workflows', async () => {
     const { store, input } = await fixture();
     const task = await store.createTask('default', {

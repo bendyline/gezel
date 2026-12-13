@@ -82,6 +82,38 @@ export async function openProject(page: Page, projectId: string): Promise<void> 
   await openTab(page, { kind: 'project', id: projectId });
 }
 
+/**
+ * Open an open project's section by its tab value. Work, Files and Ask show
+ * at rest and the other sections sit behind the More key; `workspace` and
+ * `artifacts` are the two halves of Files ("My source files" and "Results").
+ */
+export async function openProjectSection(page: Page, value: string): Promise<void> {
+  await expect(page.getByTestId('project-tab-chat')).toBeVisible({ timeout: 15_000 });
+  if (value === 'workspace' || value === 'artifacts') {
+    await page.getByTestId(/^project-tab-(workspace|artifacts)$/).click();
+    await page
+      .getByRole('button', {
+        name: value === 'artifacts' ? 'Results' : 'My source files',
+        exact: true,
+      })
+      .filter({ visible: true })
+      .click();
+    return;
+  }
+  const tab = page.getByTestId(`project-tab-${value}`);
+  if (!(await tab.isVisible())) await showMoreProjectSections(page);
+  await tab.click();
+}
+
+/** Unfold the project sections behind the More key, if any are folded. */
+export async function showMoreProjectSections(page: Page): Promise<void> {
+  const more = page
+    .locator('.project-section-tabs')
+    .filter({ visible: true })
+    .getByRole('button', { name: 'More', exact: true });
+  if (await more.isVisible()) await more.click();
+}
+
 export async function openGezel(page: Page, gezelId: string): Promise<void> {
   await openTab(page, { kind: 'gezel', id: gezelId });
 }

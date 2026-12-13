@@ -6,7 +6,7 @@ import { GezelClient } from '@bendyline/gezel-client';
 import { LAYOUT_TOLERANCE_PX } from '../e2e/helpers/layout.js';
 import { expect, test } from './fixtures/test.js';
 import { setTheme, settle } from './helpers/determinism.js';
-import { gotoHome, openProject } from './helpers/nav.js';
+import { gotoHome, openProject, openProjectSection } from './helpers/nav.js';
 import { shot } from './helpers/shot.js';
 
 const TABS = [
@@ -179,9 +179,7 @@ test.describe('projects IDE', () => {
     await setTheme(page, 'light');
 
     for (const t of TABS) {
-      const trigger = page.getByTestId(`project-tab-${t.value}`);
-      await expect(trigger).toBeVisible();
-      await trigger.click();
+      await openProjectSection(page, t.value);
       await settle(page);
       await shot(page, t.name, { area: 'projects', description: t.desc });
     }

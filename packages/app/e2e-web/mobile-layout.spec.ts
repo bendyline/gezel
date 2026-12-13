@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { GezelClient } from '@bendyline/gezel-client';
 import { LAYOUT_TOLERANCE_PX, expectNear } from '../e2e/helpers/layout.js';
 import { expect, test } from './fixtures/test.js';
+import { openProjectSection } from './helpers/nav.js';
 
 test('the desktop app becomes the mobile workshop at phone width', async ({
   page,
@@ -90,7 +91,7 @@ test('the desktop app becomes the mobile workshop at phone width', async ({
   await project.click();
   await expect(editor).toHaveText('Keep this draft while resizing the workshop.');
 
-  await page.getByTestId('project-tab-workspace').click();
+  await openProjectSection(page, 'workspace');
   const notes = page.getByRole('button', { name: 'Mobile notes.md', exact: true });
   await expect(notes).toBeVisible();
   await notes.click();

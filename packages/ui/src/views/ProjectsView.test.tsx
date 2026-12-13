@@ -14,6 +14,7 @@ import {
   squisqEditorMock,
   squisqIntegrationMock,
 } from '../test-utils/projectDocumentMocks.js';
+import { chooseSection, showMoreSections } from '../test-utils/projectSections.js';
 
 vi.mock('../api.js', () => ({ api: createMockApi() }));
 // The owner's view by default; a test of the builder's readouts turns it on.
@@ -2869,24 +2870,3 @@ describe('ProjectsView', () => {
     });
   });
 });
-
-function showMoreSections() {
-  const button = document.querySelector(
-    '.project-section-tabs button[aria-expanded="false"].gz-key',
-  );
-  if (button) fireEvent.click(button);
-}
-async function chooseSection(name: string) {
-  await screen.findByRole('tab', { name: 'Ask' });
-  if (name === 'Artifacts' || name === 'Workspace') {
-    fireEvent.click(screen.getByRole('tab', { name: 'Files' }));
-    fireEvent.click(
-      await screen.findByRole('button', {
-        name: name === 'Artifacts' ? 'Results' : 'My source files',
-      }),
-    );
-  } else {
-    showMoreSections();
-    fireEvent.click(screen.getByRole('tab', { name }));
-  }
-}

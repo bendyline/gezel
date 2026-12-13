@@ -21,6 +21,7 @@ import {
 } from '../schemas/task.js';
 import { scriptShouldAutoAdvance } from '../scripts/predicates.js';
 import { type AwakeBudget, acquireSuspendMonitor, createAwakeTimeout } from '../suspend-clock.js';
+import { HttpStatusError as ProductError } from './http/errors.js';
 import { json } from './http/json.js';
 import type { PortableStore } from './store.js';
 import type { PortableSampleSource } from './task-inputs.js';
@@ -297,8 +298,14 @@ export class PortableTaskRunner {
       this.check(controller.signal);
       try {
         await this.options.checkReady?.(next);
-      } catch {
-        const paused = await store.pauseTaskIfActive(task.ref);
+      } catch (cause) {
+        // Nobody is waiting on this call, so the reason goes on the task.
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        const step = next.craftbook.steps.find((item) => item.id === next.activeStepId);
+        const paused = await store.pauseTaskIfActive(
+          task.ref,
+          step ? `Paused before "${step.name}". ${reason}` : `Paused. ${reason}`,
+        );
         this.options.onChange?.(paused);
         return;
       }
@@ -612,27 +619,38 @@ export class PortableTaskRunner {
       if (method === 'POST') {
         const request = CreateTaskRequestSchema.parse(body);
         if (request.dispatchEntry) {
-          if (request.craftbookInvocationKey) {
-            const prior = (await store.listTasks({ projectId })).find(
-              (item) =>
-                item.origin?.kind === 'craftbook-invocation' &&
-                item.origin.key === request.craftbookInvocationKey &&
-                LIVE_CRAFTBOOK_LAUNCH_STATUSES.has(item.status),
-            );
-            if (prior) return json(await this.snapshot(prior), 200);
-          }
-          const task = await this.create(projectId, {
-            ...request,
-            dispatchEntry: false,
-            status: 'draft',
-          });
-          if (task.status !== 'draft') return json(task, 200);
+          // A start that failed left its draft. Starting the same request
+          // again runs that draft rather than reporting it as started.
+          const prior = request.craftbookInvocationKey
+            ? (await store.listTasks({ projectId })).find(
+                (item) =>
+                  item.origin?.kind === 'craftbook-invocation' &&
+                  item.origin.key === request.craftbookInvocationKey &&
+                  LIVE_CRAFTBOOK_LAUNCH_STATUSES.has(item.status),
+              )
+            : undefined;
+          if (prior?.status === 'active') return json(await this.snapshot(prior), 200);
+          const task =
+            prior ??
+            (await this.create(projectId, { ...request, dispatchEntry: false, status: 'draft' }));
+          if (task.status !== 'draft' && task.status !== 'paused') return json(task, 200);
           try {
-            return json((await this.run(task.ref, false, true)).task, 201);
+            const started = await this.run(
+              task.ref,
+              task.status === 'paused',
+              task.status === 'draft',
+            );
+            return json(started.task, prior ? 200 : 201);
           } catch (error) {
-            const saved = await store.getTask(task.ref);
-            if (saved?.status === 'draft' || saved?.status === 'paused') return json(saved, 201);
-            throw error;
+            const saved = await store.getTask(task.ref).catch(() => null);
+            if (saved?.status !== 'draft' && saved?.status !== 'paused') throw error;
+            // The brief is kept, but nothing started: say why, and where it is.
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new ProductError(
+              `${reason} Your draft is saved.`,
+              error instanceof ProductError ? error.status : 409,
+              { task: saved },
+            );
           }
         }
         const task = await this.create(projectId, request);

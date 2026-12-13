@@ -298,6 +298,41 @@ describe('TaskDetail', () => {
     expect(onChanged).toHaveBeenCalled();
   });
 
+  it('reopens a finished task with a status change and retries only a paused one', async () => {
+    const { rerender } = render(
+      <TaskDetail
+        task={{ ...TASK, status: 'complete' }}
+        gezels={GEZELS}
+        projectName="Alpha"
+        onChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    fireEvent.click(
+      within(screen.getByRole('radiogroup', { name: 'Task status' })).getByRole('radio', {
+        name: 'Active',
+      }),
+    );
+    await waitFor(() => expect(api.setTaskStatus).toHaveBeenCalledWith('pj-alpha', 42, 'active'));
+    expect(api.retryTask).not.toHaveBeenCalled();
+
+    vi.mocked(api.retryTask).mockResolvedValue({ task: TASK, dispatched: true } as never);
+    rerender(
+      <TaskDetail
+        task={{ ...TASK, status: 'paused' }}
+        gezels={GEZELS}
+        projectName="Alpha"
+        onChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(
+      within(screen.getByRole('radiogroup', { name: 'Task status' })).getByRole('radio', {
+        name: 'Active',
+      }),
+    );
+    await waitFor(() => expect(api.retryTask).toHaveBeenCalledWith('pj-alpha', 42));
+  });
+
   it('offers a system job only the active/paused keys', () => {
     const systemTask = {
       ...TASK,

@@ -715,10 +715,25 @@ export async function finishTaskRun(
   await write(repo, task, new Map([[`${root}/execution.json`, repo.json(next)]]));
   return task;
 }
-/** Hook failure may hold active work, but must preserve a concurrent user stop. */
-export async function pauseTaskIfActive(repo: PortableRepository, ref: string): Promise<Task> {
+/**
+ * Hook failure may hold active work, but must preserve a concurrent user stop.
+ * A reason is written as a workflow note in the same commit, so a pause
+ * nobody watched still says why.
+ */
+export async function pauseTaskIfActive(
+  repo: PortableRepository,
+  ref: string,
+  reason?: string,
+): Promise<Task> {
   const task = await requireTask(repo, ref);
-  return task.status === 'active' ? setTaskStatus(repo, ref, 'paused') : task;
+  if (task.status !== 'active') return task;
+  if (!reason) return setTaskStatus(repo, ref, 'paused');
+  await writable(repo, task.projectId);
+  const writes = await taskNoteWrites(repo, ref, {
+    text: reason,
+    ...(task.activeStepId ? { stepId: task.activeStepId } : {}),
+  });
+  return write(repo, { ...task, status: 'paused', updatedAt: repo.now() }, writes);
 }
 export async function recoverTasks(repo: PortableRepository): Promise<Task[]> {
   const recovered: Task[] = [];

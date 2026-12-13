@@ -314,14 +314,13 @@ export function DeliverableCard({
           )}
           {board
             ? !showSavedIn && <span className="deliverable-card-meta">Opens in the project</span>
-            : (workTitle || deliverable.bytes !== undefined || deliverable.modifiedAt) && (
+            : (workTitle || deliverable.modifiedAt) && (
                 <span className="deliverable-card-meta">
                   {workTitle && (
                     <span className="deliverable-card-file" title={deliverable.path}>
                       {name}
                     </span>
                   )}
-
                   {deliverable.modifiedAt && (
                     <>
                       {workTitle && ' · '}

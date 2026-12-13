@@ -143,16 +143,7 @@ export function JobBrief({
     setError('');
     try {
       const ownerId = processing.config.meesterGezelId;
-      const owner = start && ownerId ? await api.getGezel(ownerId) : undefined;
-      if (
-        start &&
-        !(await processing.authorize(
-          job.title.toLowerCase(),
-          'Your brief and the relevant project context, including any files the helper reads.',
-          owner ? [owner] : [],
-        ))
-      )
-        return;
+      if (start) await processing.check(ownerId ? [await api.getGezel(ownerId)] : []);
       let destination = projectId;
       if (group && previous) {
         if (previous.projectId !== 'default') destination = previous.projectId;
@@ -176,7 +167,14 @@ export function JobBrief({
         ...(ownerId ? { assignee: { kind: 'gezel', gezelId: ownerId } } : {}),
       });
       let result = saved;
-      if (start && saved.assignee.kind === 'gezel') {
+      if (start && saved.assignee.kind !== 'gezel') {
+        // No Meester to hand it to: keep the brief and say so, rather than
+        // closing as though the job had started.
+        setSavedDraft(saved);
+        setError('Your brief is saved. Choose who works on it, then start it.');
+        return;
+      }
+      if (start) {
         // A single user-approved brief has no multi-step plan to review.
         try {
           result = await api.activateTask(destination, saved.num, true);
@@ -317,7 +315,6 @@ export function JobBrief({
               </Dialog.Actions>
             </>
           )}
-          {processing.dialog}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

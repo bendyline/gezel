@@ -1,10 +1,14 @@
+import { GezelClient } from '@bendyline/gezel-client';
 import { expect, test } from './fixtures/test.js';
 import { gotoHome } from './helpers/nav.js';
 import { shot } from './helpers/shot.js';
 
 test.use({ daemonGroup: 'starter-launch' });
 
-test('Home starts a research report from Create with a topic', async ({ page }) => {
+test('Home starts a research report from Create with a topic', async ({ page, daemon }) => {
+  // Starting a plan needs task work allowed; the seeded world is chat-only.
+  const client = new GezelClient({ baseUrl: daemon.baseURL, token: daemon.token });
+  await client.updateConfig({ aiEngagementMode: 'scheduled' });
   await gotoHome(page);
   await page.getByRole('tab', { name: 'Create', exact: true }).click();
   const tray = page.getByRole('region', { name: 'Create', exact: true });

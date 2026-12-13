@@ -1695,6 +1695,17 @@ button.msg-inclusion:hover {
   background: transparent;
 }
 
+/* Where the message goes and what it may cost, on the line that names who it
+   is for. It takes what the line leaves and ends in an ellipsis before it
+   wraps, so the line keeps the height the terminal's tool rail matches. */
+.chat-composer-to-processing {
+  flex: 1 1 6rem;
+  min-width: 6rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .chat-composer-to-text {
   display: inline-flex;
   flex-direction: column;

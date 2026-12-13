@@ -1,4 +1,10 @@
-import { type ResultReport, ResultReportSchema, redactReport, reportIssue } from '@bendyline/gezel';
+import {
+  RESULT_REPORT_DRAFT_LIMIT,
+  type ResultReport,
+  ResultReportSchema,
+  redactReport,
+  reportIssue,
+} from '@bendyline/gezel';
 import { useRef, useState } from 'react';
 import { api } from '../api.js';
 import { Dialog } from '../primitives/index.js';
@@ -79,6 +85,12 @@ function ReportEditor({
         await api.saveResultReportDrafts(next);
         setSaved(next);
         setReport(null);
+        return;
+      }
+      if (next.length >= RESULT_REPORT_DRAFT_LIMIT) {
+        setNotice(
+          `You have ${RESULT_REPORT_DRAFT_LIMIT} saved reports. Delete one in Saved result reports in General settings, then save this one.`,
+        );
         return;
       }
       await api.saveResultReportDrafts([...next, payload]);

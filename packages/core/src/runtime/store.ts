@@ -1,4 +1,6 @@
+import { z } from 'zod';
 import type { Poppetje } from '../poppetje/schema.js';
+import { readableReportDrafts } from '../result-report.js';
 import type { AnswerQuestionRequest, AskQuestionRequest } from '../schemas/api.js';
 import type {
   CreateProjectRequest,
@@ -171,8 +173,11 @@ export class PortableStore {
     return this.run((repo) => backup.cancelRestore(repo, id));
   }
   resultReportDrafts() {
-    return this.run(
-      async (repo) => (await repo.record('result-report-drafts.json', ReportDraftsSchema)) ?? [],
+    // An unreadable file is set aside rather than blocking every later save.
+    return this.run(async (repo) =>
+      readableReportDrafts(
+        await repo.tolerantRecord('result-report-drafts.json', z.unknown(), 'saved result reports'),
+      ),
     );
   }
   saveResultReportDrafts(drafts: ResultReport[]) {
@@ -549,8 +554,8 @@ export class PortableStore {
   setTaskStatus(ref: string, status: Parameters<typeof tasks.setTaskStatus>[2]): Promise<Task> {
     return this.run((repo) => tasks.setTaskStatus(repo, ref, status));
   }
-  pauseTaskIfActive(ref: string): Promise<Task> {
-    return this.run((repo) => tasks.pauseTaskIfActive(repo, ref));
+  pauseTaskIfActive(ref: string, reason?: string): Promise<Task> {
+    return this.run((repo) => tasks.pauseTaskIfActive(repo, ref, reason));
   }
   completeTaskStep(
     ref: string,

@@ -1,4 +1,4 @@
-import { ReportDraftsSchema, type ResultReport } from '@bendyline/gezel';
+import { ReportDraftsSchema, type ResultReport, readableReportDrafts } from '@bendyline/gezel';
 import { pendingQuestions, sortQuestionsNewestFirst } from '@bendyline/gezel';
 import {
   HttpStatusError,
@@ -414,14 +414,29 @@ export class ProjectDeleteError extends Error {
 export class Store {
   private readonly config: ConfigStore;
 
+  /**
+   * The person's saved result reports. A file that is not JSON is set aside
+   * with its bytes intact, so it cannot block every later save and delete.
+   */
   async resultReportDrafts(): Promise<ResultReport[]> {
-    const data = await readFile(join(this.home, 'result-report-drafts.json'), 'utf8').catch(
-      (error) => {
-        if (error.code === 'ENOENT') return '[]';
-        throw error;
-      },
-    );
-    return ReportDraftsSchema.parse(JSON.parse(data));
+    const file = join(this.home, 'result-report-drafts.json');
+    let data: string;
+    try {
+      data = await readFile(file, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+    try {
+      return readableReportDrafts(JSON.parse(data));
+    } catch (error) {
+      log.warn(
+        '[store] saved result reports are not valid JSON; setting the file aside:',
+        error instanceof Error ? error.message : error,
+      );
+      await rename(file, `${file}.corrupt-${Date.now()}`).catch(() => {});
+      return [];
+    }
   }
   async saveResultReportDrafts(drafts: ResultReport[]) {
     await writeFileAtomic(

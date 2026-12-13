@@ -64,6 +64,7 @@ import { collectSystemDiagnosticsCached } from '../../system/diagnostics.js';
 
 import { detectMemoryProfile } from '@bendyline/gezel-inference/internal/system/memory';
 import { checkDiskSpace } from '@bendyline/gezel-inference/internal/utils/disk-space';
+import { requireFirstParty } from '../auth.js';
 import type { ServiceContext } from '../context.js';
 
 const log = createLogger('http');
@@ -71,16 +72,8 @@ const log = createLogger('http');
 export function systemRoutes(ctx: ServiceContext): Hono {
   const app = new Hono();
 
-  app.use('/result-reports', async (c, next) => {
-    const auth = c.get('auth');
-    if (
-      !auth ||
-      auth.scopes.includes('session') ||
-      !auth.scopes.some((scope) => scope === 'root' || scope === 'ui')
-    )
-      return c.json({ error: 'Only the app can manage reports.' }, 403);
-    await next();
-  });
+  // Saved reports are the person's private notes: the app's own credential only.
+  app.use('/result-reports', requireFirstParty());
   app.get('/result-reports', async (c) => c.json(await ctx.store.resultReportDrafts()));
   app.put('/result-reports', async (c) => {
     await ctx.store.saveResultReportDrafts(ReportDraftsSchema.parse((await c.req.json()).drafts));

@@ -16,4 +16,6 @@ export const ResultReportSchema = z
   })
   .strict();
 export type ResultReport = z.infer<typeof ResultReportSchema>;
-export const ReportDraftsSchema = z.array(ResultReportSchema).max(50);
+/** How many saved result reports a person keeps at once. */
+export const RESULT_REPORT_DRAFT_LIMIT = 50;
+export const ReportDraftsSchema = z.array(ResultReportSchema).max(RESULT_REPORT_DRAFT_LIMIT);

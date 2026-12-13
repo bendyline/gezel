@@ -178,17 +178,7 @@ function BulkTaskDetail({
     if (status === 'active') {
       try {
         if (processing.blocked) throw new Error(processing.blocked);
-        const recipients = await taskRecipients(tasks);
-        if (
-          !(await processing.authorize(
-            'resume selected tasks',
-            `Briefs, notes and permitted project files for ${tasks.map((t) => t.title).join(', ')}.`,
-            recipients,
-          ))
-        ) {
-          setBusy(false);
-          return;
-        }
+        await processing.check(await taskRecipients(tasks));
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
         setBusy(false);
@@ -222,7 +212,6 @@ function BulkTaskDetail({
 
   return (
     <div className="task-bulk-detail" data-testid="task-bulk-detail">
-      {processing.dialog}
       <header className="task-bulk-header">
         <div>
           <span className="task-bulk-count">{tasks.length} tasks selected</span>

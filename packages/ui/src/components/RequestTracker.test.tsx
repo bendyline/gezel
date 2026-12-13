@@ -135,7 +135,7 @@ describe('RequestTracker', () => {
       'Our weekend itinerary',
     );
     expect(within(board).getByText('Saved in Trip: Portugal')).toBeInTheDocument();
-    expect(board).not.toHaveTextContent('trip.json');
+    expect(board.querySelector('.deliverable-card-text')).not.toHaveTextContent('trip.json');
   });
 
   it('is the stops and the line in an Activity row', () => {

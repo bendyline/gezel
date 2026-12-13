@@ -8,11 +8,10 @@ import {
   taskEffectiveStatus,
 } from '@bendyline/gezel';
 import type { ConfigResponse } from '@bendyline/gezel-client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback } from 'react';
 import { api } from '../api.js';
 import { callRead } from '../data/api-reads.js';
 import { useApiRead } from '../data/index.js';
-import { Dialog } from '../primitives/index.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
 import { openSettingsSection } from '../settings-nav.js';
 import { useFirstRun } from './first-run-context.js';
@@ -123,22 +122,13 @@ export function useProcessing(owner?: Owner, task = true) {
       : firstRun && (!owner?.provider || owner.provider === config?.provider)
         ? 'Set up AI'
         : null;
-  const [request, setRequest] = useState<{
-    recipients: string;
-    purpose: string;
-    scope: string;
-  } | null>(null);
-  const pending = useRef<((ok: boolean) => void) | null>(null);
-  const finish = useCallback((ok: boolean) => {
-    pending.current?.(ok);
-    pending.current = null;
-    setRequest(null);
-  }, []);
-  useEffect(() => () => pending.current?.(false), []);
-  const authorize = useCallback(
-    async (purpose: string, scope: string, recipients: Owner[] = [], additional: string[] = []) => {
-      // A cached display value cannot confirm where this request will go.
-      // Check the daemon again on both sides of the consent dialog.
+  /**
+   * Choosing a cloud provider or model is the person's consent, so nothing
+   * asks again here. This re-reads the daemon's settings, since the copy on
+   * screen can be stale, and refuses work they no longer allow.
+   */
+  const check = useCallback(
+    async (recipients: Owner[] = []) => {
       const latest = await callRead(api, 'getConfig', []);
       if (!latest) throw new Error('Check AI setup before continuing.');
       if (task && !isTaskWorkAllowed(latest))
@@ -146,10 +136,7 @@ export function useProcessing(owner?: Owner, task = true) {
       const targets = (recipients.length ? recipients : [owner]).map((o) =>
         processingTarget(latest, o),
       );
-      const external = [
-        ...new Set([...targets.filter((t) => !t.local).map((t) => t.label), ...additional]),
-      ];
-      if (!external.length) return true;
+      if (targets.every((t) => t.local)) return;
       if (latest.securityPolicy?.allowExternalChat === false)
         throw new Error('External AI is off in Settings.');
       if (
@@ -157,48 +144,6 @@ export function useProcessing(owner?: Owner, task = true) {
         latest.securityPolicy?.allowAppNetwork === false
       )
         throw new Error('Network access is off in Settings.');
-      if (pending.current) return false;
-      const allowed = await new Promise<boolean>((resolve) => {
-        pending.current = resolve;
-        setRequest({ recipients: external.join(', '), purpose, scope });
-      });
-      if (!allowed) return false;
-      const after = await callRead(api, 'getConfig', []);
-      if (after) {
-        for (const recipient of recipients) {
-          if (!recipient.id) continue;
-          const current = await api.getGezel(recipient.id);
-          if (processingTarget(latest, recipient).label !== processingTarget(after, current).label)
-            throw new Error(
-              'The person or AI destination changed. Check the request and try again.',
-            );
-        }
-      }
-      if (
-        !after ||
-        (task && !isTaskWorkAllowed(after)) ||
-        after.securityPolicy?.allowExternalChat === false ||
-        JSON.stringify([
-          latest.provider,
-          latest.defaultModel,
-          latest.ollamaBaseUrl,
-          latest.imageProvider,
-          latest.llamaCppBaseUrl,
-          latest.mlxBaseUrl,
-          latest.securityPolicy,
-        ]) !==
-          JSON.stringify([
-            after.provider,
-            after.defaultModel,
-            after.ollamaBaseUrl,
-            after.imageProvider,
-            after.llamaCppBaseUrl,
-            after.mlxBaseUrl,
-            after.securityPolicy,
-          ])
-      )
-        throw new Error('AI settings changed. Review where your work will go and try again.');
-      return true;
     },
     [owner, task],
   );
@@ -212,42 +157,8 @@ export function useProcessing(owner?: Owner, task = true) {
             ? 'defaults'
             : 'models',
     );
-  const notice = (
-    <span className="processing-notice">
-      {target ? [target.label, target.cost].join(' · ') : 'Checking AI setup…'}
-    </span>
-  );
-  const dialog = request && (
-    <Dialog.Root
-      open
-      onOpenChange={(open) => {
-        if (!open) finish(false);
-      }}
-    >
-      <Dialog.Portal>
-        <Dialog.Overlay />
-        <Dialog.Content className="everyday-dialog">
-          <Dialog.Title>Allow this request?</Dialog.Title>
-          <Dialog.Description>
-            To {request.purpose}, Gezel will share information with{' '}
-            <strong>{request.recipients}</strong>. Provider fees may apply.
-          </Dialog.Description>
-          <p>{request.scope}</p>
-          <p className="muted small">
-            This can include private information. Cancel to edit your draft or choose on-device AI
-            in Settings.
-          </p>
-          <Dialog.Actions>
-            <button type="button" onClick={() => finish(false)}>
-              Cancel
-            </button>
-            <button type="button" className="primary" onClick={() => finish(true)}>
-              Allow once
-            </button>
-          </Dialog.Actions>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
-  );
-  return { notice, dialog, authorize, target, blocked, setup, config };
+  /** Where the work goes and what it may cost, in one line. */
+  const summary = target ? [target.label, target.cost].join(' · ') : 'Checking AI setup…';
+  const notice = <span className="processing-notice">{summary}</span>;
+  return { notice, summary, check, target, blocked, setup, config };
 }

@@ -100,7 +100,7 @@ test('Activity answers inline, retains drafts, and explains held work', async ({
     });
     await panel.getByRole('button', { name: /^Next/ }).click();
     const held = panel.locator('.activity-row').filter({ hasText: task.title });
-    await expect(held).toContainText('Automatic work is paused');
+    await expect(held).toContainText('Automatic work paused');
     await held.scrollIntoViewIfNeeded();
     await shot(page, 'held-work', {
       area: 'activity',

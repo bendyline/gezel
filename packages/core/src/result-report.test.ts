@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { redactReport, reportIssue } from './result-report.js';
+import { readableReportDrafts, redactReport, reportIssue } from './result-report.js';
 import { PortableStore } from './runtime/store.js';
 import { portableFixture } from './runtime/test-files.js';
-import { ResultReportSchema } from './schemas/result-report.js';
+import { RESULT_REPORT_DRAFT_LIMIT, ResultReportSchema } from './schemas/result-report.js';
 
 describe('result reports', () => {
   const draft = {
@@ -29,5 +29,21 @@ describe('result reports', () => {
     expect(await new PortableStore(options).resultReportDrafts()).toEqual([draft]);
     await store.saveResultReportDrafts([]);
     expect(await store.resultReportDrafts()).toEqual([]);
+  });
+  it('never lets a damaged or overfull file block saving and deleting', async () => {
+    const many = Array.from({ length: RESULT_REPORT_DRAFT_LIMIT + 5 }, () => ({
+      ...draft,
+      id: crypto.randomUUID(),
+    }));
+    const kept = readableReportDrafts([{ id: 'not-a-uuid' }, ...many]);
+    expect(kept).toEqual(many.slice(-RESULT_REPORT_DRAFT_LIMIT));
+    expect(readableReportDrafts({ drafts: many })).toEqual([]);
+
+    const { store, files } = portableFixture();
+    await store.ensureLayout();
+    await files.write('result-report-drafts.json', new TextEncoder().encode('{not json'));
+    expect(await store.resultReportDrafts()).toEqual([]);
+    await store.saveResultReportDrafts([draft]);
+    expect(await store.resultReportDrafts()).toEqual([draft]);
   });
 });

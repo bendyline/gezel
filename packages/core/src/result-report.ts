@@ -1,5 +1,9 @@
 import { buildIssueUrl } from './error-report.js';
-import { type ResultReport, ResultReportSchema } from './schemas/result-report.js';
+import {
+  RESULT_REPORT_DRAFT_LIMIT,
+  type ResultReport,
+  ResultReportSchema,
+} from './schemas/result-report.js';
 
 // Public URL and browser history contain only fixed choices. Free text stays
 // local even after redaction, which cannot reliably remove identifying details.
@@ -20,4 +24,19 @@ export function redactReport(text: string) {
     .replace(/\b\d[\d ()+-]{7,}\d\b/g, '[number]')
     .trim()
     .slice(0, 800);
+}
+
+/**
+ * Saved reports as stored, read leniently: an entry this build cannot read is
+ * skipped and only the newest `RESULT_REPORT_DRAFT_LIMIT` are kept, so one bad
+ * entry never stops the person from saving or deleting the rest.
+ */
+export function readableReportDrafts(stored: unknown): ResultReport[] {
+  if (!Array.isArray(stored)) return [];
+  return stored
+    .flatMap((entry) => {
+      const parsed = ResultReportSchema.safeParse(entry);
+      return parsed.success ? [parsed.data] : [];
+    })
+    .slice(-RESULT_REPORT_DRAFT_LIMIT);
 }

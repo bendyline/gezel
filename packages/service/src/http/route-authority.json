@@ -28,6 +28,7 @@
   "ALL /api/projects/:id/workspace/*": "owner worker coordinator container",
   "ALL /api/questions/:id/answer": "owner container",
   "ALL /api/system/memory/usage": "owner container",
+  "ALL /api/system/result-reports": "owner container",
   "ALL /api/vscode-setup/*": "owner",
   "ALL /events/*": "owner container",
   "DELETE /api/accounts/:id": "owner container",
@@ -434,6 +435,7 @@
   "GET /api/system/models-fit-now": "owner container",
   "GET /api/system/perf": "owner container",
   "GET /api/system/power-intent": "owner container",
+  "GET /api/system/result-reports": "owner container",
   "GET /api/tasks": "owner coordinator container",
   "GET /api/timeline": "owner container",
   "GET /api/toolset/:id/config": "owner container",
@@ -880,6 +882,7 @@
   "PUT /api/projects/:projectId/scripts/source": "owner worker coordinator container",
   "PUT /api/projects/:projectId/tasks/:num/craftbook/document": "owner worker coordinator container",
   "PUT /api/scripts/user/source": "owner container",
+  "PUT /api/system/result-reports": "owner container",
   "PUT /api/toolset/:id/config": "owner container",
   "PUT /api/vscode-setup": "owner"
 }

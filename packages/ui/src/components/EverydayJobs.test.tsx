@@ -48,6 +48,29 @@ it('offers saving without starting a missing model and keeps the edited brief', 
   );
   expect(api.activateTask).not.toHaveBeenCalled();
 });
+it('keeps the brief and says so when no Meester can start it', async () => {
+  const created = vi.fn();
+  vi.mocked(api.createTask).mockResolvedValue({
+    status: 'draft',
+    assignee: { kind: 'user' },
+  } as never);
+  render(
+    <FirstRunProvider value={false}>
+      <EverydayJobs only={['business']} onCreated={created} />
+    </FirstRunProvider>,
+  );
+  fireEvent.click(screen.getByText('Draft a reply'));
+  fireEvent.click(screen.getByText('Try an example'));
+  const start = await screen.findByText('Start now');
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Your brief is saved. Choose who works on it, then start it.',
+  );
+  expect(screen.getByText('Open saved task')).toBeVisible();
+  expect(created).not.toHaveBeenCalled();
+  expect(api.activateTask).not.toHaveBeenCalled();
+});
 it('offers a new project only on repeat, without moving the first task', async () => {
   vi.mocked(api.listTasks).mockResolvedValueOnce({
     tasks: [

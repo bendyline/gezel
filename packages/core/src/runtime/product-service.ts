@@ -24,7 +24,6 @@ import { PROMPT_FOOTPRINT_POLICY, resolvePromptFootprint } from '../prompt-footp
 import type { BuiltInstructions } from '../prompt/instructions.js';
 import { outstandingSessionQuestion } from '../question-format.js';
 import { parseRemoteModelId, remoteChatFetch } from '../remote/index.js';
-import { hasPendingReview, missingReviewMessage } from '../review-input.js';
 import { resolveRoleId, roleForMatching } from '../roles/index.js';
 import {
   type AnswerQuestionRequest,
@@ -131,6 +130,7 @@ import type { PortableSpeech } from './speech.js';
 import type { PortableStore } from './store.js';
 import { assertPortableTaskSessionActive } from './task-authority.js';
 import { evaluatePortableTaskGate, portableDeliverableReady } from './task-gates.js';
+import { assertPortableTaskReady } from './task-readiness.js';
 import { PortableTaskRunner } from './task-routes.js';
 import { taskActiveAssignee } from './tasks.js';
 import {
@@ -491,49 +491,12 @@ export class PortableProductService {
       runStep: (task, activationId, control) => this.runTaskStep(task, activationId, control),
       cancelStep: () => this.cancelTaskTurns(),
       canRun: () => this.assertNoConflict(),
-      checkReady: async (task) => {
-        const config = await store.readConfig();
-        if (!isTaskWorkAllowed(config))
-          throw new ProductError('Allow task work in Settings before starting.', 409);
-        const policy = resolveSecurityPolicy(config);
-        if (
-          task.craftbook.steps.some((step) => step.onEnter || step.onExit) &&
-          (!this.scripts || !policy.allowScriptExecution)
-        )
-          throw new ProductError(
-            'This plan requires script permission. Review your settings before starting.',
-            409,
-          );
-        if (
-          task.activeStepId === task.craftbook.entryStepId &&
-          (task.craftbook.id === 'review-reply-batch' ||
-            task.sourceCraftbookIds?.some(
-              (s) => s.role === 'main' && s.catalogId === 'review-reply-batch',
-            ))
-        ) {
-          const project = await store.getProject(task.projectId);
-          const log =
-            project?.projectType?.id === 'customer-voice'
-              ? await store.readFile('workspace', task.projectId, 'feedback.json').catch(() => null)
-              : null;
-          if (!hasPendingReview(log)) throw new ProductError(missingReviewMessage, 409);
-        }
-        const assignee = taskActiveAssignee(task);
-        if (assignee.kind !== 'gezel') return;
-        const owner = await store.getGezel(assignee.gezelId);
-        if (!owner) throw new ProductError('Choose someone on the crew first.', 409);
-        if (
-          (owner.provider ?? config.provider) === 'remote' &&
-          (!policy.allowExternalChat || !policy.allowAppNetwork)
-        )
-          throw new ProductError('This device does not allow external AI.', 409);
-        const target = await this.newSessionModel(owner, config);
-        const route = await portableTurnRoute(this.modelRoutingHost(), target, config);
-        if ((owner.provider ?? config.provider) === 'remote' && route.kind !== 'remote')
-          throw new ProductError('Reconnect your paired computer or choose on-device AI.', 409);
-        if (target.inventory && !target.inventory.models.some((item) => item.id === target.model))
-          throw new ProductError('Set up on-device AI before starting this task.', 409);
-      },
+      checkReady: (task) =>
+        assertPortableTaskReady(task, {
+          store,
+          hasScripts: Boolean(this.scripts),
+          routing: this.modelRoutingHost(),
+        }),
       resolveAssignee: async (_project, book, mode) =>
         (
           await this.recruit(

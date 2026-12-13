@@ -36,10 +36,11 @@ preference to open that sheet.
   distinguish a running foreground step, a step waiting on someone and one
   ready to continue. Show recovery beside the brief. Keep the route, raw
   references and owner controls in **Details**. Retain meaningful plan checks.
-- Show the AI destination and possible cost with the request. Confirm external
-  processing separately from any action that publishes or sends the result.
-  Keep the brief if permission is declined. Saving locally describes storage
-  only. A change of provider or recipient needs a fresh decision.
+- Show the AI destination and possible cost with the request. Choosing a
+  cloud provider or model is the consent, so a send or a start never asks
+  again. Settings that rule the work out (task work, external AI) are re-read
+  first and named when they refuse. Confirm separately any action that
+  publishes or sends the result. Saving locally describes storage only.
 - **Report this result** opens an in-app draft. Keep notes private to the
   Gezel profile. The GitHub preview includes only a result type and a reason
   chosen from a fixed list. GitHub issues are public, and the person posts
@@ -1424,7 +1425,10 @@ line of its own only when the row is full. As a second row it made four layers
 of chrome before the text box. The one exception is the project compose
 frame (`threadBarOwnRow`): its chat mode shares every band with the terminal,
 whose folder picker is a row of its own, and flipping modes must not move
-the frame, so the picker keeps its row there. The label reads "To", not
+the frame, so the picker keeps its row there. Elsewhere the picker folds
+under **Conversation history**. The To line also says where the message goes
+and what it may cost ("OpenAI · gpt-5 · Your provider may charge"), in muted
+text that ends in an ellipsis before it wraps. The label reads "To", not
 "TO:", and the recipient is a `PersonLabel`. The To line and the strips above
 it (task, image, review, error) share the editor's left and right edges.
 Every desktop chat wears the same compose frame: an accent-tinted border that
@@ -3607,11 +3611,13 @@ PowerPoint deck"), a main line at reading size, and a muted line beneath. The
 card names the work, not where it is stored. With a `title` (what the person
 asked for, core's `taskPersonName`; the request tracker passes
 `RequestTrack.title`) the main line is that title and the muted line reads
-"report.docx · 15.8 KB · 2m ago". Without one the file's name is the main line
-and the muted line is its size and age. A catering proposal used to read
+"report.docx · 2m ago". Without one the file's name is the main line and the
+muted line is its age. A catering proposal used to read
 `report.docx` over "In the artifacts drawer · tasks/2 · 15.8 KB". The path is
-never text on the card: it is the file name's tooltip, and *Show in folder*
-answers where the file is. A board's main line is its project's name and its
+never text on the card's face: it is the file name's tooltip, and *Show in
+folder* answers where the file is. A collapsed **Details** under the keys holds
+the raw path and size, *Task history* when the card knows its task, and
+*Report this result*. A board's main line is its project's name and its
 muted line reads "Opens in the project". **Open** is the one filled key. *Show
 in folder* and *Save a copy…* are secondary keys, shown only where the desktop
 shell provides them; with a title, the save dialog offers the title and the

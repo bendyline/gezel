@@ -88,6 +88,9 @@ beforeEach(() => {
   apiMocks.fetchProjectWorkspaceBlob.mockResolvedValue(new Blob(['media']));
   apiMocks.fetchDocumentBlob.mockResolvedValue(new Blob(['media']));
   apiMocks.fetchProjectThumbnail.mockRejectedValue(new Error('no thumbnails in tests'));
+  // A finished text result reads its opening for the card's cover.
+  apiMocks.readProjectArtifact.mockResolvedValue({ content: '' });
+  apiMocks.readProjectWorkspaceFile.mockResolvedValue({ content: '' });
   apiMocks.getProjectSkills.mockResolvedValue({
     skills: [{ name: 'summarize', source: '.claude/skills/summarize/SKILL.md' }],
   });
@@ -618,7 +621,9 @@ describe('ChatReferences task picker', () => {
       'title',
       'powerpoint/task-1/deck.pptx',
     );
-    expect(card).not.toHaveTextContent(/In the project folder|powerpoint\/task-1/);
+    expect(card.querySelector('.deliverable-card-text')).not.toHaveTextContent(
+      /In the project folder|powerpoint\/task-1/,
+    );
 
     await user.click(within(card).getByRole('button', { name: 'Open' }));
     await waitFor(() => {

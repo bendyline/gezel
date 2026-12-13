@@ -7,24 +7,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('checks the current destination before asking and again after consent', async () => {
-  // Change the provider without invalidating the config cached for display.
-  let provider = 'android-mlkit';
-  vi.stubGlobal('fetch', async () => Response.json({ provider }));
+it('sends to the chosen cloud provider without asking, and re-reads settings that changed', async () => {
+  // Turn external AI off without invalidating the config cached for display.
+  let securityPolicy: Record<string, unknown> = {};
+  vi.stubGlobal('fetch', async () => Response.json({ provider: 'openai', securityPolicy }));
   const allowed = vi.fn();
   const denied = vi.fn();
   function RequestButton() {
-    const { authorize, notice, dialog } = useProcessing(undefined, false);
+    const { check, notice } = useProcessing(undefined, false);
     return (
       <>
         {notice}
-        <button
-          type="button"
-          onClick={() => authorize('reply', 'This message').then(allowed, denied)}
-        >
+        <button type="button" onClick={() => check().then(allowed, denied)}>
           Send
         </button>
-        {dialog}
       </>
     );
   }
@@ -33,17 +29,18 @@ it('checks the current destination before asking and again after consent', async
       <RequestButton />
     </FirstRunProvider>,
   );
-  await screen.findByText(/On this device/);
-  provider = 'openai';
-  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-  expect(await screen.findByText('OpenAI')).toBeVisible();
+  expect(await screen.findByText(/OpenAI · Your provider may charge/)).toBeVisible();
 
-  provider = 'anthropic';
-  fireEvent.click(screen.getByRole('button', { name: 'Allow once' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(allowed).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  securityPolicy = { allowExternalChat: false };
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
   await waitFor(() =>
     expect(denied).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringContaining('AI settings changed') }),
+      expect.objectContaining({ message: 'External AI is off in Settings.' }),
     ),
   );
-  expect(allowed).not.toHaveBeenCalled();
+  expect(allowed).toHaveBeenCalledOnce();
 });

@@ -137,7 +137,8 @@ describe('the finished-work card', () => {
     );
     expect(screen.getByText('Trip: Portugal')).toBeInTheDocument();
     expect(screen.getByText('Opens in the project')).toBeInTheDocument();
-    expect(screen.queryByText('trip.json')).not.toBeInTheDocument();
+    const card = screen.getByTestId('deliverable-card');
+    expect(card.querySelector('.deliverable-card-text')).not.toHaveTextContent('trip.json');
   });
 
   // A catering proposal read `report.docx`, "In the artifacts drawer · tasks/2".
@@ -160,10 +161,15 @@ describe('the finished-work card', () => {
       'One-page catering proposal for Harbor Books',
     );
     expect(card.querySelector('.deliverable-card-meta')?.textContent).toMatch(
-      /^report\.docx · 15\.8 KB · /,
+      /^report\.docx · \d+m ago$/,
     );
     expect(screen.getByText('report.docx')).toHaveAttribute('title', 'tasks/2/report.docx');
-    expect(card).not.toHaveTextContent(/artifacts drawer|project folder|tasks\/2/);
+    expect(card).not.toHaveTextContent(/artifacts drawer|project folder/);
+    // The face never says where the file is; the path and size wait under Details.
+    expect(card.querySelector('.deliverable-card-text')).not.toHaveTextContent(/tasks\/2|KB/);
+    expect(card.querySelector('.result-details')).toHaveTextContent(
+      'tasks/2/report.docx · 15.8 KB',
+    );
   });
 
   it('keeps the file name as the main line when the work has no title of its own', () => {
@@ -177,7 +183,11 @@ describe('the finished-work card', () => {
     const card = screen.getByTestId('deliverable-card');
     expect(card.querySelector('.deliverable-card-name')).toHaveTextContent('summary.pdf');
     expect(screen.getByText('summary.pdf')).toHaveAttribute('title', 'reports/q3/summary.pdf');
-    expect(card.querySelector('.deliverable-card-meta')).toHaveTextContent(/^2\.0 KB$/);
+    // With no title and no date there is no muted line; the size is under Details.
+    expect(card.querySelector('.deliverable-card-meta')).toBeNull();
+    expect(card.querySelector('.result-details')).toHaveTextContent(
+      'reports/q3/summary.pdf · 2.0 KB',
+    );
   });
 
   it("offers the work's title as the name of a saved copy", async () => {

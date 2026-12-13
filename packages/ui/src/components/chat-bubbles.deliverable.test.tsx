@@ -37,14 +37,23 @@ describe('MessageBubble deliverable', () => {
     const onFileReference = renderWrapUp();
 
     const card = screen.getByRole('region', { name: 'Your PowerPoint deck' });
-    // The card says what the file is and how big, never where it is stored;
-    // the path is the file name's tooltip.
+    // The card's face says what the file is and how recent, never where it is
+    // stored; the path is the file name's tooltip, and it and the size wait
+    // under Details.
     expect(within(card).getByText('deck.pptx')).toHaveAttribute(
       'title',
       'powerpoint/task-13/deck.pptx',
     );
-    expect(card.querySelector('.deliverable-card-meta')?.textContent).toMatch(/^46\.9 KB · /);
-    expect(card).not.toHaveTextContent(/In the project folder|powerpoint\/task-13/);
+    expect(card.querySelector('.deliverable-card-meta time')).toHaveAttribute(
+      'dateTime',
+      '2026-09-30T10:00:00.000Z',
+    );
+    expect(card.querySelector('.deliverable-card-text')).not.toHaveTextContent(
+      /In the project folder|powerpoint\/task-13|KB/,
+    );
+    expect(card.querySelector('.result-details')).toHaveTextContent(
+      'powerpoint/task-13/deck.pptx · 46.9 KB',
+    );
     // The inline path still links too — the daemon resolved it.
     expect(screen.getByRole('link', { name: 'powerpoint/task-13/deck.pptx' })).toBeInTheDocument();
 
