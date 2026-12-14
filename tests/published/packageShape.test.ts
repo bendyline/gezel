@@ -218,10 +218,11 @@ describe('published package manifests', () => {
     expect(declared).toEqual([...RELEASE_IGNORED_PACKAGE_PATHS]);
   });
 
-  it.each(VERSIONED_NOT_PUBLISHED)('%s stays private so publish-package.mjs skips it', (dir) => {
+  it.each(VERSIONED_NOT_PUBLISHED)('%s stays private, off npm', (dir) => {
     // multi-semantic-release versions, tags and changelogs these, but they
-    // ship through electron-builder / the VS Code Marketplace. `private`
-    // is the only switch keeping them off npm.
+    // ship through electron-builder / the VS Code Marketplace. The release
+    // publishes only published-packages.mjs's list; `private` also keeps a
+    // hand-run `pnpm publish` from putting them on npm.
     expect(readManifest(dir).private).toBe(true);
   });
 });

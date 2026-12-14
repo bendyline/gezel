@@ -48,9 +48,9 @@ Three tiers, and the tier is a property of the manifest, not a list:
 - **Published** — the twenty above.
 - **Versioned but not published** — `packages/app` and `packages/vscode`.
   multi-semantic-release versions, tags and changelogs them, but they stay
-  `private: true`, and [`scripts/publish-package.mjs`](../scripts/publish-package.mjs)
-  skips anything private. They ship through electron-builder and the VS Code
-  Marketplace.
+  `private: true`, and the release publishes only the packages
+  [`scripts/published-packages.mjs`](../scripts/published-packages.mjs) lists.
+  They ship through electron-builder and the VS Code Marketplace.
 - **Ignored** — `packages/ui`, `packages/eval-viewer`, `packages/sharp-compat`,
   `packages/ml-runtime`, and `evals`, excluded via `--ignore-packages`. The UI is not published
   separately because `packages/service/tsup.config.ts` stages
@@ -155,10 +155,8 @@ node scripts/compare-npm-release-content.mjs --candidates <candidates> --publish
 reports each package as `identical`, `pins-only` or `changed`, ignoring the
 version. It compares manifests parsed, not as bytes: the rehearsal's plain
 `pnpm pack` rewrites `workspace:*` through an async map that moves the
-rewritten sibling pins to the end of their dependency map. The release does
-not show that order, because multi-semantic-release has already replaced every
-local range in place before pnpm packs, so a published manifest keeps the
-source order.
+rewritten sibling pins to the end of their dependency map. The release packs
+through the same rewrite, so a published manifest shows that order too.
 
 ### `GEZEL_VERSION` is stamped during `prepare`
 
@@ -177,7 +175,10 @@ report `0.0.0` forever.
 `@semantic-release/exec`'s `prepareCmd` runs it once per package, it no-ops for
 everything except `packages/core`, and for core it rebuilds core with the stamp
 and asserts the rebuilt `dist` actually carries the version before the publish
-step is allowed to pack it.
+step is allowed to pack it. A core version that reaches npm in a later run than
+the one that tagged it (see [When a release fails partway](#when-a-release-fails-partway))
+was built unstamped in that later run, so `publish-npm-release.mjs` runs the
+same script for core before publishing it.
 
 The stamp reaches the build, never the source. `prepare-package.mjs` passes it
 as `GEZEL_RELEASE_VERSION` / `GEZEL_RELEASE_CONTENT_COMPAT`, and core's
@@ -202,36 +203,32 @@ does not understand it and would ship a manifest containing a literal
 `pnpm publish` rewrites it to the sibling's concrete version at pack time.
 
 So `.releaserc.json` runs `@semantic-release/npm` with `npmPublish: false` —
-it still writes the next version into `package.json` — and delegates the
-actual publish to [`scripts/publish-package.mjs`](../scripts/publish-package.mjs)
-through `@semantic-release/exec`.
+it still writes the next version into `package.json` — and semantic-release
+publishes nothing at all. The publish is a later workflow step,
+[`scripts/publish-npm-release.mjs`](../scripts/publish-npm-release.mjs); see
+[How a release publishes](#how-a-release-publishes).
 
 Two consequences worth knowing:
 
 - Published cross-deps end up **exact** (`1.4.0`, not `^1.4.0`). For packages
   this interdependent that is the coupling we want.
 - Do not pass `--sequential-prepare`. `multi-semantic-release@3.1.0` has no
-  such option; it silently forwards unknown flags to semantic-release. Its
-  built-in synchronizer already serializes each package's prepare+publish pair,
-  which means a dependent can be packed before a dependency has its new
-  version on disk.
+  such option; it silently forwards unknown flags to semantic-release.
 
 `multi-semantic-release` has its own prepare-time dependency rewrite and turns
 local `workspace:*` declarations into concrete versions in the source
 manifest. That source rewrite must not reach Git: it makes the workspace
 lockfile stale and disables pnpm's explicit local-package contract.
 [`scripts/prepare-package.mjs`](../scripts/prepare-package.mjs) therefore
-records the computed manifest outside the checkout, then restores every local
-dependency to `workspace:*` before `@semantic-release/git` commits
-`package.json`. The same prepare hook runs
+restores every local dependency to `workspace:*` before `@semantic-release/git`
+commits `package.json`. The same prepare hook runs
 [`scripts/format-release-manifest.mjs`](../scripts/format-release-manifest.mjs)
 after semantic-release's JSON writer so the committed manifest remains
-Biome-compatible. [`scripts/publish-package.mjs`](../scripts/publish-package.mjs)
-briefly materializes the recorded release manifest while `pnpm publish` packs
-the tarball, then restores the workspace source even if publishing fails. This
-preserves exact dependency versions without relying on sibling release order.
-Plugin ordering in `.releaserc.json` is load-bearing: the exec prepare hook must
-stay before the git plugin.
+Biome-compatible. Plugin ordering in `.releaserc.json` is load-bearing: the exec
+prepare hook must stay before the git plugin. The publish needs none of that
+rewrite: it runs once every package carries its final version, and pnpm turns
+each `workspace:*` into the sibling's version on disk, which is the version
+this release committed.
 
 Both `pnpm validate` and the end of the npm release workflow run
 `pnpm check:workspace-deps`; the post-release gate also performs a frozen,
@@ -556,7 +553,7 @@ not obvious:
 3. Delete the token. Every release after this is token-free.
 4. Confirm `@semantic-release/git` can push to `main`. `.releaserc.json` commits
    `CHANGELOG.md` and `package.json` back, and branch protection that rejects a
-   `GITHUB_TOKEN` push fails the release *after* the packages are on npm.
+   `GITHUB_TOKEN` push fails the release partway, with some packages tagged.
 
 ### A package added after the bootstrap
 
@@ -652,7 +649,7 @@ still works without it, as the plugin does for `GezelRuntimeWillRunModel`.
 `publish-npm.yml` runs `stage-capacitor-native.mjs --release` before anything
 publishes. It replaces any staged build that is not the pin, verifies the pinned
 payloads against `SHA256SUMS`, and runs the checks above.
-`publish-package.mjs` sets `GEZEL_CAPACITOR_RELEASE=1` for the publish itself,
+`publish-npm-release.mjs` sets `GEZEL_CAPACITOR_RELEASE=1` for the publish itself,
 which makes `prepack` insist on both speech runtimes (below).
 
 The offline speech runtime ships the same way: since the release after
@@ -687,10 +684,63 @@ re-pointed.
 1. Make sure `main` is green and the native pin is current
    (`node scripts/pin-native-release.mjs --latest`).
 2. Dispatch **Publish npm packages** from the Actions tab. Tick `dry_run` for
-   a rehearsal — it runs every gate and computes versions, publishes nothing.
+   a rehearsal — it runs every gate, computes versions and lists any version
+   an earlier run tagged but npm lacks, and publishes nothing.
 3. The `verify` job runs the canonical gate plus the license, SBOM and
-   vulnerability audits. The `release` job publishes.
+   vulnerability audits. The `release` job versions, tags and publishes.
 4. Confirm on npmjs.com that the new versions carry a provenance badge.
+
+### How a release publishes
+
+The `release` job runs four steps in order, and
+[`check-release-toolchain.mjs`](../scripts/check-release-toolchain.mjs) keeps
+them so:
+
+1. [`release-catch-up.mjs`](../scripts/release-catch-up.mjs) fast-forwards the
+   checkout over release commits pushed since the tested commit, and fails on
+   anything else. semantic-release will not release from a checkout behind its
+   branch: it logs one line and exits 0, so without this a re-run of a failed
+   release finished nothing and went green.
+2. multi-semantic-release versions, changelogs, commits and tags every package
+   that has a release. It publishes nothing; its "Published release" lines
+   mean a tag was pushed.
+3. [`publish-npm-release.mjs`](../scripts/publish-npm-release.mjs) publishes
+   every package whose committed version npm lacks, each after the siblings it
+   pins (dependencies, optional and peer), so the unscoped short names go
+   last. A failed attempt is retried twice, 30 s then 90 s apart, unless npm
+   answered with an auth or permission error; a version npm already holds
+   counts as published. It stops at the first package that will not go out,
+   because what follows may pin it.
+4. `verify-published-npm-release.mjs` checks the registry bytes (below).
+
+Publishing used to be semantic-release's `publishCmd`. Run 49309236229
+(2026-12-14) showed why it is not any more. Rekor took longer than sigstore's
+5 s client timeout to record one package's provenance, sigstore retried, and
+Rekor answered `409 an equivalent entry already exists` about the entry it had
+just written. pnpm cannot take that as success, so the publish failed, and
+multi-semantic-release exited with six other publishes in flight. It had also
+been publishing in its own order: `gezel-mcp@1.0.13` and `gezeld@1.0.13` were
+on npm pinned to scoped versions that never published. And because tags are
+pushed before the publish, the next run would have taken every version that was
+tagged but never published as released, and never gone back for it.
+
+### When a release fails partway
+
+Re-run the failed `release` job, or dispatch the workflow again. Either one
+publishes whatever npm still lacks: a version a failed run tagged is published
+unless this run releases that package again, which it does whenever one of
+the package's dependencies releases. A version skipped that way stays a git tag
+with no npm version, which is harmless.
+
+While it waits, npm stays installable: nothing was published ahead of a sibling
+it pins, so every version on npm resolves. A re-run builds no container image
+for a CLI the failed run already published; dispatch
+[`release-docker.yml`](../.github/workflows/release-docker.yml) with that
+version and the run's last release commit.
+
+A re-run checks out the commit the verify jobs tested. If `main` has moved by
+anything other than release commits since, the catch-up step fails: dispatch a
+new release, which tests and publishes the newer `main`.
 
 After publishing, `verify-published-npm-release.mjs` downloads every exact
 version in the shared package list and runs the strict consumer checks.

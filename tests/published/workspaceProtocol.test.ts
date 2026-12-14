@@ -6,7 +6,7 @@
  * containing a literal `"@bendyline/gezel": "workspace:*"`, which no
  * consumer can install. `pnpm publish`/`pnpm pack` rewrite it to the
  * sibling's concrete version, which is exactly why
- * `scripts/publish-package.mjs` shells out to pnpm instead of letting
+ * `scripts/publish-npm-release.mjs` shells out to pnpm instead of letting
  * `@semantic-release/npm` publish.
  *
  * This test packs for real (not `--dry-run`) and reads the manifest back

@@ -14,7 +14,7 @@ import { stripSourcemapCommentsFromBuild } from '../../scripts/strip-sourcemap-c
  * GEZEL_BUILD_GOOGLE_OAUTH_CLIENT_ID / _SECRET. Google's token endpoint
  * refuses a desktop client without its secret, so it takes both or neither.
  * A build without them removes any copy an earlier build left, so the file
- * never outlives the build that wrote it, and scripts/publish-package.mjs
+ * never outlives the build that wrote it, and scripts/publish-npm-release.mjs
  * refuses to put it on npm.
  */
 function builtinGoogleClient(): { clientId: string; clientSecret: string } | null {

@@ -18,7 +18,9 @@
  * package. Dependency normalization is required for every package because
  * multi-semantic-release replaces workspace ranges with concrete versions
  * before calling configured prepare plugins. Only `packages/core` performs
- * the additional stamped rebuild.
+ * the additional stamped rebuild. publish-npm-release.mjs also runs it for
+ * core when it publishes a core version an earlier run tagged, since this
+ * run's build of core was never stamped.
  *
  * The stamp goes into core's build, never into `packages/core/src/browser.ts`
  * (see scripts/core-version-stamp.mjs): the checkout stays at `0.0.0`, so
@@ -39,9 +41,7 @@ import {
   releaseStampEnv,
 } from './core-version-stamp.mjs';
 import { spawnPnpmSync } from './pnpm-cli.mjs';
-import { writeReleasePackageState } from './release-package-state.mjs';
 import {
-  findWorkspaceDependencies,
   findWorkspaceDependencyViolations,
   normalizeWorkspaceManifest,
   readWorkspaceManifests,
@@ -59,11 +59,10 @@ if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[\w.]+)?$/.test(version ?? ''))
 
 // multi-semantic-release deliberately replaces changed local workspace ranges
 // with the versions it selected before calling semantic-release's prepare
-// plugins. Preserve that release-only manifest before restoring the source
-// invariant: publish-package.mjs materializes it while pnpm packs the tarball.
-// This bridge matters because multi-semantic-release serializes each package's
-// prepare+publish pair; a dependency that publishes later still has its old
-// on-disk version when this package is packed.
+// plugins. Restore the source invariant before the release commit. The
+// published pins need none of that rewrite: publish-npm-release.mjs runs after
+// every package carries its final version, and pnpm turns each workspace:*
+// into the sibling's version on disk.
 let currentRecord;
 let workspaceNames;
 try {
@@ -83,19 +82,6 @@ if (!currentRecord) {
 }
 
 const dependencyChanges = findWorkspaceDependencyViolations(currentRecord.manifest, workspaceNames);
-const workspaceDependencies = findWorkspaceDependencies(currentRecord.manifest, workspaceNames);
-// Preserve state for every package with local edges, even when msr left those
-// edges as workspace:*. publish-package.mjs deliberately fails closed without
-// this hand-off, so a dropped/misordered prepare hook cannot silently fall back
-// to whichever sibling versions happen to be on disk.
-if (!dryRun && workspaceDependencies.length > 0) {
-  writeReleasePackageState({
-    repoRoot,
-    packageName: currentRecord.manifest.name,
-    packageVersion: currentRecord.manifest.version,
-    source: currentRecord.source,
-  });
-}
 if (dependencyChanges.length > 0) {
   const action = dryRun ? 'would restore' : 'restored';
   console.log(
@@ -133,7 +119,7 @@ console.log(
   `prepare-package: rebuilding core with GEZEL_VERSION = '${version}', GEZEL_CONTENT_COMPAT = '${contentCompat}'`,
 );
 
-// Rebuild so the tarball packed by publish-package.mjs carries the stamp. The
+// Rebuild so the tarball publish-npm-release.mjs packs carries the stamp. The
 // workflow's earlier `pnpm build` predates the version being known.
 const result = spawnPnpmSync(['--filter', '@bendyline/gezel', 'run', 'build'], {
   cwd: repoRoot,

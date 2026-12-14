@@ -26,7 +26,7 @@ if (ios.packageVersion !== android.packageVersion)
   throw new Error('Stage the same native version for both platforms before packing.');
 // What would break an app is the plugin naming runtime API this release lacks.
 await verifyPluginRuntimeApi({ capacitorRoot: root, repoRoot: repo, manifest: ios });
-// scripts/publish-package.mjs sets this for a real publish. Offline speech is
+// scripts/publish-npm-release.mjs sets this for a real publish. Offline speech is
 // why apps such as DocBlocks take this package; a publish must never ship
 // without it, or with a runtime from another release.
 if (process.env.GEZEL_CAPACITOR_RELEASE === '1') {

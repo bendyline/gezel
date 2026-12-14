@@ -28,8 +28,7 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "node ../../scripts/prepare-package.mjs ${nextRelease.version} && node ../../scripts/sync-server-json.mjs ${nextRelease.version} && node ../../scripts/format-release-manifest.mjs",
-        "publishCmd": "node ../../scripts/publish-package.mjs"
+        "prepareCmd": "node ../../scripts/prepare-package.mjs ${nextRelease.version} && node ../../scripts/sync-server-json.mjs ${nextRelease.version} && node ../../scripts/format-release-manifest.mjs"
       }
     ],
     [

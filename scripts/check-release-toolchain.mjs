@@ -80,8 +80,8 @@ for (const relativePath of [
   'scripts/prepare-package.mjs',
   'scripts/sync-server-json.mjs',
   'scripts/format-release-manifest.mjs',
-  'scripts/publish-package.mjs',
-  'scripts/release-package-state.mjs',
+  'scripts/publish-npm-release.mjs',
+  'scripts/release-catch-up.mjs',
   'scripts/pnpm-cli.mjs',
   'scripts/workspace-dependencies.mjs',
   'scripts/check-workspace-dependencies.mjs',
@@ -96,17 +96,17 @@ for (const relativePath of [
   }
 }
 
-for (const relativePath of [
-  'scripts/prepare-package.mjs',
-  'scripts/rehearse-npm-release.mjs',
-  'scripts/publish-package.mjs',
+for (const [relativePath, launcher] of [
+  ['scripts/prepare-package.mjs', 'spawnPnpmSync'],
+  ['scripts/rehearse-npm-release.mjs', 'spawnPnpmSync'],
+  ['scripts/publish-npm-release.mjs', 'spawnPnpm('],
 ]) {
   try {
     const source = readFileSync(resolve(repoRoot, relativePath), 'utf8');
-    if (!source.includes('spawnPnpmSync')) {
-      failures.push(`${relativePath} must use the cross-platform synchronous pnpm launcher`);
+    if (!source.includes(launcher)) {
+      failures.push(`${relativePath} must use the cross-platform pnpm launcher (${launcher})`);
     }
-    if (/spawnSync\(\s*['"]pnpm['"]/.test(source)) {
+    if (/spawn(?:Sync)?\(\s*['"]pnpm['"]/.test(source)) {
       failures.push(
         `${relativePath} must not spawn the Windows pnpm.cmd shim as a bare executable`,
       );
@@ -151,8 +151,13 @@ try {
       '.releaserc.json must run prepare-package.mjs so local dependencies return to workspace:* before commit',
     );
   }
-  if (!/scripts\/publish-package\.mjs/.test(exec.publishCmd ?? '')) {
-    failures.push('.releaserc.json must publish through publish-package.mjs / pnpm publish');
+  // A publish inside semantic-release runs before its siblings have their
+  // versions, in no dependency order, and dies with every release in flight
+  // on one failure (run 49309236229). publish-npm-release.mjs publishes after.
+  if (exec.publishCmd !== undefined) {
+    failures.push(
+      '.releaserc.json must not publish; publish-npm.yml publishes through publish-npm-release.mjs once every package is versioned',
+    );
   }
   if (!/scripts\/format-release-manifest\.mjs/.test(exec.prepareCmd ?? '')) {
     failures.push(
@@ -209,9 +214,26 @@ try {
   if (!workflow.includes('node scripts/verify-published-npm-release.mjs')) {
     failures.push('publish-npm.yml must verify exact registry artifacts after publishing');
   }
+  const releaseSteps = [
+    'node scripts/release-catch-up.mjs',
+    'pnpm exec multi-semantic-release',
+    'node scripts/publish-npm-release.mjs',
+    'node scripts/verify-published-npm-release.mjs',
+  ].map((command) => [command, workflow.indexOf(command)]);
+  for (const [command, index] of releaseSteps) {
+    if (index < 0) failures.push(`publish-npm.yml must run \`${command}\``);
+  }
+  if (
+    releaseSteps.every(([, index]) => index >= 0) &&
+    releaseSteps.some(([, index], i) => i > 0 && index < releaseSteps[i - 1][1])
+  ) {
+    failures.push(
+      `publish-npm.yml must run, in order: ${releaseSteps.map(([command]) => command).join(', then ')}`,
+    );
+  }
   if (/^\s*args=.*--sequential-prepare/m.test(workflow)) {
     failures.push(
-      'publish-npm.yml passes unsupported --sequential-prepare; preserve computed dependency versions through the release-state bridge instead',
+      'publish-npm.yml passes unsupported --sequential-prepare; multi-semantic-release forwards it to semantic-release unread',
     );
   }
 } catch (err) {

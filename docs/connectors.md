@@ -391,7 +391,7 @@ and Google forbids committing client credentials to a public repository. So
 `packages/service/tsup.config.ts` writes `dist/builtin-oauth-clients.json` only from
 `GEZEL_BUILD_GOOGLE_OAUTH_CLIENT_ID` / `_SECRET`, which only the desktop release workflows set
 (from the `GEZEL_GOOGLE_OAUTH_CLIENT_ID` / `_SECRET` repository secrets). A build without them
-removes the file, `scripts/publish-package.mjs` refuses to publish a package that has it, and
+removes the file, `scripts/publish-npm-release.mjs` refuses to publish a package that has it, and
 an npm or source build connects Google through the person's own app. The secret is still
 extractable from a desktop build, as it is from every desktop app that signs in to Google
 (Google's own `gcloud` names its copy `CLOUDSDK_CLIENT_NOTSOSECRET`). What protects people is
