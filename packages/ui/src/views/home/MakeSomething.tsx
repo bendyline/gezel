@@ -26,6 +26,7 @@ import {
   catalogProjectTypeGlyph,
 } from '../projects/new-project-meta.js';
 import { loadOfferedProjectTypes } from '../projects/offered-project-types.js';
+import { orderForYou } from '../tasks/new-task-meta.js';
 import { type BookItem, craftbookGlyph, toBookItems } from '../tasks/new-task-meta.js';
 import './make-something.css';
 
@@ -56,7 +57,12 @@ export function MakeSomething({ projectId, projects }: { projectId: string; proj
   // single pick never makes gezel look like it does one thing.
   const books = useMemo(
     () =>
-      pickWithRange(pool, (book) => interestAreasForCraftbook(book.manifest), interests.areas, 8),
+      pickWithRange(
+        [...new Set([...orderForYou(pool, interests.areas), ...pool])],
+        (book) => interestAreasForCraftbook(book.manifest),
+        interests.areas,
+        8,
+      ),
     [pool, interests.areas],
   );
   const projectTypes = useMemo(

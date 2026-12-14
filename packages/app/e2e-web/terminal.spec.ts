@@ -282,9 +282,10 @@ test('keeps terminal composer geometry aligned with chat', async ({ page, world 
 test('aligns the output and reference split grips', async ({ page, world }) => {
   // The reference rail renders only when the conversation has side context,
   // and becomes a compact tab surface when the output pane leaves it less
-  // than 840 px. Open a seeded task and give this split-geometry check a wide
-  // canvas so both resize grips are expected to render.
-  await page.setViewportSize({ width: 2400, height: 900 });
+  // than 840 px. Open a seeded task and give this split-geometry check a canvas
+  // wide enough that the output pane's 62% default still leaves the rail that
+  // much, so both resize grips are expected to render.
+  await page.setViewportSize({ width: 2800, height: 900 });
   await gotoProject(page, world!.projectId);
 
   await page

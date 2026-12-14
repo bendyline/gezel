@@ -211,7 +211,7 @@ export const FIRST_PROJECTS: readonly FirstProject[] = [
     kind: 'type',
     id: 'invoice',
     area: 'business',
-    title: 'Send an invoice',
+    title: 'Track unpaid invoices',
     hint: 'Your clients and what they owe, on an office board.',
     prompt:
       "Start a project to run my freelance office. I'm an illustrator, and two clients owe me: Harbor Books $1,200 for a book cover and Riverside Cafe $450 for a menu, both due at the end of the month.",

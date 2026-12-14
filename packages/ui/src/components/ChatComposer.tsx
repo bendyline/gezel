@@ -12,7 +12,10 @@ import {
   type Task,
   type TurnIntentPlan,
   displayName,
+  hasReviewWaiting,
   isTaskOrCraftbookSession,
+  launchNeedsWaitingReview,
+  missingReviewMessage,
   parseTaskRef,
   plainRoleTitle,
   planDisplayName,
@@ -35,6 +38,7 @@ import { flushSync } from 'react-dom';
 import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { isBackDismiss } from '../back-dismiss.js';
+import { callRead } from '../data/api-reads.js';
 import { useConfig } from '../data/use-api-read.js';
 import { CompactAppLayout } from '../hooks/useResponsiveLayout.js';
 import { SubmitArrow } from '../primitives/index.js';
@@ -1477,8 +1481,6 @@ export function ChatComposer({
     const userText = draftSnapshot.source.trim();
     setError(null);
     setQueuedAhead(null);
-    // What the strip said Send would save is saved first, so the turn can read it.
-    await connectorStripRef.current?.beforeSend(userText);
     // Whether the person asked for a new thread, read before this send files
     // its draft. A draft filed with no session yet also reads as a fresh
     // thread, so reading it after `ensureDraft` sent a message meant for the
@@ -1500,7 +1502,18 @@ export function ChatComposer({
 
     let activeSessionId: string;
     try {
+      // Checked before the thread exists, so a refused launch leaves none.
+      if (attachedLaunch && launchNeedsWaitingReview(attachedLaunch.craftbookId)) {
+        const project = await callRead(api, 'getProject', [projectId]);
+        const waiting = await hasReviewWaiting(
+          project.projectType?.id,
+          async () => (await api.readProjectWorkspaceFile(projectId, 'feedback.json')).content,
+        );
+        if (!waiting) throw new Error(missingReviewMessage);
+      }
       activeSessionId = await ensureSessionId(startedFresh);
+      // What the strip said Send would save is saved first, so the turn can read it.
+      await connectorStripRef.current?.beforeSend(userText);
     } catch (err) {
       setError(humanizeTransportError(apiErrorMessage(err)));
       finishDraftSubmission();
@@ -2387,7 +2400,10 @@ export function ChatComposer({
               row, the thread picker made four layers of chrome before the
               text box. It wraps to its own line only when the row is full. */}
             {!threadBarInToolbar && !threadBarOwnRow && belowAddressLine && (
-              <div className="chat-composer-to-thread">{belowAddressLine}</div>
+              <details className="chat-composer-to-thread chat-thread-history">
+                <summary>Conversation history</summary>
+                {belowAddressLine}
+              </details>
             )}
             {recipientGezels && onPrimaryRecipientChange && recipientGezels.length > 0 && (
               <ChatRecipientPicker
@@ -2422,7 +2438,15 @@ export function ChatComposer({
             {addressLineTrailing}
           </div>
         )}
-        {!threadBarInToolbar && (threadBarOwnRow || !showAddress) && belowAddressLine}
+        {/* Project chat's thread row is a band of the compose frame, matched
+          by the terminal's folder row, so it stays open there. */}
+        {!threadBarInToolbar && threadBarOwnRow && belowAddressLine}
+        {!threadBarInToolbar && !threadBarOwnRow && !showAddress && belowAddressLine && (
+          <details className="chat-thread-history">
+            <summary>Conversation history</summary>
+            {belowAddressLine}
+          </details>
+        )}
         <div className="chat-editor-wrap">
           {openCommandQuery !== null && (
             <div className="chat-open-command-menu" role="menu" aria-label="Open targets">

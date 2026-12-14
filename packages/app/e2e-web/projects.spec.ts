@@ -6,14 +6,17 @@ import { GezelClient } from '@bendyline/gezel-client';
 import { LAYOUT_TOLERANCE_PX } from '../e2e/helpers/layout.js';
 import { expect, test } from './fixtures/test.js';
 import { setTheme, settle } from './helpers/determinism.js';
-import { gotoHome, openProject } from './helpers/nav.js';
+import { gotoHome, openProject, openProjectSection } from './helpers/nav.js';
 import { shot } from './helpers/shot.js';
 
 const TABS = [
   { value: 'chat', name: 'ide-chat', desc: 'Project IDE — Chat tab (project-scoped conversation)' },
   { value: 'tasks', name: 'ide-tasks', desc: 'Project IDE — Tasks tab' },
-  { value: 'workspace', name: 'ide-workspace', desc: 'Project IDE — Workspace file browser' },
-  { value: 'artifacts', name: 'ide-artifacts', desc: 'Project IDE — Artifacts tab' },
+  {
+    value: 'files',
+    name: 'ide-files',
+    desc: 'Project IDE — Files tab: Artifacts, Workspace and Shared documents in one tree',
+  },
   {
     value: 'about',
     name: 'ide-about',
@@ -179,9 +182,7 @@ test.describe('projects IDE', () => {
     await setTheme(page, 'light');
 
     for (const t of TABS) {
-      const trigger = page.getByTestId(`project-tab-${t.value}`);
-      await expect(trigger).toBeVisible();
-      await trigger.click();
+      await openProjectSection(page, t.value);
       await settle(page);
       await shot(page, t.name, { area: 'projects', description: t.desc });
     }

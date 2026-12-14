@@ -1,6 +1,7 @@
 import {
   GEZEL_VERSION,
   type GezelConfig,
+  resolveDistributionProfile,
   resolveSandboxCopilot,
   resolveShowWorkInProgressFeatures,
   resolveSocialMode,
@@ -9,7 +10,7 @@ import { resolveDefaultProviderName } from '../../providers/default-provider.js'
 
 /**
  * The config fields GET and PUT `/api/config` both return, derived from the
- * stored config alone. One mapper for both responses: the handlers used to
+ * stored config and the build's distribution profile. One mapper for both responses: the handlers used to
  * build their own copies of this whitelist, and every field one of them
  * forgot came back as its default — the Settings control snapped back the
  * moment it was saved, and the next edit wrote that default to disk.
@@ -47,6 +48,8 @@ export function configResponseFields(config: GezelConfig): Record<string, unknow
     keurmeesterGezelId: config.keurmeesterGezelId,
     keurmeester: config.keurmeester,
     debugMode: config.debugMode === true,
+    // Store builds answer to store review; the UI offers result reports there.
+    distributionProfile: resolveDistributionProfile().profile,
     showAdvancedFeatures: config.showAdvancedFeatures === true,
     showWorkInProgressFeatures: resolveShowWorkInProgressFeatures(
       config.showWorkInProgressFeatures,

@@ -52,9 +52,12 @@ import {
   expandStepDeliverable,
   explicitStepJump,
   gateHandoffNoteText,
+  hasReviewWaiting,
   isEngagementAllowed,
   isOutcomeTask,
   isScheduleHost,
+  launchNeedsWaitingReview,
+  missingReviewMessage,
   nightShiftDayKey,
   normalizeScriptRefs,
   normalizeStepGate,
@@ -74,6 +77,7 @@ import {
   stepInsertionIndex,
   summarizePlanDocument,
   taskEffectiveStatus,
+  taskNeedsWaitingReview,
   uniqueStepId,
   unmetConnectors,
   withEffectiveTaskStatuses,
@@ -1021,6 +1025,15 @@ export class TaskManager {
 
   // ── CRUD ─────────────────────────────────────────────────────────
 
+  /** Refuses a reply batch when its project has no review waiting for one. */
+  private async requireReviews(projectId: string) {
+    const project = await this.store.getProject(projectId);
+    const waiting = await hasReviewWaiting(project?.projectType?.id, () =>
+      this.store.readProjectWorkspaceFile(projectId, 'feedback.json'),
+    );
+    if (!waiting) throw new Error(missingReviewMessage);
+  }
+
   /**
    * `CreateTaskRequest` requires `description` (≥40 chars) at the MCP /
    * HTTP boundary — callers from Zod-parsed bodies always supply it.
@@ -1074,6 +1087,8 @@ export class TaskManager {
   ): Promise<Task> {
     const project = await this.store.getProject(projectId);
     if (!project) throw new Error(`project ${projectId} not found`);
+    if (launchNeedsWaitingReview(input.craftbookId) && input.status !== 'draft')
+      await this.requireReviews(projectId);
     const num = await this.store.nextProjectTaskNum(projectId);
     const now = nowIso();
     // A draft is created inert — no entry-step activation, no role
@@ -1864,6 +1879,7 @@ export class TaskManager {
     if (task.status !== 'draft') {
       throw new Error(`task ${task.ref}: only a draft can be activated (status is ${task.status})`);
     }
+    if (taskNeedsWaitingReview(task)) await this.requireReviews(projectId);
     const curatedBook = task.sourceCraftbookIds?.some((s) => s.role === 'main') ?? false;
     if (!opts.force && !curatedBook) {
       const problems = planGuardrails(summarizePlanDocument(task));

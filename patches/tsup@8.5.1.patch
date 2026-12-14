@@ -1,0 +1,18 @@
+diff --git a/dist/rollup.js b/dist/rollup.js
+--- a/dist/rollup.js
++++ b/dist/rollup.js
+@@ -4914,6 +4914,14 @@
+         }
+       } else {
+         logCache("HIT", cacheKey);
++        // Patched (gezel): createPrograms() starts a new TypeScript program
++        // whenever dirName changes, meaning "another tsconfig". A cache hit
++        // returned the entry's own folder instead of its tsconfig's, so every
++        // source folder got a program and type checker of its own:
++        // @bendyline/gezel's entries made 18 programs and a 4.7 GB dts worker
++        // heap, over CI's 4 GB (2026-12-14). One program peaks under 2.2 GB.
++        const configPath = overrideConfigPath ? path__namespace.resolve(process.cwd(), overrideConfigPath) : ts2.findConfigFile(dirName, ts2.sys.fileExists);
++        if (configPath) dirName = path__namespace.dirname(configPath);
+       }
+       const { fileNames, options, errors } = configByPath.get(cacheKey);
+       dtsFiles = fileNames.filter((name) => DTS_EXTENSIONS.test(name));

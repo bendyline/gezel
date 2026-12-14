@@ -312,6 +312,12 @@ export interface ConfigResponse {
   };
   debugMode?: boolean;
   /**
+   * How this build was distributed. `store` for the Mac App Store and
+   * Microsoft Store builds and for the phone apps, which answer to store
+   * review. Read-only; absent from older daemons.
+   */
+  distributionProfile?: 'standard' | 'store';
+  /**
    * When true, advanced/power-user surfaces are revealed in the UI —
    * currently the "Scripts" area link in the sidebar. Materialized on GET
    * (defaults to `false` when unset) so the Settings UI can bind directly.

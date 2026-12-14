@@ -379,4 +379,127 @@ describe('app knowledge boundary', () => {
     expect((await f.request('retrieve', { ...query, rerank: false })).status).toBe(400);
     expect(f.score).not.toHaveBeenCalled();
   });
+  describe('articles', () => {
+    const ARTICLE =
+      '# Yakima, Washington\n\n**Yakima** is a city in central Washington. It is the county seat.\n\n' +
+      '## History\n\nThe Yakama people were the first known inhabitants of the Yakima Valley.\n\n' +
+      '## Geography\n\nThe city lies in the Yakima Valley.';
+    function articles(installed: readonly object[] = [catalog]) {
+      const f = fixture(installed);
+      const knowledge = f.ctx.knowledge as unknown as Record<string, unknown>;
+      knowledge.searchUnified = vi.fn(async () => [
+        { uri: 'knowledge://pub/science/yakima#chunk=history' },
+        { uri: 'knowledge://pub/science/yakima#chunk=lead' },
+        { uri: 'knowledge://pub/science/museum#chunk=lead' },
+        { uri: 'knowledge://pub/science/photo', media: { modality: 'image', assetPath: 'a' } },
+      ]);
+      knowledge.getDocument = vi.fn(async (_catalog: string, id: string) =>
+        id === 'yakima'
+          ? { title: 'Yakima, Washington', summary: null, markdown: ARTICLE }
+          : { title: 'Yakima Valley Museum', summary: 'Museum in Yakima', markdown: '' },
+      );
+      knowledge.resolveCitation = vi.fn(async (uri: string) =>
+        uri === 'knowledge://pub/science/yakima'
+          ? {
+              ok: true,
+              uri: { catalogId: 'science' },
+              title: 'Yakima, Washington',
+              markdown: ARTICLE,
+            }
+          : { ok: false, reason: 'no-document' },
+      );
+      return { ...f, knowledge };
+    }
+
+    it('lists each article once, best first, with its summary or its first sentence', async () => {
+      const f = articles();
+      const response = await f.request('articles', { query: 'history of Yakima', maxResults: 5 });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        articles: [
+          {
+            uri: 'knowledge://pub/science/yakima',
+            catalogId: 'science',
+            title: 'Yakima, Washington',
+            description: 'Yakima is a city in central Washington.',
+          },
+          {
+            uri: 'knowledge://pub/science/museum',
+            catalogId: 'science',
+            title: 'Yakima Valley Museum',
+            description: 'Museum in Yakima',
+          },
+        ],
+      });
+      expect(f.knowledge.searchUnified).toHaveBeenCalledWith(
+        'history of Yakima',
+        expect.objectContaining({ catalogs: ['science'], chunksPerDocument: 1, maxResults: 15 }),
+      );
+    });
+
+    it('lists nothing from Gezel’s own bundled catalogs', async () => {
+      const f = articles([handboek]);
+      const response = await f.request('articles', { query: 'help', maxResults: 5 });
+      expect(await response.json()).toEqual({ articles: [] });
+      expect(f.knowledge.searchUnified).not.toHaveBeenCalled();
+    });
+
+    it('reads an article a page at a time, ending pages at paragraph breaks', async () => {
+      const f = articles();
+      const read = async (offset?: number) => {
+        const response = await f.request('article', {
+          uri: 'knowledge://pub/science/yakima#chunk=history',
+          maxCharacters: 120,
+          ...(offset === undefined ? {} : { offset }),
+        });
+        return (await response.json()) as {
+          text: string;
+          offset: number;
+          nextOffset: number | null;
+          totalCharacters: number;
+          uri: string;
+        };
+      };
+      const first = await read();
+      expect(first.uri).toBe('knowledge://pub/science/yakima');
+      expect(first.text.endsWith('\n\n')).toBe(true);
+      expect(first.text.length).toBeLessThanOrEqual(120);
+      expect(first.totalCharacters).toBe(ARTICLE.length);
+      let text = first.text;
+      let next = first.nextOffset;
+      while (next !== null) {
+        const page = await read(next);
+        expect(page.offset).toBe(next);
+        text += page.text;
+        next = page.nextOffset;
+      }
+      expect(text).toBe(ARTICLE);
+    });
+
+    it('reads only an article an enabled, app-visible catalog holds', async () => {
+      const disabled = articles([{ ...catalog, enabled: false }]);
+      expect(
+        (
+          await disabled.request('article', {
+            uri: 'knowledge://pub/science/yakima',
+            maxCharacters: 100,
+          })
+        ).status,
+      ).toBe(404);
+      const bundled = articles([handboek]);
+      expect(
+        (
+          await bundled.request('article', {
+            uri: 'knowledge://pub/handboek/start',
+            maxCharacters: 100,
+          })
+        ).status,
+      ).toBe(404);
+      const f = articles();
+      for (const uri of ['not a uri', 'knowledge://pub/science/missing']) {
+        expect((await f.request('article', { uri, maxCharacters: 100 })).status).toBe(404);
+      }
+      expect(disabled.knowledge.resolveCitation).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -17,7 +17,7 @@ import {
   RemoteServerUnreachableError,
 } from './remote-servers.js';
 
-interface PortableModelRoutingHost {
+export interface PortableModelRoutingHost {
   inference: Pick<PortableInference, 'models'>;
   providers(): Promise<MobileProvider[]>;
   remotes: Pick<PortableRemoteServers, 'server' | 'check' | 'admit'>;
@@ -90,7 +90,7 @@ export async function portableSessionModel(
  */
 export async function portableTurnRoute(
   host: PortableModelRoutingHost,
-  session: ChatSession,
+  session: Pick<ChatSession, 'providerName' | 'model'>,
   config: GezelConfig,
 ): Promise<PortableTurnRoute> {
   if (session.providerName !== 'remote') {

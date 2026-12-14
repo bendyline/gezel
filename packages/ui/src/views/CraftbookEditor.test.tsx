@@ -61,6 +61,7 @@ describe('CraftbookEditor', () => {
 
   it('loads a local craftbook and persists a renamed title', async () => {
     render(<CraftbookEditor craftbookId="review" source="local" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit plan' }));
     const name = await screen.findByLabelText('Plan name');
 
     fireEvent.change(name, { target: { value: 'Release review' } });
@@ -82,6 +83,7 @@ describe('CraftbookEditor', () => {
 
   it('shows Overview and AI assist as tabs beside the steps', async () => {
     render(<CraftbookEditor craftbookId="review" source="local" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit plan' }));
     expect(await screen.findByText('Step panel')).toBeInTheDocument();
     const row = screen.getByTestId('step-tracker').parentElement as HTMLElement;
     const overview = screen.getByRole('button', { name: 'Overview' });
@@ -111,6 +113,7 @@ describe('CraftbookEditor', () => {
 
   it('adds a uniquely identified step to an editable craftbook', async () => {
     render(<CraftbookEditor craftbookId="review" source="local" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit plan' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Add step' }));
 
     await waitFor(() => {
@@ -133,6 +136,7 @@ describe('CraftbookEditor', () => {
 
     expect(await screen.findByRole('heading', { name: 'Review changes' })).toBeInTheDocument();
     expect(screen.queryByLabelText('Plan name')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Plan details' }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy to edit' }));
 
     await waitFor(() => expect(api.createCraftbook).toHaveBeenCalled());
@@ -150,7 +154,11 @@ describe('CraftbookEditor', () => {
     render(<CraftbookEditor craftbookId="review" source="bundled" />);
     const start = await screen.findByRole('button', { name: 'Start a task' });
     expect(start).toHaveClass('primary');
-    expect(screen.getByRole('button', { name: 'Copy to edit' })).toHaveClass('secondary');
+    expect(screen.queryByRole('button', { name: 'Copy to edit' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Plan details' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
 
     fireEvent.click(start);
     expect(screen.getByTestId('plan-launch')).toHaveTextContent('craftbook:review');

@@ -125,7 +125,7 @@ function renderDialog(props: Partial<Parameters<typeof NewTaskDialog>[0]> = {}) 
 describe('NewTaskDialog', () => {
   beforeEach(() => {
     vi.mocked(api.getConfig).mockResolvedValue({
-      provider: 'mock',
+      provider: 'android-mlkit',
       showWorkInProgressFeatures: false,
     } as never);
     vi.mocked(api.listProjectCraftbooks).mockReset();
@@ -218,7 +218,7 @@ describe('NewTaskDialog', () => {
 
   it('opens on For you, built from the person’s interest areas', async () => {
     vi.mocked(api.getConfig).mockResolvedValue({
-      provider: 'mock',
+      provider: 'android-mlkit',
       interests: { areas: ['data'], askedAt: '2026-10-12T10:00:00Z' },
     } as never);
     vi.mocked(api.listProjectCraftbooks).mockResolvedValue({
@@ -251,7 +251,7 @@ describe('NewTaskDialog', () => {
 
   it('leads For you with a book that carries a sample to try', async () => {
     vi.mocked(api.getConfig).mockResolvedValue({
-      provider: 'mock',
+      provider: 'android-mlkit',
       interests: { areas: ['data'], askedAt: '2026-10-12T10:00:00Z' },
     } as never);
     vi.mocked(api.listProjectCraftbooks).mockResolvedValue({
@@ -282,7 +282,7 @@ describe('NewTaskDialog', () => {
 
   it('lands on For you when the dialog was mounted before the project list arrived', async () => {
     vi.mocked(api.getConfig).mockResolvedValue({
-      provider: 'mock',
+      provider: 'android-mlkit',
       interests: { areas: ['data'], askedAt: '2026-10-12T10:00:00Z' },
     } as never);
     vi.mocked(api.listProjectCraftbooks).mockResolvedValue({
@@ -889,7 +889,7 @@ describe('NewTaskDialog', () => {
 
   it('warns before submit when no open pull request matches the checked-out branch', async () => {
     vi.mocked(api.getConfig).mockResolvedValue({
-      provider: 'mock',
+      provider: 'android-mlkit',
       showWorkInProgressFeatures: true,
     } as never);
     vi.mocked(api.listProjectCraftbooks).mockResolvedValue({
@@ -928,7 +928,7 @@ describe('NewTaskDialog', () => {
 
   it('stays quiet when the checked-out branch does have an open pull request', async () => {
     vi.mocked(api.getConfig).mockResolvedValue({
-      provider: 'mock',
+      provider: 'android-mlkit',
       showWorkInProgressFeatures: true,
     } as never);
     vi.mocked(api.listProjectCraftbooks).mockResolvedValue({
@@ -957,7 +957,7 @@ describe('NewTaskDialog', () => {
   // The probe answered 400 for every project without a GitHub link.
   it('names the missing GitHub link instead of probing pull requests', async () => {
     vi.mocked(api.getConfig).mockResolvedValue({
-      provider: 'mock',
+      provider: 'android-mlkit',
       showWorkInProgressFeatures: true,
     } as never);
     vi.mocked(api.listProjectCraftbooks).mockResolvedValue({
@@ -1315,7 +1315,7 @@ describe('NewTaskDialog', () => {
       ).toBeInTheDocument();
 
       vi.mocked(api.getConfig).mockResolvedValue({
-        provider: 'mock',
+        provider: 'android-mlkit',
         nightShift: { enabled: false },
       } as never);
       rerender(<NewTaskDialog open={false} {...launchProps} />);

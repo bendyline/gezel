@@ -194,6 +194,8 @@ describe('BackupRestoreDialog — restoring', () => {
     expect(screen.getByRole('button', { name: /Restore 0 item/ })).toBeDisabled();
 
     await user.click(screen.getByRole('checkbox', { name: /replace the one already here/ }));
+    await user.click(screen.getByRole('button', { name: 'Review replacements' }));
+    expect(api.confirmRestore).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: /Restore 1 item/ }));
 
     await waitFor(() =>
@@ -265,6 +267,8 @@ describe('BackupRestoreDialog — restoring', () => {
     await open({ tab: 'restore' });
     await user.click(await screen.findByRole('button', { name: /Choose a backup file/ }));
     await user.click(await screen.findByRole('checkbox', { name: /Also restore settings/ }));
+    await user.click(screen.getByRole('button', { name: 'Review replacements' }));
+    expect(api.confirmRestore).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: /Restore 2 item/ }));
 
     await waitFor(() =>

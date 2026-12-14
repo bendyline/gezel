@@ -237,8 +237,14 @@ gezel.output({ref:task.ref,held:held.status,advanced:advanced.status,title:saved
     const reentry = await client.createTask('default', {
       ...bareTask,
       title: 'SDK lifecycle reentry',
+      // Auto-advance, so the step plans no model turn and starts on a device
+      // without one. Were reentry allowed, the task would complete, not pause.
       steps: [
-        { name: 'Prepare', terminal: true, onEnter: { name: 'sdkReentry', scope: 'project' } },
+        {
+          name: 'Prepare',
+          terminal: true,
+          onEnter: { name: 'sdkReentry', scope: 'project', autoAdvanceOnSuccess: true },
+        },
       ],
     });
     await client.retryTask('default', reentry.num);

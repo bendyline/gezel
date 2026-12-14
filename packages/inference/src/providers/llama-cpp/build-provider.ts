@@ -798,6 +798,15 @@ export async function buildLlamaCppProvider(opts: {
       Math.min(budgetBytes - committedOtherBytes, freeGpu ?? Number.POSITIVE_INFINITY),
     );
   };
+  // Whether a plan keeps the model in graphics memory, priced as the drafter
+  // check below prices it, from one measurement, so the KV choice and the
+  // drafter cannot disagree about whether the model stays on the card.
+  const kvGpuPoolBytes = await planGpuPoolBytes();
+  const planFitsGpu =
+    kvGpuPoolBytes === undefined
+      ? undefined
+      : (kv: LlamaCppKvCacheType, ctxTokens: number, slotCount: number) =>
+          planResidentBytes() + slotCount * planSlotKvReserveBytes(kv, ctxTokens) <= kvGpuPoolBytes;
   const planKv = () =>
     planLlamaCppKv({
       architecture: modelCatalogInfo?.architecture,
@@ -811,6 +820,7 @@ export async function buildLlamaCppProvider(opts: {
         explicitCtx !== undefined || (config.llamaCppContextSizing ?? 'adaptive') === 'model-max',
       ceilingFor,
       fitsAt: planFitsAt,
+      ...(planFitsGpu ? { fitsGpu: planFitsGpu } : {}),
       maxSlots: defaultLocalEngineSlots(budgetBytes),
     });
   let kvPlan = planKv();
@@ -831,7 +841,7 @@ export async function buildLlamaCppProvider(opts: {
     if (drafterCostsContext(kvPlan, withoutDrafter, fitsWithDrafter)) {
       drafterCost = `beside it the ${effectiveNumCtx}-token window would not keep its size and KV precision`;
     } else {
-      const gpuPoolBytes = await planGpuPoolBytes();
+      const gpuPoolBytes = kvGpuPoolBytes;
       const withDrafterBytes =
         planResidentBytes() + planSlotKvReserveBytes(kvPlan.kvCacheType, targetCtx);
       if (drafterCostsGpuResidency(withDrafterBytes, gpuPoolBytes)) {

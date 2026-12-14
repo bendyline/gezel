@@ -168,6 +168,29 @@ describe('ChatComposer keyboard hints', () => {
     );
   });
 
+  it('sends to a cloud model without asking again', async () => {
+    vi.mocked(api.getChatSession).mockResolvedValue({
+      providerName: 'openai',
+      model: 'example',
+    } as never);
+    vi.mocked(api.sendToChatSession).mockResolvedValue(undefined as never);
+    try {
+      render(
+        <ChatComposer
+          gezelId="tomas"
+          gezelName="Tomas"
+          projectId="default"
+          sessionId="session-1"
+        />,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Fill draft' }));
+      pressSendShortcut();
+      await waitFor(() => expect(api.sendToChatSession).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    } finally {
+      vi.mocked(api.getChatSession).mockResolvedValue({ providerName: 'android-mlkit' } as never);
+    }
+  });
   it('sends on Enter and leaves Shift+Enter to the editor', async () => {
     vi.mocked(api.sendToChatSession).mockResolvedValue(undefined as never);
     render(

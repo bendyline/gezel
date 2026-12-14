@@ -25,6 +25,7 @@ interface ChunkLike {
   isEntry: boolean;
   isDynamicEntry: boolean;
   facadeModuleId: string | null;
+  name?: string;
   imports: string[];
   dynamicImports: string[];
   modules: Record<string, { renderedLength: number }>;
@@ -76,6 +77,21 @@ function staticClosure(
     }
   }
   return via;
+}
+
+/**
+ * The view module a lazily loaded chunk stands for. Usually its facade; but
+ * when another lazy chunk imports the view statically (the embedded chat
+ * imports ProjectDetailView), the bundler may fold the view into a shared
+ * chunk that a dynamic import reads directly. That chunk is no dynamic entry
+ * and has no facade, and is known only by the name it takes from the view.
+ */
+function destinationModuleOf(chunk: ChunkLike): string | null {
+  if (chunk.facadeModuleId) return chunk.facadeModuleId;
+  if (!chunk.name) return null;
+  return (
+    Object.keys(chunk.modules).find((id) => DESTINATION_MODULE.exec(id)?.[1] === chunk.name) ?? null
+  );
 }
 
 function shortModuleId(id: string): string {
@@ -133,9 +149,13 @@ export function buildRouteGraph(bundle: Record<string, BundleItem>): RouteGraph 
   const shellClosure = entry ? staticClosure(entry.fileName, bundle) : new Map();
   const shellFiles = new Set(shellClosure.keys());
   const destinations: Record<string, RouteGraphEntry> = {};
+  const loadedLazily = new Set(
+    items.flatMap((item) => (item.type === 'chunk' ? item.dynamicImports : [])),
+  );
   for (const item of items) {
-    if (item.type !== 'chunk' || !item.isDynamicEntry || !item.facadeModuleId) continue;
-    const match = DESTINATION_MODULE.exec(item.facadeModuleId);
+    if (item.type !== 'chunk' || !(item.isDynamicEntry || loadedLazily.has(item.fileName)))
+      continue;
+    const match = DESTINATION_MODULE.exec(destinationModuleOf(item) ?? '');
     if (!match) continue;
     destinations[match[1]!] = entryOf(staticClosure(item.fileName, bundle), shellFiles);
   }

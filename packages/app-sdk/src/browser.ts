@@ -41,6 +41,11 @@ export type {
   AppKnowledgeQuery,
   AppKnowledgeRelevance,
   AppKnowledgeRetrieval,
+  AppKnowledgeArticle,
+  AppKnowledgeArticleList,
+  AppKnowledgeArticleQuery,
+  AppKnowledgeArticleRead,
+  AppKnowledgeArticleSummary,
 } from '@bendyline/gezel-client/app-models';
 export { GezelSdkError } from './errors.js';
 export {

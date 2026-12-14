@@ -42,6 +42,11 @@ export interface FileTreeProps {
   onRename?: (entry: FileEntry) => void;
   /** Optional per-row delete action, exposed through ⋯ and right-click menus. */
   onDelete?: (entry: FileEntry) => void;
+  /**
+   * Whether a row offers Rename and Delete; omitted means every row does. A
+   * combined tree answers no for its root folders and read-only roots.
+   */
+  canModify?: (entry: FileEntry) => boolean;
   /** Move a file by dropping it onto a folder row. Folders are never draggable. */
   onMove?: (entry: FileEntry, destination: FileEntry) => void | Promise<void>;
   /** Optional host-defined actions, exposed through both row menus. */
@@ -74,6 +79,11 @@ export interface FileTreeProps {
    * a stamp sink to the end).
    */
   sortMode?: 'none' | 'alpha' | 'modified';
+  /**
+   * Keep the top-level rows in the order given and sort only beneath them: a
+   * combined tree's top folders are places in a fixed order, not files.
+   */
+  keepRootOrder?: boolean;
   /**
    * Show one path: open every folder on the way to it (and the folder
    * itself), mark its row, and scroll it into view. A new `requestId` asks
@@ -134,6 +144,7 @@ export function FileTree({
   onIntent,
   onRename,
   onDelete,
+  canModify,
   onMove,
   actionsForEntry,
   trailingForEntry,
@@ -142,14 +153,17 @@ export function FileTree({
   labelFor = defaultLabelFor,
   selectableFolders = false,
   sortMode = 'none',
+  keepRootOrder = false,
   reveal = null,
 }: FileTreeProps) {
   const [draggedEntry, setDraggedEntry] = useState<FileEntry | null>(null);
   const [dropTargetPath, setDropTargetPath] = useState<string | null>(null);
-  const tree = useMemo(
-    () => (sortMode === 'none' ? buildTree(entries) : sortTreeNodes(buildTree(entries), sortMode)),
-    [entries, sortMode],
-  );
+  const tree = useMemo(() => {
+    const built = buildTree(entries);
+    if (sortMode === 'none') return built;
+    if (!keepRootOrder) return sortTreeNodes(built, sortMode);
+    return built.map((node) => ({ ...node, children: sortTreeNodes(node.children, sortMode) }));
+  }, [entries, sortMode, keepRootOrder]);
   return (
     <>
       {tree.map((node) => (
@@ -162,6 +176,7 @@ export function FileTree({
           onIntent={onIntent}
           onRename={onRename}
           onDelete={onDelete}
+          canModify={canModify}
           onMove={onMove}
           actionsForEntry={actionsForEntry}
           trailingForEntry={trailingForEntry}
@@ -200,6 +215,7 @@ interface TreeItemProps {
   onIntent?: (entry: FileEntry) => void;
   onRename?: (entry: FileEntry) => void;
   onDelete?: (entry: FileEntry) => void;
+  canModify?: (entry: FileEntry) => boolean;
   onMove?: (entry: FileEntry, destination: FileEntry) => void | Promise<void>;
   actionsForEntry?: (entry: FileEntry) => readonly FileTreeAction[];
   trailingForEntry?: (entry: FileEntry) => ReactNode;
@@ -228,6 +244,7 @@ function TreeItem({
   onIntent,
   onRename,
   onDelete,
+  canModify,
   onMove,
   actionsForEntry,
   trailingForEntry,
@@ -260,11 +277,14 @@ function TreeItem({
     ...(node.mtimeMs !== undefined ? { mtimeMs: node.mtimeMs } : {}),
   };
   const label = labelFor(entry);
+  const modifiable = canModify?.(entry) ?? true;
+  const renameRow = modifiable ? onRename : undefined;
+  const deleteRow = modifiable ? onDelete : undefined;
   const customActions = actionsForEntry?.(entry) ?? [];
   const trailing = trailingForEntry?.(entry);
-  const hasActions = Boolean(onRename || onDelete || customActions.length > 0);
+  const hasActions = Boolean(renameRow || deleteRow || customActions.length > 0);
   const canExpand = node.isDirectory && node.children.length > 0;
-  const draggable = Boolean(onMove && !entry.isDirectory);
+  const draggable = Boolean(onMove && modifiable && !entry.isDirectory);
   const canReceiveDrop = Boolean(
     onMove &&
       entry.isDirectory &&
@@ -386,20 +406,20 @@ function TreeItem({
               sideOffset={4}
               align="end"
             >
-              {onRename && (
-                <DropdownMenu.Item className="app-nav-menu-item" onSelect={() => onRename(entry)}>
+              {renameRow && (
+                <DropdownMenu.Item className="app-nav-menu-item" onSelect={() => renameRow(entry)}>
                   Rename…
                 </DropdownMenu.Item>
               )}
-              {onDelete && (
+              {deleteRow && (
                 <DropdownMenu.Item
                   className="app-nav-menu-item danger"
-                  onSelect={() => onDelete(entry)}
+                  onSelect={() => deleteRow(entry)}
                 >
                   Delete…
                 </DropdownMenu.Item>
               )}
-              {customActions.length > 0 && (onRename || onDelete) && (
+              {customActions.length > 0 && (renameRow || deleteRow) && (
                 <DropdownMenu.Separator className="app-nav-menu-separator" />
               )}
               {customActions.map((action) => (
@@ -426,20 +446,20 @@ function TreeItem({
           <ContextMenu.Trigger asChild>{row}</ContextMenu.Trigger>
           <ContextMenu.Portal>
             <ContextMenu.Content className="app-nav-menu tree-actions-menu">
-              {onRename && (
-                <ContextMenu.Item className="app-nav-menu-item" onSelect={() => onRename(entry)}>
+              {renameRow && (
+                <ContextMenu.Item className="app-nav-menu-item" onSelect={() => renameRow(entry)}>
                   Rename…
                 </ContextMenu.Item>
               )}
-              {onDelete && (
+              {deleteRow && (
                 <ContextMenu.Item
                   className="app-nav-menu-item danger"
-                  onSelect={() => onDelete(entry)}
+                  onSelect={() => deleteRow(entry)}
                 >
                   Delete…
                 </ContextMenu.Item>
               )}
-              {customActions.length > 0 && (onRename || onDelete) && (
+              {customActions.length > 0 && (renameRow || deleteRow) && (
                 <ContextMenu.Separator className="app-nav-menu-separator" />
               )}
               {customActions.map((action) => (
@@ -470,6 +490,7 @@ function TreeItem({
               onIntent={onIntent}
               onRename={onRename}
               onDelete={onDelete}
+              canModify={canModify}
               onMove={onMove}
               actionsForEntry={actionsForEntry}
               trailingForEntry={trailingForEntry}

@@ -15,6 +15,13 @@ export {
   NON_TEXT_CONTENT,
   NonTextFilePreview,
 } from './FilePreview.js';
+export {
+  combinedFileSource,
+  resolveRootedPath,
+  rootedEntries,
+  rootedPath,
+} from './combined-source.js';
+export type { FileRoot, ResolvedFilePath } from './combined-source.js';
 export { documentsFileSource, projectFileSource } from './source.js';
 export type { FileBrowserKind, FileBrowserSource } from './source.js';
 export { useFileMutations } from './useFileMutations.js';

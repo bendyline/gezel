@@ -212,9 +212,9 @@ describe('MeesterWelcome', () => {
       );
       render(<MeesterWelcome {...figure} />);
       await waitFor(() =>
-        expect(screen.getAllByRole('button', { name: /Plan a|Practice/ })[0]).toHaveTextContent(
-          'Practice a language',
-        ),
+        expect(
+          screen.getAllByRole('button', { name: /Plan a trip|Practice/ })[0],
+        ).toHaveTextContent('Practice a language'),
       );
     });
 

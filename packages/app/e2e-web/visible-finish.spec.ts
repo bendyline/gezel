@@ -40,7 +40,12 @@ test('reopens and exports a saved task result from Home at desktop and phone wid
   await page.screenshot({ path: info.outputPath('home-recent-work.png') });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: daemon.baseURL });
   await result.getByRole('button', { name: 'Copy list' }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(markdown);
+  // The Windows clipboard hands plain text back with CRLF line endings.
+  await expect
+    .poll(async () =>
+      (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n'),
+    )
+    .toBe(markdown);
   const download = page.waitForEvent('download');
   await result.getByRole('button', { name: 'Export PDF' }).click();
   const file = await download;

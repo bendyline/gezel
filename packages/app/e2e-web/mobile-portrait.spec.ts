@@ -3,7 +3,15 @@ import { join } from 'node:path';
 import { LAYOUT_TOLERANCE_PX } from '../e2e/helpers/layout.js';
 import { expect, test } from './fixtures/test.js';
 import { setTheme, settle } from './helpers/determinism.js';
-import { openAreaView, openGezel, openProject, openTab, openTask } from './helpers/nav.js';
+import {
+  openAreaView,
+  openGezel,
+  openProject,
+  openProjectSection,
+  openTab,
+  openTask,
+  revealProjectSection,
+} from './helpers/nav.js';
 
 test.use({
   daemonGroup: 'portrait-review',
@@ -110,11 +118,13 @@ for (const profile of [
         'Mock reply: Portrait chat check',
       );
       await capture('chat-reply');
-      // 'map' is the Views tab, which opens on the Overview.
-      for (const tab of ['workspace', 'packages', 'map']) {
-        const trigger = page.getByTestId(`project-tab-${tab}`);
-        if (await trigger.isVisible()) {
-          await trigger.click();
+      await openProjectSection(page, 'workspace');
+      await capture('project-workspace');
+      // 'map' is the Work tab, which opens on the Overview; on a phone Tools
+      // usually waits in the tab row's "…" menu.
+      for (const tab of ['packages', 'map']) {
+        if (await revealProjectSection(page, tab)) {
+          await page.getByTestId(`project-tab-${tab}`).click();
           await capture(`project-${tab}`);
         }
       }
@@ -144,6 +154,12 @@ for (const profile of [
       await openTask(page, world!.taskRefs[0]!);
       await expect(page.getByTestId('task-detail')).toBeVisible();
       await capture('task-detail');
+      // The step tracker waits under Details.
+      await page
+        .getByTestId('task-detail')
+        .getByRole('button', { name: 'Details', exact: true })
+        .first()
+        .click();
       await page.locator('.step-tracker .bench-step-marker').first().click();
       await expect(page.getByTestId('task-step-panel')).toBeVisible();
       await capture('task-step');
@@ -238,8 +254,10 @@ test('small portrait create and edit workflows', async ({ page, daemon, world })
   await openAreaView(page, 'gezels');
   await page.getByRole('button', { name: '+ New crew member', exact: true }).click();
   const newGezel = page.getByRole('dialog', { name: 'New crew member', exact: true });
-  await newGezel.getByRole('textbox', { name: 'Name', exact: true }).fill('Portrait companion');
   await newGezel.getByRole('textbox', { name: 'Role', exact: true }).fill('Editor');
+  // The dialog suggests a name; changing it is under Customize.
+  await newGezel.getByText('Customize name, pronouns and appearance', { exact: true }).click();
+  await newGezel.getByRole('textbox', { name: 'Name', exact: true }).fill('Portrait companion');
   await newGezel.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(newGezel).not.toBeVisible();
   await expect(page.getByTestId('gezel-detail')).toContainText('Portrait companion');
@@ -250,7 +268,7 @@ test('small portrait create and edit workflows', async ({ page, daemon, world })
   const newProject = page.getByRole('dialog', { name: 'General', exact: true });
   await newProject.getByRole('textbox', { name: 'Name', exact: true }).fill('Portrait workspace');
   await newProject
-    .getByRole('textbox', { name: 'About', exact: true })
+    .getByRole('textbox', { name: 'Purpose', exact: true })
     .fill(
       'A workspace created from a small portrait screen to verify the complete mobile creation flow.',
     );
@@ -269,7 +287,8 @@ test('small portrait create and edit workflows', async ({ page, daemon, world })
   await newTask.getByRole('textbox', { name: /^Steps/ }).fill('Draft\nReview');
   await newTask.getByRole('combobox', { name: 'Assign to', exact: true }).click();
   await page.getByRole('option', { name: 'Me', exact: true }).click();
-  await newTask.getByRole('button', { name: 'Create task', exact: true }).click();
+  // The seeded world is chat-only, so the dialog saves the new task as a draft.
+  await newTask.getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(newTask).not.toBeVisible();
   await expect(page.getByTestId('task-detail')).toContainText('Portrait checklist');
 

@@ -105,6 +105,15 @@ export interface FileBrowserPaneProps {
   notices?: ReactNode;
   trailingForEntry?: (entry: FileEntry) => ReactNode;
   actionsForEntry?: (entry: FileEntry) => readonly FileTreeAction[];
+  /** Whether a row offers Rename and Delete (see `FileTree.canModify`). */
+  canModifyEntry?: (entry: FileEntry) => boolean;
+  /** Row icon override for the tree (a combined tree's root folders). */
+  iconFor?: (entry: FileEntry) => ReactNode;
+  /**
+   * Where the header's New file and New folder keys, and a drop on the tree,
+   * put things. A combined tree names its default root; omitted is the top.
+   */
+  newEntryParent?: string;
   /** Replaces the computed list for host-owned modes (the issue triage views). */
   customList?: FileBrowserCustomList | null;
   /** Extra class on the layout root, e.g. `project-files-layout-workspace`. */
@@ -156,6 +165,9 @@ export function FileBrowserPane({
   notices,
   trailingForEntry,
   actionsForEntry,
+  canModifyEntry,
+  iconFor,
+  newEntryParent = '',
   customList,
   layoutClassName,
   collapseTreeRequest,
@@ -300,7 +312,10 @@ export function FileBrowserPane({
         .sort(compareFilesByMtimeDesc)
     : [];
 
-  const listLabel = source.title.toLowerCase();
+  // What the controls call this place's files. A combined tree is "Files"
+  // already, so it is just "files", not "Files files".
+  const filesName = source.kind === 'files' ? 'files' : `${source.title} files`;
+  const listLabel = source.kind === 'files' ? '' : `${source.title.toLowerCase()} `;
   const heading = source.heading ?? source.title;
   const newFileLabel = source.kind === 'documents' ? 'New document' : 'New file';
   const revealLabel = openInFileManagerLabel(window.__GEZEL__?.platform);
@@ -350,8 +365,8 @@ export function FileBrowserPane({
             className="file-tree-expand-btn"
             onClick={() => commitCollapsed(false)}
             aria-expanded={false}
-            aria-label={`Show ${source.title} files`}
-            title={`Show ${source.title} files`}
+            aria-label={`Show ${filesName}`}
+            title={`Show ${filesName}`}
           >
             {/* One control, so one Tab stop and one name: the key face is its
                 picture and the name beneath stays part of the target. */}
@@ -369,7 +384,7 @@ export function FileBrowserPane({
                   className="gz-key gz-key--icon"
                   aria-label={newFileLabel}
                   title={newFileLabel}
-                  onClick={() => mutations.newFile?.()}
+                  onClick={() => mutations.newFile?.(newEntryParent)}
                 >
                   <NewFileGlyph />
                 </button>
@@ -387,7 +402,7 @@ export function FileBrowserPane({
           className={`file-tree-panel document-drop-zone${
             mutations.activeDropZone === 'tree' ? ' document-drop-zone-active' : ''
           }`}
-          {...mutations.dropZoneProps('tree', '')}
+          {...mutations.dropZoneProps('tree', newEntryParent)}
         >
           <div className="file-tree-header">
             {titleReplacement ?? (
@@ -395,7 +410,11 @@ export function FileBrowserPane({
                 {source.kind === 'documents' ? (
                   <AreaIcon area="documents" size={15} className="file-tree-title-icon" />
                 ) : (
-                  <SectionIcon name={source.kind} size={15} className="file-tree-title-icon" />
+                  <SectionIcon
+                    name={source.kind === 'files' ? 'artifacts' : source.kind}
+                    size={15}
+                    className="file-tree-title-icon"
+                  />
                 )}
                 <span className="file-tree-title-text">{heading}</span>
               </span>
@@ -410,7 +429,7 @@ export function FileBrowserPane({
                   className="file-tree-action"
                   aria-label="New folder"
                   title="New folder"
-                  onClick={() => mutations.newFolder?.()}
+                  onClick={() => mutations.newFolder?.(newEntryParent ? `${newEntryParent}/` : '')}
                 >
                   <NewFolderGlyph />
                 </button>
@@ -421,7 +440,7 @@ export function FileBrowserPane({
                   className="file-tree-action"
                   aria-label={newFileLabel}
                   title={newFileLabel}
-                  onClick={() => mutations.newFile?.()}
+                  onClick={() => mutations.newFile?.(newEntryParent)}
                 >
                   <NewFileGlyph />
                 </button>
@@ -432,8 +451,8 @@ export function FileBrowserPane({
                   className="file-tree-action"
                   onClick={() => commitCollapsed(true)}
                   aria-expanded={true}
-                  aria-label={`Hide ${source.title} files`}
-                  title={`Hide ${source.title} files`}
+                  aria-label={`Hide ${filesName}`}
+                  title={`Hide ${filesName}`}
                 >
                   <FoldChevronGlyph direction="left" />
                 </button>
@@ -445,7 +464,7 @@ export function FileBrowserPane({
             className="gz-key-strip file-tree-toolbar"
             // biome-ignore lint/a11y/useSemanticElements: a strip of keys, not a form; <fieldset> would bring a legend and form-group styling.
             role="group"
-            aria-label={`${source.title} file list`}
+            aria-label={source.kind === 'files' ? 'File list' : `${source.title} file list`}
           >
             <FileViewModeKeys value={viewMode} modes={modes} onChange={onViewModeChange} />
             <span className="gz-tray-divider" aria-hidden="true" />
@@ -475,11 +494,14 @@ export function FileBrowserPane({
                   entries={entries}
                   selectedPath={selectedPath}
                   sortMode={viewMode === 'tree-modified' ? 'modified' : 'alpha'}
+                  keepRootOrder={source.kind === 'files'}
                   labelFor={labelFor}
                   selectableFolders={selectableFolders}
                   onSelect={(entry) => selectEntry(entry)}
                   onRename={mutations.rename}
                   onDelete={mutations.remove}
+                  canModify={canModifyEntry}
+                  {...(iconFor ? { iconFor } : {})}
                   onMove={source.kind === 'documents' ? mutations.move : undefined}
                   trailingForEntry={trailingForEntry}
                   actionsForEntry={rowActions}
@@ -510,7 +532,7 @@ export function FileBrowserPane({
                   ) : null;
                 }}
                 actionsForEntry={rowActions}
-                emptyMessage={`No ${listLabel} files yet.`}
+                emptyMessage={`No ${listLabel}files yet.`}
               />
             )}
             {!customList && truncated && (
@@ -523,7 +545,7 @@ export function FileBrowserPane({
           {mutations.activeDropZone === 'tree' && (
             <div className="document-drop-overlay" aria-hidden="true">
               <i className="fa-solid fa-file-arrow-down" />
-              <span>Drop to add to {source.title}</span>
+              <span>Drop to add to {newEntryParent || source.title}</span>
             </div>
           )}
         </div>
@@ -533,7 +555,7 @@ export function FileBrowserPane({
         role="separator"
         hidden={narrow}
         aria-orientation="vertical"
-        aria-label={`Resize ${listLabel} files`}
+        aria-label={`Resize ${listLabel}files`}
         tabIndex={0}
         className="chat-rail-grip file-tree-grip"
         onMouseDown={onGripMouseDown}
@@ -546,7 +568,10 @@ export function FileBrowserPane({
         className={`file-viewer-panel document-drop-zone${
           mutations.activeDropZone === 'detail' ? ' document-drop-zone-active' : ''
         }`}
-        {...mutations.dropZoneProps('detail', dropDestination(selectedPath, entries))}
+        {...mutations.dropZoneProps(
+          'detail',
+          dropDestination(selectedPath, entries) || newEntryParent,
+        )}
       >
         {narrow && (
           <div className="file-mobile-navigation">
@@ -561,7 +586,9 @@ export function FileBrowserPane({
         {mutations.activeDropZone === 'detail' && (
           <div className="document-drop-overlay" aria-hidden="true">
             <i className="fa-solid fa-file-arrow-down" />
-            <span>Drop to add to {dropLabel(selectedPath, entries, source.title)}</span>
+            <span>
+              Drop to add to {dropLabel(selectedPath, entries, newEntryParent || source.title)}
+            </span>
           </div>
         )}
       </div>

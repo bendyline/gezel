@@ -27,7 +27,11 @@ export function SettingsSectionPicker({
     <div className="settings-nav-picker">
       <Select.Root value={value} onValueChange={(next) => next && onChange(next)}>
         <Select.Trigger className="settings-nav-picker-trigger" aria-label="Settings section">
-          <Select.Value />
+          <Select.Value>
+            {sections.find((s) => s.id === value)?.label === 'Artificial intelligence'
+              ? 'AI setup'
+              : undefined}
+          </Select.Value>
         </Select.Trigger>
         <Select.Content>
           {sections.map((section) => (

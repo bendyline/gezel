@@ -82,6 +82,49 @@ export async function openProject(page: Page, projectId: string): Promise<void> 
   await openTab(page, { kind: 'project', id: projectId });
 }
 
+/**
+ * Open an open project's section by its tab value. Sections the tab row has
+ * no room for wait in its "…" menu; `workspace` and `artifacts` are the two
+ * top folders of the Files tab's one tree, so either opens Files.
+ */
+export async function openProjectSection(page: Page, value: string): Promise<void> {
+  await expect(page.getByTestId('project-tab-chat')).toBeVisible({ timeout: 15_000 });
+  if (value === 'workspace' || value === 'artifacts') {
+    await page.getByTestId('project-tab-files').click();
+    await expect(
+      page
+        .locator('.file-tree')
+        .getByRole('button', {
+          name: value === 'artifacts' ? 'Artifacts' : 'Workspace',
+          exact: true,
+        })
+        .first(),
+    ).toBeVisible();
+    return;
+  }
+  await revealProjectSection(page, value);
+  await page.getByTestId(`project-tab-${value}`).click();
+}
+
+/**
+ * Makes a project section clickable: its tab, or its entry in the tab row's
+ * "…" menu when the row has no room for it (both carry the same test id).
+ * False when the project does not show that section at all.
+ */
+export async function revealProjectSection(page: Page, value: string): Promise<boolean> {
+  const target = page.getByTestId(`project-tab-${value}`);
+  if (await target.isVisible()) return true;
+  const more = page
+    .locator('.project-section-tabs')
+    .filter({ visible: true })
+    .getByRole('button', { name: 'More sections', exact: true });
+  if (!(await more.isVisible())) return false;
+  await more.click();
+  if (await target.isVisible()) return true;
+  await page.keyboard.press('Escape');
+  return false;
+}
+
 export async function openGezel(page: Page, gezelId: string): Promise<void> {
   await openTab(page, { kind: 'gezel', id: gezelId });
 }

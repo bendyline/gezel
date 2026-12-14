@@ -111,7 +111,7 @@ export function ComposerTaskBar({
           <span className="chat-composer-task-bar-eyebrow">
             {suggested ? (
               <>
-                <TurnIntentGlyph /> Suggested task
+                <TurnIntentGlyph /> Suggested task · Send to start
               </>
             ) : (
               'Task'
@@ -165,7 +165,7 @@ export function ComposerTaskBar({
         className="chat-composer-task-bar-dismiss"
         onClick={onDismiss}
         aria-label="Remove the attached task"
-        title="Remove the task"
+        title="Remove the task and keep the message"
       >
         ×
       </button>

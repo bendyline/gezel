@@ -205,6 +205,7 @@ function ServerForm({
       <SettingField
         label="Address"
         controlId={`${idPrefix}-address`}
+        className="gz-setting-fill"
         hint={
           addressChanged && server?.hasKey
             ? 'This points at a different server, so enter its API key again (or clear the key).'

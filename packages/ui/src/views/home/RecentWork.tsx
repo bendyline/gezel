@@ -14,7 +14,8 @@ import { useAllChatEvents } from '../../components/use-chat-events.js';
 import { useApiRead } from '../../data/index.js';
 import { runtimeCapabilities } from '../../runtime-capabilities.js';
 
-interface SavedWork {
+export interface SavedWork {
+  taskRef?: string;
   project: Project;
   file: TaskDeliverable;
   title?: string | undefined;
@@ -92,7 +93,12 @@ async function pageResults(project: Project): Promise<SavedWork[]> {
   return results;
 }
 
-async function recentWork(limit: number, projects: readonly Project[], signal: AbortSignal) {
+export async function recentWork(
+  limit: number,
+  projects: readonly Project[],
+  signal: AbortSignal,
+  scanLimit = Number.POSITIVE_INFINITY,
+) {
   let partial = false;
   const { tasks } = await api.listTasks();
   const owners = new Map(projects.map((p) => [p.id, p]));
@@ -101,9 +107,9 @@ async function recentWork(limit: number, projects: readonly Project[], signal: A
     const id = key(item);
     if (!rows.has(id) || (rows.get(id)?.at ?? '') < item.at) rows.set(id, item);
   }
-  const boards = projects.filter(
-    (p) => p.projectType?.id === 'flashcards' || p.projectType?.id === 'quotes-and-bids',
-  );
+  const boards = projects
+    .filter((p) => p.projectType?.id === 'flashcards' || p.projectType?.id === 'quotes-and-bids')
+    .slice(0, scanLimit);
   for (let i = 0; i < boards.length && !signal.aborted; i += 4) {
     for (const result of await Promise.allSettled(boards.slice(i, i + 4).map(pageResults))) {
       if (result.status === 'fulfilled') result.value.forEach(add);
@@ -121,7 +127,11 @@ async function recentWork(limit: number, projects: readonly Project[], signal: A
     )
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const taskKeys = new Set<string>();
-  for (let i = 0; i < eligible.length && taskKeys.size < limit && !signal.aborted; i += 4) {
+  for (
+    let i = 0;
+    i < Math.min(scanLimit, eligible.length) && taskKeys.size < limit && !signal.aborted;
+    i += 4
+  ) {
     const batch = eligible.slice(i, i + 4);
     const found = await Promise.allSettled(
       batch.map((t) => api.getTaskOutputs(t.projectId, t.num)),
@@ -139,6 +149,7 @@ async function recentWork(limit: number, projects: readonly Project[], signal: A
       const item: SavedWork = {
         project,
         file,
+        taskRef: task.ref,
         title: taskPersonName(task),
         state: taskEffectiveStatus(task) === 'complete' ? 'final' : 'draft',
         at: task.updatedAt,
@@ -253,6 +264,7 @@ export function RecentWork() {
       {items?.slice(0, limit).map((item) => (
         <DeliverableCard
           key={key(item)}
+          taskRef={item.taskRef}
           deliverable={item.file}
           state={item.state}
           title={item.title}

@@ -101,6 +101,8 @@ describe('writeAppsSite', () => {
     const index = await readFile(join(out, 'index.html'), 'utf8');
     expect(index).toContain('<a href="trip-planner/">');
     expect(index).toContain('Try it here');
+    expect(index).toContain('https://docblocks.com/');
+    expect(index).not.toContain('href="quotes-and-bids/"');
     expect(index).toContain('Email &lt;Inbox&gt;');
     expect(index.indexOf('Trip Planner')).toBeLessThan(index.indexOf('Email &lt;Inbox&gt;'));
     expect(index).toContain('data-filter="events">Events &amp; Journeys</button>');

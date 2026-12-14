@@ -171,13 +171,14 @@ const { resetUpdateStateForTests } = await import('../update-state.js');
 const GREETING_TAB = /^Good (morning|afternoon|evening)$/;
 
 /** Configure a "warm + onboarded" state so HomeView renders the workshop. */
-function onboard() {
+function onboard(homeGreetingCollapsed: boolean | undefined = false) {
   (window as unknown as { __GEZEL__: { mode?: string } }).__GEZEL__ = {
     ...(window as unknown as { __GEZEL__: Record<string, unknown> }).__GEZEL__,
     mode: 'remote',
   };
   vi.mocked(api.getConfig).mockResolvedValue({
     provider: 'copilot',
+    homeGreetingCollapsed,
     hasGithubToken: true,
     meesterGezelId: 'gz-meester',
   } as never);

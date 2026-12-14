@@ -7,20 +7,14 @@ import { resolveGezelTemplateForRole } from '../gezels/templates.js';
 import { type XpRefresher, createXpRefresher } from '../growth/xp-refresher.js';
 import { stepCreditedGezelId } from '../growth/xp.js';
 import { checkHandoffChain } from '../handoff-limits.js';
-import { llamaCppNativeChatConfig, resolveLlamaCppChatLaunch } from '../llama-cpp-launch.js';
-import type { ActiveCraftbookStep, TerminalToolPolicy } from '../local-loop/provider-contract.js';
+import type { TerminalToolPolicy } from '../local-loop/provider-contract.js';
 import { createLogger } from '../log.js';
 import { mobileEnginePhaseDetail } from '../mobile/engine-phase.js';
-import type { PortableInference, PortableSampling } from '../mobile/inference.js';
-import { classifyModelTier } from '../model-profile/local-model-tier.js';
-import { resolveProfile } from '../model-profile/registry.js';
-import type { ResolvedModelProfile } from '../model-profile/types.js';
+import type { PortableInference } from '../mobile/inference.js';
 import { gezelNamesInUse, pickUnusedGezelName } from '../names.js';
 import { isOwnerLaunchedCompletion } from '../notifications/index.js';
 import { pageLibrariesNote } from '../pages/note.js';
 import {
-  LEAN_PROFILE_REPLY_MAX_TOKENS,
-  leanSession,
   projectTypeTurnRules,
   stateAnswerTool,
   turnStateWanted,
@@ -30,6 +24,7 @@ import { PROMPT_FOOTPRINT_POLICY, resolvePromptFootprint } from '../prompt-footp
 import type { BuiltInstructions } from '../prompt/instructions.js';
 import { outstandingSessionQuestion } from '../question-format.js';
 import { parseRemoteModelId, remoteChatFetch } from '../remote/index.js';
+import { ResultReportLimitError } from '../result-report.js';
 import { resolveRoleId, roleForMatching } from '../roles/index.js';
 import {
   type AnswerQuestionRequest,
@@ -48,6 +43,7 @@ import {
 } from '../schemas/mobile-provider.js';
 import type { PageLibraryLine } from '../schemas/page-library.js';
 import type { PromptDraftMeta } from '../schemas/prompt-draft.js';
+import { SaveResultReportRequestSchema } from '../schemas/result-report.js';
 import {
   OFFLINE_RUNTIME_CAPABILITIES,
   type RuntimeCapabilities,
@@ -99,13 +95,12 @@ import {
   portableFileTurnContext,
   validatePortableMessageHints,
 } from './message-delivery.js';
-import { handlePortableModelsRoute, modelBudget } from './model-budget.js';
-import { portableSessionModel, portableTurnRoute, serverModelParts } from './model-routing.js';
+import { handlePortableModelsRoute } from './model-budget.js';
+import { portableSessionModel, portableTurnRoute } from './model-routing.js';
 import {
   buildPortableInstructions,
   buildSystemModelInstructions,
 } from './portable-instructions.js';
-import { portableSampling, portableTuning } from './portable-sampling.js';
 import { portableToolSurface } from './product-tools.js';
 import {
   handlePortableProjectTypeRoute,
@@ -122,11 +117,7 @@ import { type PortableProjectType, PortableProjectTypes } from './project-types.
 import { AbortedWhileQueuedError, type Lane, ProviderQueue, runInQueue } from './provider-queue.js';
 import { handlePortableQuestionRoute } from './question-routes.js';
 import { type PortableQueueHost, handlePortableQueueRoute } from './queue-routes.js';
-import {
-  type PortablePairedServer,
-  type PortableRemoteHost,
-  PortableRemoteServers,
-} from './remote-servers.js';
+import { type PortableRemoteHost, PortableRemoteServers } from './remote-servers.js';
 import { portableRequestTracks } from './request-routes.js';
 import type { PortableScripts } from './script-host.js';
 import { handlePortableScriptRoute } from './script-routes.js';
@@ -140,13 +131,13 @@ import type { PortableSpeech } from './speech.js';
 import type { PortableStore } from './store.js';
 import { assertPortableTaskSessionActive } from './task-authority.js';
 import { evaluatePortableTaskGate, portableDeliverableReady } from './task-gates.js';
+import { assertPortableTaskReady } from './task-readiness.js';
 import { PortableTaskRunner } from './task-routes.js';
 import { taskActiveAssignee } from './tasks.js';
 import {
   type PortableHistoryFit,
   type PortableToolListing,
   type PortableToolSpec,
-  type StructuredChatSettings,
   runPortableToolLoop,
 } from './tool-loop.js';
 import { type PortableTextOperation, createPortableTextOperation } from './transform-route.js';
@@ -157,6 +148,7 @@ import {
   portableAttachedText,
   readPortableTurnImages,
 } from './turn-attachments.js';
+import { type PortableTurnModel, resolvePortableTurnModel } from './turn-model.js';
 import { PORTABLE_MAX_IMAGES_PER_TURN, type PortableVision, portableImageRefs } from './vision.js';
 
 const log = createLogger('portable-tasks');
@@ -225,8 +217,6 @@ type KnownSession = SessionScope & { providerName?: ProviderName };
 /** A phone holds a handful of prompts in memory at most. */
 const MAX_ACTIVE_TURNS = 16;
 const MAX_QUEUED_PER_SESSION = 20;
-/** The desktop's reply budget for a model on another device. */
-const REMOTE_REPLY_MAX_TOKENS = 8_192;
 /** Engines the status pill can name. */
 const ENGINE_PHASE_PROVIDERS = [
   'llama-cpp',
@@ -502,6 +492,12 @@ export class PortableProductService {
       runStep: (task, activationId, control) => this.runTaskStep(task, activationId, control),
       cancelStep: () => this.cancelTaskTurns(),
       canRun: () => this.assertNoConflict(),
+      checkReady: (task) =>
+        assertPortableTaskReady(task, {
+          store,
+          hasScripts: Boolean(this.scripts),
+          routing: this.modelRoutingHost(),
+        }),
       resolveAssignee: async (_project, book, mode) =>
         (
           await this.recruit(
@@ -656,6 +652,30 @@ export class PortableProductService {
       updatedAt: draft.updatedAt,
       ...(deleted ? { deleted: true } : {}),
     });
+  }
+  /** `/api/system/result-reports[/:id]`: the person's saved result reports. */
+  private async resultReportRoute(
+    method: string,
+    encodedId: string | undefined,
+    body: Record<string, unknown>,
+  ): Promise<Response> {
+    const id = encodedId === undefined ? undefined : decodeURIComponent(encodedId);
+    if (id === undefined && method === 'GET')
+      return json({ reports: await this.store.listResultReports() });
+    if (id !== undefined && method === 'PUT') {
+      const request = SaveResultReportRequestSchema.parse({ ...body, id });
+      try {
+        return json(await this.store.saveResultReport(request));
+      } catch (error) {
+        if (error instanceof ResultReportLimitError) throw new ProductError(error.message, 409);
+        throw error;
+      }
+    }
+    if (id !== undefined && method === 'DELETE') {
+      await this.store.deleteResultReport(id);
+      return json({ ok: true });
+    }
+    return json({ error: 'Unsupported method' }, 405);
   }
   private async session(id: string): Promise<ChatSession> {
     const pending = this.pendingSaves.get(id);
@@ -1214,10 +1234,7 @@ export class PortableProductService {
       const route = await portableTurnRoute(this.modelRoutingHost(), session, config);
       check();
       const providerId = route.providerId;
-      const capabilities =
-        route.kind === 'remote'
-          ? { tools: true, structuredChat: true }
-          : route.provider.capabilities;
+      const supportsTools = route.kind === 'remote' || route.provider.capabilities.tools;
       let sentDraft: PromptDraftMeta | undefined;
       if (typeof body.draftId === 'string') {
         sentDraft = (await this.store.getPromptDraft(session.projectId, body.draftId)) ?? undefined;
@@ -1228,115 +1245,18 @@ export class PortableProductService {
       }
       const context = await this.store.getProjectContext(session.projectId, session.gezelId);
       const inventory = providerId === 'llama-cpp' ? await this.inference.models?.() : undefined;
-      // A turn that fell back from its server runs on this device's model and
-      // leaves the conversation's own model alone, so the next turn returns.
-      const modelId =
-        route.kind === 'remote'
-          ? route.modelId
-          : route.notice
-            ? (inventory?.selectedModelId ?? providerId)
-            : (session.model ?? inventory?.selectedModelId ?? providerId);
-      if (route.kind === 'local' && providerId !== 'llama-cpp' && modelId !== providerId)
-        throw new ProductError(
-          'The conversation model is not available from this on-device provider.',
-          409,
-        );
-      if (inventory && !inventory.models.some((model) => model.id === modelId))
-        throw new ProductError(
-          'The model used by this conversation is no longer available. Import it again or start a conversation with another model.',
-          409,
-        );
-      const gezelMaxTokens = context.gezel.parsed.frontmatter.tuning?.sampling?.maxTokens;
-      const budget =
-        route.kind === 'remote'
-          ? {
-              contextSize: route.contextWindow,
-              maxTokens: Math.min(
-                gezelMaxTokens ?? REMOTE_REPLY_MAX_TOKENS,
-                Math.floor(route.contextWindow / 2),
-              ),
-            }
-          : modelBudget(config, route.provider, inventory, modelId, gezelMaxTokens);
-      // A game or chat room answers in a line or a move. On a system model
-      // every token held back for the reply is one the conversation cannot
-      // use, so a lean project holds back less. llama.cpp keeps its budget:
-      // a reasoning model thinks before it calls a tool.
-      const limits =
-        leanSession(context.project, session) &&
-        route.kind === 'local' &&
-        providerId !== 'llama-cpp' &&
-        gezelMaxTokens === undefined
-          ? { ...budget, maxTokens: Math.min(budget.maxTokens, LEAN_PROFILE_REPLY_MAX_TOKENS) }
-          : budget;
-      const catalogModel =
-        providerId === 'llama-cpp' ? this.catalogModelFor(inventory, modelId) : undefined;
-      const tuningInput = {
-        catalog: catalogModel,
-        installDefault: config.modelTuning?.[modelId],
-        override: context.gezel.parsed.frontmatter.tuning,
-        tuningProfileId: context.gezel.parsed.frontmatter.tuningProfile,
-        installDefaultProfileId: config.modelTuningProfile?.[modelId],
-        suggestedProfileId: context.gezel.parsed.frontmatter.suggestedTuningProfile,
-      };
-      const sampling = providerId === 'llama-cpp' ? portableSampling(tuningInput) : undefined;
-      // llama.cpp's own chat layer takes the request fields and launch
-      // settings the desktop's llama-server does, from the same resolvers.
-      const tuning = portableTuning(tuningInput);
-      const serverModel = route.kind === 'remote' ? serverModelParts(route.serverModel) : undefined;
-      const structuredChat:
-        | (StructuredChatSettings & {
-            history: readonly ChatMessage[];
-            catalogId?: string;
-            profile: ResolvedModelProfile;
-            isMeester: boolean;
-            prompt?: BuiltInstructions;
-            craftbookStep?: ActiveCraftbookStep;
-          })
-        | undefined =
-        route.kind === 'remote' ||
-        (providerId === 'llama-cpp' && capabilities.structuredChat && this.inference.chat)
-          ? {
-              // A server renders the request with its own engine's settings.
-              ...(route.kind === 'local'
-                ? {
-                    config: llamaCppNativeChatConfig(
-                      resolveLlamaCppChatLaunch(catalogModel?.tuning),
-                    ),
-                  }
-                : {}),
-              ...(tuning ? { tuning } : {}),
-              // A standalone seed carries the whole state; earlier turns stay out.
-              history: placement.standalone
-                ? []
-                : admitted
-                  ? session.messages.slice(0, -1)
-                  : [...session.messages],
-              ...(catalogModel
-                ? { catalogId: catalogModel.source.catalogId }
-                : serverModel
-                  ? { catalogId: serverModel.modelId }
-                  : {}),
-              isMeester: config.meesterGezelId === session.gezelId,
-              // The behaviors the desktop resolves for this catalog model; a
-              // server's model is classed by its own provider and size.
-              profile: resolveProfile({
-                manifest: catalogModel
-                  ? {
-                      id: catalogModel.source.catalogId,
-                      ...(catalogModel.behaviors ? { behaviors: catalogModel.behaviors } : {}),
-                      ...(catalogModel.style ? { style: catalogModel.style } : {}),
-                    }
-                  : undefined,
-                tier: classifyModelTier({
-                  providerName: serverModel?.providerName ?? 'llama-cpp',
-                  modelId: serverModel?.modelId ?? modelId,
-                  parameterSize:
-                    route.kind === 'remote' ? route.parameterSize : catalogModel?.parameterSize,
-                }),
-                providerName: serverModel?.providerName ?? 'llama-cpp',
-              }),
-            }
-          : undefined;
+      const model = resolvePortableTurnModel({
+        route,
+        config,
+        session,
+        context,
+        inventory,
+        catalogModelFor: (id) => this.catalogModelFor(inventory, id),
+        hasNativeChat: !!this.inference.chat,
+        standalone: placement.standalone,
+        messageAlreadySaved: !!admitted,
+      });
+      const { modelId, structuredChat } = model;
       if (!(route.kind === 'local' && route.notice)) session.model = modelId;
       const activeTask = await checkTask();
       const activeStep = activeTask?.craftbook.steps.find((step) => step.id === session.stepId);
@@ -1397,7 +1317,7 @@ export class PortableProductService {
       // Only phones and tablets host this runtime, and every prompt token is
       // prefill time there — unless another device runs the model.
       const footprintName = resolvePromptFootprint({
-        contextWindow: limits.contextSize,
+        contextWindow: model.contextSize,
         constrainedDevice: route.kind === 'local',
       });
       const footprint = PROMPT_FOOTPRINT_POLICY[footprintName];
@@ -1411,7 +1331,7 @@ export class PortableProductService {
           session,
           context,
           ...(activeTask ? { task: activeTask } : {}),
-          modelId: catalogModel?.source.catalogId ?? serverModel?.modelId ?? modelId,
+          modelId: structuredChat.catalogId ?? modelId,
           tier: structuredChat.profile.tier,
           profile: structuredChat.profile,
           toolNames: inventoryTools.map((tool) => tool.name),
@@ -1448,7 +1368,7 @@ export class PortableProductService {
                 gezelId: session.gezelId,
                 projectId: session.projectId,
                 text,
-                contextWindow: limits.contextSize,
+                contextWindow: model.contextSize,
               })
               .catch(() => null)
           : null;
@@ -1606,32 +1526,15 @@ export class PortableProductService {
         providerId,
         input,
         {
-          modelId,
-          ...limits,
-          ...(sampling ? { sampling } : {}),
-          startListing: capabilities.tools
-            ? footprint.nativeToolListing
-            : footprint.textToolListing,
-          nativeTools: capabilities.tools
+          ...model,
+          startListing: supportsTools ? footprint.nativeToolListing : footprint.textToolListing,
+          nativeTools: supportsTools
             ? {
                 teamScope: roleHasTeamScope(context.gezel.role, context.project.mode),
                 taskRef: session.taskRef,
                 stepId: session.stepId,
               }
             : undefined,
-          ...(structuredChat ? { structuredChat } : {}),
-          ...(route.kind === 'remote'
-            ? {
-                remote: {
-                  server: route.server,
-                  serverModel: route.serverModel,
-                  ...(serverModel && serverModel.providerName !== 'remote'
-                    ? { engine: serverModel.providerName }
-                    : {}),
-                },
-              }
-            : {}),
-          ...(route.kind === 'local' && route.notice ? { notice: route.notice } : {}),
         },
         inventoryTools,
         projectTools,
@@ -1899,26 +1802,9 @@ export class PortableProductService {
     turn: Turn,
     providerId: TurnProviderId,
     messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
-    limits: {
-      modelId: string;
-      contextSize: number;
-      maxTokens: number;
-      sampling?: PortableSampling;
+    limits: PortableTurnModel & {
       startListing: PortableToolListing;
       nativeTools?: NativeToolBinding;
-      structuredChat?: StructuredChatSettings & {
-        history: readonly ChatMessage[];
-        catalogId?: string;
-        profile?: ResolvedModelProfile;
-        isMeester: boolean;
-        /** The desktop builder's system prompt for this turn. */
-        prompt?: BuiltInstructions;
-        craftbookStep?: ActiveCraftbookStep;
-      };
-      /** The paired server that runs this turn's model, and its engine. */
-      remote?: { server: PortablePairedServer; serverModel: string; engine?: ProviderName };
-      /** Why this turn runs here although its conversation runs on a server. */
-      notice?: string;
     },
     inventory: readonly PortableToolSpec[],
     projectTools: readonly ProjectTypeTool[] = [],
@@ -2195,7 +2081,7 @@ export class PortableProductService {
             requestId: turn.requestId,
             modelId: limits.modelId,
             ...(shared.catalogId ? { catalogId: shared.catalogId } : {}),
-            ...(shared.profile ? { profile: shared.profile } : {}),
+            profile: shared.profile,
             isMeester: shared.isMeester,
             contextSize: limits.contextSize,
             structuredChat: shared,
@@ -2881,6 +2767,8 @@ export class PortableProductService {
         'The conversation could not be saved. Retry saving it before making changes.',
         507,
       );
+    const reportRoute = /^\/api\/system\/result-reports(?:\/([^/]+))?$/.exec(url.pathname);
+    if (reportRoute) return this.resultReportRoute(method, reportRoute[1], body);
     if (resource === 'reminders' && !id && method === 'GET')
       return json({ reminders: await this.store.listReminders() });
     const questionResponse = await handlePortableQuestionRoute(
@@ -2935,6 +2823,8 @@ export class PortableProductService {
         hasOpenaiApiKey: false,
         hasAnthropicApiKey: false,
         hasGoogleAiApiKey: false,
+        // The phone apps ship through the app stores and answer to their review.
+        distributionProfile: 'store',
       });
     }
     if (resource === 'models' && method === 'GET')

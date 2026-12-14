@@ -83,8 +83,8 @@ export function orderForYou(
     (book.manifest.connectors ?? []).some((need) => !need.optional) ||
     opts.needsSetup?.(book) === true;
   const readiness = (book: BookItem): number => {
-    if (welcome.has(book.manifest.id)) return 0;
     if (needsSetup(book)) return 3;
+    if (welcome.has(book.manifest.id)) return 0;
     const tags = book.manifest.tags ?? [];
     const ready =
       starters.has(book.manifest.id) ||

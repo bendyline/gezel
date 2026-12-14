@@ -776,7 +776,9 @@ export function NewProjectDialog({
 
       // GENERAL / GITHUB / FOLDER: name + About/Mission required.
       const n = name.trim();
-      const a = about.trim();
+      const a =
+        about.trim() ||
+        (kind === 'general' ? `Keep notes, requests and results for ${n} together.` : '');
       const m = mission.trim();
       const repo = repoUrl.trim();
       if (!n) {
@@ -910,35 +912,38 @@ export function NewProjectDialog({
                           <span className="gz-npd-section-tagline">{section.cat.tagline}</span>
                         </div>
                         <div className="gz-npd-grid">
-                          {section.builtins.map((item, index) => (
-                            <TypeCard
-                              key={item.id}
-                              label={item.label}
-                              description={item.description}
-                              glyph={item.glyph}
-                              index={index}
-                              active={kindChosen && !selectedTypeId && item.id === kind}
-                              {...(item.soon ? { disabled: true, badge: 'Soon' } : {})}
-                              onSelect={() => {
-                                if (item.soon) return;
-                                // An existing folder goes through the one add-folder
-                                // flow, which gives it its crew and its night work.
-                                if (item.id === 'folder') {
-                                  onClose();
-                                  openAddFolder();
-                                  return;
-                                }
-                                if (kind === 'github' && item.id !== 'github') cancelRepoPreview();
-                                setKind(item.id as ProjectKindId);
-                                setKindChosen(true);
-                                setSelectedTypeId(null);
-                                setTypeParams({});
-                                if (!nameManuallyEdited) setName('');
-                                setError('');
-                                setStep('configure');
-                              }}
-                            />
-                          ))}
+                          {section.builtins
+                            .filter((item) => !item.soon)
+                            .map((item, index) => (
+                              <TypeCard
+                                key={item.id}
+                                label={item.label}
+                                description={item.description}
+                                glyph={item.glyph}
+                                index={index}
+                                active={kindChosen && !selectedTypeId && item.id === kind}
+                                {...(item.soon ? { disabled: true, badge: 'Soon' } : {})}
+                                onSelect={() => {
+                                  if (item.soon) return;
+                                  // An existing folder goes through the one add-folder
+                                  // flow, which gives it its crew and its night work.
+                                  if (item.id === 'folder') {
+                                    onClose();
+                                    openAddFolder();
+                                    return;
+                                  }
+                                  if (kind === 'github' && item.id !== 'github')
+                                    cancelRepoPreview();
+                                  setKind(item.id as ProjectKindId);
+                                  setKindChosen(true);
+                                  setSelectedTypeId(null);
+                                  setTypeParams({});
+                                  if (!nameManuallyEdited) setName('');
+                                  setError('');
+                                  setStep('configure');
+                                }}
+                              />
+                            ))}
                           {section.types.map((item, index) => (
                             <TypeCard
                               key={item.manifest.id}
@@ -1235,26 +1240,33 @@ export function NewProjectDialog({
                       {kind !== 'email' && !selectedTypeId && (
                         <>
                           <label>
-                            {isSolo ? 'Job description' : 'About'}{' '}
+                            {kind === 'general' ? 'Purpose' : isSolo ? 'Job description' : 'About'}{' '}
                             <span className="muted">{kind === 'folder' ? '(optional)' : ''}</span>
                             <textarea
                               value={about}
                               onChange={(e) => setAbout(e.target.value)}
                               placeholder={
-                                kind === 'folder' ? folderAboutPlaceholder : aboutPlaceholder
+                                kind === 'general' && name.trim()
+                                  ? `Keep notes, requests and results for ${name.trim()} together.`
+                                  : kind === 'folder'
+                                    ? folderAboutPlaceholder
+                                    : aboutPlaceholder
                               }
                               rows={4}
                             />
                           </label>
-                          <label>
-                            Mission objectives <span className="muted">(optional)</span>
-                            <textarea
-                              value={mission}
-                              onChange={(e) => setMission(e.target.value)}
-                              placeholder={missionPlaceholder}
-                              rows={3}
-                            />
-                          </label>
+                          <details>
+                            <summary>More options</summary>
+                            <label>
+                              Mission objectives <span className="muted">(optional)</span>
+                              <textarea
+                                value={mission}
+                                onChange={(e) => setMission(e.target.value)}
+                                placeholder={missionPlaceholder}
+                                rows={3}
+                              />
+                            </label>
+                          </details>
                         </>
                       )}
                     </div>

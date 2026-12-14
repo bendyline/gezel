@@ -1,3 +1,10 @@
+import {
+  type ResultReport,
+  type SaveResultReportRequest,
+  readableResultReports,
+  withResultReport,
+  withoutResultReport,
+} from '@bendyline/gezel';
 import { pendingQuestions, sortQuestionsNewestFirst } from '@bendyline/gezel';
 import {
   HttpStatusError,
@@ -298,6 +305,9 @@ import {
 
 const log = createLogger('store');
 
+/** The person's saved result reports, in the home's root. */
+const RESULT_REPORTS_FILE = 'result-report-drafts.json';
+
 /**
  * Stats one timeline page may spend linking workspace files its stored
  * replies name but the indexer had not listed yet. Each is one `stat`.
@@ -412,6 +422,58 @@ export class ProjectDeleteError extends Error {
 
 export class Store {
   private readonly config: ConfigStore;
+  /** Each save or delete rewrites the whole file, so they run one at a time. */
+  private resultReportWrites: Promise<unknown> = Promise.resolve();
+
+  /**
+   * The person's saved result reports. A file that is not JSON is set aside
+   * with its bytes intact, so it cannot block every later save and delete.
+   */
+  async listResultReports(): Promise<ResultReport[]> {
+    const file = join(this.home, RESULT_REPORTS_FILE);
+    let data: string;
+    try {
+      data = await readFile(file, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+    try {
+      return readableResultReports(JSON.parse(data));
+    } catch (error) {
+      log.warn(
+        '[store] saved result reports are not valid JSON; setting the file aside:',
+        error instanceof Error ? error.message : error,
+      );
+      await rename(file, `${file}.corrupt-${Date.now()}`).catch(() => {});
+      return [];
+    }
+  }
+  saveResultReport(request: SaveResultReportRequest): Promise<ResultReport> {
+    return this.writeResultReports(async () => {
+      const { reports, saved } = withResultReport(
+        await this.listResultReports(),
+        request,
+        nowIso(),
+      );
+      await writeFileAtomic(join(this.home, RESULT_REPORTS_FILE), JSON.stringify(reports));
+      return saved;
+    });
+  }
+  deleteResultReport(id: string): Promise<void> {
+    return this.writeResultReports(async () => {
+      const reports = await this.listResultReports();
+      const next = withoutResultReport(reports, id);
+      if (next.length !== reports.length)
+        await writeFileAtomic(join(this.home, RESULT_REPORTS_FILE), JSON.stringify(next));
+    });
+  }
+  private writeResultReports<T>(write: () => Promise<T>): Promise<T> {
+    const next = this.resultReportWrites.then(write, write);
+    this.resultReportWrites = next.catch(() => {});
+    return next;
+  }
+
   readConfig(): Promise<GezelConfig> {
     return this.config.readConfig();
   }

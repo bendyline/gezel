@@ -87,12 +87,6 @@ export function ProductModelSettings({
   };
   return (
     <section aria-label="On-device models">
-      {!setup && (
-        <p>
-          Your projects, crew, documents, and conversations are saved on this device. A model runs
-          while the app is open.
-        </p>
-      )}
       {error && <p role="alert">{error}</p>}
       {remoteInUse && (
         <div className="mobile-actions">
@@ -131,6 +125,7 @@ export function ProductModelSettings({
           setBusy(value);
         }}
       />
+      {!setup && <p>Work is saved on this device. Keep Gezel open while it answers.</p>}
       {selected?.availability === 'available' && modelId && (
         <ModelBudgetSettings
           service={service}

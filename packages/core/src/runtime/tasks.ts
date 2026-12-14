@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LIVE_CRAFTBOOK_LAUNCH_STATUSES } from '../craftbook-invocation-key.js';
 import { withTerminalContractGate } from '../craftbook-outcome.js';
 import {
   assertCraftbookParamRequirements,
@@ -111,7 +112,12 @@ async function assigneeExists(repo: PortableRepository, task: Pick<Task, 'assign
   if (task.assignee.kind === 'gezel') await requireGezel(repo, task.assignee.gezelId);
 }
 function taskWrites(repo: PortableRepository, input: Task): Map<string, Uint8Array> {
-  const { description, effectiveStatus: _effective, ...record } = TaskSchema.parse(input);
+  const {
+    description,
+    effectiveStatus: _effective,
+    foregroundState: _foreground,
+    ...record
+  } = TaskSchema.parse(input);
   const root = taskLocation(input.ref).root;
   return new Map([
     [`${root}/task.json`, repo.json(record)],
@@ -273,6 +279,15 @@ async function createTaskInternal(
   const previous = (await repo.text(`${base}/.next-id`))?.trim() ?? '0';
   if (!/^\d+$/.test(previous)) throw new Error('Task number record is invalid');
   const existing = staged ? [] : await listTasks(repo, { projectId });
+  if (request.craftbookInvocationKey) {
+    const prior = existing.find(
+      (item) =>
+        item.origin?.kind === 'craftbook-invocation' &&
+        item.origin.key === request.craftbookInvocationKey &&
+        LIVE_CRAFTBOOK_LAUNCH_STATUSES.has(item.status),
+    );
+    if (prior) return prior;
+  }
   const num = Math.max(Number(previous), ...existing.map((task) => task.num), 0) + 1;
   if (!Number.isSafeInteger(num)) throw new Error('Task number limit reached');
   const artifactDir = `tasks/${num}`;
@@ -700,10 +715,25 @@ export async function finishTaskRun(
   await write(repo, task, new Map([[`${root}/execution.json`, repo.json(next)]]));
   return task;
 }
-/** Hook failure may hold active work, but must preserve a concurrent user stop. */
-export async function pauseTaskIfActive(repo: PortableRepository, ref: string): Promise<Task> {
+/**
+ * Hook failure may hold active work, but must preserve a concurrent user stop.
+ * A reason is written as a workflow note in the same commit, so a pause
+ * nobody watched still says why.
+ */
+export async function pauseTaskIfActive(
+  repo: PortableRepository,
+  ref: string,
+  reason?: string,
+): Promise<Task> {
   const task = await requireTask(repo, ref);
-  return task.status === 'active' ? setTaskStatus(repo, ref, 'paused') : task;
+  if (task.status !== 'active') return task;
+  if (!reason) return setTaskStatus(repo, ref, 'paused');
+  await writable(repo, task.projectId);
+  const writes = await taskNoteWrites(repo, ref, {
+    text: reason,
+    ...(task.activeStepId ? { stepId: task.activeStepId } : {}),
+  });
+  return write(repo, { ...task, status: 'paused', updatedAt: repo.now() }, writes);
 }
 export async function recoverTasks(repo: PortableRepository): Promise<Task[]> {
   const recovered: Task[] = [];

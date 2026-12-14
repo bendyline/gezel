@@ -1150,6 +1150,21 @@
   font-family: var(--font-ui);
 }
 
+/* The card's collapsed Details: raw path, size and the task's history. */
+.result-details {
+  grid-column: 1 / -1;
+  width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+}
+.result-details > span {
+  display: block;
+  color: var(--text-muted);
+}
+.result-details > summary {
+  cursor: pointer;
+}
+
 /* The finished-work card closing a task's wrap-up: the maker, credited by
    face, then a cover of the document's first page. */
 .deliverable-card-maker {
@@ -1688,6 +1703,21 @@ button.msg-inclusion:hover {
 .chat-composer-to-thread {
   flex: 1 1 18rem;
   min-width: 0;
+}
+
+/* The composer's folded "Conversation history" key. */
+.chat-thread-history > summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  padding: 4px 8px;
+}
+@media (any-pointer: coarse) {
+  .chat-thread-history > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
 }
 .chat-composer-to-thread > .gezel-chat-session-header {
   padding: 0.15rem 0;

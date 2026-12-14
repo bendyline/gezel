@@ -12,10 +12,19 @@ vi.mock('../../api.js', () => ({
 
 const STORAGE_KEY = 'gezel:document-view:v1';
 
-/** The choice is module-scoped (one for every viewer), so each case loads it fresh. */
+const { resetReads } = await import('../../data/api-reads.js');
+const documentView = await import('./document-view.js');
+
+/**
+ * The choice is module-scoped (one for every viewer), so each case starts a
+ * fresh session: the choice and the config read are forgotten. Reloading the
+ * module did the same, but rebuilt core's schemas inside the first case's
+ * five seconds, which a loaded machine did not always have.
+ */
 async function load() {
-  vi.resetModules();
-  return import('./document-view.js');
+  resetReads();
+  documentView.resetDocumentViewForTests();
+  return documentView;
 }
 
 beforeEach(() => {

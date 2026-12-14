@@ -206,16 +206,82 @@ function symbolMath(body: string): string | null {
 const latexSymbols = (text: string): string =>
   replaceSymbolMath(text).replace(BARE_ARROW, (_match, name: string) => LATEX_SYMBOLS[name]!);
 
+interface ImageNode extends PositionedNode {
+  url?: string;
+  alt?: string | null;
+}
+
+/** An http(s) or protocol-relative image address: one the chat can never load. */
+function isRemoteImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  return trimmed.startsWith('//') || /^https?:/i.test(trimmed);
+}
+
 /**
- * Prose rewrites every chat bubble needs before parsing: symbol-only LaTeX
- * becomes the characters it stands for, then currency dollars are escaped.
+ * Alt text made safe as link text. Brackets become parentheses rather than
+ * escapes, since `\[` and `\]` would read as display-math delimiters here.
+ */
+const linkText = (text: string): string =>
+  text.replace(/\[/g, '(').replace(/\]/g, ')').replace(/\\/g, '/');
+
+/**
+ * Turn images the chat cannot load into plain links.
+ *
+ * Every surface that renders chat markdown admits images only from itself,
+ * `data:` and `blob:` (`img-src 'self' data: blob:`), so an image a model
+ * points at the web never loads: the reply showed the browser's broken-image
+ * icon with its alt text squeezed into the icon's box, a word per line, and
+ * usually for an address the model made up. Not loading it is right, since a
+ * remote image in a reply can carry data out in its address, but the reply
+ * should say what it was. Each such image becomes a link reading
+ * "Image: <alt text>" that opens only when clicked; inside a link it becomes
+ * that text alone. Pictures a tool or the person added (relative paths the
+ * media provider resolves, `data:`, `blob:`) and code are left as they are.
+ */
+export function linkRemoteImages(markdown: string): string {
+  if (!markdown.includes('![')) return markdown;
+  let root: PositionedNode;
+  try {
+    root = parseMarkdown(markdown, { math: false }) as PositionedNode;
+  } catch {
+    return markdown;
+  }
+  const edits: Array<[number, number, string]> = [];
+  const visit = (node: ImageNode, insideLink: boolean) => {
+    if (node.type === 'image' && isRemoteImageUrl(node.url ?? '')) {
+      const start = node.position?.start?.offset;
+      const end = node.position?.end?.offset;
+      if (typeof start === 'number' && typeof end === 'number') {
+        const alt = node.alt?.trim();
+        const label = linkText(alt ? `Image: ${alt}` : 'Image');
+        const href = (node.url ?? '').trim().replace(/[<>\s]/g, encodeURIComponent);
+        edits.push([start, end, insideLink ? label : `[${label}](<${href}>)`]);
+      }
+      return;
+    }
+    const inLink = insideLink || node.type === 'link' || node.type === 'linkReference';
+    for (const child of node.children ?? []) visit(child, inLink);
+  };
+  visit(root, false);
+  let out = markdown;
+  for (const [start, end, replacement] of edits.sort((a, b) => b[0] - a[0])) {
+    out = out.slice(0, start) + replacement + out.slice(end);
+  }
+  return out;
+}
+
+/**
+ * Rewrites every chat bubble needs before parsing. Images the chat cannot
+ * load become links (`linkRemoteImages`). Then, in prose, symbol-only LaTeX
+ * becomes the characters it stands for and currency dollars are escaped.
  * Nothing typesets math in a chat bubble, so a model's `$\rightarrow$`
  * rendered as a literal `\rightarrow` code span. Real formulas (`$x^2$`,
  * `\frac`) are left for the math renderer.
  */
 export function prepareChatMarkdown(markdown: string): string {
-  if (!markdown.includes('$') && !markdown.includes('\\')) return markdown;
-  return rewriteProse(markdown, (text) => escapeCurrency(latexSymbols(text)));
+  const linked = linkRemoteImages(markdown);
+  if (!linked.includes('$') && !linked.includes('\\')) return linked;
+  return rewriteProse(linked, (text) => escapeCurrency(latexSymbols(text)));
 }
 
 /**

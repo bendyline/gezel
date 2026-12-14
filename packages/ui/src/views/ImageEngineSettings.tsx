@@ -431,7 +431,7 @@ function StatusPill({ probe }: { probe: ProbeState }) {
     case 'probing':
       return <span className="gz-status-pill">Probing…</span>;
     case 'ready':
-      return <span className="gz-status-pill gz-status-pill--ok">Ready</span>;
+      return <span className="gz-status-pill gz-status-pill--ok">Ready for images</span>;
     case 'no-models':
       return <span className="gz-status-pill gz-status-pill--warn">No local models</span>;
     case 'engine-not-configured':

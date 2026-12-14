@@ -156,12 +156,18 @@ export function describeSeverities(bySeverity: Record<FileReviewIssueSeverity, n
   return parts.join(' · ');
 }
 
-export function fileViewStorageKey(projectId: string, tab: 'workspace' | 'artifacts'): string {
+export function fileViewStorageKey(
+  projectId: string,
+  tab: 'files' | 'workspace' | 'artifacts',
+): string {
   return `gezel.projectFilesView:${projectId}:${tab}`;
 }
 
 /** Persistence key for the per-tab "show hidden files" toggle. */
-export function fileHiddenStorageKey(projectId: string, tab: 'workspace' | 'artifacts'): string {
+export function fileHiddenStorageKey(
+  projectId: string,
+  tab: 'files' | 'workspace' | 'artifacts',
+): string {
   return `gezel.projectFilesHidden:${projectId}:${tab}`;
 }
 

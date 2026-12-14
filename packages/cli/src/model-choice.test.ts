@@ -122,6 +122,11 @@ describe('chatModelInUse', () => {
     expect(chatModelInUse({ provider: 'mlx', defaultModel: gone }, 'mlx', ids)).toBeUndefined();
   });
 
+  it('passes over an imported model listed first, as the daemon does', () => {
+    const listed = ['hf-qwen2.5-7b-instruct-q4-k-m-cir4di', 'qwen3.5-2b-q4'];
+    expect(chatModelInUse({ provider: 'llama-cpp' }, 'llama-cpp', listed)).toBe('qwen3.5-2b-q4');
+  });
+
   it('is none when chats use another provider or an engine Gezel does not run', () => {
     const defaultModel = { 'llama-cpp': 'qwen3.5-2b-q4' };
     expect(chatModelInUse({ provider: 'openai', defaultModel }, 'llama-cpp', ids)).toBeUndefined();

@@ -6,7 +6,7 @@
 import { expect, test } from './fixtures/test.js';
 import { settle } from './helpers/determinism.js';
 import { expectHandboekArticle, openFirstHandboekArticle } from './helpers/handboek.js';
-import { gotoHome, openArea, openProject } from './helpers/nav.js';
+import { gotoHome, openArea, openProject, revealProjectSection } from './helpers/nav.js';
 import { shot } from './helpers/shot.js';
 
 const EXTRA_TABS = [
@@ -21,20 +21,18 @@ test.describe('audit extras', () => {
     await gotoHome(page);
     await openProject(page, world!.projectId);
     await expect(page.getByTestId('project-tab-chat')).toBeVisible({ timeout: 15_000 });
-
     for (const t of EXTRA_TABS) {
-      const trigger = page.getByTestId(`project-tab-${t.value}`);
-      if (!(await trigger.isVisible().catch(() => false))) continue;
-      await trigger.click();
+      if (!(await revealProjectSection(page, t.value))) continue;
+      await page.getByTestId(`project-tab-${t.value}`).click();
       await settle(page);
       await shot(page, t.name, { area: 'projects', description: t.desc });
     }
 
-    // The Village is chosen from the Views tab's menu: a second click on the
-    // current tab opens it.
+    // The Village is chosen from the Views tab's menu: a click on the current
+    // tab opens it.
     const views = page.getByTestId('project-tab-map');
     if (await views.isVisible().catch(() => false)) {
-      await views.click();
+      if ((await views.getAttribute('aria-selected')) !== 'true') await views.click();
       await views.click();
       const village = page.getByRole('menuitemradio', { name: /^Village/ });
       if (await village.isVisible().catch(() => false)) {

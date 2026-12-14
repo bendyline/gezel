@@ -16,7 +16,7 @@
 }
 
 .responsive-app-shell[data-compact="true"] .app-sidebar-scroll {
-  padding: 0.75rem;
+  padding: min(0.75rem, 12px);
 }
 
 /* The 44px floor is for fingers. A narrow desktop window driven by a mouse
@@ -35,6 +35,20 @@
   white-space: normal;
   overflow-wrap: anywhere;
   text-overflow: clip;
+}
+
+.responsive-app-shell[data-compact="true"] .app-sidebar-group-toggle {
+  gap: 6px;
+  padding-inline: 4px;
+  flex-wrap: wrap;
+}
+.responsive-app-shell[data-compact="true"] .app-sidebar-group-label {
+  text-transform: none;
+  letter-spacing: normal;
+}
+.responsive-app-shell[data-compact="true"] .app-sidebar-item {
+  padding-inline: 6px;
+  gap: 6px;
 }
 
 /* Large text and an open phone keyboard can make the compose controls taller
@@ -116,6 +130,18 @@
   grid-column: 1 / -1;
 }
 
+html[data-large-reading-size] .app.app-compact .meester-welcome-figure {
+  display: none;
+}
+html[data-large-reading-size] .app.app-compact .meester-welcome-title {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  font-size: var(--text-xl);
+}
+html[data-large-reading-size] .app.app-compact .meester-welcome {
+  padding-block: 0.3rem;
+  overflow-wrap: anywhere;
+}
 .app.app-compact .home-workshop-tip-body {
   font-size: 15px;
 }
@@ -527,16 +553,15 @@
   flex-direction: column;
 }
 
-/* One row: the heading, then the section dropdown beside it. The wide rail
-   is a column, and without the direction here the dropdown stacked under
-   the heading on phones. */
+/* The picker takes a second row before its words would start breaking. */
 .app.app-compact .settings-nav {
+  flex-wrap: wrap;
   width: auto;
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.5rem 0.75rem;
+  gap: 8px;
+  padding: 8px 12px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -552,11 +577,15 @@
 
 .app.app-compact .settings-nav-picker {
   display: block;
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
 }
 
 .app.app-compact .settings-nav-picker-trigger {
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
   width: 100%;
   min-height: 44px;
 }
@@ -753,12 +782,11 @@ html[data-layout="mobile"] {
 
 /* That density was sized on Android. On an iPhone the same 14px root read
    clearly too small, and so did 16px and 17px (iPhone 14 Pro Max,
-   2026-09-30), so iOS uses a 19px root. A fixed size, not Dynamic Type: every
-   rem here also sizes spacing, and the accessibility text sizes would push the
-   root past 50px. The query matches iOS WebKit only. */
+   2026-09-30). Preserve that floor and follow Dynamic Type through the
+   tested 200% layout. Larger spacing would push controls off the phone. */
 @supports (-webkit-touch-callout: none) {
   html[data-layout="mobile"] {
-    font-size: 118.75%;
+    font-size: clamp(118.75%, var(--ios-reading-size, 118.75%), 200%);
   }
 }
 

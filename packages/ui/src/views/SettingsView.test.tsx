@@ -195,13 +195,13 @@ describe('SettingsView', () => {
     // folded group hides there.
     const order = [
       'general',
-      'aboutYou',
+      'deviceIntegration',
       'securityCompliance',
       'defaults',
       'nightShift',
       'connectedApps',
       'about',
-      'deviceIntegration',
+      'aboutYou',
       'team',
       'folders',
       'imageEngine',
@@ -219,7 +219,7 @@ describe('SettingsView', () => {
 
   it('hosts microphone settings under Device integration', async () => {
     render(<SettingsView />);
-    await openSection('deviceIntegration', 'more');
+    await openSection('deviceIntegration');
 
     expect(await screen.findByTestId('microphone-settings')).toBeInTheDocument();
   });
@@ -232,7 +232,7 @@ describe('SettingsView', () => {
 
       expect(shownNavIds()).toEqual([
         'general',
-        'aboutYou',
+        'deviceIntegration',
         'securityCompliance',
         'defaults',
         'nightShift',
@@ -268,7 +268,7 @@ describe('SettingsView', () => {
       await waitFor(() =>
         expect(shownNavIds()).toEqual([
           'general',
-          'aboutYou',
+          'deviceIntegration',
           'securityCompliance',
           'defaults',
           'mlx',
@@ -285,7 +285,7 @@ describe('SettingsView', () => {
           'connectedApps',
           'about',
           'more',
-          'deviceIntegration',
+          'aboutYou',
           'team',
           'folders',
           'accounts',

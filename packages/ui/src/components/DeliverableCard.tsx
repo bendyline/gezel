@@ -16,8 +16,9 @@ import { formatAbsoluteTime, formatRelativeTime } from '../relative-time.js';
 import { DeliverableCover, hasTextCover } from './DeliverableCover.js';
 import { FileTypeIcon } from './FileTypeIcon.js';
 import { GezelIcon } from './GezelIcon.js';
+import { ReportResultButton } from './ReportResultButton.js';
 import { formatFileSize } from './file-view-modes.js';
-import { type SavedResultOpenOptions, openSavedResult } from './nav-actions.js';
+import { type SavedResultOpenOptions, navigateToTab, openSavedResult } from './nav-actions.js';
 import { noteResultOpened } from './result-opened.js';
 import { ResultStageContext } from './result-stage.js';
 
@@ -38,6 +39,7 @@ import { ResultStageContext } from './result-stage.js';
  * `report.docx`, "In the artifacts drawer · tasks/2".
  */
 export interface DeliverableCardProps {
+  taskRef?: string | undefined;
   deliverable: TaskDeliverable;
   projectId: string;
   state?: 'final' | 'draft';
@@ -81,7 +83,11 @@ type BridgeAction = (request: {
   suggestedName?: string;
 }) => Promise<{ ok: true } | { ok: false; error: string }>;
 
+/** Files a report calls "picture or media" rather than "file". */
+const MEDIA_FILE = /\.(png|jpe?g|webp|gif|svg|mp3|wav|m4a|mp4|mov|webm)$/i;
+
 export function DeliverableCard({
+  taskRef,
   deliverable,
   projectId,
   state = 'final',
@@ -115,7 +121,7 @@ export function DeliverableCard({
   const shownName = workTitle ?? (board ? (savedIn ?? 'The project board') : name);
   // An untitled board is already headed by its project's name.
   const showSavedIn = !!savedIn && !(board && !workTitle);
-  const covered = !board && state === 'final' && Boolean(maker) && hasTextCover(deliverable.path);
+  const covered = !board && state === 'final' && hasTextCover(deliverable.path);
   const bridge = typeof window === 'undefined' ? undefined : window.__GEZEL__;
   const file: ReferencedFile = { kind: deliverable.kind, path: deliverable.path };
   // Finished work gets the stage in the pane beside its conversation.
@@ -311,18 +317,16 @@ export function DeliverableCard({
           )}
           {board
             ? !showSavedIn && <span className="deliverable-card-meta">Opens in the project</span>
-            : (workTitle || deliverable.bytes !== undefined || deliverable.modifiedAt) && (
+            : (workTitle || deliverable.modifiedAt) && (
                 <span className="deliverable-card-meta">
                   {workTitle && (
                     <span className="deliverable-card-file" title={deliverable.path}>
                       {name}
                     </span>
                   )}
-                  {deliverable.bytes !== undefined &&
-                    `${workTitle ? ' · ' : ''}${formatFileSize(deliverable.bytes)}`}
                   {deliverable.modifiedAt && (
                     <>
-                      {(workTitle || deliverable.bytes !== undefined) && ' · '}
+                      {workTitle && ' · '}
                       <time
                         dateTime={deliverable.modifiedAt}
                         title={formatAbsoluteTime(deliverable.modifiedAt)}
@@ -444,6 +448,23 @@ export function DeliverableCard({
           )}
         </div>
       )}
+      <details className="result-details">
+        <summary>Details</summary>
+        <span>
+          {deliverable.path}{' '}
+          {deliverable.bytes !== undefined && ` · ${formatFileSize(deliverable.bytes)}`}
+        </span>
+        {taskRef && (
+          <button
+            type="button"
+            className="gz-link-button"
+            onClick={() => navigateToTab({ kind: 'task', ref: taskRef })}
+          >
+            Task history
+          </button>
+        )}
+        <ReportResultButton kind={MEDIA_FILE.test(name) ? 'media' : 'file'} />
+      </details>
       {notice && <output>{notice}</output>}
       {error && (
         <p className="error small deliverable-card-error" role="alert">

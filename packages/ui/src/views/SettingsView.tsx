@@ -31,6 +31,7 @@ import {
 import { NotificationsSetting } from '../components/NotificationsSetting.js';
 import { RecommendedMediaDownloads } from '../components/RecommendedMediaDownloads.js';
 import { ReportErrorLink } from '../components/ReportErrorLink.js';
+import { SavedResultReports } from '../components/ResultReport.js';
 import {
   SettingCheck,
   SettingField,
@@ -423,7 +424,7 @@ const EXTERNAL_CHAT_SECTIONS: ReadonlySet<SectionId> = new Set<SectionId>([
 function buildSections(platform: string | undefined): SettingsNavEntry[] {
   return [
     { id: 'general', label: 'General' },
-    { id: 'aboutYou', label: 'About you' },
+    { id: 'deviceIntegration', label: 'Device integration' },
     { id: 'securityCompliance', label: 'Security & compliance' },
     { id: 'defaults', label: 'Artificial intelligence', groupHeader: 'ai' },
     { id: 'mlx', label: localEngineSettingsLabel('mlx', platform), group: 'ai' },
@@ -444,7 +445,7 @@ function buildSections(platform: string | undefined): SettingsNavEntry[] {
     { id: 'connectedApps', label: 'Integrations' },
     { id: 'about', label: 'About' },
     { id: 'more', label: 'More settings', groupHeader: 'more' },
-    { id: 'deviceIntegration', label: 'Device integration', group: 'more' },
+    { id: 'aboutYou', label: 'About you', group: 'more' },
     { id: 'team', label: 'Your team', group: 'more' },
     { id: 'folders', label: 'Folders', group: 'more' },
     { id: 'accounts', label: 'Accounts', group: 'more' },
@@ -1967,6 +1968,7 @@ function DaemonSettingsView() {
           {section === 'general' && (
             <>
               <SettingsInterests />
+              <SavedResultReports />
               <SettingsSection id="settings-appearance" title="Appearance">
                 <SettingField label="Theme" hint="Light or dark mode, or follow the OS.">
                   <ThemePicker />

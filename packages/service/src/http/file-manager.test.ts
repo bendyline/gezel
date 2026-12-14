@@ -45,4 +45,12 @@ describe('revealInFileManager', () => {
     const options = execFile.mock.calls[0]?.[2];
     expect(typeof options).toBe('function');
   });
+
+  // Explorer opens This PC for these instead of failing.
+  it('launches nothing for a target that is not an absolute path', () => {
+    revealInFileManager('');
+    revealInFileManager('docs/report.md', { select: true });
+    revealInFileManager(new Proxy({}, {}) as unknown as string);
+    expect(execFile).not.toHaveBeenCalled();
+  });
 });

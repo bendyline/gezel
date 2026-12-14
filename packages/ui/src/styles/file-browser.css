@@ -2537,24 +2537,23 @@ button.tree-row-trailing-select {
 }
 
 @container (max-width: 820px) {
-  .project-files-layout-workspace {
+  .project-files-layout-files {
     grid-template-columns: minmax(10rem, 34%) minmax(0, 1fr);
   }
 
-  .project-files-layout-workspace.has-index-pane {
+  .project-files-layout-files.has-index-pane {
     grid-template-columns: minmax(10rem, 34%) minmax(0, 1fr);
   }
 
   /* Narrow container: cap the stored tree width at a third of the layout,
      and drop the index-pane track — the pane becomes an overlay below,
      so a reserved column would just eat the viewer's width. */
-  .project-files-layout-workspace.has-tree-grip,
-  .project-files-layout-artifacts.has-tree-grip,
+  .project-files-layout-files.has-tree-grip,
   .project-files-layout-documents.has-tree-grip {
     --file-tree-width: min(var(--file-tree-user-width, 240px), 34%);
   }
 
-  .project-files-layout-workspace.has-tree-grip.has-index-pane {
+  .project-files-layout-files.has-tree-grip.has-index-pane {
     grid-template-columns: minmax(0, var(--file-tree-width)) var(--file-tree-grip-track, 8px) minmax(
         0,
         1fr

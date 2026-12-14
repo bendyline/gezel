@@ -1,4 +1,6 @@
+import { z } from 'zod';
 import type { Poppetje } from '../poppetje/schema.js';
+import { readableResultReports, withResultReport, withoutResultReport } from '../result-report.js';
 import type { AnswerQuestionRequest, AskQuestionRequest } from '../schemas/api.js';
 import type {
   CreateProjectRequest,
@@ -19,6 +21,7 @@ import type {
   PatchPromptDraftRequest,
 } from '../schemas/prompt-draft.js';
 import type { Question } from '../schemas/question.js';
+import type { ResultReport, SaveResultReportRequest } from '../schemas/result-report.js';
 import type { ScriptRun } from '../schemas/script.js';
 import type { ChatSession } from '../schemas/session.js';
 import type { RestoreConfirm } from '../schemas/storage.js';
@@ -46,6 +49,14 @@ import * as sessions from './sessions.js';
 import * as taskEditing from './task-editing.js';
 import { previewPortableTaskInput } from './task-inputs.js';
 import * as tasks from './tasks.js';
+
+const RESULT_REPORTS_FILE = 'result-report-drafts.json';
+
+async function readResultReports(repo: PortableRepository): Promise<ResultReport[]> {
+  return readableResultReports(
+    await repo.tolerantRecord(RESULT_REPORTS_FILE, z.unknown(), 'saved result reports'),
+  );
+}
 
 /** Shared product persistence. Hosts supply confined, atomic file operations. */
 export class PortableStore {
@@ -168,6 +179,29 @@ export class PortableStore {
   }
   cancelRestore(id: string) {
     return this.run((repo) => backup.cancelRestore(repo, id));
+  }
+  /** Saved result reports. An unreadable file is set aside rather than blocking every later save. */
+  listResultReports(): Promise<ResultReport[]> {
+    return this.run(readResultReports);
+  }
+  saveResultReport(request: SaveResultReportRequest): Promise<ResultReport> {
+    return this.run(async (repo) => {
+      const { reports, saved } = withResultReport(
+        await readResultReports(repo),
+        request,
+        repo.now(),
+      );
+      await repo.files.write(RESULT_REPORTS_FILE, repo.json(reports));
+      return saved;
+    });
+  }
+  deleteResultReport(id: string): Promise<void> {
+    return this.run(async (repo) => {
+      const reports = await readResultReports(repo);
+      const next = withoutResultReport(reports, id);
+      if (next.length !== reports.length)
+        await repo.files.write(RESULT_REPORTS_FILE, repo.json(next));
+    });
   }
   writeConfig(
     patch: Partial<{ [K in keyof GezelConfig]: GezelConfig[K] | null }>,
@@ -538,8 +572,8 @@ export class PortableStore {
   setTaskStatus(ref: string, status: Parameters<typeof tasks.setTaskStatus>[2]): Promise<Task> {
     return this.run((repo) => tasks.setTaskStatus(repo, ref, status));
   }
-  pauseTaskIfActive(ref: string): Promise<Task> {
-    return this.run((repo) => tasks.pauseTaskIfActive(repo, ref));
+  pauseTaskIfActive(ref: string, reason?: string): Promise<Task> {
+    return this.run((repo) => tasks.pauseTaskIfActive(repo, ref, reason));
   }
   completeTaskStep(
     ref: string,

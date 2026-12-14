@@ -56,7 +56,21 @@ function containsPath(entries: readonly FileEntry[], path: string): boolean {
   return entries.some((entry) => entry.path === path || entry.path.startsWith(`${path}/`));
 }
 
+/**
+ * The source a path's changes belong to, and the path there: a combined
+ * tree's root, or the tree itself. Change events and naming follow the owner.
+ */
+function ownerOf(
+  source: FileBrowserSource,
+  path: string,
+): { source: FileBrowserSource; path: string } {
+  return source.resolve?.(path) ?? { source, path };
+}
+
 function autosaveLanesFor(source: FileBrowserSource, path: string): string[] {
+  // A combined tree's editors register lanes under the root's own source.
+  const resolved = source.resolve?.(path);
+  if (resolved) return resolved.path ? autosaveLanesFor(resolved.source, resolved.path) : [];
   // Mirror of the lane keys the editors register. A rename/delete has to land
   // the in-flight draft first, or the autosave completes afterwards and
   // recreates the file at its old path.
@@ -99,7 +113,9 @@ export function useFileMutations(options: {
   newFileSuffix?: string;
 }): FileMutations {
   const { source, entries, selectedPath, onSelectPath, refresh } = options;
-  const newFileSuffix = options.newFileSuffix ?? (source.kind === 'documents' ? '.md' : undefined);
+  // A document library names files for you; a combined tree does where the
+  // new file lands in one.
+  const isDocumentsAt = (prefix: string) => ownerOf(source, prefix).source.kind === 'documents';
   const [status, setStatus] = useState('');
   const [showNewFile, setShowNewFile] = useState(false);
   const [showNewFolder, setShowNewFolder] = useState(false);
@@ -113,14 +129,15 @@ export function useFileMutations(options: {
 
   const announce = useCallback(
     (prefix: string, path: string) => {
-      if (!source.changeEventPrefix) return;
+      const owner = ownerOf(source, path);
+      if (!owner.source.changeEventPrefix) return;
       window.dispatchEvent(
-        new CustomEvent(`${source.changeEventPrefix}-${prefix}`, {
-          detail: { path },
+        new CustomEvent(`${owner.source.changeEventPrefix}-${prefix}`, {
+          detail: { path: owner.path },
         }),
       );
     },
-    [source.changeEventPrefix],
+    [source],
   );
 
   const flushOpenDrafts = useCallback(
@@ -257,10 +274,15 @@ export function useFileMutations(options: {
       ) {
         onSelectPath(`${toPath}${selectedPath.slice(entry.path.length)}`);
       }
-      if (source.changeEventPrefix) {
+      const from = ownerOf(source, entry.path);
+      if (from.source.changeEventPrefix) {
         window.dispatchEvent(
-          new CustomEvent(`${source.changeEventPrefix}-renamed`, {
-            detail: { fromPath: entry.path, toPath, isDirectory: entry.isDirectory },
+          new CustomEvent(`${from.source.changeEventPrefix}-renamed`, {
+            detail: {
+              fromPath: from.path,
+              toPath: ownerOf(source, toPath).path,
+              isDirectory: entry.isDirectory,
+            },
           }),
         );
       }
@@ -372,10 +394,14 @@ export function useFileMutations(options: {
         await refresh();
         const lastPath = result.importedPaths.at(-1)!;
         onSelectPath(lastPath);
-        if (source.changeEventPrefix) {
+        const owner = ownerOf(source, lastPath);
+        if (owner.source.changeEventPrefix) {
           window.dispatchEvent(
-            new CustomEvent(`${source.changeEventPrefix}-created`, {
-              detail: { path: lastPath, paths: result.importedPaths },
+            new CustomEvent(`${owner.source.changeEventPrefix}-created`, {
+              detail: {
+                path: owner.path,
+                paths: result.importedPaths.map((path) => ownerOf(source, path).path),
+              },
             }),
           );
         }
@@ -425,14 +451,16 @@ export function useFileMutations(options: {
     [handleDrop, writable],
   );
 
+  const newIsDocument = isDocumentsAt(newPathPrefix);
+  const newFileSuffix = options.newFileSuffix ?? (newIsDocument ? '.md' : undefined);
   const dialogs = useMemo(
     () => (
       <>
         <NewPathDialog
           open={showNewFile}
-          title={`New ${source.kind === 'documents' ? 'document' : 'file'}`}
+          title={`New ${newIsDocument ? 'document' : 'file'}`}
           placeholder={
-            source.kind === 'documents'
+            newIsDocument
               ? newPathPrefix
                 ? 'e.g. coding'
                 : 'e.g. guidelines/coding'
@@ -496,12 +524,12 @@ export function useFileMutations(options: {
       handleCreateFile,
       handleCreateFolder,
       newFileSuffix,
+      newIsDocument,
       newPathPrefix,
       renameError,
       renameTarget,
       showNewFile,
       showNewFolder,
-      source.kind,
     ],
   );
 

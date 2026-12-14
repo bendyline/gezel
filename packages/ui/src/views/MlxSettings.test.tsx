@@ -196,11 +196,20 @@ describe('MlxSettings', () => {
     expect(screen.queryByText(/Show llama local device processing/)).not.toBeInTheDocument();
   });
 
-  it('shows the engine as ready below the description', () => {
-    render(<MlxSettings config={BASE_CONFIG} onConfigChanged={vi.fn()} />);
+  it('says below the description whether chats have a model to use', async () => {
+    const { rerender } = render(<MlxSettings config={BASE_CONFIG} onConfigChanged={vi.fn()} />);
 
     expect(screen.getByText('Status:')).toBeInTheDocument();
-    expect(screen.getByText('ready')).toHaveClass('gz-status-pill', 'gz-status-pill--ok');
+    // Two installed and no default: the person still has to pick one.
+    expect(await screen.findByText('Choose a model')).toHaveClass('gz-status-pill');
+
+    rerender(
+      <MlxSettings
+        config={{ ...BASE_CONFIG, defaultModel: { mlx: 'qwen3.6-27b-q8' } } as ConfigResponse}
+        onConfigChanged={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Model installed')).toHaveClass('gz-status-pill');
   });
 
   it('renders the cache controls panel for mlx', async () => {

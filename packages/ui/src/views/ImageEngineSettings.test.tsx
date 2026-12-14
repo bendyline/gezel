@@ -79,10 +79,10 @@ describe('ImageEngineSettings', () => {
     });
   });
 
-  it('renders Ready status and the local engine description', async () => {
+  it('renders the ready status and the local engine description', async () => {
     render(<ImageEngineSettings />);
     await waitFor(() => {
-      expect(screen.getByText('Ready')).toBeInTheDocument();
+      expect(screen.getByText('Ready for images')).toBeInTheDocument();
     });
     expect(screen.getByText(/Generate images locally/)).toBeInTheDocument();
     expect(screen.getByTestId('image-model-manager')).toBeInTheDocument();
@@ -115,7 +115,7 @@ describe('ImageEngineSettings', () => {
   it('switching the engine to google-ai persists imageProvider via updateConfig', async () => {
     render(<ImageEngineSettings />);
     await waitFor(() => {
-      expect(screen.getByText('Ready')).toBeInTheDocument();
+      expect(screen.getByText('Ready for images')).toBeInTheDocument();
     });
 
     const engineSelect = screen.getByRole('combobox') as HTMLSelectElement;
@@ -154,7 +154,7 @@ describe('ImageEngineSettings', () => {
     'selects %s and reports account access without requesting an API key',
     async (imageProvider) => {
       render(<ImageEngineSettings />);
-      await screen.findByText('Ready');
+      await screen.findByText('Ready for images');
       vi.mocked(api.getConfig).mockResolvedValue({ imageProvider } as never);
       vi.mocked(api.getImageEngineStatus).mockResolvedValue({
         engine: {

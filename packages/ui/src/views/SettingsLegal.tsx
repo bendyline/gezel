@@ -5,6 +5,9 @@ import { supportsArea } from '../runtime-capabilities.js';
 /** Handboek article that explains what stays on the machine and what leaves it. */
 export const PRIVACY_ARTICLE_ID = 'privacy-local-first';
 
+/** The privacy policy, published on gezel.com rather than in the repository. */
+export const PRIVACY_POLICY_URL = 'https://gezel.com/privacy/';
+
 const REPO_BLOB = 'https://github.com/bendyline/gezel/blob/main';
 
 /**
@@ -50,6 +53,11 @@ export function SettingsLegalSection() {
             <span className="muted small">in Help</span>
           </li>
         )}
+        <li>
+          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer">
+            Privacy policy
+          </a>
+        </li>
         {LEGAL_LINKS.map((link) => (
           <li key={link.href}>
             <a href={link.href} target="_blank" rel="noreferrer">

@@ -14,6 +14,43 @@ The aesthetic is aspirational; today the app is functional and utilitarian.
 Read this as the direction we're heading, not a description of what's already
 on screen. Every new surface should nudge us toward it.
 
+## Everyday work
+
+Start with what the person wants to have in hand. Home's conversation does
+not repeat what its greeting tabs hold: plans live on **Create**, results on
+**Recent work**, and a waiting question behind the "waiting on you" chip,
+which opens Activity. Respect an explicit preference to open the greeting
+sheet. There is no separate row of quick-job keys: they repeated what Create,
+New task and the conversation already offer.
+
+- A saved task must survive setup and await an explicit start. On a phone,
+  distinguish a running foreground step, a step waiting on someone and one
+  ready to continue. Show recovery beside the brief. Keep the route, raw
+  references and owner controls in **Details**. Retain meaningful plan checks.
+- Choosing a cloud provider or model is the consent: a send or a start never
+  asks again, and nothing beside a request repeats where it will run. Settings that rule the work out (task work, external AI) are re-read
+  first and named when they refuse. Confirm separately any action that
+  publishes or sends the result. Saving locally describes storage only.
+- **Report this result** shows only where store review asks for it (the Mac
+  App Store, Microsoft Store and phone builds, whose config answers
+  `distributionProfile: 'store'`) and anywhere in debug mode; core's
+  `resultReportsOffered` is the one test. It is a flag in an AI reply's
+  actions and a key in a result card's Details, and saved reports are under
+  Settings → Result reports. A report is a reason from a fixed list plus an
+  optional private note. The host redacts the note and keeps it on the device;
+  the public GitHub issue carries only the reason, the kind and the app
+  version, shown in the dialog before anything opens. Opening the issue page
+  posts nothing: the person finishes on GitHub.
+- A project's **Files** tab is one tree with **Artifacts**, **Workspace** and
+  **Shared documents** as its top folders: one place to look, each folder
+  still its own location with its own permissions. Artifacts and the shared
+  library are always writable; Workspace follows the project's write policy
+  and shows by default only for a code project. Shared documents is left out
+  of the library's own project, whose Workspace it already is, and a document
+  opens in the same editor as in Documents. There is no switch above the tree.
+  Recent results retain the owning project and open in it. Use the recorded
+  export number when there is one.
+
 ## Feel
 
 Three words that should describe any screen:
@@ -754,9 +791,10 @@ The pieces live in
 Don't restyle a settings page per surface; extend the recipe and this section.
 
 - **The app's Settings list opens on about eight rows.** An owner first sees
-  General, About you, Security & compliance, Artificial intelligence, Night
-  Shift, Integrations and About. Every other page sits under a heading-only
-  **More settings** group: Device integration, Your team, Folders, Accounts,
+  General, Device integration, Security & compliance, Artificial
+  intelligence, Night Shift, Integrations and About. Every other page sits
+  under a heading-only **More settings** group: About you, Your team,
+  Folders, Accounts,
   the image, video, image-recognition and audio pages, Web search, Knowledge,
   Benchmarks, Channels, Remote servers and Shared toolsets. That group and
   the engine and provider pages under Artificial intelligence start folded,
@@ -804,7 +842,8 @@ Don't restyle a settings page per surface; extend the recipe and this section.
   (`controlId`) so the label names it and the hint describes it. A list of
   options, or a picker that labels itself, becomes a `<fieldset>` named by
   its legend. Wrappers fill the field; pickers and selects keep their own
-  width.
+  width. A text input whose value runs long (a server address, a path)
+  fills its field with `.gz-setting-fill`.
 - **An on/off setting leads with its checkbox.** `SettingCheck` puts the
   box first, its label beside it, and the hint aligned under the label. The
   label is the checkbox's whole accessible name and the hint its
@@ -1108,6 +1147,16 @@ clip shows as its poster in a 280 by 158 tile with a play mark (a sanctioned
 true circle) at its center; pressing it loads the video and plays it. A long
 history therefore costs what is on screen, not every file it ever made.
 
+**A picture from the web is a link, never a broken image.** Chat admits
+images only from the app itself (`img-src 'self' data: blob:`), so an image a
+model points at a web address never loads, and the address is often made up.
+Before parsing, `linkRemoteImages` in
+[chat-markdown.ts](../packages/ui/src/components/chat-markdown.ts) turns each
+such image into an ordinary link reading "Image: " and its alt text, which
+opens only when pressed; inside a link it becomes that text alone. Pictures a
+tool made or the person added are untouched. The browser's broken-image icon
+never shows in a reply.
+
 ## Foundation
 
 Gezel has one responsive product UX. Window width determines its layout; the
@@ -1254,8 +1303,11 @@ fall to one per row when two would not fit.
 
 The compact layout runs one notch denser than desktop on Android and in a narrow
 desktop window: `html[data-layout="mobile"]` sets the root to 87.5%, so the whole
-`--text-*` rem scale shrinks together. iOS uses a 19px root instead (118.75%),
-because iPhone text read too small at 87.5%, at the desktop 16px, and at 17px.
+`--text-*` rem scale shrinks together. iOS starts at 19px (118.75%).
+The native host measures Dynamic Type with `-apple-system-body` and follows
+changes up to a 32px root (200% of the browser default). The largest
+settings share this ceiling because spacing also scales with the root.
+At large sizes the welcome gives the title the full width.
 Never shrink a single view to compensate. Editable fields are the one floor:
 on iOS they stay at 16px or more, because iOS zooms the page into a focused
 field with smaller text. It also narrows the main gutter
@@ -1308,18 +1360,18 @@ windows, including narrow ones, keep the warm dark canvas.
 Interactive targets are at least 44px on touch input, which is
 `@media (any-pointer: coarse)` and never the window width alone. A narrow
 desktop window driven by a mouse keeps the desktop navigation's row heights
-and caret column. Project and conversation tabs drop to icons only when
-their labels no longer fit (see [Tab rows fit by shedding labels](#patterns)),
-and narrow file browsers use list → detail/back while keeping editors mounted.
+and caret column. Project sections keep visible labels. Conversation tabs can fall
+back to icons when their labels no longer fit. Narrow file browsers use
+list → detail/back while keeping editors mounted.
 Every master/detail area does the same below 640px of its own width — Tasks,
 Plans, History, Crew: the list first, the item in its place when
 tapped, and a secondary "Back to …" key above it. Side by side at phone width
 they left the editor about 70px wide. A chat whose only pane is Chat shows no
 pane tab row. A described tray stays one row on a phone, its keys sharing the
 width and wrapping their words, because the stem to its readout can only reach
-from the first row. In a compact layout Settings chooses its section from one dropdown beside
-its heading instead of a list, because a list in a short box above the form
-hid every section past the fourth. Sections under a group heading are
+from the first row. Compact Settings uses one dropdown. Stack it below
+the heading when space is tight. Use **AI setup** in the picker and keep
+the first useful model control in view at 320px with 200% text. Sections under a group heading are
 indented in the dropdown's menu, a heading that only groups others is not an
 entry, and the sidebar-position choice is hidden, since the rail's side only
 shows in a wide window. The Settings dropdown and the row action menus take
@@ -1375,7 +1427,9 @@ line of its own only when the row is full. As a second row it made four layers
 of chrome before the text box. The one exception is the project compose
 frame (`threadBarOwnRow`): its chat mode shares every band with the terminal,
 whose folder picker is a row of its own, and flipping modes must not move
-the frame, so the picker keeps its row there. The label reads "To", not
+the frame, so the picker keeps its row there. Elsewhere the picker folds
+under **Conversation history**. The composer does not say where the message
+goes or what it may cost: the person chose the provider in Settings. The label reads "To", not
 "TO:", and the recipient is a `PersonLabel`. The To line and the strips above
 it (task, image, review, error) share the editor's left and right edges.
 Every desktop chat wears the same compose frame: an accent-tinted border that
@@ -2351,22 +2405,22 @@ only while that tab is open. It does not get a row of its own above the
 content. It keeps a fixed width so the tabs after it stay put when the choice
 changes; a long value ends in an ellipsis.
 
-**Tab rows fit by shedding labels, not by scrolling.** A tab row that
-names where you can go must show every destination at once. The project
-section tabs and the compact conversation tabs (Chat / Task / Skills /
-Files) render through `FittedTabsList`, which steps down in three
-stages as the row narrows: every label; icons with the current tab still
-named beside its icon; icons alone. Labels win whenever they fit, so a
-desktop window never shows an icon row it has room to spell out. An
-iconified tab keeps its label as visually hidden text (its accessible name
-never changes with width) and shows it in a tooltip on hover. The fit is
-measured, not guessed from breakpoints: a hidden probe row lays out each tab
-in all three faces with the live classes. So owner CSS styles a face through
-the trigger's `data-face`, never the list's `data-fit`. Glyphs come from
-`SectionIcon`; Tasks and Settings reuse the navigation rail's drawings so
-one concept keeps one picture. To keep every section on a phone, an
-iconified project tab may narrow below 44px wide, down to WCAG's 24px
-minimum. It keeps the 44px height.
+**Project sections keep their names.** Work leads to the board or the
+project's main view. Files switches among the permitted locations. Ask
+brings the conversation back. Every other section the project shows follows
+them in the row; there is no More or Less key. A project's own named view
+can retain its title. When the row has no room for every tab (a phone, a
+narrow window, large text), the tabs that do not fit move, in order, into a
+menu behind a flat "…" key at the end of the row ("More sections"). The
+current tab always stays in the row, taking the last place when it would
+otherwise fold. On touch screens allow room for a 44px target.
+
+Conversation tabs use the measured faces in `FittedTabsList`. When they
+cannot fit, the current tab keeps its name as long as possible. An icon
+alone retains its accessible name and a tooltip. Project sections pass
+`overflowMenu` instead: labels stay whole and the measured row decides
+what folds into the "…" menu. Use `SectionIcon` and the trigger's
+`data-face` for styling.
 
 **Developer tabs belong to code projects.** Tools and Workspace show by
 default only for a codebase (core's `projectHoldsCode`: a code folder, a
@@ -2676,7 +2730,7 @@ written, and Open in the file manager. New folder is left out, since a folder
 made there lands in a tree nobody can see. Collapse is a snap, never a sliver —
 never leave a pane too narrow to read. A collapse reached only by dragging is
 one nobody finds, so the pane's own title row also carries a fold button (a
-left chevron, "Hide … files"). The Workspace / Artifacts file tree is the
+left chevron, "Hide … files"). A project's Files tree is the
 reference. A split may also hold a width for one
 visit that it never stores: the chat rail's side pane goes wide for a result
 opened from its finished-work card, with a **Wider** / **Narrower** key in
@@ -2685,8 +2739,7 @@ returns to the stored fraction (see "The first request").
 
 **A file opened from a link arrives with the tree folded.** A chat reference,
 the night shift report, or a search hit names the one file the person came to
-read, so the Workspace / Artifacts tab opens on the document with the tree on
-its rail. The fold lasts one visit (`collapseTreeRequest` on
+read, so the Files tab opens on the document with the tree on its rail. The fold lasts one visit (`collapseTreeRequest` on
 `FileBrowserPane`): it never writes the stored preference, expanding the rail
 answers it, and leaving the tab or the project drops it. Picking a file in the
 tree itself leaves the tree as it is.
@@ -2704,15 +2757,24 @@ media/binary previews. Do not hand-roll a second file pane; add to this one.
 says where you are and holds what you can do to the place. The key strip under
 it holds how you are looking at it.
 
-- **The title names the place, never the tab.** The artifacts tree reads
-  **Artifacts drawer**, beside the two-drawer glyph its tab wears, because
-  "drawer" is the word the rest of the app and every gezel uses for it. A
-  workspace that points at a folder reads that folder's own name, with the
-  full path as its tooltip; a project's internal workspace reads "Workspace".
-  The source supplies this as `heading` / `headingHint`. Control labels keep
-  the tree's short `title` ("Hide Workspace files"), so they read the same in
-  every folder. A long name gives way with an ellipsis before the buttons
-  beside it do.
+- **The title names the place, never the tab.** A project's Files tree reads
+  **Files**; its places are its top folders, **Artifacts**, **Workspace** and
+  **Shared documents**, each with its own glyph, and the library's documents
+  read without their .md as they do in Documents. The Documents library reads
+  its own name. The source supplies this as `heading` / `headingHint`.
+  Control labels keep the tree's short `title` ("Hide Documents files"; a
+  Files tree says just "Hide files"). A long name gives way with an ellipsis
+  before the buttons beside it do.
+- **One tree over several places** is `combinedFileSource`
+  ([combined-source.ts](../packages/ui/src/components/file-browser/combined-source.ts)):
+  each place's files sit under a top folder of its name, and every call goes
+  to the place a path is in. A place's own folder is never renamed or
+  deleted (`canModifyEntry`), a read-only place offers no changes, nothing
+  moves between places, and New file, New folder and the file-manager key
+  move onto each place's own folder row. Naming and change events follow the
+  place a path is in: a new file in the library gets its .md, and the
+  sidebar's Documents list hears about it. The header's New file and a drop on
+  the tree go to Artifacts (`newEntryParent`).
 - **Verbs are quiet buttons on the title row.** New folder, New file and the
   fold chevron are `.file-tree-action`: the face a tree row's own actions
   trigger wears, taking a key's face only under the pointer. A raised key
@@ -3563,11 +3625,13 @@ PowerPoint deck"), a main line at reading size, and a muted line beneath. The
 card names the work, not where it is stored. With a `title` (what the person
 asked for, core's `taskPersonName`; the request tracker passes
 `RequestTrack.title`) the main line is that title and the muted line reads
-"report.docx · 15.8 KB · 2m ago". Without one the file's name is the main line
-and the muted line is its size and age. A catering proposal used to read
+"report.docx · 2m ago". Without one the file's name is the main line and the
+muted line is its age. A catering proposal used to read
 `report.docx` over "In the artifacts drawer · tasks/2 · 15.8 KB". The path is
-never text on the card: it is the file name's tooltip, and *Show in folder*
-answers where the file is. A board's main line is its project's name and its
+never text on the card's face: it is the file name's tooltip, and *Show in
+folder* answers where the file is. A collapsed **Details** under the keys holds
+the raw path and size, *Task history* when the card knows its task, and
+*Report this result* where reports are offered. A board's main line is its project's name and its
 muted line reads "Opens in the project". **Open** is the one filled key. *Show
 in folder* and *Save a copy…* are secondary keys, shown only where the desktop
 shell provides them; with a title, the save dialog offers the title and the

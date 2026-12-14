@@ -8,8 +8,8 @@ export type ProjectTab =
   | 'chat'
   | 'tasks'
   | 'packages'
-  | 'workspace'
-  | 'artifacts'
+  // One tree: Artifacts, Workspace and Shared documents are its top folders.
+  | 'files'
   | 'proposals'
   | 'github'
   | 'mail'
@@ -27,8 +27,7 @@ export const PROJECT_TAB_LABELS: Record<ProjectTab, string> = {
   chat: 'Chat',
   tasks: 'Tasks',
   packages: 'Tools',
-  workspace: 'Workspace',
-  artifacts: 'Artifacts',
+  files: 'Files',
   proposals: 'Proposals',
   github: 'GitHub',
   mail: 'Mail',
@@ -55,6 +54,11 @@ export function projectLocationOf(part: ViewPart | undefined): ProjectLocation |
   // left an Overview.
   if (value.tab === 'overview') {
     return { projectId: value.projectId, tab: 'map', view: OVERVIEW_PROJECT_VIEW };
+  }
+  // Workspace and Artifacts were tabs of their own before they became the
+  // Files tree's top folders.
+  if (value.tab === 'workspace' || value.tab === 'artifacts') {
+    return { projectId: value.projectId, tab: 'files' };
   }
   if (!(value.tab in PROJECT_TAB_LABELS)) return null;
   return { projectId: value.projectId, tab: value.tab as ProjectTab };

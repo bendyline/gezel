@@ -178,6 +178,16 @@ try {
     await nav.getByRole('button', { name: 'Offline field notes', exact: true }).click();
     await page.getByRole('tablist', { name: 'Project sections', exact: true }).waitFor();
   }
+  /** A project section's tab, or its entry in the tab row's "…" menu. */
+  async function openProjectSection(value) {
+    const target = page.getByTestId(`project-tab-${value}`);
+    if (!(await target.isVisible()))
+      await page
+        .locator('.project-section-tabs:visible')
+        .getByRole('button', { name: 'More sections', exact: true })
+        .click();
+    await target.click();
+  }
   async function globalSearch() {
     const input = page.getByRole('combobox', { name: 'Search', exact: true });
     if (await input.isVisible()) return input;
@@ -198,9 +208,11 @@ try {
     await page.getByRole('option', { name, exact: true }).click();
     await picker.filter({ hasText: name }).waitFor();
   }
-  async function createFile(name, text) {
-    await page.getByRole('button', { name: 'New file', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Path', exact: true }).fill(name);
+  /** A new file at the top of one of the Files tree's folders (Artifacts, Workspace). */
+  async function createFile(folder, name, text) {
+    await page.getByRole('button', { name: `Actions for ${folder}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New file…', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
     await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await page.locator('[contenteditable="true"]').fill(text);
@@ -263,23 +275,29 @@ try {
   await page.getByRole('radio', { name: 'General', exact: true }).click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Offline field notes');
   await page
-    .getByRole('textbox', { name: 'About', exact: true })
+    .getByRole('textbox', { name: 'Purpose', exact: true })
     .fill('A field journal stored on this device.');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   // Workspace is a developer tab, hidden on a project that holds no code
   // until the person turns it on. Artifacts shows on every project.
-  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+  await openProjectSection('about');
   const projectTabs = page.getByRole('group', { name: 'Project tabs', exact: true });
   await projectTabs.getByRole('checkbox', { name: 'Workspace', exact: true }).click();
-  await page.getByRole('tab', { name: 'Workspace', exact: true }).waitFor();
-  await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
-  await createFile('brief.md', 'A quiet morning by the river.');
+
+  // One tree: Artifacts and Workspace are its two top folders.
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
+  await createFile('Workspace', 'brief.md', 'A quiet morning by the river.');
   await checkpoint('phone-workspace');
 
-  await page.getByRole('tab', { name: 'Artifacts', exact: true }).click();
-  await createFile('report.md', 'Field report: three herons beside the river.');
+  await page.getByRole('button', { name: 'Back to files', exact: true }).click();
+  await createFile('Artifacts', 'report.md', 'Field report: three herons beside the river.');
   await checkpoint('phone-artifact');
+  // Both files in the one tree, each under its own top folder.
+  await page.getByRole('button', { name: 'Back to files', exact: true }).click();
+  await page.getByRole('button', { name: 'brief.md', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'report.md', exact: true }).waitFor();
+  await checkpoint('phone-files');
 
   await (await navigation()).getByRole('button', { name: 'New document', exact: true }).click();
   await page.getByRole('textbox', { name: 'Path', exact: true }).fill('field-guide');
@@ -295,6 +313,7 @@ try {
   await checkpoint('phone-document');
 
   await (await navigation()).getByRole('button', { name: 'New crew member', exact: true }).click();
+  await page.getByText('Customize name, pronouns and appearance').click();
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Ada Field Guide');
   await page.getByRole('textbox', { name: 'Role', exact: true }).fill('Nature observer');
   await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
@@ -303,7 +322,7 @@ try {
   await checkpoint('phone-gezel');
 
   await openProject();
-  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+  await openProjectSection('about');
   await page.getByRole('button', { name: 'Add crew member', exact: true }).click();
   await page
     .getByRole('dialog')
@@ -315,7 +334,7 @@ try {
     .getByText('Ada Field Guide', { exact: true })
     .waitFor();
   await checkpoint('phone-project-settings');
-  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   await page.getByRole('button', { name: 'Choose recipients', exact: true }).click();
   await page.getByRole('button', { name: 'Talk to Ada Field Guide', exact: true }).click();
   await page
@@ -334,7 +353,7 @@ try {
     .click();
   await page.getByRole('region', { name: 'On-device models' }).waitFor();
   await openProject();
-  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   await page
     .locator('.project-chat [contenteditable="true"]')
     .getByText('Review', { exact: false })
@@ -343,20 +362,29 @@ try {
   booted = false;
   await page.reload();
   await openProject();
-  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   await page.locator('[contenteditable="true"]').getByText('Review', { exact: false }).waitFor();
-  await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await page.getByText('brief.md', { exact: true }).click();
   await page
     .locator('[contenteditable="true"]')
     .getByText('A quiet morning by the river.', { exact: true })
     .waitFor();
-  await page.getByRole('tab', { name: 'Artifacts', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to files', exact: true }).click();
   await page.getByText('report.md', { exact: true }).click();
   await page
     .locator('[contenteditable="true"]')
     .getByText('Field report: three herons beside the river.', { exact: true })
     .waitFor();
+  // A shared document opens from the same tree, in the Documents editor.
+  const projectFiles = page.locator('.project-files-layout-files');
+  await page.getByRole('button', { name: 'Back to files', exact: true }).click();
+  await projectFiles.getByRole('button', { name: 'field-guide', exact: true }).click();
+  await projectFiles
+    .getByTestId('document-detail')
+    .getByText('Keep careful notes about local wildlife.', { exact: true })
+    .waitFor();
+  await checkpoint('phone-files-shared-document');
   await (await navigation()).getByRole('button', { name: 'Documents', exact: true }).click();
   await page.getByTestId('documents-view').getByText('field-guide.md', { exact: true }).click();
   await page
@@ -386,17 +414,27 @@ try {
   await (await globalSearch()).press('Escape');
 
   await openProject();
-  await page.getByRole('tab', { name: 'Tasks', exact: true }).click();
+  await openProjectSection('tasks');
   await page.getByRole('button', { name: '+ New task', exact: true }).click();
   await page.getByRole('radio', { name: 'General task', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Review the field notes');
   await page
     .getByRole('textbox', { name: /Description/ })
     .fill('Read the brief and prepare a short report.');
-  await page.getByRole('button', { name: 'Create task', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   await page.getByRole('heading', { name: 'Review the field notes', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Start task', exact: true }).waitFor();
+  await page
+    .getByTestId('task-detail')
+    .getByRole('button', { name: 'Set up AI', exact: true })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByTestId('task-detail')
+      .getByRole('button', { name: /Start task|Run step|Try again/ })
+      .count(),
+    0,
+  );
   await page
     .locator('.task-notes-composer [contenteditable="true"]')
     .fill('Use the saved field guide.');
@@ -470,7 +508,7 @@ try {
   );
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await openProject();
-  await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await page.getByText('brief.md', { exact: true }).click();
   await page.locator('[contenteditable="true"]').fill('A newer draft after the backup.');
   await page.getByText('Saved', { exact: true }).waitFor();
@@ -493,17 +531,31 @@ try {
     .getByRole('checkbox', { name: 'replace the one already here', exact: true })
     .all())
     await checkbox.check();
+  await page.getByRole('button', { name: 'Review replacements' }).click();
+  const reviewText = page.getByText(/Confirm replacement of/);
+  await reviewText.waitFor();
+  await page.waitForFunction(
+    (el) => {
+      const box = el.getBoundingClientRect();
+      return (
+        box.top >= 0 &&
+        box.bottom <= innerHeight &&
+        el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+      );
+    },
+    await reviewText.elementHandle(),
+  );
   await checkpoint('phone-backup-review');
   booted = false;
   await Promise.all([page.waitForEvent('load'), restoreButton.click()]);
   await openProject();
-  await page.getByRole('tab', { name: 'Workspace', exact: true }).click();
+  await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await page.getByText('brief.md', { exact: true }).click();
   await page
     .locator('[contenteditable="true"]')
     .getByText('A quiet morning by the river.', { exact: true })
     .waitFor();
-  await page.getByRole('tab', { name: 'Tasks', exact: true }).click();
+  await openProjectSection('tasks');
   await page.getByRole('button', { name: /Review the field notes/ }).click();
   await page.getByRole('heading', { name: 'Review the field notes', exact: true }).waitFor();
   await page
@@ -515,7 +567,7 @@ try {
   // Below 1200px the desktop rail folds to icons until the person opens it.
   await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
   await openProject();
-  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   await page.locator('[contenteditable="true"]').getByText('Review', { exact: false }).waitFor();
   await checkpoint('tablet-project');
   const previewUrl = new URL(url);
@@ -545,9 +597,17 @@ try {
     document.documentElement.style.fontSize = '200%';
   });
   await navigation();
+  for (const name of ['Projects', 'Documents']) {
+    const rect = await page
+      .locator('.app-sidebar-group-label:visible')
+      .filter({ hasText: new RegExp(`^${name}$`) })
+      .first()
+      .boundingBox();
+    assert(rect && rect.height < 50, `Navigation label must fit on one line: ${name}`);
+  }
   await checkpoint('phone-large-text-navigation');
   await openProject();
-  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   const largeTextDraft = page.locator('.chat-composer [contenteditable="true"]');
   // The saved draft loads after the tab opens and remounts the editor; a node
   // caught before that detaches mid-scroll.
@@ -609,11 +669,45 @@ try {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.getByRole('region', { name: 'On-device models' }).waitFor();
   await openProject();
-  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   await largeTextDraft.getByText('Review', { exact: false }).waitFor();
   await (await navigation()).getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
-  await checkpoint('phone-large-text-settings');
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 640 });
+    for (const size of [100, 150, 200]) {
+      await page.evaluate((value) => {
+        document.documentElement.style.fontSize = `${value}%`;
+      }, size);
+      await page.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+      const picker = page.locator('.settings-nav-picker-trigger:visible');
+      await picker.waitFor();
+      const rect = await picker.boundingBox();
+      assert(
+        rect &&
+          rect.width >= 120 &&
+          rect.height >= 44 &&
+          rect.height < 130 &&
+          rect.x >= 0 &&
+          rect.x + rect.width <= width + 1,
+        `Readable settings picker at ${width} / ${size}`,
+      );
+      const control = page.getByRole('combobox', { name: 'Model', exact: true });
+      await control.waitFor();
+      const pos = await control.boundingBox();
+      if (width === 320 && size === 200) await checkpoint('phone-large-text-settings');
+      assert(
+        pos && pos.y + pos.height <= 640,
+        `First setup action must fit at ${width} / ${size} ${JSON.stringify(pos)}`,
+      );
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
   assert.deepEqual(
     externalRequests,
     [],

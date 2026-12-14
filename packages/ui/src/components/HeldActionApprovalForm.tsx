@@ -47,8 +47,8 @@ export function HeldActionApprovalForm({
         <strong>Permission request</strong>
       </div>
       <p className="pending-question-prompt">
-        A gezel wants to {intent.action} through <strong>{intent.connection}</strong>. It waits
-        until you say so.
+        Gezel wants to {intent.action} through <strong>{intent.connection}</strong>. It waits until
+        you say so.
       </p>
       <dl className="workspace-permission-scope">
         <dt>Connection</dt>
@@ -73,7 +73,7 @@ export function HeldActionApprovalForm({
         <dd>This one {intent.action}</dd>
       </dl>
       <p className="workspace-permission-note">
-        Not now leaves it in the connection’s outbox; Connections can send or discard it later.
+        Choose Not now to keep this in the outbox. You can send or discard it later in Connections.
       </p>
       {error && (
         <p className="pending-question-error" role="alert">

@@ -4,6 +4,7 @@ const config: CapacitorConfig = {
   appId: 'com.bendyline.gezel.mobile',
   appName: 'Gezel',
   webDir: 'dist',
+  plugins: { SystemBars: { initialViewportFitValueHint: 'cover' } },
   server: { androidScheme: 'https' },
   ios: { contentInset: 'never' },
 };

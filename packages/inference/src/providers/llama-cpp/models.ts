@@ -27,9 +27,10 @@
  *   - Remove the per-model directory in one shot.
  *
  * Resolve-current flow:
- *   - Pick the first installed model (alphabetical) when ChatManager
- *     wants a default model path. Phase 2 keeps "current" implicit; a
- *     proper picker lives in the UI.
+ *   - With no model chosen, use core's `unpinnedChatModel`: the first
+ *     installed catalog model in listing order, an import only when
+ *     nothing else is installed. The machine engine and the CLI's listing
+ *     read the same rule.
  */
 
 import { createHash } from 'node:crypto';
@@ -44,6 +45,7 @@ import {
   llamaCppBackendExclusion,
   llamaCppBackendLabel,
   llamaCppDraftModelApplies,
+  unpinnedChatModel,
 } from '@bendyline/gezel';
 import type { CatalogService } from '@bendyline/gezel-catalog';
 import {
@@ -581,14 +583,13 @@ export class LlamaCppModelManager {
   }
 
   /**
-   * Summary of the first installed model (or null). Same fall-through
-   * rule as {@link resolveDefaultModelPath}; returns the full summary
-   * so callers like `buildLlamaCppProvider` can pick up the manifest's
-   * `contextWindow` along with the path.
+   * Summary of the model chats use when none is chosen (or null), by core's
+   * `unpinnedChatModel`; returns the full summary so callers like
+   * `buildLlamaCppProvider` can pick up the manifest's `contextWindow`
+   * along with the path.
    */
   async resolveDefaultModel(): Promise<InstalledLlamaCppModel | null> {
-    const models = await this.listInstalled();
-    return models[0] ?? null;
+    return unpinnedChatModel(await this.listInstalled()) ?? null;
   }
 
   /**

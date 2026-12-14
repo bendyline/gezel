@@ -1,6 +1,14 @@
 import {
   type AppKnowledgeAction,
   AppKnowledgeActionSchema,
+  type AppKnowledgeArticle,
+  type AppKnowledgeArticleList,
+  AppKnowledgeArticleListSchema,
+  type AppKnowledgeArticleQuery,
+  AppKnowledgeArticleQuerySchema,
+  type AppKnowledgeArticleRead,
+  AppKnowledgeArticleReadSchema,
+  AppKnowledgeArticleSchema,
   type AppKnowledgeQuery,
   AppKnowledgeQuerySchema,
   type AppKnowledgeRelevance,
@@ -208,6 +216,46 @@ export class KnowledgeClient {
         return { reranked: false, passages: [] };
       throw error;
     }
+  }
+
+  /**
+   * The articles in enabled catalogs that bear on a query, best first, as a
+   * title and a line each: for an app's model to choose what to read with
+   * `article`. Not held to the relevance bar; the model judges the list. A
+   * Gezel that predates articles refuses with a 404.
+   */
+  async articles(
+    input: AppKnowledgeArticleQuery,
+    opts: RequestOptions = {},
+  ): Promise<AppKnowledgeArticleList> {
+    const query = AppKnowledgeArticleQuerySchema.parse(input);
+    const result = AppKnowledgeArticleListSchema.parse(await this.request('articles', query, opts));
+    if (
+      result.articles.length > query.maxResults ||
+      result.articles.some((article) => !article.uri.startsWith('knowledge://'))
+    )
+      throw new GezelSdkError('Knowledge articles exceed the request', {
+        code: 'invalid_response',
+      });
+    return result;
+  }
+
+  /**
+   * One article from an enabled catalog, a page at a time from `offset`;
+   * `nextOffset` is null on the last page. Refused with a 404
+   * (`article_not_found`) for an article no enabled catalog holds.
+   */
+  async article(
+    input: AppKnowledgeArticleRead,
+    opts: RequestOptions = {},
+  ): Promise<AppKnowledgeArticle> {
+    const read = AppKnowledgeArticleReadSchema.parse(input);
+    const result = AppKnowledgeArticleSchema.parse(await this.request('article', read, opts));
+    if (result.text.length > read.maxCharacters)
+      throw new GezelSdkError('Knowledge article exceeds the requested budget', {
+        code: 'invalid_response',
+      });
+    return result;
   }
 
   private async send(

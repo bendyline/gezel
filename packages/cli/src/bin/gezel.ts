@@ -38,7 +38,7 @@ import { Command, Option } from 'commander';
 import { registerAccountCommands, registerIntegrationCommands } from '../account-command.js';
 import { autoDownloadRequested, downloadForRun } from '../auto-download.js';
 import { registerBenchCommands } from '../bench-command.js';
-import { formatCliFailure, isNotFound } from '../cli-errors.js';
+import { formatCliFailure, isNotFound, startPortHint } from '../cli-errors.js';
 import {
   CLI_CLIENT_LABEL,
   CliError,
@@ -61,7 +61,6 @@ import {
   withTransientConnection,
 } from '../connection.js';
 import {
-  blockedTaskDetails,
   craftbookDoLaunch,
   describeCraftbook,
   ensureProjectEdits,
@@ -69,7 +68,6 @@ import {
   parseCraftbookArguments,
   resolveCraftbookInvocation,
   taskInputFailure,
-  waitForTask,
 } from '../craftbook-command.js';
 import { ensureCraftbookSetup, ensureModelEngines, terminalPrompter } from '../craftbook-setup.js';
 import {
@@ -101,6 +99,7 @@ import {
 } from '../model-choice.js';
 import { exportModelToFile } from '../model-export.js';
 import { findSharedModel, pullChatModel, waitForMlxRuntime } from '../model-pull.js';
+import { claimModelUpdateNotice, modelUpdateNoticeText } from '../model-update-notice.js';
 import {
   formatNativeList,
   formatNativeStatus,
@@ -108,7 +107,7 @@ import {
   parseNativeEngine,
   parseNativeVariant,
 } from '../native-command.js';
-import { stderrProgress } from '../progress-output.js';
+import { CHECKING_MODELS_NOTICE, noticeIfSlow, stderrProgress } from '../progress-output.js';
 import { resolveCrewMember, resolveRunGezel } from '../run-gezel.js';
 import {
   RUN_SERVER_KEY_ENV,
@@ -146,13 +145,7 @@ import {
   resolveCleanupSelection,
   resolveRestoreSelection,
 } from '../storage-format.js';
-import {
-  type TaskOutput,
-  copyTaskOutput,
-  describeTaskOutput,
-  formatTaskOutput,
-  withCopiedOutput,
-} from '../task-output.js';
+import { printTaskWait } from '../task-wait-report.js';
 import {
   craftbookScriptsTrusted,
   craftbookStartRequest,
@@ -419,6 +412,9 @@ program
           // and in --web mode the user would never see their URL. Give it
           // real headroom.
           timeoutMs: 20_000,
+        }).catch((error: unknown) => {
+          const hint = startPortHint(error, port);
+          throw hint ? new CliError(hint) : error;
         });
         const health = await result.client.health();
         console.log(
@@ -969,7 +965,11 @@ program
       // gezel's own model being installed.
       let readiness = chosenModel
         ? ({ ready: true } as const)
-        : await checkRunReadiness(client, gezelId);
+        : await noticeIfSlow(
+            checkRunReadiness(client, gezelId),
+            CHECKING_MODELS_NOTICE,
+            stderrProgress(),
+          );
       if (!readiness.ready && autoDownloadRequested(cliGlobals())) {
         // Nobody needs to be at the keyboard: an agent or a script asked for
         // the downloads up front. Progress goes to stderr; stdout stays the reply.
@@ -1042,7 +1042,13 @@ program
         } else if (ev.type === 'warning') {
           // The app shows these on the reply; a script's log is the only place here.
           progress.settle();
-          process.stderr.write(`Warning: ${ev.message}\n`);
+          const update = modelUpdateNoticeText(ev);
+          const modelId = ev.action?.modelId;
+          if (update === null || !modelId) {
+            process.stderr.write(`Warning: ${ev.message}\n`);
+          } else if (await claimModelUpdateNotice(modelId)) {
+            process.stderr.write(`${update}\n`);
+          }
         } else if (ev.type === 'complete') {
           progress.settle();
           // The saved message stands in for providers that send it whole.
@@ -1284,74 +1290,6 @@ function printWorkflowResult(result: unknown, json?: boolean) {
     const code = Number(result.exitCode);
     if (Number.isInteger(code) && code >= 0 && code <= 255) process.exitCode = code;
   }
-}
-
-/**
- * Follow a task to its end and report it. A completed task says where its
- * result is: absolute paths when this computer can open them, and otherwise
- * how to copy them here. `out` copies the task's folder there first.
- */
-async function printTaskWait(
-  client: GezelClient,
-  ref: string,
-  opts: { json?: boolean; timeoutMs: number; out?: string },
-) {
-  const result = await waitForTask(client, ref, {
-    timeoutMs: opts.timeoutMs,
-    onProgress: (task) => {
-      // The outcome line below says these, followed by where the result is.
-      if (task.status === 'complete' || task.status === 'canceled') return;
-      console.error(
-        `${task.ref}: ${task.status}${task.activeStepId ? ` (${task.activeStepId})` : ''}`,
-      );
-    },
-  });
-  const { reason, hint } = await blockedTaskDetails(client, result);
-  let copied: { folder: string; files: string[] } | undefined;
-  let output: TaskOutput | undefined;
-  if (result.outcome === 'complete') {
-    if (opts.out) {
-      const dir = result.task.artifactDir;
-      if (!dir) throw new CliError(`${result.task.ref} finished without a task folder to copy.`);
-      const files = await copyTaskOutput(client, result.task.projectId, dir, opts.out);
-      copied = { folder: resolvePath(opts.out), files };
-      if (!opts.json)
-        console.error(
-          `copied ${files.length} file${files.length === 1 ? '' : 's'} to ${copied.folder}`,
-        );
-    }
-    // The task is done whatever this lookup finds; never fail the command on it.
-    output = await describeTaskOutput(client, result.task).catch(() => undefined);
-  }
-  if (opts.json) {
-    console.log(
-      JSON.stringify({
-        ...result,
-        ...(reason ? { reason } : {}),
-        ...(hint ? { hint } : {}),
-        ...(output ? { output } : {}),
-        ...(copied ? { copied } : {}),
-      }),
-    );
-  } else {
-    console.log(`${result.task.ref}: ${result.outcome}`);
-    if (output) {
-      const shown = formatTaskOutput(
-        copied ? withCopiedOutput(output, copied.folder) : output,
-        result.task.ref,
-        { copied: copied !== undefined },
-      );
-      for (const line of shown.lines) console.log(line);
-      if (shown.hint) console.error(shown.hint);
-    }
-  }
-  if (!opts.json && result.outcome === 'blocked') {
-    if (reason) console.error(reason);
-    if (hint) console.error(hint);
-    console.error(`See its notes with \`gezel task notes ${result.task.ref}\`.`);
-  }
-  process.exitCode = result.exitCode;
-  return result;
 }
 
 const craftbook = program
@@ -2573,14 +2511,18 @@ model
       );
       return;
     }
-    const [{ models }, config] = await Promise.all([
-      provider === 'mlx'
-        ? client.listMlxModels()
-        : provider === 'ds4'
-          ? client.listDs4Models()
-          : client.listLlamaCppModels(),
-      client.getConfig(),
-    ]);
+    const [{ models }, config] = await noticeIfSlow(
+      Promise.all([
+        provider === 'mlx'
+          ? client.listMlxModels()
+          : provider === 'ds4'
+            ? client.listDs4Models()
+            : client.listLlamaCppModels(),
+        client.getConfig(),
+      ]),
+      CHECKING_MODELS_NOTICE,
+      stderrProgress(),
+    );
     console.log(formatInstalledChatModels(provider, models, config));
   });
 

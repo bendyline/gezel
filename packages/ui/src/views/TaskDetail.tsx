@@ -17,10 +17,12 @@ import {
   plainRoleTitle,
   planGuardrails,
   summarizePlanDocument,
+  taskActiveAssignee,
   taskEffectiveStatus,
   taskPersonName,
 } from '@bendyline/gezel';
 import { EditorShell } from '@bendyline/squisq-editor-react';
+import { taskRecipients, useTaskStartCheck, workStatus } from '../components/task-start.js';
 import '@bendyline/squisq-editor-react/styles';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
@@ -179,6 +181,15 @@ export function TaskDetail({
   const [gateRejection, setGateRejection] = useState<
     (CompleteStepGateInfo & { stepId: string }) | null
   >(null);
+  const [details, setDetails] = useState(false);
+  const activeStep = task.craftbook.steps.find((s) => s.id === task.activeStepId);
+  const stepOwner = taskActiveAssignee(task);
+  const ownerId = stepOwner.kind === 'gezel' ? stepOwner.gezelId : undefined;
+  const processing = useTaskStartCheck(gezels.find((g) => g.id === ownerId));
+  const checkRun = async () => {
+    await descriptionAutosave.flush();
+    await processing.check(await taskRecipients([task]));
+  };
   const [addStepOpen, setAddStepOpen] = useState(false);
   // A schedule never works its own placeholder step: its bench shows its runs
   // and when the next one starts. Hosts without background work keep the
@@ -261,13 +272,17 @@ export function TaskDetail({
   // edit silently.
   const [descriptionKey, setDescriptionKey] = useState(0);
 
+  const brief = (task.description ?? '').replace(
+    /(?:\n\n|^)Run the "[^"\n]*" craftbook (?:end to end for this request|against this project)\.$/,
+    '',
+  );
   const saveDescription = useCallback(
     (next: string) => api.updateTask(task.projectId, task.num, { description: next }),
     [task.projectId, task.num],
   );
   const descriptionAutosave = useSerializedAutosave({
     resourceKey: `task:${task.ref}:description`,
-    initialValue: task.description ?? '',
+    initialValue: brief,
     save: saveDescription,
     // The editor's first emission is its own re-serialization of the stored
     // text; without this an untouched description reads "Unsaved changes".
@@ -284,9 +299,9 @@ export function TaskDetail({
     // hydrate() keeps an in-flight local edit from being clobbered by the
     // server copy it is about to replace; it returns the value the editor
     // should actually show.
-    descriptionAutosave.hydrate(task.description ?? '');
+    descriptionAutosave.hydrate(brief);
     setDescriptionKey((k) => k + 1);
-  }, [task.ref, task.description, descriptionAutosave.hydrate]);
+  }, [task.ref, brief, descriptionAutosave.hydrate]);
 
   const loadNotes = useCallback(async () => {
     const r = await api.listTaskNotes(task.projectId, task.num);
@@ -419,9 +434,10 @@ export function TaskDetail({
     [task.projectId, task.num],
   );
 
-  const setStatus = async (status: TaskStatus) => {
+  const setStatus = async (status: TaskStatus, before?: () => Promise<void>) => {
     setBusy(true);
     try {
+      await before?.();
       const updated = await api.setTaskStatus(task.projectId, task.num, status);
       await onChanged(updated);
     } catch (err) {
@@ -438,6 +454,7 @@ export function TaskDetail({
     setBusy(true);
     setError(null);
     try {
+      await checkRun();
       const result = await api.retryTask(task.projectId, task.num);
       await onChanged(result.task);
       if (!result.dispatched && result.reason && result.reason !== 'not-paused') {
@@ -460,6 +477,7 @@ export function TaskDetail({
     setBusy(true);
     setError(null);
     try {
+      await checkRun();
       const updated = await api.activateTask(task.projectId, task.num, force);
       await onChanged(updated);
     } catch (err) {
@@ -605,8 +623,18 @@ export function TaskDetail({
   const systemOwner = systemOwnerId
     ? gezels.find((gezel) => gezel.id === systemOwnerId)
     : undefined;
+  // Drafts saved by the everyday-job briefs: a single plain step, nothing to
+  // review. The briefs are gone, but drafts they saved still wait on disks.
+  const simpleBrief =
+    task.craftbook.steps.length === 1 &&
+    task.craftbook.steps[0]?.id === 'everyday-brief' &&
+    !task.craftbook.steps[0]?.onEnter &&
+    !task.craftbook.steps[0]?.onExit;
+  const [reviewingGuards, setReviewingGuards] = useState(false);
   const planGuards =
-    task.status === 'draft' && !curatedBook ? planGuardrails(summarizePlanDocument(task)) : [];
+    task.status === 'draft' && !curatedBook && !simpleBrief
+      ? planGuardrails(summarizePlanDocument(task))
+      : [];
 
   // Whose task it is. A picker where the task can be reassigned, a flat
   // readout where it cannot: what cannot be pressed must not wear a key's face.
@@ -665,7 +693,7 @@ export function TaskDetail({
     >
       <header className="task-detail-header">
         <div>
-          <span className="task-detail-ref">{task.ref}</span>
+          {details && <span className="task-detail-ref">{task.ref}</span>}
           {projectName && <span className="task-detail-project">{projectName}</span>}
           {parentRef && (
             <span className="task-detail-parent">
@@ -683,27 +711,80 @@ export function TaskDetail({
           )}
           <h3>{task.title}</h3>
         </div>
-        {/* Every control here is a key at one size: choice keys in a tray, the
-            assignee as a dropdown key, and the row's one filled key (Start
-            task, or Try again) last, under New task. */}
         <div className="task-detail-actions">
-          {task.parentTaskRef ? (
-            <>
-              <span
-                className={`task-status task-status-${effectiveStatus}`}
-                title={`Lifecycle follows parent task ${task.parentTaskRef}`}
-                aria-label={`Task status: ${effectiveStatus}. Follows parent task ${task.parentTaskRef}`}
+          <output className={`task-detail-status-badge status-${effectiveStatus}`}>
+            {workStatus(task)}
+          </output>
+          {!task.parentTaskRef &&
+            !isSystemJob &&
+            !scheduleHost &&
+            (effectiveStatus === 'draft' ||
+            effectiveStatus === 'paused' ||
+            task.foregroundState === 'idle' ? (
+              processing.blocked && ownerId ? (
+                <button type="button" className="gz-key gz-key--primary" onClick={processing.setup}>
+                  {processing.blocked}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="gz-key gz-key--primary"
+                  disabled={busy}
+                  title={
+                    planGuards.length ? `Before running · ${planGuards.join(' · ')}` : undefined
+                  }
+                  onClick={() => {
+                    if (planGuards.length && !reviewingGuards) {
+                      setDetails(true);
+                      setReviewingGuards(true);
+                      handleSelectTab('task');
+                      return;
+                    }
+                    void (effectiveStatus === 'draft'
+                      ? activate(simpleBrief || reviewingGuards)
+                      : retry());
+                  }}
+                >
+                  {busy
+                    ? 'Starting…'
+                    : planGuards.length
+                      ? reviewingGuards
+                        ? 'Start anyway'
+                        : 'Review plan'
+                      : effectiveStatus === 'draft'
+                        ? 'Start task'
+                        : 'Continue'}
+                </button>
+              )
+            ) : effectiveStatus === 'active' && ownerId && task.foregroundState !== 'waiting' ? (
+              <button
+                type="button"
+                className="gz-key"
+                disabled={busy}
+                onClick={() => void setStatus('paused')}
               >
-                {effectiveStatus} · follows parent
-              </span>
-              {ownerControl}
-            </>
-          ) : task.status === 'draft' ? (
-            <>
-              <span className="task-detail-status-badge status-draft">
-                {curatedBook ? 'ready' : 'draft'}
-              </span>
-              {ownerControl}
+                Stop
+              </button>
+            ) : null)}
+          <button
+            type="button"
+            className="gz-key"
+            aria-expanded={details}
+            onClick={() => {
+              if (details && selectedStepId) handleSelectTab('task');
+              setDetails(!details);
+            }}
+          >
+            Details
+          </button>
+        </div>
+      </header>
+      {details && (
+        <fieldset aria-label="Status and assignee" className="task-detail-actions gz-tray">
+          {ownerControl}
+          <span className="gz-tray-divider" aria-hidden="true" />
+          {!task.parentTaskRef &&
+            (task.status === 'draft' ? (
               <button
                 type="button"
                 className="gz-key"
@@ -712,61 +793,44 @@ export function TaskDetail({
               >
                 Discard
               </button>
-              <button
-                type="button"
-                className="gz-key gz-key--primary"
+            ) : (
+              <TaskStatusKeys
+                inTray
+                value={task.status}
+                options={isSystemJob ? SYSTEM_JOB_STATUS_VALUES : undefined}
                 disabled={busy}
-                title={
-                  planGuards.length > 0 ? `Before running: ${planGuards.join('; ')}` : undefined
+                // Retry clears what paused a task and puts its owner back to
+                // work. A finished task has neither, so reopening one is a
+                // plain status change that reports why when the host refuses.
+                onChange={(status) =>
+                  void (status !== 'active' || isSystemJob || scheduleHost
+                    ? setStatus(status)
+                    : task.status === 'paused'
+                      ? retry()
+                      : setStatus(status, checkRun))
                 }
-                onClick={() => void activate(planGuards.length > 0)}
-              >
-                {busy ? 'Starting…' : 'Start task'}
-              </button>
-            </>
-          ) : (
-            <>
-              <div
-                className="gz-tray task-state-tray"
-                // biome-ignore lint/a11y/useSemanticElements: a tray of keys, not a form; <fieldset> would bring a legend and form-group styling.
-                role="group"
-                aria-label="Status and assignee"
-              >
-                <TaskStatusKeys
-                  inTray
-                  value={task.status}
-                  options={isSystemJob ? SYSTEM_JOB_STATUS_VALUES : undefined}
-                  disabled={busy}
-                  onChange={(status) => void setStatus(status)}
-                />
-                <span className="gz-tray-divider" aria-hidden="true" />
-                {ownerControl}
-              </div>
-              {(task.status === 'paused' ||
-                (!runtimeCapabilities().background && task.status === 'active')) && (
-                <button
-                  type="button"
-                  className="gz-key gz-key--primary"
-                  disabled={busy}
-                  onClick={() => void retry()}
-                >
-                  {busy ? 'Starting…' : task.status === 'active' ? 'Run step' : 'Try again'}
-                </button>
-              )}
-            </>
-          )}
+              />
+            ))}
+        </fieldset>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {activeStep && !scheduleHost && effectiveStatus === 'active' && (
+        <div className="task-foreground-note">
+          {activeStep.name}
+          {task.craftbook.steps.length > 1 &&
+            ` · Step ${task.craftbook.steps.indexOf(activeStep) + 1} of ${task.craftbook.steps.length}`}
+          {task.foregroundState === 'working' && ' · Keep Gezel open while it works.'}
         </div>
-      </header>
-      {!runtimeCapabilities().background &&
-        !task.parentTaskRef &&
-        task.assignee.kind !== 'user' &&
-        (task.status === 'active' || task.status === 'paused' || task.status === 'draft') && (
-          <output className="task-foreground-note">
-            {task.status === 'paused'
-              ? 'This task is paused. Review the saved work, then choose Try again to run the current step.'
-              : 'Keep Gezel open while a step runs. If you switch apps, reopen this task to review the saved work and retry the step.'}
-          </output>
-        )}
+      )}
+      {effectiveStatus === 'paused' && (
+        <p className="task-foreground-note">
+          Your brief and saved files are still here. Continuing starts the current step again.
+        </p>
+      )}
 
       {result?.deliverable && (
         <div className="task-deliverable">
@@ -819,7 +883,7 @@ export function TaskDetail({
             onOpenRun={(ref) => navigateToTab({ kind: 'task', ref })}
             {...(effectiveStatus === 'active' ? { onRunNow: () => void spawnInstance() } : {})}
           />
-        ) : (
+        ) : details ? (
           <TaskStepTracker
             key={task.ref}
             steps={task.craftbook.steps}
@@ -839,7 +903,7 @@ export function TaskDetail({
             }
             taskAssignee={systemOwnerId ? { kind: 'gezel', gezelId: systemOwnerId } : task.assignee}
           />
-        )}
+        ) : null}
       </div>
 
       {selectedStepId !== null && (
@@ -874,7 +938,7 @@ export function TaskDetail({
                 {...gezelEditorHost()}
                 ariaLabel="Task description"
                 key={`description-${task.ref}-${descriptionKey}`}
-                initialMarkdown={task.description ?? ''}
+                initialMarkdown={brief}
                 onChange={descriptionAutosave.update}
                 colorScheme={editorTheme}
                 showPlayTab={false}
@@ -893,7 +957,8 @@ export function TaskDetail({
               />
             </div>
           </section>
-          {(task.status === 'draft' || (task.outcomes && task.outcomes.length > 0)) && (
+          {((details && task.status === 'draft') ||
+            (task.outcomes && task.outcomes.length > 0)) && (
             <OutcomesEditor
               key={`outcomes-${task.ref}`}
               outcomes={task.outcomes ?? []}
@@ -916,7 +981,6 @@ export function TaskDetail({
               deliverable={result.deliverable}
             />
           )}
-          {error && <p className="error">{error}</p>}
 
           <section className="task-notes">
             <h4>
@@ -957,6 +1021,7 @@ export function TaskDetail({
                 </li>
               )}
               {notes.map((n) => {
+                if (!details && n.text.startsWith('# Invocation parameters\n')) return null;
                 const step = n.stepId
                   ? task.craftbook.steps.find((s) => s.id === n.stepId)
                   : undefined;

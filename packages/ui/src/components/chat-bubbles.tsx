@@ -27,6 +27,7 @@ import {
 } from '@bendyline/gezel';
 import type { MediaProvider } from '@bendyline/squisq';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { ReportResultButton } from './ReportResultButton.js';
 import { formatDebugBundle } from './chat-debug-bundle.js';
 import { humanizeChatError } from './chat-error-copy.js';
 import { queueNoticeIsFresh } from './chat-live-slot.js';
@@ -1240,6 +1241,7 @@ function MessageBubbleView({
           markdown={body}
           side="right"
           saveProjectId={role === 'assistant' ? projectId : undefined}
+          report={role === 'assistant'}
           {...(debugMode && sessionId && role === 'assistant'
             ? { debug: { sessionId, ...(messageAt ? { messageAt } : {}) } }
             : {})}
@@ -1468,6 +1470,7 @@ function MessageBubbleView({
         markdown={content}
         side={isUser ? 'left' : 'right'}
         saveProjectId={isUser ? undefined : projectId}
+        report={!isUser}
         {...(debugMode && sessionId && !isUser
           ? { debug: { sessionId, ...(messageAt ? { messageAt } : {}) } }
           : {})}
@@ -1528,10 +1531,13 @@ function MessageActions({
   debug,
   saveProjectId,
   details,
+  report = false,
 }: {
   markdown: string;
   side: 'left' | 'right';
   saveProjectId?: string;
+  /** An AI reply: offers "Report this result" where reports are offered. */
+  report?: boolean;
   /** The reply's steps and thinking, folded away outside debug mode. */
   details?: { shown: boolean; onToggle: () => void };
   /**
@@ -1647,6 +1653,7 @@ function MessageActions({
             {debugCopied === 'copied' ? '✓' : debugCopied === 'error' ? '!' : '🐛'}
           </button>
         )}
+        {report && <ReportResultButton kind="answer" variant="flag" />}
         {saveProjectId && runtimeCapabilities().artifacts && (
           <>
             {savedPath ? (

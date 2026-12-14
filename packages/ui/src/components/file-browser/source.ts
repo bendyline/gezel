@@ -6,9 +6,10 @@ import type { FileEntry } from '../FileTree.js';
  * Which tree a file browser is pointed at. Everything else about the panel —
  * layout, view modes, mutations, previews — is identical across the three, so
  * this discriminator only decides wiring (which endpoints, which editor
- * container), never which features exist.
+ * container), never which features exist. `files` is a project's combined
+ * tree (`combinedFileSource`): Artifacts and Workspace as two top folders.
  */
-export type FileBrowserKind = 'documents' | 'workspace' | 'artifacts';
+export type FileBrowserKind = 'documents' | 'workspace' | 'artifacts' | 'files';
 
 /**
  * The seam between the shared file browser and the tree it is browsing.
@@ -49,6 +50,11 @@ export interface FileBrowserSource {
    * documents tree) can refresh. Sources without listeners omit it.
    */
   changeEventPrefix?: string;
+  /**
+   * A combined tree's way back to the source a path belongs to, and the path
+   * inside it (`''` for a root folder). Absent on a single source.
+   */
+  resolve?(path: string): { source: FileBrowserSource; path: string } | null;
 }
 
 export function documentsFileSource(): FileBrowserSource {

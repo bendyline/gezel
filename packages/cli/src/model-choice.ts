@@ -3,6 +3,7 @@ import {
   type ScorecardDevice,
   measuredClaim,
   measuredResultFor,
+  unpinnedChatModel,
 } from '@bendyline/gezel';
 import type { ConfigResponse, GezelClient } from '@bendyline/gezel-client/node';
 import { CliError } from './connection.js';
@@ -69,7 +70,8 @@ export interface ChatModelConfig
  * The downloaded model chats run on for `engine`, the way the daemon picks
  * it: none when chats use another provider or an external engine or model
  * file; else the pinned model; else, with no pin (or, outside MLX, a pin
- * that is no longer downloaded), the first one listed.
+ * that is no longer downloaded), core's `unpinnedChatModel` over the listing:
+ * the first one listed that is not an import.
  */
 export function chatModelInUse(
   config: ChatModelConfig,
@@ -88,7 +90,7 @@ export function chatModelInUse(
   if (pinned && listedIds.includes(pinned)) return pinned;
   // MLX refuses a pinned model that is gone; the other engines fall back.
   if (pinned && engine === 'mlx') return undefined;
-  return listedIds[0];
+  return unpinnedChatModel(listedIds.map((id) => ({ id })))?.id;
 }
 
 /** `gezel model list`: downloaded models, the one chats use marked. */

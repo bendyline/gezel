@@ -1,11 +1,15 @@
 import type { UnifiedSearchResult } from '@bendyline/gezel';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
+import { useApiRead } from '../data/index.js';
 import { Popover } from '../primitives/index.js';
+import { runtimeCapabilities } from '../runtime-capabilities.js';
+import type { SavedWork } from '../views/home/RecentWork.js';
 import { SearchPalette } from './SearchPalette.js';
-import { runNavActions } from './nav-actions.js';
+import { openSavedResult, runNavActions } from './nav-actions.js';
 import { type SearchGroup, flattenGroups, groupResults, resultToActions } from './search-nav.js';
 import { openSearchResults, preloadSearchResults } from './search-results-open.js';
+import { savedResultGroups } from './search-saved.js';
 
 type SearchMode = 'search' | 'quick-open';
 
@@ -67,9 +71,33 @@ export function TitlebarSearch({ compact = false }: { compact?: boolean }) {
     if (compactSearchActive) focusInput();
   }, [compactSearchActive, focusInput]);
 
+  const [saved, setSaved] = useState<SavedWork[]>([]);
+  const full = paletteOpen && modeRef.current !== 'quick-open' && runtimeCapabilities().tasks;
+  const projects = useApiRead('listProjects', full && runtimeCapabilities().taskOutputs ? [] : null)
+    .data?.projects;
+  useEffect(() => {
+    if (!projects) return;
+    const ctrl = new AbortController();
+    const read = async () => {
+      const { recentWork } = await import('../views/home/RecentWork.js');
+      if (ctrl.signal.aborted) return;
+      const recent = await recentWork(12, projects, ctrl.signal, 16);
+      if (!ctrl.signal.aborted) setSaved(recent.saved);
+    };
+    void read().catch(() => {
+      /* Ordinary search remains available. */
+    });
+    return () => {
+      ctrl.abort();
+      setSaved([]);
+    };
+  }, [projects]);
   const groups: SearchGroup[] = useMemo(
-    () => groupResults(results, { perGroupLimit: PER_GROUP_LIMIT }),
-    [results],
+    () =>
+      full
+        ? savedResultGroups(resultsQuery, results, saved, PER_GROUP_LIMIT)
+        : groupResults(results, { perGroupLimit: PER_GROUP_LIMIT }),
+    [results, full, resultsQuery, saved],
   );
   const flat = useMemo(() => flattenGroups(groups), [groups]);
 
@@ -173,10 +201,15 @@ export function TitlebarSearch({ compact = false }: { compact?: boolean }) {
 
   const pick = useCallback(
     (result: UnifiedSearchResult) => {
-      runNavActions(resultToActions(result));
+      const row =
+        result.kind === 'file' &&
+        result.id.startsWith('saved:') &&
+        saved[Number(result.id.slice(6))];
+      if (row) openSavedResult(row.project.id, row.file, { hideOutput: true });
+      else runNavActions(resultToActions(result));
       reset();
     },
-    [reset],
+    [reset, saved],
   );
 
   const onInputKeyDown = useCallback(

@@ -1,9 +1,16 @@
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { type AddressInfo, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   MXC_MAX_CONCURRENT_ENV,
+  MXC_PROBE_SCRIPT,
   MxcPolicyError,
   acquireWindowsMxcSlot,
   buildMxcRequest,
+  classifyProbe,
   containerEnvironment,
   describeMxcLaunchFailure,
   windowsCommandLine,
@@ -187,6 +194,88 @@ describe('describeMxcLaunchFailure', () => {
     const stderr = '{"error":{"code":"x","message":"y"}}\nthen the script went on\n';
     expect(describeMxcLaunchFailure(1, stderr)).toBeNull();
     expect(describeMxcLaunchFailure(1, 'TypeError: boom\n')).toBeNull();
+  });
+});
+
+describe('the boundary probe', () => {
+  // Node's permission model stands in for the container's filesystem rules, so
+  // the script reaches its network checks without a container: the network is
+  // left open, which is exactly the host the probe must refuse.
+  async function runProbeScript(port: number): Promise<number | null> {
+    const root = await mkdtemp(join(tmpdir(), 'gezel-mxc-probe-test-'));
+    try {
+      const rw = join(root, 'rw');
+      const ro = join(root, 'ro');
+      const denied = join(root, 'denied');
+      await Promise.all([mkdir(rw), mkdir(ro), mkdir(denied)]);
+      await writeFile(join(ro, 'ro.txt'), 'ro', 'utf8');
+      await writeFile(join(denied, 'denied.txt'), 'denied', 'utf8');
+      const net = process.allowedNodeEnvironmentFlags.has('--allow-net') ? ['--allow-net'] : [];
+      const run = spawnSync(
+        process.execPath,
+        [
+          '--permission',
+          `--allow-fs-read=${rw}`,
+          `--allow-fs-read=${ro}`,
+          `--allow-fs-write=${rw}`,
+          ...net,
+          '-e',
+          MXC_PROBE_SCRIPT,
+          rw,
+          ro,
+          denied,
+          String(port),
+        ],
+        { encoding: 'utf8', timeout: 15_000 },
+      );
+      return run.status;
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
+  it('fails a process that reaches the listener the probe owns', async () => {
+    let arrived = 0;
+    const server = createServer((socket) => {
+      arrived += 1;
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    try {
+      const status = await runProbeScript((server.address() as AddressInfo).port);
+      expect(status).toBe(15);
+      expect(arrived).toBeGreaterThan(0);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('does not take a refused closed port as proof of a boundary', async () => {
+    // A closed loopback port refuses everyone, contained or not. The probe
+    // must go on to egress, which an open host does not refuse outright.
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const { port } = server.address() as AddressInfo;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    expect(await runProbeScript(port)).toBe(16);
+  });
+
+  it('fails the probe when anything reached the host listener, whatever the script said', () => {
+    const passed = { code: 0, stdout: '', stderr: '', timedOut: false };
+    expect(classifyProbe(passed)).toEqual({ ok: true, transient: false });
+    expect(classifyProbe(passed, 1)).toEqual({
+      ok: false,
+      reason: 'Node reached host loopback',
+      transient: false,
+    });
+  });
+
+  it('names an unrefused outbound connection', () => {
+    expect(classifyProbe({ code: 16, stdout: '', stderr: '', timedOut: false })).toEqual({
+      ok: false,
+      reason: 'the container did not refuse an outbound connection',
+      transient: false,
+    });
   });
 });
 

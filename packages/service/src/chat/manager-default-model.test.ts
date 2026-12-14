@@ -330,12 +330,12 @@ describe('ChatManager.getProviderForModel — /v1 callers', () => {
 });
 
 /**
- * A cold `gezel run` hosts the service in-process and skips the first-run pin,
- * so a CLI home on a computer with the desktop app reached the machine engine
+ * A CLI home on a computer with the desktop app reached the machine engine
  * with no `defaultModel` and every turn failed "No llama-cpp model is selected
  * for the machine engine service" while the broker had a model ready
  * (2026-12-11 npm ship audit). A local engine falls back to an installed model
- * on its own; the machine route must too.
+ * on its own; the machine route must too, by the same rule
+ * (`unpinnedChatModel`), so `gezel model list` names the model turns use.
  */
 describe('ChatManager — a machine-engine turn that names no model', () => {
   const QWEN = {
@@ -350,13 +350,14 @@ describe('ChatManager — a machine-engine turn that names no model', () => {
     return { ...sessionRecord('unused'), model: undefined };
   }
 
-  it("runs the broker's newest model instead of failing, and pins nothing", async () => {
+  it("runs the broker's first listed model instead of failing, and pins nothing", async () => {
     const { manager, store, models } = await machineEngineManager({ installed: [] });
-    const inventory = vi.fn(async () => [GEMMA, QWEN]);
+    const inventory = vi.fn(async () => [QWEN, GEMMA]);
     manager.setMachineEngineModelInventory(inventory);
 
     const provider = await manager.ensureProviderForSession(unpinnedRecord());
 
+    // The model `gezel model list` marks in use: the first in the listing.
     expect(provider.getEffectiveModelId?.()).toBe('llama-cpp:qwen3.8-27b-q4');
     expect(inventory).toHaveBeenCalledWith('llama-cpp');
     // The broker serves the turn, so its store decides, not this home's.
@@ -368,9 +369,26 @@ describe('ChatManager — a machine-engine turn that names no model', () => {
 
   it('chooses the same model for /v1 callers that name none', async () => {
     const { manager } = await machineEngineManager({ installed: [] });
-    manager.setMachineEngineModelInventory(async () => [GEMMA, QWEN]);
+    manager.setMachineEngineModelInventory(async () => [QWEN, GEMMA]);
 
     const provider = await manager.getProviderForModel('llama-cpp');
+
+    expect(provider.getEffectiveModelId?.()).toBe('llama-cpp:qwen3.8-27b-q4');
+  });
+
+  it('passes over a model imported from Hugging Face, even the newest one', async () => {
+    // 2026-12-13: the newest install was an imported Qwen 2.5 7B, and every
+    // CLI turn ran on it while `gezel model list` named another model.
+    const imported = {
+      ...GEMMA,
+      id: 'hf-qwen2.5-7b-instruct-q4-k-m-cir4di',
+      name: 'Qwen2.5 7B Instruct (Q4_K_M)',
+      installedAt: '2026-12-01T10:00:00.000Z',
+    };
+    const { manager } = await machineEngineManager({ installed: [] });
+    manager.setMachineEngineModelInventory(async () => [imported, QWEN, GEMMA]);
+
+    const provider = await manager.ensureProviderForSession(unpinnedRecord());
 
     expect(provider.getEffectiveModelId?.()).toBe('llama-cpp:qwen3.8-27b-q4');
   });

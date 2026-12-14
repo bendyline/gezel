@@ -1989,6 +1989,18 @@ export class LocalEngineRuntime {
         });
         return probe.minimumSatisfied && probe.slots >= slotCount;
       };
+      // The launch's graphics-memory gate, priced against the card's usable
+      // share: the preview has no live reading of what other programs hold.
+      const previewGpuPoolBytes =
+        capacity.budgetKind === 'discrete-gpu'
+          ? Math.max(0, fastBudgetBytes - committedOtherBytes)
+          : undefined;
+      const planFitsGpu =
+        previewGpuPoolBytes === undefined
+          ? undefined
+          : (kvType: LlamaCppKvCacheType, ctxTokens: number, slotCount: number) =>
+              residentWeightsBytes + slotCount * ctxTokens * kvBytesPerTokenFor(kvType) <=
+              previewGpuPoolBytes;
       const kvPlan = planLlamaCppKv({
         architecture: installed.architecture,
         modelId,
@@ -2001,6 +2013,7 @@ export class LocalEngineRuntime {
           explicitArg !== undefined || (config.llamaCppContextSizing ?? 'adaptive') === 'model-max',
         ceilingFor: passCeiling,
         fitsAt: planFitsAt,
+        ...(planFitsGpu ? { fitsGpu: planFitsGpu } : {}),
         maxSlots: defaultLocalEngineSlots(fastBudgetBytes),
       });
       kv = kvPlan.kvCacheType;

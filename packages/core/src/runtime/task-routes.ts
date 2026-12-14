@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LIVE_CRAFTBOOK_LAUNCH_STATUSES } from '../craftbook-invocation-key.js';
 import {
   type TaskExecutionMode,
   effectiveGeneralistModeSetting,
@@ -20,6 +21,7 @@ import {
 } from '../schemas/task.js';
 import { scriptShouldAutoAdvance } from '../scripts/predicates.js';
 import { type AwakeBudget, acquireSuspendMonitor, createAwakeTimeout } from '../suspend-clock.js';
+import { HttpStatusError as ProductError } from './http/errors.js';
 import { json } from './http/json.js';
 import type { PortableStore } from './store.js';
 import type { PortableSampleSource } from './task-inputs.js';
@@ -50,6 +52,7 @@ export interface PortableTaskRunnerOptions {
   ): Promise<void>;
   cancelStep?(): Promise<void>;
   canRun?(): void;
+  checkReady?(task: Task): Promise<void>;
   evaluateGate?(
     task: Task,
     step: TaskCraftbookStep,
@@ -107,35 +110,75 @@ export class PortableTaskRunner {
   cancelActive(): void {
     for (const controller of this.controllers.values()) controller.abort();
   }
-  async run(ref: string, retryInterruptedHooks = false): Promise<{ task: Task; dispatched: true }> {
+  async run(
+    ref: string,
+    retryInterruptedHooks = false,
+    activate = false,
+    beforeDispatch?: (task: Task) => Promise<void>,
+  ): Promise<{ task: Task; dispatched: boolean }> {
     if (this.isBusy()) throw new Error('Wait for the current task to finish');
     this.options.canRun?.();
     this.admitting = true;
+    let activated = false;
     const controller = new AbortController();
     this.controllers.set(ref, controller);
     if (retryInterruptedHooks) this.retryHooks.add(ref);
     try {
       let task = await this.options.store.getTask(ref);
       if (!task) throw new Error('Task not found');
-      task = await this.resolveActiveRole(task);
+      if (activate && task.status !== 'draft')
+        throw new Error('This draft has already been started');
       if (await this.awaitingAnswer(task))
         throw new Error('Answer the task’s outstanding question before continuing');
-      if (taskActiveAssignee(task).kind === 'user' && !this.hasEntryHooks(task))
-        throw new Error('This step awaits the user');
+      await this.options.checkReady?.(task);
+      this.check(controller.signal);
+      if (activate || (retryInterruptedHooks && task.status === 'paused')) {
+        task = await this.options.store.setTaskStatus(ref, 'active');
+        activated = true;
+      }
+      const resolved = await this.resolveActiveRole(task);
+      if (resolved !== task) await this.options.checkReady?.(resolved);
+      task = resolved;
+      if (taskActiveAssignee(task).kind === 'user' && !this.hasEntryHooks(task)) {
+        if (!activated) throw new Error('This step awaits the user');
+        await beforeDispatch?.(task);
+        this.controllers.delete(ref);
+        this.retryHooks.delete(ref);
+        this.options.onChange?.(task);
+        return { task: { ...task, foregroundState: 'waiting' }, dispatched: false };
+      }
       if (controller.signal.aborted) throw new Error('Task work stopped');
+      await beforeDispatch?.(task);
+      this.check(controller.signal);
       const started = await this.options.store.beginTaskRun(ref);
-      this.options.onChange?.(started.task);
       const promise = this.drive(started, controller).finally(() => {
         this.running.delete(ref);
+        void this.options.store
+          .getTask(ref)
+          .then((current) => {
+            if (current?.status === 'active') this.options.onChange?.(current);
+          })
+          .catch(() => {});
         this.controllers.delete(ref);
         this.retryHooks.delete(ref);
       });
       this.running.set(ref, promise);
+      this.options.onChange?.(started.task);
       void promise.catch(() => {});
-      return { task: started.task, dispatched: true as const };
+      return {
+        task: { ...started.task, foregroundState: 'working' as const },
+        dispatched: true as const,
+      };
     } catch (error) {
       this.controllers.delete(ref);
       this.retryHooks.delete(ref);
+      if (activated) {
+        const current = await this.options.store.getTask(ref);
+        if (current?.status === 'active' && !(await this.awaitingAnswer(current))) {
+          const paused = await this.options.store.pauseTaskIfActive(ref);
+          this.options.onChange?.(paused);
+        }
+      }
       throw error;
     } finally {
       this.admitting = false;
@@ -252,6 +295,20 @@ export class PortableTaskRunner {
       }
       const next = await this.resolveActiveRole(updated);
       if (taskActiveAssignee(next).kind === 'user' && !this.hasEntryHooks(next)) return;
+      this.check(controller.signal);
+      try {
+        await this.options.checkReady?.(next);
+      } catch (cause) {
+        // Nobody is waiting on this call, so the reason goes on the task.
+        const reason = cause instanceof Error ? cause.message : String(cause);
+        const step = next.craftbook.steps.find((item) => item.id === next.activeStepId);
+        const paused = await store.pauseTaskIfActive(
+          task.ref,
+          step ? `Paused before "${step.name}". ${reason}` : `Paused. ${reason}`,
+        );
+        this.options.onChange?.(paused);
+        return;
+      }
       this.check(controller.signal);
       started = await store.beginTaskRun(task.ref);
       this.options.onChange?.(started.task);
@@ -487,6 +544,14 @@ export class PortableTaskRunner {
     this.options.onChange?.(task);
     return task;
   }
+  private async snapshot(task: Task): Promise<Task> {
+    if (task.status !== 'active') return task;
+    const waiting = taskActiveAssignee(task).kind === 'user' || (await this.awaitingAnswer(task));
+    return {
+      ...task,
+      foregroundState: waiting ? 'waiting' : this.running.has(task.ref) ? 'working' : 'idle',
+    };
+  }
   /** Called from the already authenticated product Fetch adapter. */
   async route(
     method: string,
@@ -498,10 +563,14 @@ export class PortableTaskRunner {
     const match = /^\/api\/projects\/([^/]+)\/tasks(?:\/([1-9]\d*))?(?:\/(.*))?$/.exec(pathname);
     if (pathname === '/api/tasks' && method === 'GET') {
       return json({
-        tasks: await store.listTasks({
-          status: query.has('status') ? TaskStatusSchema.parse(query.get('status')) : undefined,
-          assignee: query.get('assignee') ?? undefined,
-        }),
+        tasks: await Promise.all(
+          (
+            await store.listTasks({
+              status: query.has('status') ? TaskStatusSchema.parse(query.get('status')) : undefined,
+              assignee: query.get('assignee') ?? undefined,
+            })
+          ).map((task) => this.snapshot(task)),
+        ),
       });
     }
     if (!match) return null;
@@ -535,23 +604,63 @@ export class PortableTaskRunner {
     if (!num) {
       if (method === 'GET')
         return json({
-          tasks: await store.listTasks({
-            projectId,
-            status: query.has('status') ? TaskStatusSchema.parse(query.get('status')) : undefined,
-            assignee: query.get('assignee') ?? undefined,
-          }),
+          tasks: await Promise.all(
+            (
+              await store.listTasks({
+                projectId,
+                status: query.has('status')
+                  ? TaskStatusSchema.parse(query.get('status'))
+                  : undefined,
+                assignee: query.get('assignee') ?? undefined,
+              })
+            ).map((task) => this.snapshot(task)),
+          ),
         });
       if (method === 'POST') {
         const request = CreateTaskRequestSchema.parse(body);
+        if (request.dispatchEntry) {
+          // A start that failed left its draft. Starting the same request
+          // again runs that draft rather than reporting it as started.
+          const prior = request.craftbookInvocationKey
+            ? (await store.listTasks({ projectId })).find(
+                (item) =>
+                  item.origin?.kind === 'craftbook-invocation' &&
+                  item.origin.key === request.craftbookInvocationKey &&
+                  LIVE_CRAFTBOOK_LAUNCH_STATUSES.has(item.status),
+              )
+            : undefined;
+          if (prior?.status === 'active') return json(await this.snapshot(prior), 200);
+          const task =
+            prior ??
+            (await this.create(projectId, { ...request, dispatchEntry: false, status: 'draft' }));
+          if (task.status !== 'draft' && task.status !== 'paused') return json(task, 200);
+          try {
+            const started = await this.run(
+              task.ref,
+              task.status === 'paused',
+              task.status === 'draft',
+            );
+            return json(started.task, prior ? 200 : 201);
+          } catch (error) {
+            const saved = await store.getTask(task.ref).catch(() => null);
+            if (saved?.status !== 'draft' && saved?.status !== 'paused') throw error;
+            // The brief is kept, but nothing started: say why, and where it is.
+            const reason = error instanceof Error ? error.message : String(error);
+            throw new ProductError(
+              `${reason} Your draft is saved.`,
+              error instanceof ProductError ? error.status : 409,
+              { task: saved },
+            );
+          }
+        }
         const task = await this.create(projectId, request);
-        if (request.dispatchEntry) await this.run(task.ref);
         return json(task, 201);
       }
     }
     const ref = `${projectId}/${num}`;
     const task = await store.getTask(ref);
     if (!task) return json({ error: 'Task not found' }, 404);
-    if (!action && method === 'GET') return json(task);
+    if (!action && method === 'GET') return json(await this.snapshot(task));
     if (!action && method === 'PATCH') {
       const updated = await this.update(ref, body);
       return json(updated);
@@ -559,13 +668,13 @@ export class PortableTaskRunner {
     if (action === 'status' && method === 'POST') {
       const { status } = SetTaskStatusRequestSchema.parse(body);
       if (status === 'paused' || status === 'canceled') return json(await this.pause(ref, status));
+      if (status === 'active') await this.options.checkReady?.(task);
       const updated = await store.setTaskStatus(ref, status);
       this.options.onChange?.(updated);
       return json(updated);
     }
     if ((action === 'retry' || action === 'activate') && method === 'POST') {
-      await store.setTaskStatus(ref, 'active');
-      const started = await this.run(ref, action === 'retry');
+      const started = await this.run(ref, action === 'retry', action === 'activate');
       return json(action === 'activate' ? started.task : started);
     }
     if (action === 'steps' && method === 'POST') {

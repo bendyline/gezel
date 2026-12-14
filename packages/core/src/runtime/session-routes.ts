@@ -166,6 +166,7 @@ async function launchTaskFromSession(
         {
           // Named for what the person asked for, not for the plan that runs it.
           title: launch.title?.trim() || deriveTaskTitle(text) || book.name,
+          status: 'draft',
           description: composed.description,
           craftbookId: launch.craftbookId,
           ...(launch.craftbookSourceId ? { craftbookSourceId: launch.craftbookSourceId } : {}),
@@ -195,32 +196,47 @@ async function launchTaskFromSession(
     at,
     ...(request.draftId ? { draftId: request.draftId } : {}),
   };
-  const card = craftbookStartCardForTask(task);
-  const receipt: ChatMessage = {
-    role: 'assistant',
-    synthetic: 'craftbook-launch',
-    content: `Started the "${task.craftbook.name}" craftbook — task ${task.ref}.`,
-    at: new Date().toISOString(),
-    toolCalls: [
-      {
-        name: 'invoke_craftbook',
-        at,
-        durationMs: 0,
-        success: true,
-        argsSummary: `${task.craftbook.name} · ${task.ref}`,
-        ...(card ? { card } : {}),
-      },
-    ],
-  };
-  session.messages.push(userMessage, receipt);
-  if (!session.title || session.title === NEW_THREAD_TITLE)
-    session.title = deriveThreadTitleFromMessages([userMessage]) ?? book.name;
-  try {
-    await host.store.writeSession(session, request.draftId ? { sentDraftId: request.draftId } : {});
-  } catch (error) {
-    session.messages.splice(-2, 2);
-    throw error;
+  function makeReceipt(task: Task): ChatMessage {
+    const card = craftbookStartCardForTask(task);
+    const receipt: ChatMessage = {
+      role: 'assistant',
+      synthetic: 'craftbook-launch',
+      content: `Started the "${task.craftbook.name}" craftbook — task ${task.ref}.`,
+      at: new Date().toISOString(),
+      toolCalls: [
+        {
+          name: 'invoke_craftbook',
+          at,
+          durationMs: 0,
+          success: true,
+          argsSummary: `${task.craftbook.name} · ${task.ref}`,
+          ...(card ? { card } : {}),
+        },
+      ],
+    };
+    return receipt;
   }
+  let receipt = makeReceipt(task);
+  const record = async (ready: Task) => {
+    receipt = makeReceipt(ready);
+    session.messages.push(userMessage, receipt);
+    if (!session.title || session.title === NEW_THREAD_TITLE)
+      session.title = deriveThreadTitleFromMessages([userMessage]) ?? book.name;
+    try {
+      await host.store.writeSession(
+        session,
+        request.draftId ? { sentDraftId: request.draftId } : {},
+      );
+    } catch (error) {
+      session.messages.splice(-2, 2);
+      throw error;
+    }
+  };
+  if (task.status === 'draft' || task.status === 'paused')
+    task = (
+      await host.tasks.run(task.ref, task.status === 'paused', task.status === 'draft', record)
+    ).task;
+  else await record(task);
   if (request.draftId) {
     const draft = await host.store.getPromptDraft(session.projectId, request.draftId);
     if (draft) host.draftChanged(draft);
@@ -228,7 +244,6 @@ async function launchTaskFromSession(
   host.emit(session, { type: 'user_message', message: userMessage });
   host.emit(session, { type: 'complete', message: receipt });
   host.emit(session, { type: 'done' });
-  void host.tasks.run(task.ref).catch(() => {});
   return json({ task, userMessage, receipt, reused: false }, 201);
 }
 

@@ -5,6 +5,7 @@ import {
   formatCliFailure,
   mediaFailureText,
   serviceErrorCode,
+  startPortHint,
 } from './cli-errors.js';
 import { CliError } from './connection.js';
 
@@ -90,5 +91,32 @@ describe('mediaFailureText', () => {
     expect(mediaFailureText(new Error('connect ECONNREFUSED 127.0.0.1:6228'))).toBe(
       'connect ECONNREFUSED 127.0.0.1:6228',
     );
+  });
+});
+
+describe('a daemon that would not start', () => {
+  function startupExit(message: string): Error {
+    return Object.assign(new Error(message), { name: 'DaemonExitedDuringStartupError' });
+  }
+  const taken = startupExit(
+    'The Gezel service could not start: port 6228 is already in use by another program. Its log is in /h/logs',
+  );
+
+  it('prints its message without a stack trace', () => {
+    expect(formatCliFailure(taken, {})).toBe(
+      `${taken.message}\nSet GEZEL_DEBUG=1 to see the full error.`,
+    );
+    expect(formatCliFailure(taken, { GEZEL_DEBUG: '1' })).toBeNull();
+  });
+
+  it('tells `gezel start --port` to leave the taken port alone', () => {
+    expect(startPortHint(taken, 6228)).toBe(
+      `${taken.message}\nLeave out --port to let Gezel choose a free port, or pick another one.`,
+    );
+    expect(startPortHint(taken, undefined)).toBeNull();
+    expect(startPortHint(taken, 6229)).toBeNull();
+    expect(
+      startPortHint(startupExit('gezeld exited during startup (exit code 1).'), 6228),
+    ).toBeNull();
   });
 });

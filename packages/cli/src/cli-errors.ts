@@ -1,4 +1,26 @@
 /**
+ * `gezel start --port N` that failed because the port is taken: the reason,
+ * where the log is, and what to do instead. Null for any other failure.
+ * 6228 is Gezel's documented port, and the desktop app's machine service
+ * holds it, so it is the natural value to try (2026-12-13 npm ship audit).
+ */
+export function startPortHint(err: unknown, port: number | undefined): string | null {
+  if (port === undefined || !(err instanceof Error)) return null;
+  if (err.name !== 'DaemonExitedDuringStartupError') return null;
+  if (!err.message.includes(`port ${port} is already in use`)) return null;
+  return `${err.message}\nLeave out --port to let Gezel choose a free port, or pick another one.`;
+}
+
+/** The client's errors for a daemon that would not start, answer or be adopted. */
+const DAEMON_LIFECYCLE_ERRORS: ReadonlySet<string> = new Set([
+  'DaemonExitedDuringStartupError',
+  'SpawnedDaemonExitedError',
+  'DaemonNotRunningError',
+  'DaemonInAnotherNamespaceError',
+  'LiveDaemonUnhealthyError',
+]);
+
+/**
  * One-line text for failures a person caused or can act on. `GezelApiError`
  * used to fall through to `console.error(err)`, so `gezel agent show <typo>`
  * printed a stack trace through node_modules and commander internals.
@@ -13,6 +35,11 @@ export function formatCliFailure(
   // Name checks, not instanceof: lazily-loaded command chunks bundle their
   // own copies of these classes.
   if (err.name === 'CliError') return err.message;
+  // A daemon that would not start or answer: the message says why and where
+  // its log is. A stack through node_modules read as a crash (2026-12-13).
+  if (DAEMON_LIFECYCLE_ERRORS.has(err.name) && env.GEZEL_DEBUG !== '1') {
+    return `${err.message}\nSet GEZEL_DEBUG=1 to see the full error.`;
+  }
   if (err.name !== 'GezelApiError' || env.GEZEL_DEBUG === '1') return null;
 
   const { status, details } = err as Error & { status?: number; details?: unknown };

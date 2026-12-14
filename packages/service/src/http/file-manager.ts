@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { dirname } from 'node:path';
+import { dirname, isAbsolute } from 'node:path';
 
 export interface FileManagerLaunch {
   cmd: string;
@@ -38,8 +38,14 @@ export function fileManagerLaunch(
  *
  * Fire-and-forget: the file manager owns the window, and explorer.exe exits
  * non-zero even on success.
+ *
+ * Launches nothing unless `target` is an absolute path. Explorer given an
+ * empty or relative argument does not fail: it opens This PC. The route
+ * authority test runs these handlers over an inert store whose paths are
+ * empty, and opened three This PC windows on every Windows test run.
  */
 export function revealInFileManager(target: string, opts: { select?: boolean } = {}): void {
+  if (typeof target !== 'string' || !isAbsolute(target)) return;
   const launch = fileManagerLaunch(target, opts);
   execFile(launch.cmd, launch.args, () => {});
 }

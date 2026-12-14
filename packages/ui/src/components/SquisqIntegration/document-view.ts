@@ -33,6 +33,14 @@ let adopted = false;
 let choices = 0;
 const listeners = new Set<() => void>();
 
+/** Forgets the session's choice, so each test starts from a fresh app session. */
+export function resetDocumentViewForTests(): void {
+  snapshot = null;
+  adopted = false;
+  choices = 0;
+  listeners.clear();
+}
+
 /**
  * Only the fields this build understands, each dropped when its value is
  * unknown; squisq's legacy `blockTags` boolean goes, since

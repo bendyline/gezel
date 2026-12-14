@@ -622,6 +622,7 @@ function HistoryEventDetail({
   resolveProject: (id?: string) => string;
 }) {
   const details = entry.details as Record<string, unknown> | undefined;
+  const ref = details?.taskRef ?? details?.ref;
   const diff = typeof details?.diff === 'string' ? details.diff : undefined;
   const addedLines = typeof details?.addedLines === 'number' ? details.addedLines : undefined;
   const removedLines = typeof details?.removedLines === 'number' ? details.removedLines : undefined;
@@ -677,7 +678,19 @@ function HistoryEventDetail({
         </HistoryDetailSection>
       )}
 
-      <HistoryRecordReference id={entry.id} />
+      <details>
+        <summary>Record ID</summary>
+        <HistoryRecordReference id={entry.id} />
+      </details>
+      {entry.kind.startsWith('task.') && typeof ref === 'string' && /^[^/]+\/\d+$/.test(ref) && (
+        <button
+          type="button"
+          className="gz-link-button"
+          onClick={() => runNavActions([openTabAction({ kind: 'task', ref })])}
+        >
+          Open task and results
+        </button>
+      )}
     </article>
   );
 }
@@ -729,7 +742,10 @@ function HistorySessionDetail({
         />
       </HistoryDetailSection>
 
-      <HistoryRecordReference id={entry.id} />
+      <details>
+        <summary>Record ID</summary>
+        <HistoryRecordReference id={entry.id} />
+      </details>
     </article>
   );
 }

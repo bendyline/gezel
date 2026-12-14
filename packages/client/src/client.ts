@@ -13,6 +13,8 @@ import type {
   ModelServerModelSettingsPatch,
   ModelServerProbe,
   ModelServerProbeStage,
+  ResultReport,
+  SaveResultReportRequest,
 } from '@bendyline/gezel';
 import type {
   AppToolCallResultRequest,
@@ -1202,6 +1204,26 @@ export class GezelClient {
    */
   warmSessionCache(sessionId: string): Promise<{ ok: boolean; sessionId: string }> {
     return this.request('POST', '/api/cache/warm', { sessionId });
+  }
+
+  /** The person's saved result reports (Settings → Result reports). */
+  async listResultReports(): Promise<ResultReport[]> {
+    const { reports } = await this.request<{ reports: ResultReport[] }>(
+      'GET',
+      '/api/system/result-reports',
+    );
+    return reports;
+  }
+  /**
+   * Save one report, new or edited. The host redacts the note and stamps
+   * `savedAt`; a 409 means the person already keeps the most reports allowed.
+   */
+  saveResultReport(report: SaveResultReportRequest): Promise<ResultReport> {
+    const { id, ...rest } = report;
+    return this.request('PUT', `/api/system/result-reports/${encodeURIComponent(id)}`, rest);
+  }
+  deleteResultReport(id: string): Promise<{ ok: true }> {
+    return this.request('DELETE', `/api/system/result-reports/${encodeURIComponent(id)}`);
   }
 
   getConfig(): Promise<ConfigResponse> {

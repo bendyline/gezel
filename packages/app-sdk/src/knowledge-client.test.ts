@@ -206,4 +206,85 @@ describe('knowledge SDK', () => {
       ).rejects.toThrow();
     }
   });
+  it('lists articles and reads one a page at a time, within what was asked', async () => {
+    const calls: Array<{ path: string; body: unknown }> = [];
+    const replies: unknown[] = [
+      {
+        articles: [
+          {
+            uri: 'knowledge://wiki/pnw/78146',
+            catalogId: 'pnw',
+            title: 'Yakima, Washington',
+            description: 'City in Washington',
+          },
+        ],
+      },
+      {
+        uri: 'knowledge://wiki/pnw/78146',
+        catalogId: 'pnw',
+        title: 'Yakima, Washington',
+        text: '## History\nThe Yakama people were the first known inhabitants.',
+        offset: 0,
+        nextOffset: 61,
+        totalCharacters: 900,
+      },
+    ];
+    const app = new GezelApp({
+      baseUrl: 'http://127.0.0.1',
+      token: 'test',
+      fetch: async (url, init) => {
+        calls.push({
+          path: new URL(String(url)).pathname,
+          body: JSON.parse(String(init?.body)),
+        });
+        return Response.json(replies.shift());
+      },
+    });
+    const listed = await app.knowledge.articles({ query: 'history of Yakima', maxResults: 20 });
+    expect(listed.articles.map((article) => article.title)).toEqual(['Yakima, Washington']);
+    const page = await app.knowledge.article({
+      uri: 'knowledge://wiki/pnw/78146',
+      maxCharacters: 8000,
+    });
+    expect(page.nextOffset).toBe(61);
+    expect(calls).toEqual([
+      { path: '/v1/knowledge/articles', body: { query: 'history of Yakima', maxResults: 20 } },
+      {
+        path: '/v1/knowledge/article',
+        body: { uri: 'knowledge://wiki/pnw/78146', maxCharacters: 8000 },
+      },
+    ]);
+  });
+
+  it('rejects more articles, or a longer page, than was asked for', async () => {
+    const article = (title: string) => ({
+      uri: `knowledge://wiki/pnw/${title}`,
+      catalogId: 'pnw',
+      title,
+      description: null,
+    });
+    const listing = new GezelApp({
+      baseUrl: 'http://127.0.0.1',
+      token: 'test',
+      fetch: async () => Response.json({ articles: [article('a'), article('b')] }),
+    });
+    await expect(listing.knowledge.articles({ query: 'q', maxResults: 1 })).rejects.toThrow();
+    const reading = new GezelApp({
+      baseUrl: 'http://127.0.0.1',
+      token: 'test',
+      fetch: async () =>
+        Response.json({
+          uri: 'knowledge://wiki/pnw/a',
+          catalogId: 'pnw',
+          title: 'a',
+          text: 'x'.repeat(20),
+          offset: 0,
+          nextOffset: null,
+          totalCharacters: 20,
+        }),
+    });
+    await expect(
+      reading.knowledge.article({ uri: 'knowledge://wiki/pnw/a', maxCharacters: 10 }),
+    ).rejects.toThrow();
+  });
 });

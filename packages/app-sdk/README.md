@@ -219,6 +219,7 @@ await gezel.close();
 - **One per process.** The daemon reads its settings from the environment, so a second hosted daemon in the same process is refused. A second *instance of your app* adopts the daemon the first one started.
 - **Logs on stderr.** An in-process daemon writes its log records to stderr, so your app's stdout carries only what your app writes there. `host: { logOutput: 'split' }` restores Node's convention (info on stdout), and `GEZEL_LOG_LEVEL` sets how much is written (`silent` for nothing).
 - **Its own port.** A hosted daemon always listens on a free port chosen at launch, never the canonical port 6228 the user's own Gezel uses.
+- **Start Node with `--disable-sigusr1` on Windows.** In-process hosting puts the daemon in your app's process. On Windows any process of the same account can open a Node process's inspector with `process._debugProcess(pid)` and run code inside it, secret store and projects included, unless Node was started with `--disable-sigusr1` (Node 22.14 and later). Put it on your Node command line or in `NODE_OPTIONS`; otherwise the daemon logs a warning at startup. On macOS and Linux the daemon blocks the signal itself, and a child-process host is always started with the flag.
 - **An inference-only profile.** `host: { inferenceOnly: true }` serves on-device model listing and installation, OpenAI-compatible chat and Responses, embeddings (`model: 'gezel:embeddings'` runs the on-device text embedder) and knowledge search — and nothing of the product: no projects, chats or app tools, so `ensureProject` and `openChat` need a full host. It starts no background jobs or indexing, and sets up no remote connectivity: no secret store (nothing in the OS keychain), no device identity, and no pairing or LAN-serving endpoints. Both host modes serve the same surface. In-process, the SDK calls `@bendyline/gezel-inference` directly, so Electron needs neither a separate Node executable nor a loopback network connection.
 
 An inference-only app ensures its model and chats with the id `ensureModel` returns as `chatModel`, which names the engine as well as the model:
@@ -617,6 +618,18 @@ API works through the private in-process host's direct Fetch transport.
   (`interleaveKnowledgeCandidates`). `knowledgeContext(…, { candidates })`
   passes them through and still uses them when there is no client or catalog
   retrieval fails. No catalog may publish under the `local` publisher.
+- `app.knowledge.articles({ query, maxResults: 20 }, { signal })` lists the
+  articles in enabled catalogs that bear on a query, best first, as a
+  `knowledge://` reference, a title and the catalog's one-line `description`.
+  It is for a model to choose what to read: not held to the relevance bar, so
+  the page it wants is listed even when its passages rank below the ones
+  `retrieve` admits. At most 25.
+- `app.knowledge.article({ uri, offset, maxCharacters }, { signal })` reads
+  one listed article from an enabled catalog, a page of at most 24,000
+  characters at a time; a page ends at a paragraph break where one falls in
+  its second half, and `nextOffset` (null on the last page) is where the next
+  starts. An article no enabled catalog holds is refused with
+  `article_not_found`. A Gezel that predates articles refuses both with a 404.
 
 Offer `improvement` to people as better results with its size, for example
 "Improve knowledge results with a 300 MB model download", and stop showing it

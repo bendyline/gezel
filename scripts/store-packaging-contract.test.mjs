@@ -15,9 +15,13 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { unpinnedEntries, validateManifest } from './stage-model-pack.mjs';
-import { parseBooleanEntitlementsPlist } from './verify-macos-entitlements.mjs';
+import {
+  assertNoEntitlementComments,
+  parseBooleanEntitlementsPlist,
+} from './verify-macos-entitlements.mjs';
 import {
   MAS_INHERIT_ENTITLEMENTS,
+  MAS_REASONS,
   MAS_REVIEWED_ENTITLEMENTS,
   parseMasEntitlementsPlist,
 } from './verify-mas-entitlements.mjs';
@@ -146,9 +150,28 @@ test('the appx identity placeholders are visible, not plausible', () => {
   }
 });
 
+test('the MAS plists carry no comments, and their reasons live beside them', () => {
+  // codesign embeds each plist verbatim, so a comment would ship inside every
+  // signed Mach-O in the store build. The reasons live in entitlements.mas.md.
+  const reasons = readRaw(MAS_REASONS);
+  for (const [plist, keys] of [
+    ['packages/app/entitlements.mas.plist', MAS_REVIEWED_ENTITLEMENTS],
+    ['packages/app/entitlements.mas.inherit.plist', MAS_INHERIT_ENTITLEMENTS],
+  ]) {
+    assertNoEntitlementComments(readRaw(plist), plist, MAS_REASONS);
+    for (const key of keys.keys()) {
+      assert.ok(reasons.includes(`\`${key}\``), `${MAS_REASONS} must explain ${key}`);
+    }
+  }
+  // The one deliberate omission reads like an oversight unless it is written down.
+  assert.ok(
+    reasons.includes('`com.apple.security.cs.disable-library-validation`'),
+    `${MAS_REASONS} must record why library validation stays on`,
+  );
+});
+
 test('the MAS entitlements are exactly the reviewed sandbox set', () => {
-  // Plists get the raw bytes: the parser strips XML comments itself, and the
-  // YAML comment filter would corrupt them.
+  // Plists get the raw bytes: the YAML comment filter would corrupt them.
   const source = parseMasEntitlementsPlist(readRaw('packages/app/entitlements.mas.plist'));
   for (const [key, expected] of MAS_REVIEWED_ENTITLEMENTS) {
     assert.deepEqual(source.get(key), expected, `entitlements.mas.plist must declare ${key}`);
@@ -190,9 +213,8 @@ test('the Developer ID lane is untouched by the store lanes', () => {
   assert.match(base, /- target: pkg/);
   assert.match(base, /- target: zip/);
   assert.match(base, /- target: nsis/);
-  // Parsed rather than grepped: that plist's header explains at length WHY the
-  // sandbox keys were removed, so a raw text match finds the explanation and
-  // reports the opposite of the truth.
+  // Parsed rather than grepped: a raw text match cannot tell a granted key
+  // from a mention of one.
   const hardened = parseBooleanEntitlementsPlist(readRaw('packages/app/entitlements.mac.plist'));
   assert.equal(
     hardened.has('com.apple.security.app-sandbox'),

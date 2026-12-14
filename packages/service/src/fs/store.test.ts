@@ -2075,3 +2075,36 @@ describe('local craftbook templates — inline scripts round-trip', () => {
     expect(loaded?.scripts && Object.keys(loaded.scripts)).toEqual(['a']);
   });
 });
+
+describe('saved result reports', () => {
+  it('sets an unreadable file aside so saving and deleting keep working', async () => {
+    const file = join(home, 'result-report-drafts.json');
+    await writeFile(file, '{not json');
+    expect(await store.listResultReports()).toEqual([]);
+    const saved = await store.saveResultReport({
+      id: crypto.randomUUID(),
+      kind: 'answer',
+      reason: 'Privacy',
+      excerpt: 'from me@example.com',
+    });
+    expect(saved.excerpt).toBe('from [email]');
+    expect(await store.listResultReports()).toEqual([saved]);
+    const aside = (await fs.readdir(home)).filter((name) =>
+      name.startsWith('result-report-drafts.json.corrupt-'),
+    );
+    expect(aside).toHaveLength(1);
+    expect(await readFile(join(home, aside[0]!), 'utf8')).toBe('{not json');
+    await store.deleteResultReport(saved.id);
+    expect(await store.listResultReports()).toEqual([]);
+  });
+
+  it('keeps both of two saves made at once', async () => {
+    const ids = [crypto.randomUUID(), crypto.randomUUID()];
+    await Promise.all(
+      ids.map((id) => store.saveResultReport({ id, kind: 'file', reason: 'Other' })),
+    );
+    expect((await store.listResultReports()).map((report) => report.id).sort()).toEqual(
+      [...ids].sort(),
+    );
+  });
+});

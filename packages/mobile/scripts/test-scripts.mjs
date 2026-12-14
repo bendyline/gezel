@@ -435,12 +435,18 @@ gezel.output({decision:content.includes('authored') && notes.includes('offline')
           allowAppNetwork: false,
         },
       });
-      await client.retryTask('default', locked.num);
-      for (let i = 0; service.busy && i < 1000; i++)
-        await new Promise((resolve) => setTimeout(resolve, 10));
+      // The readiness check refuses the start before any hook runs, and says why.
+      const refused = await client.retryTask('default', locked.num).then(
+        () => null,
+        (error) => error,
+      );
       check(
-        (await client.getTask('default', locked.num)).status === 'paused',
-        'script policy did not hold the task',
+        refused?.status === 409 && String(refused.details?.error).includes('script permission'),
+        'script policy did not refuse to start the task',
+      );
+      check(
+        !service.busy && (await client.getTask('default', locked.num)).status === 'active',
+        'a refused start changed the task',
       );
       check(
         (await store.readFile('artifacts', 'default', 'hook.txt')) === null,
