@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events';
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { GezelClient } from './client.js';
 import {
@@ -6,7 +9,9 @@ import {
   DaemonInAnotherNamespaceError,
   type SpawnLike,
   SpawnedDaemonExitedError,
+  describeStartupFailure,
   discoverOrSpawn,
+  readStartupFailure,
   stopOwnedDaemon,
 } from './discover-or-spawn.js';
 import type { RuntimeInfo } from './discovery.js';
@@ -795,5 +800,58 @@ describe('discoverOrSpawn', () => {
     ).rejects.toThrow(/Timed out after 40ms/);
 
     expect(Date.now() - startedAt).toBeLessThan(500);
+  });
+});
+
+describe('startup failures in plain words', () => {
+  it('names a taken port by its number', () => {
+    expect(
+      describeStartupFailure('Error: listen EADDRINUSE: address already in use 127.0.0.1:6228'),
+    ).toBe('port 6228 is already in use by another program');
+    expect(
+      describeStartupFailure('Error: listen EADDRINUSE: address already in use [::1]:6230'),
+    ).toBe('port 6230 is already in use by another program');
+    expect(describeStartupFailure('TypeError: something else broke')).toBe('something else broke');
+  });
+
+  it("reads the cause from the home's own log, and only from a log written since the spawn", async () => {
+    const home = await mkdtemp(join(tmpdir(), 'gezel-startup-log-'));
+    try {
+      const logs = join(home, 'logs');
+      await mkdir(logs, { recursive: true });
+      const log = join(logs, 'service-2026-12-14.log');
+      await writeFile(
+        log,
+        [
+          '2026-12-14T02:06:11.767Z INFO  [service] [duckdb] no query engine resolved',
+          'gezeld startup: Error: listen EADDRINUSE: address already in use 127.0.0.1:6228',
+          '    at Http2SecureServer.setupListenHandle [as _listen2] (node:net:2390:16)',
+          '',
+        ].join('\n'),
+      );
+      expect(await readStartupFailure(logs, Date.now() - 60_000)).toBe(
+        'port 6228 is already in use by another program',
+      );
+      const old = new Date(Date.now() - 3_600_000);
+      await utimes(log, old, old);
+      expect(await readStartupFailure(logs, Date.now() - 60_000)).toBeUndefined();
+      expect(await readStartupFailure(join(home, 'missing'), 0)).toBeUndefined();
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('says what failed and where the log is, without a home it does not know', () => {
+    const named = new DaemonExitedDuringStartupError(1, null, null, {
+      logsDir: '/homes/cli/logs',
+      cause: 'port 6228 is already in use by another program',
+    });
+    expect(named.message).toBe(
+      'The Gezel service could not start: port 6228 is already in use by another program. Its log is in /homes/cli/logs',
+    );
+    expect(named.startupFailure).toBe('port 6228 is already in use by another program');
+    expect(new DaemonExitedDuringStartupError(1, null, null, { logsDir: '/h/logs' }).message).toBe(
+      'gezeld exited during startup (exit code 1). Its log is in /h/logs',
+    );
   });
 });

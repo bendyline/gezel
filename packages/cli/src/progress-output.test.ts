@@ -1,5 +1,35 @@
-import { describe, expect, it } from 'vitest';
-import { progressWriter } from './progress-output.js';
+import { describe, expect, it, vi } from 'vitest';
+import { noticeIfSlow, progressWriter } from './progress-output.js';
+
+describe('noticeIfSlow', () => {
+  it('prints the notice once when the work outlasts the delay', async () => {
+    vi.useFakeTimers();
+    try {
+      const written: string[] = [];
+      let finish: (value: string) => void = () => {};
+      const work = new Promise<string>((resolve) => {
+        finish = resolve;
+      });
+      const result = noticeIfSlow(work, 'checking…\n', (text) => written.push(text), 3_000);
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(written).toEqual([]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      finish('done');
+      await expect(result).resolves.toBe('done');
+      expect(written).toEqual(['checking…\n']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stays quiet when the work finishes in time', async () => {
+    const written: string[] = [];
+    await expect(
+      noticeIfSlow(Promise.resolve(1), 'checking…\n', (text) => written.push(text), 3_000),
+    ).resolves.toBe(1);
+    expect(written).toEqual([]);
+  });
+});
 
 function capture(isTTY: boolean) {
   const written: string[] = [];
@@ -47,6 +77,32 @@ describe('progressWriter', () => {
       'downloaded qwen3.5-2b-q4 (llama-cpp)\n',
     ]);
     expect(stream.written.join('')).not.toContain('\r');
+  });
+
+  it('adds a line to a slow download whenever the heartbeat passes without one', () => {
+    let clock = 0;
+    const stream = capture(false);
+    const write = progressWriter(stream, { heartbeatMs: 30_000, now: () => clock });
+
+    // 243 MiB at ~200 KB/s: about 12 s per percent.
+    for (let pct = 0; pct <= 30; pct++) {
+      clock = pct * 12_000;
+      write(`\rllama-server: ${String(pct).padStart(3)}%`);
+    }
+
+    expect(stream.written).toEqual([
+      'llama-server:   0%\n',
+      'llama-server:   3%\n',
+      'llama-server:   6%\n',
+      'llama-server:   9%\n',
+      'llama-server:  12%\n',
+      'llama-server:  15%\n',
+      'llama-server:  18%\n',
+      'llama-server:  21%\n',
+      'llama-server:  24%\n',
+      'llama-server:  25%\n',
+      'llama-server:  28%\n',
+    ]);
   });
 
   it('prints an update without a percentage at most once per interval', () => {

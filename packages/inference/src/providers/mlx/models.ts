@@ -41,6 +41,7 @@ import {
   type ChatModelMlxSource,
   createLogger,
   isImportedChatModel,
+  unpinnedChatModel,
 } from '@bendyline/gezel';
 import type { CatalogService } from '@bendyline/gezel-catalog';
 import {
@@ -497,9 +498,9 @@ export class MlxModelManager {
     return rows;
   }
 
+  /** The model chats use when none is chosen, by core's `unpinnedChatModel`. */
   async resolveDefaultModel(): Promise<InstalledMlxModel | null> {
-    const models = await this.listInstalled();
-    return models[0] ?? null;
+    return unpinnedChatModel(await this.listInstalled()) ?? null;
   }
 
   async resolveDefaultModelPath(): Promise<string | null> {

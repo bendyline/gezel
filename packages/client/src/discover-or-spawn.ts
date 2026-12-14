@@ -6,13 +6,16 @@
  * optimizing-compiler memory failures; adopting a daemon never changes it.
  */
 import { type ChildProcess, spawn as nodeSpawn } from 'node:child_process';
+import { open, readdir, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import {
   debugSignalLockArgs,
   foreignHolderMessage,
   windowsHeadlessSpawnOptions,
 } from '@bendyline/gezel/native';
+import { gezelHome, gezelPaths } from '@bendyline/gezel/paths';
 import { GezelClient } from './client.js';
 import {
   type ForeignLockHolder,
@@ -67,9 +70,11 @@ export class SpawnedDaemonExitedError extends Error {
   constructor(
     public readonly code: number | null,
     public readonly signal: NodeJS.Signals | null,
+    /** The home's log folder, which holds the daemon's own account of the exit. */
+    public readonly logsDir?: string,
   ) {
     super(
-      `gezeld exited (${signal ? `signal ${signal}` : `code ${code}`}) before it started; another daemon may already be running for this home. Check ~/.gezel/logs/.`,
+      `gezeld exited (${signal ? `signal ${signal}` : `code ${code}`}) before it started; another daemon may already be running for this home. Check ${logsDir ?? '~/.gezel/logs/'}.`,
     );
     this.name = 'SpawnedDaemonExitedError';
   }
@@ -82,19 +87,87 @@ export class SpawnedDaemonExitedError extends Error {
  * caller's decision, never this function's.
  */
 export class DaemonExitedDuringStartupError extends SpawnedDaemonExitedError {
+  /** Why it stopped, in plain words, when its log said. */
+  public readonly startupFailure: string | undefined;
   constructor(
     public readonly exitCode: number | null,
     signal: NodeJS.Signals | null,
     public readonly holderPid: number | null,
+    detail: {
+      /** The home's log folder. */
+      logsDir?: string;
+      /** Why it stopped, in plain words, from the daemon's own log ({@link readStartupFailure}). */
+      cause?: string;
+    } = {},
   ) {
-    super(exitCode, signal);
+    super(exitCode, signal, detail.logsDir);
     const how = signal ? `signal ${signal}` : `exit code ${exitCode ?? 'unknown'}`;
+    const logs = detail.logsDir ?? '~/.gezel/logs/';
+    this.startupFailure = detail.cause;
     this.message =
       holderPid !== null
         ? `gezeld exited during startup (${how}): another daemon (pid ${holderPid}) already owns this home`
-        : `gezeld exited during startup (${how}). Check ~/.gezel/logs/.`;
+        : detail.cause
+          ? `The Gezel service could not start: ${detail.cause}. Its log is in ${logs}`
+          : `gezeld exited during startup (${how}). Its log is in ${logs}`;
     this.name = 'DaemonExitedDuringStartupError';
   }
+}
+
+/** The line `gezeld` writes to stderr, and so to its log, when startup fails. */
+const STARTUP_FAILURE_PREFIX = 'gezeld startup: ';
+
+/**
+ * Why a daemon that just exited during startup stopped, read from the home's
+ * service log, or undefined when it says nothing usable.
+ *
+ * WHY: the CLI printed `DaemonExitedDuringStartupError … Check ~/.gezel/logs/.`
+ * with a stack trace, for a home that was not `~/.gezel`, while that home's
+ * log already said `listen EADDRINUSE: address already in use 127.0.0.1:6228`
+ * (2026-12-13 npm ship audit). Only a log written since `sinceMs` counts, so
+ * an old failure is never reported as this one.
+ */
+export async function readStartupFailure(
+  logsDir: string,
+  sinceMs: number,
+): Promise<string | undefined> {
+  let newest: { file: string; mtimeMs: number } | undefined;
+  try {
+    for (const name of await readdir(logsDir)) {
+      if (!/^service-\d{4}-\d{2}-\d{2}(?:-\d+)?\.log$/.test(name)) continue;
+      const info = await stat(join(logsDir, name));
+      if (info.mtimeMs < sinceMs) continue;
+      if (!newest || info.mtimeMs > newest.mtimeMs) {
+        newest = { file: join(logsDir, name), mtimeMs: info.mtimeMs };
+      }
+    }
+    if (!newest) return undefined;
+    const handle = await open(newest.file, 'r');
+    let tail: string;
+    try {
+      const { size } = await handle.stat();
+      const length = Math.min(size, 64 * 1024);
+      const buffer = Buffer.alloc(length);
+      await handle.read(buffer, 0, length, size - length);
+      tail = buffer.toString('utf8');
+    } finally {
+      await handle.close();
+    }
+    const line = tail
+      .split(/\r?\n/)
+      .reverse()
+      .find((text) => text.startsWith(STARTUP_FAILURE_PREFIX));
+    return line ? describeStartupFailure(line.slice(STARTUP_FAILURE_PREFIX.length)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A startup error in the words a person needs: a taken port by its number. */
+export function describeStartupFailure(error: string): string {
+  const portInUse = /EADDRINUSE\b.*?:(\d+)\s*$/.exec(error);
+  if (portInUse) return `port ${portInUse[1]} is already in use by another program`;
+  return error.replace(/^(?:[A-Z]\w*)?Error:\s*/, '').trim();
 }
 
 export interface DiscoverOrSpawnResult {
@@ -297,6 +370,9 @@ export async function discoverOrSpawn(
 
   logger?.info?.(`[gezel] spawning daemon from ${daemonEntry}`);
   const daemonEnv = env ?? process.env;
+  const logsDir = gezelPaths(home ?? gezelHome(daemonEnv)).logs;
+  // Log mtimes are whole seconds on some file systems.
+  const spawnedAt = Date.now() - 2_000;
   // V8 compiler-zone OOM aborts the entire daemon, outside JS error handling.
   // Keep this opt-in: baseline WASM may run slower, but avoids that compiler.
   const runtimeArgs = [
@@ -345,7 +421,16 @@ export async function discoverOrSpawn(
           runtime && runtime.pid !== child.pid && isProcessAliveFn(runtime.pid)
             ? runtime.pid
             : null;
-        throw new DaemonExitedDuringStartupError(startup.exit.code, startup.exit.signal, holderPid);
+        const cause =
+          holderPid === null && writeLogFile
+            ? await readStartupFailure(logsDir, spawnedAt)
+            : undefined;
+        throw new DaemonExitedDuringStartupError(
+          startup.exit.code,
+          startup.exit.signal,
+          holderPid,
+          { logsDir, ...(cause ? { cause } : {}) },
+        );
       }
       if (runtime && runtime.pid === child.pid && isProcessAliveFn(runtime.pid)) {
         const client = clientFactory({

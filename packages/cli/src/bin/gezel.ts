@@ -38,7 +38,7 @@ import { Command, Option } from 'commander';
 import { registerAccountCommands, registerIntegrationCommands } from '../account-command.js';
 import { autoDownloadRequested, downloadForRun } from '../auto-download.js';
 import { registerBenchCommands } from '../bench-command.js';
-import { formatCliFailure, isNotFound } from '../cli-errors.js';
+import { formatCliFailure, isNotFound, startPortHint } from '../cli-errors.js';
 import {
   CLI_CLIENT_LABEL,
   CliError,
@@ -101,6 +101,7 @@ import {
 } from '../model-choice.js';
 import { exportModelToFile } from '../model-export.js';
 import { findSharedModel, pullChatModel, waitForMlxRuntime } from '../model-pull.js';
+import { claimModelUpdateNotice, modelUpdateNoticeText } from '../model-update-notice.js';
 import {
   formatNativeList,
   formatNativeStatus,
@@ -108,7 +109,7 @@ import {
   parseNativeEngine,
   parseNativeVariant,
 } from '../native-command.js';
-import { stderrProgress } from '../progress-output.js';
+import { CHECKING_MODELS_NOTICE, noticeIfSlow, stderrProgress } from '../progress-output.js';
 import { resolveCrewMember, resolveRunGezel } from '../run-gezel.js';
 import {
   RUN_SERVER_KEY_ENV,
@@ -419,6 +420,9 @@ program
           // and in --web mode the user would never see their URL. Give it
           // real headroom.
           timeoutMs: 20_000,
+        }).catch((error: unknown) => {
+          const hint = startPortHint(error, port);
+          throw hint ? new CliError(hint) : error;
         });
         const health = await result.client.health();
         console.log(
@@ -969,7 +973,11 @@ program
       // gezel's own model being installed.
       let readiness = chosenModel
         ? ({ ready: true } as const)
-        : await checkRunReadiness(client, gezelId);
+        : await noticeIfSlow(
+            checkRunReadiness(client, gezelId),
+            CHECKING_MODELS_NOTICE,
+            stderrProgress(),
+          );
       if (!readiness.ready && autoDownloadRequested(cliGlobals())) {
         // Nobody needs to be at the keyboard: an agent or a script asked for
         // the downloads up front. Progress goes to stderr; stdout stays the reply.
@@ -1042,7 +1050,13 @@ program
         } else if (ev.type === 'warning') {
           // The app shows these on the reply; a script's log is the only place here.
           progress.settle();
-          process.stderr.write(`Warning: ${ev.message}\n`);
+          const update = modelUpdateNoticeText(ev);
+          const modelId = ev.action?.modelId;
+          if (update === null || !modelId) {
+            process.stderr.write(`Warning: ${ev.message}\n`);
+          } else if (await claimModelUpdateNotice(modelId)) {
+            process.stderr.write(`${update}\n`);
+          }
         } else if (ev.type === 'complete') {
           progress.settle();
           // The saved message stands in for providers that send it whole.
@@ -2573,14 +2587,18 @@ model
       );
       return;
     }
-    const [{ models }, config] = await Promise.all([
-      provider === 'mlx'
-        ? client.listMlxModels()
-        : provider === 'ds4'
-          ? client.listDs4Models()
-          : client.listLlamaCppModels(),
-      client.getConfig(),
-    ]);
+    const [{ models }, config] = await noticeIfSlow(
+      Promise.all([
+        provider === 'mlx'
+          ? client.listMlxModels()
+          : provider === 'ds4'
+            ? client.listDs4Models()
+            : client.listLlamaCppModels(),
+        client.getConfig(),
+      ]),
+      CHECKING_MODELS_NOTICE,
+      stderrProgress(),
+    );
     console.log(formatInstalledChatModels(provider, models, config));
   });
 

@@ -1371,6 +1371,13 @@ const ChatEventVariants = [
       .object({
         kind: z.literal('settings'),
         section: z.enum(['llamaCpp', 'mlx', 'ds4']),
+        /**
+         * The catalog id of the downloaded model the warning is about, when
+         * it is about one (a newer version is available). A client without
+         * that Settings screen names its own way to get it, such as the CLI's
+         * `gezel model pull <id>`.
+         */
+        modelId: z.string().optional(),
       })
       .optional(),
   }),

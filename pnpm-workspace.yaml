@@ -178,3 +178,6 @@ patchedDependencies:
   "zod@4.6.7": "patches/zod@4.6.7.patch"
   "zod@3.25.76": "patches/zod@3.25.76.patch"
   "app-builder-lib@26.15.3": "patches/app-builder-lib@26.15.3.patch"
+  # tsup bundles rollup-plugin-dts, which gave every source folder its own
+  # TypeScript program; core's declaration build ran out of CI's 4 GB heap.
+  "tsup@8.5.1": "patches/tsup@8.5.1.patch"

@@ -1,3 +1,4 @@
+import { needsDebugSignalRelaunch, relaunchWithDebugSignalLock } from './debug-signal-relaunch.js';
 import { unsupportedNodeMessage } from './node-version.js';
 
 // This file must remain a tiny bootstrap. React chooses its reconciler at
@@ -17,6 +18,8 @@ const unsupported = unsupportedNodeMessage(process.versions.node);
 if (unsupported) {
   process.stderr.write(unsupported);
   process.exitCode = 1;
-} else {
+} else if (!(needsDebugSignalRelaunch() && (await relaunchWithDebugSignalLock()))) {
+  // On Windows a command may host the service in this process, so it starts
+  // again under --disable-sigusr1 first (debug-signal-relaunch.ts).
   await import(mainModule);
 }

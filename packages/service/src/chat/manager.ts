@@ -59,6 +59,7 @@ import {
   taskTranscriptCompatible,
   todayIso,
   turnStateWanted,
+  unpinnedChatModel,
   withCharacterChatCap,
   withCurrentDateTimeLine,
 } from '@bendyline/gezel';
@@ -290,6 +291,7 @@ import {
   subjectBinding,
 } from './app-subject-session.js';
 import { craftbookFocusPromptBlock, readCraftbookStateLine } from './craftbook-focus-session.js';
+import { staleModelWarning } from './stale-model-warning.js';
 
 import {
   extractReasoning,
@@ -2651,11 +2653,13 @@ export class ChatManager extends LocalEngineRuntime {
   /**
    * The model a machine-engine turn runs when nothing names one. A local
    * engine falls back to an installed model by itself; the broker needs an id,
-   * so it is chosen here by the rule that repairs a dead pin. The choice is
-   * not saved: like the local fallback it serves the turn and leaves the pin to
-   * first run and Settings. A cold `gezel run` skips the first-run pin, so a
-   * CLI home on a computer with the desktop app had no default, and every turn
-   * failed while the broker had a model ready (2026-12-11 npm ship audit).
+   * so it is chosen here by the same rule, core's `unpinnedChatModel`, over
+   * the same listing `gezel model list` prints. The choice is not saved: like
+   * the local fallback it serves the turn and leaves the pin to first run and
+   * Settings. Without it a CLI home on a computer with the desktop app had no
+   * default, and every turn failed while the broker had a model ready
+   * (2026-12-11 npm ship audit). It used the newest install until that answered
+   * with a Hugging Face import the listing did not name (2026-12-13).
    */
   private async machineEngineModelFor(
     name: LocalProviderName,
@@ -2672,20 +2676,18 @@ export class ChatManager extends LocalEngineRuntime {
         `[chat] could not list the machine engine's ${name} models: ${(err as Error).message}`,
       );
     }
-    const choice = reconcileDefaultModel({ installed });
-    if (choice.kind !== 'substitute') {
+    const choice = unpinnedChatModel(installed);
+    if (!choice) {
       throw new Error(
         `No ${name} model is installed on this computer's Gezel engine yet. Download a model, then try again.`,
       );
     }
-    const key = `${name}:${choice.modelId}`;
+    const key = `${name}:${choice.id}`;
     if (!this.loggedMachineEngineFallbacks.has(key)) {
       this.loggedMachineEngineFallbacks.add(key);
-      log.info(
-        `[chat] no ${name} model is selected; using "${choice.modelId}" on the machine engine`,
-      );
+      log.info(`[chat] no ${name} model is selected; using "${choice.id}" on the machine engine`);
     }
-    return choice.modelId;
+    return choice.id;
   }
 
   /**
@@ -17660,7 +17662,22 @@ export class ChatManager extends LocalEngineRuntime {
         settingsSection = 'mlx';
         status = await this.mlxModels?.getUpdateStatus(resolvedCatalogId).catch(() => null);
       }
-      if (status?.updateAvailable) {
+      // A copy another Gezel home shares is updated by that home.
+      const sharedCopy =
+        status?.updateAvailable === true &&
+        (settingsSection === 'llamaCpp'
+          ? (await this.llamaCppModels?.resolveModel(resolvedCatalogId).catch(() => null))?.readOnly
+          : settingsSection === 'mlx'
+            ? (await this.mlxModels?.resolveModel(resolvedCatalogId).catch(() => null))?.readOnly
+            : false) === true;
+      const warning = staleModelWarning({
+        updateAvailable: status?.updateAvailable === true,
+        sharedCopy,
+        name: catalogDetail.manifest.name || resolvedCatalogId,
+        catalogId: resolvedCatalogId,
+        section: settingsSection,
+      });
+      if (status && warning) {
         this.warnedStaleModelSessions.add(record.id);
         log.warn(
           `[chat] stale model "${resolvedCatalogId}": catalog now v${status.availableVersion} — ${status.reason ?? 'the files on disk differ from the ones it pins'}. Notifying user (session ${record.id.slice(0, 8)}).`,
@@ -17670,12 +17687,7 @@ export class ChatManager extends LocalEngineRuntime {
           gezelId: record.gezelId,
           projectId: record.projectId,
         };
-        this.events.publish(scope, {
-          type: 'warning',
-          // The catalog's name, not its id: people never see "qwen3.8-27b-q4".
-          message: `A newer version of ${catalogDetail.manifest.name || resolvedCatalogId} is available. You can download it in Settings.`,
-          action: { kind: 'settings', section: settingsSection },
-        });
+        this.events.publish(scope, warning);
       }
     }
     const overrideTuning = gezel?.parsed?.frontmatter?.tuning;
