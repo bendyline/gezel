@@ -416,7 +416,7 @@ public final class MobileUiSmokeTest {
                 if(event.data?.nativeViewerClicked)window.__nativeViewerClicked=true;
             });
             await clickButton('Preview workshop',document.querySelector('[data-testid="app-sidebar"]'));
-            const filesTab=await until(()=>document.querySelector('[data-testid="project-tab-artifacts"]'),'shared files tab');
+            const filesTab=await until(()=>document.querySelector('[data-testid="project-tab-files"]'),'shared files tab');
             filesTab.focus();filesTab.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
             await clickButton('offline-game.html');
             const receipt=await until(()=>window.__nativeViewerReady,'HTML page loaded in shared file viewer');
@@ -641,9 +641,9 @@ public final class MobileUiSmokeTest {
             """.formatted(JSONObject.quote(seeded.getString("projectId"))));
         snapshot("02-shared-native-chat");
         run("""
-            const artifactsTab = document.querySelector('[data-testid="project-tab-artifacts"]');
-            artifactsTab.focus();
-            artifactsTab.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+            const filesTab = document.querySelector('[data-testid="project-tab-files"]');
+            filesTab.focus();
+            filesTab.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
             await clickButton('Native report.md');
             await until(() => visible(button('Back to files')), 'phone shared file viewer');
             await until(() => Array.from(document.querySelectorAll('.file-viewer-panel')).find(visible)?.textContent.includes('The same artifact drawer works on Android.'), 'saved artifact in shared editor');

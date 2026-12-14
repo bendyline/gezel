@@ -537,9 +537,9 @@ final class MobileBridgeTests: XCTestCase {
         let sessionId = try XCTUnwrap(chat?["sessionId"] as? String)
         try await attachSnapshot("Shared project native conversation")
         _ = try await run(#"""
-            const artifactsTab = document.querySelector('[data-testid="project-tab-artifacts"]');
-            artifactsTab.focus();
-            artifactsTab.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+            const filesTab = document.querySelector('[data-testid="project-tab-files"]');
+            filesTab.focus();
+            filesTab.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
             await clickButton('Native report.md');
             await until(() => Array.from(document.querySelectorAll('.file-viewer-panel')).find(visible)?.textContent.includes('The same artifact drawer works on iOS.'), 'artifact in shared editor');
             await openNavigation();

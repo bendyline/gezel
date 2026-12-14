@@ -46,6 +46,7 @@ let store: Store;
 let events: ChatEventBus;
 let manager: ChatManager;
 let mock: MockProvider;
+let previousMemoryExtractionSetting: string | undefined;
 
 /**
  * These deliberately small guardrail-shaped scripts own the runtime seam,
@@ -177,6 +178,12 @@ beforeEach(async () => {
   // Nothing here asserts on embeddings, and five tests spent 11-12 s each
   // cold-loading the embedder for project search and craftbook ranking.
   process.env.GEZEL_DISABLE_EMBEDDINGS = '1';
+  // Post-turn memory extraction is a background one-shot on the same mock,
+  // and every mock send takes the next scripted tool calls. Under a loaded
+  // full suite, one turn's extraction ran after the next turn was scripted,
+  // took its write_file, and the file was never written (2026-12-14).
+  previousMemoryExtractionSetting = process.env.GEZEL_DISABLE_MEMORY_EXTRACTION;
+  process.env.GEZEL_DISABLE_MEMORY_EXTRACTION = '1';
   home = await mkdtemp(join(tmpdir(), 'gezel-mgr-mcp-test-'));
   svc = await startService({ home });
   store = svc.context.store;
@@ -221,6 +228,9 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true }).catch(() => {});
   delete process.env.GEZEL_MOCK_PROVIDER;
   delete process.env.GEZEL_DISABLE_EMBEDDINGS;
+  if (previousMemoryExtractionSetting === undefined)
+    delete process.env.GEZEL_DISABLE_MEMORY_EXTRACTION;
+  else process.env.GEZEL_DISABLE_MEMORY_EXTRACTION = previousMemoryExtractionSetting;
 });
 
 describe('ChatManager turn intent routing', () => {
