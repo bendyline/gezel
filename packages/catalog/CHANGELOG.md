@@ -1,3 +1,11 @@
+## @bendyline/gezel-catalog [1.3.12](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-catalog%401.3.11...%40bendyline%2Fgezel-catalog%401.3.12) (2026-12-14)
+
+
+### Dependencies
+
+* **@bendyline/gezel:** upgraded to 1.3.11
+* **@bendyline/gezel-knowledge:** upgraded to 1.2.15
+
 ## @bendyline/gezel-catalog [1.3.11](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-catalog%401.3.10...%40bendyline%2Fgezel-catalog%401.3.11) (2026-12-14)
 
 
