@@ -3,7 +3,6 @@ import {
   type MentionCandidate,
   useEditorContext,
 } from '@bendyline/squisq-editor-react';
-import { useProcessing } from './ProcessingNotice.js';
 import '@bendyline/squisq-editor-react/styles';
 import {
   type GezelSummary,
@@ -873,29 +872,6 @@ export function ChatComposer({
   // between the media provider and the send path so they can't disagree.
   const liveSessionIdRef = useRef<string | null>(sessionId ?? null);
   const [liveSessionId, setLiveSessionId] = useState<string | null>(sessionId ?? null);
-  const [pinned, setPinned] = useState<{
-    id: string;
-    provider: import('@bendyline/gezel').ProviderName;
-    model?: string | undefined;
-  }>();
-  useEffect(() => {
-    if (!liveSessionId) return;
-    let disposed = false;
-    void api
-      .getChatSession(liveSessionId)
-      .then((s) => {
-        if (!disposed && s?.providerName)
-          setPinned({ id: liveSessionId, provider: s.providerName, model: s.model });
-      })
-      .catch(() => {});
-    return () => {
-      disposed = true;
-    };
-  }, [liveSessionId]);
-  const processing = useProcessing(
-    pinned?.id === liveSessionId ? pinned : recipientGezels?.find((g) => g.id === gezelId),
-    false,
-  );
   useEffect(() => {
     const nextSessionId = sessionId ?? null;
     const previousSessionId = liveSessionIdRef.current;
@@ -2043,7 +2019,6 @@ export function ChatComposer({
     !queuedForReady &&
     !error &&
     !expanded;
-  const showProcessing = !setupDraftCollapsed && !waitingForModel;
   const setupActionKey = waitingForModel &&
     !engagementOff &&
     !queuedForReady &&
@@ -2229,7 +2204,6 @@ export function ChatComposer({
       data-setup-collapsed={setupDraftCollapsed || undefined}
       data-composer-expanded={expanded ? 'true' : undefined}
     >
-      {!showAddress && showProcessing && processing.notice}
       {setupDraftCollapsed && (
         <button
           type="button"
@@ -2452,14 +2426,6 @@ export function ChatComposer({
                   )
                 }
               />
-            )}
-            {showProcessing && (
-              <span
-                className="processing-notice chat-composer-to-processing"
-                title={processing.summary}
-              >
-                {processing.summary}
-              </span>
             )}
             {features?.expand !== false && (
               <ComposerExpandButton

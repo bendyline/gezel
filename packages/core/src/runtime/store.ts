@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { Poppetje } from '../poppetje/schema.js';
-import { readableReportDrafts } from '../result-report.js';
+import { readableResultReports, withResultReport, withoutResultReport } from '../result-report.js';
 import type { AnswerQuestionRequest, AskQuestionRequest } from '../schemas/api.js';
 import type {
   CreateProjectRequest,
@@ -21,7 +21,7 @@ import type {
   PatchPromptDraftRequest,
 } from '../schemas/prompt-draft.js';
 import type { Question } from '../schemas/question.js';
-import { ReportDraftsSchema, type ResultReport } from '../schemas/result-report.js';
+import type { ResultReport, SaveResultReportRequest } from '../schemas/result-report.js';
 import type { ScriptRun } from '../schemas/script.js';
 import type { ChatSession } from '../schemas/session.js';
 import type { RestoreConfirm } from '../schemas/storage.js';
@@ -49,6 +49,14 @@ import * as sessions from './sessions.js';
 import * as taskEditing from './task-editing.js';
 import { previewPortableTaskInput } from './task-inputs.js';
 import * as tasks from './tasks.js';
+
+const RESULT_REPORTS_FILE = 'result-report-drafts.json';
+
+async function readResultReports(repo: PortableRepository): Promise<ResultReport[]> {
+  return readableResultReports(
+    await repo.tolerantRecord(RESULT_REPORTS_FILE, z.unknown(), 'saved result reports'),
+  );
+}
 
 /** Shared product persistence. Hosts supply confined, atomic file operations. */
 export class PortableStore {
@@ -172,18 +180,28 @@ export class PortableStore {
   cancelRestore(id: string) {
     return this.run((repo) => backup.cancelRestore(repo, id));
   }
-  resultReportDrafts() {
-    // An unreadable file is set aside rather than blocking every later save.
-    return this.run(async (repo) =>
-      readableReportDrafts(
-        await repo.tolerantRecord('result-report-drafts.json', z.unknown(), 'saved result reports'),
-      ),
-    );
+  /** Saved result reports. An unreadable file is set aside rather than blocking every later save. */
+  listResultReports(): Promise<ResultReport[]> {
+    return this.run(readResultReports);
   }
-  saveResultReportDrafts(drafts: ResultReport[]) {
-    return this.run((repo) =>
-      repo.files.write('result-report-drafts.json', repo.json(ReportDraftsSchema.parse(drafts))),
-    );
+  saveResultReport(request: SaveResultReportRequest): Promise<ResultReport> {
+    return this.run(async (repo) => {
+      const { reports, saved } = withResultReport(
+        await readResultReports(repo),
+        request,
+        repo.now(),
+      );
+      await repo.files.write(RESULT_REPORTS_FILE, repo.json(reports));
+      return saved;
+    });
+  }
+  deleteResultReport(id: string): Promise<void> {
+    return this.run(async (repo) => {
+      const reports = await readResultReports(repo);
+      const next = withoutResultReport(reports, id);
+      if (next.length !== reports.length)
+        await repo.files.write(RESULT_REPORTS_FILE, repo.json(next));
+    });
   }
   writeConfig(
     patch: Partial<{ [K in keyof GezelConfig]: GezelConfig[K] | null }>,

@@ -5,6 +5,7 @@ import {
   LEGAL_LINKS,
   MTPLX_URL,
   PRIVACY_ARTICLE_ID,
+  PRIVACY_POLICY_URL,
   SettingsLegalSection,
 } from './SettingsLegal.js';
 
@@ -41,6 +42,15 @@ describe('SettingsLegalSection', () => {
       'https://github.com/bendyline/gezel/blob/main/NOTICE.md',
       'https://github.com/bendyline/gezel/blob/main/packages/app/EULA.txt',
     ]);
+  });
+
+  it('links the privacy policy on gezel.com', () => {
+    render(<SettingsLegalSection />);
+    const link = screen.getByRole('link', { name: 'Privacy policy' });
+    expect(link).toHaveAttribute('href', PRIVACY_POLICY_URL);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noreferrer');
+    expect(PRIVACY_POLICY_URL).toBe('https://gezel.com/privacy/');
   });
 
   it('opens the privacy article in the Handboek, inside the app', () => {

@@ -178,6 +178,16 @@ try {
     await nav.getByRole('button', { name: 'Offline field notes', exact: true }).click();
     await page.getByRole('tablist', { name: 'Project sections', exact: true }).waitFor();
   }
+  /** A project section's tab, or its entry in the tab row's "…" menu. */
+  async function openProjectSection(value) {
+    const target = page.getByTestId(`project-tab-${value}`);
+    if (!(await target.isVisible()))
+      await page
+        .locator('.project-section-tabs:visible')
+        .getByRole('button', { name: 'More sections', exact: true })
+        .click();
+    await target.click();
+  }
   async function globalSearch() {
     const input = page.getByRole('combobox', { name: 'Search', exact: true });
     if (await input.isVisible()) return input;
@@ -198,9 +208,11 @@ try {
     await page.getByRole('option', { name, exact: true }).click();
     await picker.filter({ hasText: name }).waitFor();
   }
-  async function createFile(name, text) {
-    await page.getByRole('button', { name: 'New file', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Path', exact: true }).fill(name);
+  /** A new file at the top of one of the Files tree's folders (Artifacts, Workspace). */
+  async function createFile(folder, name, text) {
+    await page.getByRole('button', { name: `Actions for ${folder}`, exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New file…', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(name);
     await page.getByRole('dialog').getByRole('button', { name: 'Create', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await page.locator('[contenteditable="true"]').fill(text);
@@ -269,23 +281,23 @@ try {
   await page.getByRole('dialog').waitFor({ state: 'detached' });
   // Workspace is a developer tab, hidden on a project that holds no code
   // until the person turns it on. Artifacts shows on every project.
-  if (!(await page.getByRole('tab', { name: 'Settings', exact: true }).isVisible()))
-    await page
-      .locator('.project-section-tabs:visible')
-      .getByRole('button', { name: 'More', exact: true })
-      .click();
-  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+  await openProjectSection('about');
   const projectTabs = page.getByRole('group', { name: 'Project tabs', exact: true });
   await projectTabs.getByRole('checkbox', { name: 'Workspace', exact: true }).click();
 
+  // One tree: Artifacts and Workspace are its two top folders.
   await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  await page.getByRole('button', { name: 'My source files', exact: true }).click();
-  await createFile('brief.md', 'A quiet morning by the river.');
+  await createFile('Workspace', 'brief.md', 'A quiet morning by the river.');
   await checkpoint('phone-workspace');
 
-  await page.getByRole('button', { name: 'Results', exact: true }).click();
-  await createFile('report.md', 'Field report: three herons beside the river.');
+  await page.getByRole('button', { name: 'Back to files', exact: true }).click();
+  await createFile('Artifacts', 'report.md', 'Field report: three herons beside the river.');
   await checkpoint('phone-artifact');
+  // Both files in the one tree, each under its own top folder.
+  await page.getByRole('button', { name: 'Back to files', exact: true }).click();
+  await page.getByRole('button', { name: 'brief.md', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'report.md', exact: true }).waitFor();
+  await checkpoint('phone-files');
 
   await (await navigation()).getByRole('button', { name: 'New document', exact: true }).click();
   await page.getByRole('textbox', { name: 'Path', exact: true }).fill('field-guide');
@@ -310,12 +322,7 @@ try {
   await checkpoint('phone-gezel');
 
   await openProject();
-  if (!(await page.getByRole('tab', { name: 'Settings', exact: true }).isVisible()))
-    await page
-      .locator('.project-section-tabs:visible')
-      .getByRole('button', { name: 'More', exact: true })
-      .click();
-  await page.getByRole('tab', { name: 'Settings', exact: true }).click();
+  await openProjectSection('about');
   await page.getByRole('button', { name: 'Add crew member', exact: true }).click();
   await page
     .getByRole('dialog')
@@ -358,18 +365,26 @@ try {
   await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
   await page.locator('[contenteditable="true"]').getByText('Review', { exact: false }).waitFor();
   await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  await page.getByRole('button', { name: 'My source files', exact: true }).click();
   await page.getByText('brief.md', { exact: true }).click();
   await page
     .locator('[contenteditable="true"]')
     .getByText('A quiet morning by the river.', { exact: true })
     .waitFor();
-  await page.getByRole('button', { name: 'Results', exact: true }).click();
+  await page.getByRole('button', { name: 'Back to files', exact: true }).click();
   await page.getByText('report.md', { exact: true }).click();
   await page
     .locator('[contenteditable="true"]')
     .getByText('Field report: three herons beside the river.', { exact: true })
     .waitFor();
+  // A shared document opens from the same tree, in the Documents editor.
+  const projectFiles = page.locator('.project-files-layout-files');
+  await page.getByRole('button', { name: 'Back to files', exact: true }).click();
+  await projectFiles.getByRole('button', { name: 'field-guide', exact: true }).click();
+  await projectFiles
+    .getByTestId('document-detail')
+    .getByText('Keep careful notes about local wildlife.', { exact: true })
+    .waitFor();
+  await checkpoint('phone-files-shared-document');
   await (await navigation()).getByRole('button', { name: 'Documents', exact: true }).click();
   await page.getByTestId('documents-view').getByText('field-guide.md', { exact: true }).click();
   await page
@@ -399,12 +414,7 @@ try {
   await (await globalSearch()).press('Escape');
 
   await openProject();
-  if (!(await page.getByTestId('project-tab-tasks').isVisible()))
-    await page
-      .locator('.project-section-tabs:visible')
-      .getByRole('button', { name: 'More', exact: true })
-      .click();
-  await page.getByTestId('project-tab-tasks').click();
+  await openProjectSection('tasks');
   await page.getByRole('button', { name: '+ New task', exact: true }).click();
   await page.getByRole('radio', { name: 'General task', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Review the field notes');
@@ -499,7 +509,6 @@ try {
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await openProject();
   await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  await page.getByRole('button', { name: 'My source files', exact: true }).click();
   await page.getByText('brief.md', { exact: true }).click();
   await page.locator('[contenteditable="true"]').fill('A newer draft after the backup.');
   await page.getByText('Saved', { exact: true }).waitFor();
@@ -541,18 +550,12 @@ try {
   await Promise.all([page.waitForEvent('load'), restoreButton.click()]);
   await openProject();
   await page.getByRole('tab', { name: 'Files', exact: true }).click();
-  await page.getByRole('button', { name: 'My source files', exact: true }).click();
   await page.getByText('brief.md', { exact: true }).click();
   await page
     .locator('[contenteditable="true"]')
     .getByText('A quiet morning by the river.', { exact: true })
     .waitFor();
-  if (!(await page.getByTestId('project-tab-tasks').isVisible()))
-    await page
-      .locator('.project-section-tabs:visible')
-      .getByRole('button', { name: 'More', exact: true })
-      .click();
-  await page.getByTestId('project-tab-tasks').click();
+  await openProjectSection('tasks');
   await page.getByRole('button', { name: /Review the field notes/ }).click();
   await page.getByRole('heading', { name: 'Review the field notes', exact: true }).waitFor();
   await page

@@ -175,7 +175,7 @@ export function FileHiddenKey({
   value,
   onChange,
 }: {
-  kind: 'workspace' | 'artifacts' | 'documents';
+  kind: 'workspace' | 'artifacts' | 'documents' | 'files';
   value: boolean;
   onChange: (next: boolean) => void;
 }) {
@@ -186,7 +186,9 @@ export function FileHiddenKey({
       ? 'Show hidden files — Office lock files, dot-files, and folders like node_modules.'
       : kind === 'artifacts'
         ? 'Show hidden files — Office lock files, dot-files, connector bookkeeping, and the generated shadow folder.'
-        : 'Show hidden files — Office lock files, dot-files, and companion folders.';
+        : kind === 'files'
+          ? 'Show hidden files — Office lock files, dot-files, folders like node_modules, connector bookkeeping, and the generated shadow folder.'
+          : 'Show hidden files — Office lock files, dot-files, and companion folders.';
   return (
     <button
       type="button"

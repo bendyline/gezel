@@ -15,13 +15,15 @@ import { useApiRead } from '../data/index.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
 import { openSettingsSection } from '../settings-nav.js';
 import { useFirstRun } from './first-run-context.js';
-import './everyday.css';
 
+/** Who runs the work: a gezel's own provider and model, else the install's default. */
 type Owner = {
   id?: string | undefined;
   provider?: ProviderName | undefined;
   model?: string | undefined;
 };
+
+/** The short status a task card and the task view show. */
 export function workStatus(task: Task) {
   const status = taskEffectiveStatus(task);
   if (task.parentTaskRef) return `${status} · follows parent`;
@@ -37,7 +39,7 @@ export function workStatus(task: Task) {
   return 'Active';
 }
 
-// Include explicitly assigned later steps in the decision before starting.
+/** Everyone a start would put to work, explicitly assigned later steps included. */
 export async function taskRecipients(tasks: Task[]) {
   const ids = new Set<string>();
   for (const task of tasks) {
@@ -50,18 +52,9 @@ export async function taskRecipients(tasks: Task[]) {
   }
   return Promise.all([...ids].map((id) => api.getGezel(id)));
 }
-const names: Partial<Record<ProviderName, string>> = {
-  openai: 'OpenAI',
-  anthropic: 'Anthropic',
-  copilot: 'GitHub Copilot',
-  'codex-cli': 'Codex',
-  'anthropic-cli': 'Claude',
-  'openai-compatible': 'Model server',
-  ollama: 'Ollama',
-  remote: 'Paired computer',
-};
 
-export function processingTarget(config: ConfigResponse, owner?: Owner) {
+/** Where a model call for this owner goes: its provider, and whether it stays on this computer. */
+export function aiDestination(config: ConfigResponse, owner?: Owner) {
   const provider = owner?.provider ?? config.provider ?? 'llama-cpp';
   const model = owner?.model ?? config.defaultModel?.[provider];
   const customServer =
@@ -79,42 +72,23 @@ export function processingTarget(config: ConfigResponse, owner?: Owner) {
       model,
       config.ollamaBaseUrl ? { ollamaBaseUrl: config.ollamaBaseUrl } : {},
     );
-  let label = names[provider] ?? provider;
-  if (customServer && !local) {
-    try {
-      label = `Model server · ${new URL(customServer).host}`;
-    } catch {
-      label = 'Custom model server';
-    }
-  }
-  if (provider === 'ollama' && config.ollamaBaseUrl) {
-    try {
-      label += ` · ${new URL(config.ollamaBaseUrl).host}`;
-    } catch {
-      label += ' · custom address';
-    }
-  }
-  if (!local && model) label += ` · ${model}`;
-  return {
-    provider,
-    model,
-    local,
-    label: local ? 'On this device' : label,
-    cost: local
-      ? 'No provider fee'
-      : provider === 'remote'
-        ? 'Runs on your paired computer'
-        : 'Your provider may charge',
-  };
+  return { provider, local };
 }
 
-export function useProcessing(owner?: Owner, task = true) {
+/**
+ * What stands between a person and starting work: `blocked` names a setting
+ * that rules it out (with `setup` opening that setting), and `check` re-reads
+ * the daemon's settings just before a start, since the copy on screen can be
+ * stale. Choosing a cloud provider or model is the consent, so nothing here
+ * asks again.
+ */
+export function useTaskStartCheck(owner?: Owner, task = true) {
   const config = useApiRead('getConfig', []).data;
   const firstRun = useFirstRun();
-  const target = config && processingTarget(config, owner);
+  const destination = config && aiDestination(config, owner);
   const engagementBlocked = config && task && !isTaskWorkAllowed(config);
   const externalBlocked =
-    target && !target.local && config?.securityPolicy?.allowExternalChat === false;
+    destination && !destination.local && config?.securityPolicy?.allowExternalChat === false;
   const blocked = engagementBlocked
     ? 'Allow task work in Settings'
     : externalBlocked
@@ -122,25 +96,20 @@ export function useProcessing(owner?: Owner, task = true) {
       : firstRun && (!owner?.provider || owner.provider === config?.provider)
         ? 'Set up AI'
         : null;
-  /**
-   * Choosing a cloud provider or model is the person's consent, so nothing
-   * asks again here. This re-reads the daemon's settings, since the copy on
-   * screen can be stale, and refuses work they no longer allow.
-   */
   const check = useCallback(
     async (recipients: Owner[] = []) => {
       const latest = await callRead(api, 'getConfig', []);
       if (!latest) throw new Error('Check AI setup before continuing.');
       if (task && !isTaskWorkAllowed(latest))
         throw new Error('Allow task work in Settings before starting.');
-      const targets = (recipients.length ? recipients : [owner]).map((o) =>
-        processingTarget(latest, o),
+      const destinations = (recipients.length ? recipients : [owner]).map((o) =>
+        aiDestination(latest, o),
       );
-      if (targets.every((t) => t.local)) return;
+      if (destinations.every((d) => d.local)) return;
       if (latest.securityPolicy?.allowExternalChat === false)
         throw new Error('External AI is off in Settings.');
       if (
-        targets.some((t) => t.provider === 'remote') &&
+        destinations.some((d) => d.provider === 'remote') &&
         latest.securityPolicy?.allowAppNetwork === false
       )
         throw new Error('Network access is off in Settings.');
@@ -157,8 +126,5 @@ export function useProcessing(owner?: Owner, task = true) {
             ? 'defaults'
             : 'models',
     );
-  /** Where the work goes and what it may cost, in one line. */
-  const summary = target ? [target.label, target.cost].join(' · ') : 'Checking AI setup…';
-  const notice = <span className="processing-notice">{summary}</span>;
-  return { notice, summary, check, target, blocked, setup, config };
+  return { check, blocked, setup };
 }

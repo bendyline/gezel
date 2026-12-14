@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Tabs } from '../primitives/index.js';
-import { type FittedTab, FittedTabsList, chooseTabFit } from './FittedTabsList.js';
+import { type FittedTab, FittedTabsList, chooseShownTabs, chooseTabFit } from './FittedTabsList.js';
 
 describe('chooseTabFit', () => {
   const base = {
@@ -31,6 +31,34 @@ describe('chooseTabFit', () => {
 
   it('keeps labels for a row nobody has laid out', () => {
     expect(chooseTabFit({ ...base, available: 0 })).toBe('labels');
+  });
+});
+
+describe('chooseShownTabs', () => {
+  const base = { gap: 4, widths: [60, 80, 100, 70], activeIndex: 0, moreWidth: 40 };
+
+  it('folds nothing while every tab fits, gaps included', () => {
+    // 310 of labels + 3 gaps
+    expect(chooseShownTabs({ ...base, available: 322 })).toBeNull();
+    expect(chooseShownTabs({ ...base, available: 321 })).not.toBeNull();
+  });
+
+  it('keeps the longest leading run that leaves room for the key', () => {
+    // 60 + 80 + 100 + 2 gaps + 40 = 288
+    expect(chooseShownTabs({ ...base, available: 288 })).toEqual([0, 1, 2]);
+    expect(chooseShownTabs({ ...base, available: 287 })).toEqual([0, 1]);
+  });
+
+  it('gives the current tab the last place when it would fold', () => {
+    expect(chooseShownTabs({ ...base, activeIndex: 3, available: 260 })).toEqual([0, 1, 3]);
+  });
+
+  it('keeps the current tab alone when nothing else fits beside it', () => {
+    expect(chooseShownTabs({ ...base, activeIndex: 2, available: 90 })).toEqual([2]);
+  });
+
+  it('folds nothing in a row nobody has laid out', () => {
+    expect(chooseShownTabs({ ...base, available: 0 })).toBeNull();
   });
 });
 
@@ -63,13 +91,19 @@ describe('FittedTabsList', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
       this: HTMLElement,
     ) {
-      return this.classList.contains('fitted-tabs') ? rowWidth : 0;
+      return this.classList.contains('fitted-tabs') || this.classList.contains('fitted-tabs-row')
+        ? rowWidth
+        : 0;
     });
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: Element,
     ) {
       const face = this.getAttribute('data-face') as keyof typeof PROBE_WIDTH | null;
-      const width = this.hasAttribute('data-probe-index') && face ? PROBE_WIDTH[face] : 0;
+      const width = this.hasAttribute('data-probe-more')
+        ? 30
+        : this.hasAttribute('data-probe-index') && face
+          ? PROBE_WIDTH[face]
+          : 0;
       return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: 0, width, height: 0 } as DOMRect;
     });
   });
@@ -182,6 +216,49 @@ describe('FittedTabsList', () => {
         .filter((probe) => probe.querySelector('.fitted-tab-chevron'))
         .map((probe) => probe.getAttribute('data-face'));
       expect(withChevron).toEqual(['label', 'both']);
+    });
+  });
+
+  describe('with an overflow menu', () => {
+    function OverflowHarness() {
+      const [value, setValue] = useState('chat');
+      return (
+        <Tabs.Root value={value} onValueChange={setValue}>
+          <FittedTabsList
+            ariaLabel="Sections"
+            items={ITEMS}
+            value={value}
+            overflowMenu={{ label: 'More sections', onSelect: setValue }}
+          />
+        </Tabs.Root>
+      );
+    }
+
+    const tabNames = () => screen.getAllByRole('tab').map((tab) => tab.textContent);
+
+    it('shows every tab and no key while they fit', () => {
+      rowWidth = 320;
+      render(<OverflowHarness />);
+      expect(tabNames()).toEqual(['Chat', 'Tasks', 'Workspace', 'Settings']);
+      expect(faces()).toEqual(['label', 'label', 'label', 'label']);
+      expect(screen.queryByRole('button', { name: 'More sections' })).not.toBeInTheDocument();
+    });
+
+    it('folds what does not fit into the menu and keeps the chosen tab in the row', async () => {
+      // 250 leaves 220 beside the 30px key: two 80px tabs.
+      rowWidth = 250;
+      render(<OverflowHarness />);
+      expect(tabNames()).toEqual(['Chat', 'Tasks']);
+
+      await userEvent.click(screen.getByRole('button', { name: 'More sections' }));
+      const menu = await screen.findByRole('menu');
+      expect(
+        [...menu.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent),
+      ).toEqual(['Workspace', 'Settings']);
+
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+      expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute('data-state', 'active');
+      expect(tabNames()).toEqual(['Chat', 'Settings']);
     });
   });
 

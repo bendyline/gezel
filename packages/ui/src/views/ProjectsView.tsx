@@ -55,6 +55,7 @@ import {
   useState,
 } from 'react';
 import { api } from '../api.js';
+import { AreaIcon } from '../components/AreaIcon.js';
 import { AutosaveStatus } from '../components/AutosaveStatus.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 import { ExportToolbarControls } from '../components/DocumentExport/index.js';
@@ -62,7 +63,12 @@ import { DocumentNarration } from '../components/DocumentNarration.js';
 import { EmptyPlace } from '../components/EmptyPlace.js';
 import { FileAboutLine } from '../components/FileAboutLine.js';
 import { FileFlatList } from '../components/FileFlatList.js';
-import { type FileEntry, FileTree } from '../components/FileTree.js';
+import {
+  type FileEntry,
+  FileTree,
+  type FileTreeAction,
+  defaultIconFor,
+} from '../components/FileTree.js';
 import { FileHiddenKey, FileViewModeKeys } from '../components/FileViewModeKeys.js';
 import { FindSimilarImages } from '../components/FindSimilarImages.js';
 import { GezelPicker } from '../components/GezelPicker.js';
@@ -79,6 +85,7 @@ import { ProjectOutputPane } from '../components/ProjectOutputPane.js';
 import { ProjectPanePlaceholder } from '../components/ProjectPanePlaceholder.js';
 import { ProjectPropertiesEditor } from '../components/ProjectPropertiesEditor.js';
 import { type ProjectSectionTab, ProjectSectionTabs } from '../components/ProjectSectionTabs.js';
+import { SectionIcon } from '../components/SectionIcon.js';
 import {
   SettingCheck,
   SettingField,
@@ -117,13 +124,21 @@ import {
 import { WorkspaceIssueFixDialog } from '../components/WorkspaceIssueFixDialog.js';
 import { queueComposerPrefill } from '../components/composer-prefill.js';
 import { useDiffpackCount } from '../components/diffpacks/useDiffpacks.js';
+import { documentLabel } from '../components/document-label.js';
 import {
   type FileBrowserCustomList,
   FileBrowserPane,
+  type FileRoot,
   MEDIA_IMAGE,
   NON_TEXT_CONTENT,
   NonTextFilePreview,
+  combinedFileSource,
+  documentsFileSource,
+  mediaSentinel,
   projectFileSource,
+  resolveRootedPath,
+  rootedEntries,
+  rootedPath,
   useFileMutations,
 } from '../components/file-browser/index.js';
 import {
@@ -131,6 +146,7 @@ import {
   announceBoekwachterIssuesChanged,
   sendIssuePatch,
 } from '../components/file-inspector/tracked-issues.js';
+import { openInFileManagerLabel } from '../components/file-manager-label.js';
 import {
   ARTIFACT_VIEW_MODES,
   type FileViewMode,
@@ -176,6 +192,7 @@ import { Select, Tabs } from '../primitives/index.js';
 import { formatAbsoluteTime, formatRelativeTime } from '../relative-time.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
 import { useEffectiveTheme } from '../theme.js';
+import { DocumentDetail } from './DocumentDetail.js';
 import { pathBasename } from './project-activity-line.js';
 import { OTHER_PROJECT_VIEWS, preloadProjectView } from './project-views/registry.js';
 import { useProjectViews } from './project-views/useProjectViews.js';
@@ -196,6 +213,11 @@ import {
   useProjectListCollapsed,
 } from './projects/project-list-collapsed.js';
 import { formatPreviewComplaint, formatPreviewLog } from './projects/project-preview-log.js';
+import {
+  type FileTab,
+  indexedIssueCountForEntry,
+  useProjectFilesTree,
+} from './projects/useProjectFilesTree.js';
 
 const loadProjectChatModule = () => import('../components/ProjectChat.js');
 const loadProjectConnectionsModule = () => import('../components/ProjectConnectionsTab.js');
@@ -259,20 +281,6 @@ function basenameOf(path: string): string {
   const slash = path.lastIndexOf('/');
   return slash === -1 ? path : path.slice(slash + 1);
 }
-
-function indexedIssueCountForEntry(
-  entry: FileEntry,
-  issues: ListFileIssuesResponse | null,
-): number {
-  if (!issues) return 0;
-  if (!entry.isDirectory) {
-    return issues.issues.filter((issue) => issue.path === entry.path).length;
-  }
-  const prefix = `${entry.path.replace(/\/$/, '')}/`;
-  return issues.issues.filter((issue) => issue.path.startsWith(prefix)).length;
-}
-
-type FileTab = 'workspace' | 'artifacts';
 
 interface WorkspaceSourceRevealRequest {
   path: string;
@@ -576,28 +584,20 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
   // Shared with the navigation rail, which folds while this list is open.
   const sidebarCollapsed = useProjectListCollapsed();
   const sidebarIsCollapsed = sidebarCollapsed && !effectiveCompact;
-  // `fileTab` is the active view inside the Workspace/Artifacts file
-  // panel. Derived from the main tab — Workspace and Artifacts are
-  // now their own top-level tabs rather than a sub-tabs inside a
-  // combined "Files" panel. `null` when the current tab isn't a file
-  // panel.
-  const fileTab: FileTab | null =
-    tab === 'workspace' ? 'workspace' : tab === 'artifacts' ? 'artifacts' : null;
+  const filesOpen = tab === 'files';
   // A file that arrives from a link elsewhere (a chat reference, the night
   // shift report, a search hit) is what the person came to read, so its tab
   // opens with the tree folded away. The ask lasts one visit: leaving the tab
   // or the project drops it, and the stored tree preference is never touched.
-  const [fileTreeFold, setFileTreeFold] = useState<{ tab: FileTab; requestId: number } | null>(
-    null,
-  );
+  const [fileTreeFold, setFileTreeFold] = useState<number | null>(null);
   const fileTreeFoldSeq = useRef(0);
-  const foldFileTreeFor = useCallback((source: FileTab) => {
+  const foldFileTree = useCallback(() => {
     fileTreeFoldSeq.current += 1;
-    setFileTreeFold({ tab: source, requestId: fileTreeFoldSeq.current });
+    setFileTreeFold(fileTreeFoldSeq.current);
   }, []);
   useEffect(() => {
-    setFileTreeFold((current) => (current && current.tab !== tab ? null : current));
-  }, [tab]);
+    if (!filesOpen) setFileTreeFold(null);
+  }, [filesOpen]);
   // A folder another tab asked to show in Artifacts (a connection's Open).
   // The ask lasts one visit, like the fold above.
   const [artifactsReveal, setArtifactsReveal] = useState<{
@@ -606,8 +606,8 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
   } | null>(null);
   const artifactsRevealSeq = useRef(0);
   useEffect(() => {
-    if (tab !== 'artifacts') setArtifactsReveal(null);
-  }, [tab]);
+    if (!filesOpen) setArtifactsReveal(null);
+  }, [filesOpen]);
   const [workspaceFiles, setWorkspaceFiles] = useState<FileEntry[]>([]);
   const { pages: workspaceHtmlFiles, refresh: refreshOutputFiles } = useWorkspaceHtmlPages(
     selected?.id ?? null,
@@ -615,18 +615,18 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
   const [artifactFiles, setArtifactFiles] = useState<FileEntry[]>([]);
   const [workspaceTruncated, setWorkspaceTruncated] = useState(false);
   const [artifactsTruncated, setArtifactsTruncated] = useState(false);
-  // Per-tab file-panel view mode (tree/flat, sort axis), persisted per
-  // project + tab in localStorage. See file-view-modes.ts.
-  const [fileViewModes, setFileViewModes] = useState<Record<FileTab, FileViewMode>>({
-    workspace: 'tree-alpha',
-    artifacts: 'tree-alpha',
-  });
-  // Per-tab "show hidden files", persisted alongside the view mode. Drives the
-  // listing request itself — the exclusions are the walker's, not the tree's.
-  const [showHiddenFiles, setShowHiddenFiles] = useState<Record<FileTab, boolean>>({
-    workspace: false,
-    artifacts: false,
-  });
+  // The shared library, shown as the Files tree's third top folder.
+  const [documentFiles, setDocumentFiles] = useState<FileEntry[]>([]);
+  const [documentsTruncated, setDocumentsTruncated] = useState(false);
+  // A shared document open in the viewer. It opens in the Documents editor,
+  // never the project's, so it is kept apart from `openFile`.
+  const [openDocumentPath, setOpenDocumentPath] = useState<string | null>(null);
+  // The Files tree's view mode (tree/flat, sort axis), persisted per project
+  // in localStorage. See file-view-modes.ts.
+  const [filesViewMode, setFilesViewMode] = useState<FileViewMode>('tree-alpha');
+  // "Show hidden files", persisted alongside the view mode. Drives both
+  // listing requests — the exclusions are the walker's, not the tree's.
+  const [showHiddenFiles, setShowHiddenFiles] = useState(false);
   // Flat index-backed workspace file list ({path, size, mtimeMs}); fetched
   // lazily when the flat "by modified" view is active. Null = not loaded.
   const [workspaceIndexFiles, setWorkspaceIndexFiles] = useState<WorkspaceIndexFile[] | null>(null);
@@ -639,6 +639,22 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     size?: number;
     outsideIn?: OutsideInOpenFile;
   } | null>(null);
+  // The Files tree's top folders follow each place's own tab setting (a code
+  // project shows Workspace by default); a file opened there, or a folder a
+  // link asked to show, shows its folder whatever the setting says.
+  const fileRootShown = (root: FileTab): boolean =>
+    selected !== null &&
+    supportsProjectSection(root) &&
+    (projectTabIsVisible(selected, root, { debugMode }) ||
+      openFile?.source === root ||
+      (root === 'artifacts' && artifactsReveal !== null));
+  const artifactsRootShown = fileRootShown('artifacts');
+  const workspaceRootShown = fileRootShown('workspace');
+  // The library in every project but itself, where it already is the Workspace.
+  const documentsRootShown =
+    selected !== null && runtimeCapabilities().documents && !isSharedLibraryProject(selected);
+  // The library is a project; its index describes a shared document.
+  const sharedLibraryId = projects.find((project) => isSharedLibraryProject(project))?.id ?? null;
   // A file opened from a pending question: its viewer offers the way back,
   // which a person reviewing a quote otherwise had to hunt for.
   const [questionReturnPath, setQuestionReturnPath] = useState<string | null>(null);
@@ -965,23 +981,27 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     [selected],
   );
 
-  const showWorkspaceHidden = showHiddenFiles.workspace;
-  const showArtifactsHidden = showHiddenFiles.artifacts;
   const refreshFiles = useCallback(
     async (id: string) => {
       // Always ask for stats: one fetch powers the alpha tree, the
       // modified-sorted tree, and the artifacts flat view. Cost is bounded by
       // the walker's 500-entry cap.
-      const [ws, art] = await Promise.all([
-        api.listProjectWorkspace(id, '', true, { stats: true, hidden: showWorkspaceHidden }),
-        api.listProjectArtifacts(id, '', true, { stats: true, hidden: showArtifactsHidden }),
+      const [ws, art, docs] = await Promise.all([
+        api.listProjectWorkspace(id, '', true, { stats: true, hidden: showHiddenFiles }),
+        api.listProjectArtifacts(id, '', true, { stats: true, hidden: showHiddenFiles }),
+        // The library failing to list never keeps the project's own files from showing.
+        documentsRootShown
+          ? api.listDocuments('', true, { stats: true, hidden: showHiddenFiles }).catch(() => null)
+          : null,
       ]);
       setWorkspaceFiles(ws.files);
       setArtifactFiles(art.files);
       setWorkspaceTruncated(ws.truncated === true);
       setArtifactsTruncated(art.truncated === true);
+      setDocumentFiles(docs?.files ?? []);
+      setDocumentsTruncated(docs?.truncated === true);
     },
-    [showWorkspaceHidden, showArtifactsHidden],
+    [showHiddenFiles, documentsRootShown],
   );
   // Keep focusFile stable: the cross-project intent effect must not rerun
   // when a file-tree preference changes.
@@ -1018,15 +1038,16 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
   // effect the tab would sit on a stale snapshot until the user performed
   // a manual refresh action like renaming a file.
   useEffect(() => {
-    if (fileTab === null || !selected) return;
+    if (!filesOpen || !selected) return;
     void refreshProjectFiles(selected.id);
-  }, [fileTab, selected, refreshProjectFiles]);
+  }, [filesOpen, selected, refreshProjectFiles]);
 
   // The workspace tree is an index surface as well as a file browser. Poll
   // the cheap status endpoint and the current review-issue rollup together;
   // both are derived data, so a failed request never blocks file access.
   useEffect(() => {
-    if (!runtimeCapabilities().index || fileTab !== 'workspace' || !selectedProjectId) return;
+    if (!runtimeCapabilities().index || !filesOpen || !workspaceRootShown || !selectedProjectId)
+      return;
     let cancelled = false;
     setWorkspaceIndexStatus(null);
     setWorkspaceIssues(null);
@@ -1054,44 +1075,42 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [fileTab, selectedProjectId]);
+  }, [filesOpen, workspaceRootShown, selectedProjectId]);
 
-  // Restore each tab's persisted view mode when the project changes.
+  // Restore the Files tree's view mode and hidden-files choice when the
+  // project changes. Each place kept its own before they shared one tree: the
+  // Artifacts view mode carries over, and hidden files show if either did.
   useEffect(() => {
     setWorkspaceIndexFiles(null);
     if (!selectedProjectId) {
-      setFileViewModes({ workspace: 'tree-alpha', artifacts: 'tree-alpha' });
-      setShowHiddenFiles({ workspace: false, artifacts: false });
+      setFilesViewMode('tree-alpha');
+      setShowHiddenFiles(false);
       return;
     }
-    let workspaceMode: FileViewMode = 'tree-alpha';
-    let artifactsMode: FileViewMode = 'tree-alpha';
-    let workspaceHidden = false;
-    let artifactsHidden = false;
+    let mode: FileViewMode = 'tree-alpha';
+    let hidden = false;
     try {
-      workspaceMode = coerceFileViewMode(
-        window.localStorage.getItem(fileViewStorageKey(selectedProjectId, 'workspace')),
-        'workspace',
-      );
-      artifactsMode = coerceFileViewMode(
-        window.localStorage.getItem(fileViewStorageKey(selectedProjectId, 'artifacts')),
-        'artifacts',
-      );
-      workspaceHidden =
-        window.localStorage.getItem(fileHiddenStorageKey(selectedProjectId, 'workspace')) === '1';
-      artifactsHidden =
-        window.localStorage.getItem(fileHiddenStorageKey(selectedProjectId, 'artifacts')) === '1';
+      const storedMode = (key: 'files' | FileTab) =>
+        window.localStorage.getItem(fileViewStorageKey(selectedProjectId, key));
+      const storedHidden = (key: 'files' | FileTab) =>
+        window.localStorage.getItem(fileHiddenStorageKey(selectedProjectId, key));
+      mode = coerceFileViewMode(storedMode('files') ?? storedMode('artifacts'), 'workspace');
+      const hiddenChoice = storedHidden('files');
+      hidden =
+        hiddenChoice !== null
+          ? hiddenChoice === '1'
+          : storedHidden('workspace') === '1' || storedHidden('artifacts') === '1';
     } catch {}
-    setFileViewModes({ workspace: workspaceMode, artifacts: artifactsMode });
-    setShowHiddenFiles({ workspace: workspaceHidden, artifacts: artifactsHidden });
+    setFilesViewMode(mode);
+    setShowHiddenFiles(hidden);
   }, [selectedProjectId]);
 
   const setFileViewMode = useCallback(
-    (tabKey: FileTab, mode: FileViewMode) => {
-      setFileViewModes((current) => ({ ...current, [tabKey]: mode }));
+    (mode: FileViewMode) => {
+      setFilesViewMode(mode);
       if (selectedProjectId) {
         try {
-          window.localStorage.setItem(fileViewStorageKey(selectedProjectId, tabKey), mode);
+          window.localStorage.setItem(fileViewStorageKey(selectedProjectId, 'files'), mode);
         } catch {}
       }
     },
@@ -1099,12 +1118,12 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
   );
 
   const setShowHidden = useCallback(
-    (tabKey: FileTab, next: boolean) => {
-      setShowHiddenFiles((current) => ({ ...current, [tabKey]: next }));
+    (next: boolean) => {
+      setShowHiddenFiles(next);
       if (selectedProjectId) {
         try {
           window.localStorage.setItem(
-            fileHiddenStorageKey(selectedProjectId, tabKey),
+            fileHiddenStorageKey(selectedProjectId, 'files'),
             next ? '1' : '0',
           );
         } catch {}
@@ -1117,21 +1136,21 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
   // workspace view is active. Keyed on `scannedAt` so a finished re-scan
   // (e.g. after "Index now") refreshes the list through the existing 30s
   // status poll — no extra polling loop.
-  const workspaceViewMode = fileViewModes.workspace;
   const indexScannedAt = workspaceIndexStatus?.meta?.scannedAt;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `indexScannedAt` is a deliberate extra dependency — a finished re-scan must refresh the list.
   useEffect(() => {
     if (
       !runtimeCapabilities().index ||
-      fileTab !== 'workspace' ||
-      workspaceViewMode !== 'flat-modified' ||
+      !filesOpen ||
+      !workspaceRootShown ||
+      filesViewMode !== 'flat-modified' ||
       !selectedProjectId
     ) {
       return;
     }
     let cancelled = false;
     api
-      .listProjectIndexFilesDetail(selectedProjectId, { hidden: showWorkspaceHidden })
+      .listProjectIndexFilesDetail(selectedProjectId, { hidden: showHiddenFiles })
       .then((res) => {
         if (!cancelled) setWorkspaceIndexFiles(res.files);
       })
@@ -1141,10 +1160,16 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     return () => {
       cancelled = true;
     };
-  }, [fileTab, workspaceViewMode, selectedProjectId, indexScannedAt, showWorkspaceHidden]);
+  }, [
+    filesOpen,
+    workspaceRootShown,
+    filesViewMode,
+    selectedProjectId,
+    indexScannedAt,
+    showHiddenFiles,
+  ]);
 
-  const workspaceReviewPath =
-    fileTab === 'workspace' && openFile?.source === 'workspace' ? openFile.path : null;
+  const workspaceReviewPath = openFile?.source === 'workspace' ? openFile.path : null;
   const reviewedFileCount = workspaceIndexStatus?.enrichment?.reviews?.reviewed;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a completed background review should refresh the selected file even when its path is unchanged.
   useEffect(() => {
@@ -1197,15 +1222,14 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     [refreshWorkspaceIssueSurfaces, selectedProjectId],
   );
 
-  // Switching between the Workspace and Artifacts tabs should clear the
-  // viewer — otherwise the user would see a workspace file after
-  // jumping to Artifacts and get confused about what source it came
-  // from. (Previously handled by the inner Tabs.Root's onValueChange.)
+  // Leaving the Files tab closes the viewer. Both places share the one tree,
+  // so moving between them keeps the open file.
   useEffect(() => {
-    // A navigation request may have already loaded the destination file by
-    // the time this effect runs. Keep it if it belongs to the new panel.
-    setOpenFile((current) => (current?.source === fileTab ? current : null));
-  }, [fileTab]);
+    if (!filesOpen) {
+      setOpenFile(null);
+      setOpenDocumentPath(null);
+    }
+  }, [filesOpen]);
 
   // Refresh the workspace-writes journal when the user lands on the
   // Settings tab (which hosts the project brief + settings sections). Surfaces "what has
@@ -1365,6 +1389,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       hideOutput?: boolean,
     ) => {
       const revision = ++fileOpenRevision.current;
+      setOpenDocumentPath(null);
       // A result can be opened from a full-window project board. Reveal its
       // file editor for this visit without changing the project's saved layout.
       // A file from Home's Recent work also hides the pane for the visit, so
@@ -1375,7 +1400,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
         maximized: false,
         ...(hideOutput ? { visible: false, visitHidden: true } : {}),
       }));
-      setTab(source);
+      setTab('files');
       setQuestionReturnPath(fromQuestion ? path : null);
       setMediaStart(startMs === undefined ? null : { path, startMs });
       try {
@@ -1477,7 +1502,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       if (!d?.path || !d.source) return;
       if (selected && (!d.projectId || d.projectId === selected.id)) {
         consumeOpenFile(selected.id);
-        foldFileTreeFor(d.source);
+        foldFileTree();
         void focusFile(
           selected.id,
           d.path,
@@ -1491,7 +1516,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     };
     window.addEventListener('gezel:open-file', onOpenFile);
     return () => window.removeEventListener('gezel:open-file', onOpenFile);
-  }, [selected, focusFile, foldFileTreeFor]);
+  }, [selected, focusFile, foldFileTree]);
 
   // Detail-only mode: open the forced project on mount / change, then consume
   // any queued "open this file" intent the search left for this project.
@@ -1500,7 +1525,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     const openQueuedFile = () => {
       const intent = consumeOpenFile(forceProjectId);
       if (!intent) return;
-      foldFileTreeFor(intent.source);
+      foldFileTree();
       void focusFile(
         forceProjectId,
         intent.path,
@@ -1522,7 +1547,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       return;
     }
     void openProject(forceProjectId).then(openQueuedFile);
-  }, [forceProjectId, openProject, focusFile, foldFileTreeFor]);
+  }, [forceProjectId, openProject, focusFile, foldFileTree]);
 
   /**
    * Hook the dialog-driven create flow up to the rest of the page: refresh
@@ -1762,7 +1787,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
   const openArtifactsFolder = useCallback((path: string) => {
     artifactsRevealSeq.current += 1;
     setArtifactsReveal({ path, requestId: artifactsRevealSeq.current });
-    setTab('artifacts');
+    setTab('files');
   }, []);
 
   const allowOutsideInMarkdownEditing = useCallback(
@@ -1941,159 +1966,61 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     [selected],
   );
 
-  const activeEntries = fileTab === 'workspace' ? workspaceFiles : artifactFiles;
-  const showActiveHidden = fileTab ? showHiddenFiles[fileTab] : false;
-  // The outside-in sidecar folders (`_squisq`, `*_files`) are hidden for the
-  // same reason the walker hides dot-folders — "show hidden files" reveals
-  // both, otherwise the artifacts shadow/ folder would open onto nothing.
-  // Connector bookkeeping (`_meta.json`, `_flags.json`) is hidden here rather
-  // than in the walker because gezels and scripts read the same listing.
-  const visibleActiveEntries = useMemo(
-    () =>
-      showActiveHidden
-        ? activeEntries
-        : activeEntries.filter(
-            (entry) =>
-              !isOutsideInInternalPath(entry.path) &&
-              !(fileTab === 'artifacts' && isConnectorBookkeepingPath(entry.path)),
-          ),
-    [activeEntries, showActiveHidden, fileTab],
+  // The Files tree's model lives in useProjectFilesTree; this view loads the
+  // listings, owns what is open, and draws the viewer beside it.
+  const fileRootFlags = useMemo(
+    () => ({
+      artifacts: artifactsRootShown,
+      workspace: workspaceRootShown,
+      documents: documentsRootShown,
+    }),
+    [artifactsRootShown, workspaceRootShown, documentsRootShown],
   );
-  const storedViewMode: FileViewMode = fileTab ? fileViewModes[fileTab] : 'tree-alpha';
-  const activeViewMode =
-    !runtimeCapabilities().index && ['flat-issues', 'flat-criticality'].includes(storedViewMode)
-      ? 'tree-alpha'
-      : storedViewMode;
-  // Flat "by modified": prefer the complete index-backed list for the
-  // workspace (not capped by the walker); artifacts — and workspaces with
-  // indexing disabled or not yet scanned — fall back to the walked entries,
-  // which now carry mtimes.
-  const flatModifiedEntries = useMemo(() => {
-    if (activeViewMode !== 'flat-modified') return [];
-    if (fileTab === 'workspace' && workspaceIndexFiles && workspaceIndexFiles.length > 0) {
-      return workspaceIndexFiles
-        .filter((file) => showActiveHidden || !isOutsideInInternalPath(file.path))
-        .map((file) => fileEntryFromPath(file.path, file.mtimeMs))
-        .sort(compareFilesByMtimeDesc);
-    }
-    return visibleActiveEntries
-      .filter((entry) => !entry.isDirectory)
-      .slice()
-      .sort(compareFilesByMtimeDesc);
-  }, [activeViewMode, fileTab, workspaceIndexFiles, visibleActiveEntries, showActiveHidden]);
-  // Triage views: aggregate the already-polled live issues by file.
-  const issueAggregates = useMemo(
-    () => aggregateIssuesByFile(workspaceIssues?.issues ?? []),
-    [workspaceIssues],
+  const fileListings = useMemo(
+    () => ({ artifacts: artifactFiles, workspace: workspaceFiles, documents: documentFiles }),
+    [artifactFiles, workspaceFiles, documentFiles],
   );
-  const workspaceIssueCount = workspaceIssues
-    ? workspaceIssues.counts.total - (workspaceIssues.counts.lowConfidence ?? 0)
-    : 0;
-  const issueAggByPath = useMemo(
-    () => new Map(issueAggregates.map((agg) => [agg.path, agg])),
-    [issueAggregates],
+  const fileTruncation = useMemo(
+    () => ({
+      artifacts: artifactsTruncated,
+      workspace: workspaceTruncated,
+      documents: documentsTruncated,
+    }),
+    [artifactsTruncated, workspaceTruncated, documentsTruncated],
   );
-  const flatIssueEntries = useMemo(() => {
-    if (activeViewMode !== 'flat-issues' && activeViewMode !== 'flat-criticality') return [];
-    return sortAggregates(
-      issueAggregates,
-      activeViewMode === 'flat-issues' ? 'count' : 'score',
-    ).map((agg) => fileEntryFromPath(agg.path));
-  }, [activeViewMode, issueAggregates]);
-  // The shared browser builds its own flat-by-modified list from the walked
-  // entries. The workspace prefers the index-backed list where it exists (not
-  // capped by the walker), and owns the two issue-triage lists outright.
-  const indexBackedFlatList =
-    activeViewMode === 'flat-modified' &&
-    fileTab === 'workspace' &&
-    workspaceIndexFiles !== null &&
-    workspaceIndexFiles.length > 0;
-  const fileCustomList: FileBrowserCustomList | null = useMemo(() => {
-    if (activeViewMode === 'flat-issues' || activeViewMode === 'flat-criticality') {
-      return {
-        entries: flatIssueEntries,
-        emptyMessage: 'No open review issues.',
-        onSelect: (entry) => {
-          if (!fileTab) return;
-          void openFileEntry(entry, fileTab);
-          setWorkspaceIndexPaneOpen(true);
-        },
-        trailingForEntry: (entry) => {
-          const agg = issueAggByPath.get(entry.path);
-          if (!agg) return null;
-          return (
-            <>
-              {activeViewMode === 'flat-criticality' ? (
-                <span className="file-flat-score" title={`Criticality score ${agg.score}`}>
-                  {agg.score}
-                </span>
-              ) : (
-                <span
-                  className="workspace-tree-issue-count"
-                  title={`${agg.total} tracked issue${agg.total === 1 ? '' : 's'} in this file`}
-                >
-                  {agg.total}
-                </span>
-              )}
-              <span className="file-flat-severities">{describeSeverities(agg.bySeverity)}</span>
-            </>
-          );
-        },
-      };
-    }
-    if (!indexBackedFlatList) return null;
-    return {
-      entries: flatModifiedEntries,
-      emptyMessage: 'No files yet.',
-      trailingForEntry: (entry) =>
-        entry.mtimeMs !== undefined ? (
-          <span className="file-flat-time" title={formatAbsoluteTime(new Date(entry.mtimeMs))}>
-            {formatRelativeFileTime(new Date(entry.mtimeMs).toISOString())}
-          </span>
-        ) : null,
-    };
-  }, [
-    activeViewMode,
-    fileTab,
-    flatIssueEntries,
-    flatModifiedEntries,
-    indexBackedFlatList,
-    issueAggByPath,
-    openFileEntry,
-  ]);
-  // One adapter per (project, tab). The file panel itself is the shared
-  // browser — everything project-specific reaches it through this source or
-  // through the slots below (index summary, review pane, issue lists).
-  const fileSource = useMemo(
-    () =>
-      projectFileSource(selected?.id ?? '', fileTab ?? 'artifacts', {
-        canWrite: selected !== null && fileTab !== null && canWriteProjectFiles(fileTab),
-        folder: selected?.workingDir
-          ? { name: pathBasename(selected.workingDir), path: selected.workingDir }
-          : undefined,
-      }),
-    [selected, fileTab, canWriteProjectFiles],
-  );
-  const selectFilePath = useCallback(
-    (path: string | null) => {
-      if (!path) {
-        setOpenFile(null);
-        return;
-      }
-      if (!fileTab) return;
-      void openFileEntry(fileEntryFromPath(path), fileTab);
-    },
-    [fileTab, openFileEntry],
-  );
-  const fileMutations = useFileMutations({
-    source: fileSource,
-    entries: activeEntries,
-    selectedPath: openFile?.path ?? null,
-    onSelectPath: selectFilePath,
-    refresh: useCallback(async () => {
-      if (selected) await refreshProjectFiles(selected.id);
-    }, [selected, refreshProjectFiles]),
+  const openSharedDocument = useCallback((path: string) => {
+    // A project file still loading must not land over the document.
+    fileOpenRevision.current += 1;
+    setOpenFile(null);
+    setOpenDocumentPath(path);
+  }, []);
+  const closeOpenFile = useCallback(() => setOpenFile(null), []);
+  const openIssueReview = useCallback(() => setWorkspaceIndexPaneOpen(true), []);
+  const refreshFileTree = useCallback(async () => {
+    if (selected) await refreshProjectFiles(selected.id);
+  }, [selected, refreshProjectFiles]);
+  const filesTree = useProjectFilesTree({
+    projectId: selected?.id ?? null,
+    workingDir: selected?.workingDir,
+    roots: fileRootFlags,
+    listings: fileListings,
+    truncated: fileTruncation,
+    showHidden: showHiddenFiles,
+    viewMode: filesViewMode,
+    canWriteWorkspace: canWriteProjectFiles('workspace'),
+    workspaceIndexFiles,
+    workspaceIssues,
+    open: { file: openFile, documentPath: openDocumentPath },
+    artifactsReveal,
+    onOpenFile: openFileEntry,
+    onOpenDocument: openSharedDocument,
+    onCloseFile: closeOpenFile,
+    onOpenIssueFile: openIssueReview,
+    onAllowMarkdownEditing: allowOutsideInMarkdownEditing,
+    refresh: refreshFileTree,
   });
+  const { placeSource, workspaceIssueCount } = filesTree;
+  const activeViewMode = filesTree.paneProps.viewMode;
   // Workspace files are editable exactly when the managed-workspace write
   // policy allows it; artifacts always are. A rendered document additionally
   // needs its explicit Markdown-editing opt-in.
@@ -2105,8 +2032,8 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     ? true
     : openFile?.outsideIn
       ? !openFile.outsideIn.editingEnabled || !canWriteProjectFiles(openFile.source)
-      : fileTab
-        ? !canWriteProjectFiles(fileTab)
+      : openFile
+        ? !canWriteProjectFiles(openFile.source)
         : true;
   const selectedWorkspaceIssueCount = workspaceReviewPath
     ? indexedIssueCountForEntry(
@@ -2735,20 +2662,13 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                         projectTabIsVisible(selected, 'tasks', { debugMode }) || tab === 'tasks',
                     },
                     {
-                      value: 'workspace',
-                      label: 'Workspace',
-                      icon: 'workspace',
-                      show:
-                        projectTabIsVisible(selected, 'workspace', { debugMode }) ||
-                        tab === 'workspace',
-                    },
-                    {
-                      value: 'artifacts',
-                      label: 'Artifacts',
+                      value: 'files',
+                      label: 'Files',
                       icon: 'artifacts',
                       show:
                         projectTabIsVisible(selected, 'artifacts', { debugMode }) ||
-                        tab === 'artifacts',
+                        projectTabIsVisible(selected, 'workspace', { debugMode }) ||
+                        tab === 'files',
                     },
                     // Shown only once the project has proposals: a tab that is
                     // empty for every project that never ran a fix is noise.
@@ -2795,37 +2715,6 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
               )}
             </div>
 
-            {fileTab && (
-              <fieldset className="gz-tray project-files-switch" aria-label="File location">
-                {(['artifacts', 'workspace'] as const).map(
-                  (location) =>
-                    supportsProjectSection(location) &&
-                    (projectTabIsVisible(selected, location, { debugMode }) ||
-                      location === tab) && (
-                      <button
-                        key={location}
-                        type="button"
-                        className="gz-key"
-                        aria-pressed={tab === location}
-                        onClick={() => setTab(location)}
-                      >
-                        {location === 'artifacts' ? 'Results' : 'My source files'}
-                      </button>
-                    ),
-                )}
-                <button
-                  type="button"
-                  className="gz-key"
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent('gezel:navigate', { detail: { view: 'documents' } }),
-                    )
-                  }
-                >
-                  Shared documents
-                </button>
-              </fieldset>
-            )}
             <div
               ref={projectBodyRef}
               className={`project-body${showOutputBeside ? ' has-output' : ''}${
@@ -3472,82 +3361,16 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                     </ProjectPaneBoundary>
                   )}
 
-                  {fileTab !== null && (
+                  {filesOpen && (
                     <FileBrowserPane
-                      source={fileSource}
-                      layoutClassName={`project-files-layout-${fileTab}`}
-                      collapseTreeRequest={
-                        fileTreeFold?.tab === fileTab ? fileTreeFold.requestId : null
-                      }
-                      reveal={fileTab === 'artifacts' ? artifactsReveal : null}
-                      entries={visibleActiveEntries}
-                      truncated={
-                        (fileTab === 'workspace' ? workspaceTruncated : artifactsTruncated) &&
-                        !indexBackedFlatList
-                      }
-                      viewMode={activeViewMode}
-                      modes={(fileTab === 'workspace'
-                        ? WORKSPACE_VIEW_MODES
-                        : ARTIFACT_VIEW_MODES
-                      ).filter(
-                        (mode) =>
-                          runtimeCapabilities().index ||
-                          !['flat-issues', 'flat-criticality'].includes(mode),
-                      )}
-                      onViewModeChange={(mode) => setFileViewMode(fileTab, mode)}
-                      showHidden={showActiveHidden}
-                      onShowHiddenChange={(next) => setShowHidden(fileTab, next)}
-                      selectedPath={openFile?.path}
-                      onSelect={(entry) => void openFileEntry(entry, fileTab)}
-                      emptyMessage={
-                        fileTab === 'workspace'
-                          ? selected.workingDir || !runtimeCapabilities().externalFolders
-                            ? 'Workspace directory is empty.'
-                            : 'No external working directory set. Use the internal workspace or set an external path under the Settings tab.'
-                          : 'No artifacts yet. Gezel stores reports and outputs here.'
-                      }
-                      mutations={fileMutations}
-                      customList={fileCustomList}
-                      trailingForEntry={
-                        fileTab === 'workspace'
-                          ? (entry) => {
-                              const count = indexedIssueCountForEntry(entry, workspaceIssues);
-                              return count > 0 ? (
-                                <span
-                                  className="workspace-tree-issue-count"
-                                  title={`${count} tracked issue${count === 1 ? '' : 's'} ${entry.isDirectory ? 'in this folder' : 'in this file'}`}
-                                  aria-label={`${count} indexing issue${count === 1 ? '' : 's'}`}
-                                >
-                                  {count}
-                                </span>
-                              ) : null;
-                            }
-                          : undefined
-                      }
-                      actionsForEntry={(entry) => {
-                        const layout = entry.isDirectory
-                          ? null
-                          : resolveOutsideInLayout(entry.path);
-                        if (
-                          entry.isDirectory ||
-                          !layout ||
-                          !supportsOutsideInMarkdownEditing(layout.format) ||
-                          (openFile?.path === entry.path &&
-                            openFile.source === fileTab &&
-                            openFile.outsideIn?.editingEnabled)
-                        ) {
-                          return [];
-                        }
-                        return [
-                          {
-                            label: 'Allow editing via markdown',
-                            disabled: !canWriteProjectFiles(fileTab),
-                            onSelect: () => allowOutsideInMarkdownEditing(entry, fileTab),
-                          },
-                        ];
-                      }}
+                      {...filesTree.paneProps}
+                      layoutClassName="project-files-layout-files"
+                      collapseTreeRequest={fileTreeFold}
+                      onViewModeChange={setFileViewMode}
+                      showHidden={showHiddenFiles}
+                      onShowHiddenChange={setShowHidden}
                       headerExtra={
-                        runtimeCapabilities().index && fileTab === 'workspace' ? (
+                        runtimeCapabilities().index && workspaceRootShown ? (
                           <div
                             className="workspace-tree-index-summary"
                             aria-live="polite"
@@ -3576,7 +3399,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                         ) : undefined
                       }
                       notices={
-                        runtimeCapabilities().index && fileTab === 'workspace' ? (
+                        runtimeCapabilities().index && workspaceRootShown ? (
                           <>
                             {activeViewMode === 'flat-modified' &&
                               workspaceIndexStatus &&
@@ -3638,7 +3461,8 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                       }
                       extraPane={
                         runtimeCapabilities().index &&
-                        fileTab === 'workspace' &&
+                        workspaceRootShown &&
+                        openFile?.source !== 'artifacts' &&
                         workspaceIndexPaneOpen ? (
                           <WorkspaceIndexPane
                             path={workspaceReviewPath}
@@ -3674,10 +3498,14 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                         ) : undefined
                       }
                       viewerNotice={
-                        openFile &&
-                        questionReturnPath !== openFile.path &&
-                        openFile.source === 'workspace' &&
-                        runtimeCapabilities().index ? (
+                        openDocumentPath ? (
+                          sharedLibraryId && runtimeCapabilities().index ? (
+                            <FileAboutLine projectId={sharedLibraryId} path={openDocumentPath} />
+                          ) : undefined
+                        ) : openFile &&
+                          questionReturnPath !== openFile.path &&
+                          openFile.source === 'workspace' &&
+                          runtimeCapabilities().index ? (
                           <FileAboutLine projectId={selected.id} path={openFile.path} />
                         ) : openFile && questionReturnPath === openFile.path ? (
                           <div className="file-viewer-return">
@@ -3696,7 +3524,17 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                         ) : undefined
                       }
                       viewer={
-                        openFile ? (
+                        openDocumentPath ? (
+                          mediaSentinel(openDocumentPath) ? (
+                            <NonTextFilePreview
+                              content={mediaSentinel(openDocumentPath)!}
+                              path={openDocumentPath}
+                              fetchBlob={placeSource('documents').fetchBlob}
+                            />
+                          ) : (
+                            <DocumentDetail key={openDocumentPath} path={openDocumentPath} />
+                          )
+                        ) : openFile ? (
                           openFile.outsideIn ? (
                             <ProjectOutsideInEditor
                               key={`${openFile.source}:${openFile.path}`}
@@ -3714,7 +3552,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                               <NonTextFilePreview
                                 content={openFile.content}
                                 path={openFile.path}
-                                fetchBlob={fileSource.fetchBlob}
+                                fetchBlob={placeSource(openFile.source).fetchBlob}
                                 {...(openFile.size === undefined
                                   ? {}
                                   : { sizeBytes: openFile.size })}
@@ -3728,7 +3566,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                                     key={openFile.path}
                                     projectId={selected.id}
                                     path={openFile.path}
-                                    fetchBlob={fileSource.fetchBlob}
+                                    fetchBlob={placeSource('workspace').fetchBlob}
                                     onOpen={(p) => void focusFile(selected.id, p, 'workspace')}
                                   />
                                 )}

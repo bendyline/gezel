@@ -532,6 +532,10 @@
   container: task-detail / inline-size;
 }
 
+.task-detail summary {
+  cursor: pointer;
+}
+
 /* Task pane → Chat tab. Mirrors the gezel-chat-tab flex column so the
    timeline scrolls and the composer stays pinned at the bottom. */
 .task-detail-chat {

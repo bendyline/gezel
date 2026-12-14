@@ -1,19 +1,20 @@
-import type { InterestAreaId, UnifiedSearchResult } from '@bendyline/gezel';
+import type { UnifiedSearchResult } from '@bendyline/gezel';
 import type { SavedWork } from '../views/home/RecentWork.js';
-import { jobsFor } from './everyday-jobs.js';
 import { type SearchGroup, groupResults } from './search-nav.js';
 
-// Keep local matches inside the normal roving selection and keyboard order.
-export function everydayGroups(
+/**
+ * Search groups with the person's saved results first, as "Recent results",
+ * inside the normal roving selection and keyboard order. A saved file the
+ * search also found is listed once, among the saved results.
+ */
+export function savedResultGroups(
   query: string,
   results: UnifiedSearchResult[],
   saved: SavedWork[],
-  areas: InterestAreaId[],
   cap: number,
 ): SearchGroup[] {
   const words = query.toLowerCase().trim().split(/\s+/);
   const matches = (s: string) => words.every((w) => s.toLowerCase().includes(w));
-  const prefix: SearchGroup[] = [];
   const files: UnifiedSearchResult[] = [];
   if (query.trim().length >= 2) {
     for (const [i, row] of saved.entries()) {
@@ -41,22 +42,6 @@ export function everydayGroups(
       });
       if (files.length >= cap) break;
     }
-    if (files.length) prefix.push({ kind: 'file', label: 'Recent results', items: files });
-    const tasks = jobsFor(areas, query, 20)
-      .filter((j) => matches(j.title))
-      .slice(0, 3);
-    if (tasks.length)
-      prefix.push({
-        kind: 'task',
-        label: 'Quick tasks',
-        items: tasks.map((job) => ({
-          kind: 'task',
-          id: `brief:${job.title}`,
-          title: job.title,
-          subtitle: job.question,
-          score: 900,
-        })),
-      });
   }
   const rest = results.filter(
     (r) =>
@@ -68,5 +53,8 @@ export function everydayGroups(
           f.path === r.path,
       ),
   );
+  const prefix: SearchGroup[] = files.length
+    ? [{ kind: 'file', label: 'Recent results', items: files }]
+    : [];
   return [...prefix, ...groupResults(rest, { perGroupLimit: cap })];
 }

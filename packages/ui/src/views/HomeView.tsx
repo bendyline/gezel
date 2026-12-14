@@ -345,13 +345,7 @@ export function HomeView({
   }, [runProbe, provider]);
 
   const updateState = useUpdateState();
-  const banner =
-    updateState && (updateState.kind === 'ready' || updateState.kind === 'available') ? (
-      <details className="home-update">
-        <summary>Update available · {updateState.version}</summary>
-        <UpdateBanner state={updateState} platform={platform} />
-      </details>
-    ) : null;
+  const banner = <UpdateBanner state={updateState} platform={platform} />;
 
   // First run, confirmed by a terminal probe. The welcome's tools beat waits
   // for this, so a configured install never flashes a download offer.

@@ -33,8 +33,7 @@ export function hasPendingReview(text: string | null | undefined): boolean {
     return false;
   }
 }
-export const missingReviewMessage =
-  'Add a review that needs a reply in Customer Voice first, or choose Draft a reply.';
+export const missingReviewMessage = 'Add a review that needs a reply in Customer Voice first.';
 
 /** The book that drafts replies to Customer Voice reviews. */
 export const REVIEW_REPLY_BATCH_ID = 'review-reply-batch';

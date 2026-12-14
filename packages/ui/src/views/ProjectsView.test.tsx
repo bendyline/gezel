@@ -14,7 +14,7 @@ import {
   squisqEditorMock,
   squisqIntegrationMock,
 } from '../test-utils/projectDocumentMocks.js';
-import { chooseSection, showMoreSections } from '../test-utils/projectSections.js';
+import { chooseSection } from '../test-utils/projectSections.js';
 
 vi.mock('../api.js', () => ({ api: createMockApi() }));
 // The owner's view by default; a test of the builder's readouts turns it on.
@@ -55,6 +55,11 @@ vi.mock('../components/DocumentExport/index.js', () => ({
 vi.mock('../components/SquisqIntegration/index.js', () => squisqIntegrationMock);
 
 // ProjectsView's many heavy children — mock them out to focused stand-ins.
+vi.mock('./DocumentDetail.js', () => ({
+  DocumentDetail: ({ path }: { path: string }) => (
+    <div data-testid="document-detail" data-path={path} />
+  ),
+}));
 vi.mock('../components/transform/TransformToolbarButton.js', () => ({
   TransformToolbarButton: () => null,
 }));
@@ -74,6 +79,7 @@ vi.mock('../components/FileTree.js', () => ({
     onSelect,
     onRename,
     onDelete,
+    canModify,
     trailingForEntry,
     actionsForEntry,
   }: {
@@ -81,6 +87,7 @@ vi.mock('../components/FileTree.js', () => ({
     onSelect: (entry: { name: string; path: string; isDirectory: boolean }) => void;
     onRename?: (entry: { name: string; path: string; isDirectory: boolean }) => void;
     onDelete?: (entry: { name: string; path: string; isDirectory: boolean }) => void;
+    canModify?: (entry: { name: string; path: string; isDirectory: boolean }) => boolean;
     actionsForEntry?: (entry: { name: string; path: string; isDirectory: boolean }) => readonly {
       label: string;
       disabled?: boolean;
@@ -98,12 +105,12 @@ vi.mock('../components/FileTree.js', () => ({
           <button type="button" onClick={() => onSelect(entry)}>
             {entry.name}
           </button>
-          {onRename && (
+          {onRename && (canModify?.(entry) ?? true) && (
             <button type="button" onClick={() => onRename(entry)}>
               rename {entry.name}
             </button>
           )}
-          {onDelete && (
+          {onDelete && (canModify?.(entry) ?? true) && (
             <button type="button" onClick={() => onDelete(entry)}>
               delete {entry.name}
             </button>
@@ -157,6 +164,10 @@ vi.mock('../theme.js', () => ({ useEffectiveTheme: () => 'dark' }));
 
 const { ProjectsView } = await import('./ProjectsView.js');
 const { api } = await import('../api.js');
+// The Connections tab loads lazily. Loaded cold inside a test, its graph is
+// transformed while findBy's one second runs, which a loaded machine did not
+// always have. Collection has no clock; the tab then loads from the cache.
+await import('../components/ProjectConnectionsTab.js');
 
 // Workspace, Artifacts and Tools belong to code projects outside debug mode,
 // so the fixture these file-tab tests open is a codebase.
@@ -182,6 +193,8 @@ describe('ProjectsView', () => {
     window.localStorage.removeItem('gezel.projectOutputVisible:pj-alpha');
     window.localStorage.removeItem('gezel.projectFilesView:pj-alpha:workspace');
     window.localStorage.removeItem('gezel.projectFilesView:pj-alpha:artifacts');
+    window.localStorage.removeItem('gezel.projectFilesView:pj-alpha:files');
+    window.localStorage.removeItem('gezel.projectFilesHidden:pj-alpha:files');
     window.localStorage.removeItem('gezel:project-file-tree-width:v1');
     window.localStorage.removeItem('gezel:project-file-tree-collapsed:v1');
     vi.mocked(api.listProjects).mockResolvedValue({ projects: PROJECTS } as never);
@@ -1334,7 +1347,10 @@ describe('ProjectsView', () => {
 
     expect(await screen.findByText('Index ready')).toBeInTheDocument();
     expect(screen.getByText('1 issue')).toBeInTheDocument();
-    expect(screen.getByLabelText('1 indexing issue')).toHaveTextContent('1');
+    // The Workspace folder carries the project's total; the file, its own.
+    const badges = screen.getAllByLabelText('1 indexing issue');
+    expect(badges).toHaveLength(2);
+    for (const badge of badges) expect(badge).toHaveTextContent('1');
 
     fireEvent.click(screen.getByRole('button', { name: 'audit.md' }));
     const toggle = await screen.findByRole('button', {
@@ -1455,7 +1471,7 @@ describe('ProjectsView', () => {
     );
 
     fireEvent.click(within(tray).getByRole('radio', { name: 'All files by last modified' }));
-    expect(window.localStorage.getItem('gezel.projectFilesView:pj-alpha:workspace')).toBe(
+    expect(window.localStorage.getItem('gezel.projectFilesView:pj-alpha:files')).toBe(
       'flat-modified',
     );
     await waitFor(() => {
@@ -1473,17 +1489,17 @@ describe('ProjectsView', () => {
     });
   });
 
-  it('resizes the workspace file tree by dragging the grip and collapses it to a rail', async () => {
+  it('resizes the file tree by dragging the grip and collapses it to a rail', async () => {
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
     await chooseSection('Workspace');
 
     const layout = (
-      await screen.findByText('Workspace', { selector: '.file-tree-title-text' })
+      await screen.findByText('Files', { selector: '.file-tree-title-text' })
     ).closest('.project-files-layout') as HTMLElement;
     expect(layout.style.getPropertyValue('--file-tree-user-width')).toBe('240px');
 
-    const grip = screen.getByRole('separator', { name: 'Resize workspace files' });
+    const grip = screen.getByRole('separator', { name: 'Resize files' });
     fireEvent.mouseDown(grip, { clientX: 240 });
     fireEvent.mouseMove(window, { clientX: 360 });
     fireEvent.mouseUp(window);
@@ -1497,14 +1513,12 @@ describe('ProjectsView', () => {
     fireEvent.mouseUp(window);
 
     expect(window.localStorage.getItem('gezel:project-file-tree-collapsed:v1')).toBe('1');
-    expect(screen.queryByText('Workspace', { selector: '.file-tree-title-text' })).toBeNull();
+    expect(screen.queryByText('Files', { selector: '.file-tree-title-text' })).toBeNull();
     // The stored width survives the collapse, so expanding restores it.
     expect(window.localStorage.getItem('gezel:project-file-tree-width:v1')).toBe('360');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show Workspace files' }));
-    expect(
-      await screen.findByText('Workspace', { selector: '.file-tree-title-text' }),
-    ).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Show files' }));
+    expect(await screen.findByText('Files', { selector: '.file-tree-title-text' })).toBeVisible();
     expect(layout.style.getPropertyValue('--file-tree-user-width')).toBe('360px');
     expect(window.localStorage.getItem('gezel:project-file-tree-collapsed:v1')).toBe('0');
   });
@@ -1526,20 +1540,14 @@ describe('ProjectsView', () => {
       );
     });
     await screen.findByTestId('editor');
-    expect(screen.getByRole('button', { name: 'Show Artifacts files' })).toBeVisible();
-    expect(
-      screen.queryByText('Artifacts drawer', { selector: '.file-tree-title-text' }),
-    ).toBeNull();
+    expect(screen.getByRole('button', { name: 'Show files' })).toBeVisible();
+    expect(screen.queryByText('Files', { selector: '.file-tree-title-text' })).toBeNull();
     expect(window.localStorage.getItem('gezel:project-file-tree-collapsed:v1')).toBeNull();
 
-    await chooseSection('Workspace');
-    expect(
-      await screen.findByText('Workspace', { selector: '.file-tree-title-text' }),
-    ).toBeVisible();
+    // Leaving the Files tab ends the visit; coming back shows the tree.
+    await chooseSection('Ask');
     await chooseSection('Artifacts');
-    expect(
-      await screen.findByText('Artifacts drawer', { selector: '.file-tree-title-text' }),
-    ).toBeVisible();
+    expect(await screen.findByText('Files', { selector: '.file-tree-title-text' })).toBeVisible();
   });
 
   it('ranks the issue triage views by count and weighted criticality', async () => {
@@ -1582,19 +1590,15 @@ describe('ProjectsView', () => {
     const issueRows = screen
       .getAllByRole('button')
       .filter((b) => /many\.md|grave\.md/.test(b.textContent ?? ''));
-    expect(issueRows.map((b) => b.textContent?.trim().split(/\s/)[0])).toEqual([
-      'many.md',
-      'grave.md',
-    ]);
+    // A row reads its name, then the folder it is in ("many.mdWorkspace").
+    const rowName = (b: HTMLElement) => b.textContent?.match(/^(many|grave)\.md/)?.[0];
+    expect(issueRows.map(rowName)).toEqual(['many.md', 'grave.md']);
 
     fireEvent.click(within(tray).getByRole('radio', { name: 'Files by criticality' }));
     const scoredRows = screen
       .getAllByRole('button')
       .filter((b) => /many\.md|grave\.md/.test(b.textContent ?? ''));
-    expect(scoredRows.map((b) => b.textContent?.trim().split(/\s/)[0])).toEqual([
-      'grave.md',
-      'many.md',
-    ]);
+    expect(scoredRows.map(rowName)).toEqual(['grave.md', 'many.md']);
   });
 
   it('opens the file with the index pane when a triage row badge is clicked', async () => {
@@ -1707,11 +1711,16 @@ describe('ProjectsView', () => {
     await screen.findByTestId('project-chat');
     await chooseSection('Workspace');
     await screen.findByTestId('file-tree');
+    // The header's keys create in Artifacts, which is always writable.
+    const workspaceRow = () => screen.getByRole('button', { name: 'Workspace' }).parentElement!;
 
-    expect(screen.queryByRole('button', { name: 'New folder' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'New file' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'New file' })).toBeInTheDocument();
+    expect(within(workspaceRow()).queryByRole('button', { name: 'New file…' })).toBeNull();
+    expect(within(workspaceRow()).queryByRole('button', { name: 'New folder…' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'rename note.md' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'delete note.md' })).toBeNull();
+    // A place's own folder is never renamed or deleted.
+    expect(screen.queryByRole('button', { name: 'rename Workspace' })).toBeNull();
     readOnly.unmount();
 
     vi.mocked(api.getProject).mockResolvedValue({
@@ -1726,10 +1735,11 @@ describe('ProjectsView', () => {
     await chooseSection('Workspace');
     await screen.findByTestId('file-tree');
 
-    expect(screen.getByRole('button', { name: 'New folder' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'New file' })).toBeInTheDocument();
+    expect(within(workspaceRow()).getByRole('button', { name: 'New file…' })).toBeInTheDocument();
+    expect(within(workspaceRow()).getByRole('button', { name: 'New folder…' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'rename note.md' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'delete note.md' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'delete Workspace' })).toBeNull();
   });
 
   it('confirms before deleting an artifact instead of removing it on the first click', async () => {
@@ -2041,10 +2051,53 @@ describe('ProjectsView', () => {
     );
   });
 
-  it('shows only the three shared view modes on the artifacts tab', async () => {
+  describe('shared documents in Files', () => {
+    it('lists the library as a third top folder and opens a document in its own editor', async () => {
+      vi.mocked(api.listDocuments).mockResolvedValue({
+        files: [{ name: 'mission.md', path: 'mission.md', isDirectory: false }],
+        truncated: false,
+      } as never);
+      render(<ProjectsView forceProjectId="pj-alpha" />);
+      await screen.findByTestId('project-chat');
+      await chooseSection('Artifacts');
+
+      expect(await screen.findByRole('button', { name: 'Shared documents' })).toBeInTheDocument();
+      expect(api.listDocuments).toHaveBeenCalledWith('', true, { stats: true, hidden: false });
+      fireEvent.click(await screen.findByRole('button', { name: 'mission.md' }));
+      expect(await screen.findByTestId('document-detail')).toHaveAttribute(
+        'data-path',
+        'mission.md',
+      );
+      // The project's own file reads never see the library's paths.
+      expect(api.readProjectArtifact).not.toHaveBeenCalled();
+      expect(api.readProjectWorkspaceFile).not.toHaveBeenCalled();
+      // Its folder row offers New file and New folder; the folder itself is never renamed.
+      const libraryRow = screen.getByRole('button', { name: 'Shared documents' }).parentElement!;
+      expect(within(libraryRow).getByRole('button', { name: 'New file…' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'rename Shared documents' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'rename mission.md' })).toBeInTheDocument();
+    });
+
+    it('leaves the library out of its own project, whose Workspace it already is', async () => {
+      vi.mocked(api.getProject).mockResolvedValue({
+        id: 'shared',
+        name: 'Shared',
+        packages: [],
+        properties: { 'gezel.sharedLibrary': '1' },
+      } as never);
+      render(<ProjectsView forceProjectId="shared" />);
+      await screen.findByTestId('project-chat');
+      await chooseSection('Artifacts');
+      await screen.findByRole('button', { name: 'Artifacts' });
+      expect(screen.queryByRole('button', { name: 'Shared documents' })).toBeNull();
+      expect(api.listDocuments).not.toHaveBeenCalled();
+    });
+  });
+
+  it('shows only the three shared view modes when the tree has no workspace', async () => {
+    // A project that holds no code shows Artifacts alone, and artifacts carry no review issues.
     vi.mocked(api.getProject).mockResolvedValue({
       id: 'pj-alpha',
-      ...CODE_TYPE,
       name: 'Alpha',
       packages: [],
       managedWorkspaceWritePolicy: 'deny',
@@ -2054,6 +2107,8 @@ describe('ProjectsView', () => {
     await screen.findByTestId('project-chat');
     await chooseSection('Artifacts');
 
+    await screen.findByRole('button', { name: 'Artifacts' });
+    expect(screen.queryByRole('button', { name: 'Workspace' })).toBeNull();
     const tray = await screen.findByRole('radiogroup', { name: 'File list view' });
     const keys = within(tray).getAllByRole('radio');
     expect(keys).toHaveLength(3);
@@ -2216,7 +2271,6 @@ describe('ProjectsView', () => {
     await screen.findByTestId('project-chat');
 
     expect(screen.getByRole('tab', { name: 'Ask' })).toBeInTheDocument();
-    showMoreSections();
     expect(screen.getByRole('tab', { name: 'Connections' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument();
     for (const name of ['Overview', 'Tasks', 'Tools', 'Workspace', 'Artifacts', 'Village view']) {
@@ -2336,7 +2390,6 @@ describe('ProjectsView', () => {
       vi.mocked(api.getProject).mockResolvedValue(plain as never);
       render(<ProjectsView forceProjectId="pj-alpha" />);
       await screen.findByTestId('project-chat');
-      showMoreSections();
       const names = tabNames();
       for (const hidden of ['Tools', 'Workspace', 'Village view']) {
         expect(names.some((n) => n.includes(hidden))).toBe(false);
@@ -2376,7 +2429,8 @@ describe('ProjectsView', () => {
       await screen.findByTestId('project-chat');
       expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument();
       await chooseSection('Artifacts');
-      expect(screen.queryByRole('button', { name: 'My source files' })).not.toBeInTheDocument();
+      await screen.findByRole('button', { name: 'Artifacts' });
+      expect(screen.queryByRole('button', { name: 'Workspace' })).not.toBeInTheDocument();
       first.unmount();
 
       vi.mocked(api.getProject).mockResolvedValue({
@@ -2406,10 +2460,7 @@ describe('ProjectsView', () => {
       render(<ProjectsView forceProjectId="pj-alpha" />);
       await screen.findByTestId('project-chat');
       await chooseSection('Workspace');
-      showMoreSections();
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'My source files' })).toBeInTheDocument(),
-      );
+      expect(await screen.findByRole('button', { name: 'Workspace' })).toBeInTheDocument();
       expect(screen.getByRole('tab', { name: 'Tools' })).toBeInTheDocument();
       expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument();
     });
@@ -2423,7 +2474,8 @@ describe('ProjectsView', () => {
       await screen.findByTestId('project-chat');
       expect(screen.getByRole('tab', { name: 'Files' })).toBeInTheDocument();
       await chooseSection('Artifacts');
-      expect(screen.queryByRole('button', { name: 'My source files' })).not.toBeInTheDocument();
+      await screen.findByRole('button', { name: 'Artifacts' });
+      expect(screen.queryByRole('button', { name: 'Workspace' })).not.toBeInTheDocument();
     });
   });
 

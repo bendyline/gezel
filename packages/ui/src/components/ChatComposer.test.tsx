@@ -168,7 +168,7 @@ describe('ChatComposer keyboard hints', () => {
     );
   });
 
-  it('names the pinned AI destination and sends without asking again', async () => {
+  it('sends to a cloud model without asking again', async () => {
     vi.mocked(api.getChatSession).mockResolvedValue({
       providerName: 'openai',
       model: 'example',
@@ -183,7 +183,6 @@ describe('ChatComposer keyboard hints', () => {
           sessionId="session-1"
         />,
       );
-      expect(await screen.findByText('OpenAI · example · Your provider may charge')).toBeVisible();
       fireEvent.click(screen.getByRole('button', { name: 'Fill draft' }));
       pressSendShortcut();
       await waitFor(() => expect(api.sendToChatSession).toHaveBeenCalledTimes(1));

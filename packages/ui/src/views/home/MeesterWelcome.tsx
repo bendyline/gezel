@@ -7,10 +7,10 @@ import {
   interestArea,
 } from '@bendyline/gezel';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { EverydayJobs, ResumeDraft } from '../../components/EverydayJobs.js';
 import { GezelIcon } from '../../components/GezelIcon.js';
 import { InterestPicker } from '../../components/InterestPicker.js';
 import { ReportErrorLink } from '../../components/ReportErrorLink.js';
+import { ResumeDraft } from '../../components/ResumeDraft.js';
 import { queueComposerPrefill } from '../../components/composer-prefill.js';
 import {
   downloadPercent,
@@ -314,9 +314,6 @@ export function MeesterWelcome({
                 illustrator's two clients there. A typed one ends on a board the
                 crew fills in; a craftbook one arrives with its book (and its
                 sample) attached. See FIRST_PROJECTS and firstProjectsFor. */}
-            {interests.areas.length > 0 && capabilities.tasks && (
-              <EverydayJobs projectId={projectId} only={interests.areas} limit={2} />
-            )}
             {visibleFirsts.length > 0 && (
               <fieldset
                 className="meester-welcome-openers gz-tray"

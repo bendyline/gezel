@@ -22,7 +22,7 @@ import {
   taskPersonName,
 } from '@bendyline/gezel';
 import { EditorShell } from '@bendyline/squisq-editor-react';
-import { taskRecipients, useProcessing, workStatus } from '../components/ProcessingNotice.js';
+import { taskRecipients, useTaskStartCheck, workStatus } from '../components/task-start.js';
 import '@bendyline/squisq-editor-react/styles';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
@@ -185,7 +185,7 @@ export function TaskDetail({
   const activeStep = task.craftbook.steps.find((s) => s.id === task.activeStepId);
   const stepOwner = taskActiveAssignee(task);
   const ownerId = stepOwner.kind === 'gezel' ? stepOwner.gezelId : undefined;
-  const processing = useProcessing(gezels.find((g) => g.id === ownerId));
+  const processing = useTaskStartCheck(gezels.find((g) => g.id === ownerId));
   const checkRun = async () => {
     await descriptionAutosave.flush();
     await processing.check(await taskRecipients([task]));
@@ -623,6 +623,8 @@ export function TaskDetail({
   const systemOwner = systemOwnerId
     ? gezels.find((gezel) => gezel.id === systemOwnerId)
     : undefined;
+  // Drafts saved by the everyday-job briefs: a single plain step, nothing to
+  // review. The briefs are gone, but drafts they saved still wait on disks.
   const simpleBrief =
     task.craftbook.steps.length === 1 &&
     task.craftbook.steps[0]?.id === 'everyday-brief' &&
@@ -708,11 +710,6 @@ export function TaskDetail({
             </span>
           )}
           <h3>{task.title}</h3>
-          {ownerId &&
-            !scheduleHost &&
-            !isSystemJob &&
-            !['complete', 'canceled'].includes(effectiveStatus) &&
-            processing.notice}
         </div>
         <div className="task-detail-actions">
           <output className={`task-detail-status-badge status-${effectiveStatus}`}>

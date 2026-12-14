@@ -16,7 +16,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../../api.js';
 import { openAddFolder } from '../../components/AddFolderSheet.js';
 import { CatalogArtwork, catalogMarkProps } from '../../components/CatalogArtwork.js';
-import { EverydayJobs } from '../../components/EverydayJobs.js';
 import { GallerySearch } from '../../components/GallerySearch.js';
 import { GezelIcon } from '../../components/GezelIcon.js';
 import { GezelJsonEditor } from '../../components/GezelJsonEditor.js';
@@ -906,21 +905,6 @@ export function NewProjectDialog({
                     ))}
                   </nav>
                   <div className="gz-npd-gallery" role="radiogroup" aria-label="Project type">
-                    {!projectTypeQuery && (
-                      <details>
-                        <summary>Just one task? Use the default project</summary>
-                        <EverydayJobs
-                          onCreated={(task) => {
-                            onClose();
-                            window.dispatchEvent(
-                              new CustomEvent('gezel:open-tab', {
-                                detail: { kind: 'task', ref: task.ref },
-                              }),
-                            );
-                          }}
-                        />
-                      </details>
-                    )}
                     {visibleSections.map((section) => (
                       <section key={section.cat.id} className="gz-npd-section">
                         <div className="gz-npd-section-head">

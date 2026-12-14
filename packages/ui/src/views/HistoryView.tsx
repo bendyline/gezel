@@ -17,7 +17,6 @@ import {
   useState,
 } from 'react';
 import { api } from '../api.js';
-import { ReportResult } from '../components/ResultReport.js';
 import { ToolDiffBlock } from '../components/ToolDiffBlock.js';
 import { openTabAction, runNavActions } from '../components/nav-actions.js';
 import { useCompactLayout } from '../components/useCompactLayout.js';
@@ -692,23 +691,6 @@ function HistoryEventDetail({
           Open task and results
         </button>
       )}
-      {[
-        'document.created',
-        'document.updated',
-        'task.step.completed',
-        'tool.called',
-        'v1.chat.completion',
-      ].includes(entry.kind) && (
-        <ReportResult
-          kind={
-            entry.kind === 'v1.chat.completion'
-              ? 'answer'
-              : /image|video|audio/i.test(entry.summary)
-                ? 'media'
-                : 'file'
-          }
-        />
-      )}
     </article>
   );
 }
@@ -764,7 +746,6 @@ function HistorySessionDetail({
         <summary>Record ID</summary>
         <HistoryRecordReference id={entry.id} />
       </details>
-      <ReportResult />
     </article>
   );
 }

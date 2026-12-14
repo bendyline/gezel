@@ -14,7 +14,6 @@ import {
 import { Suspense, lazy, useEffect, useMemo, useReducer, useState } from 'react';
 import { api } from '../../api.js';
 import { CatalogArtwork } from '../../components/CatalogArtwork.js';
-import { EverydayJobs } from '../../components/EverydayJobs.js';
 import { navigateToTab } from '../../components/nav-actions.js';
 import { useInterests } from '../../components/useInterests.js';
 import { useShowWorkInProgressFeatures } from '../../components/useShowWorkInProgressFeatures.js';
@@ -141,7 +140,6 @@ export function MakeSomething({ projectId, projects }: { projectId: string; proj
           See all
         </button>
       </div>
-      <EverydayJobs projectId={projectId} />
       {failed ? (
         <output>
           Plans couldn’t be loaded.{' '}

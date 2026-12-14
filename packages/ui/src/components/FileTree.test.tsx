@@ -252,3 +252,36 @@ describe('FileTree reveal', () => {
     expect(scrolled).toHaveBeenCalled();
   });
 });
+
+describe('FileTree in a combined tree', () => {
+  const entries = [
+    { name: 'Artifacts', path: 'Artifacts', isDirectory: true },
+    { name: 'b.md', path: 'Artifacts/b.md', isDirectory: false },
+    { name: 'a.md', path: 'Artifacts/a.md', isDirectory: false },
+    { name: 'Workspace', path: 'Workspace', isDirectory: true },
+    { name: 'Shared documents', path: 'Shared documents', isDirectory: true },
+  ];
+  const labels = () =>
+    Array.from(document.querySelectorAll('.tree-label')).map((label) => label.textContent);
+
+  it('keeps the top folders in their order and sorts only beneath them', () => {
+    render(<FileTree entries={entries} onSelect={vi.fn()} sortMode="alpha" keepRootOrder />);
+    expect(labels()).toEqual(['Artifacts', 'a.md', 'b.md', 'Workspace', 'Shared documents']);
+  });
+
+  it('offers Rename and Delete only where a row may change', async () => {
+    const user = userEvent.setup();
+    render(
+      <FileTree
+        entries={entries}
+        onSelect={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        canModify={(entry) => entry.path.includes('/')}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Actions for Artifacts' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Actions for a.md' }));
+    expect(await screen.findByRole('menuitem', { name: 'Rename…' })).toBeInTheDocument();
+  });
+});

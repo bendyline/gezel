@@ -1,49 +1,94 @@
 import { describe, expect, it } from 'vitest';
-import { readableReportDrafts, redactReport, reportIssue } from './result-report.js';
-import { PortableStore } from './runtime/store.js';
-import { portableFixture } from './runtime/test-files.js';
-import { RESULT_REPORT_DRAFT_LIMIT, ResultReportSchema } from './schemas/result-report.js';
+import {
+  ResultReportLimitError,
+  readableResultReports,
+  redactReportNote,
+  resultReportIssue,
+  resultReportsOffered,
+  withResultReport,
+  withoutResultReport,
+} from './result-report.js';
+import { RESULT_REPORT_LIMIT, type ResultReport } from './schemas/result-report.js';
 
-describe('result reports', () => {
-  const draft = {
-    id: crypto.randomUUID(),
-    kind: 'answer',
-    reason: 'Privacy',
-    excerpt: 'A private note for Mia',
-  } as const;
-  it('only puts fixed options in the public issue link', () => {
-    const issue = reportIssue(draft);
-    const url = new URL(issue.url);
-    expect(url.origin + url.pathname).toBe('https://github.com/bendyline/gezel/issues/new');
-    expect(url.searchParams.get('body')).toBe(issue.body);
-    expect(url.searchParams.get('title')).toBe(issue.title);
-    expect(reportIssue({ ...draft, excerpt: 'different', id: crypto.randomUUID() })).toEqual(issue);
-    expect(ResultReportSchema.safeParse({ ...draft, credentials: 'secret' }).success).toBe(false);
-    expect(ResultReportSchema.safeParse({ ...draft, reason: 'Mia' }).success).toBe(false);
-    expect(redactReport('ask me@example.org token=xyz')).toBe('ask [email] [secret]');
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const AT = '2026-12-13T10:00:00.000Z';
+
+describe('resultReportsOffered', () => {
+  it('offers reports in store builds and in debug mode only', () => {
+    expect(resultReportsOffered({ distributionProfile: 'store' })).toBe(true);
+    expect(resultReportsOffered({ distributionProfile: 'standard', debugMode: true })).toBe(true);
+    expect(resultReportsOffered({ distributionProfile: 'standard' })).toBe(false);
+    expect(resultReportsOffered({})).toBe(false);
   });
-  it('keeps a draft through a restart and deletes it on request', async () => {
-    const { store, options } = portableFixture();
-    await store.ensureLayout();
-    await store.saveResultReportDrafts([draft]);
-    expect(await new PortableStore(options).resultReportDrafts()).toEqual([draft]);
-    await store.saveResultReportDrafts([]);
-    expect(await store.resultReportDrafts()).toEqual([]);
+});
+
+describe('resultReportIssue', () => {
+  it('carries only the fixed choices and the version', () => {
+    const issue = resultReportIssue({ kind: 'media', reason: 'Privacy' }, '1.26347.3');
+    expect(issue.title).toBe('Generated picture or media · Privacy');
+    expect(issue.body).toContain('Gezel 1.26347.3');
+    expect(issue.url).toContain('github.com/bendyline/gezel/issues/new');
   });
-  it('never lets a damaged or overfull file block saving and deleting', async () => {
-    const many = Array.from({ length: RESULT_REPORT_DRAFT_LIMIT + 5 }, () => ({
-      ...draft,
-      id: crypto.randomUUID(),
+
+  it('never takes a note, even one passed in by mistake', () => {
+    const issue = resultReportIssue({
+      kind: 'answer',
+      reason: 'Other',
+      excerpt: 'Mia in second grade',
+    } as ResultReport);
+    expect(issue.url).not.toContain('Mia');
+  });
+});
+
+describe('redactReportNote', () => {
+  it('takes out addresses, secrets and phone numbers', () => {
+    expect(redactReportNote('mail me@example.com, key sk-abc123 and call 555 123 4567')).toBe(
+      'mail [email], key [secret] and call [number]',
+    );
+  });
+});
+
+describe('saving reports', () => {
+  it('redacts, stamps and replaces an earlier copy', () => {
+    const first = withResultReport([], { id: id(1), kind: 'answer', reason: 'Other' }, AT);
+    const { reports, saved } = withResultReport(
+      first.reports,
+      { id: id(1), kind: 'answer', reason: 'Privacy', excerpt: 'from me@example.com' },
+      AT,
+    );
+    expect(reports).toEqual([saved]);
+    expect(saved).toEqual({
+      id: id(1),
+      kind: 'answer',
+      reason: 'Privacy',
+      excerpt: 'from [email]',
+      savedAt: AT,
+    });
+  });
+
+  it('refuses a new report past the limit but still updates one already saved', () => {
+    const full = Array.from({ length: RESULT_REPORT_LIMIT }, (_, n) => ({
+      id: id(n),
+      kind: 'file' as const,
+      reason: 'Other' as const,
     }));
-    const kept = readableReportDrafts([{ id: 'not-a-uuid' }, ...many]);
-    expect(kept).toEqual(many.slice(-RESULT_REPORT_DRAFT_LIMIT));
-    expect(readableReportDrafts({ drafts: many })).toEqual([]);
+    expect(() =>
+      withResultReport(full, { id: id(999), kind: 'file', reason: 'Other' }, AT),
+    ).toThrow(ResultReportLimitError);
+    expect(
+      withResultReport(full, { id: id(3), kind: 'file', reason: 'Privacy' }, AT).saved.reason,
+    ).toBe('Privacy');
+  });
 
-    const { store, files } = portableFixture();
-    await store.ensureLayout();
-    await files.write('result-report-drafts.json', new TextEncoder().encode('{not json'));
-    expect(await store.resultReportDrafts()).toEqual([]);
-    await store.saveResultReportDrafts([draft]);
-    expect(await store.resultReportDrafts()).toEqual([draft]);
+  it('deletes by id', () => {
+    const { reports } = withResultReport([], { id: id(1), kind: 'answer', reason: 'Other' }, AT);
+    expect(withoutResultReport(reports, id(1))).toEqual([]);
+  });
+
+  it('reads stored reports leniently', () => {
+    expect(
+      readableResultReports([{ id: id(1), kind: 'answer', reason: 'Other' }, { id: 'bad' }, 3]),
+    ).toEqual([{ id: id(1), kind: 'answer', reason: 'Other' }]);
+    expect(readableResultReports({ not: 'a list' })).toEqual([]);
   });
 });

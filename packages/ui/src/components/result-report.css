@@ -1,0 +1,72 @@
+/* "Report this result": the dialog and the saved-reports list in Settings. */
+.result-report-dialog {
+  width: min(32rem, calc(100vw - 24px));
+  max-height: calc(100dvh - var(--app-safe-top, 0px) - var(--app-safe-bottom, 0px) - 32px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  display: grid;
+  gap: 0.85rem;
+}
+.result-report-dialog :is(p, h2) {
+  margin: 0;
+}
+.result-report-field {
+  display: grid;
+  gap: 0.4rem;
+}
+.result-report-field textarea {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+}
+.result-report-reasons.gz-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.result-report-reasons > .gz-key {
+  flex: 1 1 9rem;
+  white-space: normal;
+}
+.result-report-preview {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+}
+.result-report-preview-body {
+  white-space: pre-line;
+  color: var(--text-muted);
+}
+.result-report-dialog .gz-dialog-actions {
+  flex-wrap: wrap;
+}
+.result-report-list ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.result-report-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.result-report-list-keys {
+  display: flex;
+  gap: 4px;
+}
+@media (any-pointer: coarse) {
+  .result-report-dialog .gz-key,
+  .result-report-list .gz-key,
+  .report-result {
+    min-height: 44px;
+  }
+}

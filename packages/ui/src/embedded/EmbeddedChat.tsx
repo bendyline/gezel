@@ -1,8 +1,13 @@
-import { useEffect, useState } from 'react';
-import { ProjectDetailView } from '../views/ProjectsView.js';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import '../surfaces.css';
 import { DocumentChat } from './DocumentChat.js';
 import type { DocumentFocus } from './document-focus.js';
+
+// Loaded like every other destination. Importing the view directly folded it
+// into a chunk shared with this one, which the route budget could not see.
+const ProjectDetailView = lazy(() =>
+  import('../views/ProjectsView.js').then((module) => ({ default: module.ProjectDetailView })),
+);
 
 /**
  * Chrome-free project surface used by external hosts (the VS Code
@@ -101,7 +106,9 @@ export function EmbeddedChat({
           </button>
         </div>
       )}
-      <ProjectDetailView projectId={projectId} compact={compact} />
+      <Suspense fallback={null}>
+        <ProjectDetailView projectId={projectId} compact={compact} />
+      </Suspense>
     </div>
   );
 }

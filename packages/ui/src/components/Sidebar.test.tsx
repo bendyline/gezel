@@ -76,6 +76,10 @@ const { api } = await import('../api.js');
 const { resetUpdateStateForTests } = await import('../update-state.js');
 const { consumeFocusSessionError } = await import('./pending-focus-session-error.js');
 const { setProjectListCollapsed } = await import('../views/projects/project-list-collapsed.js');
+// A drop loads the import helper lazily. Loaded cold inside a test, its graph
+// is transformed while waitFor's one second runs, which a loaded machine did
+// not always have. Collection has no clock; the drop then loads it from the cache.
+await import('./SquisqIntegration/document-import.js');
 
 const PROJECTS: Project[] = [
   { id: 'p1', name: 'Alpha' } as Project,

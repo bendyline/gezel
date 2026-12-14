@@ -33,11 +33,9 @@ import { apiErrorMessage } from '../../api-error.js';
 import { api } from '../../api.js';
 import { CatalogArtwork, catalogMarkProps } from '../../components/CatalogArtwork.js';
 import { CraftbookToolsetSetup } from '../../components/CraftbookToolsetSetup.js';
-import { EverydayJobs } from '../../components/EverydayJobs.js';
 import { GallerySearch } from '../../components/GallerySearch.js';
 import { GezelJsonEditor } from '../../components/GezelJsonEditor.js';
 import { MarkdownField } from '../../components/MarkdownField.js';
-import { useProcessing } from '../../components/ProcessingNotice.js';
 import {
   inputValuesFromLaunch,
   paramAlternativesMessage,
@@ -51,6 +49,7 @@ import {
   type CraftbookInputValue,
   EMPTY_INPUT_VALUE,
 } from '../../components/craftbook-input/CraftbookInputField.js';
+import { useTaskStartCheck } from '../../components/task-start.js';
 import { useInterests } from '../../components/useInterests.js';
 import { useShowWorkInProgressFeatures } from '../../components/useShowWorkInProgressFeatures.js';
 import { Dialog, Select } from '../../primitives/index.js';
@@ -639,7 +638,7 @@ export function NewTaskDialog({
         ? { kind: 'user' }
         : { kind: 'gezel', gezelId: resolvedAssigneeSel };
 
-  const processing = useProcessing(
+  const processing = useTaskStartCheck(
     assignee?.kind === 'gezel' ? gezels.find((g) => g.id === assignee.gezelId) : undefined,
   );
   const holdDraft = Boolean(processing.blocked && creationMode === 'one-time' && !composeMode);
@@ -800,9 +799,7 @@ export function NewTaskDialog({
       if (selectedBook) {
         const m = selectedBook.manifest;
         if (needsReviews) {
-          setError(
-            'This plan needs a Customer Voice project with saved reviews. Choose Draft a reply to paste a review.',
-          );
+          setError('This plan needs a Customer Voice project with saved reviews.');
           return;
         }
         if ((missingToolsets[m.id]?.length ?? 0) > 0) {
@@ -1321,16 +1318,6 @@ export function NewTaskDialog({
                     })}
                   </nav>
                   <div className="gz-npd-gallery" role="radiogroup" aria-label="Task type">
-                    {!composeMode && creationMode === 'one-time' && (
-                      <EverydayJobs
-                        projectId={projectId}
-                        query={query}
-                        onCreated={(task) => {
-                          void onCreated?.(task);
-                          onClose();
-                        }}
-                      />
-                    )}
                     {generalMatches && !composeMode && (
                       <section className="gz-npd-section">
                         <div className="gz-npd-section-head">
@@ -1518,23 +1505,7 @@ export function NewTaskDialog({
                     {!selectedBook && !pendingBook && (
                       <p className="gz-npd-brief-lede">{modeCopy.generalDescription}</p>
                     )}
-                    {needsReviews && (
-                      <>
-                        <p>
-                          For saved reviews, open a Customer Voice project. For one review, paste it
-                          into a draft.
-                        </p>
-                        <EverydayJobs
-                          projectId={projectId}
-                          query="reply"
-                          limit={1}
-                          onCreated={(task) => {
-                            void onCreated?.(task);
-                            onClose();
-                          }}
-                        />
-                      </>
-                    )}
+                    {needsReviews && <p>For saved reviews, open a Customer Voice project.</p>}
                     <div className="gz-npd-pane-form">
                       {composeMode && selectedBook ? (
                         <div className="gz-ntd-brief-from-message">
@@ -1746,7 +1717,6 @@ export function NewTaskDialog({
                     <p className="gz-npd-footnote gz-ntd-launch-hint">{pullHint}</p>
                   ) : (
                     <p className="gz-npd-footnote">
-                      {processing.notice}
                       {holdDraft
                         ? `Save your draft, then choose “${processing.blocked}” to continue.`
                         : needsReviews

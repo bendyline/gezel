@@ -4,7 +4,6 @@
  * buffered GET responses retry transient connection failures at most three
  * times with the original caller signal. Mutations and streams never retry.
  */
-import type { ResultReport } from '@bendyline/gezel';
 import { GezelApiError, describeTransportError } from './api-error.js';
 import { withReadTransportRetry } from './read-retry.js';
 export { GezelApiError, apiErrorMessage } from './api-error.js';
@@ -14,6 +13,8 @@ import type {
   ModelServerModelSettingsPatch,
   ModelServerProbe,
   ModelServerProbeStage,
+  ResultReport,
+  SaveResultReportRequest,
 } from '@bendyline/gezel';
 import type {
   AppToolCallResultRequest,
@@ -1205,11 +1206,24 @@ export class GezelClient {
     return this.request('POST', '/api/cache/warm', { sessionId });
   }
 
-  resultReportDrafts(): Promise<ResultReport[]> {
-    return this.request('GET', '/api/system/result-reports');
+  /** The person's saved result reports (Settings → Result reports). */
+  async listResultReports(): Promise<ResultReport[]> {
+    const { reports } = await this.request<{ reports: ResultReport[] }>(
+      'GET',
+      '/api/system/result-reports',
+    );
+    return reports;
   }
-  saveResultReportDrafts(drafts: ResultReport[]): Promise<{ ok: true }> {
-    return this.request('PUT', '/api/system/result-reports', { drafts });
+  /**
+   * Save one report, new or edited. The host redacts the note and stamps
+   * `savedAt`; a 409 means the person already keeps the most reports allowed.
+   */
+  saveResultReport(report: SaveResultReportRequest): Promise<ResultReport> {
+    const { id, ...rest } = report;
+    return this.request('PUT', `/api/system/result-reports/${encodeURIComponent(id)}`, rest);
+  }
+  deleteResultReport(id: string): Promise<{ ok: true }> {
+    return this.request('DELETE', `/api/system/result-reports/${encodeURIComponent(id)}`);
   }
 
   getConfig(): Promise<ConfigResponse> {

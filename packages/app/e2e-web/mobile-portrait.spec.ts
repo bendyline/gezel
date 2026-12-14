@@ -10,7 +10,7 @@ import {
   openProjectSection,
   openTab,
   openTask,
-  showMoreProjectSections,
+  revealProjectSection,
 } from './helpers/nav.js';
 
 test.use({
@@ -120,12 +120,11 @@ for (const profile of [
       await capture('chat-reply');
       await openProjectSection(page, 'workspace');
       await capture('project-workspace');
-      // 'map' is the Work tab, which opens on the Overview; Tools waits behind More.
-      await showMoreProjectSections(page);
+      // 'map' is the Work tab, which opens on the Overview; on a phone Tools
+      // usually waits in the tab row's "…" menu.
       for (const tab of ['packages', 'map']) {
-        const trigger = page.getByTestId(`project-tab-${tab}`);
-        if (await trigger.isVisible()) {
-          await trigger.click();
+        if (await revealProjectSection(page, tab)) {
+          await page.getByTestId(`project-tab-${tab}`).click();
           await capture(`project-${tab}`);
         }
       }

@@ -70,8 +70,6 @@ test.describe('desktop updates', () => {
     await expect(page.getByTestId('sidebar-notice-update-ready')).toContainText(
       'Update ready — quit to install',
     );
-    // Home folds the banner under a one-line disclosure.
-    await page.getByText('Update available · 1.26224.48', { exact: true }).click();
     await expect(page.getByTestId('update-banner')).toContainText(
       'install automatically after you quit Gezel completely',
     );

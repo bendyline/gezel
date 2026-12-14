@@ -12,8 +12,11 @@ import { shot } from './helpers/shot.js';
 const TABS = [
   { value: 'chat', name: 'ide-chat', desc: 'Project IDE — Chat tab (project-scoped conversation)' },
   { value: 'tasks', name: 'ide-tasks', desc: 'Project IDE — Tasks tab' },
-  { value: 'workspace', name: 'ide-workspace', desc: 'Project IDE — Workspace file browser' },
-  { value: 'artifacts', name: 'ide-artifacts', desc: 'Project IDE — Artifacts tab' },
+  {
+    value: 'files',
+    name: 'ide-files',
+    desc: 'Project IDE — Files tab: Artifacts, Workspace and Shared documents in one tree',
+  },
   {
     value: 'about',
     name: 'ide-about',

@@ -24,6 +24,7 @@ import { PROMPT_FOOTPRINT_POLICY, resolvePromptFootprint } from '../prompt-footp
 import type { BuiltInstructions } from '../prompt/instructions.js';
 import { outstandingSessionQuestion } from '../question-format.js';
 import { parseRemoteModelId, remoteChatFetch } from '../remote/index.js';
+import { ResultReportLimitError } from '../result-report.js';
 import { resolveRoleId, roleForMatching } from '../roles/index.js';
 import {
   type AnswerQuestionRequest,
@@ -42,7 +43,7 @@ import {
 } from '../schemas/mobile-provider.js';
 import type { PageLibraryLine } from '../schemas/page-library.js';
 import type { PromptDraftMeta } from '../schemas/prompt-draft.js';
-import { ReportDraftsSchema } from '../schemas/result-report.js';
+import { SaveResultReportRequestSchema } from '../schemas/result-report.js';
 import {
   OFFLINE_RUNTIME_CAPABILITIES,
   type RuntimeCapabilities,
@@ -651,6 +652,30 @@ export class PortableProductService {
       updatedAt: draft.updatedAt,
       ...(deleted ? { deleted: true } : {}),
     });
+  }
+  /** `/api/system/result-reports[/:id]`: the person's saved result reports. */
+  private async resultReportRoute(
+    method: string,
+    encodedId: string | undefined,
+    body: Record<string, unknown>,
+  ): Promise<Response> {
+    const id = encodedId === undefined ? undefined : decodeURIComponent(encodedId);
+    if (id === undefined && method === 'GET')
+      return json({ reports: await this.store.listResultReports() });
+    if (id !== undefined && method === 'PUT') {
+      const request = SaveResultReportRequestSchema.parse({ ...body, id });
+      try {
+        return json(await this.store.saveResultReport(request));
+      } catch (error) {
+        if (error instanceof ResultReportLimitError) throw new ProductError(error.message, 409);
+        throw error;
+      }
+    }
+    if (id !== undefined && method === 'DELETE') {
+      await this.store.deleteResultReport(id);
+      return json({ ok: true });
+    }
+    return json({ error: 'Unsupported method' }, 405);
   }
   private async session(id: string): Promise<ChatSession> {
     const pending = this.pendingSaves.get(id);
@@ -2742,14 +2767,8 @@ export class PortableProductService {
         'The conversation could not be saved. Retry saving it before making changes.',
         507,
       );
-    if (url.pathname === '/api/system/result-reports') {
-      if (method === 'GET') return json(await this.store.resultReportDrafts());
-      if (method === 'PUT') {
-        await this.store.saveResultReportDrafts(ReportDraftsSchema.parse(body.drafts));
-        return json({ ok: true });
-      }
-      return json({ error: 'Unsupported method' }, 405);
-    }
+    const reportRoute = /^\/api\/system\/result-reports(?:\/([^/]+))?$/.exec(url.pathname);
+    if (reportRoute) return this.resultReportRoute(method, reportRoute[1], body);
     if (resource === 'reminders' && !id && method === 'GET')
       return json({ reminders: await this.store.listReminders() });
     const questionResponse = await handlePortableQuestionRoute(
@@ -2804,6 +2823,8 @@ export class PortableProductService {
         hasOpenaiApiKey: false,
         hasAnthropicApiKey: false,
         hasGoogleAiApiKey: false,
+        // The phone apps ship through the app stores and answer to their review.
+        distributionProfile: 'store',
       });
     }
     if (resource === 'models' && method === 'GET')

@@ -16,9 +16,9 @@ import {
 } from 'react';
 import { api } from '../api.js';
 import { EmptyPlace } from '../components/EmptyPlace.js';
-import { taskRecipients, useProcessing, workStatus } from '../components/ProcessingNotice.js';
 import { TASK_STATUS_KEY_ORDER, TaskStatusKeys } from '../components/TaskStatusKeys.js';
 import { sameJson } from '../components/chat-timeline-helpers.js';
+import { taskRecipients, useTaskStartCheck, workStatus } from '../components/task-start.js';
 import { useCompactLayout } from '../components/useCompactLayout.js';
 import {
   ViewLocationScope,
@@ -160,7 +160,7 @@ function BulkTaskDetail({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const processing = useProcessing();
+  const processing = useTaskStartCheck();
   const includesChild = tasks.some((task) => task.parentTaskRef);
   const sharedStatus = tasks.every(
     (task) => taskEffectiveStatus(task) === taskEffectiveStatus(tasks[0]!),

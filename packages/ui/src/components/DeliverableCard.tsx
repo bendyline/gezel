@@ -16,7 +16,7 @@ import { formatAbsoluteTime, formatRelativeTime } from '../relative-time.js';
 import { DeliverableCover, hasTextCover } from './DeliverableCover.js';
 import { FileTypeIcon } from './FileTypeIcon.js';
 import { GezelIcon } from './GezelIcon.js';
-import { ReportResult } from './ResultReport.js';
+import { ReportResultButton } from './ReportResultButton.js';
 import { formatFileSize } from './file-view-modes.js';
 import { type SavedResultOpenOptions, navigateToTab, openSavedResult } from './nav-actions.js';
 import { noteResultOpened } from './result-opened.js';
@@ -82,6 +82,9 @@ type BridgeAction = (request: {
   path: string;
   suggestedName?: string;
 }) => Promise<{ ok: true } | { ok: false; error: string }>;
+
+/** Files a report calls "picture or media" rather than "file". */
+const MEDIA_FILE = /\.(png|jpe?g|webp|gif|svg|mp3|wav|m4a|mp4|mov|webm)$/i;
 
 export function DeliverableCard({
   taskRef,
@@ -460,9 +463,7 @@ export function DeliverableCard({
             Task history
           </button>
         )}
-        <ReportResult
-          kind={/\.(png|jpg|jpeg|webp|mp3|wav|mp4|mov|gif)$/i.test(name) ? 'media' : 'file'}
-        />
+        <ReportResultButton kind={MEDIA_FILE.test(name) ? 'media' : 'file'} />
       </details>
       {notice && <output>{notice}</output>}
       {error && (

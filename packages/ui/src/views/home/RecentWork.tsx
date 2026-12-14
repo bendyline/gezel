@@ -183,11 +183,11 @@ function isRunning(task: Task): boolean {
   return !task.cron && !task.nightShift && taskEffectiveStatus(task) === 'active';
 }
 
-export function RecentWork({ latest = false }: { latest?: boolean } = {}) {
+export function RecentWork() {
   const projectsRead = useApiRead('listProjects', []);
   const projects = projectsRead.data?.projects;
   const [items, setItems] = useState<SavedWork[] | null>(null);
-  const [limit, setLimit] = useState(latest ? 1 : pageSize);
+  const [limit, setLimit] = useState(pageSize);
   const [error, setError] = useState(false);
   const refresh = useRef<() => void>(() => {});
   useAllChatEvents(({ event }) => {
@@ -242,7 +242,6 @@ export function RecentWork({ latest = false }: { latest?: boolean } = {}) {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [limit, projects]);
-  if (latest && !items?.length) return null;
   const failed = error || (!projects && !!projectsRead.error);
   return (
     <div className="home-recent-work" aria-label="Recent work">
@@ -277,7 +276,7 @@ export function RecentWork({ latest = false }: { latest?: boolean } = {}) {
           editOptions={RECENT_WORK_OPEN}
         />
       ))}
-      {!latest && items && items.length > limit && (
+      {items && items.length > limit && (
         <button type="button" onClick={() => setLimit((n) => n + pageSize)}>
           Show older work
         </button>

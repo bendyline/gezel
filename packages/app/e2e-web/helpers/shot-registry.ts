@@ -50,8 +50,7 @@ export const SHOT_REGISTRY: Record<ShotArea, string[]> = {
   projects: [
     'ide-chat',
     'ide-tasks',
-    'ide-workspace',
-    'ide-artifacts',
+    'ide-files',
     'ide-about',
     'ide-compact',
     'ide-overview',

@@ -54,6 +54,42 @@
   white-space: nowrap;
 }
 
+/* A row that keeps whole labels: the tabs it cannot hold move into a menu
+   behind the "…" key that follows them. The key is flat like the tabs beside
+   it, with a wash on hover and while its menu is open. */
+.fitted-tabs-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.fitted-tabs-row > .fitted-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.fitted-tabs-more {
+  flex: none;
+  color: var(--text-muted);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.fitted-tabs-more:hover,
+.fitted-tabs-more[data-state="open"] {
+  color: var(--text);
+  background: color-mix(in srgb, var(--wash-tint) 14%, transparent);
+}
+
+/* Sized like the tab icons, so the dots grow with the text. */
+.fitted-tabs-more > svg {
+  display: block;
+  width: 1.2em;
+  height: 1.2em;
+}
+
 /* A tab that carries a menu of its choices (the project Views tab). The
    chevron is decorative and sits in the label faces the probe measures; the
    anchor is the inert span the menu positions against, laid along the tab's

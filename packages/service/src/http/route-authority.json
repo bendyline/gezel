@@ -29,6 +29,7 @@
   "ALL /api/questions/:id/answer": "owner container",
   "ALL /api/system/memory/usage": "owner container",
   "ALL /api/system/result-reports": "owner container",
+  "ALL /api/system/result-reports/*": "owner container",
   "ALL /api/vscode-setup/*": "owner",
   "ALL /events/*": "owner container",
   "DELETE /api/accounts/:id": "owner container",
@@ -114,6 +115,7 @@
   "DELETE /api/sessions/:id": "owner container",
   "DELETE /api/sessions/:id/queue/:queueId": "owner container",
   "DELETE /api/system-toolsets/:toolsetId/install": "owner container",
+  "DELETE /api/system/result-reports/:id": "owner container",
   "DELETE /api/video-gen/models/:id": "owner container",
   "DELETE /api/video-gen/pulls/:id": "owner container",
   "DELETE /api/vscode-setup": "owner",
@@ -882,7 +884,7 @@
   "PUT /api/projects/:projectId/scripts/source": "owner worker coordinator container",
   "PUT /api/projects/:projectId/tasks/:num/craftbook/document": "owner worker coordinator container",
   "PUT /api/scripts/user/source": "owner container",
-  "PUT /api/system/result-reports": "owner container",
+  "PUT /api/system/result-reports/:id": "owner container",
   "PUT /api/toolset/:id/config": "owner container",
   "PUT /api/vscode-setup": "owner"
 }

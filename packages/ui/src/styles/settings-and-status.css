@@ -414,6 +414,12 @@
   align-self: stretch;
 }
 
+/* A text input whose value runs long (a server address, a path) fills its
+   field, so the end of what was typed stays in view. */
+.gz-setting-fill > input {
+  align-self: stretch;
+}
+
 /* A field naming a group is a <fieldset>; it carries no border of its own. */
 fieldset:is(.gz-setting, .gz-setting-options) {
   min-inline-size: 0;

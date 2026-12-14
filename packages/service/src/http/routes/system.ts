@@ -1,4 +1,3 @@
-import { ReportDraftsSchema } from '@bendyline/gezel';
 import { systemMemoryRoutes, systemMemoryUsageProxy } from './system-memory.js';
 export { systemMemoryRoutes } from './system-memory.js';
 import { delimiter, dirname } from 'node:path';
@@ -18,6 +17,8 @@ import {
   ModelDownloadPreflightResponseSchema,
   PNPM_MANAGED_TREE_EXEC_CONFIG,
   PerfSnapshotSchema,
+  ResultReportLimitError,
+  SaveResultReportRequestSchema,
   SystemDiagnosticsSchema,
   type SystemHomeInfo,
   SystemHomeInfoSchema,
@@ -72,11 +73,24 @@ const log = createLogger('http');
 export function systemRoutes(ctx: ServiceContext): Hono {
   const app = new Hono();
 
-  // Saved reports are the person's private notes: the app's own credential only.
+  // Saved reports hold the person's private notes: the app's own credential only.
   app.use('/result-reports', requireFirstParty());
-  app.get('/result-reports', async (c) => c.json(await ctx.store.resultReportDrafts()));
-  app.put('/result-reports', async (c) => {
-    await ctx.store.saveResultReportDrafts(ReportDraftsSchema.parse((await c.req.json()).drafts));
+  app.use('/result-reports/*', requireFirstParty());
+  app.get('/result-reports', async (c) => c.json({ reports: await ctx.store.listResultReports() }));
+  app.put('/result-reports/:id', async (c) => {
+    const request = SaveResultReportRequestSchema.parse({
+      ...(await c.req.json()),
+      id: c.req.param('id'),
+    });
+    try {
+      return c.json(await ctx.store.saveResultReport(request));
+    } catch (error) {
+      if (error instanceof ResultReportLimitError) return c.json({ error: error.message }, 409);
+      throw error;
+    }
+  });
+  app.delete('/result-reports/:id', async (c) => {
+    await ctx.store.deleteResultReport(c.req.param('id'));
     return c.json({ ok: true });
   });
   app.use('/memory/usage', systemMemoryUsageProxy(ctx));

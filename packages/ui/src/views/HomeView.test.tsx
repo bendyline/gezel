@@ -793,8 +793,7 @@ describe('HomeView', () => {
     expect(document.querySelector('.home-workshop-rail')).not.toBeInTheDocument();
   });
 
-  it('puts a pending question ahead of starters on the conversation', async () => {
-    onboard(true);
+  it('tracks pending questions without rendering an approval rail card', async () => {
     vi.mocked(api.listQuestions).mockResolvedValue({
       questions: [
         {
@@ -812,8 +811,7 @@ describe('HomeView', () => {
       expect(screen.getByText('1 waiting on you')).toBeInTheDocument();
     });
     expect(screen.queryByText('Awaiting your nod')).not.toBeInTheDocument();
-    expect(await screen.findByText('Run npx tsx to check the frame timing?')).toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Quick tasks' })).toBeNull();
+    expect(screen.queryByText('Run npx tsx to check the frame timing?')).not.toBeInTheDocument();
   });
 
   // The chip looked like a button and did nothing; the only way to the

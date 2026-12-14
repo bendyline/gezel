@@ -1673,6 +1673,10 @@ a.license-button:hover {
   gap: 0.6rem;
 }
 
+.new-gezel-form summary {
+  cursor: pointer;
+}
+
 .new-gezel-gender-field select {
   margin-left: 0.5rem;
 }

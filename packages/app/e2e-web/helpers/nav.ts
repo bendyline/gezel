@@ -83,35 +83,46 @@ export async function openProject(page: Page, projectId: string): Promise<void> 
 }
 
 /**
- * Open an open project's section by its tab value. Work, Files and Ask show
- * at rest and the other sections sit behind the More key; `workspace` and
- * `artifacts` are the two halves of Files ("My source files" and "Results").
+ * Open an open project's section by its tab value. Sections the tab row has
+ * no room for wait in its "…" menu; `workspace` and `artifacts` are the two
+ * top folders of the Files tab's one tree, so either opens Files.
  */
 export async function openProjectSection(page: Page, value: string): Promise<void> {
   await expect(page.getByTestId('project-tab-chat')).toBeVisible({ timeout: 15_000 });
   if (value === 'workspace' || value === 'artifacts') {
-    await page.getByTestId(/^project-tab-(workspace|artifacts)$/).click();
-    await page
-      .getByRole('button', {
-        name: value === 'artifacts' ? 'Results' : 'My source files',
-        exact: true,
-      })
-      .filter({ visible: true })
-      .click();
+    await page.getByTestId('project-tab-files').click();
+    await expect(
+      page
+        .locator('.file-tree')
+        .getByRole('button', {
+          name: value === 'artifacts' ? 'Artifacts' : 'Workspace',
+          exact: true,
+        })
+        .first(),
+    ).toBeVisible();
     return;
   }
-  const tab = page.getByTestId(`project-tab-${value}`);
-  if (!(await tab.isVisible())) await showMoreProjectSections(page);
-  await tab.click();
+  await revealProjectSection(page, value);
+  await page.getByTestId(`project-tab-${value}`).click();
 }
 
-/** Unfold the project sections behind the More key, if any are folded. */
-export async function showMoreProjectSections(page: Page): Promise<void> {
+/**
+ * Makes a project section clickable: its tab, or its entry in the tab row's
+ * "…" menu when the row has no room for it (both carry the same test id).
+ * False when the project does not show that section at all.
+ */
+export async function revealProjectSection(page: Page, value: string): Promise<boolean> {
+  const target = page.getByTestId(`project-tab-${value}`);
+  if (await target.isVisible()) return true;
   const more = page
     .locator('.project-section-tabs')
     .filter({ visible: true })
-    .getByRole('button', { name: 'More', exact: true });
-  if (await more.isVisible()) await more.click();
+    .getByRole('button', { name: 'More sections', exact: true });
+  if (!(await more.isVisible())) return false;
+  await more.click();
+  if (await target.isVisible()) return true;
+  await page.keyboard.press('Escape');
+  return false;
 }
 
 export async function openGezel(page: Page, gezelId: string): Promise<void> {
