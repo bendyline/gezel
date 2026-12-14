@@ -1,3 +1,5 @@
+## @bendyline/gezel [1.3.11](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel%401.3.10...%40bendyline%2Fgezel%401.3.11) (2026-12-14)
+
 ## @bendyline/gezel [1.3.10](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel%401.3.9...%40bendyline%2Fgezel%401.3.10) (2026-12-11)
 
 ## @bendyline/gezel [1.3.9](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel%401.3.8...%40bendyline%2Fgezel%401.3.9) (2026-12-05)
