@@ -2405,10 +2405,10 @@ only while that tab is open. It does not get a row of its own above the
 content. It keeps a fixed width so the tabs after it stay put when the choice
 changes; a long value ends in an ellipsis.
 
-**Project sections keep their names.** Work leads to the board or the
-project's main view. Files switches among the permitted locations. Ask
-brings the conversation back. Every other section the project shows follows
-them in the row; there is no More or Less key. A project's own named view
+**Project sections keep their names.** Chat comes first and brings the
+conversation back. Work leads to the board or the project's main view.
+Files switches among the permitted locations. Every other section the
+project shows follows them in the row; there is no More or Less key. A project's own named view
 can retain its title. When the row has no room for every tab (a phone, a
 narrow window, large text), the tabs that do not fit move, in order, into a
 menu behind a flat "…" key at the end of the row ("More sections"). The

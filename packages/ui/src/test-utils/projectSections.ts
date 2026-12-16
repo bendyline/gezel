@@ -7,7 +7,7 @@ import { fireEvent, screen } from '@testing-library/react';
  * out, so no tab folds into the "…" menu here.
  */
 export async function chooseSection(name: string): Promise<void> {
-  await screen.findByRole('tab', { name: 'Ask' });
+  await screen.findByRole('tab', { name: 'Chat' });
   fireEvent.click(
     screen.getByRole('tab', {
       name: name === 'Artifacts' || name === 'Workspace' ? 'Files' : name,
