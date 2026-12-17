@@ -140,8 +140,6 @@
 
 .app-sidebar-group-label {
   font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   font-weight: 600;
   color: var(--text-muted);
 }

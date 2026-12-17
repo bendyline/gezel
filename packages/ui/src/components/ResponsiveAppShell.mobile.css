@@ -42,10 +42,6 @@
   padding-inline: 4px;
   flex-wrap: wrap;
 }
-.responsive-app-shell[data-compact="true"] .app-sidebar-group-label {
-  text-transform: none;
-  letter-spacing: normal;
-}
 .responsive-app-shell[data-compact="true"] .app-sidebar-item {
   padding-inline: 6px;
   gap: 6px;

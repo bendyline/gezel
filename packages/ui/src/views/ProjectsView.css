@@ -41,11 +41,7 @@
   display: none;
 }
 
-.project-view.is-compact .area-toolbar-toggle {
-  display: none;
-}
-
-.project-view.is-compact .area-toolbar-btn,
+.project-view.is-compact .project-list-toolbar .gz-key,
 .project-view.is-compact .project-rail-name,
 .project-list-back {
   min-height: 44px;

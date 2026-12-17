@@ -208,10 +208,6 @@ import {
   loadProjectFile,
   prepareProjectOutsideInDocument,
 } from './projects/project-file-opening.js';
-import {
-  setProjectListCollapsed,
-  useProjectListCollapsed,
-} from './projects/project-list-collapsed.js';
 import { formatPreviewComplaint, formatPreviewLog } from './projects/project-preview-log.js';
 import {
   type FileTab,
@@ -581,9 +577,6 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     },
   });
   const queueViewsRequest = projectViews.queueRequest;
-  // Shared with the navigation rail, which folds while this list is open.
-  const sidebarCollapsed = useProjectListCollapsed();
-  const sidebarIsCollapsed = sidebarCollapsed && !effectiveCompact;
   const filesOpen = tab === 'files';
   // A file that arrives from a link elsewhere (a chat reference, the night
   // shift report, a search hit) is what the person came to read, so its tab
@@ -2404,30 +2397,20 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
             className={`project-rail-name${selected?.id === p.id ? ' active' : ''}`}
             onClick={() => handleProjectRowClick(p.id)}
             title={p.name}
-            aria-label={sidebarIsCollapsed ? p.name : undefined}
           >
             <ProjectIcon project={p} size={18} className="project-rail-mark" />
-            {!sidebarIsCollapsed && (
-              <>
-                <span className="project-rail-label">{p.name}</span>
-                {p.storageScope === 'machine-shared' && (
-                  <span
-                    className="machine-shared-badge"
-                    title="Shared with accounts on this machine"
-                  >
-                    Shared
-                  </span>
-                )}
-              </>
+            <span className="project-rail-label">{p.name}</span>
+            {p.storageScope === 'machine-shared' && (
+              <span className="machine-shared-badge" title="Shared with accounts on this machine">
+                Shared
+              </span>
             )}
           </button>
-          {!sidebarIsCollapsed && (
-            <ProjectActionsMenu
-              project={p}
-              onDeleted={() => void refresh()}
-              onChanged={() => void refresh()}
-            />
-          )}
+          <ProjectActionsMenu
+            project={p}
+            onDeleted={() => void refresh()}
+            onChanged={() => void refresh()}
+          />
         </li>
       </ProjectContextMenu>
     ));
@@ -2455,7 +2438,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
   return (
     <div
       ref={containerRef}
-      className={`two-col project-view${showProjectList ? ' showing-project-list' : ''}${sidebarIsCollapsed && !detailOnly ? ' sidebar-collapsed' : ''}${detailOnly ? ' detail-only' : ''}${effectiveCompact ? ' is-compact' : ''}`}
+      className={`two-col project-view${showProjectList ? ' showing-project-list' : ''}${detailOnly ? ' detail-only' : ''}${effectiveCompact ? ' is-compact' : ''}`}
     >
       {!detailOnly && (
         <NewProjectDialog
@@ -2507,54 +2490,28 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
         />
       )}
       {!detailOnly && (
-        <aside className={`side${sidebarIsCollapsed ? ' collapsed' : ''}`}>
-          <div className="area-toolbar">
-            {!sidebarIsCollapsed && (
-              <button
-                type="button"
-                className="area-toolbar-btn"
-                onClick={() => setCreateMode('crew')}
-              >
-                + New project
-              </button>
-            )}
-            <button
-              type="button"
-              className="area-toolbar-toggle"
-              onClick={() => setProjectListCollapsed(!sidebarCollapsed)}
-              title={sidebarIsCollapsed ? 'Expand project list' : 'Collapse project list'}
-              aria-label={sidebarIsCollapsed ? 'Expand project list' : 'Collapse project list'}
-            >
-              {sidebarIsCollapsed ? '›' : '‹'}
+        <aside className="side">
+          <div
+            className="gz-key-strip project-list-toolbar"
+            // biome-ignore lint/a11y/useSemanticElements: a strip of keys, not a form; <fieldset> would bring a legend and form-group styling.
+            role="group"
+            aria-label="Projects"
+          >
+            <button type="button" className="gz-key" onClick={() => setCreateMode('crew')}>
+              New project
             </button>
           </div>
-          {sidebarIsCollapsed && (
-            <div className="new-row collapsed-create-row" aria-label="Create">
-              <button
-                type="button"
-                className="collapsed-create-btn"
-                onClick={() => setCreateMode('crew')}
-                title="New project"
-                aria-label="New project"
-              >
-                <span className="collapsed-create-symbol" aria-hidden="true">
-                  +
-                </span>
-                <span className="collapsed-create-label">Project</span>
-              </button>
-            </div>
-          )}
           <ul>{renderProjectRailRows(activeProjects, false)}</ul>
           {archivedProjects.length > 0 && (
             <section
-              className={`project-archive-section${sidebarIsCollapsed ? ' is-collapsed' : ''}`}
+              className="project-archive-section"
               aria-labelledby="archived-projects-heading"
             >
               <h3 id="archived-projects-heading">Archived projects</h3>
               <ul>{renderProjectRailRows(archivedProjects, true)}</ul>
             </section>
           )}
-          {error && !sidebarIsCollapsed && <p className="error">{error}</p>}
+          {error && <p className="error">{error}</p>}
         </aside>
       )}
       <section className="main" hidden={showProjectList}>
@@ -2566,7 +2523,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
           />
         ) : selected ? (
           <>
-            {error && (detailOnly || sidebarIsCollapsed) && (
+            {error && detailOnly && (
               <p className="error" role="alert">
                 {error}
               </p>
