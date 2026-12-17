@@ -42,12 +42,22 @@ const mlxOut = join(root, 'packages', 'core', 'src', 'native', 'mlx-model-suppor
  * drops out by itself on the native bump that brings support.
  */
 const LLAMA_REVISIONS = [
+  // v1.2.0 renamed Kolibri to Bienenelfe (#34301): one loader, both names
+  // still accepted, so a 1.1 file converted under either name is guarded.
   {
     architecture: 'kolibri1',
     key: 'attention.indexer.top_k',
     reads: 'LLM_KV_ATTENTION_INDEXER_TOP_K',
-    source: 'src/models/kolibri1.cpp',
+    source: 'src/models/bienenelfe1.cpp',
     model: 'Kolibri 1.1',
+    upstream: 'https://github.com/ggml-org/llama.cpp/pull/32891',
+  },
+  {
+    architecture: 'bienenelfe1',
+    key: 'attention.indexer.top_k',
+    reads: 'LLM_KV_ATTENTION_INDEXER_TOP_K',
+    source: 'src/models/bienenelfe1.cpp',
+    model: 'Bienenelfe 1.1 (Kolibri 1.1)',
     upstream: 'https://github.com/ggml-org/llama.cpp/pull/32891',
   },
   {

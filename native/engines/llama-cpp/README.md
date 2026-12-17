@@ -22,8 +22,9 @@ that. Metal cannot, so the scheduler moved all 48 attention calls per token to
 the CPU: 98 graph splits instead of 2, and on an M5 Max decode fell from 47 to
 18 tok/s. The patch folds the bias into the mask, as v1.1.0 did, whenever the
 device refuses the op, keeping flash attention on the GPU. CPU and CUDA run the
-indexed bias natively and are unaffected. Remove it when upstream restores the
-check (look for `ggml_backend_dev_supports_op` near
+indexed bias natively and are unaffected. Still needed at v1.2.0, whose Metal
+backend still refuses any flash attention with a bias. Remove it when upstream
+restores the check (look for `ggml_backend_dev_supports_op` near
 `ggml_flash_attn_ext_set_bias` in `src/llama-graph.cpp`).
 
 `patches/muse-runtime.patch`: v0.4.0 parses Muse's analysis channel but omits its thinking
@@ -55,7 +56,8 @@ present and not lazy, so a return to a lazy grammar fails the build and sends
 you back to the forcing hunk. The `reasoning-budget.cpp` hunk was rebased onto
 the new `common_trie::symbol` matcher. Upstream's `test-chat`,
 `test-reasoning-budget` and `test-json-schema-to-grammar` pass with it at
-v1.1.1, which left the Muse parser and the reasoning-budget sampler untouched.
+v1.2.0, which, like v1.1.1, left the Muse parser and the reasoning-budget
+sampler untouched.
 `test-chat` pins both forced headers (plain chat and tool turns) and parses a
 reply cut off mid-sentence. It changes inference executables and does not
 require a desktop installer.
@@ -241,9 +243,13 @@ uses this.
 - **CUDA backend**: CUDA Toolkit 12.x (`nvcc` on PATH). Linux: `apt
   install nvidia-cuda-toolkit` or the CUDA Network Repo. Windows: the
   NVIDIA installer.
-- **Vulkan backend**: Vulkan SDK. Linux apt: `libvulkan-dev
-  glslang-tools`. Fedora: `vulkan-devel`. Windows: LunarG installer
-  (sets `VULKAN_SDK` env var).
+- **Vulkan backend**: the Vulkan headers and loader. Linux apt:
+  `libvulkan-dev`. Fedora: `vulkan-devel`. Windows: LunarG installer
+  (sets `VULKAN_SDK` env var). Since v1.2.0 the backend compiles its shaders
+  at run time with shaderc, which the configure step downloads (pinned by
+  SHA-256 in `ggml/src/ggml-vulkan/cmake/shaderc/sources.json`) and builds
+  with glslang and SPIRV-Tools, so `glslc` is no longer needed but the
+  configure needs network access and Python 3.
 - **ROCm backend** (x64 only): AMD's ROCm SDK wheels in a venv, then
   `rocm-sdk init` and `ROCM_PATH`/`HIP_PATH=$(rocm-sdk path --root)`:
 

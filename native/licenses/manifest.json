@@ -2,13 +2,18 @@
   "schemaVersion": 1,
   "engines": {
     "ds4": {
-      "tag": "main-2026-11-03",
-      "commit": "b3f50180ec2c7324892be1f50bc83555ccb8d5e7",
-      "files": ["LICENSE-ds4-MIT.txt", "LICENSE-ds4-rax-BSD-3-Clause.txt", "LICENSE-yarn-MIT.txt"]
+      "tag": "main-2026-12-16",
+      "commit": "f9d70f7b2b962523c4d93624d1ff1651153031df",
+      "files": [
+        "LICENSE-ds4-MIT.txt",
+        "LICENSE-ds4-rax-BSD-3-Clause.txt",
+        "LICENSE-yarn-MIT.txt",
+        "LICENSE-ds4-iris-MIT.txt"
+      ]
     },
     "llama-cpp": {
-      "tag": "v1.1.1",
-      "commit": "1579b02545274244eb159d204218d8dfab37baf0",
+      "tag": "v1.2.0",
+      "commit": "7b923e60af99239b876f33c192b736623ab573cf",
       "files": [
         "LICENSE-ggml-MIT.txt",
         "LICENSE-yarn-MIT.txt",
@@ -21,6 +26,11 @@
         "LICENSE-llama-cpp-rotate-bits-MIT.txt",
         "LICENSE-llama-cpp-unicode-data-Unicode-3.0.txt",
         "LICENSE-llama-cpp-openvino-APACHE.txt",
+        "LICENSE-llama-cpp-wuffs-Apache-2.0-OR-MIT.txt",
+        "LICENSE-llama-cpp-shaderc-APACHE.txt",
+        "LICENSE-llama-cpp-glslang.txt",
+        "LICENSE-llama-cpp-spirv-tools-APACHE.txt",
+        "LICENSE-llama-cpp-spirv-headers-MIT.txt",
         "LICENSE-nvidia-cub-BSD-3-Clause.txt",
         "LICENSE-vulkan-headers-Apache-2.0-OR-MIT.txt",
         "LICENSE-vulkan-loader-APACHE.txt",
@@ -28,8 +38,8 @@
       ]
     },
     "sd-cpp": {
-      "tag": "master-1050-58bb3c1",
-      "commit": "58bb3c1b1cd4749e94e39f537e9adfce295dcaee",
+      "tag": "master-1254-25168e5",
+      "commit": "25168e5e7ed004ebe3de90a877b0b1bd98217a91",
       "files": [
         "LICENSE-stable-diffusion-cpp-MIT.txt",
         "LICENSE-ggml-MIT.txt",
@@ -53,6 +63,7 @@
         "LICENSE-stable-diffusion-cpp-sageattention-APACHE.txt",
         "LICENSE-nvidia-cub-BSD-3-Clause.txt",
         "LICENSE-nvidia-cutlass-BSD-3-Clause.txt",
+        "LICENSE-stable-diffusion-cpp-flash-attention-BSD-3-Clause.txt",
         "LICENSE-vulkan-headers-Apache-2.0-OR-MIT.txt",
         "LICENSE-vulkan-loader-APACHE.txt",
         "LICENSE-vulkan-loader-cjson-MIT.txt"

@@ -531,7 +531,7 @@ describe('readGgufSummary', () => {
     ]);
   });
 
-  it('needs a unified KV cache only for kolibri1 with sparse attention', () => {
+  it('needs a unified KV cache only for kolibri1/bienenelfe1 with sparse attention', () => {
     const write = (name: string, arch: string, indexer: boolean) => {
       const builder = new GgufBuilder()
         .header(3, 0n)
@@ -546,6 +546,7 @@ describe('readGgufSummary', () => {
     expect(kolibri11.indexerTopK).toBe(2048);
     expect(ggufRequiresUnifiedKv(kolibri11)).toBe(true);
     expect(ggufRequiresUnifiedKv(write('kolibri1.gguf', 'kolibri1', false))).toBe(false);
+    expect(ggufRequiresUnifiedKv(write('bienenelfe11.gguf', 'bienenelfe1', true))).toBe(true);
     expect(ggufRequiresUnifiedKv(write('other.gguf', 'glm-dsa', true))).toBe(false);
   });
 });

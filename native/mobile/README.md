@@ -225,7 +225,7 @@ descriptor remains with the engine until unload. No API here provides downloads,
 filesystem tools, network access, or script execution.
 
 Build choices follow the pinned upstream's
-[`build-xcframework.sh`](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/build-xcframework.sh) and
-[`docs/android.md`](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/docs/android.md),
+[`build-xcframework.sh`](https://github.com/ggml-org/llama.cpp/blob/7b923e60af99239b876f33c192b736623ab573cf/build-xcframework.sh) and
+[`docs/android.md`](https://github.com/ggml-org/llama.cpp/blob/7b923e60af99239b876f33c192b736623ab573cf/docs/android.md),
 [Apple's XCFramework guide](https://developer.apple.com/documentation/xcode/creating-a-multi-platform-binary-framework-bundle),
 and [Android's 16 KB page guidance](https://developer.android.com/guide/practices/page-sizes).

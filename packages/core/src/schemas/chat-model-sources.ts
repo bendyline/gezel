@@ -575,6 +575,16 @@ export const ChatModelMlxSourceSchema = z
      */
     builtInMtp: z.boolean().optional(),
     /**
+     * Serve the model's embedding tables (Qwen4-Exp per-layer embeddings,
+     * DeepSeek V4.1 Engrams) from the model files on SSD instead of loading
+     * them into memory. {@link residentBytes} must be measured this way.
+     * Without it, oMLX keeps the tables resident whenever the memory ceiling
+     * allows: Qwen 3.8 Flash Next then held 100 GB on a 128 GB Mac priced at
+     * 80 GB, and decoded at under 1 token/s while the machine paged
+     * (2026-12-16).
+     */
+    ssdEmbeddings: z.boolean().optional(),
+    /**
      * Last-resort Jinja chat template to inject into `tokenizer_config.json`
      * when the downloaded tokenizer_config has no `chat_template` and no
      * `chat_template.jinja` sidecar is shipped alongside. Some MLX

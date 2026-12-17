@@ -51,6 +51,21 @@ describe('MLX launcher ↔ engine server argv contract', () => {
     expect(SERVER).toMatch(/memory_ceiling_bytes=max\(0, ARGS\.gpu_memory_limit_mb\)/);
   });
 
+  it('serves embedding tables from SSD when the catalog priced them there', () => {
+    // Without the flag oMLX keeps the tables resident whenever its ceiling
+    // allows: Qwen 3.8 Flash Next held 100 GB against an 80 GB price on a
+    // 128 GB Mac and decoded under 1 token/s while the machine paged.
+    expect(BUILDER).toMatch(
+      /modelCatalogInfo\?\.ssdEmbeddings === true \? \['--ssd-embeddings'\] : \[\]/,
+    );
+    expect(serverFlags()).toContain('--ssd-embeddings');
+    expect(SERVER).toContain('ssd_embeddings=ARGS.ssd_embeddings');
+    const RUNTIME = readFileSync(join(HERE, 'python', 'omlx_runtime.py'), 'utf8');
+    expect(RUNTIME).toMatch(
+      /if self\.ssd_embeddings:\s*\n(?:\s*#.*\n)*\s*current\.qwen4_ple_ssd_offload = True/,
+    );
+  });
+
   it('always plans KV at f16', () => {
     // oMLX keeps KV in the model's dtype; planning against a quantized-KV
     // discount would under-reserve, and an MLX overcommit SIGABRTs the whole

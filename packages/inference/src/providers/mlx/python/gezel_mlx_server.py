@@ -77,6 +77,8 @@ parser.add_argument("--mtp-view-dir", default=None,
                     help="Where the merged model+drafter view lives")
 parser.add_argument("--mtp-builtin", action="store_true",
                     help="The model's own shards carry its MTP layer; run Lightning MTP on it")
+parser.add_argument("--ssd-embeddings", action="store_true",
+                    help="Serve the model's embedding tables from SSD, as its catalog price assumes")
 parser.add_argument("--chunked-prefill", choices=("on", "off"), default=None,
                     help="Interleave long prefills with other work (default on; needed to pause background prefills)")
 parser.add_argument("--text-only", action="store_true",
@@ -226,6 +228,7 @@ async def lifespan(_app: FastAPI):
         state_dir=state,
         scheduler_config=config,
         mtp=mtp,
+        ssd_embeddings=ARGS.ssd_embeddings,
         memory_ceiling_bytes=max(0, ARGS.gpu_memory_limit_mb) * 1024 * 1024,
         text_only=ARGS.text_only,
     )

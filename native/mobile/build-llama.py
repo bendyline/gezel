@@ -150,8 +150,9 @@ def build_ios(args, source, output, pin):
             "-DGGML_METAL_TARGET_OS=ios", "-DGGML_ACCELERATE=ON",
         ]
         configure_build(source, build, flags, args.jobs)
+        # v1.2.0: mtmd decodes images with Wuffs, a separate static archive.
         components = [build / "libgezel-llama.a", build / "mtmd/libmtmd.a", build / "llama/vendor/hash/libvendor-hash.a",
-                      build / "llama/src/libllama.a", build / "llama/ggml/src/libggml.a",
+                      build / "llama/vendor/wuffs/libvendor-wuffs.a", build / "llama/src/libllama.a", build / "llama/ggml/src/libggml.a",
                       build / "llama/ggml/src/libggml-base.a", build / "llama/ggml/src/libggml-cpu.a"]
         if metal:
             components.append(build / "llama/ggml/src/ggml-metal/libggml-metal.a")

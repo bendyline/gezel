@@ -745,6 +745,10 @@ export async function buildMlxProvider(opts: {
                 String(Math.max(1, Math.floor(mlxPlannedReservationBytes / (1024 * 1024)))),
               ]
             : []),
+          // The planned reservation above was priced with the embedding tables
+          // left on SSD; without the flag oMLX loads them whenever its ceiling
+          // allows, and the excess pages (see `ssdEmbeddings` in the schema).
+          ...(modelCatalogInfo?.ssdEmbeddings === true ? ['--ssd-embeddings'] : []),
           ...specArgs,
           ...(specDrafter
             ? [

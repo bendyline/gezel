@@ -5,6 +5,7 @@ import {
   evaluateIncidentPostmortem,
   incidentPostmortemScenario,
   incidentRepairDirective,
+  invalidActionOwnerNotes,
 } from './incident-postmortem.ts';
 
 const evidenceAnalysis = Array.from(
@@ -152,6 +153,124 @@ ${FROZEN_NAMED_OWNER_ACTIONS.replaceAll('Phil Okeke', 'TBD')}`;
     expect(directive).toContain('Do not call `write_file`');
   });
 
+  it('names the failing part of every invalid Owner cell, not only the first three', () => {
+    // Qwen 3.8 Flash Next on MLX (2026-12-16) spent four repairs on a table
+    // whose failing cells were named but never their failing part.
+    const failingOwners = `## Action items
+
+| Action | Owner | Due | Evidence |
+| --- | --- | --- | --- |
+| Reconcile the /charge 504s against PaymentGateway-side records and publish the result | Mira Chen (incident commander) with Payments Engineering | 2026-03-20 | oncall-chat.txt |
+| Add paging alerts on connection-pool saturation | Engineering | 2026-03-27 | metrics.csv |
+| Require a steady-state load check for timeout changes | Phil Okeke / checkout-api owner | 2026-04-10 | oncall-chat.txt |
+| Add a review policy rule for timeout multipliers | Anita Sayed / Sarah Chen (Platform Eng) | 2026-04-10 | timeline.md |
+| Define a blast-radius close-out checklist | Mira Chen / TBD | 2026-04-17 | oncall-chat.txt |
+| Audit other client timeouts | Jordan Lee | 2026-04-17 | hotfix.diff |
+`;
+    const postmortem = replaceActionItems(GROUNDED_REFERENCE, failingOwners);
+    const verdict = evaluateIncidentPostmortem(postmortem, intactIncidentEvidence());
+    const actionFailure = verdict.failures.find((f) => f.startsWith('action-items-formatted'));
+    expect(actionFailure).toContain('1 with concrete owner');
+    const failures = [
+      'grounded-core-facts: missing connection-pool saturation/exhaustion mechanism',
+      actionFailure ?? '',
+    ];
+    const directive = incidentRepairDirective(
+      failures[0] ?? '',
+      postmortem.length,
+      ['grounded-core-facts', 'action-items-formatted'],
+      postmortem,
+      failures,
+    );
+
+    expect(directive).toContain('INCIDENT POSTMORTEM COMBINED PATCH');
+    expect(directive).toContain(
+      'the row "Reconcile the /charge 504s against PaymentGateway-side re…" has Owner "Mira Chen (incident commander) with Payments Engineering": separate co-owners with "/" only.',
+    );
+    expect(directive).toContain(
+      'has Owner "Engineering": "Engineering" does not name a specific team.',
+    );
+    expect(directive).toContain('"Sarah Chen" is not a person in the evidence');
+    expect(directive).toContain('has Owner "Mira Chen / TBD": "TBD" is a placeholder.');
+    expect(directive).toContain('"Jordan Lee" is not a person in the evidence');
+    expect(directive).not.toContain('has Owner "Phil Okeke / checkout-api owner"');
+    expect(directive).toContain('`Payments team`');
+  });
+
+  it('names failing Owner cells when the action table is the only defect left', () => {
+    const postmortem = replaceActionItems(
+      GROUNDED_REFERENCE,
+      FROZEN_COMPOSITE_OWNER_ACTIONS.replace(
+        'Anita Sayed / Engineering Mgmt',
+        'Anita Sayed / Jordan Lee',
+      ),
+    );
+    const directive = incidentRepairDirective(
+      'summary-concise: 10 sentences (need 1-8)',
+      postmortem.length,
+      ['summary-concise', 'action-items-formatted'],
+      postmortem,
+    );
+
+    expect(directive).toContain('INCIDENT POSTMORTEM PATCH');
+    expect(directive).toContain(
+      'has Owner "Anita Sayed / Jordan Lee": "Jordan Lee" is not a person in the evidence.',
+    );
+  });
+
+  it('credits specific functional teams outside the fixed list, as the prompt allows', () => {
+    // Qwen 3.8 Flash Next on MLX (2026-12-16) named these; the prompt allows
+    // any specific functional team, and "Platform Engineering" already passed.
+    const functionalTeams = `## Action items
+
+| Action | Owner | Due | Evidence |
+|---|---|---|---|
+| Reconcile the /charge 504s | Mira Chen / Payments Engineering | 2026-03-20 | oncall-chat.txt |
+| Add a review policy rule for timeout multipliers | Anita Sayed / Checkout Platform leads | 2026-04-10 | timeline.md |
+| Alert on connection-pool saturation | Platform Reliability team (deploy owner: Phil Okeke) | 2026-03-27 | metrics.csv |
+| Audit PaymentGateway client settings | the payment-gateway on-call | 2026-04-17 | hotfix.diff |
+`;
+    const postmortem = replaceActionItems(GROUNDED_REFERENCE, functionalTeams);
+    expect(invalidActionOwnerNotes(postmortem)).toEqual([]);
+    const verdict = evaluateIncidentPostmortem(postmortem, intactIncidentEvidence());
+    expect(verdict.signals).toContain('action-items-formatted');
+  });
+
+  it('still rejects bare unit words and invented names dressed as teams', () => {
+    const notTeams = `## Action items
+
+| Action | Owner | Due | Evidence |
+|---|---|---|---|
+| Add steady-state load coverage | Engineering | 2026-03-28 | timeline.md |
+| Add resource-impact review guidance | Leadership team | 2026-04-04 | deploy.log |
+| Alert on connection-pool saturation | Jordan Lee team | 2026-03-21 | metrics.csv |
+| Reconcile the /charge 504s | Payments | 2026-03-20 | oncall-chat.txt |
+| Review client timeouts | Team of payments engineers | 2026-04-10 | hotfix.diff |
+`;
+    const postmortem = replaceActionItems(GROUNDED_REFERENCE, notTeams);
+    expect(invalidActionOwnerNotes(postmortem)).toHaveLength(5);
+    const verdict = evaluateIncidentPostmortem(postmortem, intactIncidentEvidence());
+    expect(verdict.signals).not.toContain('action-items-formatted');
+  });
+
+  it('accepts every team the repair directives suggest', () => {
+    const suggested = `## Action items
+
+| Action | Owner | Due | Evidence |
+|---|---|---|---|
+| Add steady-state load coverage | Platform/SRE team | 2026-03-28 | timeline.md |
+| Add resource-impact review guidance | Release engineering | 2026-04-04 | deploy.log |
+| Alert on connection-pool saturation | Observability | 2026-03-21 | metrics.csv |
+| Reconcile the /charge 504s | Payments team | 2026-03-20 | oncall-chat.txt |
+| Page on pool saturation | checkout on-call rotation | 2026-03-21 | metrics.csv |
+| Review client timeouts | checkout-api owner | 2026-04-10 | hotfix.diff |
+`;
+    const postmortem = replaceActionItems(GROUNDED_REFERENCE, suggested);
+    expect(invalidActionOwnerNotes(postmortem)).toEqual([]);
+    const verdict = evaluateIncidentPostmortem(postmortem, intactIncidentEvidence());
+    expect(verdict.signals).toContain('action-items-formatted');
+  });
+
   it('passes a substantive reference that recovers the critical evidence-pack facts', () => {
     const verdict = evaluateIncidentPostmortem(GROUNDED_REFERENCE, intactIncidentEvidence());
 
@@ -173,6 +292,17 @@ ${FROZEN_NAMED_OWNER_ACTIONS.replaceAll('Phil Okeke', 'TBD')}`;
       modifiedPaths: [],
     });
     expect(verdict.success).toBe(true);
+  });
+
+  it('credits the pool mechanism when every mention is hyphenated "connection-pool"', () => {
+    // Qwen 3.8 Flash Next on MLX (2026-12-16) wrote "connection-pool exhaustion"
+    // throughout and spent four repair attempts on a mechanism it had stated.
+    const hyphenated = GROUNDED_REFERENCE.replace(/connection pool/gi, 'connection-pool');
+    expect(hyphenated).not.toMatch(/connection pool/i);
+
+    const verdict = evaluateIncidentPostmortem(hyphenated, intactIncidentEvidence());
+
+    expect(verdict.signals).toContain('grounded-core-facts');
   });
 
   it('rejects the exact frozen hotfix.diff mutation from -8000/+800 to -800/+800', () => {

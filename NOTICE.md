@@ -291,11 +291,11 @@ copies and their engine- and helper-aware manifest live in
 
 | Component | Pinned version | License | Source |
 |---|---|---|---|
-| **llama.cpp** (`llama-server`, `libllama*`, `libmtmd*`) | tag `v1.1.1` | MIT | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) |
+| **llama.cpp** (`llama-server`, `libllama*`, `libmtmd*`) | tag `v1.2.0` | MIT | [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) |
 | **ggml** (`libggml*` — CPU, Metal and BLAS on macOS, CUDA, Vulkan backends) | bundled with llama.cpp, whisper.cpp, and stable-diffusion.cpp | MIT | [ggml-org/ggml](https://github.com/ggml-org/ggml) |
 | **AMD ROCm runtime** (`-rocm` variants of `llama-server` only, x64: HIP runtime, Code Object Manager, rocm-kpack, hipBLAS, rocBLAS and its per-GPU kernels, rocSOLVER, hipBLASLt, origami; on Linux also ROCr, rocprofiler-register, roctracer, rocRoller, LLVM, and TheRock's private copies of libdrm, numactl, elfutils' libelf, zlib, zstd, xz's liblzma and bzip2), redistributed unmodified apart from rocBLAS's kernel packs, trimmed to rocBLAS's own kernels | ROCm SDK `10.0.0` (TheRock wheels, pinned in `native/scripts/rocm-sdk-requirements.txt`) | MIT (AMD components); Apache-2.0 WITH LLVM-exception (LLVM, Code Object Manager); libdrm MIT; numactl LGPL-2.1; libelf LGPL-3.0-or-later OR GPL-2.0-or-later; zlib; zstd BSD-3-Clause; liblzma 0BSD; bzip2 — texts ship in each `-rocm` archive's `THIRD_PARTY_LICENSES/AMD-ROCm/` | [ROCm/TheRock](https://github.com/ROCm/TheRock) |
-| **ds4 / DwarfStar** (`ds4-server` + `metal/*.metal` shaders) | commit `b3f50180` (`main-2026-11-03`) | MIT | [antirez/ds4](https://github.com/antirez/ds4) |
-| **stable-diffusion.cpp** (`sd-server`) | tag `master-1050-58bb3c1` | MIT | [leejet/stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) |
+| **ds4 / DwarfStar** (`ds4-server` + `metal/*.metal` shaders) | commit `f9d70f7b` (`main-2026-12-16`) | MIT | [antirez/ds4](https://github.com/antirez/ds4) |
+| **stable-diffusion.cpp** (`sd-server`) | tag `master-1254-25168e5` | MIT | [leejet/stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) |
 | **whisper.cpp** (`whisper-server`) | tag `v1.9.6` | MIT | [ggml-org/whisper.cpp](https://github.com/ggml-org/whisper.cpp) |
 | **uv** (precompiled binary, not built from source) | tag `0.13.12` | Apache-2.0 OR MIT | [astral-sh/uv](https://github.com/astral-sh/uv) |
 | **sqlite-vec** (`vec0.dll`, Windows ARM64 only, built from the release amalgamation against SQLite's public-domain headers; every other platform loads the npm prebuild listed above) | tag `v0.1.9` | MIT OR Apache-2.0 | [asg017/sqlite-vec](https://github.com/asg017/sqlite-vec) |
@@ -349,12 +349,13 @@ that AMD binary. The ADL code is excluded from Linux builds, which read AMD and
 Intel telemetry from DRM/hwmon sysfs instead.
 
 The **ds4** engine (antirez's specialized DeepSeek/GLM inference engine) is MIT-licensed:
-its `LICENSE` carries the dual copyright *"The ds4.c authors"* and *"The ggml
-authors"* — its Metal kernels derive from ggml, the same MIT as llama.cpp
-above. The `ds4-server` binary statically incorporates antirez's **rax** radix
-tree (BSD-3-Clause, © Salvatore Sanfilippo), and `metal/dsv4_rope.metal`
-embeds a **YaRN** RoPE implementation (MIT, © 2023 Jeffrey Quesnelle and Bowen
-Peng) — both permissive and attributed in-source. We ship only `ds4-server`
+its `LICENSE` carries the copyrights *"The ds4.c authors"*, *"The ggml
+authors"* and *"DeepSeek"* — its Metal kernels derive from ggml, the same MIT
+as llama.cpp above. The `ds4-server` binary statically incorporates antirez's
+**rax** radix tree (BSD-3-Clause, © Salvatore Sanfilippo) and his **Iris**
+JPEG/PNG decoder (`third_party/iris`, MIT, © 2026 Salvatore Sanfilippo), and
+`metal/dsv4_rope.metal` embeds a **YaRN** RoPE implementation (MIT, © 2023
+Jeffrey Quesnelle and Bowen Peng) — all permissive and attributed in-source. We ship only `ds4-server`
 plus its `metal/` shader sources (compiled at runtime by the OS's own Metal
 framework, which is not redistributed); ds4's GGUF quantizer under
 `gguf-tools/` and its BSD `linenoise` CLI dependency are **not** linked into
@@ -373,12 +374,17 @@ Loitsch).
 **llama.cpp** also compiles in **llamafile**'s sgemm kernels (MIT, © 2024
 Mozilla Foundation) in every CPU backend; image resampling adapted from
 **Pillow** (MIT-CMU, © Secret Labs AB, Fredrik Lundh, Jeffrey A. Clark and
-contributors) and **rotate-bits** (MIT, © 2021 William Casarin) in `libmtmd`;
+contributors), **rotate-bits** (MIT, © 2021 William Casarin), and the
+**Wuffs** image decoders (Apache-2.0 OR MIT, © The Wuffs Authors) in `libmtmd`;
 and Unicode data tables generated from the Unicode Character Database
 (Unicode-3.0). The linux-arm64 SVE CPU variants add an `exp` routine borrowed
-from Intel's **OpenVINO** (Apache-2.0). Its stb_image, miniaudio,
-`subprocess.h`, base64, and sha256 code are public domain or MIT-0 and carry no
-notice requirement.
+from Intel's **OpenVINO** (Apache-2.0). The Vulkan variants compile their
+shaders at run time with Google's **shaderc** (Apache-2.0), **glslang**
+(BSD-3-Clause, BSD-2-Clause, MIT and Apache-2.0, © The Khronos Group and
+others), **SPIRV-Tools** (Apache-2.0) and **SPIRV-Headers** (MIT, © The Khronos
+Group), all linked into `libggml-vulkan`. Its miniaudio, `subprocess.h`,
+base64, and sha256 code are public domain or MIT-0 and carry no notice
+requirement.
 
 **whisper.cpp** decodes audio with **miniaudio** (including dr_wav, dr_flac, and
 dr_mp3, which builds on minimp3) and **stb_vorbis**. We take these under their
@@ -398,8 +404,9 @@ also compile **SageAttention** kernels (Apache-2.0, © Jintao Zhang and Haofeng
 Huang), parts of which are adapted from FlashInfer (Apache-2.0, © FlashInfer
 team), and NVIDIA's **CUTLASS** 3.9.2 templates for its INT8, INT4 and BF16
 matrix kernels and CuTe attention (BSD-3-Clause, © NVIDIA Corporation &
-Affiliates). The binary embeds tokenizer vocabularies: CLIP's BPE merges (MIT, © 2021
-OpenAI), the T5 and UMT5 tokenizers (Apache-2.0, Google), Qwen2 merges
+Affiliates). Its CuTe window-attention kernel is adapted from **FlashAttention**
+2.8.3 (BSD-3-Clause, © Tri Dao and contributors). The binary embeds tokenizer
+vocabularies: CLIP's BPE merges (MIT, © 2021 OpenAI), the T5 and UMT5 tokenizers (Apache-2.0, Google), Qwen2 merges
 (Apache-2.0, Alibaba Cloud), a Mistral tokenizer (Apache-2.0, Mistral AI), and
 the Gemma 3 tokenizer, which Google distributes with Gemma under the Gemma Terms
 of Use. `LICENSE-stable-diffusion-cpp-APACHE-2.0.txt` is the Apache-2.0 text for

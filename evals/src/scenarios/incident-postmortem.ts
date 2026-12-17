@@ -107,7 +107,7 @@ const GROUNDED_FACT_CHECKS: ReadonlyArray<{
   {
     label: 'connection-pool saturation/exhaustion mechanism',
     test: (text) =>
-      /\bconnection\s+pool\b/i.test(text) && /\b(?:saturat\w*|exhaust\w*)\b/i.test(text),
+      /\bconnection[-\s]?pool\b/i.test(text) && /\b(?:saturat\w*|exhaust\w*)\b/i.test(text),
   },
   {
     label: '14:32 deploy followed by the 14:33 error/latency spike',
@@ -406,6 +406,7 @@ export interface IncidentPostmortemVerdict {
 
 interface ParsedActionTableRow {
   raw: string;
+  action: string;
   owner: string;
 }
 
@@ -472,7 +473,142 @@ function isConcreteHandle(value: string): boolean {
   return /^@[a-z][\w-]*$/i.test(value) || /^[a-z][\w-]*\.[a-z][\w-]*$/i.test(value);
 }
 
+/** Words that say what a team does. */
+const TEAM_FUNCTION_WORDS = new Set([
+  'api',
+  'assurance',
+  'auth',
+  'backend',
+  'billing',
+  'build',
+  'capacity',
+  'cd',
+  'checkout',
+  'checkout-api',
+  'ci',
+  'cloud',
+  'compliance',
+  'core',
+  'data',
+  'database',
+  'db',
+  'deploy',
+  'deployment',
+  'deployments',
+  'devops',
+  'edge',
+  'finance',
+  'frontend',
+  'gateway',
+  'identity',
+  'incident',
+  'incidents',
+  'infra',
+  'infrastructure',
+  'integrations',
+  'load',
+  'mobile',
+  'monitoring',
+  'network',
+  'networking',
+  'observability',
+  'operations',
+  'ops',
+  'payment',
+  'payments',
+  'paymentgateway',
+  'performance',
+  'pipeline',
+  'platform',
+  'product',
+  'qa',
+  'quality',
+  'release',
+  'releases',
+  'reliability',
+  'risk',
+  'security',
+  'service',
+  'services',
+  'site',
+  'sre',
+  'storage',
+  'support',
+  'test',
+  'testing',
+  'tooling',
+  'traffic',
+  'web',
+]);
+
+/** Words that say a name is a group of people. */
+const TEAM_UNIT_WORDS = new Set([
+  'committee',
+  'council',
+  'crew',
+  'department',
+  'dept',
+  'eng',
+  'engineering',
+  'engineers',
+  'group',
+  'guild',
+  'lead',
+  'leads',
+  'leadership',
+  'maintainers',
+  'management',
+  'mgmt',
+  'on-call',
+  'oncall',
+  'org',
+  'owner',
+  'owners',
+  'reviewers',
+  'rotation',
+  'squad',
+  'staff',
+  'team',
+  'teams',
+]);
+
+function teamNameTokens(value: string): string[] {
+  return value
+    .toLowerCase()
+    .replace(/^the\s+/, '')
+    .split(/\s+/)
+    .map((token) => token.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
+    .filter(Boolean);
+}
+
+function tokenInSet(token: string, words: Set<string>): boolean {
+  return words.has(token) || (token.includes('-') && token.split('-').every((p) => words.has(p)));
+}
+
+function isTeamNameToken(token: string): boolean {
+  const isTeamWord = (word: string) => TEAM_FUNCTION_WORDS.has(word) || TEAM_UNIT_WORDS.has(word);
+  return isTeamWord(token) || (token.includes('-') && token.split('-').every(isTeamWord));
+}
+
+/**
+ * A short name made only of team words, at least one saying what the team
+ * does: "Payments Engineering", "Checkout Platform leads". The prompt allows
+ * any specific functional team, and the fixed list below rejected those two
+ * from Qwen 3.8 Flash Next (2026-12-16) while accepting "Platform Engineering".
+ * A personal name is never a team word, so "Jordan Lee team" still fails.
+ */
+function isFunctionalTeamName(value: string): boolean {
+  const tokens = teamNameTokens(value);
+  return (
+    tokens.length >= 2 &&
+    tokens.length <= 5 &&
+    tokens.every(isTeamNameToken) &&
+    tokens.some((token) => tokenInSet(token, TEAM_FUNCTION_WORDS))
+  );
+}
+
 function isSpecificActionTeamOrRole(value: string): boolean {
+  if (isFunctionalTeamName(value)) return true;
   return /^(?:sre(?:\s+(?:team|owner|on-?call|rotation))?|platform(?:\s+(?:team|eng(?:ineering)?|owner))?|release(?:\s+engineering)?(?:\s+(?:team|owner))?|(?:ci|cd)(?:\s+(?:team|owner|engineering))?|observability(?:\s+(?:team|owner))?|security(?:\s+(?:team|owner))?|infra(?:structure)?(?:\s+(?:team|owner))?|operations?(?:\s+(?:team|owner))?|ops(?:\s+(?:team|owner))?|devops(?:\s+(?:team|owner))?|site\s+reliability(?:\s+(?:team|owner))?|qa(?:\s+team)?|quality\s+assurance(?:\s+team)?|engineering\s+(?:management|mgmt)(?:\s+team)?|checkout(?:-api)?\s+(?:team|owner|on-?call(?:\s+rotation)?|rotation)|payment(?:s|\s+gateway)?\s+(?:team|owner))$/i.test(
     value,
   );
@@ -551,6 +687,7 @@ function parseActionTable(actionBody: string): ParsedActionTableRow[] {
       if (!action) continue;
       rows.push({
         raw,
+        action,
         owner: ownerIndex >= 0 ? normalizeMarkdownCell(cells[ownerIndex] ?? '') : '',
       });
     }
@@ -572,6 +709,83 @@ function assessActionItems(actionBody: string): ActionItemsAssessment {
       .filter((row) => !isConcreteActionOwner(row.owner))
       .map((row) => row.owner || '<empty>'),
   };
+}
+
+function actionItemsBody(postmortem: string): string | null {
+  const headingMatch = postmortem.match(/^#+\s+Action items?\s*$/im);
+  if (!headingMatch || headingMatch.index === undefined) return null;
+  const after = postmortem.slice(headingMatch.index + headingMatch[0].length);
+  const nextHeading = after.match(/\n#+\s/);
+  return nextHeading && nextHeading.index !== undefined ? after.slice(0, nextHeading.index) : after;
+}
+
+/** Teams the owner check accepts, as the repair directives name them. */
+const ACCEPTED_OWNER_TEAMS =
+  '`Platform/SRE team`, `Release engineering`, `Observability`, `Payments team`, `checkout on-call rotation`, or `checkout-api owner`';
+
+function ownerPartProblem(part: string): string {
+  const owner = normalizeMarkdownCell(part);
+  if (!owner) return 'a co-owner is empty';
+  if (isPlaceholderActionOwner(owner)) return `"${owner}" is a placeholder`;
+  const identity = owner.match(/^(.+?)\s*\([^)]*\)\s*$/)?.[1]?.trim() || owner;
+  if (teamNameTokens(identity).some(isTeamNameToken)) {
+    return `"${identity}" does not name a specific team`;
+  }
+  if (looksLikePersonalName(identity)) return `"${identity}" is not a person in the evidence`;
+  return `"${identity}" is not an evidence person, a handle, or a specific team`;
+}
+
+/**
+ * Why one Owner cell fails, naming the part to change. Qwen 3.8 Flash Next
+ * (2026-12-16) spent four repairs on a table with failing cells named but not
+ * their failing part, and the failure line lists at most three cells.
+ */
+function ownerCellProblems(cell: string): string[] {
+  const owner = normalizeMarkdownCell(cell);
+  if (!owner) return ['the cell is empty'];
+  if (isPlaceholderActionOwner(owner)) return [`"${owner}" is a placeholder`];
+  const problems: string[] = [];
+  for (const component of owner.split(/\s*(?:\/|&|\+)\s*/).filter(Boolean)) {
+    if (isAtomicConcreteActionOwner(component)) continue;
+    const joined = component
+      .replace(/\s*\([^)]*\)/g, '')
+      .split(/\s*(?:,|;|\bwith\b|\band\b)\s*/i)
+      .filter(Boolean);
+    if (joined.length > 1) {
+      problems.push('separate co-owners with "/" only');
+      for (const part of joined) {
+        if (!isAtomicConcreteActionOwner(part)) problems.push(ownerPartProblem(part));
+      }
+    } else {
+      problems.push(ownerPartProblem(component));
+    }
+  }
+  return problems;
+}
+
+function clipActionText(action: string): string {
+  return action.length <= 60 ? action : `${action.slice(0, 57).trimEnd()}…`;
+}
+
+/** One line per Action items row whose Owner cell fails, with the reason. */
+export function invalidActionOwnerNotes(postmortem: string): string[] {
+  const body = actionItemsBody(postmortem);
+  if (body === null) return [];
+  return parseActionTable(body)
+    .filter((row) => !isConcreteActionOwner(row.owner))
+    .slice(0, 8)
+    .map(
+      (row) =>
+        `the row "${clipActionText(row.action)}" has Owner "${row.owner}": ${ownerCellProblems(row.owner).join('; ')}.`,
+    );
+}
+
+function ownerRepairText(postmortem: string): string {
+  const notes = invalidActionOwnerNotes(postmortem);
+  if (notes.length === 0) return '';
+  return ` Change only the failing part of each Owner cell and keep the rest of its row: ${notes
+    .map((note, index) => `(${index + 1}) ${note}`)
+    .join(' ')}`;
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -799,7 +1013,7 @@ export function incidentRepairDirective(
     }
     if (needsActions) {
       steps.push(
-        `${step++}. Use \`replace_in_file\` to patch only \`## Action items\`. Keep at least three table rows and put an evidence-grounded person (Mira Chen, Bertha Vargas, Phil Okeke, or Anita Sayed), a concrete handle, or a specific functional team in every Owner cell. Slash-separated co-owners are allowed, but every component must be concrete. Do not invent personal names. Blank values and \`TBD\`, \`Team\`, \`Owner\`, \`Unknown\`, or \`Unassigned\` do not count.`,
+        `${step++}. Use \`replace_in_file\` to patch only \`## Action items\`.${ownerRepairText(currentText)} Keep at least three table rows and put an evidence-grounded person (Mira Chen, Bertha Vargas, Phil Okeke, or Anita Sayed), a concrete handle, or a specific functional team such as ${ACCEPTED_OWNER_TEAMS} in every Owner cell. Slash-separated co-owners are allowed, but every component must be concrete. Do not invent personal names. Blank values and \`TBD\`, \`Team\`, \`Owner\`, \`Unknown\`, or \`Unassigned\` do not count.`,
       );
     }
     if (needsGrounding && !needsMinimumSize) {
@@ -883,7 +1097,7 @@ export function incidentRepairDirective(
       'INCIDENT POSTMORTEM PATCH: patch `postmortem.md` now. If the other sections are already solid, rewrite only `## Action items`; if the file is also under 6 KB, expand the evidence-backed sections too.',
       'Use a markdown table with at least 3 action rows and explicit owners in an `Owner` column.',
       'Exact shape to use: `| Action | Owner | Due | Evidence |` followed by rows such as `| Add steady-state load tests for timeout/retry changes | Platform/SRE team | 2026-03-28 | timeline.md 14:46; hotfix.diff |`.',
-      'Every Owner cell must name an evidence-grounded person (`Mira Chen`, `Bertha Vargas`, `Phil Okeke`, or `Anita Sayed`), a concrete handle, or a specific team such as `Platform/SRE team`, `Release engineering`, `Observability`, or `checkout-api owner`. Slash-separated co-owners are allowed only when every component is concrete. Do not invent personal names. Blank values and `TBD`, `Team`, `Owner`, `Unknown`, or `Unassigned` do not count.',
+      `Every Owner cell must name an evidence-grounded person (\`Mira Chen\`, \`Bertha Vargas\`, \`Phil Okeke\`, or \`Anita Sayed\`), a concrete handle, or a specific functional team such as ${ACCEPTED_OWNER_TEAMS}. Slash-separated co-owners are allowed only when every component is concrete. Do not invent personal names. Blank values and \`TBD\`, \`Team\`, \`Owner\`, \`Unknown\`, or \`Unassigned\` do not count.${ownerRepairText(currentText)}`,
       bytes < 6 * 1024
         ? `The current file is ${bytes}B; after the targeted Action items edit, use append_to_file({ path: "postmortem.md", content: <evidence-backed H3 analysis> }) to clear 7 KiB with headroom. Do not reply in chat between edits.`
         : '',
@@ -1015,14 +1229,7 @@ export function evaluateIncidentPostmortem(
   // inspect the Owner/DRI/Assignee cell structurally: words such as "SRE"
   // in the Action or Evidence cells cannot rescue a blank/vague owner.
   // Retain explicit-owner list support for older otherwise-valid reports.
-  const headingMatch = postmortem.match(/^#+\s+Action items?\s*$/im);
-  let actionBody: string | null = null;
-  if (headingMatch && headingMatch.index !== undefined) {
-    const after = postmortem.slice(headingMatch.index + headingMatch[0].length);
-    const nextHeading = after.match(/\n#+\s/);
-    actionBody =
-      nextHeading && nextHeading.index !== undefined ? after.slice(0, nextHeading.index) : after;
-  }
+  const actionBody = actionItemsBody(postmortem);
   if (actionBody !== null) {
     const assessment = assessActionItems(actionBody);
     const itemCount = assessment.listItems.length + assessment.tableRows.length;

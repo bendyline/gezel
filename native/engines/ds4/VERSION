@@ -11,5 +11,5 @@
 #
 # License: MIT (https://github.com/antirez/ds4)
 upstream=https://github.com/antirez/ds4.git
-tag=main-2026-11-03
-commit=b3f50180ec2c7324892be1f50bc83555ccb8d5e7
+tag=main-2026-12-16
+commit=f9d70f7b2b962523c4d93624d1ff1651153031df

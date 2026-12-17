@@ -92,6 +92,8 @@ export interface InstalledMlxModel {
   residentBytes?: number;
   /** The model's own shards carry its MTP layer (catalog `mlx.builtInMtp`); no drafter needed. */
   builtInMtp?: boolean;
+  /** Serve the embedding tables from SSD (catalog `mlx.ssdEmbeddings`), as `residentBytes` was measured. */
+  ssdEmbeddings?: boolean;
   installedAt: string;
   /** Absolute path to the model directory the supervisor passes to `mlx_lm.server --model`. */
   modelDir: string;
@@ -210,6 +212,7 @@ interface InstalledManifest {
   approxSizeBytes: number;
   residentBytes?: number;
   builtInMtp?: boolean;
+  ssdEmbeddings?: boolean;
   installedAt: string;
   catalogId: string;
   catalogVersion: string;
@@ -959,6 +962,7 @@ export class MlxModelManager {
         approxSizeBytes: src.approxSizeBytes,
         ...(src.residentBytes ? { residentBytes: src.residentBytes } : {}),
         ...(src.builtInMtp ? { builtInMtp: true } : {}),
+        ...(src.ssdEmbeddings ? { ssdEmbeddings: true } : {}),
         installedAt: new Date().toISOString(),
         catalogId,
         catalogVersion: manifest.version,
@@ -1314,12 +1318,16 @@ export class MlxModelManager {
       header: parsed.contextWindow,
       catalog: await catalogContextWindow(this.catalog, id),
     });
+    const ssdEmbeddings =
+      parsed.ssdEmbeddings === true ||
+      (await catalogSsdEmbeddings(this.catalog, parsed.catalogId ?? id));
     return {
       id: parsed.id,
       name: parsed.name,
       approxSizeBytes: parsed.approxSizeBytes ?? 0,
       ...(parsed.residentBytes ? { residentBytes: parsed.residentBytes } : {}),
       ...(parsed.builtInMtp ? { builtInMtp: true } : {}),
+      ...(ssdEmbeddings ? { ssdEmbeddings: true } : {}),
       installedAt: parsed.installedAt,
       modelDir: join(root, id),
       ...(contextWindow ? { contextWindow } : {}),
@@ -1334,6 +1342,25 @@ export class MlxModelManager {
         ? { readOnly: true }
         : {}),
     };
+  }
+}
+
+/**
+ * Whether the catalog has this model's embedding tables served from SSD.
+ * Read live, like the `residentBytes` the capacity planner prices: an install
+ * record written before the catalog set the flag would otherwise load the
+ * tables into memory against a price that assumed they stay on disk.
+ */
+async function catalogSsdEmbeddings(
+  catalog: Pick<CatalogService, 'get'>,
+  id: string,
+): Promise<boolean> {
+  try {
+    const detail = await catalog.get('chat-model', id);
+    if (!detail || detail.manifest.kind !== 'chat-model') return false;
+    return detail.manifest.mlx?.ssdEmbeddings === true;
+  } catch {
+    return false;
   }
 }
 
