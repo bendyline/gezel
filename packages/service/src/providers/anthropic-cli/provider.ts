@@ -14,10 +14,11 @@ import type {
   SessionOpts,
 } from '@bendyline/gezel-inference/internal/providers/types';
 import { HOSTED_PROVIDER_DEFAULT_MODELS } from '../hosted-default-models.js';
-import { type ClaudeBinary, resolveClaudeBinary } from './binary.js';
+import { type ClaudeBinary, claudeAcceptsJsonSchema, resolveClaudeBinary } from './binary.js';
 import { type ClaudeReasoningEffort, isClaudeReasoningEffort } from './reasoning.js';
 import { AnthropicCliSession, type SessionDeps } from './session.js';
 import { ClaudeWorkerPool } from './worker-pool.js';
+import { MAX_INLINE_JSON_SCHEMA_CHARS } from './worker.js';
 
 /** Every built-in a one-shot (an icon, an about, a summary) could reach for. */
 const ONE_SHOT_DISALLOWED_BUILTINS = [
@@ -307,6 +308,7 @@ export class AnthropicCliProvider implements LLMProvider {
     const ctx: NonNullable<SessionOpts['claudeCliContext']> =
       opts.claudeCliContext ?? (await this.oneShotContext());
     const reasoningEffort = pickReasoningEffort(opts.reasoningEffort, this.defaultReasoningEffort);
+    const jsonSchema = await this.structuredOutput(opts);
     const deps: SessionDeps = {
       binaryPath: this.resolved.path,
       binaryVersion: this.resolved.version,
@@ -324,9 +326,34 @@ export class AnthropicCliProvider implements LLMProvider {
       ...(opts.extraMcpServers ? { extraMcpServers: opts.extraMcpServers } : {}),
       ...(opts.onToolCall ? { onToolCall: opts.onToolCall } : {}),
       ...(opts.knownSecretValues ? { knownSecretValues: opts.knownSecretValues } : {}),
+      ...(jsonSchema ? { jsonSchema } : {}),
       ...(opts.claudeCliSessionId ? { initialResumeId: opts.claudeCliSessionId } : {}),
     };
     return new AnthropicCliSession(deps);
+  }
+
+  /**
+   * The JSON Schema a caller pinned the answer to (`tuning.output.jsonSchema`,
+   * as workflow completions send it), for `claude --json-schema`. Without it
+   * the CLI answers in prose that a JSON parse rejects, so a schema this CLI
+   * cannot take is refused rather than dropped: one too long for its command
+   * line, or a Claude Code without the flag.
+   */
+  private async structuredOutput(opts: SessionOpts): Promise<Record<string, unknown> | undefined> {
+    const schema = opts.tuning?.output?.jsonSchema;
+    if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return undefined;
+    const length = JSON.stringify(schema).length;
+    if (length > MAX_INLINE_JSON_SCHEMA_CHARS) {
+      throw new Error(
+        `[anthropic-cli] a ${length}-character JSON schema exceeds the ${MAX_INLINE_JSON_SCHEMA_CHARS} the claude command line takes`,
+      );
+    }
+    if (!this.resolved || !(await claudeAcceptsJsonSchema(this.resolved.path))) {
+      throw new Error(
+        `[anthropic-cli] Claude Code ${this.resolved?.version ?? ''} has no --json-schema, so it cannot answer in a required JSON shape; update Claude Code`,
+      );
+    }
+    return schema as Record<string, unknown>;
   }
 
   private async oneShotContext(): Promise<NonNullable<SessionOpts['claudeCliContext']>> {

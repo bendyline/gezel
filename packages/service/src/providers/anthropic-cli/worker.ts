@@ -150,6 +150,9 @@ export function claudeSupportsSettingSources(version: string | undefined): boole
   return !m || Number(m[1]) >= 2;
 }
 
+/** The longest `--json-schema` value a worker passes on its command line. */
+export const MAX_INLINE_JSON_SCHEMA_CHARS = 16_000;
+
 export interface ClaudeWorkerOpts {
   binaryPath: string;
   /** `claude --version` as detected, to pick the flags this CLI accepts. */
@@ -163,6 +166,15 @@ export interface ClaudeWorkerOpts {
   manageRuntimeFiles: boolean;
   mcpServer?: SessionOpts['mcpServer'];
   extraMcpServers?: SessionOpts['extraMcpServers'];
+  /**
+   * Answer every turn with JSON matching this schema (`--json-schema`). The
+   * CLI then answers through its structured-output tool, and the turn's
+   * result text is that JSON rather than the prose around it. Fixed for the
+   * process's life, so only a session that wants it for every turn sets it
+   * (workflow completions, one turn each). The provider sets it only when
+   * the CLI accepts the flag (`claudeAcceptsJsonSchema`).
+   */
+  jsonSchema?: Record<string, unknown>;
   /** Captured `claudeSessionId` from a prior worker, if any. Threaded as `--resume <id>` on the initial spawn. */
   initialResumeId?: string;
   /** Idle timeout: after this many ms with no turn activity, the worker self-evicts. */
@@ -687,6 +699,12 @@ export class ClaudeWorker {
       args.push('--append-system-prompt-file', this.systemPromptPath);
     } else if (this.opts.systemMessage) {
       args.push('--append-system-prompt', this.opts.systemMessage);
+    }
+    // Inline, as the CLI has no file form of it; the provider refuses a
+    // schema longer than MAX_INLINE_JSON_SCHEMA_CHARS, well under Windows'
+    // ~32 KB command line.
+    if (this.opts.jsonSchema) {
+      args.push('--json-schema', JSON.stringify(this.opts.jsonSchema));
     }
     if (this.mcpConfigPath) {
       args.push('--mcp-config', this.mcpConfigPath);

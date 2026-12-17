@@ -38,6 +38,8 @@ export interface SessionDeps {
   extraMcpServers?: SessionOpts['extraMcpServers'];
   onToolCall?: SessionOpts['onToolCall'];
   knownSecretValues?: SessionOpts['knownSecretValues'];
+  /** Structured output for every turn (`ClaudeWorkerOpts.jsonSchema`). */
+  jsonSchema?: Record<string, unknown>;
   initialResumeId?: string;
 }
 
@@ -141,6 +143,7 @@ export class AnthropicCliSession extends StreamingSessionBase implements LLMSess
       manageRuntimeFiles: this.deps.manageRuntimeFiles,
       ...(this.deps.mcpServer ? { mcpServer: this.deps.mcpServer } : {}),
       ...(this.deps.extraMcpServers ? { extraMcpServers: this.deps.extraMcpServers } : {}),
+      ...(this.deps.jsonSchema ? { jsonSchema: this.deps.jsonSchema } : {}),
       ...(this.claudeSessionIdCache ? { initialResumeId: this.claudeSessionIdCache } : {}),
     };
 
