@@ -80,11 +80,10 @@ The ordinary Quality workflow runs the full browser and Electron suites on Linux
 
 ### Two frames worth keeping
 
-These are original screenshots from this review's Chromium portrait run. They illustrate two different regression tests a desktop composer crop cannot answer.
+These two frames come from this review's Chromium portrait run. They illustrate two different regression tests a desktop composer crop cannot answer.
 
 | Task step at 320×568 | Project creation at 390×844 |
 |---|---|
-| ![A 320-pixel task screen with wrapped status actions and a scrollable step tracker](assets/code-quality-review-2026-12-01/task-step-320.png) | ![A 390-pixel project form with fields in a scrolling region and Cancel and Create in a fixed footer](assets/code-quality-review-2026-12-01/project-form-390.png) |
 | Status controls wrap, and the next step extends past the right edge. Swipe to the last step, activate it, and check the selected step and its actions remain reachable. The screenshot alone cannot establish that. | The footer is visible in this state while the final field begins behind it. Focus that field, show the keyboard, scroll to the caret, submit, and reopen the saved project. The dialog's outer bounds alone cannot establish that. |
 
 I inspected 18 gallery frames and nine portrait frames, including dialogs, a task step, chat, settings and a document editor. These samples support assertions about visible layout. The native keyboard, VoiceOver/TalkBack traversal, live token pacing and installed-app recovery need interaction on the relevant host.
