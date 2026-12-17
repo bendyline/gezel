@@ -126,7 +126,18 @@ fi
 # `add_subdirectory(server)`); passing it produces a "manually-
 # specified variables were not used" CMake warning. Don't restore it.
 case "$backend" in
-  metal)  cmake_flags+=(-DSD_METAL=ON) ;;
+  metal)
+    cmake_flags+=(-DSD_METAL=ON)
+    # With SD_METAL, upstream (since its src/core/metal/*.mm kernels) calls
+    # enable_language(OBJC OBJCXX), so .m/.mm files compile under
+    # CMAKE_OBJC_FLAGS / CMAKE_OBJCXX_FLAGS, which CMake does not seed from
+    # the C/C++ flags. Without these, GGML_ASSERT's __FILE__ in those files
+    # put the runner checkout path into gezel-sd-server (native-v0.1.67).
+    cmake_flags+=(
+      "-DCMAKE_OBJC_FLAGS=$source_map_flags"
+      "-DCMAKE_OBJCXX_FLAGS=$source_map_flags"
+    )
+    ;;
   vulkan) cmake_flags+=(-DSD_VULKAN=ON) ;;
   cuda)
     cmake_flags+=(-DSD_CUDA=ON)

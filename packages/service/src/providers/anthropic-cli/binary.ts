@@ -109,6 +109,33 @@ export async function resolveClaudeBinary(opts: {
  * shell script we control.
  */
 export async function runVersionProbe(path: string, timeoutMs = 5000): Promise<string> {
+  return runProbe(path, ['--version'], timeoutMs);
+}
+
+const jsonSchemaSupport = new Map<string, Promise<boolean>>();
+
+/**
+ * Whether this `claude` takes `--json-schema` (structured output in print
+ * mode), read once per binary path from its own `--help`. The release that
+ * added the flag is not recorded here, and an option the CLI does not know
+ * fails every turn, so the answer comes from the binary rather than from a
+ * version number. A probe that fails answers false.
+ */
+export function claudeAcceptsJsonSchema(path: string): Promise<boolean> {
+  let answer = jsonSchemaSupport.get(path);
+  if (!answer) {
+    answer = runProbe(path, ['--help'], 10_000).then(
+      (help) => /--json-schema\b/.test(help),
+      () => false,
+    );
+    jsonSchemaSupport.set(path, answer);
+  }
+  return answer;
+}
+
+/** Run `<path> <args>` with a hard timeout; resolves with trimmed stdout. */
+async function runProbe(path: string, args: string[], timeoutMs: number): Promise<string> {
+  const label = args.join(' ');
   return new Promise<string>((resolve, reject) => {
     // Windows: `.cmd` / `.bat` shims (which is how Anthropic's CLI lands
     // when installed via `npm i -g`) can't be exec'd directly — spawn
@@ -121,7 +148,7 @@ export async function runVersionProbe(path: string, timeoutMs = 5000): Promise<s
     // Windows Node — and an unquoted path splits at that space, leaving
     // cmd to report `'C:\Program' is not recognized` and the probe to
     // conclude the CLI is absent.
-    const target = winShellSafe(path, ['--version'], useShell);
+    const target = winShellSafe(path, args, useShell);
     const child = spawn(target.command, target.args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       shell: useShell,
@@ -131,7 +158,7 @@ export async function runVersionProbe(path: string, timeoutMs = 5000): Promise<s
     let stderr = '';
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
-      reject(new Error(`--version timed out after ${timeoutMs}ms`));
+      reject(new Error(`${label} timed out after ${timeoutMs}ms`));
     }, timeoutMs);
     child.stdout.on('data', (chunk: Buffer) => {
       stdout += chunk.toString('utf8');

@@ -21,21 +21,26 @@
      text. System emoji fonts stay as fallbacks if OpenMoji fails to load. */
   font-family: var(--font-ui);
 
-  /* Type scale: six sizes, none under 13px. Sentences a person reads and
-     the controls they press share one size (15px); what annotates them is
-     one step down (14px); only a badge or a count is smaller (13px). Three
-     heading steps sit above. The scale before this ran 11.5 / 12.8 / 13.6 /
-     14.4px, four sizes inside three pixels, and three quarters of the text
-     on Home, Tasks and Settings was under 14px. Long-form surfaces (chat,
-     the Home intro) keep their own reading size. See docs/ux.md →
-     Typography. */
-  --text-2xs: 0.8125rem; /* 13px: badges, counts. Never a sentence */
-  --text-xs: 0.875rem; /* 14px: captions, hints, meta, section labels */
-  --text-md: 0.9375rem; /* 15px: body, and every control and row */
+  /* Type scale: six sizes, none under 12px. Sentences a person reads and
+     the controls they press share one size (14px); what annotates them is
+     one step down (13px); only a badge or a count is smaller (12px). Three
+     heading steps sit above. The scale before the 15px body ran 11.5 /
+     12.8 / 13.6 / 14.4px, four sizes inside three pixels; the 15px body
+     that replaced it read a size larger than the desktop apps beside it
+     (VS Code's chrome is 13px), so the whole scale stepped down a pixel.
+     The phone keeps the 15px scale its root sizes were tuned against
+     (ResponsiveAppShell.mobile.css). Long-form surfaces (the Home intro,
+     Help) keep their own reading size. See docs/ux.md → Typography. */
+  --text-2xs: 0.75rem; /* 12px: badges, counts. Never a sentence */
+  --text-xs: 0.8125rem; /* 13px: captions, hints, meta, section labels */
+  --text-md: 0.875rem; /* 14px: body, and every control and row */
   --text-sm: var(--text-md); /* the same size: controls and body are one */
-  --text-lg: 1.0625rem; /* 17px: sub-headings, emphasized body */
-  --text-xl: 1.25rem; /* 20px: panel & dialog section headings */
-  --text-title: 1.5rem; /* 24px: an open entity's title: a task, a plan */
+  --text-lg: 1rem; /* 16px: sub-headings, emphasized body */
+  --text-xl: 1.125rem; /* 18px: panel & dialog section headings */
+  --text-title: 1.375rem; /* 22px: an open entity's title: a task, a plan */
+  /* Chat prose and the composer. A px size, not rem, so the phone's smaller
+     root does not shrink a conversation. The phone keeps 15px. */
+  --chat-prose-size: 14px;
 
   /* Gezel foundation palette.
      These are the small set of authored colors for app chrome. Component

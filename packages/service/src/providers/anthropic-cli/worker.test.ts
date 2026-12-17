@@ -524,6 +524,7 @@ describe('ClaudeWorker — system prompt delivery', () => {
     reasoningEffort?: ClaudeReasoningEffort;
     extraMcpServers?: SessionOpts['extraMcpServers'];
     binaryVersion?: string;
+    jsonSchema?: Record<string, unknown>;
     capture: (args: string[], spawnOptions: unknown) => void;
   }): ClaudeWorker {
     return new ClaudeWorker({
@@ -537,6 +538,7 @@ describe('ClaudeWorker — system prompt delivery', () => {
       runtimeDir: join(dir, 'runtime'),
       manageRuntimeFiles: opts.manageRuntimeFiles,
       extraMcpServers: opts.extraMcpServers,
+      ...(opts.jsonSchema ? { jsonSchema: opts.jsonSchema } : {}),
       idleTimeoutMs: 60_000,
       spawnImpl: ((command: string, args: readonly string[], spawnOptions: unknown) => {
         opts.capture([...args], spawnOptions);
@@ -728,6 +730,43 @@ describe('ClaudeWorker — system prompt delivery', () => {
     } finally {
       await worker.shutdown();
     }
+  });
+
+  it('pins every answer to a JSON schema with --json-schema, and only when asked', async () => {
+    const schema = {
+      type: 'object',
+      properties: { verdict: { type: 'string' } },
+      required: ['verdict'],
+    };
+    const binPath = await makeFakeClaude({ sessionId: 'cli-schema', turns: [] });
+    let withSchema: string[] = [];
+    const worker = buildCapturingWorker({
+      binPath,
+      systemMessage: 'Test',
+      manageRuntimeFiles: true,
+      sessionId: 'sess-schema',
+      jsonSchema: schema,
+      capture: (a) => {
+        withSchema = a;
+      },
+    });
+    await worker.start();
+    await worker.shutdown();
+    expect(JSON.parse(withSchema[withSchema.indexOf('--json-schema') + 1]!)).toEqual(schema);
+
+    let without: string[] = [];
+    const plain = buildCapturingWorker({
+      binPath,
+      systemMessage: 'Test',
+      manageRuntimeFiles: true,
+      sessionId: 'sess-plain',
+      capture: (a) => {
+        without = a;
+      },
+    });
+    await plain.start();
+    await plain.shutdown();
+    expect(without).not.toContain('--json-schema');
   });
 
   it('leaves --setting-sources out for a Claude Code older than 2.0', () => {

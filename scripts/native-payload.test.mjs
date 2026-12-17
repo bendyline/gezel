@@ -655,6 +655,9 @@ test('Unix native wrappers configure stable source path remapping', () => {
   const ds4 = unixWrapperPaths.find(([path]) => path.includes('ds4/build.sh'))?.[1] ?? '';
   assert.match(llama, /CMAKE_CUDA_FLAGS=.*-Xcompiler=-ffile-prefix-map=/);
   assert.match(sd, /CMAKE_CUDA_FLAGS=.*-Xcompiler=-ffile-prefix-map=/);
+  // sd.cpp's Metal build enables OBJC/OBJCXX, which ignore CMAKE_C(XX)_FLAGS.
+  assert.match(sd, /CMAKE_OBJC_FLAGS=\$source_map_flags/);
+  assert.match(sd, /CMAKE_OBJCXX_FLAGS=\$source_map_flags/);
   assert.match(ds4, /NVCCFLAGS=.*source_map|nvcc_flags\+=.*-ffile-prefix-map=/);
 });
 

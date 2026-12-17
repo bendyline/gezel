@@ -470,6 +470,16 @@
   line-height: 1.55;
   color: var(--ink);
 }
+/* The status report reads at body size. Its document register sizes every
+   element in em from a 15px base LinearDocView writes inline, hence the
+   !important. In the page register it had, prose and list items were rem
+   (17-18px) and ignored the panel's size. Thin margins drop the register's
+   padding against the paper's edges, so the panel puts back the 1.5rem the
+   page register kept. */
+.home-workshop-status-body .squisq-linear-content--document {
+  font-size: var(--text-md) !important;
+  padding-block: 1.5rem;
+}
 .home-workshop-status-foot {
   display: flex;
   align-items: center;

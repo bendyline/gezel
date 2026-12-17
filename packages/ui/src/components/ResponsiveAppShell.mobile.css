@@ -790,6 +790,19 @@ html[data-layout="mobile"] {
   }
 }
 
+/* Both roots were tuned on phones against the 15px-body type scale, and the
+   desktop's has since stepped down a pixel (foundation.css). The compact
+   layout keeps the scale it was tuned with. */
+html[data-layout="mobile"] {
+  --text-2xs: 0.8125rem;
+  --text-xs: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.25rem;
+  --text-title: 1.5rem;
+  --chat-prose-size: 15px;
+}
+
 /* iOS zooms the page into any focused field whose text is under 16px, and the
    denser root put the chat composer at 14px. A zoomed visual viewport also
    stops the mobile host's keyboard tracking, so the header stayed up and the

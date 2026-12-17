@@ -2,7 +2,12 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ClaudeBinaryNotFoundError, resolveClaudeBinary, which } from './binary.js';
+import {
+  ClaudeBinaryNotFoundError,
+  claudeAcceptsJsonSchema,
+  resolveClaudeBinary,
+  which,
+} from './binary.js';
 
 let dir: string;
 
@@ -62,6 +67,21 @@ describe('resolveClaudeBinary', () => {
     // Windows: case-insensitive compare — see the `which` test below.
     expect(out.path.toLowerCase()).toBe(path.toLowerCase());
     expect(out.version).toBe('2.0.0');
+  });
+});
+
+describe('claudeAcceptsJsonSchema', () => {
+  it('reads the flag from the help text of the CLI itself', async () => {
+    const path = await makeFakeClaude(
+      'Options: --json-schema SCHEMA  JSON Schema for structured output',
+    );
+    await expect(claudeAcceptsJsonSchema(path)).resolves.toBe(true);
+  });
+
+  it('answers false for a CLI whose help lacks it, or that cannot run', async () => {
+    const path = await makeFakeClaude('Options: --model MODEL');
+    await expect(claudeAcceptsJsonSchema(path)).resolves.toBe(false);
+    await expect(claudeAcceptsJsonSchema(join(dir, 'missing-claude'))).resolves.toBe(false);
   });
 });
 

@@ -38,11 +38,15 @@ export function StatusReportPanel({
     <div className="home-workshop-status-report" data-testid="status-report-panel">
       <div className="home-workshop-status-body">
         {doc ? (
+          // Squisq's document register: em sizes from one base the panel
+          // sets. The page register sized prose and lists in rem, a size
+          // above everything around the report.
           <LinearDocView
             doc={doc}
             theme={gezelReportTheme}
             thinMargins
             imageDisplayMode="thumbnail"
+            variant="document"
           />
         ) : (
           <p>{report.report}</p>

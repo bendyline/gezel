@@ -11,6 +11,7 @@ import { projectStorageDir } from '@bendyline/gezel/paths';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../fs/store.js';
 import { AmbientGitHubAuth } from '../github/ambient.js';
+import type { GitHubRemoteError as RemoteError } from './remote-failure.js';
 
 const runGitMock = vi.hoisted(() => vi.fn());
 const isGitInstalledMock = vi.hoisted(() => vi.fn());
@@ -24,7 +25,9 @@ vi.mock('./git.js', async (importOriginal) => {
   };
 });
 
-const { GitManager } = await import('./manager.js');
+const { GitManager, MissingPatError } = await import('./manager.js');
+const { GitError } = await import('./git.js');
+const { GitHubRemoteError, classifyGitRemoteFailure } = await import('./remote-failure.js');
 
 class InMemorySecrets implements SecretStore {
   readonly backend: SecretStoreBackend = 'file';
@@ -62,7 +65,10 @@ const REPO_URL = 'https://github.com/octocat/Hello-World';
 const REPO_URL_WITH_STALE_CREDENTIALS =
   'https://stale-user:stale-token@github.com/octocat/Hello-World';
 const CLEAN_CLONE_URL = `${REPO_URL}.git`;
-const AUTH_CONFIG = `http.https://github.com/.extraheader=AUTHORIZATION: Bearer ${SENTINEL}`;
+// GitHub's git endpoint refuses Bearer for every token kind; Basic with the
+// `x-access-token` user is the form it accepts.
+const SENTINEL_BASIC = Buffer.from(`x-access-token:${SENTINEL}`, 'utf8').toString('base64');
+const AUTH_CONFIG = `http.https://github.com/.extraheader=AUTHORIZATION: Basic ${SENTINEL_BASIC}`;
 
 let home: string;
 let store: Store;
@@ -104,8 +110,21 @@ function expectHeaderAuthWithCleanUrl(args: string[]): void {
   expect(args).toContain(AUTH_CONFIG);
   expect(args).toContain(CLEAN_CLONE_URL);
   expect(args.join(' ')).not.toContain(`x-access-token:${SENTINEL}`);
-  expect(args.filter((arg) => arg.includes(SENTINEL))).toEqual([AUTH_CONFIG]);
+  expect(args.join(' ')).not.toContain('Bearer');
+  expect(args.filter((arg) => arg.includes(SENTINEL_BASIC))).toEqual([AUTH_CONFIG]);
 }
+
+function cloneFailsWith(stderr: string): void {
+  runGitMock.mockImplementation(async (args: string[]) => {
+    if (args.includes('clone')) {
+      throw new GitError(`git clone exited with code 128: ${stderr}`, 128, stderr);
+    }
+    return { stdout: '', stderr: '' };
+  });
+}
+
+const GCM_REFUSED =
+  "Cloning into bare repository '/tmp/x'...\nfatal: Cannot prompt because user interactivity has been disabled.\nfatal: unable to get password from user\n";
 
 describe('GitManager clone authentication', () => {
   it('uses one-shot header auth and a credential-free URL for an ordinary clone', async () => {
@@ -130,6 +149,105 @@ describe('GitManager clone authentication', () => {
     expectHeaderAuthWithCleanUrl(args);
     expect(args.join(' ')).not.toContain('stale-user');
     expect(args.join(' ')).not.toContain('stale-token');
+  });
+
+  it('redacts the encoded header as well as the token', async () => {
+    cloneFailsWith(GCM_REFUSED);
+    const err = await manager.ensureSharedClone(REPO_URL).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    const redact = (
+      runGitMock.mock.calls.find(([a]) => (a as string[]).includes('clone'))![1] as {
+        redact: string[];
+      }
+    ).redact;
+    expect(redact).toEqual(expect.arrayContaining([SENTINEL, SENTINEL_BASIC]));
+  });
+});
+
+describe('GitManager remote failures', () => {
+  it('turns a refused saved token into a sentence naming the repository and the fix', async () => {
+    cloneFailsWith(GCM_REFUSED);
+    const err = await manager.ensureSharedClone(REPO_URL).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GitHubRemoteError);
+    expect((err as RemoteError).reason).toBe('auth');
+    expect((err as RemoteError).isActionable).toBe(true);
+    expect((err as Error).message).toBe(
+      "GitHub did not accept the token saved in Gezel for octocat/Hello-World. Sign in again from the project's GitHub tab, then try again.",
+    );
+    expect((err as Error).message).not.toContain('extraheader');
+    expect((err as RemoteError).stderr).toContain('unable to get password');
+  });
+
+  it('names the GitHub CLI when its sign-in was refused, and reads it again next time', async () => {
+    let ghCalls = 0;
+    const ghManager = new GitManager(
+      home,
+      store,
+      new InMemorySecrets(),
+      new AmbientGitHubAuth({
+        env: {},
+        ghToken: async () => {
+          ghCalls++;
+          return 'gho_cli_token';
+        },
+      }),
+    );
+    cloneFailsWith(
+      "fatal: could not read Username for 'https://github.com': terminal prompts disabled\n",
+    );
+    const err = await ghManager.ensureSharedClone(REPO_URL).catch((e: unknown) => e);
+    expect((err as Error).message).toContain('GitHub CLI sign-in for octocat/Hello-World');
+    expect((err as Error).message).toContain('gh auth login');
+    const before = ghCalls;
+    await ghManager.getToken();
+    expect(ghCalls).toBe(before + 1);
+  });
+
+  it('asks for a sign-in when no credential was sent', async () => {
+    const anonymous = new GitManager(
+      home,
+      store,
+      new InMemorySecrets(),
+      new AmbientGitHubAuth({ env: {}, ghToken: async () => null }),
+    );
+    cloneFailsWith(GCM_REFUSED);
+    await expect(anonymous.ensureSharedClone(REPO_URL)).rejects.toBeInstanceOf(MissingPatError);
+  });
+
+  it('says when GitHub cannot find the repository', async () => {
+    cloneFailsWith(
+      "remote: Repository not found.\nfatal: repository 'https://github.com/octocat/Hello-World.git/' not found\n",
+    );
+    const err = await manager.ensureSharedClone(REPO_URL).catch((e: unknown) => e);
+    expect((err as RemoteError).reason).toBe('not-found');
+    expect((err as Error).message).toContain('could not find octocat/Hello-World');
+  });
+
+  it('leaves a failure it does not recognize as git reported it', async () => {
+    cloneFailsWith('fatal: destination path already exists and is not an empty directory.\n');
+    const err = await manager.ensureSharedClone(REPO_URL).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GitError);
+    expect(err).not.toBeInstanceOf(GitHubRemoteError);
+  });
+});
+
+describe('classifyGitRemoteFailure', () => {
+  it.each([
+    [GCM_REFUSED, 'auth'],
+    ["fatal: could not read Username for 'https://github.com': terminal prompts disabled", 'auth'],
+    ['remote: Invalid username or token.\nfatal: Authentication failed', 'auth'],
+    [
+      "fatal: unable to access 'https://github.com/o/r.git/': The requested URL returned error: 403",
+      'auth',
+    ],
+    ['remote: Repository not found.', 'not-found'],
+    [
+      "fatal: unable to access 'https://github.com/o/r.git/': Could not resolve host: github.com",
+      'offline',
+    ],
+    ['fatal: bad object HEAD', null],
+  ])('%s → %s', (stderr, expected) => {
+    expect(classifyGitRemoteFailure(stderr)).toBe(expected);
   });
 });
 

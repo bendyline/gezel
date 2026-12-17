@@ -14,7 +14,7 @@ import type {
   ProjectFileEntry,
   ProjectGitHub,
 } from '@bendyline/gezel';
-import { KeyedLock } from '@bendyline/gezel';
+import { KeyedLock, createLogger } from '@bendyline/gezel';
 import { safeJoin } from '@bendyline/gezel-inference/internal/fs/safe-paths';
 import type { SecretStore } from '@bendyline/gezel-inference/internal/secrets/types';
 import {
@@ -62,8 +62,15 @@ import {
   sweepPullCheckouts,
   taskCheckoutDir,
 } from './pull-checkouts.js';
+import {
+  GitHubRemoteError,
+  classifyGitRemoteFailure,
+  gitHubRemoteFailureMessage,
+} from './remote-failure.js';
 
 export { inspectGitWorkdir };
+
+const log = createLogger('git');
 export type { InspectedGit } from './inspect.js';
 
 /**
@@ -311,9 +318,11 @@ export class GitManager {
       const { baseArgs, redact } = await this.credentialArgs(url);
       const cloneUrl = parsed ? parsed.cloneUrl : url;
       await mkdir(dir, { recursive: true });
-      await runGit([...baseArgs, 'clone', '--bare', '--filter=blob:none', cloneUrl, dir], {
-        redact,
-      });
+      await this.explainingRemoteFailure(url, () =>
+        runGit([...baseArgs, 'clone', '--bare', '--filter=blob:none', cloneUrl, dir], {
+          redact,
+        }),
+      );
       // Bare clones get no fetch refspec by default; install the standard
       // one so fetches maintain refs/remotes/origin/* for sync.
       await runGit(['config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], {
@@ -405,13 +414,15 @@ export class GitManager {
     const dir = pullCheckoutDir(bareDir, project.id, args.ownerNum);
     const credentials = await this.credentialArgs(url);
     const { headSha } = await this.withLock(`shared:${key}`, () =>
-      checkoutPullRequest({
-        bareDir,
-        dir,
-        number: args.number,
-        ...(args.headSha ? { headSha: args.headSha } : {}),
-        credentials,
-      }),
+      this.explainingRemoteFailure(url, () =>
+        checkoutPullRequest({
+          bareDir,
+          dir,
+          number: args.number,
+          ...(args.headSha ? { headSha: args.headSha } : {}),
+          credentials,
+        }),
+      ),
     );
     return { dir, headSha };
   }
@@ -649,7 +660,7 @@ export class GitManager {
       const args = [...baseArgs, 'clone'];
       if (project.github!.branch) args.push('--branch', project.github!.branch);
       args.push(parsed.cloneUrl, resolved.dir);
-      await runGit(args, { redact });
+      await this.explainingRemoteFailure(project.github!.url, () => runGit(args, { redact }));
       const branch = await this.currentBranch(resolved.dir);
       await this.persistCheckoutState(project, resolved.dir, { branch, synced: true });
       return { checkoutDir: resolved.dir, branch, adopted: false };
@@ -670,10 +681,12 @@ export class GitManager {
       if (!(await isGitInstalled())) throw new GitNotInstalledError();
       const { baseArgs, redact } = await this.checkoutCredentialArgs(project, resolved);
       const before = await this.headSha(resolved.dir);
-      await runGit([...baseArgs, 'pull', '--ff-only'], {
-        cwd: resolved.dir,
-        redact,
-      });
+      const pull = () => runGit([...baseArgs, 'pull', '--ff-only'], { cwd: resolved.dir, redact });
+      // An origin that is not the linked repository may be any host, so its
+      // failures are not GitHub's to explain.
+      await (project.github && resolved.originMatches
+        ? this.explainingRemoteFailure(project.github.url, pull)
+        : pull());
       const after = await this.headSha(resolved.dir);
       const branch = await this.currentBranch(resolved.dir);
       // Pull only handles the incoming half of Sync. Preserve the last full
@@ -2015,12 +2028,48 @@ export class GitManager {
     if (!parsed) return NO_CREDENTIALS;
     const pat = await this.getToken();
     if (!pat) return NO_CREDENTIALS;
-    // GitHub recommends `Bearer <token>`; extraheader keeps the token out
-    // of remote URLs persisted in `.git/config` and off process args.
+    // Basic with the `x-access-token` user, never Bearer. GitHub's REST API
+    // takes Bearer, but its git endpoint answers Bearer with 401 for every
+    // token kind; git then asks for a password it may not prompt for, so a
+    // signed-in `gh` broke even public clones that would have worked anonymously
+    // (2026-12-16). extraheader keeps the token out of remote URLs persisted
+    // in `.git/config` and off process args.
+    const basic = Buffer.from(`x-access-token:${pat}`, 'utf8').toString('base64');
+    const header = `AUTHORIZATION: Basic ${basic}`;
     return {
-      baseArgs: ['-c', `http.https://${parsed.host}/.extraheader=AUTHORIZATION: Bearer ${pat}`],
-      redact: [pat],
+      baseArgs: ['-c', `http.https://${parsed.host}/.extraheader=${header}`],
+      redact: [pat, basic],
     };
+  }
+
+  /**
+   * Run a command that talks to the GitHub repository at `repoUrl`, turning
+   * a refused sign-in, a missing repository or an unreachable GitHub into a
+   * sentence the person can act on. git's own output goes to the log.
+   */
+  private async explainingRemoteFailure<T>(repoUrl: string, run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (err) {
+      if (!(err instanceof GitError)) throw err;
+      const reason = classifyGitRemoteFailure(err.stderr || err.message);
+      const parsed = parseGitHubUrl(repoUrl);
+      if (!reason || !parsed) throw err;
+      const source = await this.credentialSource();
+      log.warn(
+        `[git] ${parsed.owner}/${parsed.repo}: ${reason} (credentials: ${source}): ${err.message}`,
+      );
+      if (reason === 'auth') {
+        // A gh login refreshed since the last lookup should be read again.
+        this.ambient.invalidate();
+        if (source === 'none') throw new MissingPatError();
+      }
+      throw new GitHubRemoteError(
+        reason,
+        gitHubRemoteFailureMessage(reason, `${parsed.owner}/${parsed.repo}`, source),
+        err,
+      );
+    }
   }
 
   /**
@@ -2203,6 +2252,7 @@ export class GitManager {
     const raw = err instanceof Error ? err.message : String(err);
     const msg = raw.toLowerCase();
     if (
+      classifyGitRemoteFailure(raw) === 'auth' ||
       msg.includes('authentication') ||
       msg.includes('401') ||
       msg.includes('403') ||
