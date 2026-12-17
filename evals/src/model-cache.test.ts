@@ -400,8 +400,23 @@ describe('ensureWarmModel', () => {
   });
 
   it('preserves a resumable llama.cpp partial before invoking the verified installer', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'gezel-llama-warm-'));
     const modelId = 'qwen3.8-flash-next-iq3';
+    // Pin the catalog, per this file's convention. Gilde 0.3.21 gave this id a
+    // Metal-only drafter, which made the post-install check resolve a
+    // llama-server binary and fail on a runner that has none.
+    useSyntheticIndex([
+      {
+        id: modelId,
+        name: 'Qwen3.8 Flash Next',
+        version: '1.0.0',
+        llamaCpp: {
+          huggingfaceRepo: 'unsloth/Qwen3.8-Flash-Next-GGUF',
+          filename: 'weights.gguf',
+          sha256: 'a'.repeat(64),
+        },
+      },
+    ]);
+    const root = mkdtempSync(join(tmpdir(), 'gezel-llama-warm-'));
     const modelDir = join(root, 'engines', 'llama-cpp', 'models', modelId);
     mkdirSync(modelDir, { recursive: true });
     writeFileSync(join(modelDir, 'weights.gguf.partial'), 'resume me');
