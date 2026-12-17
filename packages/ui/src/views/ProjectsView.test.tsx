@@ -2545,6 +2545,20 @@ describe('ProjectsView', () => {
             maintainer: { name: 'Gezel' },
           },
         },
+        {
+          sourceId: 'bundled',
+          kind: 'project-type',
+          manifest: {
+            schemaVersion: 1,
+            kind: 'project-type',
+            id: 'checkers',
+            name: 'Checkers',
+            description: 'Play a game of checkers.',
+            tags: ['game'],
+            category: 'game',
+            maintainer: { name: 'Gezel' },
+          },
+        },
       ],
     } as never);
 
@@ -2554,12 +2568,14 @@ describe('ProjectsView', () => {
     const gallery = await screen.findByRole('radiogroup', { name: 'Project type' });
     await within(gallery).findByRole('radio', { name: 'Language Trainer' });
 
+    // The General shelf leads every category; other categories drop out.
     fireEvent.click(screen.getByRole('button', { name: /Personal Growth/ }));
-    expect(within(gallery).queryByRole('radio', { name: 'General' })).not.toBeInTheDocument();
+    expect(within(gallery).getByRole('radio', { name: 'General' })).toBeInTheDocument();
     expect(within(gallery).getByRole('radio', { name: 'Language Trainer' })).toBeInTheDocument();
+    expect(within(gallery).queryByRole('radio', { name: 'Checkers' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /^All\b/ }));
-    expect(within(gallery).getByRole('radio', { name: 'General' })).toBeInTheDocument();
+    expect(within(gallery).getByRole('radio', { name: 'Checkers' })).toBeInTheDocument();
   });
 
   it('suggests a project name from type params without overwriting a user edit', async () => {

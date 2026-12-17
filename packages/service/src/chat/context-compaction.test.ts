@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ChatMessage } from '@bendyline/gezel';
 import { CatalogService } from '@bendyline/gezel-catalog';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Store } from '../fs/store.js';
 import type { MemoryManager } from '../memory/manager.js';
 import { MockProvider } from '../providers/mock.js';
@@ -169,11 +169,12 @@ describe('ChatManager — manual context compaction', () => {
     });
     try {
       const sessionId = await seedMessages(manager, store, turns(20, 40), { contextWindow: 1000 });
-      mock.scriptSendDelay(150);
-      mock.script('- what happened so far');
+      // Hold the summary until the wrap-up is on disk. A fixed sleep inside a
+      // send delay raced the compaction on a loaded CI runner.
+      const summary = mock.scriptStreamThenStall('- what happened so far');
 
       const compacting = manager.compactSessionNow(sessionId);
-      await new Promise((resolve) => setTimeout(resolve, 40));
+      await vi.waitFor(() => expect(summaryPrompt(mock)).not.toBe(''));
       const during = await store.getSession('ada', sessionId);
       during!.messages.push({
         role: 'assistant',
@@ -181,6 +182,7 @@ describe('ChatManager — manual context compaction', () => {
         at: new Date().toISOString(),
       });
       await store.writeSession(during!);
+      summary.release();
       const result = await compacting;
 
       expect(result.compacted).toBe(true);
