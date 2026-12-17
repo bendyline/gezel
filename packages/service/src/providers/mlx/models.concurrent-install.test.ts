@@ -64,6 +64,7 @@ function makeHarness(opts: {
   requestedUrls?: string[];
   residentBytes?: number;
   builtInMtp?: boolean;
+  ssdEmbeddings?: boolean;
   onInstallStart?: (info: { catalogId: string }) => void;
 }): Harness {
   const fileNames = [...Object.keys(opts.files), ...(opts.missing ?? [])];
@@ -93,6 +94,7 @@ function makeHarness(opts: {
             approxSizeBytes: fileList.reduce((s, f) => s + f.sizeBytes, 0),
             ...(opts.residentBytes ? { residentBytes: opts.residentBytes } : {}),
             ...(opts.builtInMtp ? { builtInMtp: true } : {}),
+            ...(opts.ssdEmbeddings ? { ssdEmbeddings: true } : {}),
             files: fileList,
           },
         },
@@ -243,6 +245,36 @@ describe('MlxModelManager — concurrent multi-file install', () => {
       await drain(plain.manager.install('test-model'));
       const [installed] = await plain.manager.listInstalled();
       expect(installed).not.toHaveProperty('builtInMtp');
+    } finally {
+      await rm(otherHome, { recursive: true, force: true });
+    }
+  });
+
+  it('serves embedding tables from SSD for a copy installed before the catalog said so', async () => {
+    const files: Record<string, Buffer> = {
+      'config.json': Buffer.from(
+        JSON.stringify({ architectures: ['Qwen4ExpForConditionalGeneration'] }),
+      ),
+      'model.safetensors': Buffer.from('w'.repeat(64)),
+    };
+    const fresh = makeHarness({ home, files, ssdEmbeddings: true });
+    await drain(fresh.manager.install('test-model'));
+    await expect(fresh.manager.listInstalled()).resolves.toEqual([
+      expect.objectContaining({ ssdEmbeddings: true }),
+    ]);
+
+    // Its residentBytes was priced with the tables on SSD, so the launch must
+    // follow the live catalog even when the install record predates the field.
+    const otherHome = await mkdtemp(join(tmpdir(), 'gezel-mlx-ssd-'));
+    try {
+      const before = makeHarness({ home: otherHome, files });
+      await drain(before.manager.install('test-model'));
+      const [plain] = await before.manager.listInstalled();
+      expect(plain).not.toHaveProperty('ssdEmbeddings');
+      const after = makeHarness({ home: otherHome, files, ssdEmbeddings: true });
+      await expect(after.manager.listInstalled()).resolves.toEqual([
+        expect.objectContaining({ ssdEmbeddings: true }),
+      ]);
     } finally {
       await rm(otherHome, { recursive: true, force: true });
     }

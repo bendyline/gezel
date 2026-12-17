@@ -66,5 +66,64 @@ describe('parseSdServerLog', () => {
       'flash attention auto: CUDA0 -> on (CUDA MMA)',
     ]);
     expect(log.errors).toEqual([]);
+    expect(log.loads).toBe(1);
+  });
+});
+
+// master-1254 on an M5 Max: renders are DGL programs with their own phase lines.
+const dglLines = [
+  '[I] Detected model family: Flux.2 klein (flux-2-klein-4b-Q4_0.gguf) --- generation.cpp:139',
+  '[I] listening on: http://127.0.0.1:39181 --- main.cpp:396',
+  '[I] flash attention auto: MTL0 -> on (Metal) --- flash_attn.cpp:96',
+  '[I] Diffusion model weights: 2346.40 MiB --- model_runtime.cpp:506',
+  '[I] Conditioner model weights: 2375.91 MiB --- model_runtime.cpp:506',
+  '[I] using VAE for encoding / decoding --- component_builders.cpp:187',
+  '[I] VAE weights: 119.08 MiB --- model_runtime.cpp:506',
+  '[I] loading 298/398 tensors from /models/flux-2-klein-4b-q4/llm.gguf --- model_loader.cpp:1256',
+  '[I] loading tensors completed, taking 1.65s (read: 1.60s, memcpy: 0.00s, convert: 0.00s, copy_to_backend: 0.02s) --- model_loader.cpp:1520',
+  '[I] encode_prompt completed in 1.80 s --- executor.cpp:22',
+  '[I] sampling started: method=euler, steps=4 --- sampling.cpp:59',
+  '[I] loading 58/149 tensors from /models/flux-2-klein-4b-q4/flux-2-klein-4b-Q4_0.gguf --- model_loader.cpp:1256',
+  '[I] loading tensors completed, taking 1.64s (read: 1.56s, memcpy: 0.00s, convert: 0.00s, copy_to_backend: 0.01s) --- model_loader.cpp:1520',
+  '[I] sample completed in 10.04 s --- executor.cpp:22',
+  '[I] vae_decode completed in 3.27 s --- executor.cpp:22',
+  '[I] DGL execution completed in 15.64 s --- executor.cpp:22',
+  '[I] encode_prompt completed in 146.19 ms --- executor.cpp:22',
+  '[I] sampling started: method=euler, steps=4 --- sampling.cpp:59',
+  '[I] sample completed in 6.51 s --- executor.cpp:22',
+  '[I] vae_decode completed in 3.02 s --- executor.cpp:22',
+  '[I] DGL execution completed in 9.80 s --- executor.cpp:22',
+].map((l) => `${prefix}${l}`);
+
+describe('parseSdServerLog on a DGL-era engine', () => {
+  const log = parseSdServerLog(dglLines);
+
+  it('sums the per-component weight lines', () => {
+    expect(log.components).toEqual({
+      diffusion_model: 2346.4,
+      text_encoders: 2375.91,
+      vae: 119.08,
+    });
+    expect(log.paramsMiB).toBeCloseTo(4841.39, 2);
+    expect(log.loads).toBe(1);
+  });
+
+  it('splits phase timings per render', () => {
+    expect(log.generations).toEqual([
+      {
+        textEncodeSeconds: 1.8,
+        samplingSeconds: 10.04,
+        decodeSeconds: 3.27,
+        totalSeconds: 15.64,
+        tensorLoadSeconds: 3.29,
+      },
+      {
+        textEncodeSeconds: 0.14619,
+        samplingSeconds: 6.51,
+        decodeSeconds: 3.02,
+        totalSeconds: 9.8,
+        tensorLoadSeconds: 0,
+      },
+    ]);
   });
 });

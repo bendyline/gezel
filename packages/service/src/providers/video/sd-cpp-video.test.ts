@@ -282,6 +282,7 @@ describe('sd-server launch and request', () => {
       '/m/embeddings_connectors',
       '--flash-attn',
       'auto,te=off,diffusion=on',
+      '--disable-image-metadata',
       '--listen-ip',
       '127.0.0.1',
       '--listen-port',

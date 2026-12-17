@@ -111,6 +111,11 @@ cmake_flags=(
   # bundle outright — keeps the build deterministic across hosts
   # and matches the no-frontend binaries we already ship from CI.
   -DSD_SERVER_BUILD_FRONTEND=OFF
+  # Upstream's SD_OPENSSL (default ON since master-1187) links whatever
+  # OpenSSL 3 CMake finds into sd-server for its model downloader. On a
+  # macOS runner that is Homebrew's libssl, which a user's machine does
+  # not have. Gezel downloads models itself and never passes --autodl.
+  -DSD_OPENSSL=OFF
 )
 if [[ "$os" == "Darwin" ]]; then
   macos_deployment_target="${MACOSX_DEPLOYMENT_TARGET:-13.3}"

@@ -422,6 +422,24 @@ describe('StableDiffusionCppProvider.generate', () => {
     expect(withoutEngineDirectives('<sd_cpp_<sd_cpp_extra_args>extra_args>')).toBe('');
   });
 
+  it('sends renders through the engine fetch, which downloads never use', async () => {
+    const downloads = vi.fn(async () => new Response('', { status: 500 }));
+    const engineCalls: string[] = [];
+    const provider = new StableDiffusionCppProvider({
+      baseUrl: 'http://fake:9081',
+      modelsRoot,
+      fetchImpl: downloads,
+      engineFetchImpl: async (url) => {
+        engineCalls.push(String(url));
+        return Response.json({ images: [PNG_SIGNATURE.toString('base64')] });
+      },
+    });
+    await provider.generate({ prompt: 'a lamp', model: 'test-model' });
+    expect(await provider.health()).toMatchObject({ status: 'ok' });
+    expect(engineCalls).toEqual(['http://fake:9081/sdapi/v1/txt2img', 'http://fake:9081/']);
+    expect(downloads).not.toHaveBeenCalled();
+  });
+
   it('surfaces unreachable-server errors with a helpful message', async () => {
     const fakeFetch: typeof fetch = async () => {
       throw new Error('ECONNREFUSED');

@@ -1545,7 +1545,7 @@ describe('ProjectsView', () => {
     expect(window.localStorage.getItem('gezel:project-file-tree-collapsed:v1')).toBeNull();
 
     // Leaving the Files tab ends the visit; coming back shows the tree.
-    await chooseSection('Ask');
+    await chooseSection('Chat');
     await chooseSection('Artifacts');
     expect(await screen.findByText('Files', { selector: '.file-tree-title-text' })).toBeVisible();
   });
@@ -2270,7 +2270,7 @@ describe('ProjectsView', () => {
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
 
-    expect(screen.getByRole('tab', { name: 'Ask' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Chat' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Connections' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument();
     for (const name of ['Overview', 'Tasks', 'Tools', 'Workspace', 'Artifacts', 'Village view']) {
@@ -2394,7 +2394,7 @@ describe('ProjectsView', () => {
       for (const hidden of ['Tools', 'Workspace', 'Village view']) {
         expect(names.some((n) => n.includes(hidden))).toBe(false);
       }
-      for (const shown of ['Ask', 'Work', 'Tasks', 'Files', 'Settings']) {
+      for (const shown of ['Chat', 'Work', 'Tasks', 'Files', 'Settings']) {
         expect(names.some((n) => n.includes(shown))).toBe(true);
       }
       // Settings offers them, unchecked, so a person can turn one on. The

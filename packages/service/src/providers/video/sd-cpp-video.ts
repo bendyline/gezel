@@ -111,6 +111,10 @@ export function buildSdVideoServerArgs(
     args.push('--max-vram', String(Math.max(1, Math.floor(opts.maxVramGiB))));
   }
   if (opts.verbose) args.push('--log-level', 'verbose');
+  // From master-1254 the engine embeds the DGL program that drew a clip, with
+  // the absolute path of every model file, so a shared clip would carry the
+  // account name. Nothing reads a clip's metadata; master-1050 takes the flag too.
+  args.push('--disable-image-metadata');
   args.push('--listen-ip', '127.0.0.1', '--listen-port', String(port));
   return args;
 }

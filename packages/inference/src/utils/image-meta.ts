@@ -88,3 +88,45 @@ export function readImageMeta(buf: Buffer): ImageMeta | null {
 
   return null;
 }
+
+const PNG_TEXT_CHUNKS = new Set(['tEXt', 'iTXt', 'zTXt']);
+
+/**
+ * A PNG without the text chunks stored under these keywords. Anything that is
+ * not a whole, well-formed PNG comes back unchanged.
+ *
+ * From master-1254, sd-server embeds the DGL program that drew a picture under
+ * `dgl`, and that program names every model file by absolute path, so a shared
+ * picture would carry the account name and the folders Gezel keeps models in.
+ * The `parameters` chunk beside it (prompt, seed, file names) is what the
+ * project index reads, and stays.
+ */
+export function withoutPngTextChunks(buf: Buffer, keywords: readonly string[]): Buffer {
+  if (buf.length < 8 || buf.readUInt32BE(0) !== 0x89504e47) return buf;
+  const kept: Buffer[] = [buf.subarray(0, 8)];
+  let off = 8;
+  let dropped = false;
+  while (off + 12 <= buf.length) {
+    const len = buf.readUInt32BE(off);
+    const end = off + 12 + len;
+    if (end > buf.length) return buf;
+    const type = buf.toString('latin1', off + 4, off + 8);
+    if (PNG_TEXT_CHUNKS.has(type)) {
+      const nul = buf.indexOf(0, off + 8);
+      const keyword = buf.toString('latin1', off + 8, nul >= 0 && nul < end - 4 ? nul : end - 4);
+      if (keywords.includes(keyword)) {
+        dropped = true;
+        off = end;
+        continue;
+      }
+    }
+    kept.push(buf.subarray(off, end));
+    off = end;
+    if (type === 'IEND') {
+      if (!dropped) return buf;
+      kept.push(buf.subarray(off));
+      return Buffer.concat(kept);
+    }
+  }
+  return buf;
+}

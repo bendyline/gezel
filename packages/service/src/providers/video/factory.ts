@@ -26,7 +26,12 @@ import {
   sdServerLedgerClaim,
 } from '@bendyline/gezel-inference/internal/models/image-fit';
 import type { GpuArbiter } from '@bendyline/gezel-inference/internal/providers/gpu-arbiter';
+import { sdServerAccessArgs } from '@bendyline/gezel-inference/internal/providers/image/sd-server-access';
 import { pressureIdleGraceMs } from '@bendyline/gezel-inference/internal/providers/native/capacity-budget';
+import {
+  engineApiKey,
+  withEngineApiKey,
+} from '@bendyline/gezel-inference/internal/providers/native/engine-api-key';
 import { measuredCapacityBudget } from '@bendyline/gezel-inference/internal/providers/native/measured-budget';
 import { pickFreePort } from '@bendyline/gezel-inference/internal/providers/native/port';
 import {
@@ -295,14 +300,17 @@ function createSdCppEngine(
       claim = sdServerLedgerClaim(requirement, budget.fastBytes);
       return {
         command: binary,
-        args: buildSdVideoServerArgs(
-          { components: sdCppVideoLaunchComponents(model.components, backend) },
-          port,
-          {
-            ...(pool === 'discrete' ? { maxVramGiB: claim.gpuBytes / GIB } : {}),
-            verbose: env.GEZEL_MEDIA_MEMORY_TRACE === '1',
-          },
-        ),
+        args: [
+          ...buildSdVideoServerArgs(
+            { components: sdCppVideoLaunchComponents(model.components, backend) },
+            port,
+            {
+              ...(pool === 'discrete' ? { maxVramGiB: claim.gpuBytes / GIB } : {}),
+              verbose: env.GEZEL_MEDIA_MEMORY_TRACE === '1',
+            },
+          ),
+          ...(await sdServerAccessArgs(binary)),
+        ],
         baseUrl: `http://127.0.0.1:${port}`,
       };
     },
@@ -314,7 +322,8 @@ function createSdCppEngine(
     supervisor,
     backend,
     claim: priced,
-    fetchImpl: patientFetch(),
+    // Every request this provider makes goes to its own engine.
+    fetchImpl: withEngineApiKey(patientFetch(), engineApiKey()),
     ...(opts.arbiter ? { arbiter: opts.arbiter } : {}),
   });
 }

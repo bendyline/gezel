@@ -14,5 +14,5 @@ upstream=https://github.com/leejet/stable-diffusion.cpp.git
 # leejet/stable-diffusion.cpp tags every master commit as
 # `master-NNN-<shortsha>`. No semver releases — pinning to the
 # latest master-NNN tag IS the stable release.
-tag=master-1050-58bb3c1
-commit=58bb3c1b1cd4749e94e39f537e9adfce295dcaee
+tag=master-1254-25168e5
+commit=25168e5e7ed004ebe3de90a877b0b1bd98217a91

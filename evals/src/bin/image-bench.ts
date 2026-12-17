@@ -259,7 +259,7 @@ async function runModel(opts: {
     .split('\n')
     .filter((l) => l.includes('[sd-server]'));
   const engine = parseSdServerLog(lines);
-  const engineLoads = lines.filter((l) => l.includes('total params memory size')).length;
+  const engineLoads = engine.loads;
   // One engine serves every arm, so they share its memory and log; the cold
   // start lands on the first arm.
   const records = arms.map((arm): ModelRecord => {

@@ -318,12 +318,14 @@ class EngineHost:
         mtp: bool,
         memory_ceiling_bytes: int,
         text_only: bool = False,
+        ssd_embeddings: bool = False,
     ) -> None:
         self.model_dir = model_dir
         self.model_id = model_id
         self.state_dir = state_dir
         self.scheduler_config = scheduler_config
         self.mtp = mtp
+        self.ssd_embeddings = ssd_embeddings
         self.memory_ceiling_bytes = memory_ceiling_bytes
         self.text_only = text_only
         self.vision_tower = True
@@ -353,6 +355,13 @@ class EngineHost:
         current = settings.get_settings(self.model_id)
         current.is_pinned = True
         current.mtp_enabled = self.mtp
+        if self.ssd_embeddings:
+            # oMLX keeps these tables resident whenever its ceiling allows,
+            # while Gezel priced them on SSD. Each setting only applies to its
+            # own architecture, so setting both is safe.
+            current.qwen4_ple_ssd_offload = True
+            current.deepseek_v41_engram_ssd_offload = True
+            print("[engine] embedding tables served from SSD", flush=True)
         settings.set_settings(self.model_id, current)
         if not isinstance(current, ModelSettings):  # pragma: no cover - defensive
             raise RuntimeError("unexpected oMLX model settings type")

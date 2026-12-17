@@ -47,7 +47,7 @@ import {
   verifyReadOnlyModelPayload,
 } from '../../models/storage-roots.js';
 import { downloadWithRetry } from '../../utils/download-with-retry.js';
-import { readImageMeta } from '../../utils/image-meta.js';
+import { readImageMeta, withoutPngTextChunks } from '../../utils/image-meta.js';
 import { sha256File } from '../../utils/sha256-file.js';
 import type { GpuArbiter } from '../gpu-arbiter.js';
 import type { NativeEngineSupervisor } from '../native/supervisor.js';
@@ -73,6 +73,9 @@ import {
 
 const log = createLogger('image');
 
+/** PNG text the engine embeds that names this computer's folders (see `withoutPngTextChunks`). */
+const ENGINE_PRIVATE_PNG_TEXT = ['dgl'] as const;
+
 export interface StableDiffusionCppProviderOptions {
   /** Base URL of the running sd-server (no trailing slash). */
   baseUrl: string;
@@ -91,6 +94,12 @@ export interface StableDiffusionCppProviderOptions {
   timeoutMs?: number;
   /** Injected for tests. Defaults to global fetch. */
   fetchImpl?: typeof fetch;
+  /**
+   * The fetch for requests to the engine itself, when they carry a credential
+   * that must never reach anyone else (model downloads go through `fetchImpl`).
+   * Defaults to `fetchImpl`.
+   */
+  engineFetchImpl?: typeof fetch;
   /**
    * Optional lifecycle manager. When supplied, the provider calls
    * `ensureRunning()` before each generate and uses the returned
@@ -316,6 +325,7 @@ export class StableDiffusionCppProvider implements ImageProvider {
   private readonly loraRoots?: ModelStorageRoots;
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
+  private readonly engineFetch: typeof fetch;
   private readonly supervisor?: NativeEngineSupervisor;
   private readonly configured: boolean;
   private readonly arbiter?: GpuArbiter;
@@ -334,6 +344,7 @@ export class StableDiffusionCppProvider implements ImageProvider {
     if (opts.loraRoots) this.loraRoots = opts.loraRoots;
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.engineFetch = opts.engineFetchImpl ?? this.fetchImpl;
     this.supervisor = opts.supervisor;
     // Default true — historically the provider had no concept of
     // "unconfigured", and most call sites pass an explicit URL or
@@ -557,7 +568,7 @@ export class StableDiffusionCppProvider implements ImageProvider {
       deadline.addEventListener('abort', stopRender, { once: true });
       let res: Response;
       try {
-        res = await this.fetchImpl(endpoint, {
+        res = await this.engineFetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
@@ -600,7 +611,7 @@ export class StableDiffusionCppProvider implements ImageProvider {
       const payload = (await res.json()) as { images?: string[] };
       const b64 = payload.images?.[0];
       if (!b64) throw new Error('sd-server response missing images[0]');
-      const png = Buffer.from(b64, 'base64');
+      const png = withoutPngTextChunks(Buffer.from(b64, 'base64'), ENGINE_PRIVATE_PNG_TEXT);
       // The engine rounds a size its network cannot take (SDXL to 64), so the
       // picture's own header is the size the person got.
       const rendered = readImageMeta(png);
@@ -829,7 +840,7 @@ export class StableDiffusionCppProvider implements ImageProvider {
   ): Promise<InstalledLora[]> {
     let listed: Set<string>;
     try {
-      const res = await this.fetchImpl(`${baseUrl}/sdapi/v1/loras`, { signal });
+      const res = await this.engineFetch(`${baseUrl}/sdapi/v1/loras`, { signal });
       const body = res.ok ? ((await res.json()) as Array<{ path?: unknown }>) : [];
       listed = new Set(
         (Array.isArray(body) ? body : []).flatMap((e) =>
@@ -1074,7 +1085,7 @@ export class StableDiffusionCppProvider implements ImageProvider {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 2000);
     try {
-      const res = await this.fetchImpl(`${this.baseUrl}/`, {
+      const res = await this.engineFetch(`${this.baseUrl}/`, {
         method: 'GET',
         signal: ctrl.signal,
       });

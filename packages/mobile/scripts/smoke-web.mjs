@@ -334,7 +334,7 @@ try {
     .getByText('Ada Field Guide', { exact: true })
     .waitFor();
   await checkpoint('phone-project-settings');
-  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
   await page.getByRole('button', { name: 'Choose recipients', exact: true }).click();
   await page.getByRole('button', { name: 'Talk to Ada Field Guide', exact: true }).click();
   await page
@@ -353,7 +353,7 @@ try {
     .click();
   await page.getByRole('region', { name: 'On-device models' }).waitFor();
   await openProject();
-  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
   await page
     .locator('.project-chat [contenteditable="true"]')
     .getByText('Review', { exact: false })
@@ -362,7 +362,7 @@ try {
   booted = false;
   await page.reload();
   await openProject();
-  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
   await page.locator('[contenteditable="true"]').getByText('Review', { exact: false }).waitFor();
   await page.getByRole('tab', { name: 'Files', exact: true }).click();
   await page.getByText('brief.md', { exact: true }).click();
@@ -567,7 +567,7 @@ try {
   // Below 1200px the desktop rail folds to icons until the person opens it.
   await page.getByRole('button', { name: 'Expand sidebar', exact: true }).click();
   await openProject();
-  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
   await page.locator('[contenteditable="true"]').getByText('Review', { exact: false }).waitFor();
   await checkpoint('tablet-project');
   const previewUrl = new URL(url);
@@ -607,7 +607,7 @@ try {
   }
   await checkpoint('phone-large-text-navigation');
   await openProject();
-  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
   const largeTextDraft = page.locator('.chat-composer [contenteditable="true"]');
   // The saved draft loads after the tab opens and remounts the editor; a node
   // caught before that detaches mid-scroll.
@@ -669,7 +669,7 @@ try {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.getByRole('region', { name: 'On-device models' }).waitFor();
   await openProject();
-  await page.getByRole('tab', { name: 'Ask', exact: true }).first().click();
+  await page.getByRole('tab', { name: 'Chat', exact: true }).first().click();
   await largeTextDraft.getByText('Review', { exact: false }).waitFor();
   await (await navigation()).getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();

@@ -184,7 +184,9 @@ $cmakeFlags = @(
   # whenever pnpm is on PATH, and gezel's own pnpm-workspace.yaml
   # confuses that install. Disable so the build is deterministic and
   # matches what CI ships (which never had pnpm installed either).
-  '-DSD_SERVER_BUILD_FRONTEND=OFF'
+  '-DSD_SERVER_BUILD_FRONTEND=OFF',
+  # See build.sh: no OpenSSL in sd-server. Gezel downloads models itself.
+  '-DSD_OPENSSL=OFF'
 )
 if ($isArm64) {
   # `/bigobj` below is MSVC syntax the clang driver does not accept; LLVM's

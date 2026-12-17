@@ -35,6 +35,7 @@ import { localSdCppWeightFiles, localWeightFiles } from '../../models/weight-fac
 import type { GpuArbiter } from '../gpu-arbiter.js';
 import { pressureIdleGraceMs } from '../native/capacity-broker.js';
 import type { NativeCapacityOptions } from '../native/device-capacity.js';
+import { engineApiKey, withEngineApiKey } from '../native/engine-api-key.js';
 import { measuredCapacityBudget } from '../native/measured-budget.js';
 import { pickFreePort } from '../native/port.js';
 import { MEDIA_ENGINE_IDLE_TIMEOUT_MS, NativeEngineSupervisor } from '../native/supervisor.js';
@@ -46,6 +47,7 @@ import {
   readInstalledLoras,
   sdServerLoadProfile,
 } from './sd-cpp.js';
+import { sdServerAccessArgs } from './sd-server-access.js';
 import type { ImageProvider, InstalledImageModelInfo } from './types.js';
 
 export interface LocalImageProviderOptions {
@@ -188,7 +190,10 @@ export async function createLocalImageProvider(
         await mkdir(loraDir, { recursive: true });
         return {
           command: binary,
-          args: buildSdServerArgs(model, port, { loraDir }),
+          args: [
+            ...buildSdServerArgs(model, port, { loraDir }),
+            ...(await sdServerAccessArgs(binary)),
+          ],
           baseUrl: `http://127.0.0.1:${port}`,
         };
       },
@@ -203,6 +208,7 @@ export async function createLocalImageProvider(
       launchState,
       loraRoots,
       fetchImpl: patientFetch(),
+      engineFetchImpl: withEngineApiKey(patientFetch(), engineApiKey()),
       ...(defaultLocalModelId ? { defaultModelId: defaultLocalModelId } : {}),
       ...(opts.arbiter ? { arbiter: opts.arbiter } : {}),
     });

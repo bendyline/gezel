@@ -14,7 +14,7 @@ export interface ProjectSectionTab {
 
 /**
  * The same section names and navigation on desktop and narrow project
- * surfaces. Work, Files and Ask lead; every other section follows them, and
+ * surfaces. Chat, Work and Files lead; every other section follows them, and
  * whatever the row has no room for moves into its "…" menu.
  */
 export function ProjectSectionTabs({
@@ -35,8 +35,8 @@ export function ProjectSectionTabs({
     items.find((i) => i.value === 'map') ??
     items.find((i) => i.value === 'tasks');
   const files = items.find((i) => i.value === 'files');
-  const ask = items.find((i) => i.value === 'chat');
-  const main = [work, files, ask].filter((i): i is ProjectSectionTab => !!i);
+  const chat = items.find((i) => i.value === 'chat');
+  const main = [chat, work, files].filter((i): i is ProjectSectionTab => !!i);
   const other = items.filter((i) => !main.includes(i));
 
   return (
@@ -54,8 +54,8 @@ export function ProjectSectionTabs({
                 ? item.value === 'map' && item.label !== 'Overview'
                   ? item.label
                   : 'Work'
-                : item === ask
-                  ? 'Ask'
+                : item === chat
+                  ? 'Chat'
                   : item.label,
             testId: `project-tab-${item.value}`,
           }))}

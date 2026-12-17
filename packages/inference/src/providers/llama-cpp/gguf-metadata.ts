@@ -762,12 +762,16 @@ export interface ReadGgufSummaryOptions {
  * model. Kolibri 1.1's sparse attention (`kolibri1` with an indexer) builds
  * its selection inputs from the cells of a single stream, so its loader
  * refuses several partitioned sequences: the same condition llama.cpp checks
- * (ggml-org/llama.cpp#32891).
+ * (ggml-org/llama.cpp#32891). llama.cpp v1.2.0 renamed the design
+ * `bienenelfe1` and still loads files under the old name.
  */
 export function ggufRequiresUnifiedKv(
   summary: Pick<GgufSummary, 'architecture' | 'indexerTopK'>,
 ): boolean {
-  return summary.architecture === 'kolibri1' && (summary.indexerTopK ?? 0) > 0;
+  return (
+    (summary.architecture === 'kolibri1' || summary.architecture === 'bienenelfe1') &&
+    (summary.indexerTopK ?? 0) > 0
+  );
 }
 
 export function readGgufSummary(path: string, opts?: ReadGgufSummaryOptions): GgufSummary {
