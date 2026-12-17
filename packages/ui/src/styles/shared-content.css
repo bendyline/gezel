@@ -630,8 +630,8 @@
 
 /* Per-gezel font size adjustment. Squisq's LinearDocView hard-codes a
    16px font-size inline on its content; override with !important so chat
-   prose stays at the quieter 15px conversation size and a font's `scale`
-   factor can normalize visual size across typefaces.
+   prose stays at the quieter conversation size (`--chat-prose-size`) and
+   a font's `scale` factor can normalize visual size across typefaces.
 
    The font-family override keeps the chat register consistent: plain
    `.msg-body` text is the editorial serif, but LinearDocView inlines a
@@ -639,7 +639,7 @@
    sans. `--gezel-chat-font` (set inline by the bubble when the gezel has
    a custom chat font) still wins through the fallback chain. */
 .msg-body-rendered .squisq-linear-content {
-  font-size: calc(15px * var(--gezel-font-scale, 1)) !important;
+  font-size: calc(var(--chat-prose-size) * var(--gezel-font-scale, 1)) !important;
   font-family: var(--gezel-chat-font, var(--font-display)) !important;
   line-height: 1.5 !important;
 }
@@ -689,7 +689,7 @@
     .squisq-page-items-title,
     .squisq-page-prose :is(h1, h2, h3)
   ) {
-  font-size: 1.1333em;
+  font-size: 1.1429em;
 }
 
 .msg-body-rendered
@@ -2435,6 +2435,14 @@ body:has(.chat-editor-wrap button[aria-label="Insert"][aria-expanded="true"])
 }
 .chat-editor-wrap .monaco-editor .suggest-widget {
   z-index: 1000;
+}
+
+/* The draft is written at the size it will be read in. Unsized, the editor
+   inherited the browser's 16px, a size above both the chat and the chrome.
+   The phone's composer keeps its root size (iOS zooms into a field under
+   16px), so this is the desktop's. */
+:root:not([data-layout="mobile"]) .chat-editor-wrap {
+  --squisq-write-text-size: var(--chat-prose-size);
 }
 
 /* The chat composer's placeholder takes the workshop's muted ink rather than

@@ -20,7 +20,7 @@ describe('readability guards', () => {
 
   // Squisq's own rules load later, from inside the view, and size a reply's
   // heading 1.6em (32px in its page register) with numerals a size up. A
-  // heading in a bubble is one step of the type scale over its text: 17/15.
+  // heading in a bubble is one step of the type scale over its text: 16/14.
   it('keeps a chat reply at chat scale: headings one step up, numerals at text size', () => {
     const stylesheet = css('shared-content.css').replace(/\s+/g, ' ');
     const scope = '.msg-body-rendered .squisq-linear-content.squisq-page';
@@ -32,9 +32,9 @@ describe('readability guards', () => {
       }));
     const sizeOf = (part: string) => sizes.find((rule) => rule.selector.includes(part))?.size;
 
-    const oneStep = '1.1333';
+    const oneStep = '1.1429';
     // --text-lg over --text-md, the scale's step above body text.
-    expect(Number(oneStep)).toBeCloseTo(17 / 15, 3);
+    expect(Number(oneStep)).toBeCloseTo(16 / 14, 3);
     expect(sizeOf('.squisq-page-prose :is(h1, h2, h3)')).toBe(oneStep);
     expect(sizeOf('.squisq-page-banner-title')).toBe(oneStep);
     expect(sizeOf('.squisq-page-items-title')).toBe(oneStep);

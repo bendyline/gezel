@@ -41,7 +41,10 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(home, { recursive: true, force: true });
+  // dispatchTaskEntry logs the handoff to history without awaiting it, so that
+  // append into projects/squisq/ can land while rm walks the tree (ENOTEMPTY
+  // in release run 49373734261). Retry the walk rather than fail on it.
+  await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 function fakeRunner(): TaskRunner & { calls: unknown[] } {

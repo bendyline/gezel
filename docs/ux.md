@@ -979,19 +979,19 @@ The two things to actively watch:
 
 ### The size scale
 
-**Six sizes, none under 13px.** Text a person reads and the controls they
-press share one size; what annotates them is one step down; only a badge or
-a count is smaller. Three heading steps sit above. Use the shared `--text-*`
-scale, never an ad-hoc `rem`/`px` value:
+**Six sizes; no sentence under 13px.** Text a person reads and the controls
+they press share one size; what annotates them is one step down; only a
+badge or a count is smaller. Three heading steps sit above. Use the shared
+`--text-*` scale, never an ad-hoc `rem`/`px` value:
 
 | Token          | Size             | Use                                              |
 | -------------- | ---------------- | ------------------------------------------------ |
-| `--text-2xs`   | 0.8125rem (13px) | Badges and counts. Never a sentence              |
-| `--text-xs`    | 0.875rem (14px)  | Captions, hints, meta, section labels            |
-| `--text-md`    | 0.9375rem (15px) | Body, and every control, row and field           |
-| `--text-lg`    | 1.0625rem (17px) | Sub-headings, emphasized body                    |
-| `--text-xl`    | 1.25rem (20px)   | Panel & dialog section headings                  |
-| `--text-title` | 1.5rem (24px)    | An open entity's title (a task, a plan, a crew member) |
+| `--text-2xs`   | 0.75rem (12px)   | Badges and counts. Never a sentence              |
+| `--text-xs`    | 0.8125rem (13px) | Captions, hints, meta, section labels            |
+| `--text-md`    | 0.875rem (14px)  | Body, and every control, row and field           |
+| `--text-lg`    | 1rem (16px)      | Sub-headings, emphasized body                    |
+| `--text-xl`    | 1.125rem (18px)  | Panel & dialog section headings                  |
+| `--text-title` | 1.375rem (22px)  | An open entity's title (a task, a plan, a crew member) |
 
 `--text-sm` is the same size as `--text-md`: controls and body are one size,
 and the old name stays so rules written with it keep working. Write
@@ -1000,8 +1000,15 @@ and the old name stays so rules written with it keep working. Write
 The scale before this ran 11.5 / 12.8 / 13.6 / 14.4px: four sizes inside
 three pixels, too close to tell apart and all of them small. Three quarters
 of the text on Home, Tasks and Settings rendered under 14px, on laptops,
-for people who run a business and are often past forty-five. Now no text is
-under 13px and on those three screens under a seventh of it is under 14px.
+for people who run a business and are often past forty-five. Its
+replacement set body at 15px, which read a size larger than the desktop
+apps people keep beside Gezel (VS Code's chrome is 13px), so the whole
+scale stepped down one pixel and kept its steps.
+
+**The phone keeps the 15px scale.** The compact layout's roots (87.5% on
+Android, 118.75% and up on iPhone) were tuned on devices against the 15px
+body, so `ResponsiveAppShell.mobile.css` restores that scale and the 15px
+chat size under `html[data-layout="mobile"]`. Change both together.
 
 Nothing falls off the scale by default. A bare `<button>`, `<input>` or
 `<select>` takes `--text-md` and a bare heading takes a heading step
@@ -1012,8 +1019,9 @@ were the sizes that made a panel look "off".
 Three things are sized outside the scale, on purpose:
 
 - **Long-form reading surfaces** set their own comfortable reading size:
-  chat prose (15px PT Serif, scaled by the person's font setting), the Home
-  welcome's lines and Help's articles (16px and up).
+  chat prose (`--chat-prose-size`: 14px PT Serif on the desktop, 15px on
+  the phone, scaled by the gezel's chat font) and the desktop composer at
+  the same size, the Home welcome's lines and Help's articles (16px and up).
 - **Glyphs** (carets, close marks, arrows, a prompt sigil) are sized as
   drawings.
 - **A count raised on the corner of a key** in the phone header (9-10px in
@@ -2891,8 +2899,8 @@ register) renders in the document register too. The page register sizes in
 `rem`, so the bubble's 15px base never reached it: a heading in a reply came
 out near 32px, and a numbered list as a typed section with "01 / 02"
 numerals. In a bubble a heading (levels 1 to 3) is one step of the type scale
-above the reply's own text, 17px over 15px (`--text-lg` over `--text-md`,
-written as 1.1333em so a gezel's font scale still applies), and deeper levels
+above the reply's own text, 16px over 14px (`--text-lg` over `--text-md`,
+written as 1.1429em so a gezel's font scale still applies), and deeper levels
 are text-sized; 1.25em still read as a document title inside a bubble. List
 numerals are the size of that text, a list the gezel wrote is a list, and a
 top-level heading keeps the bubble's spacing with no rule above it

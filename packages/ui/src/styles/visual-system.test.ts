@@ -58,12 +58,14 @@ const SCALE = ['text-2xs', 'text-xs', 'text-sm', 'text-md', 'text-lg', 'text-xl'
 describe('the type scale', () => {
   // The scale once ran 11.5 / 12.8 / 13.6 / 14.4px: four sizes inside three
   // pixels, and three quarters of the text on Home, Tasks and Settings was
-  // under 14px.
-  it('has six sizes, none under 13px, with body and controls one size of 15px or more', () => {
+  // under 14px. Sentences stay at 13px or more; only badges and counts are
+  // smaller.
+  it('has six sizes, none under 12px, with body and controls one size of 14px or more', () => {
     const sizes = SCALE.map(sizeOf);
-    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(13);
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(12);
+    expect(sizeOf('text-xs')).toBeGreaterThanOrEqual(13);
     expect(new Set(sizes).size).toBe(6);
-    expect(sizeOf('text-md')).toBeGreaterThanOrEqual(15);
+    expect(sizeOf('text-md')).toBeGreaterThanOrEqual(14);
     expect(sizeOf('text-sm')).toBe(sizeOf('text-md'));
     expect([...sizes].sort((a, b) => a - b)).toEqual(sizes);
   });
