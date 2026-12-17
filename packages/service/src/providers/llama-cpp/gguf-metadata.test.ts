@@ -11,6 +11,11 @@ import {
   resolveLlamaCppLazyMode,
 } from '@bendyline/gezel-inference/internal/providers/llama-cpp/gguf-metadata';
 import { readGgufSummaryAsync } from '@bendyline/gezel-inference/internal/providers/llama-cpp/gguf-metadata-async';
+import {
+  PROJECTOR_IMAGE_MAX_TOKENS,
+  imageMaxTokensArgs,
+  imageMaxTokensForProjector,
+} from '@bendyline/gezel-inference/internal/providers/llama-cpp/image-max-tokens';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 /**
@@ -832,5 +837,64 @@ describe('ggufQuantizationTag', () => {
   it('has nothing to offer for a file_type this build cannot name', () => {
     expect(ggufQuantizationTag({ fileTypeName: 'UNKNOWN_999' })).toBeUndefined();
     expect(ggufQuantizationTag({})).toBeUndefined();
+  });
+});
+
+describe('a vision projector (mmproj) file', () => {
+  function writeMmproj(name: string, keys: Array<[string, string]>): string {
+    const builder = new GgufBuilder().header(3, 0n).metaString('general.architecture', 'clip');
+    for (const [key, value] of keys) builder.metaString(key, value);
+    const path = join(dir, name);
+    writeFileSync(path, builder.finish());
+    return path;
+  }
+
+  it('reports its projector type', () => {
+    const path = writeMmproj('qwen.gguf', [['clip.projector_type', 'qwen3vl_merger']]);
+    expect(readGgufSummary(path).projectorType).toBe('qwen3vl_merger');
+  });
+
+  it('prefers the vision projector of a file that also carries audio, whichever key comes first', () => {
+    const visionLast = writeMmproj('omni-a.gguf', [
+      ['clip.projector_type', 'qwen2.5o'],
+      ['clip.vision.projector_type', 'qwen2.5vl_merger'],
+    ]);
+    const visionFirst = writeMmproj('omni-b.gguf', [
+      ['clip.vision.projector_type', 'qwen2.5vl_merger'],
+      ['clip.projector_type', 'qwen2.5o'],
+    ]);
+    expect(readGgufSummary(visionLast).projectorType).toBe('qwen2.5vl_merger');
+    expect(readGgufSummary(visionFirst).projectorType).toBe('qwen2.5vl_merger');
+  });
+
+  it("gets the projector's own image limit back from llama.cpp v1.2.0's default cap", async () => {
+    const qwen = writeMmproj('qwen-vl.gguf', [['clip.projector_type', 'qwen3vl_merger']]);
+    const gemma = writeMmproj('gemma.gguf', [['clip.projector_type', 'gemma4v']]);
+    expect(await imageMaxTokensArgs(qwen)).toEqual(['--image-max-tokens', '4096']);
+    expect(await imageMaxTokensArgs(gemma)).toEqual(['--image-max-tokens', '1120']);
+  });
+
+  it('leaves the engine default for a projector whose limit is not a known constant', async () => {
+    const other = writeMmproj('lfm3.gguf', [['clip.projector_type', 'lfm3vl']]);
+    expect(await imageMaxTokensArgs(other)).toEqual([]);
+    expect(imageMaxTokensForProjector('toString')).toBeUndefined();
+    expect(imageMaxTokensForProjector(undefined)).toBeUndefined();
+  });
+
+  it('defers to a value the launch already sets, and to an unreadable file', async () => {
+    const qwen = writeMmproj('qwen-vl-2.gguf', [['clip.projector_type', 'qwen3vl_merger']]);
+    expect(await imageMaxTokensArgs(qwen, ['--image-max-tokens', '1024'])).toEqual([]);
+    expect(await imageMaxTokensArgs(join(dir, 'missing.gguf'))).toEqual([]);
+  });
+
+  it('never names a limit below the 46x46 default it restores, except where the default is lower still', () => {
+    for (const [projector, limit] of Object.entries(PROJECTOR_IMAGE_MAX_TOKENS)) {
+      const engineDefault = projector.startsWith('gemma4')
+        ? 280
+        : projector === 'muse-glimmer' || projector === 'inkling2v'
+          ? 32 * 32
+          : 46 * 46;
+      expect(limit, projector).toBeGreaterThan(engineDefault);
+    }
   });
 });

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { modelStorageRoots } from '@bendyline/gezel-inference/internal/models/storage-roots';
+import { imageMaxTokensArgs } from '@bendyline/gezel-inference/internal/providers/llama-cpp/image-max-tokens';
 import {
   engineApiKey,
   withEngineApiKey,
@@ -96,6 +97,9 @@ export async function createRecognitionProvider(
             chosen.weightsPath,
             '--mmproj',
             chosen.mmprojPath,
+            // The projector's own image size, which llama.cpp v1.2.0 caps
+            // by default; reading a dense page is what this engine is for.
+            ...(await imageMaxTokensArgs(chosen.mmprojPath)),
             // One image at a time; a bigger window buys nothing for a
             // single-shot decode and costs resident memory.
             '--ctx-size',

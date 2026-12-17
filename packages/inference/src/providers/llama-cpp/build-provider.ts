@@ -70,6 +70,7 @@ import {
   resolveLlamaCppLazyMode,
 } from './gguf-metadata.js';
 import { GpuStartupWatch } from './gpu-startup-watch.js';
+import { imageMaxTokensArgs } from './image-max-tokens.js';
 import {
   type LlamaCppKvCacheType,
   isGemmaModel,
@@ -1854,6 +1855,14 @@ export async function buildLlamaCppProvider(opts: {
         hostCpuCount: availableCpuCount(),
         containerCpuLimit: containerCpuLimit() ?? undefined,
       });
+      const visionArgs =
+        nativeVisionEnabled && modelCatalogInfo?.mmprojPath
+          ? [
+              '--mmproj',
+              modelCatalogInfo.mmprojPath,
+              ...(await imageMaxTokensArgs(modelCatalogInfo.mmprojPath, resolvedAdvancedArgs)),
+            ]
+          : [];
       return {
         command: binary,
         args: [
@@ -1952,9 +1961,9 @@ export async function buildLlamaCppProvider(opts: {
           // `slotActionsUnsupported`). That costs cached session resume on
           // every text turn, image or not — so it has to be a choice, not a
           // side effect of installing a model that happens to ship one.
-          ...(nativeVisionEnabled && modelCatalogInfo?.mmprojPath
-            ? ['--mmproj', modelCatalogInfo.mmprojPath]
-            : []),
+          // `--image-max-tokens` restores the projector's own image size,
+          // which llama.cpp v1.2.0 caps by default (image-max-tokens.ts).
+          ...visionArgs,
           // Cap chain-of-thought length per the catalog's tuning.
           // Without this, llama-server runs `reasoning-budget=-1`
           // (Int32.MAX) and some models think themselves into silence.

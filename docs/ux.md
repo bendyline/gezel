@@ -3099,7 +3099,10 @@ first wherever work is offered, and every item stays reachable:
   It disappears once a first project serves every pick.
 - New Project orders its category rail and its sections by area, orders the
   types inside each section, and lands on the first category that serves the
-  person. **All** is the first key of the rail.
+  person. **All** is the first key of the rail. The General shelf (General,
+  Existing Folder, Chat) is the exception: it leads the gallery under All and
+  in search, and sits above whichever category is picked, because a blank
+  project is a starting point for anyone.
 - Home's Create tab draws its cards from the starters and the
   `first-project` books, the person's areas first, with one place kept for
   another area (`pickWithRange`) so a single pick never makes gezel look like

@@ -288,6 +288,13 @@ export interface GgufSummary {
   generalType?: string;
   /** `adapter.type` — `lora` on adapter files. */
   adapterType?: string;
+  /**
+   * The vision projector of a multimodal projector (mmproj) file, as
+   * llama.cpp's mtmd names it (`qwen3vl_merger`, `gemma4v`, ...):
+   * `clip.vision.projector_type` when the file also carries audio,
+   * otherwise `clip.projector_type`.
+   */
+  projectorType?: string;
   /** `general.basename`. */
   basename?: string;
   /** `general.size_label` (`8B`, `30B-A3B`). */
@@ -891,6 +898,11 @@ function parseGgufSummary(source: GgufByteSource, opts?: ReadGgufSummaryOptions)
       summary.generalType = r.string();
     } else if (key === 'adapter.type' && type === GgufValueType.STRING) {
       summary.adapterType = r.string();
+    } else if (key === 'clip.vision.projector_type' && type === GgufValueType.STRING) {
+      summary.projectorType = r.string();
+    } else if (key === 'clip.projector_type' && type === GgufValueType.STRING) {
+      const legacy = r.string();
+      summary.projectorType ??= legacy;
     } else if (key === 'general.basename' && type === GgufValueType.STRING) {
       summary.basename = r.string();
     } else if (key === 'general.size_label' && type === GgufValueType.STRING) {

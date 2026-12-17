@@ -30,6 +30,7 @@ import {
   withoutEngineDirectives,
 } from '@bendyline/gezel-inference/internal/providers/image/sd-cpp';
 import type { NativeEngineSupervisor } from '@bendyline/gezel-inference/internal/providers/native/supervisor';
+import { coverImageAsPng } from '../../blocking/pool.js';
 import {
   type InstalledVideoModel,
   type VideoModelManager,
@@ -159,8 +160,37 @@ export interface SdVideoRenderRequest {
   steps: number;
   seed: number;
   guidanceScale?: number;
-  /** Already checked: the model animates pictures. */
+  /**
+   * Already checked: the model animates pictures. Sized to exactly
+   * width×height by {@link prepareSdInitImage} where it can be decoded.
+   */
   initImage?: Buffer;
+}
+
+/**
+ * The picture to animate, cropped around its center to fill exactly
+ * width×height and resampled with the antialiased bicubic filter, as PNG.
+ *
+ * sd.cpp from master-1254 (native 0.1.68) rejects the request field Gezel
+ * used for this (`image_preprocess`, 400 "invalid generation parameters") and
+ * otherwise fits a picture of another size by the model's own canvas rule,
+ * which can stretch it. Handing it a picture that already matches the clip is
+ * what upstream's docs recommend. A picture the pure-JS decoder does not take
+ * (a WebP, one past its size caps) goes as it came, and the engine fits it.
+ */
+export async function prepareSdInitImage(
+  image: Buffer,
+  width: number,
+  height: number,
+): Promise<Buffer> {
+  try {
+    return await coverImageAsPng(image, width, height);
+  } catch (err) {
+    log.warn(
+      `[video] sending the picture to animate unchanged; it could not be fitted to ${width}x${height}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return image;
+  }
 }
 
 /** The `POST /sdcpp/v1/vid_gen` body for one render. */
@@ -224,11 +254,7 @@ export function buildSdVideoRequestBody(
   }
   if (sd?.moeBoundary !== undefined) body.moe_boundary = sd.moeBoundary;
   if (sd?.cacheMode) body.cache_mode = sd.cacheMode;
-  if (req.initImage) {
-    body.init_image = req.initImage.toString('base64');
-    // Default resampling is nearest-neighbour; a first frame deserves better.
-    body.image_preprocess = 'target=init,mode=crop-resize,filter=lanczos,antialias=true';
-  }
+  if (req.initImage) body.init_image = req.initImage.toString('base64');
   return body;
 }
 
@@ -445,6 +471,10 @@ export class SdCppVideoProvider implements VideoProvider {
       log.info(
         `[video] generate engine=sd-cpp model=${model.id} steps=${steps} frames=${numFrames} fps=${fps} size=${width}x${height} i2v=${animate}`,
       );
+      const initImage =
+        animate && input.inputImage
+          ? await prepareSdInitImage(input.inputImage.data, width, height)
+          : undefined;
       const body = buildSdVideoRequestBody(model, {
         prompt: input.prompt,
         ...(input.negativePrompt ? { negativePrompt: input.negativePrompt } : {}),
@@ -455,7 +485,7 @@ export class SdCppVideoProvider implements VideoProvider {
         steps,
         seed,
         ...(guidanceScale !== undefined ? { guidanceScale } : {}),
-        ...(animate && input.inputImage ? { initImage: input.inputImage.data } : {}),
+        ...(initImage ? { initImage } : {}),
       });
 
       const out = await runSdVideoJob(body, {

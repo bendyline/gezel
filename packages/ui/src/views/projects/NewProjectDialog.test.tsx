@@ -194,6 +194,56 @@ it('opens straight on a named type’s form, and on the gallery once the type is
   expect(await screen.findByRole('radio', { name: 'Media Library' })).toBeInTheDocument();
 });
 
+it('leads every category with the General shelf', async () => {
+  vi.mocked(api.listCatalogItems).mockImplementation(
+    async (kind) =>
+      ({
+        items:
+          kind === 'project-type'
+            ? [
+                catalogItem({
+                  kind: 'project-type',
+                  id: 'chat',
+                  name: 'Chat',
+                  category: 'general',
+                }),
+                catalogItem({
+                  kind: 'project-type',
+                  id: 'software-project',
+                  name: 'Software Project',
+                  category: 'code',
+                }),
+                catalogItem({
+                  kind: 'project-type',
+                  id: 'checkers',
+                  name: 'Checkers',
+                  category: 'game',
+                }),
+              ]
+            : [],
+      }) as never,
+  );
+  render(
+    <NewProjectDialog open mode="crew" onClose={() => undefined} onCreated={() => undefined} />,
+  );
+  await screen.findByRole('radio', { name: 'Chat' });
+  const sectionTitles = () =>
+    [...document.querySelectorAll('.gz-npd-section-title')].map((el) => el.textContent);
+
+  fireEvent.click(screen.getByRole('button', { name: /^All/ }));
+  expect(sectionTitles()[0]).toBe('General');
+
+  fireEvent.click(screen.getByRole('button', { name: /^Games/ }));
+  expect(sectionTitles()).toEqual(['General', 'Games']);
+  for (const name of ['General', 'Existing Folder', 'Chat', 'Checkers']) {
+    expect(screen.getByRole('radio', { name })).toBeInTheDocument();
+  }
+  expect(screen.queryByRole('radio', { name: 'Software Project' })).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: /^General/ }));
+  expect(sectionTitles()).toEqual(['General']);
+});
+
 const repos = [
   {
     name: 'first',

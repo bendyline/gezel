@@ -19,6 +19,7 @@
 
 import { open } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { crc32, deflateSync } from 'node:zlib';
 import { readImageMeta, readImageStaticMeta } from '../index-store/image-meta.js';
 
 // Both decoders are CJS (upng via a babel `exports.default` build), so Node's
@@ -357,6 +358,76 @@ export function resizeBicubic(image: RgbImage, targetW: number, targetH: number)
     }
   }
   return { data: out, width: targetW, height: targetH };
+}
+
+/** The `cropW`×`cropH` region of an RGB image whose top-left corner is (x0, y0). */
+export function cropRgb(
+  image: RgbImage,
+  x0: number,
+  y0: number,
+  cropW: number,
+  cropH: number,
+): RgbImage {
+  const stride = image.width * 3;
+  const out = new Uint8Array(cropW * cropH * 3);
+  for (let y = 0; y < cropH; y++) {
+    const from = (y0 + y) * stride + x0 * 3;
+    out.set(image.data.subarray(from, from + cropW * 3), y * cropW * 3);
+  }
+  return { data: out, width: cropW, height: cropH };
+}
+
+/**
+ * Fill exactly targetW×targetH without stretching: crop the centered region
+ * with the target's aspect ratio, then resample it with the antialiased
+ * bicubic filter.
+ */
+export function coverResize(image: RgbImage, targetW: number, targetH: number): RgbImage {
+  if (!(targetW > 0 && targetH > 0)) {
+    throw new RangeError(`cannot fit an image to ${targetW}x${targetH}`);
+  }
+  const { width: w, height: h } = image;
+  const scale = Math.max(targetW / w, targetH / h);
+  const cropW = Math.min(w, Math.max(1, Math.round(targetW / scale)));
+  const cropH = Math.min(h, Math.max(1, Math.round(targetH / scale)));
+  const cropped =
+    cropW === w && cropH === h
+      ? image
+      : cropRgb(image, Math.floor((w - cropW) / 2), Math.floor((h - cropH) / 2), cropW, cropH);
+  return resizeBicubic(cropped, targetW, targetH);
+}
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function pngChunk(type: string, data: Uint8Array): Buffer {
+  const typeAndData = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(typeAndData));
+  return Buffer.concat([length, typeAndData, crc]);
+}
+
+/** An RGB image as an 8-bit truecolor PNG: lossless, with no metadata chunks. */
+export function encodePngRgb(image: RgbImage): Buffer {
+  const { data, width, height } = image;
+  const stride = width * 3;
+  // Filter type 0 (None) on every scanline; deflate does the rest.
+  const scanlines = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y++) {
+    scanlines.set(data.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bit depth
+  header[9] = 2; // color type: truecolor
+  return Buffer.concat([
+    PNG_SIGNATURE,
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(scanlines)),
+    pngChunk('IEND', new Uint8Array(0)),
+  ]);
 }
 
 /**

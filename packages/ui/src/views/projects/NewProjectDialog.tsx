@@ -620,10 +620,18 @@ export function NewProjectDialog({
         .filter((s) => s.builtins.length + s.types.length > 0),
     [categoriesInOrder, filteredProjectKinds, filteredProjectTypes, interests.areas],
   );
-  const visibleSections =
-    searching || activeCategory === 'all'
-      ? sections
-      : sections.filter((s) => s.cat.id === activeCategory);
+  // The General shelf (a blank project, an existing folder, a chat) is where
+  // anyone can start, so it leads every view: first under All and in search,
+  // and above whichever category is picked.
+  const visibleSections = useMemo(() => {
+    const general = sections.find((s) => s.cat.id === 'general');
+    const rest = sections.filter((s) => s.cat.id !== 'general');
+    const shown =
+      searching || activeCategory === 'all'
+        ? rest
+        : rest.filter((s) => s.cat.id === activeCategory);
+    return general ? [general, ...shown] : shown;
+  }, [sections, searching, activeCategory]);
   const railEntries = useMemo(
     () =>
       categoriesInOrder

@@ -7,7 +7,10 @@ const pool = new WorkerPool<BlockingJob, BlockingResult>({
   name: 'blocking-work',
   entry: () => findServiceWorkerEntry(import.meta.url, 'blocking'),
   runInline: async (job) => runBlockingJob(job),
-  transfer: (job) => (job.op === 'jpeg-from-image' ? [job.source.buffer as ArrayBuffer] : []),
+  transfer: (job) =>
+    job.op === 'jpeg-from-image' || job.op === 'cover-png'
+      ? [job.source.buffer as ArrayBuffer]
+      : [],
 });
 
 /**
@@ -28,6 +31,23 @@ export async function jpegFromImage(
   const result = await pool.run({ op: 'jpeg-from-image', source: owned, ...opts });
   if (!('jpeg' in result)) throw new Error('blocking pool returned no image');
   return Buffer.from(result.jpeg.buffer, result.jpeg.byteOffset, result.jpeg.byteLength);
+}
+
+/**
+ * An encoded JPEG or PNG cropped around its center to fill exactly
+ * `width`×`height` and resampled with the antialiased bicubic filter, as a PNG
+ * with no metadata, made on a pool thread. The source is copied, so the caller
+ * keeps it. Throws `ImageDecodeError` for a format or size the pure-JS decoder
+ * does not take.
+ */
+export async function coverImageAsPng(
+  source: Buffer,
+  width: number,
+  height: number,
+): Promise<Buffer> {
+  const result = await pool.run({ op: 'cover-png', source: new Uint8Array(source), width, height });
+  if (!('png' in result)) throw new Error('blocking pool returned no image');
+  return Buffer.from(result.png.buffer, result.png.byteOffset, result.png.byteLength);
 }
 
 /**
