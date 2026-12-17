@@ -72,7 +72,9 @@ describe('resolveClaudeBinary', () => {
 
 describe('claudeAcceptsJsonSchema', () => {
   it('reads the flag from the help text of the CLI itself', async () => {
-    const path = await makeFakeClaude('Options: --json-schema SCHEMA  JSON Schema for structured output');
+    const path = await makeFakeClaude(
+      'Options: --json-schema SCHEMA  JSON Schema for structured output',
+    );
     await expect(claudeAcceptsJsonSchema(path)).resolves.toBe(true);
   });
 
