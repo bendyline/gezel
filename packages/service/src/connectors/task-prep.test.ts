@@ -175,6 +175,28 @@ describe('runConnectorTaskPrep', () => {
     expect((err as ConnectorPrepError).message).toMatch(/2 records failed to sync/);
   });
 
+  it('passes a message already written for the person through without the ids', async () => {
+    const plain = 'GitHub did not accept the GitHub CLI sign-in for o/r. Run "gh auth login".';
+    const err = await runConnectorTaskPrep(
+      {
+        ...deps({
+          written: 0,
+          quarantined: 0,
+          skipped: 0,
+          pruned: 0,
+          errors: 0,
+          cursor: undefined,
+        }),
+        sync: async () => {
+          throw Object.assign(new Error(plain), { isActionable: true });
+        },
+      },
+      input,
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConnectorPrepError);
+    expect((err as ConnectorPrepError).message).toBe(plain);
+  });
+
   it('does not launch a generic connector task after a rate-limited partial sync', async () => {
     await expect(
       runConnectorTaskPrep(

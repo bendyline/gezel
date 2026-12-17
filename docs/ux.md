@@ -1368,7 +1368,13 @@ windows, including narrow ones, keep the warm dark canvas.
 Interactive targets are at least 44px on touch input, which is
 `@media (any-pointer: coarse)` and never the window width alone. A narrow
 desktop window driven by a mouse keeps the desktop navigation's row heights
-and caret column. Project sections keep visible labels. Conversation tabs can fall
+and caret column. A wide desktop window on a computer with a touchscreen is
+usually driven by a mouse too, so it keeps each control's own face: a
+dropdown, a dialog action or a dialog tab there reaches 44px through an
+invisible reach centered on it, the way the composer's keys do
+([primitives.css](../packages/ui/src/styles/primitives.css)). Drawn at 44px,
+a dropdown became a slab and stretched every key in its tray to match (the
+Tasks filter row). Menu rows and the phone layout still draw the 44px. Project sections keep visible labels. Conversation tabs can fall
 back to icons when their labels no longer fit. Narrow file browsers use
 list → detail/back while keeping editors mounted.
 Every master/detail area does the same below 640px of its own width — Tasks,

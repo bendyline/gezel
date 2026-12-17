@@ -83,6 +83,11 @@ function asConnectorPrepError(
   typeId: string,
 ): ConnectorPrepError {
   if (err instanceof ConnectorPrepError) return err;
+  // A message already written for the person (a refused GitHub sign-in,
+  // say) stands alone; the craftbook and connector ids would only bury it.
+  if (err instanceof Error && (err as { isActionable?: unknown }).isActionable === true) {
+    return new ConnectorPrepError(craftbookId, typeId, 'prep', err.message);
+  }
   const detail = err instanceof Error ? err.message : String(err);
   return new ConnectorPrepError(
     craftbookId,
