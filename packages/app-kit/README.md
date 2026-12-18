@@ -1,0 +1,167 @@
+# @bendyline/gezel-app-kit
+
+AI for your own app, on [Gezel](https://github.com/bendyline/gezel). Turn AI on, connect to the person's Gezel or run one inside your app, pick and download a local model, manage knowledge catalogs, and chat with tools your app runs, with the settings and the chat already drawn.
+
+**Preview.** The surface may change between minor versions until DocBlocks ships on it.
+
+It has four layers, and you take the ones you need:
+
+| Entry | What it is | Runs in |
+| --- | --- | --- |
+| `@bendyline/gezel-app-kit` | The AI port: `AiHost`, its types, and the parsers that bound every value crossing a process boundary | Anywhere |
+| `@bendyline/gezel-app-kit/host` | `createKitHost`: an `AiHost` over a [Gezel app SDK](../app-sdk/README.md) connection | Electron main, a Capacitor webview |
+| `@bendyline/gezel-app-kit/electron-main`, `/electron-preload` | Carries an `AiHost` across Electron's process boundary | Electron |
+| `@bendyline/gezel-app-kit/react` | `<AiSettings>`, `<KnowledgeCatalogs>`, `<Chat>` and their pieces, plus hooks to draw your own | A renderer |
+| `@bendyline/gezel-app-kit/testing` | A fake `AiHost` for interface tests, and a contract suite for any `AiHost` | Tests |
+
+The kit imports neither Electron nor, at build time, the SDK: your app makes the connections and hands the kit what they return. The host loads one SDK function, `knowledgeContext`, from `@bendyline/gezel-app-sdk/browser` when knowledge or chat first needs it.
+
+## Install
+
+```bash
+npm install @bendyline/gezel-app-kit @bendyline/gezel-app-sdk
+```
+
+React 18 or 19 is a peer dependency of `./react` only.
+
+## An Electron app
+
+**Main process.** Make a host from SDK connections, start it, and serve it to your windows:
+
+```ts
+import { BrowserWindow, ipcMain } from 'electron';
+import { connectDesktopEmbedding, detectGezel } from '@bendyline/gezel-app-sdk/host';
+import { createKitHost } from '@bendyline/gezel-app-kit/host';
+import { registerAiHostIpc } from '@bendyline/gezel-app-kit/electron-main';
+
+const embedding = {
+  appId: 'sentinel',
+  appName: 'Sentinel',
+  tokenStorage, // owner-only file, never settings.json
+  host: { home: privateGezelHome, nativeBinDir, distributionProfile: 'store' },
+  hostWhenRefused: true,
+};
+
+const ai = createKitHost({
+  connector: {
+    detect: async () => {
+      const found = await detectGezel();
+      return { installed: found.installed, running: found.running, version: found.version ?? null, canHost: true };
+    },
+    connect: (request) => connectDesktopEmbedding(embedding, request),
+    forget: () => tokenStorage.delete('sentinel'),
+  },
+  preferences: preferenceStore, // { read(), write(preferences) }
+  wording: { appName: 'Sentinel' },
+});
+await ai.start();
+
+registerAiHostIpc({
+  host: ai,
+  ipcMain,
+  isTrustedSender: (event) => event.senderFrame?.url.startsWith('app://sentinel/') === true,
+  renderers: () => BrowserWindow.getAllWindows().map((window) => window.webContents),
+});
+```
+
+**Preload.** Bundle it (a sandboxed preload cannot load ES modules), then expose the bridge:
+
+```ts
+import { contextBridge, ipcRenderer } from 'electron';
+import { createAiHostBridge } from '@bendyline/gezel-app-kit/electron-preload';
+
+contextBridge.exposeInMainWorld('sentinelAi', createAiHostBridge({ ipcRenderer, appName: 'Sentinel' }));
+```
+
+**Renderer.**
+
+```tsx
+import { AiProvider, AiSettings } from '@bendyline/gezel-app-kit/react';
+import '@bendyline/gezel-app-kit/react/styles.css';
+
+<AiProvider host={window.sentinelAi} labels={{ appName: 'Sentinel' }}>
+  <AiSettings />
+</AiProvider>;
+```
+
+## What the host promises
+
+Three rules, each tested in `src/host/kit-host.test.ts`:
+
+- **Opt-out starts nothing.** While AI is off nothing is connected, contacted or hosted. Settings may still ask whether the person's own Gezel is installed.
+- **Only a gesture can prompt.** Startup and switching AI on reuse a stored grant, then host privately. The consent handshake with the person's Gezel runs only from `connect()`, which `<AiSettings>` calls from a click.
+- **Every operation ends exactly once.** A model install, a chat or a tool turn ends with one result, whether it finished, failed, was cancelled, timed out, or lost its provider.
+
+A renderer that reloads, navigates, crashes or closes has its downloads, chats and turns cancelled by the bridge.
+
+## Knowledge and chat
+
+`<KnowledgeCatalogs>` manages the person's catalogs, and `<KnowledgeSources knowledge={…}>` says which ones informed a piece of output. `<Chat>` is a whole chat: each message runs as a tool turn where the model can, with your tools and the person's catalogs, and as a plain chat otherwise.
+
+```tsx
+import { Chat, KnowledgeCatalogs, createMemoryChatStore } from '@bendyline/gezel-app-kit/react';
+
+const store = createMemoryChatStore(); // or a ChatStore over your own files
+
+<AiProvider host={window.sentinelAi}>
+  <KnowledgeCatalogs />
+  <Chat
+    instructions="You help review this case's documents."
+    store={store}
+    tools={[
+      {
+        definition: {
+          name: 'read_document',
+          description: 'Read one document of the case by its path.',
+          parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+        },
+        run: async ({ path }) => ({ text: await readDocument(String(path)) }),
+      },
+    ]}
+  />
+</AiProvider>;
+```
+
+`useChatSession()` gives the same chat without markup. For a single request with no conversation, `chatOnce(host, request)` from the root entry runs it to its end.
+
+## Your own design
+
+`useAiSettings()` returns the status, preferences, models and the actions behind every control. Draw it yourself, or place the pieces in your layout:
+
+```tsx
+const settings = useAiSettings();
+<>
+  <AiEnableControls settings={settings} />
+  <ModelPicker settings={settings} />
+  <ModelDownloads settings={settings} />
+  <ProviderSwitch settings={settings} />
+</>;
+```
+
+The stylesheet is optional. Every color, size and radius comes from a `--gk-*` token, so you can style the kit by setting tokens on an ancestor:
+
+```css
+.my-shell {
+  --gk-accent: var(--my-accent);
+  --gk-text: var(--my-text);
+  --gk-border: var(--my-border);
+}
+```
+
+Every string is in `labels`; pass the ones you want to change. Measured scores (`measuredScore`, `measuredDetail`) and the low-score caution (`lowScoreWarning`) are off unless you set them.
+
+## Testing
+
+```ts
+import { aiHostContract, createFakeAiHost } from '@bendyline/gezel-app-kit/testing';
+
+// Your interface against an in-memory host:
+render(<AiProvider host={createFakeAiHost({ models })}><MySettings /></AiProvider>);
+
+// Your own AiHost against the contract the kit relies on:
+for (const check of aiHostContract({ create: () => makeMyHost() })) it(check.name, check.run);
+```
+
+## License
+
+MIT

@@ -58,6 +58,7 @@ const PACKED_SIZE_BUDGETS: Record<string, number> = {
   '@bendyline/gezel-sdk': 150_000, //                   47 KB
   '@bendyline/gezel-script-runtime': 50_000,
   '@bendyline/gezel-app-sdk': 100_000, //               12 KB
+  '@bendyline/gezel-app-kit': 150_000, //               ~93 KB
   '@bendyline/gezel-plugin-sdk': 50_000, //              2 KB
   '@bendyline/gezel-catalog': 150_000, //               28 KB
   '@bendyline/gezel-knowledge': 150_000, //             ~25 KB

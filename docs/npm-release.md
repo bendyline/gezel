@@ -6,7 +6,7 @@ version line.
 
 ## What ships
 
-Seventeen packages under the `@bendyline` scope, all public API under semver,
+Eighteen packages under the `@bendyline` scope, all public API under semver,
 plus three unscoped short names (below):
 
 | Package | What it is |
@@ -16,6 +16,7 @@ plus three unscoped short names (below):
 | `@bendyline/gezel-client` | Typed HTTP client for the daemon |
 | `@bendyline/gezel-sdk` | The preferred extension surface |
 | `@bendyline/gezel-app-sdk` | Embedding helpers for host applications: discovery and consent from `.`, in-process daemon hosting from `./host` |
+| `@bendyline/gezel-app-kit` | AI for apps built beside Gezel: a host-neutral AI port, a host over the app SDK with knowledge and chat, an Electron bridge, React settings, catalog and chat components (Preview) |
 | `@bendyline/gezel-plugin-sdk` | Legacy extension surface, kept for compatibility |
 | `@bendyline/gezel-catalog` | Catalog loader (content lives in `@bendyline/gilde`) |
 | `@bendyline/gezel-knowledge` | The `.gezk` toolchain: compiler, verified archive reader, retrieval |
