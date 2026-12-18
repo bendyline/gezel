@@ -12,6 +12,8 @@ import {
   describeStartupFailure,
   discoverOrSpawn,
   readStartupFailure,
+  readStartupStall,
+  KEYCHAIN_READ_MARKER,
   stopOwnedDaemon,
 } from './discover-or-spawn.js';
 import type { RuntimeInfo } from './discovery.js';
@@ -797,7 +799,7 @@ describe('discoverOrSpawn', () => {
         isProcessAliveFn: () => true,
         clientFactory,
       }),
-    ).rejects.toThrow(/Timed out after 40ms/);
+    ).rejects.toThrow(/Timed out after 40ms waiting for gezeld to start.*Check .*logs/);
 
     expect(Date.now() - startedAt).toBeLessThan(500);
   });
@@ -836,6 +838,38 @@ describe('startup failures in plain words', () => {
       await utimes(log, old, old);
       expect(await readStartupFailure(logs, Date.now() - 60_000)).toBeUndefined();
       expect(await readStartupFailure(join(home, 'missing'), 0)).toBeUndefined();
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  it('says why a daemon that never answered was stuck, from its own log', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'gezel-startup-stall-'));
+    try {
+      const logs = join(home, 'logs');
+      await mkdir(logs, { recursive: true });
+      const log = join(logs, 'service-2026-12-18.log');
+      await writeFile(
+        log,
+        [
+          '2026-12-18T16:15:23.788Z INFO  [service] [secrets] backend=keyring',
+          `2026-12-18T16:15:23.789Z INFO  [service] [identity] ${KEYCHAIN_READ_MARKER}`,
+          '',
+        ].join('\n'),
+      );
+      expect(await readStartupStall(logs, Date.now() - 60_000)).toMatch(
+        /OS keychain, which may be waiting for you to allow it in a dialog/,
+      );
+      await writeFile(
+        log,
+        '2026-12-18T16:15:23.788Z INFO  [service] [secrets] backend=keyring\n',
+      );
+      expect(await readStartupStall(logs, Date.now() - 60_000)).toBe(
+        'its log ends with "[service] [secrets] backend=keyring"',
+      );
+      const old = new Date(Date.now() - 3_600_000);
+      await utimes(log, old, old);
+      expect(await readStartupStall(logs, Date.now() - 60_000)).toBeUndefined();
     } finally {
       await rm(home, { recursive: true, force: true });
     }

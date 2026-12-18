@@ -620,6 +620,11 @@ async function bootProductService(
   // paired with — both for remote model execution. Identity needs the secret
   // store (private key lives there); the registry is plain 0600 JSON. The
   // embedded profile offers no remote connectivity, so it has no identity.
+  // macOS asks before letting another build, or a cloned home, read a key in
+  // the keychain, and the read waits for that dialog. Saying so first lets the
+  // CLI's start timeout name the dialog (KEYCHAIN_READ_MARKER in
+  // @bendyline/gezel-client's discover-or-spawn.ts matches these words).
+  if (secrets.backend === 'keyring') log.info('[identity] reading the device key from the OS keychain');
   const deviceIdentity = await loadOrCreateDeviceIdentity(home, secrets);
   const remotes = await createRemotesRegistry({ home });
   // One browser for the Remote servers panel and for following a paired

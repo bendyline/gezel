@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatJsonSchemaViolations, validateJsonSchema } from './validate.js';
+import { describeExpected, formatJsonSchemaViolations, validateJsonSchema } from './validate.js';
 
 describe('validateJsonSchema', () => {
   const toolSchema = {
@@ -30,7 +30,9 @@ describe('validateJsonSchema', () => {
 
   it('reports missing required properties at the parent path', () => {
     const violations = validateJsonSchema({}, toolSchema);
-    expect(violations).toEqual([{ path: '', message: "missing required property 'action'" }]);
+    expect(violations).toEqual([
+      { path: '', message: `missing required property 'action' (one of "create", "update", "delete")` },
+    ]);
   });
 
   it('reports type mismatches with paths and stops descending on them', () => {
@@ -104,5 +106,49 @@ describe('validateJsonSchema', () => {
       { path: '', message: "missing required property 'b'" },
     ]);
     expect(text).toBe("/a: expected string, got number; missing required property 'b'");
+  });
+});
+
+describe('naming what a schema expected', () => {
+  // The Qualla media review's shapes that Gemma 4 26B got wrong (2026-12-18).
+  const unit = {
+    type: 'object',
+    required: ['people', 'confidence', 'tags'],
+    properties: {
+      people: {
+        type: 'object',
+        required: ['present', 'evidence'],
+        properties: { present: { enum: ['yes', 'no', 'uncertain'] }, evidence: { type: 'string' } },
+      },
+      confidence: { type: 'string', enum: ['low', 'medium', 'high'] },
+      tags: { type: 'array', items: { type: 'string', minLength: 3 } },
+      score: { type: 'integer', minimum: 1, maximum: 10 },
+      earliestYear: { type: ['integer', 'null'] },
+    },
+  };
+
+  it('says what shape a missing property takes', () => {
+    expect(validateJsonSchema({ confidence: 'high', tags: [] }, unit)).toEqual([
+      { path: '', message: "missing required property 'people' (an object with present, evidence)" },
+    ]);
+  });
+
+  it('lists the choices when an enum field has the wrong type', () => {
+    expect(
+      validateJsonSchema({ people: { present: 'no', evidence: 'x' }, confidence: { level: 'high' }, tags: [] }, unit),
+    ).toEqual([
+      { path: '/confidence', message: 'expected string (one of "low", "medium", "high"), got object' },
+    ]);
+  });
+
+  it('describes each kind of schema in a few words', () => {
+    expect(describeExpected(unit.properties.tags)).toBe('an array of strings');
+    expect(describeExpected(unit.properties.score)).toBe('a whole number from 1 to 10');
+    expect(describeExpected(unit.properties.earliestYear)).toBe('a whole number or null');
+    expect(describeExpected({ type: 'array', items: unit.properties.people })).toBe(
+      'an array of objects with present, evidence',
+    );
+    expect(describeExpected({ const: true })).toBe('exactly true');
+    expect(describeExpected({ description: 'no constraint' })).toBeNull();
   });
 });

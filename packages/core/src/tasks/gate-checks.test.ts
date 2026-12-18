@@ -142,6 +142,87 @@ describe('evaluateDeclarativeCheck', () => {
   });
 });
 
+describe('jsonSchema checks', () => {
+  const schema = {
+    type: 'object',
+    required: ['units'],
+    properties: {
+      units: {
+        type: 'array',
+        minItems: 1,
+        items: {
+          type: 'object',
+          required: ['people', 'confidence'],
+          properties: {
+            people: {
+              type: 'object',
+              required: ['present', 'evidence'],
+              properties: {
+                present: { enum: ['yes', 'no', 'uncertain'] },
+                evidence: { type: 'string', minLength: 3 },
+              },
+            },
+            confidence: { enum: ['low', 'medium', 'high'] },
+          },
+        },
+      },
+    },
+  };
+  const check = (file: string) =>
+    ({ kind: 'jsonSchema', file, schema, artifact: true }) as GateCheck as never;
+
+  it('passes a document of the declared shape', async () => {
+    const good = reader(
+      {},
+      {
+        'out.json': JSON.stringify({
+          units: [{ people: { present: 'yes', evidence: 'Two walkers on the deck.' }, confidence: 'high' }],
+        }),
+      },
+    );
+    const outcome = await evaluateDeclarativeCheck(check('out.json'), good);
+    expect(outcome).toMatchObject({ ok: true, detail: 'out.json matches its JSON schema' });
+  });
+
+  it('names every offending path and what it expected', async () => {
+    // What Gemma 4 26B wrote for the Qualla media review (2026-12-18).
+    const bad = reader(
+      {},
+      {
+        'out.json': JSON.stringify({
+          units: [{ people: { present: 'no', evidence: [] }, confidence: { high: 1, low: 0 } }],
+        }),
+      },
+    );
+    const outcome = await evaluateDeclarativeCheck(check('out.json'), bad);
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain('/units/0/people/evidence: expected string, got array');
+    expect(outcome.detail).toContain('/units/0/confidence: expected one of "low", "medium", "high"');
+    expect(outcome.evidence).toEqual({ violations: 2 });
+  });
+
+  it('says when the file is missing or is not JSON', async () => {
+    const files = reader({}, { 'out.json': '{"units": [' });
+    expect((await evaluateDeclarativeCheck(check('missing.json'), files)).detail).toBe(
+      'missing.json not found (needed for the JSON schema check)',
+    );
+    const broken = await evaluateDeclarativeCheck(check('out.json'), files);
+    expect(broken.ok).toBe(false);
+    expect(broken.detail).toMatch(/^out\.json is not valid JSON: /);
+  });
+
+  it('summarizes beyond eight violations and labels by file', async () => {
+    const many = reader(
+      {},
+      { 'out.json': JSON.stringify({ units: Array.from({ length: 10 }, () => ({ people: {}, confidence: 'x' })) }) },
+    );
+    const outcome = await evaluateDeclarativeCheck(check('out.json'), many);
+    expect(outcome.detail).toMatch(/; and \d+ more$/);
+    expect(isSharedGateCheck(check('out.json'))).toBe(true);
+    expect(gateCheckLabel(check('out.json'))).toBe('jsonSchema out.json');
+  });
+});
+
 describe('locateMissingGateFiles', () => {
   const handover: GateCheck[] = [
     { kind: 'minBytes', file: 'handover.md', artifact: true, bytes: 40 },

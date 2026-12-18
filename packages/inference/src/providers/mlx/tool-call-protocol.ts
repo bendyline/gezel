@@ -84,6 +84,42 @@ export function missingTopLevelRequiredToolArgs(
   return missing;
 }
 
+/**
+ * The refusal a call missing required fields gets: the fields, what the call
+ * did carry, and any missing field found one level down inside another
+ * argument. Gemma 4 26B wrote `write_artifact({ jsonContent: { …, path } })`
+ * for five retries in a row, sure each time that it had sent `path`, because
+ * "missing required fields: path" never said where `path` went (Qualla media
+ * review, 2026-12-18). Keeps "missing required fields:", which the unresolved
+ * tool-failure ledger matches.
+ */
+export function describeMissingRequiredToolArgs(
+  toolName: string,
+  missing: readonly string[],
+  args: Record<string, unknown>,
+): string {
+  const given = Object.keys(args);
+  const misplaced = missing.flatMap((key) =>
+    given
+      .filter((outer) => {
+        const value = args[outer];
+        return (
+          value !== null &&
+          typeof value === 'object' &&
+          !Array.isArray(value) &&
+          Object.prototype.hasOwnProperty.call(value, key)
+        );
+      })
+      .map((outer) => `\`${key}\` is inside \`${outer}\`; it belongs at the top level, beside it.`),
+  );
+  return [
+    `ERROR: ${toolName} was not executed because its arguments are missing required fields: ${missing.join(', ')}.`,
+    `This call's top-level arguments were: ${given.length > 0 ? given.join(', ') : 'none'}.`,
+    ...misplaced,
+    'Retry the call with all declared required fields.',
+  ].join(' ');
+}
+
 /** OpenAI-compatible streaming tool-call accumulator used by the MLX provider. */
 export class MlxToolCallAccumulator {
   private readonly byIndex = new Map<number, { id: string; name: string; arguments: string }>();

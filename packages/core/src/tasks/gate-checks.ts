@@ -23,6 +23,7 @@ import {
   totalMinBytes,
 } from '../checks/index.js';
 import type { WorkspaceLike } from '../checks/types.js';
+import { type JsonSchemaViolation, validateJsonSchema } from '../json-schema/validate.js';
 import { todayIso } from '../prompt-clock.js';
 import type { GateCheck } from '../schemas/gate.js';
 import { normalizeFolder } from '../task-owned-paths.js';
@@ -51,6 +52,7 @@ export const SHARED_GATE_CHECK_KINDS = [
   'csvShape',
   'tableShape',
   'recordSchema',
+  'jsonSchema',
 ] as const;
 
 export type SharedGateCheck = Extract<
@@ -226,7 +228,45 @@ export async function evaluateDeclarativeCheck(
         ...(rowCount !== undefined ? { evidence: { rowCount } } : {}),
       };
     }
+    case 'jsonSchema': {
+      const content = await reader.read(c.file);
+      if (content === null)
+        return { ok: false, detail: `${c.file} not found (needed for the JSON schema check)` };
+      let value: unknown;
+      try {
+        value = JSON.parse(content);
+      } catch (error) {
+        return {
+          ok: false,
+          detail: `${c.file} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+        };
+      }
+      const violations = validateJsonSchema(value, c.schema);
+      if (violations.length === 0)
+        return { ok: true, detail: `${c.file} matches its JSON schema` };
+      return {
+        ok: false,
+        detail: `${c.file} does not match its JSON schema: ${describeSchemaViolations(violations)}`,
+        evidence: { violations: violations.length },
+      };
+    }
   }
+}
+
+/** How many schema violations a failing check names before summarizing. */
+export const SCHEMA_VIOLATIONS_SHOWN = 8;
+
+/**
+ * Each offending path with what it expected, so a repair can fix them all
+ * at once: "/units/0/people/evidence: expected string, got array".
+ */
+export function describeSchemaViolations(violations: readonly JsonSchemaViolation[]): string {
+  const shown = violations
+    .slice(0, SCHEMA_VIOLATIONS_SHOWN)
+    .map((v) => `${v.path || '/'}: ${v.message}`)
+    .join('; ');
+  const more = violations.length - SCHEMA_VIOLATIONS_SHOWN;
+  return more > 0 ? `${shown}; and ${more} more` : shown;
 }
 
 /**
@@ -274,6 +314,8 @@ export function gateCheckLabel(c: GateCheck): string {
       return `tableShape ${c.file}`;
     case 'recordSchema':
       return `recordSchema ${c.file}`;
+    case 'jsonSchema':
+      return `jsonSchema ${c.file}`;
     case 'nodeRuns':
       return `nodeRuns ${c.file}`;
     case 'citationsResolve':

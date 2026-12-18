@@ -131,6 +131,51 @@ export async function readStartupFailure(
   logsDir: string,
   sinceMs: number,
 ): Promise<string | undefined> {
+  const tail = await readNewestServiceLogTail(logsDir, sinceMs);
+  const line = tail
+    ?.split(/\r?\n/)
+    .reverse()
+    .find((text) => text.startsWith(STARTUP_FAILURE_PREFIX));
+  return line ? describeStartupFailure(line.slice(STARTUP_FAILURE_PREFIX.length)) : undefined;
+}
+
+/**
+ * What a daemon that never answered was doing when the CLI gave up: the last
+ * line of the home's service log, in a phrase for the timeout message, or
+ * undefined when that log says nothing.
+ *
+ * WHY: a home whose device key sits in the OS keychain under another build or
+ * another home's identity (a cloned home, 2026-12-18) stops at that read while
+ * macOS shows a permission dialog. The CLI waited its 20 s, stopped the daemon
+ * (closing the dialog) and said only "Check ~/.gezel/logs/", which was not
+ * even that home's folder.
+ */
+export async function readStartupStall(
+  logsDir: string,
+  sinceMs: number,
+): Promise<string | undefined> {
+  const tail = await readNewestServiceLogTail(logsDir, sinceMs);
+  const last = tail
+    ?.split(/\r?\n/)
+    .map((text) => text.trim())
+    .filter(Boolean)
+    .at(-1);
+  if (!last) return undefined;
+  if (last.includes(KEYCHAIN_READ_MARKER)) {
+    return 'it was reading its device key from the OS keychain, which may be waiting for you to allow it in a dialog';
+  }
+  const message = last.replace(/^\S+\s+(?:INFO|WARN|ERROR|DEBUG)\s+/, '');
+  return `its log ends with "${message.length > 160 ? `${message.slice(0, 157)}...` : message}"`;
+}
+
+/** The service's log line before it reads its device key from the OS keychain. */
+export const KEYCHAIN_READ_MARKER = 'reading the device key from the OS keychain';
+
+/** The last 64 KiB of the newest service log written since `sinceMs`. */
+async function readNewestServiceLogTail(
+  logsDir: string,
+  sinceMs: number,
+): Promise<string | undefined> {
   let newest: { file: string; mtimeMs: number } | undefined;
   try {
     for (const name of await readdir(logsDir)) {
@@ -143,21 +188,15 @@ export async function readStartupFailure(
     }
     if (!newest) return undefined;
     const handle = await open(newest.file, 'r');
-    let tail: string;
     try {
       const { size } = await handle.stat();
       const length = Math.min(size, 64 * 1024);
       const buffer = Buffer.alloc(length);
       await handle.read(buffer, 0, length, size - length);
-      tail = buffer.toString('utf8');
+      return buffer.toString('utf8');
     } finally {
       await handle.close();
     }
-    const line = tail
-      .split(/\r?\n/)
-      .reverse()
-      .find((text) => text.startsWith(STARTUP_FAILURE_PREFIX));
-    return line ? describeStartupFailure(line.slice(STARTUP_FAILURE_PREFIX.length)) : undefined;
   } catch {
     return undefined;
   }
@@ -459,9 +498,10 @@ export async function discoverOrSpawn(
     child.off('error', onError);
   }
 
+  const stall = await readStartupStall(logsDir, spawnedAt);
   await terminateFailedSpawn(child, logger);
   throw new Error(
-    `Timed out after ${timeoutMs}ms waiting for gezeld to start. Check ~/.gezel/logs/.`,
+    `Timed out after ${timeoutMs}ms waiting for gezeld to start${stall ? `: ${stall}` : ''}. Check ${logsDir}.`,
   );
 }
 
