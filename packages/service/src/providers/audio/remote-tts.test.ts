@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { TextToSpeechNotReadyError } from './kokoro.js';
 import { RemoteTtsProvider } from './remote-tts.js';
 
 const meta = {
@@ -87,5 +88,31 @@ describe('RemoteTtsProvider progressive synthesis', () => {
       provider.synthesize({ text: 'Hello.', onProgress: vi.fn() }),
     ).resolves.toMatchObject({ meta });
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a broker with no voice installed as not ready', async () => {
+    // The code is what lets chat narration stop asking for every sentence.
+    const frame = {
+      type: 'error',
+      error: 'Download or update Kokoro from Settings → Audio before synthesizing.',
+      code: 'text_to_speech_not_ready',
+    };
+    const fetch = vi.fn(
+      async () =>
+        new Response(`data: ${JSON.stringify(frame)}\n\n`, {
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+    ) as unknown as typeof globalThis.fetch;
+    const provider = new RemoteTtsProvider({
+      remoteId: 'machine',
+      label: 'This machine',
+      baseUrl: 'https://127.0.0.1:6229',
+      token: 'token',
+      fetch,
+    });
+
+    await expect(
+      provider.synthesize({ text: 'Hello.', onProgress: vi.fn() }),
+    ).rejects.toBeInstanceOf(TextToSpeechNotReadyError);
   });
 });

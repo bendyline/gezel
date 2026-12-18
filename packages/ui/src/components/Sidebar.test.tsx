@@ -4,7 +4,7 @@ import {
   type Project,
   type RecentTab,
 } from '@bendyline/gezel';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockApi } from '../test-utils/mockApi.js';
@@ -75,7 +75,6 @@ const { Sidebar } = await import('./Sidebar.js');
 const { api } = await import('../api.js');
 const { resetUpdateStateForTests } = await import('../update-state.js');
 const { consumeFocusSessionError } = await import('./pending-focus-session-error.js');
-const { setProjectListCollapsed } = await import('../views/projects/project-list-collapsed.js');
 // A drop loads the import helper lazily. Loaded cold inside a test, its graph
 // is transformed while waitFor's one second runs, which a loaded machine did
 // not always have. Collection has no clock; the drop then loads it from the cache.
@@ -1020,15 +1019,9 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('app-sidebar')).not.toHaveClass('collapsed');
   });
 
-  it('folds in Projects only while the project list beside it is open', () => {
+  it('folds in Projects, whose project list is always open beside it', () => {
     const projects = { kind: 'area', area: 'projects', at: 0, order: 0 } as const;
     render(<Sidebar selection={projects} onSelect={vi.fn()} onOpenArea={vi.fn()} />);
-    expect(screen.getByTestId('app-sidebar')).toHaveClass('collapsed');
-
-    act(() => setProjectListCollapsed(true));
-    expect(screen.getByTestId('app-sidebar')).not.toHaveClass('collapsed');
-
-    act(() => setProjectListCollapsed(false));
     expect(screen.getByTestId('app-sidebar')).toHaveClass('collapsed');
     expect(window.localStorage.getItem('gezel:nav:sidebar-collapsed')).toBeNull();
   });

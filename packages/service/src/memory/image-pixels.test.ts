@@ -15,7 +15,10 @@ import {
   MAX_IMAGE_BYTES,
   MAX_IMAGE_PIXELS,
   applyOrientation,
+  coverResize,
+  cropRgb,
   decodeImage,
+  encodePngRgb,
   gemmaVisionTargetSize,
   isGemmaVisionSize,
   readBoundedImageFile,
@@ -217,5 +220,66 @@ describe('geometry + normalization', () => {
     expect([...down.data].every((v) => v === 173)).toBe(true);
     const up = resizeBicubic(flat, 20, 15);
     expect([...up.data].every((v) => v === 173)).toBe(true);
+  });
+});
+
+/** Three vertical stripes of equal width: red, green, blue. */
+function stripes(width: number, height: number) {
+  const data = new Uint8Array(width * height * 3);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const third = Math.min(2, Math.floor((x * 3) / width));
+      data.set(
+        third === 0 ? [255, 0, 0] : third === 1 ? [0, 255, 0] : [0, 0, 255],
+        (y * width + x) * 3,
+      );
+    }
+  }
+  return { data, width, height };
+}
+
+describe('cropRgb', () => {
+  it('copies exactly the requested region', () => {
+    const image = stripes(9, 4);
+    const middle = cropRgb(image, 3, 1, 3, 2);
+    expect(middle.width).toBe(3);
+    expect(middle.height).toBe(2);
+    expect([...middle.data]).toEqual(Array.from({ length: 6 }, () => [0, 255, 0]).flat());
+  });
+});
+
+describe('coverResize', () => {
+  it('crops a wide picture to the middle rather than squeezing it', () => {
+    const square = coverResize(stripes(300, 100), 32, 32);
+    expect(square.width).toBe(32);
+    expect(square.height).toBe(32);
+    const center = (16 * 32 + 16) * 3;
+    expect([...square.data.subarray(center, center + 3)]).toEqual([0, 255, 0]);
+    // A squeeze would have kept red at the left edge and blue at the right.
+    const left = (16 * 32 + 1) * 3;
+    expect(square.data[left]).toBeLessThan(40);
+  });
+
+  it('keeps the whole picture when the aspect ratio already matches', () => {
+    const fitted = coverResize(stripes(90, 60), 30, 20);
+    expect(fitted.width).toBe(30);
+    expect(fitted.height).toBe(20);
+    expect(fitted.data[(10 * 30 + 0) * 3]).toBeGreaterThan(200);
+    expect(fitted.data[(10 * 30 + 29) * 3 + 2]).toBeGreaterThan(200);
+  });
+
+  it('refuses an empty target', () => {
+    expect(() => coverResize(stripes(9, 9), 0, 10)).toThrow(RangeError);
+  });
+});
+
+describe('encodePngRgb', () => {
+  it('round-trips through the decoder without loss', () => {
+    const image = { data: new Uint8Array(5 * 3 * 3), width: 5, height: 3 };
+    for (let i = 0; i < image.data.length; i++) image.data[i] = (i * 37) % 256;
+    const decoded = decodeImage(encodePngRgb(image));
+    expect(decoded.width).toBe(5);
+    expect(decoded.height).toBe(3);
+    expect([...rgbaToRgb(decoded).data]).toEqual([...image.data]);
   });
 });

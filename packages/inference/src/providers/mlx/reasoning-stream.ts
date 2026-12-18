@@ -167,9 +167,22 @@ export function reopenTemplateReasoning(text: string, opensInReasoning: boolean)
   return first ? `${first.opener}${text}` : text;
 }
 
+export interface ReasoningSplitPart {
+  channel: 'visible' | 'reasoning';
+  text: string;
+}
+
 export interface ReasoningSplitChunk {
   visible: string;
   reasoning: string;
+  /**
+   * The same text in stream order. Emit from this, not from the two strings:
+   * one chunk can end a thought and begin the reply (an MTP cycle carried
+   * `\n</think>\n\nThe saved`), and sending `visible` before `reasoning` put
+   * the thought's last newline after the reply's first words, so the live
+   * bubble broke "The saved" from "binary opens cleanly…" (2026-12-17).
+   */
+  parts: ReasoningSplitPart[];
 }
 
 /**
@@ -208,7 +221,13 @@ export class StreamingReasoningSplit {
   }
 
   push(chunk: string): ReasoningSplitChunk {
-    if (!this.enabled) return { visible: chunk, reasoning: '' };
+    if (!this.enabled) {
+      return {
+        visible: chunk,
+        reasoning: '',
+        parts: chunk.length > 0 ? [{ channel: 'visible', text: chunk }] : [],
+      };
+    }
     this.buffer += chunk;
     return this.drain(false);
   }
@@ -219,13 +238,23 @@ export class StreamingReasoningSplit {
    * exists to withhold.
    */
   flush(): ReasoningSplitChunk {
-    if (!this.enabled) return { visible: '', reasoning: '' };
+    if (!this.enabled) return { visible: '', reasoning: '', parts: [] };
     return this.drain(true);
   }
 
   private drain(final: boolean): ReasoningSplitChunk {
-    let visible = '';
-    let reasoning = '';
+    let parts: ReasoningSplitPart[] = [];
+    const add = (channel: ReasoningSplitPart['channel'], text: string): void => {
+      if (text.length === 0) return;
+      const last = parts[parts.length - 1];
+      if (last?.channel === channel) last.text += text;
+      else parts.push({ channel, text });
+    };
+    const visibleSoFar = (): string =>
+      parts
+        .filter((part) => part.channel === 'visible')
+        .map((part) => part.text)
+        .join('');
 
     while (this.buffer.length > 0) {
       if (this.inReasoning) {
@@ -238,15 +267,17 @@ export class StreamingReasoningSplit {
         }
         const close = this.firstMarker(CLOSE_MARKERS);
         if (!close) break;
-        reasoning += this.buffer.slice(0, close.index);
+        add('reasoning', this.buffer.slice(0, close.index));
         this.buffer = this.buffer.slice(close.index + close.marker.length);
         this.inReasoning = false;
         this.afterClose = true;
         continue;
       }
       if (this.afterClose) {
-        if (!this.sawVisible && visible.trim() === '') {
-          visible = '';
+        if (!this.sawVisible && visibleSoFar().trim() === '') {
+          const kept = parts.filter((part) => part.channel === 'reasoning');
+          parts = [];
+          for (const part of kept) add(part.channel, part.text);
           this.buffer = this.buffer.replace(/^\s+/, '');
           if (this.buffer.length === 0) break;
         }
@@ -257,40 +288,44 @@ export class StreamingReasoningSplit {
       // report; the text before it has already streamed, but the tag need not.
       const stray = this.firstMarker(CLOSE_MARKERS);
       if (stray && (!open || stray.index < open.index)) {
-        visible += this.buffer.slice(0, stray.index);
+        add('visible', this.buffer.slice(0, stray.index));
         this.buffer = this.buffer.slice(stray.index + stray.marker.length);
         this.afterClose = true;
         continue;
       }
       if (!open) break;
-      visible += this.buffer.slice(0, open.index);
+      add('visible', this.buffer.slice(0, open.index));
       this.buffer = this.buffer.slice(open.index + open[0].length);
       this.inReasoning = true;
       this.channelNamePending = /channel/i.test(open[0]);
     }
 
     if (final) {
-      if (this.inReasoning) reasoning += this.buffer;
-      else visible += this.buffer;
+      add(this.inReasoning ? 'reasoning' : 'visible', this.buffer);
       this.buffer = '';
-      return this.out(visible, reasoning);
+      return this.out(parts);
     }
-    if (this.channelNamePending) return this.out(visible, reasoning);
+    if (this.channelNamePending) return this.out(parts);
 
     // Hold back a tail that could still grow into a marker; release the rest.
     const safeLength = this.buffer.length - this.holdBackLength();
     if (safeLength > 0) {
       const released = this.buffer.slice(0, safeLength);
       this.buffer = this.buffer.slice(safeLength);
-      if (this.inReasoning) reasoning += released;
-      else visible += released;
+      add(this.inReasoning ? 'reasoning' : 'visible', released);
     }
-    return this.out(visible, reasoning);
+    return this.out(parts);
   }
 
-  private out(visible: string, reasoning: string): ReasoningSplitChunk {
+  private out(parts: ReasoningSplitPart[]): ReasoningSplitChunk {
+    let visible = '';
+    let reasoning = '';
+    for (const part of parts) {
+      if (part.channel === 'visible') visible += part.text;
+      else reasoning += part.text;
+    }
     if (visible.trim() !== '') this.sawVisible = true;
-    return { visible, reasoning };
+    return { visible, reasoning, parts };
   }
 
   private firstMarker(markers: readonly string[]): { index: number; marker: string } | null {

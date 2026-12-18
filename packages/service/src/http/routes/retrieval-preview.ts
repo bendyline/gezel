@@ -131,6 +131,7 @@ async function previewTurn(
     ...(body.availableToolNames ? { availableToolNames: body.availableToolNames } : {}),
     ...(override ? { policyOverride: override } : {}),
     ...(body.relevanceModel ? { relevanceOverride: body.relevanceModel } : {}),
+    ...(body.taskSubject ? { asTaskSubject: { craftbookName: body.craftbookName ?? '' } } : {}),
     onSearchProbe: (probe) => {
       arms = probe.arms;
     },

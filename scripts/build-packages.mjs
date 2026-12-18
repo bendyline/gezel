@@ -31,6 +31,8 @@ export const PACKAGE_BUILD_STAGES = [
     'gezel-plugin-sdk',
     'gezel-sdk',
     'gezel-app-sdk',
+    // Builds from its own sources alone; the app SDK is only a test dependency.
+    'gezel-app-kit',
     'gezel-catalog',
     'gezel-knowledge',
     'gezel-connectors-spectral',

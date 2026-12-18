@@ -38,6 +38,8 @@ export const PUBLISHED_PACKAGES = [
   { dir: 'sdk', typed: true },
   { dir: 'script-runtime', typed: true },
   { dir: 'app-sdk', typed: true },
+  // AI settings for apps built beside Gezel; no runtime dependency on any sibling.
+  { dir: 'app-kit', typed: true },
   { dir: 'plugin-sdk', typed: true },
   { dir: 'catalog', typed: true },
   { dir: 'knowledge', typed: true },

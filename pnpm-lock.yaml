@@ -217,6 +217,42 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@types/node@24.13.3)(@vitest/coverage-v8@4.1.10)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.1.5(@types/node@24.13.3)(esbuild@0.27.7)(jiti@2.7.0)(tsx@4.23.1)(yaml@2.9.1))
 
+  packages/app-kit:
+    devDependencies:
+      '@bendyline/gezel-app-sdk':
+        specifier: workspace:*
+        version: link:../app-sdk
+      '@testing-library/react':
+        specifier: ^16.3.2
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@types/node':
+        specifier: ^24.13.3
+        version: 24.13.3
+      '@types/react':
+        specifier: ^19.2.17
+        version: 19.2.17
+      '@types/react-dom':
+        specifier: ^19.2.3
+        version: 19.2.3(@types/react@19.2.17)
+      jsdom:
+        specifier: ^29.1.1
+        version: 29.1.1(@noble/hashes@2.2.0)
+      react:
+        specifier: ^19.2.8
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.2.8
+        version: 19.2.8(react@19.2.8)
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(patch_hash=f3a29874468f215c59bf3d9eaa5ee7a3b1b503439f1c8b98f46a2902aec830e9)(jiti@2.7.0)(postcss@8.5.22)(supports-color@8.1.1)(tsx@4.23.1)(typescript@6.0.3)(yaml@2.9.1)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@types/node@24.13.3)(@vitest/coverage-v8@4.1.10)(jsdom@29.1.1(@noble/hashes@2.2.0))(vite@8.1.5(@types/node@24.13.3)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.1)(yaml@2.9.1))
+
   packages/app-sdk:
     dependencies:
       '@bendyline/gezel-client':
@@ -292,8 +328,8 @@ importers:
         specifier: workspace:*
         version: link:../knowledge
       '@bendyline/gilde':
-        specifier: 0.3.20
-        version: 0.3.20
+        specifier: 0.3.21
+        version: 0.3.21
       esbuild:
         specifier: ^0.28.1
         version: 0.28.1
@@ -878,8 +914,8 @@ importers:
         specifier: workspace:*
         version: link:../sdk
       '@bendyline/gilde':
-        specifier: 0.3.20
-        version: 0.3.20
+        specifier: 0.3.21
+        version: 0.3.21
       '@bendyline/squisq':
         specifier: 2.14.10
         version: 2.14.10(supports-color@8.1.1)
@@ -1368,8 +1404,8 @@ packages:
     resolution: {integrity: sha512-4izFY30KFsgjYKhcQHXtxZIEnttHxKPbl9c6X/RZe8olWv+1/lzx2YbPcwCjw43hOAm1xOYT0yaMXzGuogepdw==}
     engines: {node: ^24.18.0 || >=26.0.0}
 
-  '@bendyline/gilde@0.3.20':
-    resolution: {integrity: sha512-nzn5nZvIVY1ahWiiw101NpWeuyEQQI+EAf+y8H49cIFxyYf1K+AH0Em+3wgPi7pZWSQeP2bOrIIPWT9P2bWtPw==}
+  '@bendyline/gilde@0.3.21':
+    resolution: {integrity: sha512-SAmkFk58GJu4+no0e80HIZTbKCiJ50tAaVd8M1mf1f4CP6/sYXoTOXzN7LQqdQ8fnk05Okus0SEqdazHdG80pA==}
 
   '@bendyline/squisq-calc@2.11.2':
     resolution: {integrity: sha512-5F73g6ZyO5/QtOgv4JTw2cycBGr26mVU11ajXf4+Ynz9uGh/mxdBfY3yXLKceUUUqRYiIfDd+X28FqkQXge3Ag==}
@@ -9090,7 +9126,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@bendyline/gilde@0.3.20': {}
+  '@bendyline/gilde@0.3.21': {}
 
   '@bendyline/squisq-calc@2.11.2(@ironcalc/wasm@0.8.4)':
     optionalDependencies:

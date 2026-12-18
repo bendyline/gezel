@@ -221,7 +221,10 @@ export function AudioEngineSettings() {
           />
         )}
 
-        {status?.tts.status === 'ok' && (
+        {/* Shown while narration is on even without a voice, so it can still
+            be turned off: a voice that stopped counting as installed used to
+            hide the only switch for a setting that stayed on. */}
+        {status && (status.tts.status === 'ok' || narrate) && (
           <div className="ollama-section" style={{ marginTop: '1rem' }}>
             <label className="provider-row">
               <input
@@ -238,6 +241,12 @@ export function AudioEngineSettings() {
                 </span>
               </span>
             </label>
+            {status.tts.status !== 'ok' && (
+              <p className="muted small" style={{ margin: '0.25rem 0 0 1.5rem' }}>
+                No voice is installed, so nothing is read aloud. Download Kokoro above, or turn this
+                off.
+              </p>
+            )}
             <label className="provider-row" style={{ marginLeft: '1.5rem' }}>
               <input
                 type="checkbox"

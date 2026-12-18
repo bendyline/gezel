@@ -143,7 +143,12 @@ export const AudioSynthesizeEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('progress'), progress: AudioSynthesizeProgressSchema }),
   z.object({ type: z.literal('chunk'), chunk: AudioSynthesizeChunkSchema }),
   z.object({ type: z.literal('done'), result: AudioSynthesizeResponseSchema }),
-  z.object({ type: z.literal('error'), error: z.string() }),
+  z.object({
+    type: z.literal('error'),
+    error: z.string(),
+    /** `text_to_speech_not_ready`: no voice is installed; asking again will not help. */
+    code: z.string().optional(),
+  }),
 ]);
 export type AudioSynthesizeEvent = z.infer<typeof AudioSynthesizeEventSchema>;
 

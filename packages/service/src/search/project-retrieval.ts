@@ -44,6 +44,7 @@ import type { Store } from '../fs/store.js';
 import { classifyFile, hasDerivedIndexText } from '../index-store/classify.js';
 import { parseFrontmatter } from '../index-store/frontmatter.js';
 import {
+  craftbookSubjectTerms,
   groundingWords,
   isFormatWord,
   proactiveRetrievalTerms,
@@ -331,6 +332,11 @@ export async function retrieveProjectContext(args: {
   /** Retrieval preview only: this relevance-model arm instead of the resolved setting. */
   relevanceOverride?: RelevanceModelOverride;
   /**
+   * Retrieval preview only: `userText` is a craftbook task's subject, searched
+   * the way a task step's turn searches it, without creating a task.
+   */
+  asTaskSubject?: { craftbookName: string };
+  /**
    * Corpora this turn leaves out whatever its policy says: a thread about one
    * open document keeps project files out of its proactive context.
    */
@@ -391,8 +397,9 @@ export async function retrieveProjectContext(args: {
       : resolvedPolicy;
   if (policy.mode === 'off' || policy.maxTokens <= 0 || policy.sources.length === 0) return null;
 
-  const query = retrievalQuery(args.userText, args.messageOrigin, taskContext);
-  if (!query) return null;
+  const built = retrievalQuery(args.userText, args.messageOrigin, taskContext, args.asTaskSubject);
+  if (!built) return null;
+  const { query, judgeQuery } = built;
   const queryHash = createHash('sha256').update(query).digest('hex').slice(0, 16);
   const depth = MODE_RESULTS[policy.mode];
   const relevance = (await args.search.relevanceFor?.('turn', args.relevanceOverride)) ?? null;
@@ -412,7 +419,14 @@ export async function retrieveProjectContext(args: {
     ...(args.omitArtifact ? { omitArtifact: args.omitArtifact } : {}),
     ...(args.omitKeptLocalMemory ? { omitKeptLocalMemory: true } : {}),
     ...(relevance
-      ? { relevance: { surface: 'turn' as const, mode: 'filter' as const, active: relevance } }
+      ? {
+          relevance: {
+            surface: 'turn' as const,
+            mode: 'filter' as const,
+            active: relevance,
+            ...(judgeQuery ? { query: judgeQuery } : {}),
+          },
+        }
       : {}),
   });
   args.onSearchProbe?.({
@@ -690,23 +704,54 @@ function craftbookSubject(task: {
   return value ? value : null;
 }
 
+/** What a turn searches with, and what the relevance model judges its candidates against. */
+interface TurnQuery {
+  query: string;
+  /** Absent: the model judges against `query`. */
+  judgeQuery?: string;
+}
+
+/**
+ * A task subject is the person's request as the Meester wrote it up: a
+ * question, then a brief that names the deliverable and its structure. Those
+ * words ("research document", "Word", "introduction, sections, summary")
+ * describe every write-up in the project, and judged against the whole brief
+ * the relevance model scored a team's old outline, deck and night-shift log a
+ * hundred times higher than against a short question, well above keep. A
+ * research document about cakes got six of them on each of its nine step
+ * sessions (2026-12-17). The search still uses the whole brief, for recall;
+ * the model judges against what the request is about, as the launch
+ * reference list always has (`gatherTaskReferences`). Measured with the
+ * retrieval bench's task-request classes.
+ */
+function subjectJudgeQuery(subject: string, craftbookName: string): string | undefined {
+  const terms = craftbookSubjectTerms(subject, craftbookName);
+  return terms.length > 0 ? terms.join(' ') : undefined;
+}
+
 function retrievalQuery(
   userText: string,
   origin: 'direct-user' | 'question-answer' | 'cross-gezel' | 'background-nudge' | 'system',
   taskContext: Awaited<ReturnType<typeof resolveTaskContext>>,
-): string | null {
+  /** Retrieval preview only: `userText` is a craftbook task's subject, as a task step searches it. */
+  asTaskSubject?: { craftbookName: string },
+): TurnQuery | null {
   const parts: string[] = [];
   const text = userText.trim();
-  // Direct questions carry the strongest intent. Generic task-handoff seed
-  // text does not; a craftbook query is built from the actual task + phase.
-  if (
+  let judgeQuery: string | undefined;
+  if (asTaskSubject) {
+    if (text.length > 0) parts.push(text.replace(/\s+/g, ' '));
+    judgeQuery = subjectJudgeQuery(text, asTaskSubject.craftbookName);
+  } else if (
+    // Direct questions carry the strongest intent. Generic task-handoff seed
+    // text does not; a craftbook query is built from the actual task + phase.
     origin === 'direct-user' ||
     origin === 'question-answer' ||
     (origin === 'cross-gezel' && !taskContext)
   ) {
     if (text.length >= 12) parts.push(text);
   }
-  if (taskContext) {
+  if (taskContext && !asTaskSubject) {
     // A book's step prose is the same on every run of that book, so as a
     // query it matches the book's earlier runs and whatever else shares its
     // vocabulary, not this run's subject. A "PowerPoint about quiche" whose
@@ -715,6 +760,11 @@ function retrievalQuery(
     // subject, search for that; the prose stays the query only when it is
     // all there is.
     const subject = craftbookSubject(taskContext.task);
+    // Only when the task alone is the query: a person's own words in the
+    // turn are what the model should judge against.
+    if (subject && parts.length === 0) {
+      judgeQuery = subjectJudgeQuery(subject, taskContext.task.craftbook.name ?? '');
+    }
     for (const part of subject
       ? [subject, taskContext.task.description]
       : [
@@ -737,7 +787,7 @@ function retrievalQuery(
   // greeting such as "Hey, how's it going?" runs the vector arm and fills the
   // turn with whatever happens to be nearest in the workspace and library.
   if (proactiveRetrievalTerms(query).length === 0) return null;
-  return query;
+  return { query, ...(judgeQuery ? { judgeQuery } : {}) };
 }
 
 /** One strong hit per path, then round-robin corpora before second-order noise. */

@@ -1035,16 +1035,19 @@ Three things are sized outside the scale, on purpose:
 **Section labels are sentence case.** Small labels over a group (Recent
 activity, Tip of the day, Chat thread, Librarian, the composer's To) are
 `--text-xs`, weight 600, `--text-muted`, in the case they are written in.
-Letter-spaced capitals are kept for three places only: the navigation
-rail's group headers, the category headers in the New Task and New Project
-rails, and the one dateline that opens Home (`.home-workshop-dateline`).
-When nine kinds of label all whispered in capitals, none of them marked a
-section, and a long one wrapped to leave one word alone on a line.
+The navigation rail's group headers (Projects, Documents, Crew, More)
+follow the same rule. Letter-spaced capitals are kept for two places only:
+the category headers in the New Task and New Project rails, and the one
+dateline that opens Home (`.home-workshop-dateline`). When nine kinds of
+label all whispered in capitals, none of them marked a section, and a long
+one wrapped to leave one word alone on a line.
 
 **Create keys and their dialogs are sentence case, in the owner's words.**
-The area keys read **+ New project**, **+ New task**, **+ New crew member**
+The area keys read **New project**, **+ New task**, **+ New crew member**
 and **+ New plan**, and the dialogs they open are titled "New project" and
 "New task". "+ New Project" sat beside "+ New gezel" and "+ New craftbook".
+New project is an ordinary key on the project list's key strip, the same
+strip that heads the Documents pane, and carries no plus.
 
 **Names and roles are written one way.** A crew member and their role
 always render through `PersonLabel`
@@ -1180,15 +1183,15 @@ width or opening navigation must preserve the current view, editor, and draft.
 testing; it never switches to a second application or a different data store.
 
 **One navigation column at a time.** An area that brings its own list beside
-its content (Crew, Documents, Tasks, Plans, Scripts, History, Settings,
-Help, Knowledge, Benchmarks: `LIST_AREAS` in
+its content (Projects, Crew, Documents, Tasks, Plans, Scripts, History,
+Settings, Help, Knowledge, Benchmarks: `LIST_AREAS` in
 [Sidebar.tsx](../packages/ui/src/components/Sidebar.tsx)) folds the wide
-rail to its icons on its own. Projects counts while its project list is open;
-folding that list to its icons gives the rail back. With both open, the
-content sat between two lists, about 520px of a 1440px window. Leaving the
-area restores the rail the person had. Expanding the rail by hand in such an
-area pins it open there (`gezel:nav:sidebar-stay-open`), and collapsing it
-there hands it back to the automatic fold. The person's own collapse choice
+rail to its icons on its own; the project list itself has no fold control.
+With both open, the content sat between two lists, about 520px of a 1440px
+window. Leaving the area restores the rail the person had. Expanding the
+rail by hand in such an area pins it open there
+(`gezel:nav:sidebar-stay-open`), and collapsing it there hands it back to
+the automatic fold. The person's own collapse choice
 for the rest of the app is a separate setting that the fold never writes.
 
 **The rail leads with places; the builder's tools fold into More.** The
@@ -3096,7 +3099,10 @@ first wherever work is offered, and every item stays reachable:
   It disappears once a first project serves every pick.
 - New Project orders its category rail and its sections by area, orders the
   types inside each section, and lands on the first category that serves the
-  person. **All** is the first key of the rail.
+  person. **All** is the first key of the rail. The General shelf (General,
+  Existing Folder, Chat) is the exception: it leads the gallery under All and
+  in search, and sits above whichever category is picked, because a blank
+  project is a starting point for anyone.
 - Home's Create tab draws its cards from the starters and the
   `first-project` books, the person's areas first, with one place kept for
   another area (`pickWithRange`) so a single pick never makes gezel look like

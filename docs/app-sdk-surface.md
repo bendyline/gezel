@@ -5,7 +5,9 @@ The engineering contract for `@bendyline/gezel-app-sdk`. The handboek page
 teaches the SDK; this page says what is promised.
 
 See [Embedding Gezel in an application](embedding-sdk.md) for the desktop/mobile
-embedding APIs and native packaging instructions.
+embedding APIs and native packaging instructions, and the [app kit](app-kit.md)
+for the AI port, host, Electron bridge, and settings, catalog and chat
+components built on this SDK.
 
 Consumers pin this package by exact version and, in at least one case, behind a
 release-age cooldown. An export that appears or disappears unnoticed is a

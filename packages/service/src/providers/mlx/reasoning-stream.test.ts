@@ -163,7 +163,33 @@ describe('StreamingReasoningSplit', () => {
     const split = new StreamingReasoningSplit({ opensInReasoning: false });
     expect(split.push('Hello ').visible).toBe('Hello ');
     expect(split.push('there').visible).toBe('there');
-    expect(split.flush()).toEqual({ visible: '', reasoning: '' });
+    expect(split.flush()).toEqual({ visible: '', reasoning: '', parts: [] });
+  });
+
+  it('reports a chunk that ends a thought and starts the reply in stream order', () => {
+    // qwen3.8-27b-q4 with MTP, 2026-12-17: one five-token cycle carried the
+    // thought's last newline, the closer and the reply's first words. Sent as
+    // reply-then-reasoning, the live bubble split "The saved" from
+    // "binary opens cleanly…" into two blocks.
+    const split = new StreamingReasoningSplit({ opensInReasoning: true });
+    expect(split.push('I will grep the docx.').parts).toEqual([
+      { channel: 'reasoning', text: 'I will grep the docx.' },
+    ]);
+    expect(split.push('\n</think>\n\nThe saved').parts).toEqual([
+      { channel: 'reasoning', text: '\n' },
+      { channel: 'visible', text: 'The saved' },
+    ]);
+    expect(split.push(' binary opens').parts).toEqual([
+      { channel: 'visible', text: ' binary opens' },
+    ]);
+  });
+
+  it('keeps reply-then-thought order when the reply comes first', () => {
+    const split = new StreamingReasoningSplit({ opensInReasoning: false });
+    expect(split.push('Sure. <think>weighing').parts).toEqual([
+      { channel: 'visible', text: 'Sure. ' },
+      { channel: 'reasoning', text: 'weighing' },
+    ]);
   });
 
   it('keeps an unclosed reasoning block out of the reply', () => {

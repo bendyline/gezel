@@ -1,6 +1,7 @@
 import { AwakeBudget } from '@bendyline/gezel';
 import type { NativeEngineSupervisor } from '@bendyline/gezel-inference/internal/providers/native/supervisor';
 import { describe, expect, it, vi } from 'vitest';
+import { decodeImage, encodePngRgb, rgbaToRgb } from '../../memory/image-pixels.js';
 import type { InstalledVideoModel, VideoModelManager } from './models.js';
 import { VideoModelSelector } from './models.js';
 import {
@@ -13,6 +14,7 @@ import {
   SdVideoClaim,
   buildSdVideoRequestBody,
   buildSdVideoServerArgs,
+  prepareSdInitImage,
   sdCppVideoLaunchComponents,
   shapeVideoPrompt,
 } from './sd-cpp-video.js';
@@ -360,7 +362,39 @@ describe('sd-server launch and request', () => {
       output_format: 'webm',
       init_image: Buffer.from('png').toString('base64'),
     });
-    expect(body.image_preprocess).toMatch(/target=init,mode=crop-resize/);
+    // sd.cpp from master-1254 answers 400 to any request carrying it.
+    expect(body).not.toHaveProperty('image_preprocess');
+  });
+});
+
+describe('the picture an sd.cpp video model animates', () => {
+  /** A PNG of three vertical stripes: red, green, blue. */
+  function stripesPng(width: number, height: number): Buffer {
+    const data = new Uint8Array(width * height * 3);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const third = Math.min(2, Math.floor((x * 3) / width));
+        data.set(
+          third === 0 ? [255, 0, 0] : third === 1 ? [0, 255, 0] : [0, 0, 255],
+          (y * width + x) * 3,
+        );
+      }
+    }
+    return encodePngRgb({ data, width, height });
+  }
+
+  it('is cropped to fill the clip exactly, without stretching', async () => {
+    const fitted = await prepareSdInitImage(stripesPng(300, 100), 64, 48);
+    const decoded = rgbaToRgb(decodeImage(fitted));
+    expect(decoded.width).toBe(64);
+    expect(decoded.height).toBe(48);
+    const center = (24 * 64 + 32) * 3;
+    expect([...decoded.data.subarray(center, center + 3)]).toEqual([0, 255, 0]);
+  });
+
+  it('goes unchanged when it cannot be decoded, for the engine to fit', async () => {
+    const webpLike = Buffer.from('RIFF....WEBPVP8 not a png or jpeg');
+    expect(await prepareSdInitImage(webpLike, 64, 48)).toBe(webpLike);
   });
 });
 

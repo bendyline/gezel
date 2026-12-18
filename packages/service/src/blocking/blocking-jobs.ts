@@ -5,7 +5,9 @@ import {
 } from '@bendyline/gezel-mcp/source-validation';
 import {
   type RgbImage,
+  coverResize,
   decodeImage,
+  encodePngRgb,
   resizeBicubic,
   resizeBilinear,
   rgbaToRgb,
@@ -29,18 +31,30 @@ export type BlockingJob =
       filter: 'bilinear' | 'bicubic';
     }
   | {
+      /** An encoded JPEG or PNG, cropped to fill `width`×`height` and returned as PNG. */
+      op: 'cover-png';
+      source: Uint8Array;
+      width: number;
+      height: number;
+    }
+  | {
       /** The tool server's syntax check of written source (a TypeScript parse). */
       op: 'validate-source';
       path: string;
       content: string;
     };
 
-export type BlockingResult = { jpeg: Uint8Array } | { validation: SourceValidationResult | null };
+export type BlockingResult =
+  | { jpeg: Uint8Array }
+  | { png: Uint8Array }
+  | { validation: SourceValidationResult | null };
 
 export function runBlockingJob(job: BlockingJob): BlockingResult {
   switch (job.op) {
     case 'jpeg-from-image':
       return { jpeg: jpegFromImage(job) };
+    case 'cover-png':
+      return { png: coverPng(job) };
     case 'validate-source':
       return { validation: validateSourceContent(job.path, job.content) };
   }
@@ -55,6 +69,15 @@ function jpegFromImage(job: Extract<BlockingJob, { op: 'jpeg-from-image' }>): Ui
   const h = Math.max(1, Math.round(image.height * scale));
   const resize = job.filter === 'bicubic' ? resizeBicubic : resizeBilinear;
   return encodeJpeg(scale < 1 ? resize(image, w, h) : image, job.quality);
+}
+
+/** Decode (EXIF orientation applied), crop to fill, and encode as PNG with no metadata. */
+function coverPng(job: Extract<BlockingJob, { op: 'cover-png' }>): Uint8Array {
+  const source = Buffer.from(job.source.buffer, job.source.byteOffset, job.source.byteLength);
+  const png = encodePngRgb(coverResize(rgbaToRgb(decodeImage(source)), job.width, job.height));
+  // A copy that owns its bytes: the result is moved off the worker, and a small
+  // Buffer can sit in Node's shared pool.
+  return new Uint8Array(png);
 }
 
 function encodeJpeg(image: RgbImage, quality: number): Uint8Array {

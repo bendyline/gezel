@@ -1,7 +1,8 @@
 import type { RetrievalTraceCandidate } from '@bendyline/gezel';
+import { relevanceFromModelScore } from '@bendyline/gezel';
 import { describe, expect, it } from 'vitest';
 import type { JudgedRow } from './metrics.ts';
-import { chooseKeep, pairedDelta, replayKept, sweepSurface } from './sweep.ts';
+import { chooseKeep, pairedDelta, rawScoreAt, replayKept, sweepSurface } from './sweep.ts';
 
 function candidate(
   docKey: string,
@@ -44,6 +45,24 @@ describe('replayKept', () => {
 
   it('never revives a structural rejection, and honors the caps', () => {
     expect(replayKept(candidates, 0.01, { items: 2 })).toEqual(['answer', 'related']);
+  });
+
+  it('holds a knowledge passage to the knowledge floor below it, never a project file', () => {
+    const mixed = [
+      candidate('catalog', { fusedRank: 0, modelScore: 0.05, source: 'knowledge', reason: 'kept' }),
+      candidate('notes', { fusedRank: 1, modelScore: 0.05, source: 'workspace', reason: 'kept' }),
+    ];
+    expect(replayKept(mixed, 0.001, { items: 5, knowledgeFloor: 0.18 })).toEqual(['notes']);
+    expect(replayKept(mixed, 0.001, { items: 5 })).toEqual(['catalog', 'notes']);
+  });
+});
+
+describe('rawScoreAt', () => {
+  it('inverts the calibrated mapping', () => {
+    const shipped = { drop: 0.00001, keep: 0.00003, strong: 0.95 };
+    const raw = rawScoreAt(0.5, shipped);
+    expect(relevanceFromModelScore(raw, shipped)).toBeCloseTo(0.5, 6);
+    expect(rawScoreAt(0.3, shipped)).toBeCloseTo(0.00003, 8);
   });
 });
 

@@ -115,6 +115,17 @@ run's subject. Only a task without a subject falls back to the task title,
 current phase, phase prompt, and declared inputs; generic handoff boilerplate
 is never the query.
 
+The relevance model judges such a step's candidates against the subject's
+terms outside the book's name (`craftbookSubjectTerms`, the terms the
+reference list uses), not against the whole brief. A brief carries the
+deliverable's words (document, sections, introduction, summary), which every
+earlier work product in a project shares: a research document about cakes
+kept six unrelated reports above keep, and on the retrieval bench every
+absent or off-topic brief injected something. Judged on its subject, a brief
+behaves like a short question (bench, 2026-12-17: briefs' false injection
+1.00 → 0.06 at the shipped keep, no recall lost). A person's own message in a
+task session is judged against their words as before.
+
 A keyword hit must hold a word the person typed, in the text it injects or
 in its file name (`isGrounded` in
 [project-retrieval.ts](../packages/service/src/search/project-retrieval.ts)).

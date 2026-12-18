@@ -16,6 +16,7 @@ import type {
   TextToSpeechProvider,
 } from '@bendyline/gezel-inference/internal/providers/audio/types';
 import { parseRemoteModelId } from '../remote/model-id.js';
+import { TextToSpeechNotReadyError } from './kokoro.js';
 
 export interface RemoteTtsProviderOpts {
   remoteId: string;
@@ -32,7 +33,7 @@ type RemoteSynthesizeFrame =
       chunk: Omit<SynthesizeChunk, 'wav'> & { b64Wav: string };
     }
   | { type: 'done'; result: { wav: string; meta: SynthesizeOutput['meta'] } }
-  | { type: 'error'; error: string };
+  | { type: 'error'; error: string; code?: string };
 
 export class RemoteTtsProvider implements TextToSpeechProvider {
   readonly name: string;
@@ -108,7 +109,11 @@ export class RemoteTtsProvider implements TextToSpeechProvider {
           durationSeconds: frame.chunk.durationSeconds,
         });
       }
-      if (frame.type === 'error') throw new Error(frame.error);
+      if (frame.type === 'error') {
+        throw frame.code === 'text_to_speech_not_ready'
+          ? new TextToSpeechNotReadyError(frame.error)
+          : new Error(frame.error);
+      }
       if (frame.type === 'done') {
         output = { wav: Buffer.from(frame.result.wav, 'base64'), meta: frame.result.meta };
       }

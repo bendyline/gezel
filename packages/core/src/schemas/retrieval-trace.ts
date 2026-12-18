@@ -169,6 +169,11 @@ export const RetrievalPreviewRequestSchema = z.object({
   availableToolNames: z.array(z.string()).optional(),
   /** references: the book name whose words are not subject terms. */
   craftbookName: z.string().optional(),
+  /**
+   * turn: `query` is a craftbook task's subject (the book is `craftbookName`),
+   * searched as a task step's turn searches it, without creating a task.
+   */
+  taskSubject: z.boolean().optional(),
   /** search: result depth. */
   maxResults: z.number().int().positive().max(100).optional(),
   /** Load the embedding models first, so the preview measures the warm path. */

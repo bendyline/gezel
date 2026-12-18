@@ -9,6 +9,10 @@ import { type BlockingJob, type BlockingResult, runBlockingJob } from './blockin
  */
 if (parentPort) {
   servePoolJobs<BlockingJob, BlockingResult>(parentPort, runBlockingJob, (result) =>
-    'jpeg' in result ? [result.jpeg.buffer as ArrayBuffer] : [],
+    'jpeg' in result
+      ? [result.jpeg.buffer as ArrayBuffer]
+      : 'png' in result
+        ? [result.png.buffer as ArrayBuffer]
+        : [],
   );
 }

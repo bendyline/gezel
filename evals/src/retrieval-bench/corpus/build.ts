@@ -1,5 +1,6 @@
 import type { CatalogDocument } from '@bendyline/gezel';
 import { FAMILIES, type Family } from './families.ts';
+import { WORK_PRODUCTS } from './task-requests.ts';
 
 /**
  * The retrieval-bench corpus: every family's eight documents placed in their
@@ -23,7 +24,8 @@ export type FamilyRole =
   | 'lookalike'
   | 'boilerplate';
 
-export type DocRole = FamilyRole | 'filler';
+/** `workProduct`: a project's earlier output, sharing a task request's deliverable words (task-requests.ts). */
+export type DocRole = FamilyRole | 'filler' | 'workProduct';
 
 export interface PlacedDoc {
   /** Stable per-document key, matching `retrievalDocKey` at run time. */
@@ -109,6 +111,28 @@ export function buildBenchCorpus(projectId: string): BenchCorpus {
         docKey: workspaceDocKey(projectId, counterpart.path),
         familyId: family.id,
         role: 'counterpart',
+        corpus: 'workspace',
+      });
+    }
+  }
+
+  for (const product of WORK_PRODUCTS) {
+    const content = `# ${product.title}\n\n${product.body}\n`;
+    if (product.surface === 'shared') {
+      const path = `${SHARED_ROOT}/${product.path}`;
+      shared.push({ path, content });
+      docs.push({
+        docKey: sharedDocKey(path),
+        familyId: null,
+        role: 'workProduct',
+        corpus: 'shared',
+      });
+    } else {
+      workspace.push({ path: product.path, content });
+      docs.push({
+        docKey: workspaceDocKey(projectId, product.path),
+        familyId: null,
+        role: 'workProduct',
         corpus: 'workspace',
       });
     }

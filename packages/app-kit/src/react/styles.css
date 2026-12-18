@@ -1,0 +1,508 @@
+/*
+ * Optional styles for @bendyline/gezel-app-kit/react.
+ *
+ * Every color, size and radius comes from a --gk-* token with a neutral
+ * fallback, so an app styles the kit by defining tokens on any ancestor:
+ *
+ *   .my-shell {
+ *     --gk-accent: var(--my-accent);
+ *     --gk-text: var(--my-text);
+ *     --gk-border: var(--my-border);
+ *   }
+ *
+ * Shapes are small-radius rectangles, never pills.
+ */
+
+.gk-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap, 0.5rem);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-family: var(--gk-font, inherit);
+  font-size: var(--gk-font-size, 0.875rem);
+  color: var(--gk-text, inherit);
+}
+
+.gk-legend {
+  padding: 0;
+  margin-bottom: var(--gk-gap, 0.5rem);
+  font-size: var(--gk-legend-size, 1rem);
+  font-weight: 600;
+}
+
+.gk-enable,
+.gk-model-picker,
+.gk-model-downloads,
+.gk-download-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap-tight, 0.375rem);
+  min-width: 0;
+}
+
+.gk-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gk-gap-tight, 0.375rem);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.gk-checkbox input {
+  accent-color: var(--gk-accent, #2f6fdb);
+}
+
+.gk-hint {
+  display: block;
+  margin: 0;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  line-height: 1.45;
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-hint--error {
+  color: var(--gk-danger, #b3261e);
+}
+
+.gk-hint--warning {
+  color: var(--gk-warning, #8a5a00);
+}
+
+.gk-code {
+  padding: 0 0.25em;
+  border-radius: var(--gk-radius-sm, 2px);
+  font-family: var(--gk-font-mono, ui-monospace, monospace);
+  letter-spacing: 0.08em;
+  color: var(--gk-text, inherit);
+  background: var(--gk-surface-strong, color-mix(in srgb, currentColor 10%, transparent));
+}
+
+.gk-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap-tight, 0.375rem);
+  min-width: 0;
+}
+
+.gk-field-label {
+  font-weight: 500;
+}
+
+.gk-select {
+  max-width: 100%;
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--gk-border, color-mix(in srgb, currentColor 28%, transparent));
+  border-radius: var(--gk-radius, 4px);
+  font: inherit;
+  color: inherit;
+  background: var(--gk-surface, transparent);
+}
+
+.gk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gk-gap-tight, 0.375rem);
+}
+
+.gk-button {
+  align-self: flex-start;
+  min-height: 2rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--gk-border, color-mix(in srgb, currentColor 28%, transparent));
+  border-radius: var(--gk-radius, 4px);
+  font: inherit;
+  color: inherit;
+  background: var(--gk-surface, transparent);
+  cursor: pointer;
+}
+
+.gk-button:hover:not(:disabled) {
+  background: var(--gk-surface-hover, color-mix(in srgb, currentColor 8%, transparent));
+}
+
+.gk-button--primary {
+  border-color: var(--gk-accent, #2f6fdb);
+  color: var(--gk-accent-text, #fff);
+  background: var(--gk-accent, #2f6fdb);
+}
+
+.gk-button--primary:hover:not(:disabled) {
+  background: var(--gk-accent-hover, color-mix(in srgb, var(--gk-accent, #2f6fdb) 88%, #000));
+}
+
+.gk-button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.gk-button:focus-visible,
+.gk-select:focus-visible,
+.gk-checkbox input:focus-visible {
+  outline: 2px solid var(--gk-focus, var(--gk-accent, #2f6fdb));
+  outline-offset: 2px;
+}
+
+.gk-download-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gk-gap-tight, 0.375rem) var(--gk-gap, 0.5rem);
+  font-size: var(--gk-hint-size, 0.8125rem);
+}
+
+.gk-download-progress progress {
+  flex: 1 1 10rem;
+  accent-color: var(--gk-accent, #2f6fdb);
+}
+
+/* Shared pieces the knowledge and chat components use. */
+.gk-heading {
+  margin: 0 0 var(--gk-gap-tight, 0.375rem);
+  font-size: var(--gk-heading-size, 0.9375rem);
+  font-weight: 600;
+}
+
+.gk-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+  border-radius: var(--gk-radius, 4px);
+  color: inherit;
+  font: inherit;
+  background: var(--gk-input-bg, transparent);
+}
+
+.gk-input:focus-visible,
+.gk-link-button:focus-visible,
+.gk-knowledge-item-toggle:focus-visible,
+.gk-chat-list-open:focus-visible {
+  outline: 2px solid var(--gk-focus, var(--gk-accent, #2f6fdb));
+  outline-offset: 2px;
+}
+
+.gk-link-button {
+  padding: 0;
+  border: 0;
+  color: var(--gk-accent, #2f6fdb);
+  font: inherit;
+  text-decoration: underline;
+  background: none;
+  cursor: pointer;
+}
+
+.gk-confirm {
+  min-width: 0;
+  margin: var(--gk-gap, 0.5rem) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.gk-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.gk-dialog {
+  max-width: min(42rem, calc(100vw - 2rem));
+  padding: var(--gk-gap-wide, 1rem);
+  border: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+  border-radius: var(--gk-radius, 6px);
+  color: inherit;
+  background: var(--gk-surface, Canvas);
+}
+
+.gk-dialog-title {
+  margin: 0 0 var(--gk-gap, 0.5rem);
+  font-size: var(--gk-heading-size, 0.9375rem);
+}
+
+.gk-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--gk-gap, 0.5rem);
+  margin-top: var(--gk-gap-wide, 1rem);
+}
+
+/* Knowledge catalogs */
+.gk-knowledge-bin {
+  margin-top: var(--gk-gap, 0.5rem);
+  border: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+  border-radius: var(--gk-radius, 6px);
+}
+
+.gk-knowledge-bin-header {
+  display: flex;
+  align-items: center;
+  gap: var(--gk-gap, 0.5rem);
+  padding: var(--gk-gap, 0.5rem);
+}
+
+.gk-knowledge-bin-title {
+  margin: 0;
+  font-size: var(--gk-hint-size, 0.8125rem);
+}
+
+.gk-knowledge-bin-count {
+  margin-right: auto;
+  opacity: 0.7;
+}
+
+.gk-knowledge-bin-empty {
+  padding: 0 var(--gk-gap, 0.5rem) var(--gk-gap, 0.5rem);
+}
+
+.gk-knowledge-bin-list,
+.gk-knowledge-catalog-list,
+.gk-chat-transcript,
+.gk-chat-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gk-knowledge-item {
+  border-top: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+}
+
+.gk-knowledge-item-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--gk-gap, 0.5rem);
+  width: 100%;
+  padding: var(--gk-gap, 0.5rem);
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  background: none;
+  cursor: pointer;
+}
+
+.gk-knowledge-item-caret {
+  width: 0;
+  height: 0;
+  border-top: 0.3rem solid transparent;
+  border-bottom: 0.3rem solid transparent;
+  border-left: 0.35rem solid currentColor;
+  transition: transform 120ms ease;
+}
+
+.gk-knowledge-item-caret--open {
+  transform: rotate(90deg);
+}
+
+.gk-knowledge-item-summary {
+  margin-left: auto;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  opacity: 0.75;
+}
+
+.gk-knowledge-item-summary--error {
+  color: var(--gk-error, #b42318);
+  opacity: 1;
+}
+
+.gk-knowledge-item-body {
+  padding: 0 var(--gk-gap, 0.5rem) var(--gk-gap, 0.5rem) 1.5rem;
+}
+
+.gk-knowledge-search {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap-tight, 0.375rem);
+  margin-bottom: var(--gk-gap, 0.5rem);
+}
+
+.gk-knowledge-catalog {
+  display: flex;
+  gap: var(--gk-gap, 0.5rem);
+  align-items: flex-start;
+  padding: var(--gk-gap, 0.5rem) 0;
+  border-top: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+}
+
+.gk-knowledge-catalog-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.gk-knowledge-catalog-text p {
+  margin: 0.125rem 0 0;
+}
+
+.gk-knowledge-catalog-action {
+  display: flex;
+  align-items: center;
+  gap: var(--gk-gap, 0.5rem);
+}
+
+/* What informed one piece of output */
+.gk-sources {
+  font-size: var(--gk-hint-size, 0.8125rem);
+}
+
+.gk-sources > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  cursor: pointer;
+}
+
+.gk-sources p,
+.gk-sources ul {
+  margin: var(--gk-gap-tight, 0.375rem) 0 0;
+}
+
+.gk-sources-catalog {
+  font-weight: 600;
+}
+
+.gk-sources-note {
+  padding: 0;
+  border: 0;
+  color: var(--gk-accent, #2f6fdb);
+  font: inherit;
+  text-decoration: underline;
+  background: none;
+  cursor: pointer;
+}
+
+.gk-sources-where {
+  opacity: 0.7;
+}
+
+/* A request in progress */
+.gk-generation {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: var(--gk-hint-size, 0.8125rem);
+}
+
+.gk-generation-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--gk-gap-tight, 0.375rem);
+}
+
+.gk-generation-details {
+  margin: 0;
+  opacity: 0.7;
+}
+
+.gk-spinner {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: gk-spin 0.9s linear infinite;
+}
+
+@keyframes gk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Chat */
+.gk-chat {
+  display: flex;
+  gap: var(--gk-gap-wide, 1rem);
+  min-height: 0;
+}
+
+.gk-chat-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--gk-gap, 0.5rem);
+  min-width: 0;
+}
+
+.gk-chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap, 0.5rem);
+  padding: var(--gk-gap, 0.5rem) 0;
+}
+
+.gk-chat-speaker {
+  display: block;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.gk-chat-question p,
+.gk-chat-text {
+  margin: 0.125rem 0 0;
+  white-space: pre-wrap;
+}
+
+.gk-chat-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--gk-gap, 0.5rem);
+}
+
+.gk-chat-input {
+  flex: 1;
+  resize: vertical;
+}
+
+.gk-chat-list {
+  flex: 0 0 14rem;
+}
+
+.gk-chat-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gk-gap, 0.5rem);
+}
+
+.gk-chat-list-item {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.gk-chat-list-open {
+  flex: 1;
+  min-width: 0;
+  padding: 0.25rem 0.375rem;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--gk-radius, 4px);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
+  cursor: pointer;
+}
+
+.gk-chat-list-open[aria-current="true"] {
+  background: var(--gk-surface-hover, color-mix(in srgb, currentColor 8%, transparent));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gk-spinner {
+    animation: none;
+  }
+
+  .gk-knowledge-item-caret {
+    transition: none;
+  }
+}

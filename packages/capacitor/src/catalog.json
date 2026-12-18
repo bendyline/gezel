@@ -1,6 +1,6 @@
 {
   "package": "@bendyline/gilde",
-  "version": "0.3.20",
+  "version": "0.3.21",
   "models": [
     {
       "name": "Qwen 3.5 (0.8B, Q4)",
@@ -1102,6 +1102,114 @@
           "narration": 78.9
         }
       },
+      "tuning": {
+        "sampling": {
+          "temperature": 0.6,
+          "topP": 0.95,
+          "topK": 20,
+          "maxTokens": 16384
+        },
+        "samplingWhenThinking": {
+          "temperature": 0.6,
+          "topP": 0.95,
+          "topK": 20
+        },
+        "reasoning": {
+          "thinkingBudget": 8192,
+          "enableThinking": true
+        },
+        "profiles": {
+          "thinking-general": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 16384
+            }
+          },
+          "thinking-coding": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 16384
+            }
+          },
+          "thinking-precise": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 16384
+            }
+          },
+          "instruct": {
+            "sampling": {
+              "temperature": 0.6,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 8192
+            },
+            "reasoning": {
+              "enableThinking": false
+            }
+          },
+          "creative": {
+            "sampling": {
+              "temperature": 1,
+              "topP": 0.95,
+              "topK": 20,
+              "maxTokens": 8192
+            },
+            "reasoning": {
+              "enableThinking": false
+            }
+          }
+        }
+      },
+      "reasoningFormat": "think",
+      "style": {
+        "family": "other",
+        "reasoningFormat": "think",
+        "toolCallFormat": "hermes"
+      },
+      "behaviors": [
+        "provider.merge-system-messages",
+        "reasoning.strip-think-tags",
+        "prompt.private-reasoning-guidance",
+        "prompt.tool-cookbook-full",
+        "mcp.compact-tool-schemas",
+        "mcp.relax-required-fields",
+        "mcp.default-missing-fields",
+        "fabrication.detect-past-tense-no-tools",
+        "prompt.retrieval-first",
+        {
+          "id": "turn.continuation-budget",
+          "config": {
+            "count": 4
+          }
+        },
+        "turn.preamble-folding",
+        "turn.ramble-detection",
+        "prompt.prefer-writefile-edits"
+      ],
+      "parameterSize": "3B"
+    },
+    {
+      "name": "Nanbeige 4.3 (3B, Q4)",
+      "license": "Apache-2.0",
+      "approxSizeBytes": 2793675360,
+      "contextWindow": 524288,
+      "source": {
+        "catalogId": "nanbeige4.3-3b-q4",
+        "catalogVersion": "1.0.0",
+        "sourceId": "bundled",
+        "huggingfaceRepo": "Nanbeige/Nanbeige4.3-3B-GGUF",
+        "revision": "fe50591c889c2beeb957f0bc39a9bec23783846f",
+        "filename": "Nanbeige4.3-3B-Q4_K_M.gguf",
+        "sha256": "13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8"
+      },
+      "licenseClass": "open",
       "tuning": {
         "sampling": {
           "temperature": 0.6,

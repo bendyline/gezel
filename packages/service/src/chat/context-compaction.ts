@@ -165,6 +165,12 @@ interface CompactionContext {
   contextWindow: number;
   estimatedTokensBefore: number;
   autoCompactRatio: number;
+  /**
+   * Drop the stored token estimate in the same write as the summary. A
+   * second write after it put back a copy read before any message that
+   * arrived in between.
+   */
+  clearEstimate?: boolean;
 }
 
 interface OneShotOptions {
@@ -583,6 +589,7 @@ export class ContextCompactor {
     if (typeof current.extractedUpTo === 'number' && current.extractedUpTo > boundaryIndex) {
       current.extractedUpTo += 1;
     }
+    if (context.clearEstimate) current.contextEstimatedTokens = undefined;
     await this.host.store.writeSession(current);
 
     void this.host.history
@@ -633,6 +640,7 @@ export class ContextCompactor {
       contextWindow: numCtx,
       estimatedTokensBefore,
       autoCompactRatio,
+      clearEstimate: true,
     });
     if (!compacted) return { compacted: false, reason: 'failed' };
 
@@ -640,8 +648,9 @@ export class ContextCompactor {
     // on the live session: leave it. The thread already holds the summary,
     // and the next rebuild reads from it.
     if (!this.host.isSessionTurnPending(sessionId)) await this.host.resetSession(sessionId);
-    // The copy the summary went into: the thread may have been opened, or
-    // written to, while it was being summarized.
+    // The copy the summary went into, already written: the thread may have
+    // been opened, or written to, while it was being summarized. Writing it
+    // again here would overwrite anything that arrived since.
     const current = compacted.record;
     this.host.events.publish(
       { sessionId, gezelId: record.gezelId, projectId: record.projectId },
@@ -656,12 +665,6 @@ export class ContextCompactor {
         mode: 'between-turn',
       },
     );
-    current.contextEstimatedTokens = undefined;
-    await this.host.store.writeSession(current).catch((err) => {
-      log.warn(
-        `compact-now writeSession failed for ${sessionId.slice(0, 8)}: ${err instanceof Error ? err.message : err}`,
-      );
-    });
     return {
       compacted: true,
       removedCount: compacted.removedCount,

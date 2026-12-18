@@ -187,7 +187,6 @@ describe('ProjectsView', () => {
     consumeOpenFile('pj-beta');
     resetProjectDocumentMocks();
     chatComposerMocks.queueComposerPrefill.mockClear();
-    window.localStorage.removeItem('gezel.projectsSidebarCollapsed');
     window.localStorage.removeItem('gezel:project-output-fraction');
     window.localStorage.removeItem('gezel:project-output-fraction:v2');
     window.localStorage.removeItem('gezel.projectOutputVisible:pj-alpha');
@@ -331,15 +330,16 @@ describe('ProjectsView', () => {
     expect(await screen.findByRole('button', { name: 'Archive project' })).toBeInTheDocument();
   });
 
-  it('shows labeled creation keys when the project list is collapsed', async () => {
+  it('heads the project list with a key strip holding New project and no fold control', async () => {
     render(<ProjectsView />);
     await screen.findByText('Alpha');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse project list' }));
-
-    expect(screen.getByRole('button', { name: 'New project' })).toHaveTextContent('+Project');
-    expect(screen.queryByRole('button', { name: /New job/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Expand project list' })).toBeInTheDocument();
+    const strip = screen.getByRole('group', { name: 'Projects' });
+    expect(strip).toHaveClass('gz-key-strip');
+    const create = within(strip).getByRole('button', { name: 'New project' });
+    expect(create).toHaveClass('gz-key');
+    expect(create).toHaveTextContent(/^New project$/);
+    expect(screen.queryByRole('button', { name: /project list/ })).not.toBeInTheDocument();
   });
 
   it('also loads the gezellen list (used for assignee pickers)', async () => {
@@ -756,17 +756,6 @@ describe('ProjectsView', () => {
     expect(container.querySelector('.project-pane-placeholder-body')).toBeTruthy();
     // The wait is still announced, just not drawn.
     expect(screen.getByText(/Loading this project/)).toHaveClass('sr-only');
-  });
-
-  it('does not apply the collapsed project-list grid to a detail-only project tab', async () => {
-    window.localStorage.setItem('gezel.projectsSidebarCollapsed', '1');
-
-    render(<ProjectsView forceProjectId="pj-alpha" />);
-
-    const projectChat = await screen.findByTestId('project-chat');
-    const layout = projectChat.closest('.two-col');
-    expect(layout).toHaveClass('detail-only');
-    expect(layout).not.toHaveClass('sidebar-collapsed');
   });
 
   it('uses the bounded HTML-page search when opening a project', async () => {
@@ -2509,7 +2498,7 @@ describe('ProjectsView', () => {
     } as never);
 
     render(<ProjectsView />);
-    fireEvent.click(screen.getByRole('button', { name: '+ New project' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
 
     const gallery = await screen.findByRole('radiogroup', { name: 'Project type' });
     // The picker opens with nothing chosen — step 1 is the catalog alone.
@@ -2556,21 +2545,37 @@ describe('ProjectsView', () => {
             maintainer: { name: 'Gezel' },
           },
         },
+        {
+          sourceId: 'bundled',
+          kind: 'project-type',
+          manifest: {
+            schemaVersion: 1,
+            kind: 'project-type',
+            id: 'checkers',
+            name: 'Checkers',
+            description: 'Play a game of checkers.',
+            tags: ['game'],
+            category: 'game',
+            maintainer: { name: 'Gezel' },
+          },
+        },
       ],
     } as never);
 
     render(<ProjectsView />);
-    fireEvent.click(screen.getByRole('button', { name: '+ New project' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
 
     const gallery = await screen.findByRole('radiogroup', { name: 'Project type' });
     await within(gallery).findByRole('radio', { name: 'Language Trainer' });
 
+    // The General shelf leads every category; other categories drop out.
     fireEvent.click(screen.getByRole('button', { name: /Personal Growth/ }));
-    expect(within(gallery).queryByRole('radio', { name: 'General' })).not.toBeInTheDocument();
+    expect(within(gallery).getByRole('radio', { name: 'General' })).toBeInTheDocument();
     expect(within(gallery).getByRole('radio', { name: 'Language Trainer' })).toBeInTheDocument();
+    expect(within(gallery).queryByRole('radio', { name: 'Checkers' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /^All\b/ }));
-    expect(within(gallery).getByRole('radio', { name: 'General' })).toBeInTheDocument();
+    expect(within(gallery).getByRole('radio', { name: 'Checkers' })).toBeInTheDocument();
   });
 
   it('suggests a project name from type params without overwriting a user edit', async () => {
@@ -2600,7 +2605,7 @@ describe('ProjectsView', () => {
     } as never);
 
     render(<ProjectsView />);
-    fireEvent.click(screen.getByRole('button', { name: '+ New project' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     fireEvent.click(await screen.findByRole('radio', { name: 'Language Trainer' }));
 
     const nameInput = screen.getByLabelText(/^Name/);
@@ -2670,7 +2675,7 @@ describe('ProjectsView', () => {
     window.addEventListener('gezel:gezel-updated', rosterChanged);
     try {
       render(<ProjectsView />);
-      fireEvent.click(screen.getByRole('button', { name: '+ New project' }));
+      fireEvent.click(screen.getByRole('button', { name: 'New project' }));
       fireEvent.click(await screen.findByRole('radio', { name: 'Language Trainer' }));
       fireEvent.change(screen.getByLabelText(/^Name/), {
         target: { value: 'Spanish practice' },

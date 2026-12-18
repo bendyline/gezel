@@ -1068,6 +1068,64 @@ describe('knowledge injection ceilings', () => {
       expect(queries).toHaveLength(1);
       expect(queries[0]).toContain('slide outline');
     });
+
+    // 2026-12-17: judged against this whole brief, a team's old outline, deck
+    // and night-shift log scored a hundred times higher than against a short
+    // question, and all nine step sessions of the task got six of them.
+    const CAKE_BRIEF =
+      'Can you create a research document about types of cakes?\n\nCreate a research document about types of cakes. Research and cover the major categories of cakes (e.g., sponge cakes, pound cakes, layer cakes, angel food, genoise), including their bases, textures, origins, and typical uses. Deliver as a Word document (.docx) with a clear structure: introduction, sections by cake type, and a brief summary.';
+
+    async function judgeQueries(
+      userText: string,
+      messageOrigin: 'cross-gezel' | 'direct-user',
+    ): Promise<Array<{ query: string; judge: string | undefined }>> {
+      const calls: Array<{ query: string; judge: string | undefined }> = [];
+      const search = {
+        searchProject: async (query: string, opts: { relevance?: { query?: string } }) => {
+          calls.push({ query, judge: opts.relevance?.query });
+          return { results: [], truncated: false };
+        },
+        relevanceFor: async () => ({ model: { id: 'test-model' }, thresholds: null }),
+      } as unknown as SearchService;
+      await retrieveProjectContext({
+        store: {
+          ...STORE,
+          readTask: async () => ({
+            ref: 'p1/26',
+            craftbookParams: { topic: CAKE_BRIEF },
+            craftbook: {
+              name: 'Word Document from Content or Research',
+              paramSchema: { type: 'object', properties: { topic: { type: 'string' } } },
+              steps: [outlineStep],
+            },
+          }),
+        } as unknown as Store,
+        search,
+        record: { ...RECORD, taskRef: 'p1/26', stepId: 'outline' } as unknown as ChatSession,
+        gezel: GEZEL,
+        config: CONFIG,
+        userText,
+        messageOrigin,
+      });
+      return calls;
+    }
+
+    it('has the relevance model judge a hand-off by what the task is about', async () => {
+      const calls = await judgeQueries(
+        'Anita has handed step `outline` of task p1/26 to you.',
+        'cross-gezel',
+      );
+      expect(calls).toHaveLength(1);
+      // The search keeps the whole brief, for recall.
+      expect(calls[0]!.query).toContain('Deliver as a Word document');
+      expect(calls[0]!.judge).toBe('types cakes cover major categories');
+    });
+
+    it("judges a person's own message in a task against their words", async () => {
+      const calls = await judgeQueries('Can you shorten the summary section?', 'direct-user');
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.judge).toBeUndefined();
+    });
   });
 });
 

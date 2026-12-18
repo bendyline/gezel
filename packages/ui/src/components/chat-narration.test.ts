@@ -465,4 +465,41 @@ describe('NarrationQueue', () => {
     await flush();
     expect(played()).toEqual(['play r1', 'play r2', 'play r4']);
   });
+
+  it('stops asking while no voice is installed, then tries again a minute later', async () => {
+    // 2026-12-17: with Kokoro missing, every sentence of every reply asked
+    // the daemon for audio and failed the same way.
+    const asked: string[] = [];
+    let installed = false;
+    let now = 1_000;
+    const queue = new NarrationQueue(
+      {
+        synthesize: async (r, _signal, onClip) => {
+          asked.push(r.text);
+          if (!installed) {
+            throw Object.assign(new Error('Download or update Kokoro'), {
+              details: { code: 'text_to_speech_not_ready' },
+            });
+          }
+          onClip(`wav:${r.text}`);
+        },
+        play: async () => {},
+      },
+      () => now,
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    queue.enqueue(request('v1'));
+    await flush();
+    queue.enqueue(request('v2'));
+    queue.enqueue(request('v3', 'reply'));
+    await flush();
+    expect(asked).toEqual(['v1']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    installed = true;
+    now = 62_000;
+    queue.enqueue(request('v4', 'reply', { turnKey: 'turn-2' }));
+    await flush();
+    expect(asked).toEqual(['v1', 'v4']);
+    warn.mockRestore();
+  });
 });

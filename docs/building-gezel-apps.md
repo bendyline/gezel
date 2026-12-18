@@ -63,6 +63,9 @@ repository entry point, not another copy of the tutorial.
   or a second transport bridge into a page.
 - **External application with its own process/UI:** use the separate
   [connected-app SDK](handboek/technical/building-connected-apps-with-gezel-app-sdk.md).
+  For AI settings (switching AI on, the connection, picking and downloading a
+  model), knowledge catalogs, and chat with tools the app runs, use the
+  [app kit](app-kit.md) on top of it rather than building them again.
 
 Content and runtime releases are separate. Test a Gilde checkout with
 `GEZEL_GILDE_DATA_DIR` pointing at its `data/` directory and regenerate its local

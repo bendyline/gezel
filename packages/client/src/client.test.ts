@@ -188,6 +188,28 @@ describe('GezelClient speech synthesis', () => {
       expect.objectContaining({ index: 0, durationSeconds: 1.2 }),
     );
   });
+
+  it('keeps the code that says no voice is installed', async () => {
+    const frame = {
+      type: 'error',
+      error: 'Download or update Kokoro from Settings → Audio before synthesizing.',
+      code: 'text_to_speech_not_ready',
+    };
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(`data: ${JSON.stringify(frame)}\n\n`, {
+          headers: { 'content-type': 'text/event-stream' },
+        }),
+    ) as unknown as typeof fetch;
+    const client = new GezelClient({ baseUrl: 'http://test', token: 't', fetch: fetchImpl });
+
+    await expect(
+      client.synthesizeSpeechWithProgress({ text: 'Hello.' }, { onProgress: vi.fn() }),
+    ).rejects.toMatchObject({
+      status: 409,
+      details: { error: frame.error, code: 'text_to_speech_not_ready' },
+    });
+  });
 });
 
 describe('GezelClient workspace binary writes', () => {
