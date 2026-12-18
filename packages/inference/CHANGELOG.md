@@ -1,3 +1,12 @@
+## @bendyline/gezel-inference [1.1.12](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-inference%401.1.11...%40bendyline%2Fgezel-inference%401.1.12) (2026-12-18)
+
+
+### Dependencies
+
+* **@bendyline/gezel:** upgraded to 1.3.12
+* **@bendyline/gezel-catalog:** upgraded to 1.3.13
+* **@bendyline/gezel-client:** upgraded to 1.3.12
+
 ## @bendyline/gezel-inference [1.1.11](https://github.com/bendyline/gezel/compare/%40bendyline%2Fgezel-inference%401.1.10...%40bendyline%2Fgezel-inference%401.1.11) (2026-12-14)
 
 
