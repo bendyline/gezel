@@ -451,6 +451,12 @@ export function v1RemoteRoutes(ctx: EngineContext): Hono {
           data: JSON.stringify({
             type: 'error',
             error: error instanceof Error ? error.message : String(error),
+            // No voice installed (TextToSpeechNotReadyError), so the asking
+            // device stops instead of retrying every sentence.
+            code:
+              (error as { code?: unknown } | null)?.code === 'text_to_speech_not_ready'
+                ? 'text_to_speech_not_ready'
+                : undefined,
           }),
         });
       }

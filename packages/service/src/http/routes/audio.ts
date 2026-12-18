@@ -225,7 +225,10 @@ export function audioRoutes(ctx: ServiceContext): Hono {
         if (c.req.raw.signal.aborted) return;
         const error = err instanceof Error ? err.message : String(err);
         log.warn(`[synthesize-stream] failed: ${error}`);
-        await stream.writeSSE({ data: JSON.stringify({ type: 'error', error }) });
+        // The code lets chat narration stop asking: without it, every
+        // sentence of a reply retried a voice that was not installed.
+        const code = err instanceof TextToSpeechNotReadyError ? err.code : undefined;
+        await stream.writeSSE({ data: JSON.stringify({ type: 'error', error, code }) });
       }
     });
   });

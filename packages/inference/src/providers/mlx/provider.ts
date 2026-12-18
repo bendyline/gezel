@@ -154,6 +154,7 @@ import { MlxEngineStatsSampler } from './engine-stats-sampler.js';
 import { InklingMessageStream } from './inkling-messages.js';
 import {
   REASONING_OPEN_HEADER,
+  type ReasoningSplitChunk,
   StreamingReasoningSplit,
   type TemplateReasoningOpen,
   engineOpensReasoning,
@@ -2386,8 +2387,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
                 // split still owns what gets committed. Only what goes out
                 // live is separated here.
                 const live = reasoningSplit.push(safeContent);
-                if (live.visible.length > 0) this.emitDelta(live.visible);
-                if (live.reasoning.length > 0) this.emitReasoningDelta(live.reasoning);
+                this.emitSplit(live);
                 chunkShowedReply = live.visible.length > 0;
                 chunkShowedThinking = live.reasoning.length > 0;
                 if (
@@ -2662,18 +2662,12 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         const tail = (inkling ? stripper.push(inkling.flush()) : '') + stripper.flush();
         if (tail.length > 0) {
           turnContent += tail;
-          const live = reasoningSplit.push(tail);
-          if (live.visible.length > 0) this.emitDelta(live.visible);
-          if (live.reasoning.length > 0) this.emitReasoningDelta(live.reasoning);
+          this.emitSplit(reasoningSplit.push(tail));
         }
-        {
-          // Whatever the split was still holding: a reasoning block the model
-          // never closed stays on the reasoning channel rather than becoming
-          // the reply.
-          const rest = reasoningSplit.flush();
-          if (rest.visible.length > 0) this.emitDelta(rest.visible);
-          if (rest.reasoning.length > 0) this.emitReasoningDelta(rest.reasoning);
-        }
+        // Whatever the split was still holding: a reasoning block the model
+        // never closed stays on the reasoning channel rather than becoming
+        // the reply.
+        this.emitSplit(reasoningSplit.flush());
 
         // Always-on terminator log. `stream-end` here is the smoking gun
         // for "engine closed the connection without sending [DONE]" —
@@ -3809,6 +3803,14 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
       releaseActiveEngineRequest?.();
       clearInterval(statusHeartbeat);
       this.deps.provider._deregisterActiveSession(this);
+    }
+  }
+
+  /** Send a split's text live in the order the model wrote it (see `ReasoningSplitChunk.parts`). */
+  private emitSplit(out: ReasoningSplitChunk): void {
+    for (const part of out.parts) {
+      if (part.channel === 'visible') this.emitDelta(part.text);
+      else this.emitReasoningDelta(part.text);
     }
   }
 

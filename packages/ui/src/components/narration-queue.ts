@@ -19,6 +19,23 @@ const PROGRESS_STALE_MS = 45_000;
 /** Bound on remembered utterance keys, turn keys, and windows. */
 const MEMORY_CAP = 500;
 
+/**
+ * After the daemon says no voice is installed, how long to stay quiet before
+ * asking again, so a voice installed meanwhile is picked up. Without this
+ * every sentence of every reply asked, and failed, again (2026-12-17).
+ */
+const VOICE_MISSING_RETRY_MS = 60_000;
+
+/** The daemon's answer when no text-to-speech model is installed. */
+function isVoiceMissing(err: unknown): boolean {
+  const details = (err as { details?: unknown } | null)?.details;
+  return (
+    typeof details === 'object' &&
+    details !== null &&
+    (details as { code?: unknown }).code === 'text_to_speech_not_ready'
+  );
+}
+
 export interface NarrationSpeaker {
   gezelId: string;
   projectId: string;
@@ -118,6 +135,8 @@ export class NarrationQueue {
   private synthesizing = false;
   private playing = false;
   private holders = 0;
+  /** When the daemon last said no voice is installed; 0 when it has not. */
+  private voiceMissingAt = 0;
 
   constructor(
     private readonly player: NarrationPlayer,
@@ -169,6 +188,9 @@ export class NarrationQueue {
   enqueue(request: NarrationRequest): void {
     if (this.spoken.has(request.key)) return;
     rememberBounded(this.spoken, request.key);
+    if (this.voiceMissingAt > 0 && this.now() - this.voiceMissingAt < VOICE_MISSING_RETRY_MS) {
+      return;
+    }
     const lane = `${request.sessionId}\n${request.turnKey}`;
     const windowId = `${lane}\n${request.window}`;
     if (this.dropped.has(windowId) || this.muted.has(lane)) return;
@@ -296,8 +318,18 @@ export class NarrationQueue {
             this.clips.push({ ...first, b64Wav });
             void this.pumpPlayback();
           });
+          this.voiceMissingAt = 0;
         } catch (err) {
-          if (!ctrl.signal.aborted) console.warn('[narrate] failed:', err);
+          if (!ctrl.signal.aborted && isVoiceMissing(err)) {
+            // Asking again for the rest of this reply would fail the same way.
+            if (this.voiceMissingAt === 0) {
+              console.warn('[narrate] no voice is installed; read-aloud is paused');
+            }
+            this.voiceMissingAt = this.now();
+            this.waiting = [];
+          } else if (!ctrl.signal.aborted) {
+            console.warn('[narrate] failed:', err);
+          }
         } finally {
           if (this.synthesis?.ctrl === ctrl) this.synthesis = null;
         }

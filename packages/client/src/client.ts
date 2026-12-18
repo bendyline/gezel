@@ -3880,6 +3880,7 @@ export class GezelClient {
   ): Promise<AudioSynthesizeResponse> {
     let result: AudioSynthesizeResponse | undefined;
     let streamError: string | undefined;
+    let streamErrorCode: string | undefined;
     let chunkWork = Promise.resolve();
     await consumeApiSseJson<AudioSynthesizeEvent>({
       url: `${this.baseUrl}/api/audio/synthesize-stream`,
@@ -3898,14 +3899,23 @@ export class GezelClient {
           chunkWork = chunkWork.then(() => callbacks.onChunk?.(event.chunk));
         }
         if (event.type === 'done') result = event.result;
-        if (event.type === 'error') streamError = event.error;
+        if (event.type === 'error') {
+          streamError = event.error;
+          streamErrorCode = event.code;
+        }
       },
       isTerminal: (event) => event.type === 'done' || event.type === 'error',
       label: 'Speech synthesis stream',
       keepaliveTimeoutMs: 10 * 60_000,
     });
     await chunkWork;
-    if (streamError) throw new GezelApiError(streamError, 500);
+    // Same shape as the one-shot route's answer: a voice that is not
+    // installed is a 409 carrying `text_to_speech_not_ready`.
+    if (streamError) {
+      throw streamErrorCode
+        ? new GezelApiError(streamError, 409, { error: streamError, code: streamErrorCode })
+        : new GezelApiError(streamError, 500);
+    }
     if (!result) throw new GezelApiError('Speech synthesis ended without audio.', 500);
     return result;
   }
