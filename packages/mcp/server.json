@@ -17,13 +17,13 @@
       "sizes": ["any"]
     }
   ],
-  "version": "1.3.11",
+  "version": "1.3.12",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@bendyline/gezel-mcp",
-      "version": "1.3.11",
+      "version": "1.3.12",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
