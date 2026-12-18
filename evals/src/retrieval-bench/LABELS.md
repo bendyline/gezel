@@ -12,14 +12,20 @@ come from one rule per query class (`GRADES_BY_CLASS` in `corpus/queries.ts`):
 
 | Class | Grade 2 | Grade 1 | Expectation |
 |---|---|---|---|
-| title, paraphrase, launch, direct | golden, counterpart | background, near-miss, narrow | answer |
+| title, paraphrase, launch, direct, task-request | golden, counterpart | background, near-miss, narrow | answer |
 | multi-corpus | counterpart | golden, background | answer |
 | near-miss-only | — | golden, narrow, counterpart | abstain or grade 1 |
-| absent | — | — | abstain |
-| step-prose | — | — | abstain |
+| absent, task-request-absent | — | — | abstain |
+| step-prose, task-request-offtopic | — | — | abstain |
 
 Decoys (lexical, look-alike, boilerplate) are grade 0 and listed separately so
-the distractor rates can count them.
+the distractor rates can count them. The task-request classes also list the
+eight work products (`corpus/task-requests.ts`) as decoys: a project's earlier
+outputs that share a task brief's deliverable words and are about none of the
+bench's subjects (a test pins that no family, absent or off-topic subject
+appears in them). On the turn surface a task request is sent as a task's
+subject (`taskSubject` on the preview request), so it is searched and judged
+the way a task step's turn is.
 
 **Every document is judged for every query.** Other families' documents and all
 filler are grade 0 by construction: families are distinct fictional entities
@@ -52,3 +58,5 @@ labels, and decoys. Results with different hashes are not comparable.
 | Date | Change | Reason | New hash |
 |---|---|---|---|
 | 2026-09-26 | Initial labels: 12 families × 7 classes + 6 step-prose queries (90). Six near-miss-only queries rewritten before the first run because a narrow document answered them. | — | (first run) |
+| 2026-09-26 | Family 1 renamed Halvard → Rasmund. | Clashed with the powerpoint-sources scenario. | 259a61bbaafc9c49 |
+| 2026-12-17 | Added 30 task-request queries (each family's entity and its absent subject as a long task brief, plus 6 off-topic briefs) and 8 work-product documents (5 workspace, 3 shared). Existing queries and labels unchanged, but the work products compete for every query, so results are not comparable with earlier hashes. | A task step searches with the whole brief; on 2026-12-17 a research document about cakes injected six unrelated work products the model scored 6e-4 to 2.4e-3, above keep 3e-5. The 90 short queries never exercised that shape. | 79261b1645ad9c5c |

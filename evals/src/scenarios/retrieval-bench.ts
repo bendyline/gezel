@@ -1,7 +1,17 @@
-import type { RelevanceModelOverride, RelevanceThresholds, RetrievalMode } from '@bendyline/gezel';
+import {
+  KNOWLEDGE_FILTER_MIN_RELEVANCE,
+  type RelevanceModelOverride,
+  type RelevanceThresholds,
+  type RetrievalMode,
+  relevanceFromModelScore,
+} from '@bendyline/gezel';
 import type { GezelClient } from '@bendyline/gezel-client/node';
 import { buildBenchCorpus } from '../retrieval-bench/corpus/build.ts';
-import { buildBenchQueries } from '../retrieval-bench/corpus/queries.ts';
+import {
+  type QueryClass,
+  TASK_REQUEST_CLASSES,
+  buildBenchQueries,
+} from '../retrieval-bench/corpus/queries.ts';
 import { type DriveResult, driveRetrievalBench } from '../retrieval-bench/drive.ts';
 import {
   type BenchReport,
@@ -11,6 +21,9 @@ import {
 } from '../retrieval-bench/report.ts';
 import {
   type SurfaceSweep,
+  chooseKeep,
+  floorFromRows,
+  rawScoreAt,
   recommendThresholds,
   renderSweepMarkdown,
   sweepSurface,
@@ -53,7 +66,28 @@ interface BenchArm {
 interface RelevanceArmsSpec {
   modelId: string;
   thresholds?: RelevanceThresholds[];
+  /** The registry's thresholds for this model: where the knowledge bar sits in raw score. */
+  shipped?: RelevanceThresholds;
 }
+
+/** Query groups the sweep reports apart: short questions and the task briefs a task step searches with. */
+const SWEEP_GROUPS: ReadonlyArray<{ group: string; classes?: ReadonlySet<QueryClass> }> = [
+  { group: 'all' },
+  {
+    group: 'short questions',
+    classes: new Set<QueryClass>([
+      'title',
+      'paraphrase',
+      'launch',
+      'direct',
+      'step-prose',
+      'absent',
+      'near-miss-only',
+      'multi-corpus',
+    ]),
+  },
+  { group: 'task requests', classes: TASK_REQUEST_CLASSES },
+];
 
 function benchArms(defaultLabel: string): {
   arms: BenchArm[];
@@ -62,6 +96,13 @@ function benchArms(defaultLabel: string): {
   const raw = process.env.GEZEL_RETRIEVAL_BENCH_RELEVANCE;
   if (!raw) return { arms: [{ label: defaultLabel }], relevance: null };
   const relevance = JSON.parse(raw) as RelevanceArmsSpec;
+  // The knowledge bar is set in relevance space, which moves with keep. Each
+  // arm re-expresses it so a knowledge passage needs the same raw score as it
+  // does under the shipped thresholds: the bar was calibrated on real
+  // catalogs, and an arm should change one thing.
+  const knowledgeFloor = relevance.shipped
+    ? rawScoreAt(KNOWLEDGE_FILTER_MIN_RELEVANCE, relevance.shipped)
+    : null;
   return {
     relevance,
     arms: [
@@ -72,7 +113,14 @@ function benchArms(defaultLabel: string): {
       },
       ...(relevance.thresholds ?? []).map((t) => ({
         label: `t=${t.drop}/${t.keep}/${t.strong}`,
-        relevanceModel: { enabled: true, modelId: relevance.modelId, thresholds: t },
+        relevanceModel: {
+          enabled: true,
+          modelId: relevance.modelId,
+          thresholds: t,
+          ...(knowledgeFloor !== null
+            ? { knowledgeKeep: relevanceFromModelScore(knowledgeFloor, t) }
+            : {}),
+        },
       })),
     ],
   };
@@ -193,9 +241,12 @@ async function setup(ctx: EvalContext): Promise<void> {
       1,
       ...off.rows.filter((row) => row.surface === 'turn').map((row) => row.kept.length),
     );
+    const knowledgeFloor = relevance.shipped
+      ? rawScoreAt(KNOWLEDGE_FILTER_MIN_RELEVANCE, relevance.shipped)
+      : undefined;
     const caps = {
-      turn: { items: turnCap, knowledge: 2 },
-      references: { items: 5 },
+      turn: { items: turnCap, knowledge: 2, ...(knowledgeFloor ? { knowledgeFloor } : {}) },
+      references: { items: 5, ...(knowledgeFloor ? { knowledgeFloor } : {}) },
       search: {
         items: Math.max(
           1,
@@ -204,15 +255,41 @@ async function setup(ctx: EvalContext): Promise<void> {
       },
     } as const;
     const sweeps: SurfaceSweep[] = [];
-    for (const split of ['dev', 'test'] as const) {
-      for (const surface of ['turn', 'references', 'search'] as const) {
-        sweeps.push(
-          sweepSurface({ surface, split, rows: raw.rows, traces: raw.traces, caps: caps[surface] }),
-        );
+    for (const { group, classes } of SWEEP_GROUPS) {
+      for (const split of ['dev', 'test'] as const) {
+        for (const surface of ['turn', 'references', 'search'] as const) {
+          // Nobody types a task brief into the search tool, so that group has no search rows.
+          if (classes && surface === 'search') continue;
+          sweeps.push(
+            sweepSurface({
+              surface,
+              split,
+              rows: raw.rows,
+              traces: raw.traces,
+              caps: caps[surface],
+              group,
+              ...(classes ? { classes } : {}),
+            }),
+          );
+        }
       }
     }
     const dev = (surface: string) =>
-      sweeps.find((sweep) => sweep.split === 'dev' && sweep.surface === surface) ?? null;
+      sweeps.find(
+        (sweep) => sweep.split === 'dev' && sweep.surface === surface && sweep.group === 'all',
+      ) ?? null;
+    const groupKeeps = SWEEP_GROUPS.map(({ group, classes }) => {
+      const floor = floorFromRows(
+        off.rows.filter(
+          (row) =>
+            row.surface === 'turn' && row.split === 'dev' && (!classes || classes.has(row.class)),
+        ),
+      );
+      const sweep = sweeps.find(
+        (s) => s.split === 'dev' && s.surface === 'turn' && s.group === group,
+      );
+      return { group, floor, keep: sweep ? chooseKeep(sweep, floor) : null };
+    });
     const recommendation = recommendThresholds({
       turn: dev('turn'),
       references: dev('references'),
@@ -222,12 +299,22 @@ async function setup(ctx: EvalContext): Promise<void> {
     await client.writeProjectArtifact(
       project.id,
       SWEEP_ARTIFACT,
-      JSON.stringify({ modelId: relevance.modelId, recommendation, sweeps }, null, 2),
+      JSON.stringify(
+        { modelId: relevance.modelId, recommendation, groupKeeps, knowledgeFloor, sweeps },
+        null,
+        2,
+      ),
     );
     await client.writeProjectArtifact(
       project.id,
       SWEEP_MARKDOWN,
-      renderSweepMarkdown({ sweeps, recommendation, modelId: relevance.modelId }),
+      renderSweepMarkdown({
+        sweeps,
+        recommendation,
+        modelId: relevance.modelId,
+        groupKeeps,
+        ...(knowledgeFloor ? { knowledgeFloor } : {}),
+      }),
     );
     log(
       `[retrieval-bench] sweep recommends ${recommendation.thresholds ? JSON.stringify(recommendation.thresholds) : 'nothing'}`,

@@ -183,6 +183,17 @@ export function proactiveRetrievalTerms(text: string): string[] {
 }
 
 /**
+ * What a craftbook task is about, as terms: the subject's retrieval terms
+ * without the words of the book's own name, which every run of the book
+ * shares ("Word Document from Content or Research" makes "research" and
+ * "document" say nothing about this run).
+ */
+export function craftbookSubjectTerms(subject: string, craftbookName: string): string[] {
+  const bookTokens = new Set(tokenizeText(craftbookName));
+  return proactiveRetrievalTerms(subject).filter((term) => !bookTokens.has(term));
+}
+
+/**
  * Distinctive tokens with plural folding, for the token-coverage scorers that
  * compare a query against a body of text rather than against an FTS index.
  */

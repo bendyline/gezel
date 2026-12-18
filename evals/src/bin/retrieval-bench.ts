@@ -13,6 +13,8 @@
  *   --relevance-model <id>           add relevance-model arms: off, raw (uncalibrated), and
  *                                    one per --thresholds triple; writes a threshold sweep
  *   --thresholds "d,k,s;d,k,s"       candidate thresholds to confirm live (with --relevance-model)
+ *   --shipped "d,k,s"                the registry's thresholds, which place the knowledge bar
+ *                                    for the offline sweep (default: the registry's for the model)
  *   --provider <p> --model <id>      trial daemon's chat engine (never prompted)
  *   --runs-dir <path>                override the output root
  */
@@ -28,6 +30,23 @@ import { renderBenchMarkdown } from '../retrieval-bench/report.ts';
 import { runTrial } from '../runner.ts';
 import { getScenario } from '../scenarios/index.ts';
 import { parseArgs, resolveProviderFlag } from './args.ts';
+
+/**
+ * The registry's thresholds (packages/inference/src/relevance/registry.ts),
+ * which place the knowledge bar in raw score for the offline sweep. Override
+ * with --shipped when the registry moves.
+ */
+const SHIPPED_THRESHOLDS = {
+  'ms-marco-minilm-l6@1': '0.00001,0.00003,0.95',
+} as const;
+
+function parseTriple(raw: unknown): { drop: number; keep: number; strong: number } | null {
+  if (raw === undefined || raw === null) return null;
+  const values = String(raw).split(',').map(Number);
+  if (values.length !== 3 || !values.every(Number.isFinite)) return null;
+  const [drop, keep, strong] = values as [number, number, number];
+  return { drop, keep, strong };
+}
 
 async function readArtifact(runDir: string, name: string): Promise<string | null> {
   const artifactsRoot = join(runDir, 'artifacts');
@@ -56,12 +75,16 @@ async function main(): Promise<void> {
   if (args.flags['relevance-model']) {
     const thresholds = String(args.flags.thresholds ?? '')
       .split(';')
-      .map((triple) => triple.split(',').map(Number))
-      .filter((values) => values.length === 3 && values.every(Number.isFinite))
-      .map(([drop, keep, strong]) => ({ drop: drop!, keep: keep!, strong: strong! }));
+      .map(parseTriple)
+      .filter((triple) => triple !== null);
+    const modelId = String(args.flags['relevance-model']);
+    const shipped = parseTriple(
+      args.flags.shipped ?? SHIPPED_THRESHOLDS[modelId as keyof typeof SHIPPED_THRESHOLDS],
+    );
     process.env.GEZEL_RETRIEVAL_BENCH_RELEVANCE = JSON.stringify({
-      modelId: String(args.flags['relevance-model']),
+      modelId,
       thresholds,
+      ...(shipped ? { shipped } : {}),
     });
     // One verified copy across trials, like the embedder cache.
     process.env.GEZEL_RELEVANCE_MODELS_DIR ??= join(defaultCacheRoot(), 'relevance-models');

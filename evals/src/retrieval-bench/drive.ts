@@ -74,6 +74,7 @@ export async function driveRetrievalBench(
             messageOrigin: query.messageOrigin,
             ...(surface === 'turn' ? { mode: opts.mode } : {}),
             ...(query.craftbookName ? { craftbookName: query.craftbookName } : {}),
+            ...(surface === 'turn' && query.taskSubject ? { taskSubject: true } : {}),
             ...(surface === 'references' ? { includeText: true } : {}),
             ...(opts.relevanceModel ? { relevanceModel: opts.relevanceModel } : {}),
           });

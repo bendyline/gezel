@@ -12,9 +12,9 @@ import {
 import { relevanceSummary } from '@bendyline/gezel-inference/internal/search/relevance-stage';
 import {
   baseForm,
+  craftbookSubjectTerms,
   proactiveRetrievalTerms,
   textMatchesAnyTerm,
-  tokenizeText,
 } from '../index-store/query-terms.js';
 import { RetrievalTraceBuilder } from '../search/retrieval-trace.js';
 import type { SearchService } from '../search/search-service.js';
@@ -66,8 +66,7 @@ export async function gatherTaskReferences(args: {
   /** One decision per candidate, once the search ran (or missed its budget). */
   onDecisionTrace?: (trace: RetrievalDecisionTrace) => void;
 }): Promise<TaskReferences | null> {
-  const bookTokens = new Set(tokenizeText(args.craftbookName));
-  const terms = proactiveRetrievalTerms(args.subject).filter((term) => !bookTokens.has(term));
+  const terms = craftbookSubjectTerms(args.subject, args.craftbookName);
   if (terms.length === 0) return null;
   const termGroups = groupByBaseForm(terms);
   const requiredMatches = Math.min(2, termGroups.length);

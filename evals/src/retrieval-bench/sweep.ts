@@ -1,7 +1,8 @@
-import type {
-  RelevanceThresholds,
-  RetrievalTraceCandidate,
-  RetrievalTraceSurface,
+import {
+  type RelevanceThresholds,
+  type RetrievalTraceCandidate,
+  type RetrievalTraceSurface,
+  relevanceFromModelScore,
 } from '@bendyline/gezel';
 import { type Interval, meanOf, stratifiedBootstrap } from '../ab-stats.ts';
 import type { CandidateRecord } from './drive.ts';
@@ -35,6 +36,25 @@ export interface ReplayCaps {
   items: number;
   /** Turn only: knowledge-catalog chunks per turn (balanced mode). */
   knowledge?: number;
+  /**
+   * Filter surfaces: the raw score a knowledge passage needs whatever the cut
+   * (the knowledge bar, calibrated on real catalogs, held where the shipped
+   * thresholds put it). Without it a cut below the bar replays knowledge
+   * passages that the live arm hides.
+   */
+  knowledgeFloor?: number;
+}
+
+/** The raw model score that `thresholds` map to `relevance` (the mapping is monotone). */
+export function rawScoreAt(relevance: number, thresholds: RelevanceThresholds): number {
+  let low = 0;
+  let high = 1;
+  for (let i = 0; i < 80; i++) {
+    const mid = (low + high) / 2;
+    if (relevanceFromModelScore(mid, thresholds) < relevance) low = mid;
+    else high = mid;
+  }
+  return high;
 }
 
 /**
@@ -54,8 +74,12 @@ export function replayKept(
   caps: ReplayCaps,
 ): string[] {
   const eligible = candidates.filter((c) => !STRUCTURAL.has(c.reason));
+  const cutFor = (c: RetrievalTraceCandidate) =>
+    c.source === 'knowledge' && caps.knowledgeFloor !== undefined
+      ? Math.max(threshold, caps.knowledgeFloor)
+      : threshold;
   const judged = eligible
-    .filter((c) => c.modelScore !== undefined && c.modelScore >= threshold)
+    .filter((c) => c.modelScore !== undefined && c.modelScore >= cutFor(c))
     .sort((a, b) => b.modelScore! - a.modelScore! || a.fusedRank - b.fusedRank);
   const unjudged = eligible
     .filter((c) => c.modelScore === undefined && c.kept)
@@ -87,6 +111,8 @@ export interface SweepPoint {
 export interface SurfaceSweep {
   surface: RetrievalTraceSurface;
   split: 'dev' | 'test';
+  /** Which queries: every class, or one group of them (see `sweepSurface`'s `classes`). */
+  group: string;
   /** Separation of relevant (grade ≥ 1) from irrelevant candidates by model score. */
   auc: number | null;
   /** P(grade ≥ 1) and P(grade 2) per model-score band. */
@@ -119,13 +145,21 @@ export function sweepSurface(args: {
   traces: readonly CandidateRecord[];
   caps: ReplayCaps;
   grid?: readonly number[];
+  /** Only these query classes, reported under `group`. */
+  classes?: ReadonlySet<string>;
+  group?: string;
 }): SurfaceSweep {
   const traceOf = new Map(
     args.traces
       .filter((record) => record.surface === args.surface)
       .map((record) => [record.queryId, record.trace]),
   );
-  const rows = args.rows.filter((row) => row.surface === args.surface && row.split === args.split);
+  const rows = args.rows.filter(
+    (row) =>
+      row.surface === args.surface &&
+      row.split === args.split &&
+      (!args.classes || args.classes.has(row.class)),
+  );
   const scored: Array<{ score: number; grade: number }> = [];
   for (const row of rows) {
     for (const candidate of traceOf.get(row.queryId)?.candidates ?? []) {
@@ -156,6 +190,7 @@ export function sweepSurface(args: {
   return {
     surface: args.surface,
     split: args.split,
+    group: args.group ?? 'all',
     auc: scoreAuc(scored.map((s) => ({ score: s.score, relevant: s.grade >= 1 }))),
     reliability: reliability.filter((band) => band.n > 0),
     points,
@@ -165,6 +200,14 @@ export function sweepSurface(args: {
 export interface BaselineFloor {
   strictRecall5: number | null;
   setPrecision: number | null;
+}
+
+/** A selection floor from the model-off arm's rows, computed the way the sweep computes its points. */
+export function floorFromRows(rows: readonly JudgedRow[]): BaselineFloor {
+  return {
+    strictRecall5: meanOf(rows.map((row) => strictRecallAtK(row, 5))),
+    setPrecision: meanOf(rows.map((row) => setPrecision(row))),
+  };
 }
 
 /**
@@ -280,6 +323,9 @@ export function renderSweepMarkdown(args: {
   sweeps: readonly SurfaceSweep[];
   recommendation: SweepRecommendation;
   modelId: string;
+  /** Per query group: what the selection rule picks on that group's dev rows alone. */
+  groupKeeps?: ReadonlyArray<{ group: string; floor: BaselineFloor; keep: SweepPoint | null }>;
+  knowledgeFloor?: number;
 }): string {
   const lines = [
     `# Relevance threshold sweep — ${args.modelId}`,
@@ -294,10 +340,29 @@ export function renderSweepMarkdown(args: {
     '',
     ...args.recommendation.rationale.map((line) => `- ${line}`),
     '',
+    ...(args.knowledgeFloor !== undefined
+      ? [
+          `Knowledge passages on filter surfaces need a raw score of at least ${args.knowledgeFloor.toPrecision(2)} at any cut (the knowledge bar under the shipped thresholds).`,
+          '',
+        ]
+      : []),
+    ...(args.groupKeeps && args.groupKeeps.length > 0
+      ? [
+          '## Turn keep by query group (dev)',
+          '',
+          '| group | off: strict R@5 | off: set precision | keep | false injection | strict R@5 | set precision |',
+          '|---|---:|---:|---:|---:|---:|---:|',
+          ...args.groupKeeps.map(
+            (g) =>
+              `| ${g.group} | ${fmt(g.floor.strictRecall5)} | ${fmt(g.floor.setPrecision)} | ${g.keep?.threshold ?? 'none'} | ${fmt(g.keep?.falseInjectionStrict ?? null)} | ${fmt(g.keep?.strictRecall5 ?? null)} | ${fmt(g.keep?.setPrecision ?? null)} |`,
+          ),
+          '',
+        ]
+      : []),
   ];
   for (const sweep of args.sweeps) {
     lines.push(
-      `## ${sweep.surface} — ${sweep.split} split (AUC ${fmt(sweep.auc)})`,
+      `## ${sweep.surface} — ${sweep.split} split${sweep.group === 'all' ? '' : ` — ${sweep.group}`} (AUC ${fmt(sweep.auc)})`,
       '',
       '| threshold | nDCG@5 | strict R@5 | set precision | false injection | decoy items | mean kept |',
       '|---:|---:|---:|---:|---:|---:|---:|',
