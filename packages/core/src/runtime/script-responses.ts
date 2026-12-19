@@ -12,6 +12,7 @@ import type {
   ScriptDiagnostic,
   ScriptMeta,
   ScriptRun,
+  ScriptScope,
 } from '../schemas/script.js';
 
 export const SCRIPT_EXISTS_MESSAGE = 'A script with this name already exists';
@@ -83,4 +84,21 @@ export function notFoundBody(kind: 'script' | 'script run' | 'project'): { error
           ? 'Script run not found'
           : 'Project not found',
   };
+}
+
+/**
+ * The reply to a run of a script name the requested scope does not hold.
+ * `available` is the project's scripts. Naming a scope that does not hold a
+ * project script used to answer `script "x" not found. Available scripts: x`,
+ * and a model that had asked for `scope: "user"` read it as a broken platform.
+ */
+export function scriptNotFoundText(
+  name: string,
+  scope: ScriptScope | undefined,
+  available: readonly string[],
+): string {
+  if (scope && scope !== 'project' && available.includes(name)) {
+    return `script "${name}" is a project script, not a ${scope} one. Run it with scope "project", or leave scope out.`;
+  }
+  return `script "${name}" not found. Available scripts: ${available.join(', ') || '(none)'}`;
 }

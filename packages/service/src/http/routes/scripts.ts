@@ -16,6 +16,7 @@ import {
   saveConflicts,
   savedSourceResponse,
   scriptCreatedResponse,
+  scriptNotFoundText,
   scriptRunResponse,
 } from '@bendyline/gezel/runtime';
 import { Hono } from 'hono';
@@ -153,9 +154,14 @@ export function scriptRoutes(ctx: ServiceContext): Hono {
       // 500s on the same wrong guess, zero recovery signal).
       if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
         const scripts = await listProjectScripts(ctx.home, projectId);
-        const available = scripts.map((s) => s.name).join(', ') || '(none)';
         return c.json(
-          { error: `script "${body.name}" not found. Available scripts: ${available}` },
+          {
+            error: scriptNotFoundText(
+              body.name,
+              body.scope,
+              scripts.map((s) => s.name),
+            ),
+          },
           404,
         );
       }

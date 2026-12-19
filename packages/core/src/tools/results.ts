@@ -21,6 +21,7 @@ import { normalizeStepGate } from '../schemas/gate.js';
 import type { Task, TaskCraftbookStep, TaskNote } from '../schemas/task.js';
 import { isOwnerStep, taskActiveAssignee } from '../task-execution.js';
 import { taskPersonName } from '../task-person-name.js';
+import { withSdkImportHint } from '../tasks/gate-scripts.js';
 import { advanceHandoffNote, advanceStatusLine } from './advance-note.js';
 
 /** The text of a tool-execution failure: `[code] message`, retryability, next step. */
@@ -852,8 +853,13 @@ export function scriptRunText(res: ScriptRunSummary): { text: string; isError: b
   // A failed tool row already carries a red ✗ and error styling. Lead with
   // the actionable script message instead of repeating a run UUID, status,
   // and "error" label that are useful to machinery but noisy in the chat.
+  // A script run by hand fails on a misplaced SDK import exactly as its gate
+  // run does, so it gets the gate's hint naming the right entry point.
   if (res.status === 'error')
-    return { text: `${res.error ?? 'Script failed.'}${outputBlock}${callsSummary}`, isError: true };
+    return {
+      text: `${res.error ? withSdkImportHint(res.error) : 'Script failed.'}${outputBlock}${callsSummary}`,
+      isError: true,
+    };
   return { text: `${header}${outputBlock}${callsSummary}`, isError: false };
 }
 
