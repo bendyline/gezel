@@ -471,7 +471,12 @@ export async function buildMlxProvider(opts: {
     log.info(
       `[mlx] memory ceiling clamped concurrency ${mlxRequestedSlots} → ${mlxSlots} ` +
         `(model ~${Math.round(mlxWeightsBytes / 1024 ** 3)}GB weights, ctx ${effectiveNumCtx}, ` +
-        `kv ${mlxKvCacheType}, ~${Math.round(mlxKvBudgetBytes / 1024 ** 3)}GB free for KV)`,
+        `kv ${mlxKvCacheType}, ~${Math.round(mlxKvBudgetBytes / 1024 ** 3)}GB free for KV)` +
+        // Each slot reserves the whole window, so a model with a very large
+        // native one runs serially while its turns use a fraction of it.
+        (defaultModelId && perModelCtxOverride === undefined
+          ? `; a smaller window may allow more turns at once: gezel model context ${defaultModelId} <tokens>`
+          : ''),
     );
   }
   // Memory-priced context admission (M4): MLX previously launched at the
