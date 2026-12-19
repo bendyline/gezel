@@ -65,6 +65,13 @@ describe('app turn requests', () => {
     ).toBe(true);
   });
 
+  it('takes a whole-number seed, for runs that have to be repeatable', () => {
+    const base = { model: 'm', instructions: '', input: 'hi' };
+    expect(AppTurnRequestSchema.parse({ ...base, seed: 1001 }).seed).toBe(1001);
+    expect(AppTurnRequestSchema.safeParse({ ...base, seed: 1.5 }).success).toBe(false);
+    expect(AppTurnRequestSchema.safeParse({ ...base, seed: '1001' }).success).toBe(false);
+  });
+
   it('carries a transcript back exactly as a turn returned it', () => {
     const messages = [
       { role: 'user', content: 'Read it.' },
