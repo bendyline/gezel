@@ -9,8 +9,12 @@
 
 export interface AiActivityModel {
   readonly id: string;
-  /** Without one, the id is shown. */
-  readonly name?: string;
+  /**
+   * Without one, the id is shown. It may be undefined as well as absent, as in
+   * the SDK's answer, so that apps built with `exactOptionalPropertyTypes` can
+   * pass that answer on too.
+   */
+  readonly name?: string | undefined;
   readonly state: 'loading' | 'working' | 'idle';
   /** Requests it answers now. */
   readonly running: number;

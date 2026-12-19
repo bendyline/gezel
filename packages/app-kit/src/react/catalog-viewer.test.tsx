@@ -236,9 +236,7 @@ describe('<KnowledgeCatalogViewer>', () => {
 
   it('shows the license and notice of the article before those of the catalog', async () => {
     const attribution = { license: 'CC BY-SA 4.0', notice: 'The OWASP Foundation' };
-    render(
-      <App source={sourceOf([{ ...shellac, attribution }])} documentId={shellac.id} />,
-    );
+    render(<App source={sourceOf([{ ...shellac, attribution }])} documentId={shellac.id} />);
     expect(await reader().findByText('CC BY-SA 4.0 · The OWASP Foundation')).toBeTruthy();
   });
 
