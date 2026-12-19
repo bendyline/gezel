@@ -52,6 +52,7 @@ export { Gezel, connectOrHost } from './gezel.js';
 export { GezelProject, type GezelProjectFacts } from './project.js';
 export { GezelChat } from './chat.js';
 export { hostedGezelHome } from './host-home.js';
+export { readAiActivity } from './ai-activity.js';
 export { registerAppTools } from './app-tools.js';
 export { GezelApp } from './client.js';
 export { GezelSdkError } from './errors.js';

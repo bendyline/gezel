@@ -13,6 +13,8 @@ export interface AiActivityInput {
   usage: MachineMemoryUsage | null;
   /** macOS: what these engines' processes hold, where that could be read. */
   footprintBytes?: number | null;
+  /** The memory as it was without a model, where that is known. */
+  before?: AppAiActivityMemory | null;
   nameOf(modelId: string): string | undefined;
 }
 
@@ -54,7 +56,7 @@ export function describeAiActivity(input: AiActivityInput): AppAiActivity {
  */
 function memoryOf(
   usage: MachineMemoryUsage,
-  { loads, footprintBytes }: AiActivityInput,
+  { loads, footprintBytes, before }: AiActivityInput,
 ): AppAiActivityMemory {
   const pids = new Set(loads.flatMap(({ lifecycle }) => lifecycle?.pid ?? []));
   const own = (usage.gpuProcesses ?? []).filter(({ pid }) => pids.has(pid));
@@ -67,12 +69,18 @@ function memoryOf(
     (sum, { residentBytes, isLoading }) => sum + (isLoading ? 0 : residentBytes),
     0,
   );
-  // What was set aside can be more than this pool holds, or than is in use.
-  const aiBytes = Math.min(measured ?? reserved, usage.usedBytes ?? usage.totalBytes);
+  // What was set aside can be more than this pool holds, or than is in use. Then all that is in use
+  // would seem to be the model's, though the desktop held some of it before the model came.
+  const inUse = usage.usedBytes ?? usage.totalBytes;
+  const others = before?.kind === usage.kind ? (before.otherBytes ?? 0) : 0;
+  const aiBytes =
+    measured === null ? Math.min(reserved, Math.max(0, inUse - others)) : Math.min(measured, inUse);
   return {
     kind: usage.kind,
     aiBytes,
-    approximate: measured === null || usage.processAttributionKind === 'estimated',
+    // Without a model it is exactly nothing.
+    approximate:
+      loads.length > 0 && (measured === null || usage.processAttributionKind === 'estimated'),
     otherBytes: usage.usedBytes === null ? null : usage.usedBytes - aiBytes,
     totalBytes: usage.totalBytes,
   };

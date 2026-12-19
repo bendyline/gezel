@@ -231,7 +231,8 @@ every other link to the app's renderer.
 ([0043](decisions/0043-engine-pill-in-app-kit.md)). Its `read` is asked every
 five seconds, and every two while a model works or the panel is open, never
 twice at once and not while the page is hidden. So `read` must not start
-anything. Null draws nothing.
+anything: `readAiActivity(app | null)` from the app SDK does not, and also says
+what other programs use while no model is in memory. Null draws nothing.
 
 Every string is in a labels object (`AiKitLabels`, `ModelLibraryLabels`, `KnowledgeLabels`,
 `KnowledgeViewerLabels`, `ChatLabels`, `GenerationLabels`, `EnginePillLabels`), with American English defaults that name

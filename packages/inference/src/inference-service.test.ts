@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getLogOutput } from '@bendyline/gezel';
+import { AppAiActivitySchema } from '@bendyline/gezel/app-models';
 import { StreamingSessionBase } from '@bendyline/gezel/local-loop';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type RunningInferenceService, startService } from './inference-service.js';
@@ -222,8 +223,10 @@ describe('in-process inference host', () => {
     ).toBe(400);
     expect((await request('/v1/knowledge/state')).status).toBe(200);
     expect((await request('/v1/activity', undefined, 'invalid')).status).toBe(401);
-    // Nothing is in memory, so nothing was measured or started to find out.
-    expect(await (await request('/v1/activity')).json()).toEqual({ models: [], memory: null });
+    // Nothing was started to find out. What others use depends on the computer.
+    const activity = AppAiActivitySchema.parse(await (await request('/v1/activity')).json());
+    expect(activity.models).toEqual([]);
+    expect(activity.memory?.aiBytes ?? 0).toBe(0);
     expect(await readdir(home)).not.toContain('gezels');
     expect(await readdir(home)).not.toContain('projects');
     expect(globalThis.fetch).not.toHaveBeenCalled();

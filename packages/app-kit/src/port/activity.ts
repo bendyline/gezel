@@ -42,7 +42,7 @@ export interface AiActivityMemory {
 export interface AiActivity {
   /** Only models in memory, or on their way there. */
   readonly models: readonly AiActivityModel[];
-  /** Null while no model is in memory. */
+  /** Null where the system does not say. Without a model in memory, it is all other programs'. */
   readonly memory: AiActivityMemory | null;
 }
 

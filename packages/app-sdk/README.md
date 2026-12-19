@@ -491,6 +491,7 @@ From `@bendyline/gezel-app-sdk/host`:
 | Method | Purpose |
 |---|---|
 | `connectOrHost()` | Connect to the user's Gezel, or host one in this process; returns a `Gezel` |
+| `readAiActivity(app \| null)` | `app.activity()`, or without a connection only the memory in use. Starts no host (preview) |
 | `gezel.ensureModel()` | Engine binary + weights (present, bundled, or downloaded) + default pin |
 | `gezel.ensureProject()` | Bind a folder to a `GezelProject`, applying a `.gezapp` when one is given |
 | `gezel.openProject()` | A `GezelProject` for a project that already exists |

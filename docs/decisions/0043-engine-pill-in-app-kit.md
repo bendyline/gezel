@@ -26,14 +26,35 @@ a port of its own, and a status light should not decide that for an app. Null
 means the app cannot know, and then nothing is drawn.
 
 **The inference host answers `GET /v1/activity`, and `GezelApp.activity()`
-asks it.** Asking starts nothing: it reads the engine pool that is there, and
-while no model is in memory it measures nothing either. So polling is fine.
+asks it.** Asking starts nothing: it reads the engine pool that is there. So
+polling is fine.
+
+**What others use shows without a model too** (changed later in 2026-12; at
+first nothing was measured then). A person wants to see that a game holds the
+graphics card before a model has to fit beside it. Measuring runs the graphics
+driver's own tool, which wakes the sleeping card of a laptop, so while no model
+is in memory one measurement stands for a minute.
+
+**`readAiActivity(app | null)` in the app SDK answers before there is a host.**
+An app should not start one to draw a light, nor know about graphics cards. So
+the same sampler runs without it, and decides which memory counts: a graphics
+card's own, or the one pool that processor and graphics share. An RTX Spark
+under Windows has a fixed share for its GPU, so it counts as a card. Where only
+an engine knows the card, as with most AMD and Intel ones, the memory is null
+until a host runs. Main memory would be the wrong bar. This reading never sets
+the memory budget, which a host must work out with its engine at hand.
 
 **It counts this host's engines only.** Memory is summed over the engine
 processes this host started. The machine-wide sample counts every Gezel as
 one, so the person's own Gezel would show up as the app's. Where the system
 does not report memory by process, the figure is what the pool set aside for
-loaded models, never more than is in use, and marked `approximate`.
+loaded models, marked `approximate`. It is never more than is in use, less
+what others held when it was last measured without a model.
+
+On Windows only `gezel-device-health` reports it by process; `nvidia-smi` says
+`[N/A]`. The helper is in a platform's general archive, not in the one with an
+engine, so a host that downloads its engines has to guess. An app that ships
+the general archive, as DocBlocks does, gets the exact figure.
 
 **Gezel's daemon does not serve it.** A connected app has no business knowing
 which models other apps run. `activity()` answers null there.

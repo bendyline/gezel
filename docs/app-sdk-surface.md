@@ -136,7 +136,8 @@ embeddings without running a second copy of the Gezel product.
 surface: `/v1/chat`, `/v1/responses`, `/v1/embeddings`, `/v1/models`,
 `/v1/models/ensure` (on this host an app also removes models and stops
 downloads, see [0046](decisions/0046-model-library-for-apps.md)), `/api/model-imports`, `/v1/knowledge`, `/v1/images` (on-device image generation
-and its models), `/v1/activity` (what the host's own models do now, see
+and its models), `/v1/activity` (what the host's own models do now and the
+memory in use, which `readAiActivity` also tells without a host, see
 [0043](decisions/0043-engine-pill-in-app-kit.md)), the engine and model-bundle routes, and a narrow `/api/config`. With `HostOptions.commandLines` it also has
 `/api/command-lines`, for Claude Code and Codex as models that only answer with text
 ([0047](decisions/0047-command-lines-as-text-only-models.md)). There is no product API, no scheduler or background work,

@@ -48,7 +48,12 @@ export const DEFAULT_ENGINE_PILL_LABELS: EnginePillLabels = Object.freeze({
   name: 'AI',
   panel: 'AI in this app',
   summary: ({ models, memory }: AiActivity) => {
-    if (models.length === 0) return 'AI: no model in memory';
+    if (models.length === 0) {
+      const none = 'AI: no model in memory';
+      return memory?.otherBytes
+        ? `${none}, and everything else uses ${sizeOf(memory.otherBytes)} of ${sizeOf(memory.totalBytes)}`
+        : none;
+    }
     const doing = models.some(({ state }) => state === 'working')
       ? 'working'
       : models.some(({ state }) => state === 'loading')
@@ -147,16 +152,18 @@ export function EnginePill(props: EnginePillProps) {
         <section id={panelId} className="gk-engine-panel" aria-label={labels.panel}>
           {!activity ? (
             <p className="gk-hint">{labels.unread}</p>
-          ) : activity.models.length === 0 ? (
-            <p className="gk-hint">{labels.nothingLoaded}</p>
           ) : (
             <>
               {activity.memory && <Memory memory={activity.memory} labels={labels} />}
-              <ul className="gk-engine-models">
-                {activity.models.map((model) => (
-                  <Model key={model.id} model={model} labels={labels} />
-                ))}
-              </ul>
+              {activity.models.length === 0 ? (
+                <p className="gk-hint">{labels.nothingLoaded}</p>
+              ) : (
+                <ul className="gk-engine-models">
+                  {activity.models.map((model) => (
+                    <Model key={model.id} model={model} labels={labels} />
+                  ))}
+                </ul>
+              )}
             </>
           )}
         </section>

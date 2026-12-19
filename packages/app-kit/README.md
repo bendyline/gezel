@@ -167,7 +167,7 @@ Inside `<AiSettings>`, `models="simple"` does the same. `renderDialog` draws the
 
 ## Showing what AI does
 
-`<EnginePill>` is a light for your title bar: a bar with the share of memory that your app's models hold, and on a click, which models they are, how many requests each works on at once, and when an idle one unloads. It needs no `<AiProvider>`.
+`<EnginePill>` is a light for your title bar: a bar with the share of memory that your app's models hold and what everything else uses, and on a click, which models they are, how many requests each works on at once, and when an idle one unloads. It needs no `<AiProvider>`.
 
 ```tsx
 import { EnginePill } from '@bendyline/gezel-app-kit/react';
@@ -175,7 +175,7 @@ import { EnginePill } from '@bendyline/gezel-app-kit/react';
 <EnginePill read={readActivity} />;
 ```
 
-`read` returns what `connection.app.activity()` from the app SDK answers; in an Electron app, pass that through a channel of your own. It is asked every few seconds, so answer `{ models: [], memory: null }` while your app has no connection instead of making one. Return null when you cannot know, and nothing is drawn. Keep the same function between renders.
+`read` returns what `readAiActivity(connection?.app ?? null)` from `@bendyline/gezel-app-sdk/host` answers; in an Electron app, pass that through a channel of your own. It is asked every few seconds, so do not make a connection for it: without one, it still says what other programs use. Return null when you cannot know, and nothing is drawn. Keep the same function between renders.
 
 The pill takes its color from the bar around it. Its panel uses the `--gk-*` tokens. In a frameless Electron window, give `.gk-engine` `-webkit-app-region: no-drag`.
 

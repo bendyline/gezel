@@ -107,6 +107,26 @@ describe('EnginePill', () => {
     expect(screen.queryByRole('list')).toBeNull();
   });
 
+  it('shows what everything else uses while no model is loaded', async () => {
+    const memory = { ...busy.memory, kind: 'vram', aiBytes: 0, approximate: false } as const;
+    const { view } = await show({
+      models: [],
+      memory: { ...memory, otherBytes: 9 * GB, totalBytes: 24 * GB },
+    });
+    const pill = screen.getByRole('button', {
+      name: 'AI: no model in memory, and everything else uses 9.0 GB of 24 GB',
+    });
+    expect(pill.dataset.active).toBeUndefined();
+    const width = (part: string) =>
+      view.container.querySelector<HTMLElement>(`.gk-engine-${part}`)?.style.width;
+    expect([width('fill'), width('other')]).toEqual(['0%', '37.5%']);
+    fireEvent.click(pill);
+    const panel = within(screen.getByRole('region', { name: 'AI in this app' }));
+    expect(panel.getByText('9.0 GB')).toBeTruthy();
+    expect(panel.getByText('15 GB')).toBeTruthy();
+    expect(panel.getByText(/^No model is in memory\./)).toBeTruthy();
+  });
+
   it('closes on Escape, with the focus back on the pill, and on a press elsewhere', async () => {
     await show(busy);
     const pill = screen.getByRole('button');

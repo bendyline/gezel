@@ -5,6 +5,7 @@ import type { PoolSnapshot } from '../providers/native/provider-pool.js';
 import { sampleDarwinSystemMemoryCached } from './darwin-memory.js';
 import { sampleDarwinGezelProcessMemoryCached } from './gezel-process-memory.js';
 import {
+  type MemoryProfile,
   detectMemoryProfileCached,
   sampleMachineMemoryUsage,
   summarizeResidentModels,
@@ -18,6 +19,8 @@ export interface ReadMachineMemoryUsageOptions {
   engines: PoolSnapshot | null;
   /** The desktop app hosting this service, whose memory is Gezel's too. */
   appRootPid?: number | null;
+  /** The computer, where it is known already. Else it is detected, and the budget with it. */
+  profile?: MemoryProfile;
 }
 
 /**
@@ -30,7 +33,7 @@ export async function readMachineMemoryUsage(
 ): Promise<MachineMemoryUsage> {
   const { engines } = opts;
   const [profile, config] = await Promise.all([
-    detectMemoryProfileCached(),
+    opts.profile ?? detectMemoryProfileCached(),
     opts.store.readConfig(),
   ]);
   const configuredBackend =

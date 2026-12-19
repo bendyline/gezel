@@ -47,7 +47,10 @@ export type AppAiActivityMemory = z.infer<typeof AppAiActivityMemorySchema>;
 export const AppAiActivitySchema = z.object({
   /** Only models in memory, or on their way there. The busiest first. */
   models: z.array(AppAiActivityModelSchema).max(64),
-  /** Null while no model is in memory: nothing is measured then. */
+  /**
+   * Null where the system does not say. Without a model in memory, what others
+   * use is measured once a minute.
+   */
   memory: AppAiActivityMemorySchema.nullable(),
 });
 export type AppAiActivity = z.infer<typeof AppAiActivitySchema>;

@@ -92,6 +92,25 @@ describe('describeAiActivity', () => {
     expect(unknown).toMatchObject({ aiBytes: 5 * GB, otherBytes: null });
   });
 
+  it('leaves others what they held before the model, when it has to guess', () => {
+    // As on Windows without Gezel's own helper: 26 GB set aside, 24 in use, 2 of those by the desktop.
+    const loads = [load({ residentBytes: 26 * GB, pid: 10 })];
+    const before = {
+      ...({ kind: 'vram', aiBytes: 0, approximate: false } as const),
+      ...{ otherBytes: 2 * GB, totalBytes: 40 * GB },
+    };
+    const now = usage({ totalBytes: 40 * GB, usedBytes: 24 * GB });
+    expect(describeIt({ loads, usage: now }).memory).toMatchObject({ otherBytes: 0 });
+    const guess = describeIt({ loads, usage: now, before }).memory;
+    expect(guess).toMatchObject({ aiBytes: 22 * GB, otherBytes: 2 * GB, approximate: true });
+    // Not from another pool, and not where the process itself was measured.
+    const ram = describeIt({ loads, usage: now, before: { ...before, kind: 'unified' } }).memory;
+    expect(ram).toMatchObject({ otherBytes: 0 });
+    const gpuProcesses = [{ pid: 10, dedicatedBytes: 23 * GB, owner: 'gezel-engine' as const }];
+    const measured = describeIt({ loads, usage: { ...now, gpuProcesses }, before }).memory;
+    expect(measured).toMatchObject({ aiBytes: 23 * GB, otherBytes: GB });
+  });
+
   it('leaves the memory in use to others while a model still loads', () => {
     const loads = [load({ isLoading: true, running: 1 })];
     const { memory, models } = describeIt({ loads, usage: usage({ usedBytes: 2 * GB }) });
