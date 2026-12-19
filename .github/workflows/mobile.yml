@@ -6,6 +6,7 @@ on:
       - 'packages/mobile/**'
       - 'packages/capacitor/**'
       - 'packages/app-sdk/**'
+      - 'packages/app-kit/**'
       - 'packages/core/**'
       - 'packages/gezk/**'
       - 'packages/client/**'

@@ -219,6 +219,21 @@ export interface PoolEntrySnapshot {
   lifecycle?: NativeEngineLifecycleSnapshot;
 }
 
+/** What one replica does now. See {@link ProviderPool.engineLoads}. */
+export interface EngineLoad {
+  provider: LocalProviderName;
+  modelId: string;
+  /** 0 for a replica still being built, whose size is not settled. */
+  residentBytes: number;
+  lifecycle?: NativeEngineLifecycleSnapshot;
+  /** On its way into memory, so nothing it was asked has begun. */
+  isLoading: boolean;
+  running: number;
+  waiting: number;
+  /** Requests it can serve at once; 0 while that is not known. */
+  slots: number;
+}
+
 export interface PoolSnapshot {
   entries: PoolEntrySnapshot[];
   committedBytes: number;
@@ -1643,6 +1658,47 @@ export class ProviderPool {
       out.push({ provider: entry.parsed.provider, modelId: entry.parsed.modelId, snapshot });
     }
     return out;
+  }
+
+  /**
+   * What each replica does now, one by one, where {@link queueSummaries} adds
+   * up a provider's replicas. A replica being built is here too. One whose
+   * process has stopped is not: its reservation is a promise, not memory.
+   */
+  engineLoads(): EngineLoad[] {
+    const loads: EngineLoad[] = [];
+    for (const entry of this.entries.values()) {
+      const lifecycle = engineLifecycle(entry);
+      const queue = entry.provider.queue?.snapshot();
+      const running = queue?.running ?? 0;
+      const waiting = queue ? queue.queuedInteractive + queue.queuedBackground : 0;
+      const isStopped = lifecycle?.running === false;
+      if (isStopped && running + waiting === 0) continue;
+      loads.push({
+        provider: entry.parsed.provider,
+        modelId: entry.parsed.modelId,
+        residentBytes: entry.residentBytes,
+        ...(lifecycle ? { lifecycle } : {}),
+        isLoading: isStopped || lifecycle?.starting === true,
+        running,
+        waiting,
+        slots: liveProviderConcurrency(entry.provider),
+      });
+    }
+    for (const key of this.buildLocks.keys()) {
+      const parsed = this.entries.has(key) ? null : parseEngineKey(key);
+      if (!parsed) continue;
+      loads.push({
+        provider: parsed.provider,
+        modelId: parsed.modelId,
+        residentBytes: 0,
+        isLoading: true,
+        running: 0,
+        waiting: 0,
+        slots: 0,
+      });
+    }
+    return loads;
   }
 
   queueSummaries(): Map<LocalProviderName, PooledQueueSummary> {

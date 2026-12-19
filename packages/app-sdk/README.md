@@ -432,6 +432,7 @@ Notes worth knowing:
 - **A small window shrinks the roster.** Descriptions are cut to a sentence, then only tools marked `core` are offered, then the turn is refused (`tool_surface_too_large`). `turn.started.toolListing` says which.
 - **A handler can end the turn.** Return `{ content, endTurn: true }`, or `endTurn: { text }` to give the reply yourself: useful after a tool that hands work to the person. A failure that is the tool's answer ("no such note") is `{ content, isError: true }`; a handler that throws is reported the same way.
 - **Stopping keeps the transcript true.** Aborting `signal` asks the engine to stop; the call still resolves, with `finishReason: 'cancelled'` and the entries for what had happened. A turn that fails throws `GezelTurnError`, whose `transcript` holds the same.
+- **Repeatable runs.** With `temperature: 0`, a `seed` makes an engine that honours seeds sample the same way every time, as `seed` does on `/v1/chat/completions`. It is for evaluations that compare runs; an engine without seeds ignores it.
 - **Limits.** 32 tools; 24 tool calls a turn by default (`limits.maxToolCalls`, at most 96), after which the model is asked to answer; 60 s per call (`timeoutMs`, at most 300 s); results up to 80,000 characters; one turn at a time per `conversationId`.
 - **Tool names** are snake_case and may not match a built-in Gezel tool (`read_file`, `search`, `create_task`, ...): the loop gives those names a meaning of their own. A turn offers your tools and nothing else.
 - **Do not call the model from inside a handler** on the same engine. The turn holds the engine for its whole loop, so the call waits behind it until the tool's deadline.
@@ -479,6 +480,7 @@ Browser apps can't trust the loopback self-signed cert without OS-level interven
 | `app.runTurn()` | One turn the engine runs to its end, calling your tool handlers (preview) |
 | `app.embeddings()` | OpenAI-compatible embeddings |
 | `app.models()` | List available models |
+| `app.activity()` | What the models of a Gezel hosted in your app do now, and the memory they hold. Null from the person's own Gezel (preview) |
 | `app.ensureModel()` | Make sure a local model is downloaded |
 | `app.streamEnsureEvents()` | SSE: install progress + done/error |
 | `app.revokeMyToken(appId)` | Self-revoke this app's token (the user can also revoke it in Settings) |

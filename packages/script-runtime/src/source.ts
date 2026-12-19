@@ -1,4 +1,10 @@
-import { type ScriptDiagnostic, ScriptNameSchema, type ScriptTemplateId } from '@bendyline/gezel';
+import {
+  SDK_SYMBOL_HOMES,
+  type ScriptDiagnostic,
+  ScriptNameSchema,
+  type ScriptTemplateId,
+  withSdkImportHint,
+} from '@bendyline/gezel';
 import ts from 'typescript';
 import { ScriptMetaError, parseScriptMeta } from './meta.js';
 
@@ -67,7 +73,216 @@ export function computeScriptDiagnostics(
   walkTopLevelReturns(sf, diagnostics);
   walkSandboxHostileImports(sf, diagnostics);
   walkGateResultObjectCalls(sf, diagnostics);
+  walkMisplacedSdkImports(sf, diagnostics);
+  walkMisspelledNames(sf, diagnostics);
   return diagnostics;
+}
+
+/**
+ * Names a script may use without declaring them. The host's own globals are
+ * added at run time; this list covers what a validator in one host (a phone's
+ * Worker) lacks of another's (Node).
+ */
+const KNOWN_GLOBALS = new Set([
+  'undefined',
+  'NaN',
+  'Infinity',
+  'arguments',
+  'globalThis',
+  'console',
+  'process',
+  'Buffer',
+  'require',
+  'module',
+  'exports',
+  '__dirname',
+  '__filename',
+  'fetch',
+  'URL',
+  'URLSearchParams',
+  'TextEncoder',
+  'TextDecoder',
+  'structuredClone',
+  'setTimeout',
+  'clearTimeout',
+  'setInterval',
+  'clearInterval',
+  'setImmediate',
+  'clearImmediate',
+  'queueMicrotask',
+  'AbortController',
+  'AbortSignal',
+  'Blob',
+  'FormData',
+  'Headers',
+  'Request',
+  'Response',
+  'crypto',
+  'performance',
+  'atob',
+  'btoa',
+  'Intl',
+  'WebAssembly',
+]);
+
+/**
+ * A name the script never declares, a letter or two from one it does. It
+ * parses and saves, then Node throws when the line runs ("ReferenceError:
+ * geel is not defined"). A gate ending `geel.output(...)` under an import of
+ * `gezel` was saved four times and paused three runs in an hour, its author
+ * reading `gezel` in it each time (Muse Glimmer 1.5,
+ * craftbook-author-gate-script, 2026-12-18). Only a near miss is reported: a
+ * name like no other may be a global this list lacks, and the type checker
+ * that would know stays in the editor.
+ */
+function walkMisspelledNames(sf: ts.SourceFile, out: ScriptDiagnostic[]): void {
+  const declared = new Set<string>();
+  const references: ts.Identifier[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) {
+      return;
+    }
+    if (ts.isIdentifier(node)) {
+      if (declaresName(node)) declared.add(node.text);
+      else if (isValueReference(node)) references.push(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  const globals = new Set([...KNOWN_GLOBALS, ...Object.getOwnPropertyNames(globalThis)]);
+  const reported = new Set<string>();
+  for (const ref of references) {
+    const name = ref.text;
+    if (declared.has(name) || globals.has(name) || reported.has(name)) continue;
+    const meant = nearestName(name, declared);
+    if (!meant) continue;
+    reported.add(name);
+    out.push({
+      severity: 'error',
+      source: 'runtime-compat',
+      message: `\`${name}\` is never declared in this script, so Node throws when this line runs ("ReferenceError: ${name} is not defined"). Did you mean \`${meant}\`?`,
+      ...positionOf(sf, ref.getStart(sf)),
+    });
+  }
+}
+
+function declaresName(node: ts.Identifier): boolean {
+  const p = node.parent;
+  return (
+    (ts.isVariableDeclaration(p) ||
+      ts.isParameter(p) ||
+      ts.isBindingElement(p) ||
+      ts.isFunctionDeclaration(p) ||
+      ts.isFunctionExpression(p) ||
+      ts.isClassDeclaration(p) ||
+      ts.isClassExpression(p) ||
+      ts.isImportSpecifier(p) ||
+      ts.isImportClause(p) ||
+      ts.isNamespaceImport(p) ||
+      ts.isImportEqualsDeclaration(p) ||
+      ts.isEnumDeclaration(p) ||
+      ts.isModuleDeclaration(p)) &&
+    p.name === node
+  );
+}
+
+function isValueReference(node: ts.Identifier): boolean {
+  const p = node.parent;
+  if (ts.isPropertyAccessExpression(p)) return p.expression === node;
+  if (ts.isTypeOfExpression(p)) return false;
+  if (ts.isShorthandPropertyAssignment(p)) return p.name === node;
+  if (ts.isBindingElement(p) || ts.isImportSpecifier(p)) return false;
+  if (
+    ts.isPropertyAssignment(p) ||
+    ts.isMethodDeclaration(p) ||
+    ts.isPropertyDeclaration(p) ||
+    ts.isGetAccessorDeclaration(p) ||
+    ts.isSetAccessorDeclaration(p) ||
+    ts.isEnumMember(p) ||
+    ts.isPropertySignature(p) ||
+    ts.isMethodSignature(p)
+  ) {
+    return p.name !== node;
+  }
+  return !(
+    ts.isLabeledStatement(p) ||
+    ts.isBreakOrContinueStatement(p) ||
+    ts.isMetaProperty(p) ||
+    ts.isExportSpecifier(p) ||
+    ts.isQualifiedName(p)
+  );
+}
+
+/** The declared name `name` most likely misspells, if one is close enough to be a slip. */
+function nearestName(name: string, declared: ReadonlySet<string>): string | undefined {
+  if (name.length < 3) return undefined;
+  let best: string | undefined;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  for (const candidate of declared) {
+    if (candidate.length < 3) continue;
+    const allowed = Math.min(name.length, candidate.length) < 6 ? 1 : 2;
+    const d = editDistance(name, candidate, allowed);
+    if (d <= allowed && d < bestDistance) {
+      best = candidate;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
+
+/** Optimal string alignment distance (an adjacent swap counts as one edit), cut off past `limit`. */
+function editDistance(a: string, b: string, limit: number): number {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  const width = b.length + 1;
+  const cells = new Array<number>((a.length + 1) * width).fill(0);
+  const at = (i: number, j: number): number => cells[i * width + j] ?? 0;
+  for (let i = 0; i <= a.length; i++) cells[i * width] = i;
+  for (let j = 0; j <= b.length; j++) cells[j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let d = Math.min(at(i - 1, j) + 1, at(i, j - 1) + 1, at(i - 1, j - 1) + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d = Math.min(d, at(i - 2, j - 2) + 1);
+      }
+      cells[i * width + j] = d;
+    }
+  }
+  return at(a.length, b.length);
+}
+
+const SDK_ENTRY_POINTS = new Set(SDK_SYMBOL_HOMES.map((entry) => entry.from));
+
+/**
+ * A value imported from the SDK entry point that does not export it. It parses
+ * and saves, then Node refuses the whole module ("does not provide an export
+ * named 'defineScript'"), so a gate built on it fails every attempt. A gate
+ * importing `{ defineScript, gateResult, gezel }` from `/checks` saved and then
+ * could not run (Muse Glimmer 1.5, craftbook-author-gate-script, 2026-12-18).
+ * The homes are core's, the same table the gate runner's hint reads.
+ */
+function walkMisplacedSdkImports(sf: ts.SourceFile, out: ScriptDiagnostic[]): void {
+  for (const stmt of sf.statements) {
+    if (!ts.isImportDeclaration(stmt) || !ts.isStringLiteral(stmt.moduleSpecifier)) continue;
+    const from = stmt.moduleSpecifier.text;
+    if (!SDK_ENTRY_POINTS.has(from) || stmt.importClause?.isTypeOnly) continue;
+    const bindings = stmt.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    for (const el of bindings.elements) {
+      if (el.isTypeOnly) continue;
+      const imported = (el.propertyName ?? el.name).text;
+      const home = SDK_SYMBOL_HOMES.find((entry) => entry.symbols.includes(imported))?.from;
+      if (!home || home === from) continue;
+      out.push({
+        severity: 'error',
+        source: 'runtime-compat',
+        message: withSdkImportHint(
+          `'${from}' does not export \`${imported}\`, so Node refuses the whole script ("does not provide an export named '${imported}'").`,
+        ),
+        ...positionOf(sf, el.getStart(sf)),
+      });
+    }
+  }
 }
 
 /**
@@ -224,20 +439,37 @@ export function validateCraftbookScripts(
   return out;
 }
 
-/** The error-severity subset of {@link validateCraftbookScripts}, formatted for a 4xx payload. */
+const QUOTED_LINE_MAX_CHARS = 160;
+
+/**
+ * The error-severity subset of {@link validateCraftbookScripts}, formatted for a 4xx payload.
+ * A positioned error quotes the line it points at: given only "line 44:1: Unexpected keyword
+ * or identifier", a model that had typed `ge zel.output(` rewrote the whole craftbook four
+ * times with the same typo, because nothing showed it which text was wrong.
+ */
 export function craftbookScriptErrors(scripts: Record<string, string>): string[] {
   const problems: string[] = [];
   for (const v of validateCraftbookScripts(scripts)) {
+    const lines = (scripts[v.name] ?? '').split(/\r?\n/);
     for (const d of v.diagnostics) {
       if (d.severity !== 'error') continue;
       const at =
         d.line !== undefined
           ? ` (line ${d.line}${d.column !== undefined ? `:${d.column}` : ''})`
           : '';
-      problems.push(`script "${v.name}"${at}: ${d.message}`);
+      problems.push(`script "${v.name}"${at}: ${d.message}${quotedLine(lines, d.line)}`);
     }
   }
   return problems;
+}
+
+function quotedLine(lines: readonly string[], line: number | undefined): string {
+  if (line === undefined) return '';
+  const text = lines[line - 1]?.trim();
+  if (!text) return '';
+  const shown =
+    text.length > QUOTED_LINE_MAX_CHARS ? `${text.slice(0, QUOTED_LINE_MAX_CHARS)}…` : text;
+  return ` Line ${line} reads: ${shown}`;
 }
 
 /** The expression under any parentheses, `as`, `satisfies`, `!` or `<T>` wrapping. */

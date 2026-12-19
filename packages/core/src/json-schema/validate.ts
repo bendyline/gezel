@@ -76,6 +76,74 @@ function describe(value: unknown): string {
   return t;
 }
 
+/** "a string" → "strings", "an object with x" → "objects with x", for array items. */
+function plural(description: string): string {
+  if (description.startsWith('one of ')) return `values, each ${description}`;
+  if (description === 'true or false') return 'true/false values';
+  for (const [one, many] of [
+    ['an object', 'objects'],
+    ['a whole number', 'whole numbers'],
+    ['a number', 'numbers'],
+    ['a string', 'strings'],
+  ] as const) {
+    if (description.startsWith(one)) return `${many}${description.slice(one.length)}`;
+  }
+  return `items (${description})`;
+}
+
+/** The allowed values of an enum, quoted, the first eight. */
+function describeChoices(values: readonly unknown[]): string {
+  const shown = values.slice(0, 8).map((v) => JSON.stringify(v));
+  return `one of ${shown.join(', ')}${values.length > 8 ? ', …' : ''}`;
+}
+
+/**
+ * What a schema asks for, in a few words: "one of "low", "medium", "high"",
+ * "a whole number from 1 to 10", "an object with present, evidence". Named in
+ * a violation, it lets a model write a missing or mistyped field correctly the
+ * first time: given only "missing required property 'people'", local models
+ * guessed its shape (Gezel jsonSchema gate, 2026-12-18). Null when the schema
+ * says nothing useful.
+ */
+export function describeExpected(schema: unknown, depth = 0): string | null {
+  if (typeOf(schema) !== 'object') return null;
+  const s = schema as Schema;
+  if (Array.isArray(s.enum) && s.enum.length > 0) return describeChoices(s.enum);
+  if ('const' in s) return `exactly ${JSON.stringify(s.const)}`;
+  const types = (Array.isArray(s.type) ? s.type : [s.type]).filter(
+    (t): t is string => typeof t === 'string' && TYPE_NAMES.has(t),
+  );
+  const range = (): string =>
+    typeof s.minimum === 'number' && typeof s.maximum === 'number'
+      ? ` from ${s.minimum} to ${s.maximum}`
+      : '';
+  const words = types.map((t) => {
+    switch (t) {
+      case 'object': {
+        const keys = typeOf(s.properties) === 'object' ? Object.keys(s.properties as Schema) : [];
+        return keys.length > 0
+          ? `an object with ${keys.slice(0, 8).join(', ')}${keys.length > 8 ? ', …' : ''}`
+          : 'an object';
+      }
+      case 'array': {
+        const item = depth < 1 && s.items != null ? describeExpected(s.items, depth + 1) : null;
+        return item ? `an array of ${plural(item)}` : 'an array';
+      }
+      case 'integer':
+        return `a whole number${range()}`;
+      case 'number':
+        return `a number${range()}`;
+      case 'string':
+        return 'a string';
+      case 'boolean':
+        return 'true or false';
+      default:
+        return t;
+    }
+  });
+  return words.length > 0 ? words.join(' or ') : null;
+}
+
 function validateAt(
   value: unknown,
   schema: unknown,
@@ -99,9 +167,11 @@ function validateAt(
       (t): t is string => typeof t === 'string' && TYPE_NAMES.has(t),
     );
     if (candidates.length > 0 && !candidates.some((t) => matchesType(value, t))) {
+      const choices =
+        Array.isArray(s.enum) && s.enum.length > 0 ? ` (${describeChoices(s.enum)})` : '';
       out.push({
         path,
-        message: `expected ${candidates.join(' | ')}, got ${describe(value)}`,
+        message: `expected ${candidates.join(' | ')}${choices}, got ${describe(value)}`,
       });
       return; // type mismatch makes the remaining keyword checks noise
     }
@@ -174,7 +244,11 @@ function validateAt(
     if (Array.isArray(s.required)) {
       for (const key of s.required) {
         if (typeof key === 'string' && !(key in record)) {
-          out.push({ path, message: `missing required property '${key}'` });
+          const shape = properties ? describeExpected(properties[key]) : null;
+          out.push({
+            path,
+            message: `missing required property '${key}'${shape ? ` (${shape})` : ''}`,
+          });
         }
       }
     }

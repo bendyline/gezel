@@ -221,6 +221,11 @@ export type AiModelInstallEvent =
 export interface AiHost {
   /** Knowledge catalogs. Absent where the host offers none at all. */
   readonly knowledge?: import('./knowledge.js').AiKnowledgeAPI;
+  /**
+   * The models this host has and can add, as one list. Newer than `models`,
+   * `availableModels` and `installModel`, which stay for apps that draw those.
+   */
+  readonly library?: import('./library.js').ModelLibrary;
   /** Whether the person's own companion provider (a Gezel install) is present. */
   providerInstalled(): Promise<boolean>;
   status(): Promise<AiStatus>;

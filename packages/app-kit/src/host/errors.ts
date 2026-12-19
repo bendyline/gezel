@@ -86,6 +86,9 @@ const PROVIDER_CODES: ReadonlyMap<string, AiErrorCode> = new Map([
   ['model_unavailable', 'model-unavailable'],
   ['system_model_unavailable', 'model-unavailable'],
   ['model_download_failed', 'model-download-failed'],
+  ['unknown_model', 'model-unavailable'],
+  ['model_busy', 'rate-limited'],
+  ['shared_model', 'invalid-request'],
   ['engine_download_failed', 'model-download-failed'],
   ['service_not_installed', 'runtime-missing'],
   ['service_inference_only_unsupported', 'runtime-missing'],
@@ -128,6 +131,9 @@ const PROVIDER_SENTENCES: Readonly<Record<string, string>> = {
   tool_loop_not_supported: 'The selected model cannot use tools. Choose another model in Settings.',
   tool_surface_too_large:
     'The selected model has too little room for this task. Choose a model that can read more.',
+  unknown_model: 'This model is not on this computer any more.',
+  model_busy: 'This model is answering. Try again when it is done.',
+  shared_model: 'This model belongs to Gezel, which other apps use too. Remove it in Gezel itself.',
   turn_busy: 'This chat is still working on your last message.',
   stream_ended: 'The connection to the AI model was lost before it finished.',
   reranker_required:
@@ -135,6 +141,12 @@ const PROVIDER_SENTENCES: Readonly<Record<string, string>> = {
   reranker_unavailable:
     'AI could not download the model that finds relevant passages in your catalogs.',
 };
+
+/** Provider codes whose own message is shown. */
+const SENTENCES_FOR_PEOPLE: ReadonlySet<string> = new Set([
+  'model_import_refused',
+  'command_line_refused',
+]);
 
 /** Module-resolution failures: the SDK is not present in this build. */
 const MISSING_MODULE_CODES: ReadonlySet<string> = new Set([
@@ -256,6 +268,8 @@ export function createErrorTranslator(wording: ErrorWording = {}): ErrorTranslat
       const providerCode = readString(thrown, 'code') ?? '';
       const sentence = Object.hasOwn(sentences, providerCode) ? sentences[providerCode] : undefined;
       if (sentence) return error(code, sentence, detail);
+      // Gezel wrote these for people, and they say what to do.
+      if (SENTENCES_FOR_PEOPLE.has(providerCode) && detail) return error('invalid-request', detail);
       if (code === 'unknown') {
         const clue = diagnosticFor(thrown);
         return error(code, clue ? `${messages.unknown} (Details: ${clue})` : undefined, detail);

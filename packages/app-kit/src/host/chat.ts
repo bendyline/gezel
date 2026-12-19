@@ -313,6 +313,10 @@ export function providerTurnEvent(event: KitTurnWireEvent): ProviderTurnEvent | 
       return typeof event.content === 'string' && event.content
         ? { kind: 'delta', text: event.content }
         : null;
+    case 'reasoning':
+      return typeof event.content === 'string' && event.content
+        ? { kind: 'reasoning', text: event.content }
+        : null;
     case 'notice':
       return typeof event.message === 'string'
         ? { kind: 'notice', message: event.message.slice(0, 2_000) }

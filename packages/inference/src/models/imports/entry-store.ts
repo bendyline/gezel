@@ -30,6 +30,11 @@ export interface ImportedChatModelEntryReader {
 }
 
 const LIST_CACHE_MS = 2_000;
+/** Rises when this process adds or deletes a model, so that no older list is used after that. */
+let changes = 0;
+export function importedModelsChanged(): void {
+  changes += 1;
+}
 const ENGINES = ['llama-cpp', 'mlx'] as const;
 
 export function isImportedModelId(id: string): boolean {
@@ -72,6 +77,7 @@ export async function writeImportedModelEntry(
   await mkdir(dir, { recursive: true });
   await assertModelStorePathSafe(modelsRoot, dir);
   await writeAtomically(dir, text);
+  importedModelsChanged();
 }
 
 /** Write an entry into a staged model folder before it is published. */
@@ -114,7 +120,8 @@ export function createImportedChatModelReader(opts: {
       });
       return [resolved.writableRoot, ...resolved.readOnlyRoots];
     });
-  let cached: { at: number; list: Promise<ImportedChatModelEntry[]> } | null = null;
+  let cached: { at: number; changes: number; list: Promise<ImportedChatModelEntry[]> } | null =
+    null;
 
   const get = async (id: string): Promise<ImportedChatModelEntry | null> => {
     if (!isImportedModelId(id)) return null;
@@ -145,8 +152,8 @@ export function createImportedChatModelReader(opts: {
     get,
     list: () => {
       const now = Date.now();
-      if (!cached || now - cached.at > LIST_CACHE_MS) {
-        cached = { at: now, list: scan().catch(() => []) };
+      if (!cached || cached.changes !== changes || now - cached.at > LIST_CACHE_MS) {
+        cached = { at: now, changes, list: scan().catch(() => []) };
       }
       return cached.list;
     },

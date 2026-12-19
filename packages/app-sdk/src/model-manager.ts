@@ -1,4 +1,5 @@
-import { AppModelSchema } from '@bendyline/gezel-client/app-models';
+import { type AppCommandLine, AppModelSchema } from '@bendyline/gezel-client/app-models';
+import type { GezelClient } from '@bendyline/gezel-client/node';
 import type { GezelApp } from './client.js';
 import { GezelSdkError } from './errors.js';
 import type { ModelListEntry, RequestOptions } from './types.js';
@@ -29,6 +30,54 @@ export interface ModelAdapter {
   cancellation: 'observation' | 'download';
   /** Hosted engines can require preparation even when their weights are already present. */
   prepareAvailable?: boolean;
+  /** Different models may be prepared at once. Without it, a second one is refused as `busy`. */
+  preparesSeveral?: boolean;
+  /** Absent where the models are not this app's to manage. */
+  readonly imports?: ModelImports;
+  readonly commandLines?: ModelCommandLines;
+  cancelDownload?(model: ModelDescriptor, options: RequestOptions): Promise<boolean>;
+  remove?(id: string, options: RequestOptions): Promise<void>;
+}
+/** What Gezel found out about a model from outside its catalog, before anything is added. */
+export type ModelImportReview = Awaited<ReturnType<GezelClient['reviewModelImport']>>;
+/** Models from outside the catalog. Nothing is added before it was reviewed and confirmed. */
+export interface ModelImports {
+  /**
+   * Look at a Hugging Face model: a link, `owner/name` or `owner/name:QUANT`.
+   * Downloads no weights. `file` picks another of the review's `choices`.
+   */
+  review(
+    reference: string,
+    options?: RequestOptions & { file?: string },
+  ): Promise<ModelImportReview>;
+  /** Copy GGUF files of one model in from this computer, and look at them. */
+  reviewFiles(
+    paths: readonly string[],
+    options?: RequestOptions & {
+      onProgress?(progress: { bytesWritten: number; totalBytes: number }): void;
+    },
+  ): Promise<ModelImportReview>;
+  /**
+   * Accept a review. Answers with the model's id. One from files is ready; one
+   * from Hugging Face still has to be downloaded with `prepare`.
+   */
+  confirm(review: ModelImportReview, options?: RequestOptions): Promise<string>;
+  /** Forget files that were copied in for a review. */
+  discard(review: ModelImportReview): Promise<void>;
+}
+/**
+ * Command lines that the person is signed in to, as models that answer with
+ * text (ADR 0047). Those models run at the company behind each, so say that
+ * before you send anything to one.
+ */
+export interface ModelCommandLines {
+  /** Which the person has. Starts those programs, so call it when the person asks. */
+  look(options?: RequestOptions): Promise<AppCommandLine[]>;
+  /**
+   * List a model from now on, once it answered a short question. That counts
+   * towards the person's plan. Answers with its id; `remove` takes it out again.
+   */
+  add(commandLine: string, model: string, options?: RequestOptions): Promise<string>;
 }
 export interface ModelWatch {
   ready: Promise<void>;
@@ -36,9 +85,21 @@ export interface ModelWatch {
 }
 export interface ModelManager {
   readonly cancellation: ModelAdapter['cancellation'];
+  /** Absent like `remove`, and on a phone. */
+  readonly imports?: ModelImports;
+  /** Only where the app asked for them with `host.commandLines`. */
+  readonly commandLines?: ModelCommandLines;
   list(options?: RequestOptions): Promise<ModelDescriptor[]>;
   inspect(id: string, options?: RequestOptions): Promise<ModelDescriptor | null>;
   prepare(id: string, options?: PrepareModelOptions): Promise<ModelDescriptor>;
+  /**
+   * Stop a model's download, whoever in this app started it. What it fetched
+   * stays, and `prepare` continues there. False when none runs. Absent where
+   * the models are not this app's to manage, as on the person's own Gezel.
+   */
+  cancelDownload?(id: string, options?: RequestOptions): Promise<boolean>;
+  /** Delete a model's files, or what a stopped download left. Absent like `cancelDownload`. */
+  remove?(id: string, options?: RequestOptions): Promise<void>;
   watch(
     listener: (models: ModelDescriptor[]) => void,
     options?: RequestOptions & {
@@ -140,7 +201,7 @@ export function createModelManager(adapter: ModelAdapter): ModelManager {
   const lifetime = new AbortController();
   const tasks = new Set<Promise<unknown>>();
   const watches = new Set<ModelWatch>();
-  let preparing = false;
+  const preparing = new Set<string>();
   let closing: Promise<void> | undefined;
   const signalFor = (signal?: AbortSignal) => {
     if (lifetime.signal.aborted)
@@ -175,8 +236,16 @@ export function createModelManager(adapter: ModelAdapter): ModelManager {
         throw sdkError(error);
       }),
     );
+  const manage = <T>(options: RequestOptions, act: (signal: AbortSignal) => Promise<T>) =>
+    track(
+      (async () => act(signalFor(options.signal)))().catch((error) => {
+        throw sdkError(error);
+      }),
+    );
   const manager: ModelManager = {
     cancellation: adapter.cancellation,
+    ...(adapter.imports ? { imports: adapter.imports } : {}),
+    ...(adapter.commandLines ? { commandLines: adapter.commandLines } : {}),
     list,
     async inspect(id, options) {
       return (
@@ -190,9 +259,14 @@ export function createModelManager(adapter: ModelAdapter): ModelManager {
           const signal = signalFor(options.signal);
           if (!id || id.length > 512)
             throw new GezelSdkError('Invalid model identity', { code: 'invalid_request' });
-          if (preparing)
-            throw new GezelSdkError('Another model is being prepared', { code: 'busy' });
-          preparing = true;
+          if (adapter.preparesSeveral ? preparing.has(id) : preparing.size > 0)
+            throw new GezelSdkError(
+              preparing.has(id)
+                ? 'This model is being prepared'
+                : 'Another model is being prepared',
+              { code: 'busy' },
+            );
+          preparing.add(id);
           try {
             const before = await manager.inspect(id, { signal });
             if (before?.availability === 'available' && !adapter.prepareAvailable) return before;
@@ -213,13 +287,29 @@ export function createModelManager(adapter: ModelAdapter): ModelManager {
               });
             return ready;
           } finally {
-            preparing = false;
+            preparing.delete(id);
           }
         })().catch((error) => {
           throw sdkError(error);
         }),
       );
     },
+    ...(adapter.cancelDownload
+      ? {
+          cancelDownload: (id, options = {}) =>
+            manage(options, async (signal) => {
+              const model = await manager.inspect(id, { signal });
+              if (!model) return false;
+              return (await adapter.cancelDownload?.(model, { signal })) ?? false;
+            }),
+        }
+      : {}),
+    ...(adapter.remove
+      ? {
+          remove: (id, options = {}) =>
+            manage(options, async (signal) => adapter.remove?.(id, { signal })),
+        }
+      : {}),
     watch(listener, options = {}) {
       const interval = options.intervalMs ?? 1000;
       if (!Number.isFinite(interval) || interval < 100 || interval > 60000)

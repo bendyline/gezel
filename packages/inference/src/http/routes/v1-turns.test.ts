@@ -429,14 +429,24 @@ describe('the supporting behaviors switch', () => {
     const app = v1TurnsRoutes(ctx);
     return {
       opened,
-      run: () =>
+      run: (extra: Record<string, unknown> = {}) =>
         app.request('/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(turn()),
+          body: JSON.stringify(turn(extra)),
         }),
     };
   }
+
+  it('samples with the temperature and seed the turn asks for', async () => {
+    const seeded = host(undefined);
+    await seeded.run({ temperature: 0, seed: 1001 });
+    expect(seeded.opened[0]?.tuning?.sampling).toMatchObject({ temperature: 0, seed: 1001 });
+
+    const plain = host(undefined);
+    await plain.run();
+    expect(plain.opened[0]?.tuning?.sampling).not.toHaveProperty('seed');
+  });
 
   it('runs a turn with the model profile while the switch is on, and without it when off', async () => {
     const on = host(undefined);

@@ -54,6 +54,7 @@ import {
   parseAiKnowledgeArticles,
   parseAiKnowledgeQuery,
 } from '../port/knowledge.js';
+import type { ModelLibrary } from '../port/library.js';
 import { isModelReady, selectModel } from '../port/models.js';
 import type {
   AiConnectionStep,
@@ -100,6 +101,7 @@ import {
   updateKnowledge,
   withKnowledge,
 } from './knowledge.js';
+import { type HostModelLibrary, createModelLibrary } from './library.js';
 import {
   type KitModelEntry,
   type ModelPolicy,
@@ -141,17 +143,69 @@ export interface KitModelProgress {
   readonly totalBytes?: number;
 }
 
+/** The part of the SDK's `ModelImportReview` the host reads. */
+export interface KitModelImportReview {
+  readonly source: { readonly kind: 'huggingface' | 'local-file' };
+  readonly engine: string;
+  readonly name: string;
+  readonly author?: string | undefined;
+  readonly license?: string | undefined;
+  readonly selectedFile: string;
+  readonly choices: readonly {
+    readonly key: string;
+    readonly quant?: string | undefined;
+    readonly sizeBytes: number;
+    readonly fit?: unknown;
+  }[];
+  readonly downloadBytes: number;
+  readonly checks: readonly {
+    readonly status: 'pass' | 'warn' | 'fail';
+    readonly title: string;
+    readonly detail: string;
+  }[];
+  readonly blocked: boolean;
+  readonly alreadyInstalled: boolean;
+  readonly catalogMatch?: { readonly id: string; readonly name: string } | undefined;
+}
+
+export interface KitModelImports {
+  review(reference: string, options?: { file?: string }): Promise<KitModelImportReview>;
+  reviewFiles(paths: readonly string[]): Promise<KitModelImportReview>;
+  // Methods, so that an SDK review, which has more, is accepted back.
+  confirm(review: KitModelImportReview): Promise<string>;
+  discard(review: KitModelImportReview): Promise<void>;
+}
+
 /** The part of the SDK's `ModelManager` the host uses. */
+export interface KitModelCommandLines {
+  look(): Promise<
+    readonly {
+      readonly id: string;
+      readonly name: string;
+      readonly company: string;
+      readonly state: 'ready' | 'missing' | 'signed-out' | 'unsuitable';
+      readonly reason?: string | undefined;
+      readonly models: readonly {
+        readonly id: string;
+        readonly name: string;
+        readonly context_window?: number | undefined;
+        readonly added: boolean;
+      }[];
+    }[]
+  >;
+  add(commandLine: string, model: string): Promise<string>;
+}
+
 export interface KitModelManager {
-  list(options?: { signal?: AbortSignal }): Promise<readonly KitModelEntry[]>;
+  list(options?: { signal?: AbortSignal | undefined }): Promise<readonly KitModelEntry[]>;
   /** One model's readiness. A hosted provider loads whatever it is asked for, so chat checks first. */
   inspect?(
     id: string,
-    options?: { signal?: AbortSignal },
+    options?: { signal?: AbortSignal | undefined },
   ): Promise<
     | (Pick<KitModelEntry, 'max_output_tokens' | 'supported_options'> & {
-        readonly availability?: string;
-        readonly unavailable_reason?: string;
+        readonly availability?: string | undefined;
+        readonly unavailable_reason?: string | undefined;
       })
     | null
   >;
@@ -163,10 +217,17 @@ export interface KitModelManager {
     id: string,
     options?: {
       allowDownload?: boolean;
-      signal?: AbortSignal;
+      signal?: AbortSignal | undefined;
       onProgress?(progress: KitModelProgress): void;
     },
   ): Promise<unknown>;
+  /** Models from outside the catalog, as the SDK's `ModelImports`. */
+  readonly imports?: KitModelImports | undefined;
+  /** Command lines that answer with text, as the SDK's `ModelCommandLines`. */
+  readonly commandLines?: KitModelCommandLines | undefined;
+  /** Absent where the models are not this app's to manage. */
+  cancelDownload?(id: string): Promise<unknown>;
+  remove?(id: string): Promise<void>;
 }
 
 /**
@@ -262,6 +323,8 @@ export interface KitSdk {
 export interface KitHost<C extends KitConnection = KitConnection> extends AiHost {
   availableModels(): Promise<AiResult<readonly AiModelDownloadInfo[]>>;
   installModel(modelId: string, onProgress?: (progress: AiProgress) => void): AiModelInstallHandle;
+  /** Absent with `modelDownloads: false`. */
+  readonly library?: ModelLibrary;
   chat(request: AiChatRequest, onEvent: (event: AiChatEvent) => void): AiChatHandle;
   runTurn(request: AiTurnRequest, handlers: AiTurnHandlers): AiTurnHandle;
   /**
@@ -310,14 +373,18 @@ interface ActiveChat {
 }
 
 /** Split text into wire-sized deltas without separating a surrogate pair. */
-function emitDeltas(text: string, emit: (event: { kind: 'delta'; text: string }) => void): void {
+function emitDeltas<K extends 'delta' | 'reasoning' = 'delta'>(
+  text: string,
+  emit: (event: { kind: K; text: string }) => void,
+  kind: K = 'delta' as K,
+): void {
   const limit = AI_WIRE_LIMITS.deltaCharacters;
   let offset = 0;
   while (offset < text.length) {
     let end = Math.min(offset + limit, text.length);
     const last = text.charCodeAt(end - 1);
     if (end < text.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
-    emit({ kind: 'delta', text: text.slice(offset, end) });
+    emit({ kind, text: text.slice(offset, end) });
     offset = end;
   }
 }
@@ -420,6 +487,7 @@ class KitHostService<C extends KitConnection> implements KitHost<C> {
   private preferencesLoaded: Promise<void> | null = null;
   private preferenceUpdates: Promise<void> = Promise.resolve();
   private connection: C | null = null;
+  readonly library?: HostModelLibrary;
   private providerVersion: string | null = null;
   private listed: readonly AiModelInfo[] = [];
   /** What each model in a connection's last listing accepts, by id. */
@@ -472,6 +540,7 @@ class KitHostService<C extends KitConnection> implements KitHost<C> {
     this.errors = createErrorTranslator(options.wording);
     this.policy = options.models ?? {};
     this.downloads = options.modelDownloads !== false;
+    if (this.downloads) this.library = this.createLibrary(options.wording);
     this.maxInstalls = options.maxConcurrentInstalls ?? DEFAULT_MAX_CONCURRENT_INSTALLS;
     this.redetectIntervalMs = options.redetectIntervalMs ?? DEFAULT_REDETECT_INTERVAL_MS;
     this.now = options.now ?? Date.now;
@@ -717,9 +786,28 @@ class KitHostService<C extends KitConnection> implements KitHost<C> {
     }
   }
 
+  private createLibrary(wording: ErrorWording | undefined): HostModelLibrary {
+    return createModelLibrary({
+      policy: this.policy,
+      ...(wording ? { wording } : {}),
+      models: async () => {
+        if (this.connection) return this.connection.models;
+        const { code, message } = this.notConnectedError();
+        throw new AiHostError(code, message);
+      },
+      onReady: async ({ id }) => {
+        const isFirst = !this.listed.some((model) => isModelReady(model) && !model.system);
+        // The first model a person adds is the one they want to use. Later ones they choose.
+        if (isFirst) await this.setPreferences({ model: id });
+        await this.models();
+      },
+    });
+  }
+
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    this.library?.close();
     await this.teardown(false);
     this.listeners.clear();
   }
@@ -1083,6 +1171,11 @@ class KitHostService<C extends KitConnection> implements KitHost<C> {
           sawText = true;
           emitDeltas(text, emit);
         }
+      } else if (event.kind === 'reasoning') {
+        // Thinking is activity, not the answer: it keeps the turn alive, and
+        // the wait for the first text goes on.
+        const text = event.text.replaceAll('\0', '');
+        if (text) emitDeltas(text, emit, 'reasoning');
       } else {
         emit(event);
       }

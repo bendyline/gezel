@@ -5,6 +5,8 @@
 export type { AiHost } from './port/types.js';
 export { aiHostContract } from './testing/contract.js';
 export type { AiHostContractCheck, AiHostContractSubject } from './testing/contract.js';
+export { createFakeModelLibrary, fakeLibraryModel } from './testing/fake-library.js';
+export type { FakeImports, FakeModelLibrary } from './testing/fake-library.js';
 export { createFakeAiHost } from './testing/fake-host.js';
 export type {
   FakeAiHost,

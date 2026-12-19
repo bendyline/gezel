@@ -16,6 +16,7 @@ import type {
   AiKnowledgeCatalog,
   AiKnowledgeState,
 } from '../port/knowledge.js';
+import type { ModelLibrary } from '../port/library.js';
 import { selectModel } from '../port/models.js';
 import type {
   AiError,
@@ -47,6 +48,8 @@ export interface FakeAiHostOptions {
   /** The verification code `connect()` shows before it becomes ready; null skips it. */
   readonly verificationCode?: string | null;
   readonly providerName?: string;
+  /** Such as one from `createFakeModelLibrary`. Absent unless given. */
+  readonly library?: ModelLibrary;
   /** Knowledge catalogs. Absent unless given. */
   readonly knowledge?: FakeKnowledgeOptions;
   /** A chat request's reply. Defaults to "You said: " and the last user message. */
@@ -158,6 +161,7 @@ export function createFakeAiHost(options: FakeAiHostOptions = {}): FakeAiHost {
 
   const host: FakeAiHost = {
     calls,
+    ...(options.library ? { library: options.library } : {}),
     async providerInstalled() {
       calls.push('providerInstalled');
       return options.providerInstalled ?? false;

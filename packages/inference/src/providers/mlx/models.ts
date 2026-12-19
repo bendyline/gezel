@@ -54,7 +54,10 @@ import {
   catalogPayloadFingerprint,
   describeCatalogPayload,
 } from '../../models/catalog-payload-identity.js';
-import { writeImportedModelEntry } from '../../models/imports/entry-store.js';
+import {
+  importedModelsChanged,
+  writeImportedModelEntry,
+} from '../../models/imports/entry-store.js';
 import {
   catalogContextWindow,
   supportedContextWindow,
@@ -529,6 +532,7 @@ export class MlxModelManager {
     // without its derived view would keep a 100+ GiB checkpoint allocated.
     await rm(join(this.viewsRoot, id), { recursive: true, force: true });
     await removeModelDir(join(this.modelsRoot, id), this.modelsRoot);
+    importedModelsChanged();
   }
 
   /**

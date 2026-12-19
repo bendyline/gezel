@@ -37,6 +37,9 @@ export async function appleSystemModel(created: number): Promise<AppModel[]> {
       owned_by: 'apple-foundation-models',
       name: 'Apple Intelligence',
       locality: 'on-device',
+      source: 'system',
+      runs_on: 'this-computer',
+      engine: 'apple-foundation-models',
       availability: status.available ? 'available' : 'unavailable',
       preparation: 'system-settings',
       ...(status.runtime

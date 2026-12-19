@@ -1051,6 +1051,65 @@ describe('ProviderPool', () => {
     expect(pool.queueSummaries().get('mlx')!.taskConcurrency).toBe(3);
   });
 
+  it('engineLoads tells loading, working and idle engines apart, and leaves out stopped ones', async () => {
+    const made: QueueFakeProvider[] = [];
+    let finishBuild = () => {};
+    const pool = new ProviderPool({
+      broker: new CapacityBroker({ budgetBytes: 200 * GB }),
+      builders: {
+        'llama-cpp': async ({ modelId }) => {
+          if (modelId === 'slow') {
+            await new Promise<void>((resolve) => {
+              finishBuild = resolve;
+            });
+          }
+          const provider = new QueueFakeProvider(modelId);
+          made.push(provider);
+          return { provider, residentBytes: 10 * GB };
+        },
+      },
+    });
+    await pool.ensure('llama-cpp', 'a', 0, 10 * GB);
+    const [provider] = made;
+    const setEngine = (engine: object) =>
+      Object.assign(provider!, { engineLifecycleSnapshot: () => engine });
+
+    // The process starts with the first request, and cannot answer it yet.
+    setEngine({ running: false });
+    expect(pool.engineLoads()).toEqual([]);
+    provider!.desc = mkDesc({ running: 1, queuedBackground: 2 });
+    expect(pool.engineLoads()).toMatchObject([{ isLoading: true, running: 1, waiting: 2 }]);
+    setEngine({ running: true, starting: true });
+    expect(pool.engineLoads()).toMatchObject([{ isLoading: true }]);
+
+    provider!.launchedSlots = 4;
+    setEngine({ running: true, pid: 7 });
+    expect(pool.engineLoads()).toEqual([
+      {
+        provider: 'llama-cpp',
+        modelId: 'a',
+        residentBytes: 10 * GB,
+        lifecycle: { running: true, pid: 7 },
+        isLoading: false,
+        running: 1,
+        waiting: 2,
+        slots: 4,
+      },
+    ]);
+
+    const build = pool.ensure('llama-cpp', 'slow', 0, 10 * GB);
+    await vi.waitFor(() => expect(pool.engineLoads()).toHaveLength(2));
+    expect(pool.engineLoads()[1]).toMatchObject({
+      modelId: 'slow',
+      isLoading: true,
+      residentBytes: 0,
+      slots: 0,
+    });
+    finishBuild();
+    await build;
+    expect(pool.engineLoads()).toHaveLength(2);
+  });
+
   it('queueSummaries returns an empty map for an empty pool', () => {
     const broker = new CapacityBroker({ budgetBytes: 64 * GB });
     const pool = new ProviderPool({ broker, builders: {} });

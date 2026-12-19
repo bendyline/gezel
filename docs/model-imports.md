@@ -20,7 +20,9 @@ and the Hub's metadata, and after, by running it.
 ## The flow
 
 The routes live at `/api/model-imports`
-([routes/model-imports.ts](../packages/service/src/http/routes/model-imports.ts)),
+([routes/model-imports.ts](../packages/inference/src/http/routes/model-imports.ts)),
+which the host embedded in an app serves too, for the models it keeps itself
+([0046](decisions/0046-model-library-for-apps.md)), and which are
 proxied in packaged installs to the machine broker's
 `/v1/remote/manage/model-imports`, so the daemon that owns the model store
 answers.

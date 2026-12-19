@@ -126,7 +126,36 @@ export function parseGemmaNativeToolCall(
   const parser = new GemmaNativeBodyParser(inner, braceStart);
   const args = parser.readValue();
   if (!isPlainObject(args)) return null;
-  return { name, arguments: args };
+  const trailing = parser.closedCleanly()
+    ? argumentsAfterExtraBrace(inner.slice(parser.endPos()), args)
+    : null;
+  return { name, arguments: trailing ? { ...args, ...trailing } : args };
+}
+
+/**
+ * The arguments after one closing brace too many. A model that miscounts the
+ * braces of a deep object ends its argument list early:
+ * `{jsonContent:{…}},path:<|"|>x.json<|"|>}`. The parser stopped at the extra
+ * brace and dropped `path` without a word, so the call was refused for a
+ * missing `path` the model had sent (gemma4-26b/31b, Qualla media review,
+ * 2026-12-18). Returns them only when the rest is a complete argument list
+ * through the last brace and repeats no key; otherwise null.
+ */
+function argumentsAfterExtraBrace(
+  tail: string,
+  args: Record<string, unknown>,
+): Record<string, unknown> | null {
+  if (!/^\s*,\s*[a-zA-Z_][a-zA-Z0-9_-]*\s*:/.test(tail)) return null;
+  const text = `{${tail.replace(/^\s*,/, '')}`;
+  const parser = new GemmaNativeBodyParser(text, 0);
+  const extra = parser.readValue();
+  if (!isPlainObject(extra) || !parser.closedCleanly()) return null;
+  const rest = text
+    .slice(parser.endPos())
+    .replace(/<tool_call\|>/, '')
+    .trim();
+  if (rest !== '' || Object.keys(extra).some((key) => Object.hasOwn(args, key))) return null;
+  return extra;
 }
 
 export interface GemmaNativeToolCallSpan extends ParsedGemmaToolCall {
@@ -293,6 +322,9 @@ function lastMisclosedStringBoundary(rest: string): { start: number; end: number
  */
 class GemmaNativeBodyParser {
   private pos: number;
+  /** The closers the enclosing objects and arrays still need, outermost first. */
+  private readonly open: Array<'}' | ']'> = [];
+  private clean = true;
   constructor(
     private readonly text: string,
     startPos: number,
@@ -304,12 +336,17 @@ class GemmaNativeBodyParser {
     return this.pos;
   }
 
+  /** Whether every object, array and string read so far had its own closer. */
+  closedCleanly(): boolean {
+    return this.clean;
+  }
+
   readValue(): unknown {
     this.skipWs();
     const ch = this.text[this.pos];
     if (ch === undefined) return null;
-    if (ch === '{') return this.readObject();
-    if (ch === '[') return this.readArray();
+    if (ch === '{') return this.nested('}', () => this.readObject());
+    if (ch === '[') return this.nested(']', () => this.readArray());
     if (this.text.startsWith('<|"|>', this.pos)) return this.readGemmaString();
     if (ch === '"') return this.readJsonString();
     if (this.text.startsWith('true', this.pos)) {
@@ -326,6 +363,26 @@ class GemmaNativeBodyParser {
     }
     // Number or bare ident-value fallback.
     return this.readBareScalar();
+  }
+
+  private nested<T>(closer: '}' | ']', read: () => T): T {
+    this.open.push(closer);
+    const value = read();
+    this.open.pop();
+    return value;
+  }
+
+  /** Gives back what was read of an object or array that never closed. */
+  private unclosed<T>(value: T): T {
+    this.clean = false;
+    return value;
+  }
+
+  /** Whether these brackets close the innermost open levels, in order, and
+   *  leave the argument object itself open. */
+  private closesOpenLevels(brackets: string): boolean {
+    const levels = this.open.slice(1).reverse();
+    return [...brackets.replace(/\s+/g, '')].every((bracket, i) => bracket === levels[i]);
   }
 
   /** `<|"|>...<|"|>` — content can include any character including
@@ -353,7 +410,7 @@ class GemmaNativeBodyParser {
         return rest.slice(0, boundary.start);
       }
       this.pos = this.text.length;
-      return rest;
+      return this.unclosed(rest);
     }
     const value = this.text.slice(this.pos, end);
     // A value the model closed with plain quotes or backticks and then
@@ -361,11 +418,14 @@ class GemmaNativeBodyParser {
     // this string's closer: `content:<|"|>...</html>""",path:<|"|>x.html<|"|>}`
     // swallowed `""",path:` into content and the call lost its `path`
     // fifteen times in a row (gemma4-12b-q4 invoice child, 2026-09-21).
-    // Cut at the closer run and resume at the comma so the real argument
-    // parses normally.
-    const misclosed = value.match(/(?:"{1,3}|`{1,3})(?=\s*,\s*[a-zA-Z_][a-zA-Z0-9_-]*\s*:\s*$)/);
-    if (misclosed?.index !== undefined) {
-      this.pos += misclosed.index + misclosed[0].length;
+    // Cut at the closer run and resume after it so the real argument parses
+    // normally. A nested value also closes its parents first
+    // (`transcription:<|"|>[illegible]»}}]},path:<|"|>`, gemma4-31b, Qualla
+    // media review, 2026-12-19): those brackets must be the ones open here,
+    // or the run is part of the content.
+    const misclosed = value.match(/("{1,3}|`{1,3}|»)([\s}\]]*),\s*[a-zA-Z_][a-zA-Z0-9_-]*\s*:\s*$/);
+    if (misclosed?.index !== undefined && this.closesOpenLevels(misclosed[2]!)) {
+      this.pos += misclosed.index + misclosed[1]!.length;
       return value.slice(0, misclosed.index);
     }
     this.pos = end + closer.length;
@@ -405,7 +465,7 @@ class GemmaNativeBodyParser {
         this.pos++;
         return out;
       }
-      if (ch === undefined) return out;
+      if (ch === undefined) return this.unclosed(out);
       // Key: bare ident OR Gemma-quoted OR JSON-quoted.
       let key: string;
       if (this.text.startsWith('<|"|>', this.pos)) {
@@ -414,12 +474,12 @@ class GemmaNativeBodyParser {
         key = this.readJsonString();
       } else {
         const m = this.text.slice(this.pos).match(/^([a-zA-Z_][a-zA-Z0-9_-]*)/);
-        if (!m) return out;
+        if (!m) return this.unclosed(out);
         key = m[1]!;
         this.pos += m[0]!.length;
       }
       this.skipWs();
-      if (this.text[this.pos] !== ':') return out;
+      if (this.text[this.pos] !== ':') return this.unclosed(out);
       this.pos++;
       const value = this.readValue();
       out[key] = value;
@@ -432,9 +492,9 @@ class GemmaNativeBodyParser {
         this.pos++;
         return out;
       }
-      return out;
+      return this.unclosed(out);
     }
-    return out;
+    return this.unclosed(out);
   }
 
   private readArray(): unknown[] {
@@ -447,7 +507,7 @@ class GemmaNativeBodyParser {
         this.pos++;
         return out;
       }
-      if (ch === undefined) return out;
+      if (ch === undefined) return this.unclosed(out);
       out.push(this.readValue());
       this.skipWs();
       if (this.text[this.pos] === ',') {
@@ -458,9 +518,9 @@ class GemmaNativeBodyParser {
         this.pos++;
         return out;
       }
-      return out;
+      return this.unclosed(out);
     }
-    return out;
+    return this.unclosed(out);
   }
 
   private readBareScalar(): unknown {

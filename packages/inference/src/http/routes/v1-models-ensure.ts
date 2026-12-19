@@ -33,10 +33,19 @@ const EnsureRequestSchema = z.object({
  *                                             as the polled snapshot's
  *                                             `events[]` entries.
  *
+ *   DELETE /v1/models/ensure/:jobId            Stop it; what it fetched stays, so
+ *                                             a later ensure continues. Only where
+ *                                             the host belongs to the calling app:
+ *                                             elsewhere jobs are shared.
+ *
  * Auth: mounted under `bearerAuth + requireScope('openai')` like the
  * rest of `/v1/*`.
  */
-export function v1ModelsEnsureRoutes(ctx: EngineContext): Hono {
+export function v1ModelsEnsureRoutes(
+  ctx: EngineContext,
+  /** `manage`: this host's models are the calling app's own, so it may stop a download. */
+  options: { manage?: boolean } = {},
+): Hono {
   const app = new Hono();
 
   app.post('/', async (c) => {
@@ -92,6 +101,25 @@ export function v1ModelsEnsureRoutes(ctx: EngineContext): Hono {
       events: snapshot.events,
     });
   });
+
+  if (options.manage) {
+    app.delete('/:jobId', (c) => {
+      const jobId = c.req.param('jobId');
+      if (!ctx.ensureModel.getJob(jobId)) {
+        return c.json(
+          {
+            error: {
+              message: 'job not found',
+              type: 'invalid_request_error',
+              code: 'job_not_found',
+            },
+          },
+          404,
+        );
+      }
+      return c.json({ cancelled: ctx.ensureModel.cancel(jobId) });
+    });
+  }
 
   app.get('/:jobId/events', (c) => {
     const jobId = c.req.param('jobId');

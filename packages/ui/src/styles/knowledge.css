@@ -3,34 +3,60 @@
  * itself, deliberately absent from styles.css, so it ships in the same
  * chunk as the view (the handbook.css precedent).
  *
- * Three panes on one shared surface: catalog + topic rail, document list,
- * reader. The panel's own edges are the only edges — the reader draws no
- * border of its own.
+ * The panes, the topic tree, the listing and the reader are the app kit's
+ * viewer, styled by its own stylesheet. This file gives that viewer gezel's
+ * tokens, and styles what the view adds to it.
  */
 
 .knowledge-view {
-  display: grid;
-  grid-template-columns: minmax(200px, 250px) minmax(220px, 300px) minmax(0, 1fr);
+  --gk-font-size: var(--text-md);
+  --gk-hint-size: var(--text-xs);
+  --gk-small-size: var(--text-2xs);
+  --gk-title-size: var(--text-xl);
+  --gk-text: var(--text);
+  --gk-text-muted: var(--text-muted);
+  --gk-danger: var(--danger-text);
+  --gk-accent: var(--accent-text);
+  --gk-border: var(--border);
+  --gk-radius: var(--radius-md);
+  --gk-surface: var(--bg);
+  --gk-surface-hover: color-mix(in srgb, var(--panel) 70%, transparent);
+  --gk-surface-selected: var(--selected-bg);
   height: 100%;
   overflow: hidden;
 }
 
-.knowledge-nav-back {
-  display: none;
-}
-
-.knowledge-topic-row.knowledge-mobile-all {
-  display: none;
-}
-
-.knowledge-rail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  overflow-y: auto;
-  padding: 1rem 0.75rem 1.5rem;
-  border-right: 1px solid var(--border);
+.knowledge-view .gk-viewer-topics,
+.knowledge-view .gk-viewer-documents {
   background: var(--surface);
+}
+
+.knowledge-view .gk-viewer-list-title {
+  font-family: inherit;
+}
+
+.knowledge-view .gk-viewer button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Beside the view's own buttons, which are gezel's filled default. */
+.knowledge-view .gk-viewer-footer .gk-button {
+  min-height: 0;
+  padding: 0.4rem 0.75rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--action-bg);
+  color: var(--action-ink);
+}
+
+/* A way back is a quiet line of text, not a key. */
+.knowledge-view .gk-viewer-back {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
 }
 
 /* The catalog picker (or, with one catalog, its header) shares a row with the
@@ -148,18 +174,6 @@
   min-width: 0;
 }
 
-.knowledge-rail-search {
-  width: 100%;
-  box-sizing: border-box;
-  margin-top: 0.25rem;
-  padding: 0.45rem 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg);
-  color: var(--text);
-  font-size: var(--text-sm);
-}
-
 .knowledge-catalog-name {
   margin: 0;
   font-size: var(--text-xl);
@@ -189,277 +203,7 @@
   display: none;
 }
 
-.knowledge-topics {
-  list-style: none;
-  margin: 0.25rem 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.knowledge-topics ul {
-  list-style: none;
-  margin: 0;
-  padding-left: 0.9rem;
-}
-
-.knowledge-topic-row {
-  display: flex;
-  width: 100%;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.3rem 0.5rem;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  color: var(--text);
-  font-size: var(--text-sm);
-  text-align: left;
-  cursor: pointer;
-}
-
-/* A topic line is the chevron column plus the row button, and the line —
-   not the button — carries hover and selection, so the highlight spans the
-   chevron the way it does in the file tree. */
-.knowledge-topic-line {
-  display: flex;
-  align-items: stretch;
-  border-radius: var(--radius-md);
-}
-
-.knowledge-topic-line:hover,
-.knowledge-topic-row.knowledge-mobile-all:hover {
-  background: color-mix(in srgb, var(--panel) 70%, transparent);
-}
-
-.knowledge-topic-line--current {
-  background: var(--selected-bg);
-}
-
-.knowledge-topic-line > .knowledge-topic-row {
-  flex: 1;
-  min-width: 0;
-}
-
-.knowledge-topic-toggle + .knowledge-topic-row,
-.knowledge-topic-toggle-spacer + .knowledge-topic-row {
-  padding-left: 0.15rem;
-}
-
-.knowledge-topic-row[aria-current="true"] {
-  font-weight: 600;
-}
-
-.knowledge-topic-toggle,
-.knowledge-topic-toggle-spacer {
-  flex: 0 0 1.25rem;
-}
-
-.knowledge-topic-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.knowledge-topic-toggle:hover {
-  color: var(--text);
-}
-
-.knowledge-topic-toggle:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-.knowledge-topic-toggle svg {
-  transition: transform 0.15s ease;
-}
-
-.knowledge-topic-toggle[aria-expanded="true"] svg {
-  transform: rotate(90deg);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .knowledge-topic-toggle svg {
-    transition: none;
-  }
-}
-
-@media (any-pointer: coarse) {
-  .knowledge-topic-row {
-    min-height: 44px;
-    align-items: center;
-  }
-
-  .knowledge-topic-toggle,
-  .knowledge-topic-toggle-spacer {
-    flex-basis: 44px;
-  }
-}
-
-.knowledge-topic-count {
-  font-size: var(--text-2xs);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/* The column itself never scrolls: the header and the letter index stay put
-   and only .knowledge-list-scroll moves. */
-.knowledge-list {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  border-right: 1px solid var(--border);
-  background: var(--surface);
-}
-
-.knowledge-list-body {
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-/* Rows prepended above the viewport are compensated by hand (the listing
-   restores the scroll offset), so the browser's own anchoring stays off or
-   the two corrections would stack. */
-.knowledge-list-scroll {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-anchor: none;
-}
-
-/* A–Z jump index: plain letters, not keys — it is a ruler down the list's
-   edge, not a choice. Letters share the height they are given and stop
-   growing at a comfortable step, so a tall window does not spread them out. */
-.knowledge-letter-index {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  width: 1.4rem;
-  padding: 0 0 1rem 0.3rem;
-}
-
-.knowledge-letter {
-  flex: 1 1 0;
-  min-height: 0;
-  max-height: 1.3rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--text-muted);
-  font-size: var(--text-2xs);
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.knowledge-letter:hover:not(:disabled) {
-  background: var(--panel);
-  color: var(--text);
-}
-
-.knowledge-letter:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
-.knowledge-letter[aria-current="true"] {
-  color: var(--accent-text);
-}
-
-.knowledge-letter:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-@media (any-pointer: coarse) {
-  .knowledge-letter-index {
-    width: 1.9rem;
-  }
-}
-
-.knowledge-list-header {
-  padding: 1rem 1rem 0.5rem;
-  font-size: var(--text-xs);
-  font-weight: 700;
-  color: var(--text-muted);
-}
-
-.knowledge-doc-list {
-  list-style: none;
-  margin: 0;
-  padding: 0 0.5rem 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.knowledge-doc-row {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  width: 100%;
-  padding: 0.45rem 0.6rem;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-}
-
-.knowledge-doc-row:hover {
-  background: color-mix(in srgb, var(--panel) 70%, transparent);
-}
-
-.knowledge-doc-row[aria-current="true"] {
-  background: var(--selected-bg);
-}
-
-.knowledge-doc-title {
-  font-size: var(--text-md);
-  font-weight: 500;
-}
-
-.knowledge-doc-summary {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-/* A media hit (photo, clip, recording): a thumbnail beside the text for
-   photos, and the kind + matched moment as a muted line under the title. */
-.knowledge-doc-row--media {
-  flex-direction: row;
-  align-items: flex-start;
-  gap: 0.6rem;
-}
-
-.knowledge-doc-text {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-}
-
+/* A photo hit's thumbnail. */
 .knowledge-doc-thumb {
   flex: none;
   width: 3rem;
@@ -470,44 +214,9 @@
   background: var(--panel);
 }
 
-.knowledge-doc-media {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.knowledge-list-more {
-  display: block;
-  margin: 0.25rem 1rem 1rem;
-}
-
-.knowledge-list-more--before {
-  margin: 0 1rem 0.5rem;
-}
-
-.knowledge-reader {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow-y: auto;
-}
-
-.knowledge-reader-header {
-  padding: 1.25rem 1.5rem 0;
-}
-
-.knowledge-reader-header h2 {
-  margin: 0 0 0.25rem;
-}
-
-.knowledge-reader-meta {
-  margin: 0;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
 /* The photo, clip or recording a media search hit opened, above the article. */
 .knowledge-reader-media {
-  margin: 0.75rem 1.5rem 0;
+  margin: 0;
   padding: 0.75rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -527,29 +236,6 @@
   margin-top: 0.5rem;
 }
 
-.knowledge-reader-body {
-  flex: 1;
-  padding: 0.5rem 1.5rem 1rem;
-  min-width: 0;
-}
-
-.knowledge-reader-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 1.5rem 1rem;
-  border-top: 1px solid var(--border);
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-}
-
-.knowledge-reader-footer .knowledge-footer-actions {
-  display: flex;
-  gap: 0.5rem;
-  margin-left: auto;
-}
-
 .knowledge-empty {
   display: flex;
   flex-direction: column;
@@ -559,76 +245,4 @@
   height: 100%;
   padding: 2rem;
   text-align: center;
-}
-
-@media (max-width: 1100px) {
-  .knowledge-view {
-    grid-template-columns: minmax(180px, 230px) minmax(0, 1fr);
-  }
-
-  .knowledge-list,
-  .knowledge-reader {
-    grid-column: 2;
-    grid-row: 1;
-    min-width: 0;
-  }
-
-  .knowledge-view--reader .knowledge-list,
-  .knowledge-view:not(.knowledge-view--reader) .knowledge-reader {
-    display: none;
-  }
-
-  .knowledge-nav-back {
-    display: block;
-    align-self: flex-start;
-    margin: 0.75rem 1rem 0;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-    cursor: pointer;
-  }
-
-  .knowledge-mobile-topics {
-    display: none;
-  }
-}
-
-@media (max-width: 650px) {
-  .knowledge-view {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .knowledge-rail,
-  .knowledge-list,
-  .knowledge-reader {
-    grid-column: 1;
-    grid-row: 1;
-    border-right: 0;
-  }
-
-  .knowledge-view--topics .knowledge-list,
-  .knowledge-view--topics .knowledge-reader,
-  .knowledge-view--list .knowledge-rail,
-  .knowledge-view--list .knowledge-reader,
-  .knowledge-view--reader .knowledge-rail,
-  .knowledge-view--reader .knowledge-list {
-    display: none;
-  }
-
-  .knowledge-mobile-topics {
-    display: block;
-  }
-
-  .knowledge-topic-row.knowledge-mobile-all {
-    display: flex;
-  }
-
-  .knowledge-reader-header,
-  .knowledge-reader-body,
-  .knowledge-reader-footer {
-    padding-left: 1rem;
-    padding-right: 1rem;
-  }
 }

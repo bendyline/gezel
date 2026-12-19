@@ -5,9 +5,10 @@ import {
   createEnsureModelOrchestrator,
   parseQualifiedModelId,
 } from '@bendyline/gezel-inference/internal/models/ensure';
+import { ReadOnlyModelError } from '@bendyline/gezel-inference/internal/models/storage-roots';
 import type { LlamaCppModelManager } from '@bendyline/gezel-inference/internal/providers/llama-cpp/index';
 import type { MlxModelManager } from '@bendyline/gezel-inference/internal/providers/mlx/index';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 /**
  * Build a tiny stub catalog that responds to chat-model lookups from a
@@ -390,5 +391,126 @@ describe('EnsureModelOrchestrator — job lifecycle', () => {
     await new Promise((r) => setTimeout(r, 30));
     const second = await o.ensure('llama-cpp:rerun-model');
     expect(second.jobId).not.toBe(first.jobId);
+  });
+});
+
+describe('EnsureModelOrchestrator — managing what is here', () => {
+  /** A manager whose install yields one event and then waits. */
+  function heldManager(state: { installed?: string[]; incomplete?: object[]; shared?: string[] }) {
+    const deleted: string[] = [];
+    let unwound = 0;
+    const active = new Map<string, object>();
+    const manager = {
+      resolveModel: async (id: string) =>
+        state.installed?.includes(id) || state.shared?.includes(id) ? { id } : null,
+      listInstalled: async () =>
+        [...(state.installed ?? []), ...(state.shared ?? [])].map((id) => ({
+          id,
+          approxSizeBytes: 100,
+          quantization: 'Q4_K_M',
+          readOnly: state.shared?.includes(id) ?? false,
+        })),
+      listIncomplete: async () => state.incomplete ?? [],
+      getActiveInstalls: () => [...active.values()],
+      delete: async (id: string) => {
+        if (state.shared?.includes(id)) throw new ReadOnlyModelError(id);
+        deleted.push(id);
+      },
+      install: async function* (id: string) {
+        active.set(id, { catalogId: id, bytesWritten: 40, totalBytes: 100, phase: 'downloading' });
+        try {
+          for (;;) {
+            yield { type: 'progress', bytesWritten: 40, totalBytes: 100 };
+            await new Promise((resolve) => setTimeout(resolve, 2));
+          }
+        } finally {
+          unwound += 1;
+          active.delete(id);
+        }
+      },
+    } as unknown as LlamaCppModelManager;
+    return { manager, deleted, unwound: () => unwound };
+  }
+  const build = (held: ReturnType<typeof heldManager>) => {
+    const none = heldManager({});
+    return createEnsureModelOrchestrator({
+      llamaCpp: held.manager,
+      ds4: none.manager,
+      mlx: none.manager as unknown as MlxModelManager,
+      catalog: stubCatalog({ big: { llamaCpp: { url: 'x' } } }),
+    });
+  };
+
+  it('cancels a job, unwinds the install and tells whoever watches', async () => {
+    const held = heldManager({});
+    const o = await build(held);
+    const { jobId } = await o.ensure('llama-cpp:big');
+    const seen: EnsureEvent[] = [];
+    o.subscribeJob(jobId!, (event) => seen.push(event));
+    await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
+    expect(await o.downloads()).toEqual([
+      {
+        modelId: 'llama-cpp:big',
+        state: 'downloading',
+        bytesWritten: 40,
+        totalBytes: 100,
+        jobId,
+      },
+    ]);
+    expect(o.cancel(jobId!)).toBe(true);
+    await vi.waitFor(() => expect(o.getJob(jobId!)?.status).toBe('error'));
+    expect(seen.at(-1)).toMatchObject({ type: 'error', error: 'install cancelled' });
+    expect(held.unwound()).toBe(1);
+    expect(o.cancel(jobId!)).toBe(false);
+    expect(await o.downloads()).toEqual([]);
+  });
+
+  it('lists what a cut-off download left as paused, when it can continue', async () => {
+    const o = await build(
+      heldManager({
+        incomplete: [
+          { id: 'big', bytes: 70, resumable: true },
+          { id: 'gone-from-catalog', bytes: 5, resumable: false },
+        ],
+      }),
+    );
+    expect(await o.downloads()).toEqual([
+      { modelId: 'llama-cpp:big', state: 'paused', bytesWritten: 70 },
+    ]);
+  });
+
+  it('says what each installed model takes, and which it only reads', async () => {
+    const o = await build(heldManager({ installed: ['mine'], shared: ['theirs'] }));
+    expect(await o.installed()).toEqual([
+      { modelId: 'llama-cpp:mine', sizeBytes: 100, quantization: 'Q4_K_M', shared: false },
+      { modelId: 'llama-cpp:theirs', sizeBytes: 100, quantization: 'Q4_K_M', shared: true },
+    ]);
+  });
+
+  it('removes a model and a paused download, and stops a running one first', async () => {
+    const held = heldManager({
+      installed: ['mine'],
+      incomplete: [{ id: 'half', bytes: 1, resumable: true }],
+    });
+    const o = await build(held);
+    await o.remove('llama-cpp:mine');
+    await o.remove('llama-cpp:half');
+    expect(held.deleted).toEqual(['mine', 'half']);
+    await o.ensure('llama-cpp:big');
+    // Stopped before anything reached the disk. It is gone, so that is no error.
+    await o.remove('llama-cpp:big');
+    expect(held.unwound()).toBe(1);
+    expect(await o.downloads()).not.toContainEqual(
+      expect.objectContaining({ modelId: 'llama-cpp:big' }),
+    );
+  });
+
+  it('refuses a model of another store, and one that is not here', async () => {
+    const held = heldManager({ shared: ['theirs'] });
+    const o = await build(held);
+    await expect(o.remove('llama-cpp:theirs')).rejects.toMatchObject({ code: 'shared_model' });
+    await expect(o.remove('llama-cpp:nothing')).rejects.toMatchObject({ code: 'unknown_model' });
+    await expect(o.remove('nothing')).rejects.toMatchObject({ code: 'ambiguous_model' });
+    expect(held.deleted).toEqual([]);
   });
 });

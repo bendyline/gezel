@@ -5,7 +5,11 @@ The engineering contract for `@bendyline/gezel-app-kit`. Its
 what is promised and why it is shaped the way it is.
 
 **Preview.** The surface may change between minor versions until DocBlocks
-ships on it. DocBlocks' desktop runs on it today through a local link.
+ships on it. DocBlocks pins the published kit: its React package and desktop
+run on it, and its core package (`@bendyline/docblocks`) re-exports the port's
+types, limits and parsers as its own. A change to the port's names, shapes or
+what a parser accepts is therefore also a change to DocBlocks' published API;
+DocBlocks' own tests of those parsers catch it when the pin moves.
 
 ## What it is for
 
@@ -19,7 +23,9 @@ kit is that code extracted so the next app starts with it.
 It is not Gezel's own UI. Gezel's React components read the product API and
 share one query cache, event bus and stylesheet; they are built together with
 the daemon and are not a library. The kit's components are small, new, and
-talk only to the port below.
+talk only to the port below. Three take a source of their own instead:
+`KnowledgeCatalogViewer` reads a catalog, which needs no AI, and `EnginePill`
+and `ModelLibraryView` also serve apps that talk to models without the port.
 
 ## The layers
 
@@ -28,7 +34,7 @@ talk only to the port below.
 | `.` | `AiHost` and its types, `AI_WIRE_LIMITS`, the wire parsers, `selectModel`, `chatOnce`, the catalog reference tools, citation helpers | Anywhere |
 | `./host` | `createKitHost`: an `AiHost` over the connections an app's `KitConnector` makes; `buildChatCompletionBody` | Electron main, a Capacitor webview |
 | `./electron-main`, `./electron-preload` | `registerAiHostIpc` and `createAiHostBridge`: an `AiHost` across Electron IPC | Electron |
-| `./react` | `AiProvider`, `useAiSettings`, `AiSettings` and its pieces, `KnowledgeCatalogs`, `KnowledgeSources`, `useChatSession`, `Chat` and its pieces, `GenerationStatus`, `useAiKnowledge`, labels | A renderer |
+| `./react` | `AiProvider`, `useAiSettings`, `AiSettings` and its pieces, `KnowledgeCatalogs`, `KnowledgeCatalogViewer`, `KnowledgeSources`, `useChatSession`, `Chat` and its pieces, `GenerationStatus`, `EnginePill`, `useAiKnowledge`, labels | A renderer |
 | `./testing` | `createFakeAiHost`, `aiHostContract` | Tests |
 
 **The port is the seam.** An app's interface talks only to `AiHost`. Its shape
@@ -47,6 +53,12 @@ one SDK function, `knowledgeContext`, which it loads from
 needed by `./host` only, and never bundled into the kit. Electron's
 `ipcMain`, `ipcRenderer` and `webContents` are typed structurally for the few
 members the bridge uses. React is an optional peer, needed by `./react` only.
+
+**It loads from CommonJS too.** The kit is ESM, but unlike Gezel's other
+packages every code entry also has a `default` condition, so `require()` works
+(Node loads the ESM) and so do tools that compile ESM to CommonJS. An Electron
+main or preload is often CommonJS, and DocBlocks' core re-exports the port: with
+`import` alone, its CommonJS consumers could no longer resolve the kit.
 
 ## Rules the host keeps
 
@@ -140,7 +152,43 @@ where the host and model can, with the person's catalogs found first and
 offered as numbered passages and readable articles, and as a plain chat
 otherwise. Conversations persist through a `ChatStore` the app supplies;
 `createMemoryChatStore` keeps them for the life of the page. `Chat`,
-`ChatTranscript`, `ChatComposer` and `ChatList` draw it.
+`ChatTranscript`, `ChatComposer` and `ChatList` draw it; `ChatPicker` is the
+list in one line, with New and Delete, for a pane with no room for a list. The
+history a turn sends is cut to what the port takes (`fitHistory`).
+
+An app whose tools must not run in the page passes a `ChatRunner` in place of
+a host ([0044](decisions/0044-chat-runner-in-app-kit.md)). The runner starts a
+turn from the conversation id, the text and its attachments, reports text,
+steps, progress and data of its own, and can stop a turn, leave it running, or
+`join` one that runs. The session then sends no history and runs no tools.
+
+A turn's `delta` is only what a person should read: a tool call a model
+writes as text never reaches it, and what the model thinks arrives apart, as
+`reasoning` ([0045](decisions/0045-app-turns-stream-the-reply.md)). The
+transcript draws a turn's `parts` in the order they came: thoughts in a
+closed block that shows the latest line while the model thinks and how many
+words it thought once it has moved on (`thoughtWords`, counted by the
+browser's word segmenter, so it holds across languages), text through
+`renderText` (or else `renderAnswer`), and tool calls. A turn without parts
+draws its answer and steps as before.
+
+The transcript lists each turn's steps, opened from their count, which names
+each kind of call once by its `label` (else its tool's name), and takes
+`renderStep` and `renderTurnFooter`. When steps failed, the closed line says
+how many (`stepsFailed`), and a failed step shows its `error` under its line.
+Opened, a step shows its arguments as named `fields` when the app gives them,
+such as a note and the files it is about, or else its `detail`. Thoughts and
+steps fold behind a triangle. `assistantName` names who answered a turn, such as its model, and
+reads as a label once something is under it. A question shows when it was
+sent (`askedAt`, which a session sets) in its corner, as `formatTime` writes
+it: by default the time, and the date unless it is today.
+
+The composer is one frame: an app's `header`, such as a `ChatPicker`, on a
+tint of its own, then attachments, the text, an `accessory`, and icon buttons
+to attach, send and stop, named for screen readers by their labels. While the
+person writes, the frame shows focus inside its edge. It passes dropped
+`File`s to `onDropFiles`: the kit opens no picker and reads no file. Opening a picker, reading a file, and
+deciding what may be attached stay with the app.
 
 ## Interface
 
@@ -154,8 +202,39 @@ A download outlives the component that started it: `modelDownloadsFor(host)`
 keeps one session per host for the life of the page, so closing Settings
 neither stops it nor loses its progress.
 
-Every string is in a labels object (`AiKitLabels`, `KnowledgeLabels`,
-`ChatLabels`, `GenerationLabels`), with American English defaults that name
+`ModelLibraryView` shows the models that are here or on their way, and opens
+`AddModelDialog` for the rest ([0046](decisions/0046-model-library-for-apps.md)).
+Both take a `ModelLibrary`, and need no `<AiProvider>`. `createModelLibrary` in
+`./host` makes one from the SDK's model manager, `createKitHost` offers it as
+`AiHost.library`, and the Electron bridge carries it. `<AiSettings models="simple">`
+draws it in place of `ModelPicker` and `ModelDownloads`. In `simple` mode each
+model appears once, without engines or quantizations; `advanced` offers every
+version. The first model a person adds becomes the one in use; after that they
+choose. The model in use cannot be removed.
+
+With `commandLines: true`, `createModelLibrary` also offers models of Claude
+Code and Codex ([0047](decisions/0047-command-lines-as-text-only-models.md)),
+in a tab of the advanced dialog. The connection has to be made with
+`host.commandLines`. Opening the tab starts those programs. Their models say
+`runsOn: 'cloud'` and name the `company` that gets the questions, so an app can
+ask before it uses one: in `onChoose`, and in `onReady`, where it should not
+choose such a model by itself. The Electron bridge does not carry this yet.
+
+`KnowledgeCatalogViewer` browses, searches and reads one catalog
+([0041](decisions/0041-catalog-viewer-in-app-kit.md)). It needs no
+`<AiProvider>`. The app supplies a `KnowledgeCatalogSource`, draws the article
+and holds the open document. Document ids can come from a link in an article,
+so a source must check them. The viewer follows `knowledge:` links and leaves
+every other link to the app's renderer.
+
+`EnginePill` shows what the app's own models do and the memory they hold
+([0043](decisions/0043-engine-pill-in-app-kit.md)). Its `read` is asked every
+five seconds, and every two while a model works or the panel is open, never
+twice at once and not while the page is hidden. So `read` must not start
+anything. Null draws nothing.
+
+Every string is in a labels object (`AiKitLabels`, `ModelLibraryLabels`, `KnowledgeLabels`,
+`KnowledgeViewerLabels`, `ChatLabels`, `GenerationLabels`, `EnginePillLabels`), with American English defaults that name
 the app through `appName` and never name a provider on their own. The
 add-catalog dialog is a render prop, so an app can draw it with its own
 dialog stack; the default is a native `<dialog>`. Measured scores

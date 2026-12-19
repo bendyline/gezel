@@ -257,6 +257,52 @@ await main();
       ),
     ).toEqual([]);
   });
+
+  it('errors on a name a letter from one the script declares, naming the one it meant', () => {
+    const diags = runtimeCompat(
+      `${VALID}\nconst failures: string[] = [];\ngeel.output({ ok: failures.length === 0 });\n`,
+    );
+    expect(diags).toEqual([
+      expect.objectContaining({
+        severity: 'error',
+        message: expect.stringMatching(/`geel` is never declared.*Did you mean `gezel`\?$/),
+        line: 13,
+        column: 1,
+      }),
+    ]);
+  });
+
+  it('reports each misspelling once, and catches swapped letters and local names', () => {
+    const diags = runtimeCompat(
+      `${VALID}\nconst failures: string[] = [];\nfailrues.push('a');\nfailrues.push('b');\ngzeel.output({ ok: false });\n`,
+    );
+    expect(diags.map((d) => d.message)).toEqual([
+      expect.stringContaining('Did you mean `failures`?'),
+      expect.stringContaining('Did you mean `gezel`?'),
+    ]);
+  });
+
+  it('leaves alone globals, typeof guards, property names, destructuring and types', () => {
+    expect(
+      runtimeCompat(
+        `${VALID}
+type Report = { totals: number };
+const report: Report = { totals: 1 };
+const { totals: total, ...rest } = report;
+const fetched = await fetch('https://example.com');
+console.log(JSON.stringify({ report, total, rest, fetched, totalz: 2 }), report.totals);
+if (typeof gezell !== 'undefined') console.log('never');
+class Counter { count = 0; counts() { return this.count; } }
+label: for (const x of [1]) { if (x) break label; }
+console.log(import.meta.url, new Counter().counts());
+`,
+      ),
+    ).toEqual([]);
+  });
+
+  it('says nothing about an undeclared name unlike any declared one', () => {
+    expect(runtimeCompat(`${VALID}\nsomeHostGlobal.run();\n`)).toEqual([]);
+  });
 });
 
 describe('validateCraftbookScripts', () => {
@@ -297,6 +343,55 @@ describe('craftbookScriptErrors', () => {
 
   it('returns nothing for a clean map', () => {
     expect(craftbookScriptErrors({ sample: VALID })).toEqual([]);
+  });
+
+  it('quotes the line a syntax error points at', () => {
+    const broken = `${VALID}\nge zel.output({ ok: true });\n`;
+    const brokenLine = broken.split('\n').indexOf('ge zel.output({ ok: true });') + 1;
+    const errors = craftbookScriptErrors({ sample: broken });
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors[0]).toContain(`(line ${brokenLine}:`);
+    expect(errors[0]).toContain(`Line ${brokenLine} reads: ge zel.output({ ok: true });`);
+  });
+
+  it('refuses SDK names imported from the entry point that does not export them', () => {
+    const gate = `import { defineScript, gateResult, gezel } from '@bendyline/gezel-sdk/checks';
+
+export const meta = defineScript({
+  name: 'sample',
+  description: 'A perfectly fine sample script.',
+  kind: 'gate',
+  requires: [],
+});
+
+gezel.output(gateResult(true, 'ok'));
+`;
+    const errors = craftbookScriptErrors({ sample: gate });
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toContain("'@bendyline/gezel-sdk/checks' does not export `defineScript`");
+    expect(errors[1]).toContain('does not export `gezel`');
+    expect(errors[0]).toContain('Line 1 reads: import { defineScript, gateResult, gezel }');
+
+    const fromRoot = gate.replace(
+      "import { defineScript, gateResult, gezel } from '@bendyline/gezel-sdk/checks';",
+      "import { defineScript, gateResult, gezel } from '@bendyline/gezel-sdk';",
+    );
+    const [rootError, ...rest] = craftbookScriptErrors({ sample: fromRoot });
+    expect(rest).toEqual([]);
+    expect(rootError).toContain("'@bendyline/gezel-sdk' does not export `gateResult`");
+
+    const split = gate.replace(
+      "import { defineScript, gateResult, gezel } from '@bendyline/gezel-sdk/checks';",
+      "import { defineScript, gezel } from '@bendyline/gezel-sdk';\nimport { gateResult, type GateScriptResult } from '@bendyline/gezel-sdk/checks';",
+    );
+    expect(craftbookScriptErrors({ sample: split })).toEqual([]);
+  });
+
+  it('caps a long quoted line', () => {
+    const long = `${VALID}\nge zel.output(${'x'.repeat(400)});\n`;
+    const [first] = craftbookScriptErrors({ sample: long });
+    expect(first).toMatch(/reads: ge zel\.output\(x+…$/);
+    expect(first!.length).toBeLessThan(400);
   });
 });
 

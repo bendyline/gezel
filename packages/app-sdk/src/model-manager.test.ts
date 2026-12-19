@@ -158,3 +158,35 @@ describe('embedding model management', () => {
     await manager.close();
   });
 });
+
+it('prepares several models at once only where the adapter can, and never one twice', async () => {
+  const finish: Array<() => void> = [];
+  let ready = false;
+  const adapter = {
+    cancellation: 'observation' as const,
+    list: async () =>
+      ['a', 'b'].map((id) => ({
+        ...model,
+        id,
+        availability: ready ? ('available' as const) : ('download-required' as const),
+      })),
+    prepare: (id: string) => new Promise<string>((resolve) => finish.push(() => resolve(id))),
+  };
+  for (const preparesSeveral of [false, true]) {
+    ready = false;
+    finish.length = 0;
+    const manager = createModelManager({ ...adapter, preparesSeveral });
+    const options = { allowDownload: true };
+    const first = manager.prepare('a', options);
+    const second = manager.prepare('b', options);
+    void second.catch(() => {});
+    await expect(manager.prepare('a', options)).rejects.toMatchObject({ code: 'busy' });
+    await vi.waitFor(() => expect(finish).toHaveLength(preparesSeveral ? 2 : 1));
+    ready = true;
+    for (const end of finish) end();
+    await first;
+    if (preparesSeveral) await expect(second).resolves.toMatchObject({ id: 'b' });
+    else await expect(second).rejects.toMatchObject({ code: 'busy' });
+    await manager.close();
+  }
+});

@@ -185,6 +185,7 @@ import {
   MlxToolCallAccumulator,
   callableRequestToolNames,
   chatCompletionToolName,
+  describeMissingRequiredToolArgs,
   externalToolsAsChatCompletions,
   missingTopLevelRequiredToolArgs,
   toChatCompletionsTools,
@@ -3488,7 +3489,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             if (missingRequired.length > 0) {
               // Do not send a call that the advertised schema proves cannot
               // pass validation, however it was parsed.
-              output = `ERROR: ${call.function.name} was not executed because its arguments are missing required fields: ${missingRequired.join(', ')}. Retry the call with all declared required fields.`;
+              output = describeMissingRequiredToolArgs(call.function.name, missingRequired, args);
             } else {
               try {
                 const budgetChars = computeToolBudgetChars(

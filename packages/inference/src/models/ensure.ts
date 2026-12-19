@@ -4,6 +4,7 @@ import type { CatalogService } from '@bendyline/gezel-catalog';
 import { currentLlamaCppBackend } from '../providers/llama-cpp/backend-health.js';
 import type { LlamaCppModelManager } from '../providers/llama-cpp/index.js';
 import type { MlxModelManager } from '../providers/mlx/index.js';
+import { ReadOnlyModelError } from './storage-roots.js';
 
 /**
  * Backends `/v1/models/ensure` understands today. Ollama is intentionally
@@ -59,6 +60,26 @@ export interface JobSnapshot {
   events: EnsureEvent[];
 }
 
+/** A catalog download that runs, or that stopped with bytes on disk. */
+export interface ModelDownload {
+  modelId: string;
+  state: 'downloading' | 'verifying' | 'paused';
+  bytesWritten: number;
+  /** Unknown for a paused one: the catalog has its size. */
+  totalBytes?: number;
+  /** Absent when something other than this orchestrator started it. */
+  jobId?: string;
+}
+
+/** What a listing says about a model that is on this computer. */
+export interface ModelOnDisk {
+  modelId: string;
+  sizeBytes: number;
+  quantization?: string;
+  /** Read from another store, so it is not removed here. */
+  shared: boolean;
+}
+
 export interface EnsureModelOrchestrator {
   /**
    * Idempotent: if the model is already installed, returns immediately
@@ -72,6 +93,19 @@ export interface EnsureModelOrchestrator {
   ensure(qualifiedModelId: string): Promise<EnsureModelResult>;
   getJob(jobId: string): JobSnapshot | null;
   subscribeJob(jobId: string, listener: (event: EnsureEvent) => void): () => void;
+  /**
+   * Stop a running job. What it fetched stays on disk, so a later `ensure`
+   * continues there. False when no such job runs.
+   */
+  cancel(jobId: string): boolean;
+  /**
+   * Every chat-model download of this host, whoever started it. One that was
+   * cut off is `paused`: nothing continues it until somebody asks.
+   */
+  downloads(): Promise<ModelDownload[]>;
+  installed(): Promise<ModelOnDisk[]>;
+  /** Delete a model's files, or what a paused download left. Stops its job first. */
+  remove(qualifiedModelId: string): Promise<void>;
 }
 
 /**
@@ -83,7 +117,9 @@ export class KnownEnsureError extends Error {
     | 'unknown_model'
     | 'unsupported_backend'
     | 'no_source_for_backend'
-    | 'ambiguous_model';
+    | 'ambiguous_model'
+    | 'shared_model'
+    | 'model_busy';
   constructor(code: KnownEnsureError['code'], message: string) {
     super(message);
     this.name = 'KnownEnsureError';
@@ -118,7 +154,13 @@ interface ActiveJob {
   startedAt: number;
   events: EnsureEvent[];
   listeners: Set<(event: EnsureEvent) => void>;
+  /** Ends the install generator at its next event, which runs its cleanup. */
+  stop: () => void;
+  cancelled: boolean;
+  settled: Promise<void>;
 }
+
+const BACKENDS = ['llama-cpp', 'mlx', 'ds4'] as const satisfies readonly EnsureBackend[];
 
 const RECENT_EVENT_CAP = 64;
 
@@ -166,12 +208,21 @@ export async function createEnsureModelOrchestrator(
     }
   }
 
+  const managerOf = (backend: EnsureBackend) =>
+    backend === 'llama-cpp' ? opts.llamaCpp : backend === 'ds4' ? opts.ds4 : opts.mlx;
+
   async function isInstalled(backend: EnsureBackend, catalogId: string): Promise<boolean> {
-    const manager =
-      backend === 'llama-cpp' ? opts.llamaCpp : backend === 'ds4' ? opts.ds4 : opts.mlx;
-    const model = await manager.resolveModel(catalogId).catch(() => null);
+    const model = await managerOf(backend)
+      .resolveModel(catalogId)
+      .catch(() => null);
     return model !== null;
   }
+
+  const ambiguous = (id: string) =>
+    new KnownEnsureError(
+      'ambiguous_model',
+      `Expected "<backend>:<catalogId>" — got "${id}". Call /v1/models for the catalog.`,
+    );
 
   async function startJob(
     qualifiedModelId: string,
@@ -179,6 +230,7 @@ export async function createEnsureModelOrchestrator(
     catalogId: string,
   ): Promise<string> {
     const jobId = randomUUID();
+    let settle: () => void = () => {};
     const job: ActiveJob = {
       jobId,
       modelId: qualifiedModelId,
@@ -186,6 +238,11 @@ export async function createEnsureModelOrchestrator(
       startedAt: Date.now(),
       events: [],
       listeners: new Set(),
+      stop: () => {},
+      cancelled: false,
+      settled: new Promise<void>((resolve) => {
+        settle = resolve;
+      }),
     };
     jobsByModel.set(qualifiedModelId, job);
     jobsById.set(jobId, job);
@@ -199,34 +256,38 @@ export async function createEnsureModelOrchestrator(
       // Host owns its own errors; a throw here must not abort the job.
     }
 
-    const manager =
-      backend === 'llama-cpp' ? opts.llamaCpp : backend === 'ds4' ? opts.ds4 : opts.mlx;
-    const iter = manager.install(catalogId);
+    const iter: AsyncIterator<object> = managerOf(backend)
+      .install(catalogId)
+      [Symbol.asyncIterator]();
+    job.stop = () => {
+      job.cancelled = true;
+      void iter.return?.(undefined);
+    };
 
     // Drive the install loop in the background. Subscribers get every
     // event via `emit`; the job's terminal status is set on the last
     // event of either backend's contract (`done` or `error`).
     void (async () => {
       try {
-        for await (const ev of iter) {
-          const enriched = { ...ev, jobId, modelId: qualifiedModelId } as EnsureEvent;
-          emit(job, enriched);
-          if (ev.type === 'done') {
-            job.status = 'done';
-          } else if (ev.type === 'error') {
-            job.status = 'error';
-          }
+        for (;;) {
+          const next = await iter.next();
+          if (next.done) break;
+          const event = { ...next.value, jobId, modelId: qualifiedModelId } as EnsureEvent;
+          if (event.type === 'done') job.status = 'done';
+          else if (event.type === 'error') job.status = 'error';
+          emit(job, event);
         }
-        // Defensive: if the iterable closes without emitting a terminal
-        // event, surface a synthetic error so subscribers see a final
-        // state instead of waiting forever.
+        // A cancelled install ends without a last event, as would one with a
+        // defect. Either way subscribers must not wait for one that never comes.
         if (job.status === 'running') {
           job.status = 'error';
           emit(job, {
             type: 'error',
             jobId,
             modelId: qualifiedModelId,
-            error: 'install loop closed without a terminal event',
+            error: job.cancelled
+              ? 'install cancelled'
+              : 'install loop closed without a terminal event',
           });
         }
       } catch (err) {
@@ -246,6 +307,7 @@ export async function createEnsureModelOrchestrator(
         // Keep the completed job in `jobsById` for ~10 minutes so SSE
         // reconnects + late status checks still find it.
         setTimeout(() => jobsById.delete(jobId), 10 * 60_000).unref?.();
+        settle();
       }
     })();
 
@@ -255,12 +317,7 @@ export async function createEnsureModelOrchestrator(
   return {
     async ensure(qualifiedModelId: string): Promise<EnsureModelResult> {
       const parsed = parseQualifiedModelId(qualifiedModelId);
-      if (!parsed) {
-        throw new KnownEnsureError(
-          'ambiguous_model',
-          `Expected "<backend>:<catalogId>" — got "${qualifiedModelId}". Call /v1/models for the catalog.`,
-        );
-      }
+      if (!parsed) throw ambiguous(qualifiedModelId);
       const { backend, catalogId } = parsed;
 
       // Catalog validation: confirm the model exists and has a source
@@ -343,6 +400,94 @@ export async function createEnsureModelOrchestrator(
       return () => {
         job.listeners.delete(listener);
       };
+    },
+
+    cancel(jobId: string): boolean {
+      const job = jobsById.get(jobId);
+      if (!job || job.status !== 'running') return false;
+      job.stop();
+      return true;
+    },
+
+    async downloads(): Promise<ModelDownload[]> {
+      const found = new Map<string, ModelDownload>();
+      for (const backend of BACKENDS) {
+        for (const row of await managerOf(backend)
+          .listIncomplete()
+          .catch(() => [])) {
+          const modelId = `${backend}:${row.id}`;
+          // Without a catalog entry there is nothing to continue from.
+          if (!row.resumable) continue;
+          found.set(modelId, { modelId, state: 'paused', bytesWritten: row.bytes });
+        }
+        for (const active of managerOf(backend).getActiveInstalls()) {
+          const modelId = `${backend}:${active.catalogId}`;
+          found.set(modelId, {
+            modelId,
+            state: active.phase === 'downloading' ? 'downloading' : 'verifying',
+            bytesWritten: active.bytesWritten,
+            ...(active.totalBytes > 0 ? { totalBytes: active.totalBytes } : {}),
+          });
+        }
+      }
+      // A job the manager has not taken up yet is a download all the same.
+      for (const [modelId, { jobId }] of jobsByModel) {
+        const known = found.get(modelId);
+        found.set(modelId, {
+          ...(known ?? { modelId, bytesWritten: 0 }),
+          state: known && known.state !== 'paused' ? known.state : 'downloading',
+          jobId,
+        });
+      }
+      return [...found.values()];
+    },
+
+    async installed(): Promise<ModelOnDisk[]> {
+      const lists = await Promise.all(
+        BACKENDS.map(async (backend) => {
+          const models = await managerOf(backend)
+            .listInstalled()
+            .catch(() => []);
+          return models.map<ModelOnDisk>((model) => ({
+            modelId: `${backend}:${model.id}`,
+            sizeBytes: model.approxSizeBytes,
+            ...(model.quantization ? { quantization: model.quantization } : {}),
+            shared: model.readOnly === true,
+          }));
+        }),
+      );
+      return lists.flat();
+    },
+
+    async remove(qualifiedModelId: string): Promise<void> {
+      const parsed = parseQualifiedModelId(qualifiedModelId);
+      if (!parsed) throw ambiguous(qualifiedModelId);
+      const { backend, catalogId } = parsed;
+      const manager = managerOf(backend);
+      const job = jobsByModel.get(qualifiedModelId);
+      if (job) {
+        job.stop();
+        await job.settled;
+      }
+      if (manager.getActiveInstalls().some((active) => active.catalogId === catalogId)) {
+        throw new KnownEnsureError('model_busy', `"${catalogId}" is being downloaded`);
+      }
+      const isHere =
+        // Stopped so early that nothing had reached the disk, which is as good as removed.
+        job !== undefined ||
+        (await isInstalled(backend, catalogId)) ||
+        (await manager.listIncomplete()).some((row) => row.id === catalogId);
+      if (!isHere) {
+        throw new KnownEnsureError('unknown_model', `"${qualifiedModelId}" is not installed`);
+      }
+      try {
+        await manager.delete(catalogId);
+      } catch (error) {
+        if (error instanceof ReadOnlyModelError) {
+          throw new KnownEnsureError('shared_model', error.message);
+        }
+        throw error;
+      }
     },
   };
 }

@@ -190,6 +190,29 @@ export function registerAiHostIpc(options: AiHostIpcOptions): AiHostIpc {
     }
   });
 
+  // Downloads are the host's, so every window hears of them and closing one stops none.
+  const stopLibrary = host.library?.onChange((change) => {
+    for (const renderer of options.renderers()) {
+      if (!renderer.isDestroyed()) renderer.send(channels.libraryEvent, change);
+    }
+  });
+  const noLibrary = {
+    ok: false,
+    error: { code: 'unsupported', message: 'This app does not manage models.' },
+  };
+  handle(channels.libraryList, 0, () => host.library?.list() ?? noLibrary);
+  for (const [channel, action] of [
+    [channels.libraryAdd, 'add'],
+    [channels.libraryCancel, 'cancel'],
+    [channels.libraryRemove, 'remove'],
+  ] as const) {
+    handle(channel, 1, (_event, modelId) => {
+      if (!isBoundedString(modelId, AI_WIRE_LIMITS.identifierCharacters, 1))
+        throw new Error('Invalid AI model id');
+      return host.library?.[action](modelId) ?? noLibrary;
+    });
+  }
+
   handle(channels.providerInstalled, 0, () => host.providerInstalled());
   handle(channels.status, 0, () => host.status());
   handle(channels.getPreferences, 0, () => host.getPreferences());
@@ -436,6 +459,7 @@ export function registerAiHostIpc(options: AiHostIpcOptions): AiHostIpc {
   return {
     dispose() {
       unsubscribe();
+      stopLibrary?.();
       for (const channel of registered) ipcMain.removeHandler(channel);
       for (const ownerId of new Set([
         ...owners,

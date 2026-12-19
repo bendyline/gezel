@@ -1,15 +1,18 @@
 import type { SearchMedia, UnifiedSearchResult } from '@bendyline/gezel';
-import { formatKnowledgeUri, mediaSpanLabel, parseKnowledgeUri } from '@bendyline/gezel';
-import type {
-  KnowledgeCatalogStatus,
-  KnowledgeDocumentRead,
-  KnowledgeTopicNode,
-} from '@bendyline/gezel-client';
+import { formatKnowledgeUri, mediaSpanLabel } from '@bendyline/gezel';
+import {
+  type KnowledgeCatalogSource,
+  KnowledgeCatalogViewer,
+  type KnowledgeDocument,
+  type KnowledgeSearchHit,
+} from '@bendyline/gezel-app-kit/react';
+import '@bendyline/gezel-app-kit/react/styles.css';
+import type { KnowledgeCatalogStatus } from '@bendyline/gezel-client';
 import type { MediaProvider } from '@bendyline/squisq';
 import { LinearDocView, MediaContext } from '@bendyline/squisq-react';
 import { markdownToDoc } from '@bendyline/squisq/doc';
 import { parseMarkdown } from '@bendyline/squisq/markdown';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { KnowledgeCatalogMark } from '../components/KnowledgeCatalogMark.js';
 import { KnowledgeCatalogsDialog } from '../components/KnowledgeCatalogsDialog.js';
@@ -27,9 +30,7 @@ import { MODEL_INVENTORY_CHANGED_EVENT, changedInventoryKey } from '../model-inv
 import { Select } from '../primitives/index.js';
 import { useEffectiveTheme } from '../theme.js';
 import { inlineBundledAssets } from './handboek/bundled-assets.js';
-import { KnowledgeDocumentListing } from './knowledge/KnowledgeDocumentListing.js';
 import { createKnowledgeMediaProvider } from './knowledge/KnowledgeMediaProvider.js';
-import { withoutRepeatedTitle } from './knowledge/article-title.js';
 import '../styles/knowledge.css';
 
 const CATALOG_KEY = 'gezel:knowledge:catalog';
@@ -61,50 +62,72 @@ export function preferredKnowledgeCatalog(
   return (own ?? catalogs[0])?.ref.catalogId ?? null;
 }
 
-interface TopicTreeNode extends KnowledgeTopicNode {
-  children: TopicTreeNode[];
-}
-
-function foldTopics(topics: KnowledgeTopicNode[]): TopicTreeNode[] {
-  const byId = new Map<string, TopicTreeNode>(
-    topics.map((t) => [t.id, { ...t, children: [] as TopicTreeNode[] }]),
-  );
-  const roots: TopicTreeNode[] = [];
-  for (const node of byId.values()) {
-    const parent = node.parentId ? byId.get(node.parentId) : undefined;
-    if (parent) parent.children.push(node);
-    else roots.push(node);
-  }
-  return roots;
-}
-
-function readExpandedTopics(catalogId: string): Set<string> {
+function readExpandedTopics(catalogId: string): string[] {
   try {
     const raw = window.localStorage.getItem(EXPANDED_KEY_PREFIX + catalogId);
     const ids: unknown = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []);
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
   } catch {
-    return new Set();
+    return [];
   }
 }
 
-function writeExpandedTopics(catalogId: string, ids: Set<string>): void {
+function writeExpandedTopics(catalogId: string, ids: readonly string[]): void {
   try {
-    window.localStorage.setItem(EXPANDED_KEY_PREFIX + catalogId, JSON.stringify([...ids]));
+    window.localStorage.setItem(EXPANDED_KEY_PREFIX + catalogId, JSON.stringify(ids));
   } catch {
     /* private mode */
   }
 }
 
+/** A search hit that opens an article; a photo, clip or recording comes with its media. */
+interface KnowledgeHit extends KnowledgeSearchHit {
+  media?: SearchMedia;
+}
+
 /**
- * The Knowledge browser — installed reference catalogs, browsable through
- * the table of contents every `.gezk` ships. Catalog + topic rail on the
- * left, the document directory in the middle, the article on the
- * right with its provenance (source, license, citation) always visible.
- * Document selection stays internal to the view: encyclopedia articles
- * never flood the global navigation model. They are places in the view stack
- * all the same, so Back returns to the article read before, as in a browser.
+ * One catalog as the daemon serves it. `onRead` hears the title of each
+ * article, which the view stack names its places by.
  */
+function catalogSource(
+  catalogId: string,
+  onRead: (read: { requested: string; title: string }) => void,
+): KnowledgeCatalogSource<KnowledgeHit> {
+  return {
+    topics: async () => (await api.knowledgeCatalogTopics(catalogId)).topics,
+    documents: (request) => api.knowledgeCatalogDocuments(catalogId, request),
+    initials: async (topicId) =>
+      (await api.knowledgeCatalogDocumentInitials(catalogId, topicId ? { topicId } : {})).initials,
+    read: async (documentId) => {
+      const document = await api.readKnowledgeDocument(catalogId, documentId);
+      onRead({ requested: documentId, title: document.title });
+      return document;
+    },
+    search: async (query) => {
+      const { results } = await api.searchKnowledge({
+        query,
+        maxResults: 20,
+        catalogs: [catalogId],
+      });
+      return results.flatMap(articleHit);
+    },
+  };
+}
+
+function articleHit(result: UnifiedSearchResult): KnowledgeHit[] {
+  const { id, documentId, title, snippet, media } = result;
+  if (!documentId) return [];
+  return [
+    {
+      id,
+      documentId,
+      title,
+      ...(snippet ? { snippet } : {}),
+      ...(media ? { media, note: mediaSpanLabel(media) } : {}),
+    },
+  ];
+}
+
 /** Where the Knowledge view stood, as the view stack keeps it. */
 interface KnowledgeLocation {
   catalogId: string;
@@ -120,6 +143,16 @@ function knowledgeLocationOf(part: ViewPart | undefined): KnowledgeLocation | nu
   };
 }
 
+/**
+ * The Knowledge browser: installed reference catalogs, read in the app kit's
+ * viewer (docs/decisions/0041-catalog-viewer-in-app-kit.md). This view chooses
+ * the catalog, keeps the place in the view stack, and adds what only Gezel has:
+ * catalog marks, media hits, citations and asking about an article.
+ *
+ * Document selection stays internal to the view: encyclopedia articles
+ * never flood the global navigation model. They are places in the view stack
+ * all the same, so Back returns to the article read before, as in a browser.
+ */
 export function KnowledgeView({ initialCatalogId }: { initialCatalogId?: string } = {}) {
   const [catalogs, setCatalogs] = useState<KnowledgeCatalogStatus[] | null>(null);
   // Back to Knowledge reopens the article it was left on.
@@ -134,43 +167,26 @@ export function KnowledgeView({ initialCatalogId }: { initialCatalogId?: string 
     if (initialCatalogId) return initialCatalogId;
     return stored?.catalogId ?? null;
   });
-  const [topics, setTopics] = useState<KnowledgeTopicNode[]>([]);
-  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
-  const [expandedTopics, setExpandedTopics] = useState<Set<string>>(() => new Set());
-  const topicIdPrefix = useId();
   const [selectedDocId, setSelectedDocId] = useState<string | null>(() => {
     if (restored) return restored.documentId;
     if (handboekArea) return 'welcome';
     return stored?.documentId ?? null;
   });
-  const [mobilePane, setMobilePane] = useState<'topics' | 'list' | 'reader'>(
-    selectedDocId ? 'reader' : 'topics',
-  );
   const lastCatalogRef = useRef<string | null>(null);
-  const [doc, setDoc] = useState<KnowledgeDocumentRead | null>(null);
-  const [docLoading, setDocLoading] = useState(false);
-  const [docError, setDocError] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<UnifiedSearchResult[] | null>(null);
-  const [searching, setSearching] = useState(false);
+  const [lastRead, setLastRead] = useState<{ requested: string; title: string } | null>(null);
   // The media hit that opened the current document: shown above the article,
   // a clip or recording starting at the matched moment.
   const [playing, setPlaying] = useState<{ documentId: string; media: SearchMedia } | null>(null);
-  const [copied, setCopied] = useState(false);
+  // Counts the times another part of Gezel sent the person here, so that the
+  // viewer shows the article again even when it is the one already open.
+  const [arrivals, setArrivals] = useState(0);
   const [managingCatalogs, setManagingCatalogs] = useState(false);
-  const searchTimer = useRef<number | null>(null);
-
-  const effectiveTheme = useEffectiveTheme();
-  const surface = gezelReadingSurfaceForMode(effectiveTheme);
 
   // The view stack: an article (or a catalog's front page) is a place.
   // Declared ahead of the effects that correct the selection, so their
   // replaceNext lands on the report it is meant for.
   const catalogName = catalogs?.find((c) => c.ref.catalogId === selectedCatalogId)?.name;
-  const docTitle =
-    doc && selectedDocId && (doc.id === selectedDocId || doc.slug === selectedDocId)
-      ? doc.title
-      : undefined;
+  const docTitle = lastRead && lastRead.requested === selectedDocId ? lastRead.title : undefined;
   const knowledgeLocation = useViewLocation('knowledge', {
     part:
       catalogs && selectedCatalogId
@@ -186,7 +202,6 @@ export function KnowledgeView({ initialCatalogId }: { initialCatalogId?: string 
       setSelectedCatalogId(location.catalogId);
       setSelectedDocId(location.documentId);
       setPlaying(null);
-      setMobilePane(location.documentId ? 'reader' : 'topics');
     },
   });
   const replaceNextLocation = knowledgeLocation.replaceNext;
@@ -194,15 +209,15 @@ export function KnowledgeView({ initialCatalogId }: { initialCatalogId?: string 
   // Catalog roster + queued search-intent consumption (mount only).
   useEffect(() => {
     let alive = true;
-    const intent = consumeOpenKnowledge();
-    if (intent) {
+    const arrive = (intent: { catalogId: string; documentId?: string; media?: SearchMedia }) => {
       setSelectedCatalogId(intent.catalogId);
-      if (intent.documentId) {
-        setSelectedDocId(intent.documentId);
-        setPlaying(intent.media ? { documentId: intent.documentId, media: intent.media } : null);
-        setMobilePane('reader');
-      }
-    }
+      if (!intent.documentId) return;
+      setSelectedDocId(intent.documentId);
+      setPlaying(intent.media ? { documentId: intent.documentId, media: intent.media } : null);
+      setArrivals((count) => count + 1);
+    };
+    const queued = consumeOpenKnowledge();
+    if (queued) arrive(queued);
     const refresh = () => {
       api
         .listKnowledgeCatalogs()
@@ -224,13 +239,7 @@ export function KnowledgeView({ initialCatalogId }: { initialCatalogId?: string 
       const detail = (
         e as CustomEvent<{ catalogId?: string; documentId?: string; media?: SearchMedia }>
       ).detail;
-      if (!detail?.catalogId) return;
-      setSelectedCatalogId(detail.catalogId);
-      if (detail.documentId) {
-        setSelectedDocId(detail.documentId);
-        setPlaying(detail.media ? { documentId: detail.documentId, media: detail.media } : null);
-        setMobilePane('reader');
-      }
+      if (detail?.catalogId) arrive({ ...detail, catalogId: detail.catalogId });
     };
     window.addEventListener('gezel:open-knowledge-document', onOpenDocument);
     return () => {
@@ -248,17 +257,17 @@ export function KnowledgeView({ initialCatalogId }: { initialCatalogId?: string 
     if (next) replaceNextLocation(`${next}:`);
     setSelectedCatalogId(next);
     setSelectedDocId(null);
-    setMobilePane('topics');
   }, [catalogs, selectedCatalogId, replaceNextLocation]);
 
   useEffect(() => {
     if (handboekArea) return;
     try {
       if (selectedCatalogId) window.localStorage.setItem(CATALOG_KEY, selectedCatalogId);
+      if (selectedDocId) window.localStorage.setItem(DOCUMENT_KEY, selectedDocId);
     } catch {
       /* private mode */
     }
-  }, [selectedCatalogId, handboekArea]);
+  }, [selectedCatalogId, selectedDocId, handboekArea]);
 
   // Only the Handboek area opens the Handboek on its welcome article. The
   // Knowledge door lands on a catalog's overview, its list beside an empty
@@ -269,98 +278,18 @@ export function KnowledgeView({ initialCatalogId }: { initialCatalogId?: string 
     if (handboekArea && selectedCatalogId === HANDBOEK_CATALOG_ID && !selectedDocId) {
       replaceNextLocation('handboek:welcome');
       setSelectedDocId('welcome');
-      setMobilePane('reader');
     }
   }, [handboekArea, selectedCatalogId, selectedDocId, replaceNextLocation]);
-
-  // Topic tree per catalog.
-  useEffect(() => {
-    if (!selectedCatalogId) return;
-    let alive = true;
-    setTopics([]);
-    setSelectedTopicId(null);
-    setExpandedTopics(readExpandedTopics(selectedCatalogId));
-    api
-      .knowledgeCatalogTopics(selectedCatalogId)
-      .then((r) => {
-        if (alive) setTopics(r.topics);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [selectedCatalogId]);
-
-  // The selected article body.
-  useEffect(() => {
-    if (!selectedCatalogId || !selectedDocId) {
-      setDoc(null);
-      return;
-    }
-    let alive = true;
-    setDocLoading(true);
-    setDocError(null);
-    api
-      .readKnowledgeDocument(selectedCatalogId, selectedDocId)
-      .then((d) => {
-        if (alive) setDoc(d);
-      })
-      .catch((err) => {
-        if (alive) setDocError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => {
-        if (alive) setDocLoading(false);
-      });
-    if (!handboekArea) {
-      try {
-        window.localStorage.setItem(DOCUMENT_KEY, selectedDocId);
-      } catch {
-        /* private mode */
-      }
-    }
-    return () => {
-      alive = false;
-    };
-  }, [selectedCatalogId, selectedDocId, handboekArea]);
-
-  // Search answers the keystroke: the results phase mounts on the debounced
-  // query, showing "Searching…" until the daemon responds.
-  useEffect(() => {
-    if (searchTimer.current) window.clearTimeout(searchTimer.current);
-    const q = query.trim();
-    if (!q) {
-      setSearchResults(null);
-      setSearching(false);
-      return;
-    }
-    setSearching(true);
-    searchTimer.current = window.setTimeout(() => {
-      api
-        .searchKnowledge({
-          query: q,
-          maxResults: 20,
-          ...(selectedCatalogId ? { catalogs: [selectedCatalogId] } : {}),
-        })
-        .then((r) => {
-          setSearchResults(r.results);
-        })
-        .catch(() => {
-          setSearchResults([]);
-        })
-        .finally(() => setSearching(false));
-    }, 250);
-    return () => {
-      if (searchTimer.current) window.clearTimeout(searchTimer.current);
-    };
-  }, [query, selectedCatalogId]);
 
   const selectedCatalog = useMemo(
     () => catalogs?.find((c) => c.ref.catalogId === selectedCatalogId) ?? null,
     [catalogs, selectedCatalogId],
   );
-  const topicTree = useMemo(() => foldTopics(topics), [topics]);
-  const topicTreeNests = useMemo(() => topicTree.some((n) => n.children.length > 0), [topicTree]);
-  const topicNames = useMemo(() => new Map(topics.map((t) => [t.id, t.name])), [topics]);
+  const version = selectedCatalog?.ref.version;
+  const source = useMemo(
+    () => (selectedCatalogId ? catalogSource(selectedCatalogId, setLastRead) : null),
+    [selectedCatalogId],
+  );
 
   // Catalog images resolve through the daemon (bearer-authed, so never a
   // bare <img src>); one provider per mounted catalog version, disposed —
@@ -370,98 +299,21 @@ export function KnowledgeView({ initialCatalogId }: { initialCatalogId?: string 
       selectedCatalogId
         ? createKnowledgeMediaProvider({
             catalogId: selectedCatalogId,
-            ...(selectedCatalog?.ref.version ? { version: selectedCatalog.ref.version } : {}),
+            ...(version ? { version } : {}),
           })
         : null,
-    [selectedCatalogId, selectedCatalog?.ref.version],
+    [selectedCatalogId, version],
   );
   const fetchAsset = useCallback(
     (path: string) =>
-      api.fetchKnowledgeAsset(
-        selectedCatalogId ?? '',
-        path,
-        selectedCatalog?.ref.version ? { version: selectedCatalog.ref.version } : {},
-      ),
-    [selectedCatalogId, selectedCatalog?.ref.version],
+      api.fetchKnowledgeAsset(selectedCatalogId ?? '', path, version ? { version } : {}),
+    [selectedCatalogId, version],
   );
   const providerRef = useRef(mediaProvider);
   useEffect(() => {
     providerRef.current = mediaProvider;
     return () => providerRef.current?.dispose?.();
   }, [mediaProvider]);
-
-  // Cross-document links inside a body are `knowledge://` references (the
-  // compiler rewrites relative article links to them). Same catalog: open
-  // the document here. Another installed catalog: switch to it.
-  const onBodyClickCapture = useCallback(
-    (event: React.MouseEvent<HTMLDivElement>) => {
-      const anchor = (event.target as HTMLElement | null)?.closest?.('a[href]');
-      const href = anchor?.getAttribute('href');
-      if (!href) return;
-      const target = parseKnowledgeUri(href);
-      if (!target) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (target.catalogId === selectedCatalogId) {
-        setSelectedDocId(target.documentId);
-        setMobilePane('reader');
-        return;
-      }
-      const installed = catalogs?.find(
-        (c) => c.ref.catalogId === target.catalogId && c.ref.publisherId === target.publisherId,
-      );
-      if (installed) {
-        setSelectedCatalogId(installed.ref.catalogId);
-        setSelectedDocId(target.documentId);
-        setMobilePane('reader');
-      }
-    },
-    [catalogs, selectedCatalogId],
-  );
-  const renderedDoc = useMemo(() => {
-    if (!doc) return null;
-    const body = withoutRepeatedTitle(doc.markdown, doc.title);
-    const markdown = selectedCatalogId === HANDBOEK_CATALOG_ID ? inlineBundledAssets(body) : body;
-    try {
-      return markdownToDoc(parseMarkdown(markdown), { articleId: doc.id });
-    } catch {
-      return null;
-    }
-  }, [doc, selectedCatalogId]);
-
-  const citation = useMemo(() => {
-    if (!selectedCatalogId || !doc) return null;
-    const publisherId = catalogs?.find((c) => c.ref.catalogId === selectedCatalogId)?.ref
-      .publisherId;
-    if (!publisherId) return null;
-    return formatKnowledgeUri({ publisherId, catalogId: selectedCatalogId, documentId: doc.id });
-  }, [catalogs, selectedCatalogId, doc]);
-
-  const copyCitation = useCallback(() => {
-    if (!citation) return;
-    void navigator.clipboard?.writeText(citation).then(() => {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    });
-  }, [citation]);
-
-  const askAGezel = useCallback(() => {
-    if (!citation || !doc) return;
-    queueComposerPrefill(
-      'default',
-      `I'm reading "${doc.title}" (${citation}). Can you help me with a question about it?\n\n`,
-    );
-    navigateToTab({ kind: 'project', id: 'default' });
-  }, [citation, doc]);
-
-  const setTopicExpanded = (topicId: string, expanded: boolean) => {
-    if (!selectedCatalogId || expandedTopics.has(topicId) === expanded) return;
-    const next = new Set(expandedTopics);
-    if (expanded) next.add(topicId);
-    else next.delete(topicId);
-    setExpandedTopics(next);
-    writeExpandedTopics(selectedCatalogId, next);
-  };
 
   const catalogsDialog = (
     <KnowledgeCatalogsDialog open={managingCatalogs} onOpenChange={setManagingCatalogs} />
@@ -470,7 +322,7 @@ export function KnowledgeView({ initialCatalogId }: { initialCatalogId?: string 
   if (catalogs !== null && catalogs.length === 0) {
     return (
       <div className="knowledge-view" data-testid="knowledge-view">
-        <div className="knowledge-empty" style={{ gridColumn: '1 / -1' }}>
+        <div className="knowledge-empty">
           <h2>Knowledge</h2>
           <p className="muted">
             No knowledge catalogs are installed yet. A catalog is a searchable, citable reference
@@ -485,80 +337,142 @@ export function KnowledgeView({ initialCatalogId }: { initialCatalogId?: string 
     );
   }
 
-  // A topic's name selects it (and opens it, since picking a shelf is a
-  // request to see what is on it); only the chevron folds it back up.
-  const renderTopic = (node: TopicTreeNode, path: string) => {
-    const hasChildren = node.children.length > 0;
-    const expanded = hasChildren && expandedTopics.has(node.id);
-    const childrenId = `${topicIdPrefix}-topic-${path}`;
-    return (
-      <li key={node.id}>
-        <div
-          className={`knowledge-topic-line${
-            selectedTopicId === node.id ? ' knowledge-topic-line--current' : ''
-          }`}
-        >
-          {hasChildren ? (
-            <button
-              type="button"
-              className="knowledge-topic-toggle"
-              aria-expanded={expanded}
-              aria-controls={expanded ? childrenId : undefined}
-              aria-label={expanded ? `Collapse ${node.name}` : `Expand ${node.name}`}
-              onClick={() => setTopicExpanded(node.id, !expanded)}
-            >
-              <svg
-                width={12}
-                height={12}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2.2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                focusable="false"
-                aria-hidden="true"
-              >
-                <polyline points="9 6 15 12 9 18" />
-              </svg>
-            </button>
-          ) : (
-            topicTreeNests && <span className="knowledge-topic-toggle-spacer" />
-          )}
-          <button
-            type="button"
-            className="knowledge-topic-row"
-            aria-current={selectedTopicId === node.id ? 'true' : undefined}
-            onClick={() => {
-              setSelectedTopicId((prev) => (prev === node.id ? null : node.id));
-              if (hasChildren) setTopicExpanded(node.id, true);
-              setQuery('');
-              setMobilePane('list');
-            }}
-          >
-            <span>{node.name}</span>
-            <span className="knowledge-topic-count">
-              {node.totalDocumentCount.toLocaleString()}
-            </span>
-          </button>
-        </div>
-        {expanded && (
-          <ul id={childrenId}>
-            {node.children.map((child, i) => renderTopic(child, `${path}-${i}`))}
-          </ul>
-        )}
-      </li>
-    );
-  };
+  const onlyHelp =
+    !handboekArea &&
+    catalogs?.every((catalog) => catalog.ref.catalogId === HANDBOEK_CATALOG_ID) === true;
 
-  const hasCatalogPicker = catalogs !== null && catalogs.length > 1;
-  const addCatalogKey = (
+  return (
+    <div className="knowledge-view" data-testid="knowledge-view">
+      {catalogs && selectedCatalog && source && mediaProvider && (
+        <KnowledgeCatalogViewer
+          key={arrivals}
+          catalog={{
+            id: selectedCatalog.ref.catalogId,
+            publisherId: selectedCatalog.ref.publisherId,
+            version: selectedCatalog.ref.version,
+            name: selectedCatalog.name ?? selectedCatalog.ref.catalogId,
+            ...(selectedCatalog.license ? { license: selectedCatalog.license } : {}),
+          }}
+          source={source}
+          documentId={selectedDocId}
+          onOpenDocument={(documentId, hit) => {
+            setSelectedDocId(documentId);
+            setPlaying(hit?.media ? { documentId, media: hit.media } : null);
+          }}
+          onOpenCatalogLink={({ publisherId, catalogId, documentId }) => {
+            const installed = catalogs.some(
+              ({ ref }) => ref.catalogId === catalogId && ref.publisherId === publisherId,
+            );
+            if (!installed) return;
+            setSelectedCatalogId(catalogId);
+            setSelectedDocId(documentId);
+            setPlaying(null);
+          }}
+          onOpenSource={(url) => window.open(url, '_blank', 'noopener,noreferrer')}
+          header={
+            <CatalogHeader
+              catalogs={catalogs}
+              selected={selectedCatalog}
+              onSelect={(catalogId) => {
+                setSelectedCatalogId(catalogId);
+                setSelectedDocId(null);
+              }}
+              onAdd={() => setManagingCatalogs(true)}
+            />
+          }
+          overview={
+            <div className="knowledge-overview">
+              <p className="placeholder">
+                Search {selectedCatalog.name ?? 'this catalog'}, or pick a topic or a document on
+                the left to read it here. Gezel can look things up in it and cite what it read.
+              </p>
+              {onlyHelp && (
+                <p className="placeholder">
+                  Only Gezel Help is here so far. Add a reference catalog, such as a cookbook or a
+                  field guide, to look things up in your own subjects.{' '}
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setManagingCatalogs(true)}
+                  >
+                    Browse knowledge catalogs
+                  </button>
+                </p>
+              )}
+            </div>
+          }
+          articleLead={(document) =>
+            playing?.documentId === document.id && (
+              <figure className="knowledge-reader-media">
+                <AuthedMediaPreview
+                  kind={playing.media.modality}
+                  path={playing.media.assetPath}
+                  fetchBlob={fetchAsset}
+                  {...(playing.media.startMs === undefined
+                    ? {}
+                    : { startMs: playing.media.startMs })}
+                />
+                <figcaption className="muted small">
+                  {mediaSpanLabel(playing.media)}
+                  {attributionText(playing.media.attribution)}
+                </figcaption>
+              </figure>
+            )
+          }
+          renderArticle={(document) => (
+            <MediaContext.Provider value={mediaProvider}>
+              <KnowledgeArticle
+                document={document}
+                isHandboek={selectedCatalogId === HANDBOEK_CATALOG_ID}
+              />
+            </MediaContext.Provider>
+          )}
+          articleActions={(document) => (
+            <ArticleActions key={document.id} catalog={selectedCatalog} document={document} />
+          )}
+          renderHitImage={({ media }) =>
+            media?.modality === 'image' && (
+              <KnowledgeMediaThumb provider={mediaProvider} path={media.assetPath} />
+            )
+          }
+          initialExpandedTopics={readExpandedTopics(selectedCatalog.ref.catalogId)}
+          onExpandedTopicsChange={(ids) => writeExpandedTopics(selectedCatalog.ref.catalogId, ids)}
+          labels={VIEWER_LABELS}
+        />
+      )}
+      {catalogsDialog}
+    </div>
+  );
+}
+
+const VIEWER_LABELS = {
+  search: 'Search this catalog…',
+  updated: (date: string) => `snapshot ${date}`,
+};
+
+/**
+ * The library being read and, with more than one installed, the choice of
+ * another. The add key sits beside whichever of the two comes first.
+ */
+function CatalogHeader({
+  catalogs,
+  selected,
+  onSelect,
+  onAdd,
+}: {
+  catalogs: readonly KnowledgeCatalogStatus[];
+  selected: KnowledgeCatalogStatus;
+  onSelect: (catalogId: string) => void;
+  onAdd: () => void;
+}) {
+  const hasPicker = catalogs.length > 1;
+  const addKey = (
     <button
       type="button"
       className="gz-key gz-key--icon"
       aria-label="Add knowledge catalogs"
       title="Add knowledge catalogs"
-      onClick={() => setManagingCatalogs(true)}
+      onClick={onAdd}
       data-testid="knowledge-add-catalog"
     >
       <svg
@@ -577,275 +491,126 @@ export function KnowledgeView({ initialCatalogId }: { initialCatalogId?: string 
       </svg>
     </button>
   );
-
   return (
-    <div className={`knowledge-view knowledge-view--${mobilePane}`} data-testid="knowledge-view">
-      <nav className="knowledge-rail" aria-label="Knowledge catalogs and topics">
-        {hasCatalogPicker && (
-          <div className="knowledge-rail-catalog-row knowledge-rail-catalog-row--picker">
-            <Select.Root
-              value={selectedCatalogId ?? ''}
-              onValueChange={(next) => {
-                setSelectedCatalogId(next);
-                setSelectedDocId(null);
-                setMobilePane('topics');
-              }}
-            >
-              <Select.Trigger aria-label="Catalog" className="knowledge-catalog-picker">
-                <Select.Value />
-              </Select.Trigger>
-              <Select.Content className="knowledge-catalog-picker-menu" align="start">
-                {catalogs.map((c) => {
-                  const name = c.name ?? c.ref.catalogId;
-                  return (
-                    <Select.Item
-                      key={c.ref.catalogId}
-                      value={c.ref.catalogId}
-                      textValue={name}
-                      trailing={
-                        c.documents !== undefined ? (
-                          <span className="knowledge-catalog-option-count">
-                            {c.documents.toLocaleString()}
-                          </span>
-                        ) : undefined
-                      }
-                    >
-                      <span className="knowledge-catalog-option">
-                        <KnowledgeCatalogMark catalog={c} size="sm" />
-                        <span className="knowledge-catalog-option-name">{name}</span>
-                      </span>
-                    </Select.Item>
-                  );
-                })}
-              </Select.Content>
-            </Select.Root>
-            {addCatalogKey}
-          </div>
-        )}
-        {selectedCatalog && (
-          <div className="knowledge-rail-catalog-row">
-            <div className="knowledge-catalog-header">
-              <KnowledgeCatalogMark catalog={selectedCatalog} size="lg" />
-              <div className="knowledge-catalog-heading">
-                <h2 className="knowledge-catalog-name">
-                  {selectedCatalog.name ?? selectedCatalogId}
-                </h2>
-                <p className="knowledge-catalog-meta">
-                  {selectedCatalog.documents !== undefined && (
-                    <span>{`${selectedCatalog.documents.toLocaleString()} documents`}</span>
-                  )}
-                  <span>
-                    {[
-                      selectedCatalog.license,
-                      selectedCatalog.ref.version ? `v${selectedCatalog.ref.version}` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                </p>
-              </div>
-            </div>
-            {!hasCatalogPicker && addCatalogKey}
-          </div>
-        )}
-        <input
-          type="search"
-          className="knowledge-rail-search"
-          placeholder="Search this catalog…"
-          aria-label="Search knowledge"
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            if (e.target.value.trim()) setMobilePane('list');
-          }}
-        />
-        <button
-          type="button"
-          className="knowledge-topic-row knowledge-mobile-all"
-          onClick={() => {
-            setSelectedTopicId(null);
-            setQuery('');
-            setMobilePane('list');
-          }}
-        >
-          All documents
-        </button>
-        <ul className="knowledge-topics">
-          {topicTree.map((node, i) => renderTopic(node, String(i)))}
-        </ul>
-      </nav>
-
-      <section className="knowledge-list" aria-label="Documents">
-        <button
-          type="button"
-          className="knowledge-nav-back knowledge-mobile-topics"
-          onClick={() => setMobilePane('topics')}
-        >
-          ← Topics
-        </button>
-        {query.trim() ? (
-          <div className="knowledge-list-scroll">
-            <div className="knowledge-list-header">Search results</div>
-            {searching && (
-              <p className="muted small" style={{ padding: '0 1rem' }}>
-                Searching…
-              </p>
-            )}
-            {!searching && searchResults?.length === 0 && (
-              <p className="muted small" style={{ padding: '0 1rem' }}>
-                No results for “{query.trim()}”.
-              </p>
-            )}
-            <ul className="knowledge-doc-list">
-              {(searchResults ?? []).map((r) => (
-                <li key={r.id}>
-                  <button
-                    type="button"
-                    className={`knowledge-doc-row${r.media ? ' knowledge-doc-row--media' : ''}`}
-                    aria-current={r.documentId === selectedDocId ? 'true' : undefined}
-                    onClick={() => {
-                      if (r.documentId) {
-                        setSelectedDocId(r.documentId);
-                        setPlaying(r.media ? { documentId: r.documentId, media: r.media } : null);
-                        setMobilePane('reader');
-                      }
-                    }}
+    <>
+      {hasPicker && (
+        <div className="knowledge-rail-catalog-row knowledge-rail-catalog-row--picker">
+          <Select.Root value={selected.ref.catalogId} onValueChange={onSelect}>
+            <Select.Trigger aria-label="Catalog" className="knowledge-catalog-picker">
+              <Select.Value />
+            </Select.Trigger>
+            <Select.Content className="knowledge-catalog-picker-menu" align="start">
+              {catalogs.map((c) => {
+                const name = c.name ?? c.ref.catalogId;
+                return (
+                  <Select.Item
+                    key={c.ref.catalogId}
+                    value={c.ref.catalogId}
+                    textValue={name}
+                    trailing={
+                      c.documents !== undefined ? (
+                        <span className="knowledge-catalog-option-count">
+                          {c.documents.toLocaleString()}
+                        </span>
+                      ) : undefined
+                    }
                   >
-                    {r.media?.modality === 'image' && mediaProvider && (
-                      <KnowledgeMediaThumb provider={mediaProvider} path={r.media.assetPath} />
-                    )}
-                    <span className="knowledge-doc-text">
-                      <span className="knowledge-doc-title">{r.title}</span>
-                      {r.media && (
-                        <span className="knowledge-doc-media">{mediaSpanLabel(r.media)}</span>
-                      )}
-                      {r.snippet && <span className="knowledge-doc-summary">{r.snippet}</span>}
+                    <span className="knowledge-catalog-option">
+                      <KnowledgeCatalogMark catalog={c} size="sm" />
+                      <span className="knowledge-catalog-option-name">{name}</span>
                     </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <KnowledgeDocumentListing
-            catalogId={selectedCatalogId}
-            topicId={selectedTopicId}
-            title={
-              selectedTopicId ? (topicNames.get(selectedTopicId) ?? 'Documents') : 'All documents'
-            }
-            selectedDocId={selectedDocId}
-            revealKey={mobilePane}
-            onOpen={(documentId) => {
-              setSelectedDocId(documentId);
-              setPlaying(null);
-              setMobilePane('reader');
-            }}
-          />
-        )}
-      </section>
-
-      <section className="knowledge-reader" aria-label="Article" aria-busy={docLoading}>
-        <button
-          type="button"
-          className="knowledge-nav-back"
-          // The article stays open, so the list comes back on its row.
-          onClick={() => setMobilePane('list')}
-        >
-          ← Documents
-        </button>
-        {doc ? (
-          <>
-            <header className="knowledge-reader-header">
-              <h2>{doc.title}</h2>
-              <p className="knowledge-reader-meta">
-                {topicNames.get(doc.topicId) ?? doc.topicId}
-                {doc.sourceUpdatedAt ? ` · snapshot ${doc.sourceUpdatedAt.slice(0, 10)}` : ''}
-              </p>
-            </header>
-            {playing && playing.documentId === doc.id && selectedCatalogId && (
-              <figure className="knowledge-reader-media">
-                <AuthedMediaPreview
-                  kind={playing.media.modality}
-                  path={playing.media.assetPath}
-                  fetchBlob={fetchAsset}
-                  {...(playing.media.startMs === undefined
-                    ? {}
-                    : { startMs: playing.media.startMs })}
-                />
-                <figcaption className="muted small">
-                  {mediaSpanLabel(playing.media)}
-                  {attributionText(playing.media.attribution)}
-                </figcaption>
-              </figure>
-            )}
-            <div className="knowledge-reader-body" onClickCapture={onBodyClickCapture}>
-              {renderedDoc && mediaProvider ? (
-                <MediaContext.Provider value={mediaProvider}>
-                  <LinearDocView
-                    doc={renderedDoc}
-                    className="gezel-article-view"
-                    theme={gezelChatThemeForMode(effectiveTheme)}
-                    surface={surface}
-                    imageDisplayMode="inline"
-                    showCover={false}
-                    linkSchemes={['knowledge']}
-                  />
-                </MediaContext.Provider>
-              ) : (
-                <p className="error small">This document could not be rendered.</p>
+                  </Select.Item>
+                );
+              })}
+            </Select.Content>
+          </Select.Root>
+          {addKey}
+        </div>
+      )}
+      <div className="knowledge-rail-catalog-row">
+        <div className="knowledge-catalog-header">
+          <KnowledgeCatalogMark catalog={selected} size="lg" />
+          <div className="knowledge-catalog-heading">
+            <h2 className="knowledge-catalog-name">{selected.name ?? selected.ref.catalogId}</h2>
+            <p className="knowledge-catalog-meta">
+              {selected.documents !== undefined && (
+                <span>{`${selected.documents.toLocaleString()} documents`}</span>
               )}
-            </div>
-            <footer className="knowledge-reader-footer">
               <span>
-                {selectedCatalog?.license ?? ''}
-                {doc.attribution?.text ? ` · ${doc.attribution.text}` : ''}
+                {[selected.license, `v${selected.ref.version}`].filter(Boolean).join(' · ')}
               </span>
-              <span className="knowledge-footer-actions">
-                <button type="button" onClick={copyCitation}>
-                  {copied ? 'Copied' : 'Copy citation'}
-                </button>
-                {doc.sourceUrl && (
-                  <a href={doc.sourceUrl} target="_blank" rel="noreferrer">
-                    <button type="button">Open source</button>
-                  </a>
-                )}
-                <button type="button" onClick={askAGezel}>
-                  Ask about this
-                </button>
-              </span>
-            </footer>
-          </>
-        ) : (
-          <div className="knowledge-empty">
-            {docLoading ? null : docError ? (
-              <p className="error">{docError}</p>
-            ) : (
-              <div className="knowledge-overview">
-                <p className="placeholder">
-                  Search {selectedCatalog?.name ?? 'this catalog'}, or pick a topic or a document on
-                  the left to read it here. Gezel can look things up in it and cite what it read.
-                </p>
-                {!handboekArea &&
-                  catalogs?.every((catalog) => catalog.ref.catalogId === HANDBOEK_CATALOG_ID) && (
-                    <p className="placeholder">
-                      Only Gezel Help is here so far. Add a reference catalog, such as a cookbook or
-                      a field guide, to look things up in your own subjects.{' '}
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => setManagingCatalogs(true)}
-                      >
-                        Browse knowledge catalogs
-                      </button>
-                    </p>
-                  )}
-              </div>
-            )}
+            </p>
           </div>
-        )}
-      </section>
-      {catalogsDialog}
-    </div>
+        </div>
+        {!hasPicker && addKey}
+      </div>
+    </>
+  );
+}
+
+/** An article's text in Gezel's reading type. */
+function KnowledgeArticle({
+  document,
+  isHandboek,
+}: {
+  document: KnowledgeDocument;
+  isHandboek: boolean;
+}) {
+  const effectiveTheme = useEffectiveTheme();
+  const doc = useMemo(() => {
+    const markdown = isHandboek ? inlineBundledAssets(document.markdown) : document.markdown;
+    try {
+      return markdownToDoc(parseMarkdown(markdown), { articleId: document.id });
+    } catch {
+      return null;
+    }
+  }, [document, isHandboek]);
+  if (!doc) return <p className="error small">This document could not be rendered.</p>;
+  return (
+    <LinearDocView
+      doc={doc}
+      className="gezel-article-view"
+      theme={gezelChatThemeForMode(effectiveTheme)}
+      surface={gezelReadingSurfaceForMode(effectiveTheme)}
+      imageDisplayMode="inline"
+      showCover={false}
+      linkSchemes={['knowledge']}
+    />
+  );
+}
+
+function ArticleActions({
+  catalog,
+  document,
+}: {
+  catalog: KnowledgeCatalogStatus;
+  document: KnowledgeDocument;
+}) {
+  const [copied, setCopied] = useState(false);
+  const { publisherId, catalogId } = catalog.ref;
+  const citation = formatKnowledgeUri({ publisherId, catalogId, documentId: document.id });
+  const copyCitation = () => {
+    void navigator.clipboard?.writeText(citation).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    });
+  };
+  const askAGezel = () => {
+    queueComposerPrefill(
+      'default',
+      `I'm reading "${document.title}" (${citation}). Can you help me with a question about it?\n\n`,
+    );
+    navigateToTab({ kind: 'project', id: 'default' });
+  };
+  return (
+    <>
+      <button type="button" onClick={copyCitation}>
+        {copied ? 'Copied' : 'Copy citation'}
+      </button>
+      <button type="button" onClick={askAGezel}>
+        Ask about this
+      </button>
+    </>
   );
 }
 

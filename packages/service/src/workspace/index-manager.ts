@@ -74,6 +74,16 @@ const INDEX_VERSION = 4;
 const STARTUP_DELAY_MS = 8_000;
 const TICK_INTERVAL_MS = 60_000;
 
+/**
+ * How long stop() waits for an indexing pass already under way. A pass
+ * writes its listing files atomically and its content index in SQLite
+ * transactions, so one left unfinished loses only itself. Waiting for it
+ * held a daemon's shutdown for minutes on a 20,000-file workspace, with the
+ * model engines (stopped later in the sequence) still loaded; killed then,
+ * the daemon orphaned its MLX engine (2026-12-18).
+ */
+export const STOP_GRACE_MS = 3_000;
+
 const STALE_ACTIVE_MS = 60_000;
 const STALE_RECENT_MS = 5 * 60_000;
 const STALE_COLD_MS = 30 * 60_000;
@@ -152,6 +162,8 @@ export class WorkspaceIndexManager {
   private startupTimer: ReturnType<typeof setTimeout> | null = null;
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private readonly backgroundTicks = new Set<Promise<void>>();
+  /** Set by stop(): no indexing pass starts after it. */
+  private stopped = false;
 
   constructor(opts: WorkspaceIndexManagerOptions) {
     this.home = opts.home;
@@ -188,7 +200,8 @@ export class WorkspaceIndexManager {
     unref(this.tickTimer);
   }
 
-  async stop(): Promise<void> {
+  async stop(graceMs = STOP_GRACE_MS): Promise<void> {
+    this.stopped = true;
     if (this.startupTimer) {
       clearTimeout(this.startupTimer);
       this.startupTimer = null;
@@ -197,11 +210,24 @@ export class WorkspaceIndexManager {
       clearInterval(this.tickTimer);
       this.tickTimer = null;
     }
-    await Promise.allSettled([
+    const scanning = [...this.state.entries()].filter(([, state]) => state.inflight);
+    const settled = Promise.allSettled([
       ...this.backgroundTicks,
-      ...[...this.state.values()].flatMap((state) => (state.inflight ? [state.inflight] : [])),
+      ...scanning.map(([, state]) => state.inflight),
       this.locks.drain(),
-    ]);
+    ]).then(() => 'settled' as const);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const graceOver = new Promise<'grace'>((resolve) => {
+      timer = setTimeout(() => resolve('grace'), graceMs);
+      unref(timer);
+    });
+    const outcome = await Promise.race([settled, graceOver]);
+    clearTimeout(timer);
+    if (outcome === 'grace') {
+      log.warn(
+        `[index] stopping without waiting for the indexing pass under way (${scanning.map(([id]) => id).join(', ') || 'background tick'}); the previous index stays in place`,
+      );
+    }
   }
 
   private launchBackgroundTick(kind: 'startup' | 'periodic'): void {
@@ -456,6 +482,7 @@ export class WorkspaceIndexManager {
    */
   private indexOne(projectId: string): Promise<void> {
     return this.withLock(projectId, async () => {
+      if (this.stopped) return;
       if (!(await this.isIndexingEnabled(projectId))) return;
       const state = this.getState(projectId);
       if (state.indexing) {

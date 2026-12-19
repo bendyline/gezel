@@ -436,11 +436,30 @@
   padding: var(--gk-gap, 0.5rem) 0;
 }
 
+/* Who asked, and when, on one line. */
+.gk-chat-question-head {
+  display: flex;
+  gap: var(--gk-gap, 0.5rem);
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.gk-chat-time {
+  flex: none;
+  color: var(--gk-text-muted, inherit);
+  font-size: var(--gk-hint-size, 0.8125rem);
+}
+
 .gk-chat-speaker {
   display: block;
   font-size: var(--gk-hint-size, 0.8125rem);
   font-weight: 600;
   opacity: 0.75;
+}
+
+/* Who answered reads as a label once something is under it: "Qwen 3.8:". */
+.gk-chat-answer > .gk-chat-speaker:not(:last-child)::after {
+  content: ":";
 }
 
 .gk-chat-question p,
@@ -449,10 +468,353 @@
   white-space: pre-wrap;
 }
 
+/*
+ * The composer is one frame: an app's header on a tint of its own, then the
+ * attachments, the text and the buttons. While the person writes, the frame
+ * shows it from inside its edge, so a pane that clips cannot cut it off.
+ */
 .gk-chat-composer {
   display: flex;
+  flex-direction: column;
+  border: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+  border-radius: var(--gk-radius, 4px);
+  background: var(--gk-input-bg, transparent);
+}
+
+.gk-chat-composer:has(.gk-chat-input:focus-visible) {
+  border-color: var(--gk-focus, var(--gk-accent, #2f6fdb));
+  box-shadow: inset 0 0 0 1px var(--gk-focus, var(--gk-accent, #2f6fdb));
+}
+
+.gk-chat-composer[data-dragging="true"] {
+  border-style: dashed;
+  border-color: var(--gk-focus, var(--gk-accent, #2f6fdb));
+}
+
+.gk-chat-composer-header {
+  border-bottom: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+  border-radius: calc(var(--gk-radius, 4px) - 1px) calc(var(--gk-radius, 4px) - 1px) 0 0;
+  background: var(
+    --gk-surface-tint,
+    color-mix(in srgb, var(--gk-accent, currentColor) 8%, transparent)
+  );
+}
+
+.gk-chat-composer-header > .gk-chat-picker {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.gk-chat-composer-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap-tight, 0.375rem);
+  padding: 0.375rem 0.5rem;
+}
+
+.gk-chat-composer-row {
+  display: flex;
   align-items: flex-end;
-  gap: var(--gk-gap, 0.5rem);
+  gap: var(--gk-gap-tight, 0.375rem);
+}
+
+.gk-chat-composer .gk-chat-input {
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+}
+
+.gk-chat-composer .gk-chat-input:focus-visible {
+  outline: none;
+}
+
+.gk-chat-icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--gk-radius, 4px);
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.gk-chat-icon-button:hover:not(:disabled) {
+  background: var(--gk-surface-hover, color-mix(in srgb, currentColor 8%, transparent));
+}
+
+.gk-chat-icon-button:focus-visible {
+  outline: 2px solid var(--gk-focus, var(--gk-accent, #2f6fdb));
+  outline-offset: 1px;
+}
+
+.gk-chat-icon-button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.gk-chat-send {
+  color: var(--gk-accent-text, #fff);
+  background: var(--gk-accent, #2f6fdb);
+}
+
+.gk-chat-send:hover:not(:disabled) {
+  background: var(--gk-accent-hover, color-mix(in srgb, var(--gk-accent, #2f6fdb) 88%, #000));
+}
+
+.gk-chat-icon {
+  display: block;
+}
+
+.gk-chat-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gk-chat-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  padding: 0.125rem 0.375rem;
+  border: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+  border-radius: var(--gk-radius, 4px);
+  font-size: var(--gk-hint-size, 0.8125rem);
+}
+
+.gk-chat-attachment[data-warning="true"] {
+  border-color: var(--gk-warning, #8a5a00);
+}
+
+.gk-chat-attachment-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gk-chat-steps summary {
+  cursor: pointer;
+}
+
+/*
+ * What the model thought, and the tools it used, fold away. Each sits apart
+ * from what came before it, with a triangle that says it opens.
+ */
+.gk-chat-answer > .gk-chat-thinking,
+.gk-chat-answer > .gk-chat-steps {
+  margin-top: 0.75rem;
+}
+
+.gk-chat-speaker + .gk-chat-thinking,
+.gk-chat-speaker + .gk-chat-steps {
+  margin-top: 0.25rem;
+}
+
+.gk-chat-thinking > summary,
+.gk-chat-steps > details > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.gk-chat-thinking > summary::-webkit-details-marker,
+.gk-chat-steps > details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.gk-chat-thinking > summary::before,
+.gk-chat-steps > details > summary::before,
+summary.gk-chat-step-head::before {
+  flex: none;
+  align-self: center;
+  width: 0;
+  height: 0;
+  border-color: transparent transparent transparent currentColor;
+  border-style: solid;
+  border-width: 0.3em 0 0.3em 0.45em;
+  content: "";
+}
+
+/* Open, it points down. */
+.gk-chat-thinking[open] > summary::before,
+.gk-chat-steps > details[open] > summary::before,
+details[open] > summary.gk-chat-step-head::before {
+  border-color: currentColor transparent transparent;
+  border-width: 0.45em 0.3em 0;
+}
+
+.gk-chat-steps-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Failed calls show on the closed line, so a person need not open it to know. */
+.gk-chat-steps-failed {
+  flex: none;
+  color: var(--gk-warning, #8a5a00);
+}
+
+.gk-chat-step-list {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+  font-size: var(--gk-hint-size, 0.8125rem);
+}
+
+.gk-chat-step[data-state="error"] .gk-chat-step-summary {
+  color: var(--gk-warning, #8a5a00);
+}
+
+/* A call's line, and why it failed under it. Opened, a triangle leads it. */
+.gk-chat-step-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 0.125rem;
+}
+
+summary.gk-chat-step-head {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 0.4rem;
+  list-style: none;
+  cursor: pointer;
+}
+
+summary.gk-chat-step-head::-webkit-details-marker {
+  display: none;
+}
+
+summary.gk-chat-step-head::before {
+  grid-row: 1;
+}
+
+summary.gk-chat-step-head > * {
+  grid-column: 2;
+}
+
+.gk-chat-step-line {
+  overflow-wrap: anywhere;
+}
+
+.gk-chat-step-facts {
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-chat-step-error {
+  color: var(--gk-warning, #8a5a00);
+  overflow-wrap: anywhere;
+}
+
+/* Its arguments, as named values, in line with the words of its line. */
+.gk-chat-step-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 0.75rem;
+  margin: 0.375rem 0 0.5rem calc(0.45em + 0.4rem);
+}
+
+.gk-chat-step-fields dt {
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-chat-step-fields dd {
+  max-height: 12rem;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gk-chat-step-fields ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gk-chat-step-fields code {
+  font-family: var(--gk-font-mono, ui-monospace, monospace);
+}
+
+.gk-chat-step-detail {
+  max-height: 12rem;
+  margin: 0.25rem 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gk-chat-step-now {
+  margin: 0.125rem 0 0;
+}
+
+/* What the model thought: quiet, and closed unless asked for. */
+.gk-chat-thinking-label {
+  flex: none;
+  font-style: italic;
+}
+
+.gk-chat-thinking-size {
+  flex: none;
+  opacity: 0.8;
+}
+
+.gk-chat-thinking-now {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.8;
+}
+
+.gk-chat-thinking-text {
+  max-height: 16rem;
+  margin: 0.25rem 0 0;
+  padding-left: 0.75rem;
+  overflow: auto;
+  border-left: 2px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+  color: var(--gk-text-muted, inherit);
+  font-size: var(--gk-hint-size, 0.8125rem);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gk-chat-part + .gk-chat-part {
+  margin-top: 0.5rem;
+}
+
+/* The conversations in one line, set apart by a faint tint. */
+.gk-chat-picker {
+  display: flex;
+  gap: var(--gk-gap-tight, 0.375rem);
+  align-items: center;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--gk-border, color-mix(in srgb, currentColor 18%, transparent));
+  border-radius: var(--gk-radius, 4px);
+  background: var(
+    --gk-surface-tint,
+    color-mix(in srgb, var(--gk-accent, currentColor) 8%, transparent)
+  );
+}
+
+.gk-chat-picker .gk-button {
+  align-self: auto;
+}
+
+.gk-chat-picker-select {
+  flex: 0 1 32rem;
+  min-width: 0;
 }
 
 .gk-chat-input {
@@ -497,12 +859,697 @@
   background: var(--gk-surface-hover, color-mix(in srgb, currentColor 8%, transparent));
 }
 
+/*
+ * Catalog viewer. It fills the box it is put in, and its layout follows the
+ * width of that box, not of the window, so it also works beside a sidebar.
+ */
+.gk-viewer {
+  container-type: inline-size;
+  height: 100%;
+  min-height: 0;
+  font-family: var(--gk-font, inherit);
+  font-size: var(--gk-font-size, 0.875rem);
+  color: var(--gk-text, inherit);
+}
+
+.gk-viewer-panes {
+  display: grid;
+  /* The article comes first: the other two give way before it gets narrow. */
+  grid-template-columns: clamp(11rem, 20cqw, 15rem) clamp(12rem, 25cqw, 18rem) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+}
+
+.gk-viewer-topics,
+.gk-viewer-documents {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap, 0.5rem);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--gk-gap-wide, 1rem) var(--gk-gap, 0.5rem);
+  border-right: 1px solid var(--gk-border, color-mix(in srgb, currentColor 28%, transparent));
+}
+
+.gk-viewer-topics,
+.gk-viewer-article,
+.gk-viewer-scroll {
+  overflow-y: auto;
+}
+
+.gk-viewer-name {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.gk-viewer-search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--gk-border, color-mix(in srgb, currentColor 28%, transparent));
+  border-radius: var(--gk-radius, 4px);
+  font: inherit;
+  color: inherit;
+  background: var(--gk-surface, transparent);
+}
+
+.gk-viewer-tree,
+.gk-viewer-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gk-viewer-tree .gk-viewer-tree {
+  padding-left: 0.875rem;
+}
+
+/* The line, not its buttons, shows hover and choice, so both span the chevron. */
+.gk-viewer-topic-line {
+  display: flex;
+  border-radius: var(--gk-radius, 4px);
+}
+
+.gk-viewer-topic-line:hover,
+.gk-viewer-row:hover,
+.gk-viewer-letter:hover:not(:disabled) {
+  background: var(--gk-surface-hover, color-mix(in srgb, currentColor 8%, transparent));
+}
+
+.gk-viewer-topic-line[data-current="true"],
+.gk-viewer-row[aria-current="true"] {
+  background: var(--gk-surface-selected, color-mix(in srgb, currentColor 12%, transparent));
+}
+
+.gk-viewer-toggle,
+.gk-viewer-topic,
+.gk-viewer-row,
+.gk-viewer-letter {
+  border: 0;
+  border-radius: var(--gk-radius, 4px);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  cursor: pointer;
+}
+
+.gk-viewer-toggle {
+  display: inline-flex;
+  flex: 0 0 1.25rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: default;
+}
+
+button.gk-viewer-toggle {
+  cursor: pointer;
+}
+
+.gk-viewer-toggle svg {
+  transition: transform 0.15s ease;
+}
+
+.gk-viewer-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.gk-viewer-topic {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gk-gap, 0.5rem);
+  min-width: 0;
+  padding: 0.3rem 0.375rem;
+}
+
+.gk-viewer-topic[aria-current="true"] {
+  font-weight: 600;
+}
+
+.gk-viewer-topic > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gk-viewer-count {
+  font-size: var(--gk-small-size, 0.75rem);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-viewer-list-title {
+  margin: 0 0.5rem;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  font-weight: 600;
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-viewer-documents > .gk-hint {
+  margin: 0 0.5rem;
+}
+
+.gk-viewer-list {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The list puts its scroll position right by itself when rows arrive above it. */
+.gk-viewer-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-anchor: none;
+}
+
+.gk-viewer-letters {
+  display: flex;
+  flex: 0 0 1.25rem;
+  flex-direction: column;
+}
+
+.gk-viewer-letter {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 1.3rem;
+  padding: 0;
+  overflow: hidden;
+  font-size: var(--gk-small-size, 0.75rem);
+  font-weight: 600;
+  line-height: 1;
+  text-align: center;
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-viewer-letter[aria-current="true"] {
+  color: var(--gk-accent, #2f6fdb);
+}
+
+.gk-viewer-letter:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.gk-viewer-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gk-gap, 0.5rem);
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+}
+
+.gk-viewer-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.gk-viewer-row-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.gk-viewer-row-detail {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  overflow-wrap: anywhere;
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.gk-viewer-more {
+  margin: 0.25rem 0.5rem;
+}
+
+.gk-viewer-article {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap-wide, 1rem);
+  min-width: 0;
+  padding: var(--gk-gap-wide, 1rem) 1.5rem;
+}
+
+/* The article scrolls. Without this, its parts would shrink to fit instead. */
+.gk-viewer-article > *,
+.gk-viewer-documents > .gk-viewer-back {
+  flex-shrink: 0;
+}
+
+.gk-viewer-title {
+  margin: 0 0 0.25rem;
+  font-size: var(--gk-title-size, 1.625rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.gk-viewer-body {
+  flex: 1 0 auto;
+  min-width: 0;
+}
+
+.gk-viewer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gk-gap, 0.5rem) var(--gk-gap-wide, 1rem);
+  padding-top: var(--gk-gap, 0.5rem);
+  border-top: 1px solid var(--gk-border, color-mix(in srgb, currentColor 28%, transparent));
+  font-size: var(--gk-hint-size, 0.8125rem);
+  overflow-wrap: anywhere;
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-viewer-footer .gk-actions {
+  margin-left: auto;
+}
+
+.gk-viewer-overview {
+  margin: auto;
+  text-align: center;
+}
+
+.gk-viewer-back {
+  display: none;
+}
+
+/* Topics beside either the list or the article. */
+@container (max-width: 54rem) {
+  .gk-viewer-panes {
+    grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr);
+  }
+
+  .gk-viewer-documents {
+    border-right: 0;
+  }
+
+  .gk-viewer-panes[data-pane="article"] .gk-viewer-documents,
+  .gk-viewer-panes:not([data-pane="article"]) .gk-viewer-article {
+    display: none;
+  }
+
+  .gk-viewer-back:not(.gk-viewer-back--topics) {
+    display: block;
+  }
+}
+
+/* One at a time. */
+@container (max-width: 34rem) {
+  .gk-viewer-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gk-viewer-topics {
+    border-right: 0;
+  }
+
+  .gk-viewer-panes[data-pane="topics"] .gk-viewer-documents,
+  .gk-viewer-panes:not([data-pane="topics"]) .gk-viewer-topics {
+    display: none;
+  }
+
+  .gk-viewer-back--topics {
+    display: block;
+  }
+
+  .gk-viewer-article {
+    padding-right: var(--gk-gap-wide, 1rem);
+    padding-left: var(--gk-gap-wide, 1rem);
+  }
+}
+
+/*
+ * The engine pill. It takes its ink from the bar it sits on, whatever color
+ * that is. Its panel lies over the page, so that one has colors of its own.
+ */
+.gk-engine {
+  position: relative;
+  font-family: var(--gk-font, inherit);
+}
+
+.gk-engine-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 1.75rem;
+  padding: 0 0.6rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: var(--gk-radius, 4px);
+  color: inherit;
+  background: none;
+  font: inherit;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  cursor: pointer;
+}
+
+.gk-engine-pill:hover,
+.gk-engine-pill[aria-expanded="true"] {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.gk-engine-pill:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.gk-engine-light {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.4;
+}
+
+.gk-engine-pill[data-active] .gk-engine-light {
+  opacity: 1;
+  animation: gk-engine-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes gk-engine-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* AI in full ink, then everything else in half, then what is free. */
+.gk-engine-bar {
+  display: flex;
+  width: 4.5rem;
+  height: 0.375rem;
+  border-radius: var(--gk-radius-sm, 2px);
+  background: color-mix(in srgb, currentColor 22%, transparent);
+  overflow: hidden;
+}
+
+/* Not shrunk when the two add up to more than all: everything else is cut off instead. */
+.gk-engine-fill,
+.gk-engine-other {
+  flex: none;
+  transition: width 300ms ease-out;
+}
+
+.gk-engine-fill {
+  background: currentColor;
+}
+
+.gk-engine-other {
+  background: color-mix(in srgb, currentColor 55%, transparent);
+}
+
+.gk-engine-panel {
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  right: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  width: min(22rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 5rem);
+  padding: var(--gk-gap-wide, 1rem);
+  border: 1px solid var(--gk-border, color-mix(in srgb, CanvasText 20%, transparent));
+  border-radius: var(--gk-radius, 4px);
+  color: var(--gk-text, CanvasText);
+  background: var(--gk-surface, Canvas);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 30%);
+  font-size: var(--gk-font-size, 0.875rem);
+  overflow-y: auto;
+}
+
+.gk-engine-panel p,
+.gk-engine-panel dl,
+.gk-engine-panel dd,
+.gk-engine-panel ul {
+  margin: 0;
+  padding: 0;
+}
+
+.gk-engine-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--gk-gap, 0.5rem);
+}
+
+.gk-engine-heading strong {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.gk-engine-heading span {
+  flex: none;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-engine-meter {
+  display: flex;
+  gap: 2px;
+  height: 0.5rem;
+  margin: var(--gk-gap, 0.5rem) 0;
+  border-radius: var(--gk-radius-sm, 2px);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  overflow: hidden;
+}
+
+.gk-engine-meter span {
+  transition: width 300ms ease-out;
+}
+
+/* From the panel's ink, not currentColor: an app may give a term another color than the meter. */
+.gk-engine-panel [data-part="ai"] {
+  --gk-engine-part: var(--gk-accent, #2f6fdb);
+}
+
+.gk-engine-panel [data-part="other"] {
+  --gk-engine-part: color-mix(in srgb, var(--gk-text, CanvasText) 45%, transparent);
+}
+
+.gk-engine-panel [data-part="free"] {
+  --gk-engine-part: color-mix(in srgb, var(--gk-text, CanvasText) 12%, transparent);
+}
+
+.gk-engine-meter span,
+.gk-engine-panel dt::before {
+  background: var(--gk-engine-part);
+}
+
+.gk-engine-panel dl > div {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.gk-engine-panel dt::before {
+  content: "";
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: var(--gk-gap, 0.5rem);
+  border-radius: var(--gk-radius-sm, 2px);
+}
+
+.gk-engine-models {
+  display: grid;
+  gap: var(--gk-gap-wide, 1rem);
+  list-style: none;
+}
+
+.gk-engine-memory {
+  margin-bottom: var(--gk-gap-wide, 1rem);
+  padding-bottom: var(--gk-gap-wide, 1rem);
+  border-bottom: 1px solid var(--gk-border, color-mix(in srgb, currentColor 20%, transparent));
+}
+
+.gk-engine-slots {
+  display: flex;
+  gap: 3px;
+  margin-top: var(--gk-gap-tight, 0.375rem);
+}
+
+.gk-engine-slots span {
+  width: 0.75rem;
+  height: 0.375rem;
+  border-radius: var(--gk-radius-sm, 2px);
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.gk-engine-slots [data-busy] {
+  background: var(--gk-accent, #2f6fdb);
+}
+
+@media (any-pointer: coarse) {
+  .gk-engine-pill {
+    min-height: 44px;
+  }
+
+  .gk-viewer-topic,
+  .gk-viewer-row,
+  .gk-viewer-toggle {
+    min-height: 44px;
+  }
+
+  .gk-viewer-topic {
+    align-items: center;
+  }
+
+  /* As tall as a finger, but no wider than it has to be: the names need the room. */
+  .gk-viewer-toggle {
+    flex-basis: 1.75rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .gk-spinner {
+  .gk-spinner,
+  .gk-engine-pill[data-active] .gk-engine-light {
     animation: none;
   }
 
-  .gk-knowledge-item-caret {
+  .gk-engine-fill,
+  .gk-engine-other,
+  .gk-engine-meter span,
+  .gk-knowledge-item-caret,
+  .gk-viewer-toggle svg {
     transition: none;
   }
+}
+
+/* The models that are here, and the dialog that adds more */
+.gk-model-library,
+.gk-add-model {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap, 0.5rem);
+}
+
+.gk-model-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gk-model {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gk-gap-tight, 0.375rem) var(--gk-gap, 0.5rem);
+  align-items: center;
+  padding: var(--gk-gap, 0.5rem) 0;
+  border-top: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+}
+
+.gk-model-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.gk-model-text p {
+  margin: 0.125rem 0 0;
+}
+
+.gk-model-text .gk-select {
+  width: min(100%, 28rem);
+  margin-top: var(--gk-gap-tight, 0.375rem);
+}
+
+.gk-model-name {
+  overflow-wrap: anywhere;
+}
+
+.gk-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gk-gap-tight, 0.375rem);
+  align-items: center;
+}
+
+.gk-model-actions .gk-button {
+  align-self: center;
+}
+
+.gk-model-actions progress {
+  width: 8rem;
+  accent-color: var(--gk-accent, #2f6fdb);
+}
+
+.gk-model-mark {
+  color: var(--gk-text-muted, inherit);
+  font-size: var(--gk-hint-size, 0.8125rem);
+}
+
+.gk-model-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gk-gap, 0.5rem);
+  align-items: flex-end;
+}
+
+.gk-model-filter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap-tight, 0.375rem);
+}
+
+.gk-model-filter:first-child {
+  flex: 1 1 14rem;
+}
+
+.gk-button--danger {
+  border-color: var(--gk-danger, #b3261e);
+  color: var(--gk-danger, #b3261e);
+}
+
+.gk-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: var(--gk-gap, 0.5rem);
+  border-bottom: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+}
+
+.gk-tab {
+  padding: 0.375rem 0.75rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--gk-text-muted, inherit);
+  font: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.gk-tab[aria-selected="true"] {
+  border-bottom-color: var(--gk-accent, #2f6fdb);
+  color: inherit;
+}
+
+.gk-tab:focus-visible {
+  outline: 2px solid var(--gk-focus, var(--gk-accent, #2f6fdb));
+  outline-offset: -2px;
+}
+
+.gk-model-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap-tight, 0.375rem);
+  padding-top: var(--gk-gap, 0.5rem);
+  border-top: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+}
+
+.gk-model-review p {
+  margin: 0;
+}
+
+.gk-model-checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }

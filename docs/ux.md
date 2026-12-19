@@ -3879,6 +3879,13 @@ With only Help installed, the overview offers **Browse knowledge
 catalogs**. An article's title is shown once, in the reader's header: a first
 `#` heading that repeats it is dropped (`withoutRepeatedTitle`).
 
+**The browser itself is the app kit's.** The panes, topic tree, document list
+and reader are `KnowledgeCatalogViewer`, which apps beside Gezel use for their
+own help ([0041](decisions/0041-catalog-viewer-in-app-kit.md)). `knowledge.css`
+hands it Gezel's tokens. Change how it works in `packages/app-kit`, and what
+only Gezel has (marks, media, citations) in `KnowledgeView`. **All documents**
+heads the topic tree, so there is always a way back from a topic.
+
 **Catalog management opens over the Knowledge browser, not in Settings.** The
 rail's add key opens `KnowledgeCatalogsDialog`, which hosts the same
 `KnowledgeCatalogManager` that Settings → Knowledge shows. Changing what is on
@@ -3892,7 +3899,7 @@ either edge comes within reach, so the list can open in the middle and still
 scroll to both ends. It opens on the article being read (returning to the
 view, or to the list on a narrow screen, lands where the person was) and on
 the top of a topic they just picked. An alphabetical listing longer than a
-page gets `.knowledge-letter-index` down its left edge: `#` then A–Z as plain
+page gets `.gk-viewer-letters` down its left edge: `#` then A–Z as plain
 `--text-2xs` letters, not keys, since it is a ruler rather than a choice.
 The column's header and the index stay put; only the list moves. A letter
 with nothing under it stays in place, dimmed, so the ruler keeps its shape,

@@ -19,7 +19,7 @@ import {
   deliverableRole,
 } from '../schemas/craftbook-contract.js';
 import type { CraftbookStep } from '../schemas/craftbook.js';
-import { normalizeStepGate } from '../schemas/gate.js';
+import { type GateCheck, normalizeStepGate } from '../schemas/gate.js';
 import { normalizeScriptRefs } from '../schemas/script.js';
 import type { TaskInputRecord } from '../schemas/task-inputs.js';
 import type { Task, TaskCheckout, TaskCraftbookStep, TaskReferences } from '../schemas/task.js';
@@ -152,6 +152,24 @@ export function renderTaskOutline(
  * another. Criteria marked eval-only are measurement, not instructions, and
  * stay out of the prompt.
  */
+/**
+ * The JSON Schema each `jsonSchema` check holds a file to, shown before the
+ * model writes it. Seeing the exact shape first is what lets a local model
+ * write a structured deliverable; learning it only from a rejected attempt
+ * left Gemma 4 26B repeating the same wrong types (2026-12-18).
+ */
+export function renderOutputSchemaBlock(checks: readonly GateCheck[]): string | null {
+  const schemas = checks.filter(
+    (c): c is Extract<GateCheck, { kind: 'jsonSchema' }> => c.kind === 'jsonSchema',
+  );
+  if (schemas.length === 0) return null;
+  const parts = schemas.map(
+    (c) =>
+      `\`${c.file}\`${c.artifact ? ' (artifacts drawer)' : ''} must be a JSON document matching this schema; the gate checks every field:\n\n\`\`\`json\n${JSON.stringify(c.schema)}\n\`\`\``,
+  );
+  return `#### Output schema\n\n${parts.join('\n\n')}`;
+}
+
 export function renderTaskContractBlock(
   contract: CraftbookContract,
   opts: { stepwise?: boolean } = {},
@@ -538,6 +556,10 @@ export function renderTaskContextBlock(
       lines.push(
         `#### Phase gate\n\nThis phase is a **gate**: it does not advance until its exit criteria are actually met. ${verifyNote} If any criterion is unmet, route as the procedure says (loop back / re-run the gate) and address the named gap — do **not** advance to a "finish"/"ship" step with anything unmet. Under-delivering is the failure this gate exists to catch.${attemptNote}`,
       );
+      const schemaBlock = step.gate
+        ? renderOutputSchemaBlock(normalizeStepGate(step.gate).checks)
+        : null;
+      if (schemaBlock) lines.push(schemaBlock);
     }
   }
   if (t.plan && t.plan.trim().length > 0) {

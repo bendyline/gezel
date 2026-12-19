@@ -416,3 +416,50 @@ describe('GezelApp.chat progress extension', () => {
     expect(chunks[2]?.choices[0]?.delta.content).toBe('Reply');
   });
 });
+
+describe('GezelApp.activity', () => {
+  const ask = (response: Response) => {
+    const { fetch, calls } = recordingFetch(response);
+    const app = new GezelApp({ baseUrl: 'http://gezel.local', token: 'secret', fetch });
+    return { answer: app.activity(), calls };
+  };
+
+  it('asks with the token and checks the answer', async () => {
+    const activity = {
+      models: [
+        {
+          id: 'llama-cpp:gemma',
+          state: 'working',
+          running: 1,
+          waiting: 0,
+          slots: 3,
+          reservedBytes: 100,
+          unloadsAt: null,
+        },
+      ],
+      memory: {
+        kind: 'unified',
+        aiBytes: 100,
+        approximate: true,
+        otherBytes: null,
+        totalBytes: 1_000,
+      },
+    };
+    const { answer, calls } = ask(jsonResponse(200, activity));
+    await expect(answer).resolves.toEqual(activity);
+    expect(calls[0]?.url).toBe('http://gezel.local/v1/activity');
+    expect(calls[0]?.init.headers).toMatchObject({ Authorization: 'Bearer secret' });
+    await expect(ask(jsonResponse(200, { models: 'many' })).answer).rejects.toMatchObject({
+      code: 'invalid_response',
+    });
+  });
+
+  it('answers null from a Gezel without it, with or without a web interface', async () => {
+    await expect(ask(new Response('', { status: 404 })).answer).resolves.toBeNull();
+    const page = new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } });
+    await expect(ask(page).answer).resolves.toBeNull();
+    await expect(ask(jsonResponse(500, { error: { message: 'broken' } })).answer).rejects.toThrow(
+      GezelSdkError,
+    );
+  });
+});

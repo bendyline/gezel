@@ -134,12 +134,16 @@ on-device model listing, model installation, OpenAI-compatible inference and
 embeddings without running a second copy of the Gezel product.
 `@bendyline/gezel-inference` owns it, and both host modes serve the same
 surface: `/v1/chat`, `/v1/responses`, `/v1/embeddings`, `/v1/models`,
-`/v1/models/ensure`, `/v1/knowledge`, `/v1/images` (on-device image generation
-and its models), the engine and model-bundle routes, and a narrow `/api/config`. There is no product API, no scheduler or background work,
+`/v1/models/ensure` (on this host an app also removes models and stops
+downloads, see [0046](decisions/0046-model-library-for-apps.md)), `/api/model-imports`, `/v1/knowledge`, `/v1/images` (on-device image generation
+and its models), `/v1/activity` (what the host's own models do now, see
+[0043](decisions/0043-engine-pill-in-app-kit.md)), the engine and model-bundle routes, and a narrow `/api/config`. With `HostOptions.commandLines` it also has
+`/api/command-lines`, for Claude Code and Codex as models that only answer with text
+([0047](decisions/0047-command-lines-as-text-only-models.md)). There is no product API, no scheduler or background work,
 no machine-service discovery, no secret store (nothing reaches the OS keychain
 or a secrets file in the app's home), no device identity, and no pairing,
 `/v1/identity`, `/v1/remote` or LAN-serving endpoint. Chat and Responses serve
-on-device models only. `model: "gezel:embeddings"` runs the on-device text
+on-device models only, and Chat those command lines where they are turned on. `model: "gezel:embeddings"` runs the on-device text
 embedder.
 
 With `mode: 'in-process'`, the SDK loads `@bendyline/gezel-inference` (install

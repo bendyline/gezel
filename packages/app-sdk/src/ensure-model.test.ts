@@ -116,6 +116,12 @@ describe('ensureModel', () => {
       defaultModel: { mlx: 'existing-mlx', 'llama-cpp': 'new-model' },
       firstRunCompleted: true,
     });
+    // The engine may already be on disk, so nothing is called a download before bytes arrive.
+    expect(events[0]).toEqual({
+      phase: 'engine',
+      engine: 'llama-server',
+      message: 'preparing the llama-server engine',
+    });
     expect(events).toContainEqual({
       phase: 'engine',
       engine: 'llama-server',

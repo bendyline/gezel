@@ -115,6 +115,12 @@ export const AppTurnRequestSchema = z
     tools: z.array(AppTurnToolSchema).max(APP_TURN_MAX_TOOLS).default([]),
     limits: AppTurnLimitsSchema.optional(),
     temperature: z.number().min(0).max(2).optional(),
+    /**
+     * Makes sampling repeatable on an engine that honours it, as `seed` does
+     * on `/v1/chat/completions`. For evaluations, which compare runs; an
+     * engine without one ignores it.
+     */
+    seed: z.number().int().optional(),
     reasoningEffort: z.enum(['none', 'minimal', 'low', 'medium', 'high']).optional(),
     conversationId: AppTurnConversationIdSchema.optional(),
     /**
@@ -205,7 +211,14 @@ export const AppTurnEventSchema = z.discriminatedUnion('type', [
     }),
   }),
   z.object({ type: z.literal('progress'), progress: AppChatProgressSchema }),
+  /** More of the reply. Tool calls a model writes into its text are left out. */
   z.object({ type: z.literal('delta'), content: z.string() }),
+  /**
+   * More of what a model thinks before it answers, for models that think. It
+   * is neither reply nor transcript: an app may show it, and should not store
+   * it as the answer.
+   */
+  z.object({ type: z.literal('reasoning'), content: z.string() }),
   z.object({ type: z.literal('notice'), code: z.string(), message: z.string() }),
   z.object({
     type: z.literal('tool.started'),

@@ -296,6 +296,26 @@ const GateCheckVariants = [
     artifact: z.boolean().optional(),
   }),
   /**
+   * The JSON document in `file` validates against an authored JSON Schema
+   * (the subset json-schema/validate.ts supports: types, properties,
+   * required, enums, const, items, ranges, lengths, patterns). A failure
+   * names each offending path and what it expected, and the step's prompt
+   * shows the schema up front, so a model learns the exact shape before it
+   * writes instead of from a script's prose after it fails.
+   *
+   * WHY: a craftbook whose output contract lived only in prose and a gate
+   * script worked for the Codex CLI but not for local models. Gemma 4 26B
+   * wrote evidence as arrays and confidence as an object, and three repairs
+   * against "needs presence and evidence" changed nothing (Qualla media
+   * review, 2026-12-18).
+   */
+  z.object({
+    kind: z.literal('jsonSchema'),
+    file: z.string().min(1),
+    schema: z.record(z.string(), z.unknown()),
+    artifact: z.boolean().optional(),
+  }),
+  /**
    * Execute `file` in the sandbox and require exit code 0. The ONE
    * spawning check — evaluated service-side through an injected executor
    * (absent executor = fail-closed reject) and gated behind the same

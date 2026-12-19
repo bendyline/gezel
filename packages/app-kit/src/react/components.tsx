@@ -11,6 +11,7 @@ import { type ReactNode, useEffect, useId, useRef } from 'react';
 import { isModelReady } from '../port/models.js';
 import type { AiModelInfo } from '../port/types.js';
 import { useAiKit } from './context.js';
+import type { KitDialogProps } from './dialog.js';
 import {
   type AiKitLabels,
   aiStatusSentence,
@@ -20,6 +21,8 @@ import {
   modelOptionLabel,
   recommendedActionLabel,
 } from './labels.js';
+import type { ModelLibraryLabels } from './library-labels.js';
+import { type ModelLibraryMode, ModelLibraryView } from './model-library.js';
 import { type AiSettingsState, useAiSettings } from './use-ai-settings.js';
 
 interface SettingsProps {
@@ -325,20 +328,51 @@ export interface AiSettingsProps {
   readonly children?: ReactNode | ((settings: AiSettingsState) => ReactNode);
   /** Draw as this element instead of a `<fieldset>` with a legend. */
   readonly bare?: boolean;
+  /**
+   * Show the models that are here as a list, with an Add model dialog, where
+   * the host has a `library`. `simple` hides engines and quantizations.
+   * Without it, models are chosen and added in two pickers.
+   */
+  readonly models?: ModelLibraryMode;
+  readonly modelLabels?: Partial<ModelLibraryLabels>;
+  /** Draws the Add model dialog with the app's own. */
+  readonly renderDialog?: (props: KitDialogProps) => ReactNode;
 }
 
 /** The whole AI section of an app's Settings. */
-export function AiSettings({ children, bare = false }: AiSettingsProps) {
+export function AiSettings({
+  children,
+  bare = false,
+  models,
+  modelLabels,
+  renderDialog,
+}: AiSettingsProps) {
   const { labels } = useAiKit();
   const settings = useAiSettings();
   if (!settings.preferences || !settings.status) return null;
+  const { library } = settings.host;
   const body = (
     <>
       <AiEnableControls settings={settings} />
       {settings.enabled && (
         <>
-          <ModelPicker settings={settings} />
-          <ModelDownloads settings={settings} />
+          {models && library ? (
+            settings.ready && (
+              <ModelLibraryView
+                library={library}
+                mode={models}
+                chosenId={settings.modelInUse?.id ?? null}
+                onChoose={(model) => void settings.setModel(model?.id ?? null)}
+                {...(modelLabels ? { labels: modelLabels } : {})}
+                {...(renderDialog ? { renderDialog } : {})}
+              />
+            )
+          ) : (
+            <>
+              <ModelPicker settings={settings} />
+              <ModelDownloads settings={settings} />
+            </>
+          )}
           {settings.ready && (typeof children === 'function' ? children(settings) : children)}
           <ProviderSwitch settings={settings} />
         </>

@@ -7,7 +7,9 @@ import { type Page, expect } from '@playwright/test';
 export async function openFirstHandboekArticle(page: Page): Promise<void> {
   const view = page.getByTestId('knowledge-view');
   await expect(view.locator('.knowledge-catalog-name')).toHaveText('Gezel Help');
-  await view.locator('.knowledge-doc-row').first().click();
+  // A phone shows the topics first, and the documents only once one is chosen.
+  await view.getByRole('button', { name: 'All documents' }).click();
+  await view.locator('.gk-viewer-row').first().click();
 }
 
 /** The bundled catalog, selected article, parsed prose, and inline assets are ready. */
@@ -19,13 +21,13 @@ export async function expectHandboekArticle(
   await expect(view).toBeVisible();
   await expect(view.locator('.knowledge-catalog-name')).toHaveText('Gezel Help');
   await expect(view.getByRole('region', { name: 'Article' })).toHaveAttribute('aria-busy', 'false');
-  const heading = view.locator('.knowledge-reader-header h2');
+  const heading = view.locator('.gk-viewer-title');
   await expect(heading).toBeVisible();
   if (article) await expect(heading).toHaveText(article.title);
-  const doc = view.locator('.knowledge-reader-body');
+  const doc = view.locator('.gk-viewer-body');
   await expect(doc).toBeVisible();
   await expect(doc).toContainText(/\S/);
-  await expect(view.locator('.error')).toHaveCount(0);
+  await expect(view.locator('.error, [role="alert"]')).toHaveCount(0);
   await expect
     .poll(
       () =>

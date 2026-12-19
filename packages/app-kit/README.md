@@ -11,7 +11,7 @@ It has four layers, and you take the ones you need:
 | `@bendyline/gezel-app-kit` | The AI port: `AiHost`, its types, and the parsers that bound every value crossing a process boundary | Anywhere |
 | `@bendyline/gezel-app-kit/host` | `createKitHost`: an `AiHost` over a [Gezel app SDK](../app-sdk/README.md) connection | Electron main, a Capacitor webview |
 | `@bendyline/gezel-app-kit/electron-main`, `/electron-preload` | Carries an `AiHost` across Electron's process boundary | Electron |
-| `@bendyline/gezel-app-kit/react` | `<AiSettings>`, `<KnowledgeCatalogs>`, `<Chat>` and their pieces, plus hooks to draw your own | A renderer |
+| `@bendyline/gezel-app-kit/react` | `<AiSettings>`, `<KnowledgeCatalogs>`, `<KnowledgeCatalogViewer>`, `<EnginePill>`, `<Chat>` and their pieces, plus hooks to draw your own | A renderer |
 | `@bendyline/gezel-app-kit/testing` | A fake `AiHost` for interface tests, and a contract suite for any `AiHost` | Tests |
 
 The kit imports neither Electron nor, at build time, the SDK: your app makes the connections and hands the kit what they return. The host loads one SDK function, `knowledgeContext`, from `@bendyline/gezel-app-sdk/browser` when knowledge or chat first needs it.
@@ -123,6 +123,61 @@ const store = createMemoryChatStore(); // or a ChatStore over your own files
 ```
 
 `useChatSession()` gives the same chat without markup. For a single request with no conversation, `chatOnce(host, request)` from the root entry runs it to its end.
+
+## Reading a catalog
+
+`<KnowledgeCatalogViewer>` shows one catalog: topics, documents, search and the article. It needs no AI and no `<AiProvider>`, so your app's own help can be a `.gezk` file.
+
+```tsx
+import { KnowledgeCatalogViewer } from '@bendyline/gezel-app-kit/react';
+
+const [documentId, setDocumentId] = useState<string | null>('welcome');
+
+<KnowledgeCatalogViewer
+  catalog={{ id: 'help', publisherId: 'sentinel', version: '1.0.0', name: 'Sentinel Help' }}
+  source={helpSource}
+  documentId={documentId}
+  onOpenDocument={setDocumentId}
+  renderArticle={({ markdown }) => <MyMarkdown text={markdown} linkSchemes={['knowledge']} />}
+/>;
+```
+
+`source` is a `KnowledgeCatalogSource`: `topics`, `documents`, `read`, `search` and, for an A–Z index, `initials`. Answer them with `CatalogHandle` from `@bendyline/gezel-knowledge` in your main process. Keep the same object between renders. Your renderer decides which links and images work; the viewer follows `knowledge:` links between articles. It fills its parent, so give that a height.
+
+Gezel's own Knowledge area is this viewer. Its additions go through props you can use too: `header` for a choice of catalogs, `articleActions` and `articleLead` around an article, `renderHitImage` for a picture beside a search result, and `initialExpandedTopics` to remember what was open.
+
+## Adding and removing models
+
+`<ModelLibraryView>` lists the models that are on this computer or downloading, and opens a dialog that adds more. It takes a `ModelLibrary`, which `createKitHost` offers as `host.library`, so it also works without an `<AiProvider>`:
+
+```tsx
+import { ModelLibraryView } from '@bendyline/gezel-app-kit/react';
+
+<ModelLibraryView
+  library={window.sentinelAi.library}
+  mode="simple" // or "advanced": every engine and quantization
+  chosenId={modelId}
+  onChoose={(model) => setModelId(model?.id ?? null)}
+/>;
+```
+
+Inside `<AiSettings>`, `models="simple"` does the same. `renderDialog` draws the dialog with your own. A download belongs to the host, so it goes on when the dialog or the window closes. An app that reaches models in its own way makes a library with `createModelLibrary` from `./host`; for tests there is `createFakeModelLibrary`.
+
+`createModelLibrary({ commandLines: true, … })` adds a tab for the models of Claude Code and Codex, if the person is signed in to them. Those run in the cloud, so ask the person before your app uses one: each model says `runsOn` and `company`.
+
+## Showing what AI does
+
+`<EnginePill>` is a light for your title bar: a bar with the share of memory that your app's models hold, and on a click, which models they are, how many requests each works on at once, and when an idle one unloads. It needs no `<AiProvider>`.
+
+```tsx
+import { EnginePill } from '@bendyline/gezel-app-kit/react';
+
+<EnginePill read={readActivity} />;
+```
+
+`read` returns what `connection.app.activity()` from the app SDK answers; in an Electron app, pass that through a channel of your own. It is asked every few seconds, so answer `{ models: [], memory: null }` while your app has no connection instead of making one. Return null when you cannot know, and nothing is drawn. Keep the same function between renders.
+
+The pill takes its color from the bar around it. Its panel uses the `--gk-*` tokens. In a frameless Electron window, give `.gk-engine` `-webkit-app-region: no-drag`.
 
 ## Your own design
 
