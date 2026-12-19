@@ -81,6 +81,7 @@ export {
   Chat,
   ChatComposer,
   ChatList,
+  ChatPicker,
   ChatTranscript,
   DEFAULT_CHAT_LABELS,
 } from './react/chat.js';
@@ -88,6 +89,7 @@ export type {
   ChatComposerProps,
   ChatLabels,
   ChatListProps,
+  ChatPickerProps,
   ChatProps,
   ChatTranscriptProps,
 } from './react/chat.js';
@@ -104,6 +106,7 @@ export type {
   ChatSessionOptions,
   ChatSessionState,
   ChatStep,
+  ChatStepField,
   ChatStore,
   ChatSummary,
   ChatTool,

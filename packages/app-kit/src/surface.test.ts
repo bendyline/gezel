@@ -112,6 +112,7 @@ describe('published surface', () => {
       'Chat',
       'ChatComposer',
       'ChatList',
+      'ChatPicker',
       'ChatTranscript',
       'DEFAULT_AI_KIT_LABELS',
       'DEFAULT_CHAT_LABELS',

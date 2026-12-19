@@ -12,7 +12,7 @@ import {
   createMemoryChatStore,
   fitHistory,
 } from './chat-session.js';
-import { Chat, ChatComposer, ChatTranscript } from './chat.js';
+import { Chat, ChatComposer, ChatPicker, ChatTranscript } from './chat.js';
 import { AiProvider } from './context.js';
 import { GenerationStatus } from './generation.js';
 import { useAiKnowledge } from './use-ai-knowledge.js';
@@ -272,6 +272,74 @@ describe('<Chat> with a runner', () => {
     expect(within(question).getByText('access.log')).toBeTruthy();
   });
 
+  it('picks a conversation from one line, starts another, and deletes the open one', () => {
+    const onOpen = vi.fn();
+    const onNew = vi.fn();
+    const onRemove = vi.fn();
+    const chats = [
+      { id: 'a', title: 'Who can export?', updatedAt: 2, turns: 3 },
+      { id: 'b', title: '', updatedAt: 1, turns: 0 },
+    ];
+    const picker = (current: string | null) => (
+      <ChatPicker
+        chats={chats}
+        current={current}
+        onOpen={onOpen}
+        onNew={onNew}
+        onRemove={onRemove}
+        detail={({ turns }) => (turns > 0 ? String(turns) : null)}
+      />
+    );
+    const { rerender } = render(picker(null));
+    const select = screen.getByRole('combobox', { name: 'Conversation' }) as HTMLSelectElement;
+    expect([...select.options].map(({ text }) => text)).toEqual([
+      'Not started yet',
+      'Who can export? (3)',
+      'Untitled chat',
+    ]);
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    fireEvent.change(select, { target: { value: 'a' } });
+    expect(onOpen).toHaveBeenCalledWith('a');
+
+    rerender(picker('a'));
+    expect(select.value).toBe('a');
+    expect([...select.options].map(({ value }) => value)).toEqual(['a', 'b']);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(onRemove).toHaveBeenCalledWith('a');
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    expect(onNew).toHaveBeenCalledOnce();
+  });
+
+  it('says when each message was sent, in the corner of the question', () => {
+    const at = Date.UTC(2026, 11, 19, 15, 42);
+    const turn = {
+      id: 't1',
+      question: 'hey there',
+      answer: 'Hey!',
+      status: 'done' as const,
+      error: null,
+      knowledge: null,
+      truncated: false,
+      steps: [],
+      askedAt: at,
+    };
+    const { container, rerender } = render(
+      <ChatTranscript turns={[turn]} formatTime={(when) => `at ${when}`} />,
+    );
+    const head = container.querySelector('.gk-chat-question-head');
+    const time = head?.querySelector('time');
+    expect(head?.firstElementChild?.textContent).toBe('You');
+    expect(time?.textContent).toBe(`at ${at}`);
+    expect(time?.getAttribute('datetime')).toBe('2026-12-19T15:42:00.000Z');
+    // Without a format of the app's, the time is written as this computer writes it.
+    rerender(<ChatTranscript turns={[turn]} />);
+    expect(container.querySelector('.gk-chat-time')?.textContent).toMatch(/\d/);
+    // A turn that does not say when shows no time.
+    const { askedAt: _askedAt, ...untimed } = turn;
+    rerender(<ChatTranscript turns={[untimed]} />);
+    expect(container.querySelector('.gk-chat-time')).toBeNull();
+  });
+
   it('names the kinds of tool a turn used, once each, and who answered', () => {
     const step = (tool: string, label?: string) => ({
       tool,
@@ -300,6 +368,63 @@ describe('<Chat> with a runner', () => {
     expect(container.querySelector('.gk-chat-answer .gk-chat-speaker')?.textContent).toBe(
       'Assistant',
     );
+  });
+
+  it('says on the closed line that calls failed, and why under each, and shows arguments by name', () => {
+    const turn = {
+      id: 't1',
+      question: 'Note it',
+      answer: 'Done.',
+      status: 'done' as const,
+      error: null,
+      knowledge: null,
+      truncated: false,
+      steps: [
+        {
+          id: 's1',
+          tool: 'note',
+          label: 'Took notes',
+          summary: 'Took a note',
+          state: 'error' as const,
+          isError: true,
+          durationMs: 0,
+          error: 'text has 812 characters, and at most 500 fit.',
+          fields: [
+            { label: 'Note', value: 'The export route checks no session.' },
+            { label: 'Files', value: ['src/routes.js', 'src/app.js'], code: true },
+            { label: 'Empty', value: [] },
+          ],
+          detail: '{"text":"The export route…"}',
+        },
+        {
+          id: 's2',
+          tool: 'note',
+          label: 'Took notes',
+          summary: 'Took a note',
+          isError: false,
+          durationMs: 0,
+          error: 'Shown only when it failed.',
+        },
+      ],
+    };
+    const { container } = render(<ChatTranscript turns={[turn]} />);
+    expect(container.querySelector('.gk-chat-steps summary')?.textContent).toBe(
+      'Used 2 tools: Took notes 1 failed',
+    );
+    const [failed, done] = container.querySelectorAll('.gk-chat-step');
+    expect(failed?.querySelector('.gk-chat-step-head')?.textContent).toBe(
+      'Took a note · failedtext has 812 characters, and at most 500 fit.',
+    );
+    expect(done?.querySelector('.gk-chat-step-error')).toBeNull();
+    // The arguments by name take the place of the raw detail; an empty one is left out.
+    const fields = failed?.querySelector('.gk-chat-step-fields');
+    expect(
+      [...(fields?.querySelectorAll('dt') ?? [])].map(({ textContent }) => textContent),
+    ).toEqual(['Note', 'Files']);
+    expect(
+      [...(fields?.querySelectorAll('li code') ?? [])].map(({ textContent }) => textContent),
+    ).toEqual(['src/routes.js', 'src/app.js']);
+    expect(failed?.querySelector('.gk-chat-step-detail')).toBeNull();
   });
 
   it('shows thoughts, text and tool calls in the order they came', async () => {
@@ -332,6 +457,15 @@ describe('<Chat> with a runner', () => {
       test.end({ status: 'done' });
     });
     await screen.findByRole('button', { name: 'Send' });
+    // Once the model has gone on, its thoughts say how long they are.
+    const sizes = [...container.querySelectorAll('.gk-chat-thinking summary')].map(
+      ({ textContent }) => textContent,
+    );
+    expect(sizes).toEqual(['Thoughts 8 words', 'Thoughts 3 words']);
+    // The session notes when the person sent the message.
+    expect(container.querySelector('.gk-chat-question time')?.getAttribute('datetime')).toMatch(
+      /^\d{4}-/,
+    );
     const answer = container.querySelector('.gk-chat-answer') as HTMLElement;
     const order = [...answer.children].map((child) =>
       child.classList.contains('gk-chat-thinking')
@@ -451,6 +585,25 @@ describe('<ChatComposer>', () => {
     expect(removed).toHaveBeenCalledWith('a1');
     send('Look at this');
     expect(sent).toHaveBeenCalledWith('Look at this', [{ id: 'a1', name: 'app.log' }]);
+  });
+
+  it('frames the app’s header with the message, and names its icon buttons', () => {
+    const attach = vi.fn();
+    const props = { onSend: () => undefined, onStop: () => undefined, onAttach: attach };
+    const { container, rerender } = render(
+      <ChatComposer {...props} running={false} header={<p>Which conversation</p>} />,
+    );
+    const form = container.querySelector('form.gk-chat-composer') as HTMLFormElement;
+    expect(form.firstElementChild?.className).toBe('gk-chat-composer-header');
+    expect(form.firstElementChild?.textContent).toBe('Which conversation');
+    const clip = screen.getByRole('button', { name: 'Attach files' });
+    expect(clip.getAttribute('title')).toBe('Attach files');
+    expect(clip.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    fireEvent.click(clip);
+    expect(attach).toHaveBeenCalledOnce();
+    expect(screen.getByRole('button', { name: 'Send' }).hasAttribute('disabled')).toBe(true);
+    rerender(<ChatComposer {...props} running header={<p>Which conversation</p>} />);
+    expect(screen.getByRole('button', { name: 'Stop' }).querySelector('svg')).toBeTruthy();
   });
 
   it('says why it cannot send', () => {

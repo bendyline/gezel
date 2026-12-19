@@ -1,6 +1,7 @@
 /**
  * A light in an app's title bar for the AI inside the app: how much memory its
- * models hold, and on a click, which models they are and how busy.
+ * models hold beside everything else, and on a click, which models they are
+ * and how busy.
  *
  * A small version of the engine pill in Gezel's own title bar. It only looks:
  * nothing here loads, stops or configures a model.
@@ -55,7 +56,10 @@ export const DEFAULT_ENGINE_PILL_LABELS: EnginePillLabels = Object.freeze({
         : 'ready';
     if (!memory) return `AI: ${doing}`;
     const size = `${memory.approximate ? 'about ' : ''}${sizeOf(memory.aiBytes)}`;
-    return `AI: ${doing}, using ${size} of ${sizeOf(memory.totalBytes)}`;
+    const ai = `AI: ${doing}, using ${size} of ${sizeOf(memory.totalBytes)}`;
+    return memory.otherBytes === null
+      ? ai
+      : `${ai}, and everything else ${sizeOf(memory.otherBytes)}`;
   },
   unread: 'What AI is doing could not be read. Trying again.',
   nothingLoaded: 'No model is in memory. One loads when there is work for it.',
@@ -118,7 +122,7 @@ export function EnginePill(props: EnginePillProps) {
   if (!activity && !hasFailed) return null;
   const isActive = activity?.models.some(({ state }) => state !== 'idle') ?? false;
   const summary = activity ? labels.summary(activity) : labels.unread;
-  const { aiBytes = 0, totalBytes = 0 } = activity?.memory ?? {};
+  const { aiBytes = 0, otherBytes = 0, totalBytes = 0 } = activity?.memory ?? {};
   return (
     <div className="gk-engine" ref={root}>
       <button
@@ -136,6 +140,7 @@ export function EnginePill(props: EnginePillProps) {
         {labels.name}
         <span className="gk-engine-bar">
           <span className="gk-engine-fill" style={{ width: share(aiBytes, totalBytes) }} />
+          <span className="gk-engine-other" style={{ width: share(otherBytes ?? 0, totalBytes) }} />
         </span>
       </button>
       {isOpen && (

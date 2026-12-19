@@ -13,6 +13,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -22,6 +23,7 @@ import {
   type ChatPart,
   type ChatSessionOptions,
   type ChatStep,
+  type ChatStepField,
   type ChatSummary,
   type ChatTurn,
   useChatSession,
@@ -40,10 +42,18 @@ export interface ChatLabels {
   readonly stopped: string;
   readonly truncated: string;
   readonly steps: (count: number) => string;
+  /** Beside the count of steps, when some failed. */
+  readonly stepsFailed: (count: number) => string;
   readonly chats: string;
   readonly newChat: string;
   readonly untitled: string;
   readonly remove: (title: string) => string;
+  /** The name of the picker's list of conversations. */
+  readonly pickChat: string;
+  /** In the picker, while the next message starts a new conversation. */
+  readonly unstarted: string;
+  /** The picker's button that deletes the open conversation. */
+  readonly deleteChat: string;
   readonly attach: string;
   readonly attached: string;
   readonly removeAttachment: (name: string) => string;
@@ -56,6 +66,8 @@ export interface ChatLabels {
   readonly thinking: string;
   /** Over them once it has gone on. */
   readonly thought: string;
+  /** How much it thought, beside `thought`. */
+  readonly thoughtWords: (count: number) => string;
 }
 
 export const DEFAULT_CHAT_LABELS: ChatLabels = Object.freeze({
@@ -69,10 +81,14 @@ export const DEFAULT_CHAT_LABELS: ChatLabels = Object.freeze({
   stopped: 'Stopped.',
   truncated: 'The answer stopped at the model’s length limit.',
   steps: (count: number) => (count === 1 ? 'Used 1 tool' : `Used ${count} tools`),
+  stepsFailed: (count: number) => `${count.toLocaleString('en-US')} failed`,
   chats: 'Chats',
   newChat: 'New chat',
   untitled: 'Untitled chat',
   remove: (title: string) => `Delete ${title}`,
+  pickChat: 'Conversation',
+  unstarted: 'Not started yet',
+  deleteChat: 'Delete',
   attach: 'Attach files',
   attached: 'Attached',
   removeAttachment: (name: string) => `Remove ${name}`,
@@ -83,6 +99,8 @@ export const DEFAULT_CHAT_LABELS: ChatLabels = Object.freeze({
   stepCharacters: (count: number) => `${count.toLocaleString()} characters`,
   thinking: 'Thinking…',
   thought: 'Thoughts',
+  thoughtWords: (count: number) =>
+    count === 1 ? '1 word' : `${count.toLocaleString('en-US')} words`,
 });
 
 export interface ChatTranscriptProps {
@@ -101,6 +119,8 @@ export interface ChatTranscriptProps {
   readonly renderTurnFooter?: (turn: ChatTurn) => ReactNode;
   /** Who answered a turn, such as the model's name. Defaults to `labels.assistant`. */
   readonly assistantName?: (turn: ChatTurn) => string | null | undefined;
+  /** When a message was sent, as words. Defaults to the time, and the date unless it is today. */
+  readonly formatTime?: (at: number) => string;
   readonly onOpenNote?: (reference: WorkspacePassageReference) => void;
   readonly labels?: Partial<ChatLabels>;
   /** Keep the end in view while an answer arrives, unless the person scrolled away. Default true. */
@@ -115,6 +135,7 @@ export function ChatTranscript({
   renderStep,
   renderTurnFooter,
   assistantName,
+  formatTime = timeOfDay,
   onOpenNote,
   labels,
   follow = true,
@@ -163,7 +184,18 @@ export function ChatTranscript({
           return (
             <li key={turn.id} className="gk-chat-turn">
               <div className="gk-chat-question">
-                <span className="gk-chat-speaker">{words.you}</span>
+                <div className="gk-chat-question-head">
+                  <span className="gk-chat-speaker">{words.you}</span>
+                  {turn.askedAt !== undefined && Number.isFinite(turn.askedAt) && (
+                    <time
+                      className="gk-chat-time"
+                      dateTime={new Date(turn.askedAt).toISOString()}
+                      title={new Date(turn.askedAt).toLocaleString()}
+                    >
+                      {formatTime(turn.askedAt)}
+                    </time>
+                  )}
+                </div>
                 <p>{turn.question}</p>
                 {turn.inputCut && <p className="gk-hint gk-hint--warning">{words.inputCut}</p>}
                 {turn.attachments && turn.attachments.length > 0 && (
@@ -224,6 +256,21 @@ export function ChatTranscript({
       <div ref={watchEnd} className="gk-chat-end" aria-hidden="true" />
     </>
   );
+}
+
+/** The time a message was sent, with its date unless that is today, as this computer writes them. */
+function timeOfDay(at: number): string {
+  const when = new Date(at);
+  const now = new Date();
+  const time = when.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (when.toDateString() === now.toDateString()) return time;
+  const date = when.toLocaleDateString(
+    undefined,
+    when.getFullYear() === now.getFullYear()
+      ? { month: 'short', day: 'numeric' }
+      : { year: 'numeric', month: 'short', day: 'numeric' },
+  );
+  return `${date}, ${time}`;
 }
 
 function partsLength(parts: readonly ChatPart[] | undefined): number {
@@ -290,6 +337,8 @@ function ChatThinking({
   readonly words: ChatLabels;
 }) {
   const thoughts = text.trim();
+  // Counted once the model has gone on, not at every word it adds.
+  const count = useMemo(() => (live ? 0 : countWords(thoughts)), [live, thoughts]);
   if (!thoughts) return null;
   const latest =
     thoughts
@@ -299,12 +348,32 @@ function ChatThinking({
   return (
     <details className="gk-chat-thinking" data-live={live ? 'true' : undefined}>
       <summary className="gk-hint">
-        <span className="gk-chat-thinking-label">{live ? words.thinking : words.thought}</span>
-        {live && <span className="gk-chat-thinking-now">{latest}</span>}
+        <span className="gk-chat-thinking-label">{live ? words.thinking : words.thought}</span>{' '}
+        {live ? (
+          <span className="gk-chat-thinking-now">{latest}</span>
+        ) : (
+          <span className="gk-chat-thinking-size">{words.thoughtWords(count)}</span>
+        )}
       </summary>
       <div className="gk-chat-thinking-text">{thoughts}</div>
     </details>
   );
+}
+
+let wordSegmenter: Intl.Segmenter | null | undefined;
+
+/** Words in a text, in any language, as the browser tells them apart. */
+function countWords(text: string): number {
+  if (wordSegmenter === undefined) {
+    wordSegmenter =
+      typeof Intl.Segmenter === 'function'
+        ? new Intl.Segmenter(undefined, { granularity: 'word' })
+        : null;
+  }
+  if (!wordSegmenter) return text.split(/\s+/).filter(Boolean).length;
+  let count = 0;
+  for (const piece of wordSegmenter.segment(text)) if (piece.isWordLike) count += 1;
+  return count;
 }
 
 /** Tool calls: a line that counts them, which opens to the list. */
@@ -321,6 +390,7 @@ function ChatSteps({
 }) {
   const running = turn.status === 'answering' ? [...steps].reverse().find(isRunning) : undefined;
   const names = [...new Set(steps.map(stepLabel))].join(', ');
+  const failed = steps.filter((step) => stateOf(step) === 'error').length;
   return (
     <div className="gk-chat-steps">
       <details>
@@ -334,14 +404,16 @@ function ChatSteps({
               </>
             )}
           </span>
+          {failed > 0 && (
+            <>
+              {' '}
+              <span className="gk-chat-steps-failed">{words.stepsFailed(failed)}</span>
+            </>
+          )}
         </summary>
         <ol className="gk-chat-step-list">
           {steps.map((step, index) => (
-            <li
-              key={step.id ?? index}
-              className="gk-chat-step"
-              data-state={step.state ?? (step.isError ? 'error' : 'done')}
-            >
+            <li key={step.id ?? index} className="gk-chat-step" data-state={stateOf(step)}>
               {renderStep ? renderStep(step, turn) : <DefaultStep step={step} words={words} />}
             </li>
           ))}
@@ -363,26 +435,73 @@ function isRunning(step: ChatStep): boolean {
   return step.state === 'running';
 }
 
+function stateOf(step: ChatStep): 'running' | 'done' | 'error' {
+  return step.state ?? (step.isError ? 'error' : 'done');
+}
+
+/**
+ * One call: a line that says what it did, why it failed when it did, and its
+ * arguments when opened, as named values or else as the app's `detail`.
+ */
 function DefaultStep({ step, words }: { readonly step: ChatStep; readonly words: ChatLabels }) {
-  const state = step.state ?? (step.isError ? 'error' : 'done');
+  const state = stateOf(step);
   const facts = [
     state === 'running' ? words.stepRunning : null,
     state === 'error' ? words.stepFailed : null,
     state !== 'running' && step.durationMs > 0 ? `${(step.durationMs / 1000).toFixed(1)} s` : null,
     step.resultCharacters === undefined ? null : words.stepCharacters(step.resultCharacters),
   ].filter(Boolean);
+  const error = state === 'error' ? step.error?.trim() : undefined;
   const line = (
     <>
-      <span className="gk-chat-step-summary">{step.summary ?? step.tool}</span>
-      {facts.length > 0 && <span className="gk-hint"> · {facts.join(' · ')}</span>}
+      <span className="gk-chat-step-line">
+        <span className="gk-chat-step-summary">{step.summary ?? step.tool}</span>
+        {facts.length > 0 && <span className="gk-chat-step-facts"> · {facts.join(' · ')}</span>}
+      </span>
+      {error && <span className="gk-chat-step-error">{error}</span>}
     </>
   );
-  if (!step.detail) return line;
+  const fields = step.fields?.filter(hasValue) ?? [];
+  if (fields.length === 0 && !step.detail) return <div className="gk-chat-step-head">{line}</div>;
   return (
     <details>
-      <summary>{line}</summary>
-      <pre className="gk-chat-step-detail">{step.detail}</pre>
+      <summary className="gk-chat-step-head">{line}</summary>
+      {fields.length > 0 ? (
+        <dl className="gk-chat-step-fields">
+          {fields.map((field, index) => (
+            <StepField key={`${field.label} ${index}`} field={field} />
+          ))}
+        </dl>
+      ) : (
+        <pre className="gk-chat-step-detail">{step.detail}</pre>
+      )}
     </details>
+  );
+}
+
+function hasValue(field: ChatStepField): boolean {
+  return typeof field.value === 'string' ? field.value.trim() !== '' : field.value.length > 0;
+}
+
+function StepField({ field }: { readonly field: ChatStepField }) {
+  const Value = field.code ? 'code' : 'span';
+  return (
+    <>
+      <dt>{field.label}</dt>
+      <dd data-code={field.code ? '' : undefined}>
+        {typeof field.value === 'string' ? (
+          <Value className="gk-chat-step-value">{field.value}</Value>
+        ) : (
+          <ul>
+            {[...new Set(field.value)].map((item) => (
+              <li key={item}>
+                <Value className="gk-chat-step-value">{item}</Value>
+              </li>
+            ))}
+          </ul>
+        )}
+      </dd>
+    </>
   );
 }
 
@@ -442,6 +561,8 @@ export interface ChatComposerProps {
   readonly onDropFiles?: (files: readonly File[]) => void;
   /** Beside the buttons, such as the name of the model. */
   readonly accessory?: ReactNode;
+  /** At the top of the composer's frame, on a tint of its own, such as a `ChatPicker`. */
+  readonly header?: ReactNode;
   /** The text, for an app that holds it, such as to fill it in. */
   readonly value?: string;
   readonly onValueChange?: (text: string) => void;
@@ -461,6 +582,7 @@ export function ChatComposer({
   onRemoveAttachment,
   onDropFiles,
   accessory,
+  header,
   value,
   onValueChange,
   inputRef,
@@ -510,56 +632,123 @@ export function ChatComposer({
       onSubmit={submit}
       {...drop}
     >
-      {attachments.length > 0 && (
-        <AttachmentChips
-          attachments={attachments}
-          label={words.attached}
-          onRemove={onRemoveAttachment}
-          removeLabel={words.removeAttachment}
-        />
-      )}
-      <div className="gk-chat-composer-row">
-        <label className="gk-visually-hidden" htmlFor={inputId}>
-          {words.placeholder}
-        </label>
-        <textarea
-          id={inputId}
-          ref={inputRef}
-          className="gk-input gk-chat-input"
-          rows={2}
-          placeholder={dragging ? words.dropFiles : words.placeholder}
-          value={draft}
-          disabled={disabled}
-          aria-describedby={disabled && disabledReason ? reasonId : undefined}
-          onChange={(event) => setDraft(event.currentTarget.value)}
-          onKeyDown={onKeyDown}
-        />
-        {accessory}
-        {onAttach && (
-          <button type="button" className="gk-button" disabled={disabled} onClick={onAttach}>
-            {words.attach}
-          </button>
+      {header && <div className="gk-chat-composer-header">{header}</div>}
+      <div className="gk-chat-composer-body">
+        {attachments.length > 0 && (
+          <AttachmentChips
+            attachments={attachments}
+            label={words.attached}
+            onRemove={onRemoveAttachment}
+            removeLabel={words.removeAttachment}
+          />
         )}
-        {running ? (
-          <button type="button" className="gk-button" onClick={onStop}>
-            {words.stop}
-          </button>
-        ) : (
-          <button
-            type="submit"
-            className="gk-button gk-button--primary"
-            disabled={disabled || !draft.trim()}
-          >
-            {words.send}
-          </button>
+        <div className="gk-chat-composer-row">
+          <label className="gk-visually-hidden" htmlFor={inputId}>
+            {words.placeholder}
+          </label>
+          <textarea
+            id={inputId}
+            ref={inputRef}
+            className="gk-input gk-chat-input"
+            rows={2}
+            placeholder={dragging ? words.dropFiles : words.placeholder}
+            value={draft}
+            disabled={disabled}
+            aria-describedby={disabled && disabledReason ? reasonId : undefined}
+            onChange={(event) => setDraft(event.currentTarget.value)}
+            onKeyDown={onKeyDown}
+          />
+          {accessory}
+          {onAttach && (
+            <button
+              type="button"
+              className="gk-chat-icon-button"
+              aria-label={words.attach}
+              title={words.attach}
+              disabled={disabled}
+              onClick={onAttach}
+            >
+              <PaperclipIcon />
+            </button>
+          )}
+          {running ? (
+            <button
+              type="button"
+              className="gk-chat-icon-button"
+              aria-label={words.stop}
+              title={words.stop}
+              onClick={onStop}
+            >
+              <StopIcon />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="gk-chat-icon-button gk-chat-send"
+              aria-label={words.send}
+              title={words.send}
+              disabled={disabled || !draft.trim()}
+            >
+              <SendIcon />
+            </button>
+          )}
+        </div>
+        {disabled && disabledReason && (
+          <p id={reasonId} className="gk-hint">
+            {disabledReason}
+          </p>
         )}
       </div>
-      {disabled && disabledReason && (
-        <p id={reasonId} className="gk-hint">
-          {disabledReason}
-        </p>
-      )}
     </form>
+  );
+}
+
+/** Icons for the composer's buttons, whose names the buttons carry. */
+function ChatIcon({ children }: { readonly children: ReactNode }) {
+  return (
+    <svg
+      className="gk-chat-icon"
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {children}
+    </svg>
+  );
+}
+
+function PaperclipIcon() {
+  return (
+    <ChatIcon>
+      <path
+        d="M17 8v8.5a5 5 0 0 1-10 0V6a3.5 3.5 0 0 1 7 0v9.5a1.5 1.5 0 0 1-3 0V8"
+        strokeWidth="1.75"
+        transform="rotate(45 12 12)"
+      />
+    </ChatIcon>
+  );
+}
+
+function SendIcon() {
+  return (
+    <ChatIcon>
+      <path d="M12 19V5M6 11l6-6 6 6" />
+    </ChatIcon>
+  );
+}
+
+function StopIcon() {
+  return (
+    <ChatIcon>
+      <rect x="7" y="7" width="10" height="10" fill="currentColor" stroke="none" />
+    </ChatIcon>
   );
 }
 
@@ -570,6 +759,69 @@ export interface ChatListProps {
   readonly onNew: () => void;
   readonly onRemove?: (id: string) => void;
   readonly labels?: Partial<ChatLabels>;
+}
+
+export interface ChatPickerProps<Chat extends ChatSummary = ChatSummary> {
+  readonly chats: readonly Chat[];
+  /** The open conversation, or null while the next message starts a new one. */
+  readonly current: string | null;
+  readonly onOpen: (id: string) => void;
+  readonly onNew: () => void;
+  /** Delete the open conversation. Without it there is no button to. */
+  readonly onRemove?: (id: string) => void;
+  /** A short fact after a conversation's title, such as how many messages it has. */
+  readonly detail?: (chat: Chat) => string | null | undefined;
+  readonly labels?: Partial<ChatLabels>;
+}
+
+/**
+ * The person's conversations in one line, for a pane with no room for a list:
+ * open one, start another, or delete the open one. It sits well just above
+ * the composer, and is set apart from it by a faint tint.
+ */
+export function ChatPicker<Chat extends ChatSummary>({
+  chats,
+  current,
+  onOpen,
+  onNew,
+  onRemove,
+  detail,
+  labels,
+}: ChatPickerProps<Chat>) {
+  const words = { ...DEFAULT_CHAT_LABELS, ...labels };
+  const open = current !== null && chats.some(({ id }) => id === current) ? current : null;
+  return (
+    <div className="gk-chat-picker">
+      <select
+        className="gk-select gk-chat-picker-select"
+        aria-label={words.pickChat}
+        value={open ?? ''}
+        onChange={(event) => {
+          const id = event.target.value;
+          if (id) onOpen(id);
+          else onNew();
+        }}
+      >
+        {open === null && <option value="">{words.unstarted}</option>}
+        {chats.map((chat) => {
+          const fact = detail?.(chat);
+          return (
+            <option key={chat.id} value={chat.id}>
+              {`${chat.title || words.untitled}${fact ? ` (${fact})` : ''}`}
+            </option>
+          );
+        })}
+      </select>
+      <button type="button" className="gk-button" onClick={onNew}>
+        {words.newChat}
+      </button>
+      {open !== null && onRemove && (
+        <button type="button" className="gk-button" onClick={() => onRemove(open)}>
+          {words.deleteChat}
+        </button>
+      )}
+    </div>
+  );
 }
 
 /** The person's conversations, newest first. */

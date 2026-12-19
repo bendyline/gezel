@@ -47,15 +47,33 @@ async function show(answer: AiActivity | null) {
 }
 
 describe('EnginePill', () => {
-  it('shows the share of memory that AI holds as a bar, and says it in words', async () => {
+  it('shows the share of memory that AI and everything else hold as a bar, and says it in words', async () => {
     const { view } = await show(busy);
     const pill = screen.getByRole('button', {
-      name: 'AI: working, using about 6.0 GB of 24 GB',
+      name: 'AI: working, using about 6.0 GB of 24 GB, and everything else 2.0 GB',
       expanded: false,
     });
     expect(pill.dataset.active).toBe('true');
-    expect(view.container.querySelector<HTMLElement>('.gk-engine-fill')?.style.width).toBe('25%');
+    const width = (part: string) =>
+      view.container.querySelector<HTMLElement>(`.gk-engine-${part}`)?.style.width;
+    expect(width('fill')).toBe('25%');
+    expect(Number.parseFloat(width('other') ?? '')).toBeCloseTo(100 / 12);
     expect(screen.queryByRole('region')).toBeNull();
+  });
+
+  it('leaves everything else off the bar and out of the words where the system does not say', async () => {
+    const memory = {
+      kind: 'vram',
+      aiBytes: 6 * GB,
+      approximate: true,
+      otherBytes: null,
+      totalBytes: 24 * GB,
+    } as const;
+    const { view } = await show({ models: [gemma], memory });
+    expect(
+      screen.getByRole('button', { name: 'AI: working, using about 6.0 GB of 24 GB' }),
+    ).toBeTruthy();
+    expect(view.container.querySelector<HTMLElement>('.gk-engine-other')?.style.width).toBe('0%');
   });
 
   it('opens to the models, how many requests each works on, and the memory', async () => {

@@ -66,8 +66,24 @@ export interface ChatStep {
   readonly label?: string;
   /** More about it, shown when the step is opened, such as its arguments. */
   readonly detail?: string;
+  /**
+   * Its arguments as named values, shown in place of `detail` when the step is
+   * opened, such as a note and the files it is about.
+   */
+  readonly fields?: readonly ChatStepField[];
+  /** Why it failed, in words for a person. Shown under the step's line. */
+  readonly error?: string;
   /** Characters of result the model got. */
   readonly resultCharacters?: number;
+}
+
+/** One argument of a tool call, as the app names it. */
+export interface ChatStepField {
+  readonly label: string;
+  /** Text, or a list such as of paths. */
+  readonly value: string | readonly string[];
+  /** Draw it as code, such as a path or a pattern. Default: as words. */
+  readonly code?: boolean;
 }
 
 /** Something sent with a message, such as a file. The app says what it is; the kit only shows it. */
@@ -106,6 +122,8 @@ export interface ChatTurn {
   readonly attachments?: readonly ChatAttachment[];
   /** The question was longer than a message may be, so only its beginning was sent. */
   readonly inputCut?: boolean;
+  /** When the person sent it, in milliseconds since 1970. */
+  readonly askedAt?: number;
   /** Whatever a runner adds. The kit only hands it back to the app's slots. */
   readonly data?: unknown;
   /**
@@ -569,8 +587,10 @@ export function useChatSession(options: ChatSessionOptions): ChatSessionState {
       const settings = optionsRef.current;
       const current = live.current;
       const turnId = newId();
+      const started = Date.now();
       const turn: ChatTurn = {
         id: turnId,
+        askedAt: started,
         question,
         answer: '',
         status: 'answering',
@@ -581,7 +601,6 @@ export function useChatSession(options: ChatSessionOptions): ChatSessionState {
         ...(attachments.length > 0 ? { attachments } : {}),
         ...(trimmed.length > question.length ? { inputCut: true } : {}),
       };
-      const started = Date.now();
       activeTurn.current = turnId;
       setGeneration({ progress: null, startedAt: started, lastActivityAt: started });
       update(() => ({
