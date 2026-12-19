@@ -122,6 +122,7 @@
     "eval:docbench-validity": "node scripts/run-with-dependency-lease.mjs --direct-node evals/src/bin/docbench-validity.ts",
     "eval:docbench-publish": "node scripts/run-with-dependency-lease.mjs --direct-node evals/src/bin/docbench-publish.ts",
     "eval:docbench-cases": "node scripts/run-with-dependency-lease.mjs --direct-node evals/src/bin/docbench-cases.ts",
+    "eval:liniebench": "node scripts/run-with-dependency-lease.mjs --direct-node evals/src/bin/liniebench.ts",
     "eval:meshbench": "node scripts/run-with-dependency-lease.mjs --direct-node evals/src/bin/meshbench.ts",
     "eval:meshbench-validity": "node scripts/run-with-dependency-lease.mjs --direct-node evals/src/bin/meshbench-validity.ts",
     "eval:meshbench-label": "node scripts/run-with-dependency-lease.mjs --direct-node evals/src/bin/meshbench-label.ts",

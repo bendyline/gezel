@@ -1326,8 +1326,14 @@ export class NativeEngineSupervisor {
     void this.releaseCapacity();
     const priorState = this.state;
     const exitedAt = Date.now();
-    const expectedReason = this.expectedExitReason;
-    const expected = priorState.kind === 'stopped' || expectedReason !== undefined;
+    // A crashing engine drops its requests first and can take seconds to exit,
+    // so it looks idle and a stop may be decided in between. It died of what it
+    // printed, with a status of its own and not by our signal. Calling that
+    // expected left the requests it took down with a bare "terminated"
+    // (Liniebench, 2026-12-19: CUDA out of memory, then "releasing idle engine").
+    const diedFirst = this.currentPanic !== undefined && signal === null && !!code;
+    const expectedReason = diedFirst ? undefined : this.expectedExitReason;
+    const expected = !diedFirst && (priorState.kind === 'stopped' || expectedReason !== undefined);
     const pid = this.currentPid;
     // A SIGILL is a classification in its own right. Only claim it when
     // the output didn't already explain the death more precisely: an
