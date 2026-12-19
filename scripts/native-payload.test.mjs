@@ -15,7 +15,9 @@
  * found a plausible matrix so a reformat can't silently no-op the check.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
@@ -28,7 +30,9 @@ import {
   expectedBinaries,
   platformKeysForEngine,
   platformKeysInRelease,
+  sharedHelperCopies,
 } from './native-payload.mjs';
+import { shareNativeHelpers } from './share-native-helpers.mjs';
 
 const workflowPath = fileURLToPath(
   new URL('../.github/workflows/build-native.yml', import.meta.url),
@@ -496,14 +500,52 @@ test('native-payload.mjs covers exactly the platform keys the matrix builds', ()
   assert.deepEqual(allPlatformKeys().sort(), fromMatrix);
 });
 
-test('each platform key lists exactly the binaries its matrix legs emit', () => {
+test('each platform key lists exactly the binaries its matrix legs emit, and the shared helpers', () => {
   for (const [key, artifacts] of payloadFromMatrix()) {
+    const shared = sharedHelperCopies().filter(({ to }) => to === key);
     assert.deepEqual(
       expectedBinaries(key)?.slice().sort(),
-      artifacts.slice().sort(),
+      [...artifacts, ...shared.map(({ file }) => file)].sort(),
       `payload for ${key} disagrees with the build matrix`,
     );
   }
+});
+
+test('every Windows and Linux engine archive gets the device-health helper of its platform', (t) => {
+  const copies = sharedHelperCopies();
+  const engineKeys = allPlatformKeys().filter((key) => /^(?:win32|linux)-[^-]+-/.test(key));
+  assert.ok(engineKeys.length >= 12, `found only ${engineKeys.length} engine keys`);
+  assert.deepEqual(
+    copies.map(({ to }) => to),
+    engineKeys,
+  );
+  for (const { from, file } of copies) assert.ok(expectedBinaries(from).includes(file));
+
+  // The release job copies after every leg is unpacked, and before the gate that asks for them.
+  const at = (text) => {
+    const index = workflow.indexOf(text);
+    assert.notEqual(index, -1, `${text} is not in the workflow`);
+    return index;
+  };
+  const copying = at('node scripts/share-native-helpers.mjs --root native/build');
+  assert.ok(at('- name: Stage into native/build/') < copying);
+  assert.ok(copying < at('node scripts/check-native-payload.mjs --root native/build --all'));
+
+  const root = mkdtempSync(join(tmpdir(), 'gezel-share-helpers-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  for (const key of allPlatformKeys()) mkdirSync(join(root, key));
+  assert.throws(() => shareNativeHelpers(root), /gezel-device-health.* is missing/);
+  for (const { from, file } of copies) writeFileSync(join(root, from, file), `built for ${from}`);
+  assert.deepEqual(
+    shareNativeHelpers(root),
+    copies.map(({ to, file }) => `${to}/${file}`),
+  );
+  for (const { from, to, file } of copies)
+    assert.equal(readFileSync(join(root, to, file), 'utf8'), `built for ${from}`);
+  // Again changes nothing, but another build's helper is never replaced.
+  shareNativeHelpers(root);
+  writeFileSync(join(root, copies[0].to, copies[0].file), 'another build');
+  assert.throws(() => shareNativeHelpers(root), /different bytes/);
 });
 
 test('no platform key is declared with an empty binary list', () => {

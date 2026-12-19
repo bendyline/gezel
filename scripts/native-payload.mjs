@@ -54,7 +54,11 @@
  *     without a CUDA toolkit. Discovery asks that build which GPUs it can
  *     drive before choosing it; anything else stays on `-vulkan`. The keys
  *     first shipped in native-v0.1.61.
- *   - `gezel-device-health` is Windows + Linux only (macOS uses IOKit in-process)
+ *   - `gezel-device-health` is Windows + Linux only (macOS uses IOKit in-process).
+ *     It is in the engine keys too, not just the bare one: a host that
+ *     downloads its engine gets exactly one archive, and on Windows only this
+ *     helper can say how much graphics memory each process holds. It is built
+ *     and signed once per platform, then copied (`sharedHelperCopies`).
  *   - `gezel-service-host` is Windows only (macOS/Linux use launchd/systemd)
  *   - `gezel-sandbox` is Linux only (macOS has Seatbelt, Windows the MXC
  *     container); it ships from native-v0.1.57
@@ -103,10 +107,10 @@ export const NATIVE_PAYLOAD = Object.freeze({
     'gezel-whisper-server',
     'uv',
   ],
-  'win32-x64-cpu': ['gezel-llama-server'],
-  'win32-x64-vulkan': ['gezel-llama-server'],
-  'win32-x64-cuda': ['gezel-llama-server'],
-  'win32-x64-rocm': ['gezel-llama-server'],
+  'win32-x64-cpu': ['gezel-llama-server', 'gezel-device-health'],
+  'win32-x64-vulkan': ['gezel-llama-server', 'gezel-device-health'],
+  'win32-x64-cuda': ['gezel-llama-server', 'gezel-device-health'],
+  'win32-x64-rocm': ['gezel-llama-server', 'gezel-device-health'],
   'win32-arm64': [
     'gezel-device-health',
     'gezel-service-host',
@@ -115,8 +119,13 @@ export const NATIVE_PAYLOAD = Object.freeze({
     'uv',
     'vec0.dll',
   ],
-  'win32-arm64-cpu': ['gezel-llama-server'],
-  'win32-arm64-cuda': ['gezel-llama-server', 'gezel-sd-server', 'gezel-whisper-server'],
+  'win32-arm64-cpu': ['gezel-llama-server', 'gezel-device-health'],
+  'win32-arm64-cuda': [
+    'gezel-llama-server',
+    'gezel-sd-server',
+    'gezel-whisper-server',
+    'gezel-device-health',
+  ],
   'darwin-arm64': [
     'gezel-sd-server',
     'gezel-ds4-server',
@@ -132,10 +141,15 @@ export const NATIVE_PAYLOAD = Object.freeze({
     'gezel-whisper-server',
     'uv',
   ],
-  'linux-x64-cpu': ['gezel-llama-server'],
-  'linux-x64-vulkan': ['gezel-llama-server'],
-  'linux-x64-cuda': ['gezel-llama-server', 'gezel-ds4-server', 'gezel-sd-server'],
-  'linux-x64-rocm': ['gezel-llama-server'],
+  'linux-x64-cpu': ['gezel-llama-server', 'gezel-device-health'],
+  'linux-x64-vulkan': ['gezel-llama-server', 'gezel-device-health'],
+  'linux-x64-cuda': [
+    'gezel-llama-server',
+    'gezel-ds4-server',
+    'gezel-sd-server',
+    'gezel-device-health',
+  ],
+  'linux-x64-rocm': ['gezel-llama-server', 'gezel-device-health'],
   'linux-arm64': [
     'gezel-device-health',
     'gezel-sandbox',
@@ -143,8 +157,13 @@ export const NATIVE_PAYLOAD = Object.freeze({
     'gezel-whisper-server',
     'uv',
   ],
-  'linux-arm64-cpu': ['gezel-llama-server'],
-  'linux-arm64-cuda': ['gezel-llama-server', 'gezel-ds4-server', 'gezel-sd-server'],
+  'linux-arm64-cpu': ['gezel-llama-server', 'gezel-device-health'],
+  'linux-arm64-cuda': [
+    'gezel-llama-server',
+    'gezel-ds4-server',
+    'gezel-sd-server',
+    'gezel-device-health',
+  ],
 });
 
 /**
@@ -179,6 +198,23 @@ export function allPlatformKeys() {
   return Object.keys(NATIVE_PAYLOAD);
 }
 
+/** Built in a platform's bare key, and copied into each of its engine keys. */
+const SHARED_HELPERS = Object.freeze(['gezel-device-health']);
+
+/** Each copy the release job makes, so that an engine's archive needs no other. */
+export function sharedHelperCopies() {
+  return allPlatformKeys().flatMap((to) => {
+    const from = to.split('-').slice(0, 2).join('-');
+    if (from === to) return [];
+    return SHARED_HELPERS.filter((helper) => NATIVE_PAYLOAD[to].includes(helper)).map((helper) => ({
+      helper,
+      from,
+      to,
+      file: to.startsWith('win32-') ? `${helper}.exe` : helper,
+    }));
+  });
+}
+
 /**
  * Keys added after native releases already existed, with the first release
  * that publishes each one.
@@ -202,7 +238,9 @@ export const FIRST_NATIVE_RELEASE = Object.freeze({});
  * `win32-arm64-cuda` in 0.1.53 while every bare key had carried a
  * whisper-server for many releases. Same deletion rule as above.
  */
-export const FIRST_NATIVE_RELEASE_BINARY = Object.freeze({});
+export const FIRST_NATIVE_RELEASE_BINARY = Object.freeze(
+  Object.fromEntries(sharedHelperCopies().map(({ helper, to }) => [`${to}/${helper}`, '0.1.69'])),
+);
 
 function parseNativeVersion(version) {
   const match = /^(?:native-v|v)?(\d+)\.(\d+)\.(\d+)$/.exec(`${version}`.trim());

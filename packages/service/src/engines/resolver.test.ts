@@ -120,6 +120,7 @@ afterEach(() => {
     'GEZEL_NATIVE_BIN_DIR',
     'GEZEL_LLAMA_SERVER_BACKEND',
     'GEZEL_SQLITE_VEC_PATH',
+    'GEZEL_DEVICE_HEALTH_BIN',
     'GEZEL_GITHUB_TOKEN',
     'GITHUB_TOKEN',
   ]) {
@@ -135,6 +136,7 @@ function snapshotEnv() {
     'GEZEL_NATIVE_BIN_DIR',
     'GEZEL_LLAMA_SERVER_BACKEND',
     'GEZEL_SQLITE_VEC_PATH',
+    'GEZEL_DEVICE_HEALTH_BIN',
     'GEZEL_GITHUB_TOKEN',
     'GITHUB_TOKEN',
   ]) {
@@ -238,6 +240,56 @@ describe('resolveEngine — happy path', () => {
         verifyOverride: async () => ({ result: { status: 'unsigned' as const }, accepted: true }),
       });
       expect(process.env.GEZEL_SQLITE_VEC_PATH).toBe(join(bareKey, `vec0.${ext}`));
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('resolveEngine — the device-health helper', () => {
+  const HELPER = `gezel-device-health${IS_WIN ? '.exe' : ''}`;
+  const dirOf = (home: string) =>
+    join(home, 'engines', 'native-bin', VERSION, `${PLATFORM_KEY}-${VARIANT}`);
+
+  async function resolveWith(home: string, verify: typeof verifyOverride | undefined) {
+    return resolveEngineToCompletion({
+      engine: 'llama-server',
+      home,
+      variant: VARIANT,
+      version: VERSION,
+      githubApiBase: base,
+      token: 'fixture',
+      expectedSha256sumsDigest: sumsDigest,
+      expectedArchiveSha256: { [ARCHIVE_NAME]: sha(archiveBytes) },
+      signaturePolicy: 'off',
+      ...(verify ? { verifyOverride: verify } : {}),
+    });
+  }
+
+  it('uses the one beside the engine, only if its signature is accepted', async () => {
+    snapshotEnv();
+    delete process.env.GEZEL_DEVICE_HEALTH_BIN;
+    const home = await freshHome();
+    try {
+      // Releases up to 0.1.68 have none, and the engine works without.
+      await resolveWith(home, verifyOverride);
+      expect(process.env.GEZEL_DEVICE_HEALTH_BIN).toBeUndefined();
+
+      const helper = join(dirOf(home), HELPER);
+      await writeFile(helper, 'helper');
+      const refuseHelper = async (path?: string) => ({
+        result: { status: 'unsigned' as const },
+        accepted: path !== helper,
+      });
+      expect((await resolveWith(home, refuseHelper)).cached).toBe(true);
+      expect(process.env.GEZEL_DEVICE_HEALTH_BIN).toBeUndefined();
+
+      await resolveWith(home, verifyOverride);
+      expect(process.env.GEZEL_DEVICE_HEALTH_BIN).toBe(helper);
+
+      process.env.GEZEL_DEVICE_HEALTH_BIN = '/an/operator/chose/this';
+      await resolveWith(home, verifyOverride);
+      expect(process.env.GEZEL_DEVICE_HEALTH_BIN).toBe('/an/operator/chose/this');
     } finally {
       await rm(home, { recursive: true, force: true });
     }

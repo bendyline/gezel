@@ -693,12 +693,18 @@ export async function* resolveEngine(
     );
   }
   const verifyAuthenticity = opts.verifyOverride ?? verifyCodeSignature;
+  const ownIdentity = {
+    expectedPublisher: BENDYLINE_PUBLISHER,
+    expectedAppleTeamId: BENDYLINE_APPLE_TEAM_ID,
+  } as const;
   const verifyOptions = {
     policy,
-    ...(vendored && process.platform === 'win32'
-      ? {}
-      : { expectedPublisher: BENDYLINE_PUBLISHER, expectedAppleTeamId: BENDYLINE_APPLE_TEAM_ID }),
+    ...(vendored && process.platform === 'win32' ? {} : ownIdentity),
   } as const;
+  const adoptHelper = () =>
+    adoptDeviceHealth(cacheDir, (path) =>
+      verifyAuthenticity(path, { policy: requestedPolicy, ...ownIdentity }),
+    );
 
   const versionDir = join(opts.home, 'engines', 'native-bin', version);
   const cacheDir = join(versionDir, assetPlatformKey);
@@ -717,7 +723,10 @@ export async function* resolveEngine(
   if (existsSync(binPath) && existsSync(sentinelPath)) {
     const sentinel = await readSentinel(sentinelPath);
     if (!bundledArchiveSha || sentinel.archiveSha?.toLowerCase() === bundledArchiveSha) {
-      const { result: signature, accepted } = await verifyAuthenticity(binPath, verifyOptions);
+      const [{ result: signature, accepted }] = await Promise.all([
+        verifyAuthenticity(binPath, verifyOptions),
+        adoptHelper(),
+      ]);
       if (!accepted) {
         yield* fail(
           `cached engine binary failed signature policy '${policy}': ${signature.status}${signature.detail ? ` (${signature.detail})` : ''}`,
@@ -933,6 +942,7 @@ export async function* resolveEngine(
 
   // ── 8. Stamp env so the providers (and discoverNativeBinaries) find it ──
   stampEnv(engine, binPath, variant, versionDir);
+  await adoptHelper();
   log.info(
     `[engine-resolver] resolved ${engine} (${assetPlatformKey}) → ${binPath} [sig=${signature.status}]`,
   );
@@ -1099,6 +1109,30 @@ function stampEnv(
   const sqliteVec = platformKey ? join(versionDir, platformKey, `vec0.${ext}`) : null;
   if (sqliteVec && !process.env.GEZEL_SQLITE_VEC_PATH && existsSync(sqliteVec)) {
     process.env.GEZEL_SQLITE_VEC_PATH = sqliteVec;
+  }
+}
+
+/**
+ * Use the device-health helper that came with an engine, unless there is one
+ * already. Archives have it from native-v0.1.69 on; without it, or where its
+ * signature is refused, measuring falls back to the driver's own tools. It
+ * runs as a program of its own, so it is checked as strictly as the engine,
+ * but an engine never fails because of it.
+ */
+async function adoptDeviceHealth(
+  dir: string,
+  verify: (path: string) => ReturnType<typeof verifyCodeSignature>,
+): Promise<void> {
+  if (process.env.GEZEL_DEVICE_HEALTH_BIN) return;
+  const helper = join(dir, `gezel-device-health${process.platform === 'win32' ? '.exe' : ''}`);
+  if (!existsSync(helper)) return;
+  try {
+    if (process.platform !== 'win32') await chmod(helper, 0o755);
+    const { result, accepted } = await verify(helper);
+    if (accepted) process.env.GEZEL_DEVICE_HEALTH_BIN = helper;
+    else log.warn(`[engine-resolver] not using ${helper}: its signature is ${result.status}`);
+  } catch (err) {
+    log.warn(`[engine-resolver] not using ${helper}: ${String(err)}`);
   }
 }
 

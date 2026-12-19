@@ -53,7 +53,7 @@ platform and — for engines that ship more than one GPU backend — variant:
 
 ```
 native/build/<platform>/            # single-backend engines + helpers
-├── gezel-device-health[.exe]       # win32-x64, linux-x64, linux-arm64
+├── gezel-device-health[.exe]       # win32-* and linux-*
 ├── gezel-service-host.exe          # win32-x64 only
 ├── gezel-sd-server[.exe]
 ├── gezel-whisper-server[.exe]
@@ -65,9 +65,15 @@ native/build/<platform>/            # single-backend engines + helpers
 
 native/build/<platform>-<variant>/  # multi-backend engines (llama-cpp)
 ├── gezel-llama-server[.exe]
+├── gezel-device-health[.exe]       # win32-* and linux-*: copied from the folder above
 ├── libggml-<variant>.<so|dylib|dll>   # dlopened at model load
 └── THIRD_PARTY_LICENSES/
 ```
+
+A host that downloads an engine gets that engine's archive and no other, so the
+draft-release job copies the signed `gezel-device-health` into each one
+(`scripts/share-native-helpers.mjs`). Releases have it there from
+native-v0.1.69 on.
 
 Where `<platform>` is one of:
 

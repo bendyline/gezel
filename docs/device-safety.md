@@ -20,7 +20,9 @@ shape. Packaged Windows and Linux installs prefer the bundled, read-only
 The helper ships no vendor runtime. It dynamically loads libraries installed
 with the display driver, emits a versioned one-shot JSON sample, and exits.
 `GEZEL_DEVICE_HEALTH_BIN` can point at an operator-supplied helper; packaged
-installs discover the bundled binary through `GEZEL_NATIVE_BIN_DIR`.
+installs discover the bundled binary through `GEZEL_NATIVE_BIN_DIR`. A host
+that downloads its engine finds the helper beside it, from native-v0.1.69 on,
+and checks its signature before using it.
 
 The policy understands current temperature, remaining thermal margin, thermal
 slowdown, and hardware power-brake signals. Vendor-specific field names do not

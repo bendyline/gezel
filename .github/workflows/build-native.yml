@@ -2187,6 +2187,12 @@ jobs:
           done
           find native/build ! -type d | sort
 
+      # A host that downloads an engine gets that engine's archive and no
+      # other, so each one carries the platform's device-health helper. The
+      # copies are of the signed build, which needs no second signature.
+      - name: Share helpers with the engine archives
+        run: node scripts/share-native-helpers.mjs --root native/build
+
       # The archive-set gate below proves every *container* exists; this
       # proves each one has contents. `needs: build` only guarantees no
       # matrix leg FAILED — a leg whose engine VERSION still holds the

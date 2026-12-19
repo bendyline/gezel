@@ -52,9 +52,9 @@ loaded models, marked `approximate`. It is never more than is in use, less
 what others held when it was last measured without a model.
 
 On Windows only `gezel-device-health` reports it by process; `nvidia-smi` says
-`[N/A]`. The helper is in a platform's general archive, not in the one with an
-engine, so a host that downloads its engines has to guess. An app that ships
-the general archive, as DocBlocks does, gets the exact figure.
+`[N/A]`. Up to native-v0.1.68 the helper is only in a platform's general
+archive, so a host that downloads its engine has to guess. From 0.1.69 on it is
+in every Windows and Linux engine archive as well.
 
 **Gezel's daemon does not serve it.** A connected app has no business knowing
 which models other apps run. `activity()` answers null there.

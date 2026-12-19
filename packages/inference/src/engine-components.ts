@@ -122,9 +122,7 @@ export async function createEngineComponents(opts: {
   const deviceSafetyPolicy = resolveDeviceSafetyPolicy(bootConfig.deviceSafety);
   const deviceHealthGate = new DeviceHealthGate({
     policy: deviceSafetyPolicy,
-    probe: createSystemDeviceHealthProbe({
-      helperPath: process.env.GEZEL_DEVICE_HEALTH_BIN,
-    }),
+    probe: createSystemDeviceHealthProbe(),
     log: (message) => log.info(message),
   });
   const gpuArbiter = new GpuArbiter({

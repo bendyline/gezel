@@ -534,11 +534,17 @@ export function discoverNativeBinaries(input: DiscoverInput): DiscoverResult {
       continue;
     }
     const subdir = subdirFor(name);
+    // An app may ship one engine's archive alone. The helper is in there too.
+    const engineKey =
+      name === 'device-health' && result.llamaBackend
+        ? `${platformKey}-${result.llamaBackend.backend}`
+        : null;
     const bin =
       resolveNativeBinaryUnder(dir, name, subdir, platform, fileExists) ??
       (subdir === platformKey
         ? null
-        : resolveNativeBinaryUnder(dir, name, platformKey, platform, fileExists));
+        : resolveNativeBinaryUnder(dir, name, platformKey, platform, fileExists)) ??
+      (engineKey && resolveNativeBinaryUnder(dir, name, engineKey, platform, fileExists));
     if (bin) {
       process.env[envVar] = bin;
       binaries.push({ name, source: 'discovered', path: bin });
