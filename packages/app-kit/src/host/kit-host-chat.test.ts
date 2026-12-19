@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AiChatEvent, AiTurnEvent } from '../port/chat.js';
+import { type AiChatEvent, type AiTurnEvent, parseAiTurnEvent } from '../port/chat.js';
 import type { AiPreferences } from '../port/types.js';
 import { type KitTurnWireEvent, buildChatCompletionBody } from './chat.js';
 import { type KitConnection, type KitHostOptions, createKitHost } from './kit-host.js';
@@ -320,6 +320,7 @@ describe('kit host tool turns', () => {
         },
       );
       expect(result).toEqual({ content: 'Milk, eggs.' });
+      options.onEvent({ type: 'reasoning', content: 'The note lists two things.' });
       options.onEvent({ type: 'delta', content: 'Milk and eggs.' });
       return {
         text: 'Milk and eggs.',
@@ -358,7 +359,10 @@ describe('kit host tool turns', () => {
     });
     // The result budget is capped at what a tool result may carry.
     expect(calls).toEqual([{ name: 'read_note', arguments: { path: 'todo.md' }, budget: 80_000 }]);
-    expect(events.map((event) => event.kind)).toEqual(['started', 'delta', 'done']);
+    expect(events.map((event) => event.kind)).toEqual(['started', 'reasoning', 'delta', 'done']);
+    expect(events[1]).toEqual({ kind: 'reasoning', text: 'The note lists two things.' });
+    // Every event crosses to the page through the port's parser.
+    for (const event of events) expect(parseAiTurnEvent(event)).toEqual(event);
   });
 
   it('reports a tool that throws or answers malformed as a failed call', async () => {

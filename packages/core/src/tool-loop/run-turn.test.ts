@@ -169,6 +169,45 @@ describe('running a turn', () => {
     ]);
   });
 
+  it('streams the reply without the tool calls a model writes into its text', async () => {
+    // qwen3.8-27b-q4, 2026-12-19: every call of a turn reached the app as text.
+    const written =
+      'Let me look.\n<tool_call>\n<function=read_note>\n<parameter=path>\nTodo.md\n' +
+      '</parameter>\n</function>\n</tool_call>';
+    const round: Chunk[] = [
+      ...[...written].map((ch) => ({ choices: [{ index: 0, delta: { content: ch } }] })),
+      ...calls('call_a', 'read_note', { path: 'Todo.md' }),
+    ];
+    const { engine } = scriptedEngine([round, says('Milk is on your list.')]);
+    const { value, events, seen } = turn();
+    const outcome = await runToolLoopTurn(engine, value);
+
+    expect(seen).toHaveLength(1);
+    const shown = events.flatMap((event) => (event.type === 'delta' ? [event.content] : []));
+    expect(shown.join('')).toBe('Let me look.\n\nMilk is on your list.');
+    expect(outcome.text).not.toMatch(/<\/?(?:tool_call|function|parameter)/);
+    expect(outcome.text).toMatch(/Milk is on your list\.$/);
+    // Text that came before the call is shown before it.
+    expect(types(events).indexOf('delta')).toBeLessThan(types(events).indexOf('tool.started'));
+  });
+
+  it('sends what the model thinks apart from the reply', async () => {
+    const { engine } = scriptedEngine([
+      [
+        { choices: [{ index: 0, delta: { reasoning_content: 'The list is in a note. ' } }] },
+        { choices: [{ index: 0, delta: { reasoning_content: 'Answer from it.' } }] },
+        ...says('Milk.'),
+      ],
+    ]);
+    const { value, events } = turn();
+    const outcome = await runToolLoopTurn(engine, value);
+    const thought = events.flatMap((event) => (event.type === 'reasoning' ? [event.content] : []));
+    expect(thought.join('')).toBe('The list is in a note. Answer from it.');
+    expect(types(events).indexOf('reasoning')).toBeLessThan(types(events).indexOf('delta'));
+    expect(outcome.text).toBe('Milk.');
+    expect(JSON.stringify(outcome.append)).not.toContain('The list is in a note');
+  });
+
   it('replays a returned transcript as the exact start of the next prompt', async () => {
     const first = scriptedEngine([
       calls('call_a', 'read_note', { path: 'Todo.md' }),

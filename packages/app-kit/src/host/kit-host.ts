@@ -310,14 +310,18 @@ interface ActiveChat {
 }
 
 /** Split text into wire-sized deltas without separating a surrogate pair. */
-function emitDeltas(text: string, emit: (event: { kind: 'delta'; text: string }) => void): void {
+function emitDeltas<K extends 'delta' | 'reasoning' = 'delta'>(
+  text: string,
+  emit: (event: { kind: K; text: string }) => void,
+  kind: K = 'delta' as K,
+): void {
   const limit = AI_WIRE_LIMITS.deltaCharacters;
   let offset = 0;
   while (offset < text.length) {
     let end = Math.min(offset + limit, text.length);
     const last = text.charCodeAt(end - 1);
     if (end < text.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
-    emit({ kind: 'delta', text: text.slice(offset, end) });
+    emit({ kind, text: text.slice(offset, end) });
     offset = end;
   }
 }
@@ -1083,6 +1087,11 @@ class KitHostService<C extends KitConnection> implements KitHost<C> {
           sawText = true;
           emitDeltas(text, emit);
         }
+      } else if (event.kind === 'reasoning') {
+        // Thinking is activity, not the answer: it keeps the turn alive, and
+        // the wait for the first text goes on.
+        const text = event.text.replaceAll('\0', '');
+        if (text) emitDeltas(text, emit, 'reasoning');
       } else {
         emit(event);
       }

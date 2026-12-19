@@ -133,6 +133,7 @@ describe('published surface', () => {
       'aiStatusSentence',
       'createMemoryChatStore',
       'downloadOptionLabel',
+      'fitHistory',
       'formatDownloadSize',
       'hasLowScore',
       'isAiOffered',

@@ -50,3 +50,5 @@ regression surface when an anecdote is carrying architectural weight.
 | [0041](0041-catalog-viewer-in-app-kit.md) | Accepted | The app kit has a viewer for knowledge catalogs |
 | [0042](0042-liniebench-in-the-eval-harness.md) | Accepted | The eval harness runs Linie's security review benchmark |
 | [0043](0043-engine-pill-in-app-kit.md) | Accepted | The app kit has an engine pill, fed by the app's own engines |
+| [0044](0044-chat-runner-in-app-kit.md) | Proposed | The app kit's chat can run its turns outside the page |
+| [0045](0045-app-turns-stream-the-reply.md) | Proposed | An app turn streams only the reply, and sends what the model thinks apart |

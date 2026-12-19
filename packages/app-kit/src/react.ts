@@ -91,9 +91,16 @@ export type {
   ChatProps,
   ChatTranscriptProps,
 } from './react/chat.js';
-export { createMemoryChatStore, useChatSession } from './react/chat-session.js';
+export { createMemoryChatStore, fitHistory, useChatSession } from './react/chat-session.js';
 export type {
+  ChatAttachment,
   ChatConversation,
+  ChatPart,
+  ChatRun,
+  ChatRunEvent,
+  ChatRunOutcome,
+  ChatRunRequest,
+  ChatRunner,
   ChatSessionOptions,
   ChatSessionState,
   ChatStep,

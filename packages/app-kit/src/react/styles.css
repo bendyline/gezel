@@ -451,8 +451,160 @@
 
 .gk-chat-composer {
   display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap, 0.5rem);
+}
+
+.gk-chat-composer-row {
+  display: flex;
   align-items: flex-end;
   gap: var(--gk-gap, 0.5rem);
+}
+
+.gk-chat-composer[data-dragging="true"] .gk-chat-input {
+  outline: 2px dashed var(--gk-border, color-mix(in srgb, currentColor 40%, transparent));
+  outline-offset: 2px;
+}
+
+.gk-chat-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gk-chat-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  padding: 0.125rem 0.375rem;
+  border: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+  border-radius: var(--gk-radius, 4px);
+  font-size: var(--gk-hint-size, 0.8125rem);
+}
+
+.gk-chat-attachment[data-warning="true"] {
+  border-color: var(--gk-warning, #8a5a00);
+}
+
+.gk-chat-attachment-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gk-chat-steps summary {
+  cursor: pointer;
+}
+
+/*
+ * What the model thought, and the tools it used, fold away. Each sits apart
+ * from what came before it, with a triangle that says it opens.
+ */
+.gk-chat-answer > .gk-chat-thinking,
+.gk-chat-answer > .gk-chat-steps {
+  margin-top: 0.75rem;
+}
+
+.gk-chat-speaker + .gk-chat-thinking,
+.gk-chat-speaker + .gk-chat-steps {
+  margin-top: 0.25rem;
+}
+
+.gk-chat-thinking > summary,
+.gk-chat-steps > details > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.gk-chat-thinking > summary::-webkit-details-marker,
+.gk-chat-steps > details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.gk-chat-thinking > summary::before,
+.gk-chat-steps > details > summary::before {
+  flex: none;
+  align-self: center;
+  width: 0;
+  height: 0;
+  border-color: transparent transparent transparent currentColor;
+  border-style: solid;
+  border-width: 0.3em 0 0.3em 0.45em;
+  content: "";
+}
+
+/* Open, it points down. */
+.gk-chat-thinking[open] > summary::before,
+.gk-chat-steps > details[open] > summary::before {
+  border-color: currentColor transparent transparent;
+  border-width: 0.45em 0.3em 0;
+}
+
+.gk-chat-steps-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gk-chat-step-list {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+  font-size: var(--gk-hint-size, 0.8125rem);
+}
+
+.gk-chat-step[data-state="error"] .gk-chat-step-summary {
+  color: var(--gk-warning, #8a5a00);
+}
+
+.gk-chat-step-detail {
+  max-height: 12rem;
+  margin: 0.25rem 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gk-chat-step-now {
+  margin: 0.125rem 0 0;
+}
+
+/* What the model thought: quiet, and closed unless asked for. */
+.gk-chat-thinking-label {
+  flex: none;
+  font-style: italic;
+}
+
+.gk-chat-thinking-now {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.8;
+}
+
+.gk-chat-thinking-text {
+  max-height: 16rem;
+  margin: 0.25rem 0 0;
+  padding-left: 0.75rem;
+  overflow: auto;
+  border-left: 2px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+  color: var(--gk-text-muted, inherit);
+  font-size: var(--gk-hint-size, 0.8125rem);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gk-chat-part + .gk-chat-part {
+  margin-top: 0.5rem;
 }
 
 .gk-chat-input {

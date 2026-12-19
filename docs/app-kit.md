@@ -152,7 +152,30 @@ where the host and model can, with the person's catalogs found first and
 offered as numbered passages and readable articles, and as a plain chat
 otherwise. Conversations persist through a `ChatStore` the app supplies;
 `createMemoryChatStore` keeps them for the life of the page. `Chat`,
-`ChatTranscript`, `ChatComposer` and `ChatList` draw it.
+`ChatTranscript`, `ChatComposer` and `ChatList` draw it. The history a turn
+sends is cut to what the port takes (`fitHistory`).
+
+An app whose tools must not run in the page passes a `ChatRunner` in place of
+a host ([0044](decisions/0044-chat-runner-in-app-kit.md)). The runner starts a
+turn from the conversation id, the text and its attachments, reports text,
+steps, progress and data of its own, and can stop a turn, leave it running, or
+`join` one that runs. The session then sends no history and runs no tools.
+
+A turn's `delta` is only what a person should read: a tool call a model
+writes as text never reaches it, and what the model thinks arrives apart, as
+`reasoning` ([0045](decisions/0045-app-turns-stream-the-reply.md)). The
+transcript draws a turn's `parts` in the order they came: thoughts in a
+closed block that shows the latest line while the model thinks, text through
+`renderText` (or else `renderAnswer`), and tool calls. A turn without parts
+draws its answer and steps as before.
+
+The transcript lists each turn's steps, opened from their count, which names
+each kind of call once by its `label` (else its tool's name), and takes
+`renderStep` and `renderTurnFooter`. Thoughts and steps fold behind a
+triangle. `assistantName` names who answered a turn, such as its model. The composer shows attachments, an attach
+button and an `accessory`, and passes dropped `File`s to `onDropFiles`: the
+kit opens no picker and reads no file. Opening a picker, reading a file, and
+deciding what may be attached stay with the app.
 
 ## Interface
 
