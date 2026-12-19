@@ -174,3 +174,124 @@ it('does not grant a weight download during ordinary preparation, and aborts exp
   expect(ensureModel).toHaveBeenCalledOnce();
   await connection.close();
 });
+
+describe('managing the models of a hosted Gezel', () => {
+  const build = (engine: string, usable = true) => ({
+    id: `${engine}:writer`,
+    engine,
+    usable,
+    quantization: `${engine}-bits`,
+    download_bytes: engine.length,
+  });
+  const entry = {
+    id: 'mlx:writer',
+    object: 'model',
+    created: 0,
+    owned_by: 'mlx',
+    engine: 'mlx',
+    availability: 'download-required',
+    download_bytes: 3,
+    docbench: { score: 90, band: 1, version: '1' },
+    builds: [build('mlx'), build('llama-cpp')],
+  };
+  async function hosted(data: object[], options = {}, openai = {}) {
+    const { connectDesktopEmbedding } = await import('./desktop-embedding.js');
+    vi.mocked(connectOrHost).mockResolvedValue({
+      hosting: true,
+      openai: { models: async () => ({ data }), ...openai },
+      close: vi.fn(),
+    } as never);
+    return connectDesktopEmbedding(
+      { appId: 'editor', appName: 'Editor', host: {}, ...options },
+      { interactive: false },
+    );
+  }
+
+  it('offers its own build where Gezel suggests one for an engine the app does not carry', async () => {
+    const connection = await hosted([entry], { hostedEngines: ['llama-cpp'] });
+    const [model, ...others] = await connection.models.list();
+    expect(others).toEqual([]);
+    expect(model).toMatchObject({
+      id: 'llama-cpp:writer',
+      engine: 'llama-cpp',
+      quantization: 'llama-cpp-bits',
+      download_bytes: 9,
+      builds: [build('llama-cpp')],
+    });
+    // Measured on the other engine.
+    expect(model).not.toHaveProperty('docbench');
+    await connection.close();
+  });
+
+  it('keeps the suggestion and every build where the app carries all engines', async () => {
+    const connection = await hosted([entry]);
+    expect(await connection.models.list()).toMatchObject([
+      { id: 'mlx:writer', builds: [{ engine: 'mlx' }, { engine: 'llama-cpp' }] },
+    ]);
+    await connection.close();
+  });
+
+  it('does not offer a build that cannot run or is already listed', async () => {
+    const options = { hostedEngines: ['llama-cpp'] as const };
+    const unusable = { ...entry, builds: [build('mlx'), build('llama-cpp', false)] };
+    const first = await hosted([unusable], options);
+    expect(await first.models.list()).toEqual([]);
+    await first.close();
+    const installed = { ...entry, id: 'llama-cpp:writer', availability: 'available' };
+    const second = await hosted([entry, installed], options);
+    expect((await second.models.list()).map(({ id }) => id)).toEqual(['llama-cpp:writer']);
+    await second.close();
+  });
+
+  it('stops a download by its job, and removes a model', async () => {
+    const cancelEnsureModel = vi.fn(async () => true);
+    const removeModel = vi.fn(async () => {});
+    const download = { state: 'downloading', bytes_written: 1, job_id: 'job' };
+    const running = { ...entry, availability: 'downloading', download };
+    const connection = await hosted([running], {}, { cancelEnsureModel, removeModel });
+    expect(await connection.models.cancelDownload?.('mlx:writer')).toBe(true);
+    expect(cancelEnsureModel).toHaveBeenCalledWith('job', expect.anything());
+    expect(await connection.models.cancelDownload?.('mlx:other')).toBe(false);
+    await connection.models.remove?.('mlx:writer');
+    expect(removeModel).toHaveBeenCalledWith('mlx:writer', expect.anything());
+    await connection.close();
+  });
+
+  it('offers command lines only where the app asked for them', async () => {
+    const cli = { ...entry, id: 'codex-cli:gpt-x', owned_by: 'codex-cli', source: 'cli' };
+    const openai = {
+      commandLines: vi.fn(async () => []),
+      addCommandLineModel: vi.fn(async () => cli.id),
+    };
+    const plain = await hosted([], {}, openai);
+    expect(plain.models).not.toHaveProperty('commandLines');
+    await plain.close();
+
+    const host = { commandLines: true };
+    const available = { ...cli, availability: 'available', builds: undefined };
+    const connection = await hosted([available], { host }, openai);
+    expect(vi.mocked(connectOrHost).mock.calls.at(-1)?.[0].host).toMatchObject(host);
+    expect(await connection.models.commandLines?.look()).toEqual([]);
+    expect(await connection.models.commandLines?.add('codex-cli', 'gpt-x')).toBe(cli.id);
+    expect((await connection.models.list()).map(({ id }) => id)).toEqual([cli.id]);
+    // Nothing is fetched or loaded for it.
+    expect(await connection.models.prepare(cli.id)).toMatchObject({ id: cli.id });
+    await connection.close();
+  });
+
+  it("never manages the models of the person's own Gezel", async () => {
+    const { connectDesktopEmbedding } = await import('./desktop-embedding.js');
+    vi.mocked(connectOrHost).mockResolvedValue({
+      hosting: false,
+      openai: { models: async () => ({ data: [entry] }) },
+      close: vi.fn(),
+    } as never);
+    const { models, close } = await connectDesktopEmbedding(
+      { appId: 'editor', appName: 'Editor' },
+      { interactive: false },
+    );
+    expect(models.remove).toBeUndefined();
+    expect(models.cancelDownload).toBeUndefined();
+    await close();
+  });
+});

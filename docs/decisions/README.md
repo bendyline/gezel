@@ -52,3 +52,5 @@ regression surface when an anecdote is carrying architectural weight.
 | [0043](0043-engine-pill-in-app-kit.md) | Accepted | The app kit has an engine pill, fed by the app's own engines |
 | [0044](0044-chat-runner-in-app-kit.md) | Proposed | The app kit's chat can run its turns outside the page |
 | [0045](0045-app-turns-stream-the-reply.md) | Proposed | An app turn streams only the reply, and sends what the model thinks apart |
+| [0046](0046-model-library-for-apps.md) | Accepted | Apps get one model list, whatever the engine or source, and a dialog that adds to it |
+| [0047](0047-command-lines-as-text-only-models.md) | Accepted | Claude Code and Codex as text-only models in an app's own host, checked to have no tools |

@@ -4,7 +4,14 @@ import { GezelSdkError } from './errors.js';
 import { connectOrHost } from './gezel.js';
 import type { ConnectOrHostInput, EnsureModelEngine } from './host-types.js';
 import type { ImagesClient } from './images-client.js';
-import { type ModelProgress, createHttpModelManager, createModelManager } from './model-manager.js';
+import { createModelImports } from './model-imports.js';
+import {
+  type ModelCommandLines,
+  type ModelProgress,
+  createHttpModelManager,
+  createModelManager,
+} from './model-manager.js';
+import type { ModelListEntry } from './types.js';
 
 export interface DesktopEmbeddingOptions
   extends Omit<ConnectOrHostInput, 'scopes' | 'requireVerificationCode'>,
@@ -97,16 +104,30 @@ export async function connectDesktopEmbedding(
       ? { engine, model: id.slice(separator + 1) }
       : null;
   };
+  const { openai } = gezel;
+  const commandLines: ModelCommandLines = {
+    look: (opts) => openai.commandLines(opts),
+    add: (commandLine, model, opts) => openai.addCommandLineModel(commandLine, model, opts),
+  };
+  const isCommandLine = (id: string) => /^(?:anthropic|codex)-cli:./.test(id);
   const models = gezel.hosting
     ? createModelManager({
         cancellation: 'observation',
         prepareAvailable: true,
+        preparesSeveral: true,
         list: async (opts) =>
-          (await gezel.openai.models(opts)).data.filter(
-            (entry) => entry.owned_by === 'apple-foundation-models' || parts(entry.id) !== null,
-          ),
+          offeredModels((await gezel.openai.models(opts)).data, (id) => parts(id) !== null),
+        imports: createModelImports(gezel.client),
+        ...(host?.commandLines ? { commandLines } : {}),
+        async cancelDownload({ download }, opts) {
+          if (!download?.job_id) return false;
+          return gezel.openai.cancelEnsureModel(download.job_id, opts);
+        },
+        remove: (id, opts) => gezel.openai.removeModel(id, opts),
         async prepare(id, opts) {
           if (id === 'apple-foundation-models:apple-foundation-models') return id;
+          // There is nothing to fetch or load. The company has it.
+          if (isCommandLine(id)) return id;
           const model = parts(id);
           if (!model)
             throw new GezelSdkError('Choose a supported local model', {
@@ -212,6 +233,39 @@ export async function connectDesktopEmbedding(
       return closing;
     },
   };
+}
+
+/**
+ * The listing, cut to the engines this app carries. Where Gezel suggests a
+ * build for another engine, the app's own best build takes its place, so
+ * pinning an engine does not lose the models it has weights for.
+ */
+function offeredModels(
+  entries: readonly ModelListEntry[],
+  runs: (id: string) => boolean,
+): ModelListEntry[] {
+  const taken = new Set(entries.map(({ id }) => id));
+  return entries.flatMap((entry) => {
+    if (entry.owned_by === 'apple-foundation-models' || entry.source === 'cli') return [entry];
+    const builds = entry.builds?.filter(({ id }) => runs(id));
+    if (runs(entry.id)) return [builds ? { ...entry, builds } : entry];
+    const build = builds?.find(({ id, usable }) => usable && !taken.has(id));
+    if (entry.availability !== 'download-required' || !build) return [];
+    // Scores and a stopped download belong to the build that is replaced.
+    const { docbench: _docbench, download: _download, fit: _fit, ...model } = entry;
+    return [
+      {
+        ...model,
+        builds,
+        id: build.id,
+        owned_by: build.engine,
+        engine: build.engine,
+        ...(build.quantization ? { quantization: build.quantization } : {}),
+        ...(build.download_bytes ? { download_bytes: build.download_bytes } : {}),
+        ...(build.fit ? { fit: build.fit } : {}),
+      },
+    ];
+  });
 }
 
 /** Starts disabled. Only an explicit reconnect may request a fresh grant. */

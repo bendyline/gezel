@@ -2,6 +2,9 @@ import {
   type AppAiActivity,
   AppAiActivitySchema,
   AppChatProgressSchema,
+  type AppCommandLine,
+  AppCommandLineAddedSchema,
+  AppCommandLineListSchema,
   AppEnsureEventSchema,
   AppEnsureResultSchema,
   AppModelListSchema,
@@ -247,6 +250,75 @@ export class GezelApp<F extends ChatResponseFormat = 'openai'> {
     });
     if (!res.ok) throw await errorFromResponse(res);
     return parseBoundary(AppEnsureResultSchema, await res.json());
+  }
+
+  /**
+   * Stop a download of a Gezel hosted inside your app. What it fetched stays,
+   * so a later {@link ensureModel} continues. False when it had ended. The
+   * person's own Gezel refuses: its downloads are not one app's to stop.
+   */
+  async cancelEnsureModel(jobId: string, opts: RequestOptions = {}): Promise<boolean> {
+    const res = await this.fetchFn(
+      `${this.baseUrl}/v1/models/ensure/${encodeURIComponent(jobId)}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${this.token}` },
+        ...(opts.signal ? { signal: opts.signal } : {}),
+      },
+    );
+    if (!res.ok) throw await errorFromResponse(res);
+    const body = (await res.json()) as { cancelled?: unknown };
+    return body.cancelled === true;
+  }
+
+  /**
+   * Delete a model's files, or what a stopped download left, from a Gezel
+   * hosted inside your app. Fails with `shared_model` for one that belongs to
+   * another Gezel, and `model_busy` while it answers. The person's own Gezel
+   * refuses.
+   */
+  async removeModel(model: string, opts: RequestOptions = {}): Promise<void> {
+    const res = await this.fetchFn(`${this.baseUrl}/v1/models/${encodeURIComponent(model)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${this.token}` },
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+    if (!res.ok) throw await errorFromResponse(res);
+    await res.body?.cancel();
+  }
+
+  /**
+   * The command lines of AI companies, such as Claude Code and Codex, and
+   * whether the person has them and is signed in. This starts those programs,
+   * so call it when the person asks. Only on a Gezel hosted inside your app
+   * with `host.commandLines`.
+   */
+  async commandLines(opts: RequestOptions = {}): Promise<AppCommandLine[]> {
+    const res = await this.fetchFn(`${this.baseUrl}/api/command-lines`, {
+      headers: { Authorization: `Bearer ${this.token}` },
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+    if (!res.ok) throw await errorFromResponse(res);
+    return AppCommandLineListSchema.parse(await res.json()).command_lines;
+  }
+
+  /**
+   * Ask a command line's model one short question, and list it in
+   * {@link models} if it answers. Answers with its id there.
+   */
+  async addCommandLineModel(
+    commandLine: string,
+    model: string,
+    opts: RequestOptions = {},
+  ): Promise<string> {
+    const res = await this.fetchFn(`${this.baseUrl}/api/command-lines`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command_line: commandLine, model }),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+    if (!res.ok) throw await errorFromResponse(res);
+    return AppCommandLineAddedSchema.parse(await res.json()).model_id;
   }
 
   /**

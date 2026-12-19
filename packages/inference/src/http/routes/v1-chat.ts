@@ -105,6 +105,12 @@ export type ExternalConversationRouteOptions = {
 export interface V1ChatRoutesOptions {
   allowedProviders?: readonly ProviderName[];
   /**
+   * The command lines here answer with text and have no tools (ADR 0047), so
+   * the refusal of those that run an agent does not apply. Only for the host
+   * inside an app, which starts them that way; a daemon's are agents.
+   */
+  textOnlyCommandLines?: boolean;
+  /**
    * Forward a provider's private-reasoning channel in streamed Chat
    * Completions as `delta.reasoning_content`. Reserved for clients, such as
    * pi, whose adapter explicitly understands this compatibility extension.
@@ -366,7 +372,7 @@ export function v1ChatRoutes(ctx: ServiceContext, opts: V1ChatRoutesOptions = {}
         403,
       );
     }
-    const refusal = callerOwnedTargetRefusal(target);
+    const refusal = opts.textOnlyCommandLines ? null : callerOwnedTargetRefusal(target);
     if (refusal) {
       return c.json(
         {

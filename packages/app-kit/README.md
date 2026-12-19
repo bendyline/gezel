@@ -146,6 +146,25 @@ const [documentId, setDocumentId] = useState<string | null>('welcome');
 
 Gezel's own Knowledge area is this viewer. Its additions go through props you can use too: `header` for a choice of catalogs, `articleActions` and `articleLead` around an article, `renderHitImage` for a picture beside a search result, and `initialExpandedTopics` to remember what was open.
 
+## Adding and removing models
+
+`<ModelLibraryView>` lists the models that are on this computer or downloading, and opens a dialog that adds more. It takes a `ModelLibrary`, which `createKitHost` offers as `host.library`, so it also works without an `<AiProvider>`:
+
+```tsx
+import { ModelLibraryView } from '@bendyline/gezel-app-kit/react';
+
+<ModelLibraryView
+  library={window.sentinelAi.library}
+  mode="simple" // or "advanced": every engine and quantization
+  chosenId={modelId}
+  onChoose={(model) => setModelId(model?.id ?? null)}
+/>;
+```
+
+Inside `<AiSettings>`, `models="simple"` does the same. `renderDialog` draws the dialog with your own. A download belongs to the host, so it goes on when the dialog or the window closes. An app that reaches models in its own way makes a library with `createModelLibrary` from `./host`; for tests there is `createFakeModelLibrary`.
+
+`createModelLibrary({ commandLines: true, … })` adds a tab for the models of Claude Code and Codex, if the person is signed in to them. Those run in the cloud, so ask the person before your app uses one: each model says `runsOn` and `company`.
+
 ## Showing what AI does
 
 `<EnginePill>` is a light for your title bar: a bar with the share of memory that your app's models hold, and on a click, which models they are, how many requests each works on at once, and when an idle one unloads. It needs no `<AiProvider>`.

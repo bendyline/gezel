@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import type { ModelLibrary } from '../port/library.js';
 import type { AiHost, AiProgress, AiStatus } from '../port/types.js';
 import { createFakeAiHost } from '../testing/fake-host.js';
+import { createFakeModelLibrary, fakeLibraryModel } from '../testing/fake-library.js';
 import { aiChannels } from './channels.js';
 import { type IpcMainEventLike, registerAiHostIpc } from './main.js';
 import { createAiHostBridge } from './preload.js';
@@ -470,5 +472,48 @@ describe('Electron bridge: chat and tool turns', () => {
     handle?.cancel();
     expect(await handle?.done).toMatchObject({ ok: true, value: { finishReason: 'cancelled' } });
     expect(stopped).toBe(true);
+  });
+});
+
+describe('the model library across the bridge', () => {
+  it('reaches every window, refuses strangers and outlives the window that started a download', async () => {
+    const library = createFakeModelLibrary([fakeLibraryModel({ id: 'llama-cpp:a' })]);
+    const ipc = new FakeIpcMain();
+    const windows = [new FakeRenderer(1, ipc), new FakeRenderer(2, ipc)] as const;
+    const stranger = new FakeRenderer(3, ipc, false);
+    const bridge = registerAiHostIpc({
+      host: createFakeAiHost({ library }),
+      ipcMain: ipc,
+      isTrustedSender: ({ sender }) => sender.id !== 3,
+      renderers: () => windows.map(({ webContents }) => webContents),
+    });
+    const of = ({ ipcRenderer }: FakeRenderer) =>
+      createAiHostBridge({ ipcRenderer }).library as ModelLibrary;
+    const [first, second] = [of(windows[0]), of(windows[1])];
+    const heard: unknown[] = [];
+    const stop = second.onChange((change) => heard.push(change));
+
+    expect(await first.add('llama-cpp:a')).toEqual({ ok: true, value: null });
+    expect(heard).toEqual([{ kind: 'models' }]);
+    windows[0].emit('destroyed');
+    const transfer = { phase: 'downloading', bytesDone: 1, bytesTotal: 4, percent: 25 } as const;
+    library.progress('llama-cpp:a', transfer);
+    expect(heard.at(-1)).toEqual({ kind: 'progress', id: 'llama-cpp:a', transfer });
+    expect(library.calls).toEqual(['add llama-cpp:a']);
+    expect(await second.list()).toMatchObject({
+      ok: true,
+      value: [{ id: 'llama-cpp:a', state: 'downloading' }],
+    });
+
+    library.refuseNext({ code: 'rate-limited', message: 'Busy.' });
+    expect(await second.remove('llama-cpp:a')).toMatchObject({ error: { message: 'Busy.' } });
+    expect(await second.remove('')).toMatchObject({ ok: false });
+    expect(await of(stranger).remove('llama-cpp:a')).toMatchObject({ ok: false });
+    expect(library.calls).toEqual(['add llama-cpp:a', 'remove llama-cpp:a']);
+
+    stop();
+    bridge.dispose();
+    library.setModels([]);
+    expect(heard).toHaveLength(2);
   });
 });

@@ -41,6 +41,7 @@ describe('published surface', () => {
       'parseAiChatKnowledge',
       'parseAiChatProgress',
       'parseAiChatRequest',
+      'parseAiCommandLines',
       'parseAiError',
       'parseAiKnowledgeAction',
       'parseAiKnowledgeArticlePage',
@@ -49,12 +50,15 @@ describe('published surface', () => {
       'parseAiKnowledgeCatalog',
       'parseAiKnowledgeQuery',
       'parseAiKnowledgeState',
+      'parseAiLibraryChange',
+      'parseAiLibraryModels',
       'parseAiModelDocbench',
       'parseAiModelDownloadInfo',
       'parseAiModelDownloadInfoList',
       'parseAiModelInfo',
       'parseAiModelInfoList',
       'parseAiModelInstallEvent',
+      'parseAiModelReview',
       'parseAiPreferences',
       'parseAiPreferencesPatch',
       'parseAiProgress',
@@ -84,8 +88,10 @@ describe('published surface', () => {
       'buildChatCompletionBody',
       'createErrorTranslator',
       'createKitHost',
+      'createModelLibrary',
       'isLocalEngineModel',
       'requestMayReason',
+      'toAiLibrary',
       'toAiModelDownloadList',
       'toAiModelList',
       'toAiProgress',
@@ -106,6 +112,7 @@ describe('published surface', () => {
 
   it('react entry', () => {
     expect(Object.keys(react).sort()).toEqual([
+      'AddModelDialog',
       'AiEnableControls',
       'AiProvider',
       'AiSettings',
@@ -121,6 +128,7 @@ describe('published surface', () => {
       'DEFAULT_KNOWLEDGE_LABELS',
       'DEFAULT_KNOWLEDGE_SOURCE_LABELS',
       'DEFAULT_KNOWLEDGE_VIEWER_LABELS',
+      'DEFAULT_MODEL_LIBRARY_LABELS',
       'EnginePill',
       'GenerationStatus',
       'KnowledgeCatalogViewer',
@@ -128,6 +136,8 @@ describe('published surface', () => {
       'KnowledgeSources',
       'ModelDownloadSession',
       'ModelDownloads',
+      'ModelLibraryView',
+      'ModelList',
       'ModelPicker',
       'NativeDialog',
       'ProviderSwitch',
@@ -151,11 +161,17 @@ describe('published surface', () => {
       'useKnowledgeCatalogs',
       'useLiveAiStatus',
       'useModelDownloadSnapshot',
+      'useModelLibrary',
       'useOptionalAiStatus',
     ]);
   });
 
   it('testing entry', () => {
-    expect(Object.keys(testing).sort()).toEqual(['aiHostContract', 'createFakeAiHost']);
+    expect(Object.keys(testing).sort()).toEqual([
+      'aiHostContract',
+      'createFakeAiHost',
+      'createFakeModelLibrary',
+      'fakeLibraryModel',
+    ]);
   });
 });

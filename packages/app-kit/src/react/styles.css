@@ -1423,3 +1423,133 @@ button.gk-viewer-toggle {
     transition: none;
   }
 }
+
+/* The models that are here, and the dialog that adds more */
+.gk-model-library,
+.gk-add-model {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap, 0.5rem);
+}
+
+.gk-model-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gk-model {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gk-gap-tight, 0.375rem) var(--gk-gap, 0.5rem);
+  align-items: center;
+  padding: var(--gk-gap, 0.5rem) 0;
+  border-top: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+}
+
+.gk-model-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.gk-model-text p {
+  margin: 0.125rem 0 0;
+}
+
+.gk-model-text .gk-select {
+  width: min(100%, 28rem);
+  margin-top: var(--gk-gap-tight, 0.375rem);
+}
+
+.gk-model-name {
+  overflow-wrap: anywhere;
+}
+
+.gk-model-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gk-gap-tight, 0.375rem);
+  align-items: center;
+}
+
+.gk-model-actions .gk-button {
+  align-self: center;
+}
+
+.gk-model-actions progress {
+  width: 8rem;
+  accent-color: var(--gk-accent, #2f6fdb);
+}
+
+.gk-model-mark {
+  color: var(--gk-text-muted, inherit);
+  font-size: var(--gk-hint-size, 0.8125rem);
+}
+
+.gk-model-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gk-gap, 0.5rem);
+  align-items: flex-end;
+}
+
+.gk-model-filter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap-tight, 0.375rem);
+}
+
+.gk-model-filter:first-child {
+  flex: 1 1 14rem;
+}
+
+.gk-button--danger {
+  border-color: var(--gk-danger, #b3261e);
+  color: var(--gk-danger, #b3261e);
+}
+
+.gk-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: var(--gk-gap, 0.5rem);
+  border-bottom: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+}
+
+.gk-tab {
+  padding: 0.375rem 0.75rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--gk-text-muted, inherit);
+  font: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.gk-tab[aria-selected="true"] {
+  border-bottom-color: var(--gk-accent, #2f6fdb);
+  color: inherit;
+}
+
+.gk-tab:focus-visible {
+  outline: 2px solid var(--gk-focus, var(--gk-accent, #2f6fdb));
+  outline-offset: -2px;
+}
+
+.gk-model-review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap-tight, 0.375rem);
+  padding-top: var(--gk-gap, 0.5rem);
+  border-top: 1px solid var(--gk-border, color-mix(in srgb, currentColor 25%, transparent));
+}
+
+.gk-model-review p {
+  margin: 0;
+}
+
+.gk-model-checks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

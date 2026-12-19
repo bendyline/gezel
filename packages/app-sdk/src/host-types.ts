@@ -106,6 +106,13 @@ export interface HostOptions {
    */
   inferenceOnly?: boolean;
   /**
+   * Also offer the command lines that the person is signed in to, such as
+   * Claude Code and Codex, as models that answer with text and get no tools
+   * (ADR 0047). Off by default, because what those models are asked leaves
+   * this computer. Only with `inferenceOnly` and `in-process`.
+   */
+  commandLines?: boolean;
+  /**
    * How this build was distributed. Pass `store` from a Mac App Store or
    * Microsoft Store build: the daemon then refuses every runtime download of
    * executable code — engines, toolsets, the Python runtime — while still

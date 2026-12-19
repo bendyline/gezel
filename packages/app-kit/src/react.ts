@@ -60,12 +60,37 @@ export {
   useModelDownloadSnapshot,
 } from './react/model-downloads.js';
 export type { ModelDownloadSnapshot } from './react/model-downloads.js';
+export { NativeDialog } from './react/dialog.js';
+export type { KitDialogProps } from './react/dialog.js';
+export { DEFAULT_MODEL_LIBRARY_LABELS } from './react/library-labels.js';
+export type { ModelLibraryLabels } from './react/library-labels.js';
+export { AddModelDialog, ModelLibraryView, ModelList } from './react/model-library.js';
+export type {
+  AddModelDialogProps,
+  ModelLibraryMode,
+  ModelLibraryViewProps,
+  ModelListProps,
+} from './react/model-library.js';
+export { useModelLibrary } from './react/use-model-library.js';
+export type { ModelLibraryState } from './react/use-model-library.js';
+export type {
+  AiCommandLine,
+  AiLibraryBuild,
+  AiLibraryChange,
+  AiLibraryFit,
+  AiLibraryModel,
+  AiLibraryState,
+  AiModelRunsOn,
+  AiModelSource,
+  AiModelTransfer,
+  CommandLineLibrary,
+  ModelLibrary,
+} from './port/library.js';
 export {
   DEFAULT_KNOWLEDGE_LABELS,
   DEFAULT_KNOWLEDGE_SOURCE_LABELS,
   KnowledgeCatalogs,
   KnowledgeSources,
-  NativeDialog,
   sizedArticle,
   useKnowledgeCatalogs,
 } from './react/knowledge.js';

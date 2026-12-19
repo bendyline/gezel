@@ -23,9 +23,9 @@ kit is that code extracted so the next app starts with it.
 It is not Gezel's own UI. Gezel's React components read the product API and
 share one query cache, event bus and stylesheet; they are built together with
 the daemon and are not a library. The kit's components are small, new, and
-talk only to the port below. Two take a source of their own instead:
+talk only to the port below. Three take a source of their own instead:
 `KnowledgeCatalogViewer` reads a catalog, which needs no AI, and `EnginePill`
-also serves apps that talk to models without the port.
+and `ModelLibraryView` also serve apps that talk to models without the port.
 
 ## The layers
 
@@ -202,6 +202,24 @@ A download outlives the component that started it: `modelDownloadsFor(host)`
 keeps one session per host for the life of the page, so closing Settings
 neither stops it nor loses its progress.
 
+`ModelLibraryView` shows the models that are here or on their way, and opens
+`AddModelDialog` for the rest ([0046](decisions/0046-model-library-for-apps.md)).
+Both take a `ModelLibrary`, and need no `<AiProvider>`. `createModelLibrary` in
+`./host` makes one from the SDK's model manager, `createKitHost` offers it as
+`AiHost.library`, and the Electron bridge carries it. `<AiSettings models="simple">`
+draws it in place of `ModelPicker` and `ModelDownloads`. In `simple` mode each
+model appears once, without engines or quantizations; `advanced` offers every
+version. The first model a person adds becomes the one in use; after that they
+choose. The model in use cannot be removed.
+
+With `commandLines: true`, `createModelLibrary` also offers models of Claude
+Code and Codex ([0047](decisions/0047-command-lines-as-text-only-models.md)),
+in a tab of the advanced dialog. The connection has to be made with
+`host.commandLines`. Opening the tab starts those programs. Their models say
+`runsOn: 'cloud'` and name the `company` that gets the questions, so an app can
+ask before it uses one: in `onChoose`, and in `onReady`, where it should not
+choose such a model by itself. The Electron bridge does not carry this yet.
+
 `KnowledgeCatalogViewer` browses, searches and reads one catalog
 ([0041](decisions/0041-catalog-viewer-in-app-kit.md)). It needs no
 `<AiProvider>`. The app supplies a `KnowledgeCatalogSource`, draws the article
@@ -215,7 +233,7 @@ five seconds, and every two while a model works or the panel is open, never
 twice at once and not while the page is hidden. So `read` must not start
 anything. Null draws nothing.
 
-Every string is in a labels object (`AiKitLabels`, `KnowledgeLabels`,
+Every string is in a labels object (`AiKitLabels`, `ModelLibraryLabels`, `KnowledgeLabels`,
 `KnowledgeViewerLabels`, `ChatLabels`, `GenerationLabels`, `EnginePillLabels`), with American English defaults that name
 the app through `appName` and never name a provider on their own. The
 add-catalog dialog is a render prop, so an app can draw it with its own

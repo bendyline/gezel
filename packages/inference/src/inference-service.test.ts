@@ -8,6 +8,8 @@ import { StreamingSessionBase } from '@bendyline/gezel/local-loop';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type RunningInferenceService, startService } from './inference-service.js';
 import { embedModelId } from './memory/embed-core.js';
+import type { TextClis } from './providers/text-cli/text-clis.js';
+import { TextCliError } from './providers/text-cli/types.js';
 import type { LLMProvider } from './providers/types.js';
 vi.mock('./memory/embeddings.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./memory/embeddings.js')>()),
@@ -22,6 +24,108 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 describe('in-process inference host', () => {
+  it('asks a command line for text only, and only when the app turned that on', async () => {
+    home = await mkdtemp(join(tmpdir(), 'gezel-inference-'));
+    const asked: unknown[] = [];
+    let models = [{ cli: 'codex-cli' as const, id: 'gpt-x', name: 'GPT X', contextWindow: 1000 }];
+    const commandLines = {
+      added: async () => models,
+      list: async () => [
+        { id: 'codex-cli', name: 'Codex', company: 'OpenAI', state: 'ready', models: [] },
+      ],
+      add: async (_cli: string, model: string) => {
+        if (model === 'gpt-x') return 'codex-cli:gpt-x';
+        throw new TextCliError('unknown-model', 'Codex does not offer it.');
+      },
+      remove: async () => {
+        models = [];
+        return true;
+      },
+      ask: async (cli: string, question: unknown) => {
+        asked.push([cli, question]);
+        return { text: '{"ok":true}', usage: { inputTokens: 7, outputTokens: 900 } };
+      },
+      close() {},
+    } as unknown as TextClis;
+    const request = (path: string, body?: unknown, method = body ? 'POST' : 'GET') =>
+      running!.fetch(`http://gezel.local${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${running!.clientToken}`,
+          'Content-Type': 'application/json',
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+    const messages = [
+      { role: 'system', content: 'BE CAREFUL' },
+      { role: 'user', content: 'IS IT SAFE?' },
+    ];
+    const schema = { type: 'object', properties: { ok: { type: 'boolean' } } };
+    const question = {
+      model: 'codex-cli:gpt-x',
+      messages,
+      max_tokens: 100,
+      reasoning_effort: 'none',
+      response_format: { type: 'json_schema', json_schema: { name: 'answer', schema } },
+    };
+
+    running = await startService({ home });
+    expect((await request('/v1/chat/completions', question)).status).toBe(403);
+    expect((await request('/api/command-lines')).status).toBe(404);
+    await running.stop();
+
+    running = await startService({ home, commandLines });
+    const answer = await request('/v1/chat/completions', question);
+    expect(await answer.json()).toMatchObject({
+      // The limit does not reach the command line, so it cut nothing short.
+      choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 7, completion_tokens: 900 },
+    });
+    expect(asked).toEqual([
+      [
+        'codex-cli',
+        {
+          model: 'gpt-x',
+          instructions: 'BE CAREFUL',
+          prompt: 'IS IT SAFE?',
+          schema,
+          effort: 'none',
+        },
+      ],
+    ]);
+    // No tools, no turns, and no model that was not added.
+    const tool = { type: 'function', function: { name: 'read', parameters: {} } };
+    const refused = [
+      await request('/v1/chat/completions', { ...question, tools: [tool] }),
+      await request('/v1/turns', { model: question.model, messages, tools: [] }),
+      await request('/v1/chat/completions', { ...question, model: 'codex-cli:gpt-dear' }),
+    ];
+    expect(refused.every(({ status }) => status >= 400)).toBe(true);
+    expect(asked).toHaveLength(1);
+
+    const { data } = (await (await request('/v1/models')).json()) as { data: { id: string }[] };
+    expect(data.find(({ id }) => id === 'codex-cli:gpt-x')).toMatchObject({
+      source: 'cli',
+      runs_on: 'cloud',
+      company: 'OpenAI',
+      locality: 'network',
+      engine: 'codex-cli',
+      removable: true,
+      capabilities: { tools: false, structuredOutput: true },
+    });
+    expect(await (await request('/api/command-lines')).json()).toMatchObject({
+      command_lines: [{ id: 'codex-cli', state: 'ready' }],
+    });
+    const add = (model: string) =>
+      request('/api/command-lines', { command_line: 'codex-cli', model });
+    expect(await (await add('gpt-x')).json()).toEqual({ model_id: 'codex-cli:gpt-x' });
+    expect(await (await add('gpt-y')).json()).toEqual({
+      error: { code: 'command_line_refused', message: 'Codex does not offer it.' },
+    });
+    const gone = await request('/v1/models/codex-cli%3Agpt-x', undefined, 'DELETE');
+    expect(gone.status).toBe(204);
+  });
+
   it('serves authenticated local inference without product state or network access', async () => {
     home = await mkdtemp(join(tmpdir(), 'gezel-inference-'));
     vi.stubGlobal(

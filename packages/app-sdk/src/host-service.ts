@@ -73,6 +73,7 @@ export async function hostInProcess(
         home,
         role: 'user',
         embeddedInferenceOnly: opts.inferenceOnly === true,
+        commandLines: opts.inferenceOnly === true && opts.commandLines === true,
         // The daemon shares this process's stdout; an app that prints its own
         // results there (a CLI, a stdio MCP server) must not get log lines.
         logOutput: opts.logOutput ?? 'stderr',

@@ -14,7 +14,7 @@ import {
   startSuspendMonitor,
   stopSuspendMonitor,
 } from '@bendyline/gezel';
-import { BundledSource, CatalogService } from '@bendyline/gezel-catalog';
+import { BundledSource, CatalogService, ImportedChatModelsSource } from '@bendyline/gezel-catalog';
 import { APP_TURN_FEATURE } from '@bendyline/gezel/app-models';
 import { disableOnnxRuntimeTelemetry, discoverNativeBinaries } from '@bendyline/gezel/native';
 import { gezelHome } from '@bendyline/gezel/paths';
@@ -24,8 +24,10 @@ import { ZodError } from 'zod';
 import { createEngineComponents } from './engine-components.js';
 import { ConfigStore } from './fs/config-store.js';
 import { ensurePrivateUserHome } from './fs/home-permissions.js';
+import { commandLineRoutes } from './http/routes/command-lines.js';
 import { enginesRoutes } from './http/routes/engines.js';
 import { modelBundleRoutes } from './http/routes/model-bundles.js';
+import { modelImportRoutes } from './http/routes/model-imports.js';
 import { v1ActivityRoutes } from './http/routes/v1-activity.js';
 import { v1ChatRoutes } from './http/routes/v1-chat.js';
 import { v1EmbeddingsRoutes } from './http/routes/v1-embeddings.js';
@@ -39,11 +41,15 @@ import { InFlightRequests } from './in-flight-requests.js';
 import { KnowledgeManager } from './knowledge/manager.js';
 import { createWorkerCatalogHost } from './knowledge/worker-host.js';
 import { embeddingsHealth, openEmbeddings, shutdownEmbeddings } from './memory/embeddings.js';
+import { createImportedChatModelReader } from './models/imports/entry-store.js';
 import { AppleFoundationModelsProvider } from './providers/apple-foundation-models/provider.js';
 import { LocalImageEngine } from './providers/image/local-engine.js';
 import type { ImageProvider } from './providers/image/types.js';
 import { EngineInference } from './providers/native/inference.js';
 import { resolveModelSessionDefaults } from './providers/session-defaults.js';
+import { TextCliProvider } from './providers/text-cli/provider.js';
+import { TextClis } from './providers/text-cli/text-clis.js';
+import { TEXT_CLI_NAMES, isTextCliName } from './providers/text-cli/types.js';
 import type { LLMProvider } from './providers/types.js';
 import { MlxRuntimeStatusBus } from './python/mlx-runtime-status-bus.js';
 import { RelevanceModelManager } from './relevance/manager.js';
@@ -68,6 +74,12 @@ export interface InferenceServiceOptions {
   providers?: ReadonlyMap<ProviderName, LLMProvider>;
   /** Host-provided image provider in place of the local engine, for tests. */
   imageProvider?: ImageProvider;
+  /**
+   * Also offer the command lines that the person is signed in to, for text
+   * only (ADR 0047). Their models are not on this computer, so an app turns
+   * this on only when it tells people so. A `TextClis` takes their place in tests.
+   */
+  commandLines?: boolean | TextClis;
   onUnexpectedHttpError?: (event: InferenceHttpErrorEvent) => void;
   /**
    * Where log records go while this host runs; restored on `stop()`. Unset
@@ -142,7 +154,15 @@ export async function startService(
       process.env.GEZEL_GILDE_DATA_DIR?.trim() ||
       findServiceBundleResource(import.meta.url, ['catalog']);
     if (!dataDir) throw new Error('The inference package is missing its model catalog');
-    const catalog = new CatalogService([new BundledSource({ dataDir })]);
+    const bundled = new BundledSource({ dataDir });
+    const catalog = new CatalogService([
+      bundled,
+      // Models the person added themselves, with the settings of a curated relative.
+      new ImportedChatModelsSource(createImportedChatModelReader({ home }), async (id) => {
+        const detail = await bundled.get('chat-model', id).catch(() => null);
+        return detail?.manifest.kind === 'chat-model' ? detail.manifest : null;
+      }),
+    ]);
     const components = await createEngineComponents({
       home,
       catalog,
@@ -157,10 +177,15 @@ export async function startService(
       components.ds4Models.abortInstalls();
       components.mlxModels.abortInstalls();
     });
+    const commandLines =
+      options.commandLines === true ? new TextClis({ home }) : options.commandLines || undefined;
+    if (commandLines) cleanup.push(() => commandLines.close());
     class HostedInference extends EngineInference {
       private apple?: AppleFoundationModelsProvider;
       override getProviderForModel(name: ProviderName, model?: string): Promise<LLMProvider> {
         if (closed) return Promise.reject(new Error('Inference is shutting down'));
+        if (commandLines && isTextCliName(name))
+          return Promise.resolve(new TextCliProvider(name, commandLines));
         if (
           name !== 'llama-cpp' &&
           name !== 'mlx' &&
@@ -284,18 +309,41 @@ export async function startService(
       return next();
     });
     const allowedProviders = ['llama-cpp', 'mlx', 'ds4', 'apple-foundation-models'] as const;
+    // Chat only: a command line has no tools, so it runs no turns.
+    const chatProviders = [...allowedProviders, ...(commandLines ? TEXT_CLI_NAMES : [])];
     app.use('/v1/chat/*', bodyLimit({ maxSize: 4 * 1024 * 1024 }));
-    app.route('/v1/chat', v1ChatRoutes(context, { allowedProviders }));
+    app.route(
+      '/v1/chat',
+      v1ChatRoutes(context, { allowedProviders: chatProviders, textOnlyCommandLines: true }),
+    );
     app.route('/v1/responses', v1ResponsesRoutes(context, { allowedProviders }));
     app.route('/v1/turns', v1TurnsRoutes(context, { allowedProviders }));
     app.route('/v1/embeddings', v1EmbeddingsRoutes(context));
-    app.route('/v1/models/ensure', v1ModelsEnsureRoutes(context));
-    app.route('/v1/models', v1ModelsRoutes(context, { localOnly: true }));
+    // This host and its models belong to the app around it, so the app manages them.
+    app.route('/v1/models/ensure', v1ModelsEnsureRoutes(context, { manage: true }));
+    app.route(
+      '/v1/models',
+      v1ModelsRoutes(context, {
+        localOnly: true,
+        ...(commandLines ? { commandLines } : {}),
+        manage: {
+          async unload(provider, model) {
+            const loaded = chat.peekEngineStatus()?.entries ?? [];
+            for (const entry of loaded) {
+              if (entry.provider !== provider || entry.modelId !== model) continue;
+              await chat.unloadIdleEngine(provider, model, entry.replicaIdx);
+            }
+          },
+        },
+      }),
+    );
     app.route('/v1/knowledge', v1KnowledgeRoutes(context));
     app.route('/v1/images', v1ImagesRoutes(context));
     app.route('/v1/activity', v1ActivityRoutes(context));
     app.route('/api/engines', enginesRoutes(context));
     app.route('/api/model-bundles', modelBundleRoutes(context));
+    app.route('/api/model-imports', modelImportRoutes(context));
+    if (commandLines) app.route('/api/command-lines', commandLineRoutes(commandLines));
     for (const [engine, manager] of [
       ['llama-cpp', components.llamaCppModels],
       ['ds4', components.ds4Models],
