@@ -291,6 +291,35 @@ describe('locateMissingGateFiles', () => {
     ]);
   });
 
+  // Qualla media review, 2026-12-19: every photo has an `output.json` of its
+  // own, and a step that had saved nothing was shown three from another run.
+  it("never calls a sibling folder's file a misplaced copy", async () => {
+    const output: GateCheck[] = [
+      { kind: 'minBytes', file: 'review/run-2/item-2/output.json', artifact: true, bytes: 1 },
+    ];
+    const others = {
+      'review/run-1/item-2/output.json': '{}',
+      'review/run-2/item-1/output.json': '{}',
+      'calibration/sample-1/output.json': '{}',
+    };
+    expect(await locateMissingGateFiles(output, reader({}, others))).toEqual([
+      'The checks read `review/run-2/item-2/output.json` at exactly that path in the artifacts drawer, and nothing is saved there yet.',
+    ]);
+    for (const copy of [
+      'output.json',
+      'review/run-2/output.json',
+      'item-2/output.json',
+      'review/run-2/item-2/drafts/output.json',
+      'artifacts/review/run-2/item-2/output.json',
+      'tasks/38/output.json',
+    ]) {
+      const lines = await locateMissingGateFiles(output, reader({}, { ...others, [copy]: '{}' }), {
+        taskDir: 'tasks/38',
+      });
+      expect(lines[0]).toContain(`it was saved as \`${copy}\` instead`);
+    }
+  });
+
   it('says nothing is there yet when no copy exists, and names the tree it read', async () => {
     expect(
       await locateMissingGateFiles(

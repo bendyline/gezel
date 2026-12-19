@@ -361,6 +361,25 @@ export const MAX_GATE_VERDICT_BULLETS = 6;
 const TASK_ARTIFACT_FOLDER = /^tasks\/\d+(?=\/)/;
 
 /**
+ * Whether a same-named file can be a misplaced copy of `file`: inside its
+ * folder, in a folder above it, or at its path with leading folders added or
+ * dropped. A file in a sibling folder is another item's work. The Qualla media
+ * review gives every photo its own `<run>/item-N/assess/output.json`, and a
+ * step that had saved nothing was told its file "was saved as" three outputs
+ * of a different run (2026-12-19).
+ */
+function isMisplacedCopy(file: string, path: string): boolean {
+  const folder = file.slice(0, file.lastIndexOf('/') + 1);
+  const pathFolder = path.slice(0, path.lastIndexOf('/') + 1);
+  return (
+    pathFolder.startsWith(folder) ||
+    folder.startsWith(pathFolder) ||
+    path.endsWith(`/${file}`) ||
+    file.endsWith(`/${path}`)
+  );
+}
+
+/**
  * Where a rejected gate looked for each file it could not find, and any file
  * of the same name saved somewhere else. "handover.md not found" alone sent a
  * 2B model on the iPhone back to `artifacts/1/handover.md` until its loop
@@ -404,12 +423,15 @@ export async function locateMissingGateFiles(
       const folder = TASK_ARTIFACT_FOLDER.exec(path)?.[0];
       return artifact && folder !== undefined && folder !== ownTaskFolder;
     };
+    const inOwnTaskFolder = (path: string) =>
+      artifact && ownTaskFolder !== undefined && path.startsWith(`${ownTaskFolder}/`);
     const elsewhere = (await listings.get(artifact)!)
       .filter(
         (path) =>
           path !== file &&
           path.slice(path.lastIndexOf('/') + 1).toLowerCase() === base &&
-          !anotherTasks(path),
+          !anotherTasks(path) &&
+          (inOwnTaskFolder(path) || isMisplacedCopy(file, path)),
       )
       .slice(0, 3);
     const where = artifact ? 'the artifacts drawer' : 'the project workspace';
