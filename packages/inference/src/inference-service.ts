@@ -26,6 +26,7 @@ import { ConfigStore } from './fs/config-store.js';
 import { ensurePrivateUserHome } from './fs/home-permissions.js';
 import { enginesRoutes } from './http/routes/engines.js';
 import { modelBundleRoutes } from './http/routes/model-bundles.js';
+import { v1ActivityRoutes } from './http/routes/v1-activity.js';
 import { v1ChatRoutes } from './http/routes/v1-chat.js';
 import { v1EmbeddingsRoutes } from './http/routes/v1-embeddings.js';
 import { v1ImagesRoutes } from './http/routes/v1-images.js';
@@ -292,6 +293,7 @@ export async function startService(
     app.route('/v1/models', v1ModelsRoutes(context, { localOnly: true }));
     app.route('/v1/knowledge', v1KnowledgeRoutes(context));
     app.route('/v1/images', v1ImagesRoutes(context));
+    app.route('/v1/activity', v1ActivityRoutes(context));
     app.route('/api/engines', enginesRoutes(context));
     app.route('/api/model-bundles', modelBundleRoutes(context));
     for (const [engine, manager] of [

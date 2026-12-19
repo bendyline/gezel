@@ -826,7 +826,201 @@ button.gk-viewer-toggle {
   }
 }
 
+/*
+ * The engine pill. It takes its ink from the bar it sits on, whatever color
+ * that is. Its panel lies over the page, so that one has colors of its own.
+ */
+.gk-engine {
+  position: relative;
+  font-family: var(--gk-font, inherit);
+}
+
+.gk-engine-pill {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 1.75rem;
+  padding: 0 0.6rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: var(--gk-radius, 4px);
+  color: inherit;
+  background: none;
+  font: inherit;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  cursor: pointer;
+}
+
+.gk-engine-pill:hover,
+.gk-engine-pill[aria-expanded="true"] {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.gk-engine-pill:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.gk-engine-light {
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.4;
+}
+
+.gk-engine-pill[data-active] .gk-engine-light {
+  opacity: 1;
+  animation: gk-engine-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes gk-engine-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.gk-engine-bar {
+  width: 4.5rem;
+  height: 0.375rem;
+  border-radius: var(--gk-radius-sm, 2px);
+  background: color-mix(in srgb, currentColor 30%, transparent);
+  overflow: hidden;
+}
+
+.gk-engine-fill {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  transition: width 300ms ease-out;
+}
+
+.gk-engine-panel {
+  position: absolute;
+  top: calc(100% + 0.375rem);
+  right: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  width: min(22rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 5rem);
+  padding: var(--gk-gap-wide, 1rem);
+  border: 1px solid var(--gk-border, color-mix(in srgb, CanvasText 20%, transparent));
+  border-radius: var(--gk-radius, 4px);
+  color: var(--gk-text, CanvasText);
+  background: var(--gk-surface, Canvas);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 30%);
+  font-size: var(--gk-font-size, 0.875rem);
+  overflow-y: auto;
+}
+
+.gk-engine-panel p,
+.gk-engine-panel dl,
+.gk-engine-panel dd,
+.gk-engine-panel ul {
+  margin: 0;
+  padding: 0;
+}
+
+.gk-engine-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--gk-gap, 0.5rem);
+}
+
+.gk-engine-heading strong {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.gk-engine-heading span {
+  flex: none;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-engine-meter {
+  display: flex;
+  gap: 2px;
+  height: 0.5rem;
+  margin: var(--gk-gap, 0.5rem) 0;
+  border-radius: var(--gk-radius-sm, 2px);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  overflow: hidden;
+}
+
+.gk-engine-meter span {
+  transition: width 300ms ease-out;
+}
+
+/* From the panel's ink, not currentColor: an app may give a term another color than the meter. */
+.gk-engine-panel [data-part="ai"] {
+  --gk-engine-part: var(--gk-accent, #2f6fdb);
+}
+
+.gk-engine-panel [data-part="other"] {
+  --gk-engine-part: color-mix(in srgb, var(--gk-text, CanvasText) 45%, transparent);
+}
+
+.gk-engine-panel [data-part="free"] {
+  --gk-engine-part: color-mix(in srgb, var(--gk-text, CanvasText) 12%, transparent);
+}
+
+.gk-engine-meter span,
+.gk-engine-panel dt::before {
+  background: var(--gk-engine-part);
+}
+
+.gk-engine-panel dl > div {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  font-variant-numeric: tabular-nums;
+}
+
+.gk-engine-panel dt::before {
+  content: "";
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: var(--gk-gap, 0.5rem);
+  border-radius: var(--gk-radius-sm, 2px);
+}
+
+.gk-engine-models {
+  display: grid;
+  gap: var(--gk-gap-wide, 1rem);
+  list-style: none;
+}
+
+.gk-engine-memory {
+  margin-bottom: var(--gk-gap-wide, 1rem);
+  padding-bottom: var(--gk-gap-wide, 1rem);
+  border-bottom: 1px solid var(--gk-border, color-mix(in srgb, currentColor 20%, transparent));
+}
+
+.gk-engine-slots {
+  display: flex;
+  gap: 3px;
+  margin-top: var(--gk-gap-tight, 0.375rem);
+}
+
+.gk-engine-slots span {
+  width: 0.75rem;
+  height: 0.375rem;
+  border-radius: var(--gk-radius-sm, 2px);
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
+.gk-engine-slots [data-busy] {
+  background: var(--gk-accent, #2f6fdb);
+}
+
 @media (any-pointer: coarse) {
+  .gk-engine-pill {
+    min-height: 44px;
+  }
+
   .gk-viewer-topic,
   .gk-viewer-row,
   .gk-viewer-toggle {
@@ -844,10 +1038,13 @@ button.gk-viewer-toggle {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .gk-spinner {
+  .gk-spinner,
+  .gk-engine-pill[data-active] .gk-engine-light {
     animation: none;
   }
 
+  .gk-engine-fill,
+  .gk-engine-meter span,
   .gk-knowledge-item-caret,
   .gk-viewer-toggle svg {
     transition: none;

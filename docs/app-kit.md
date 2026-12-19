@@ -23,8 +23,9 @@ kit is that code extracted so the next app starts with it.
 It is not Gezel's own UI. Gezel's React components read the product API and
 share one query cache, event bus and stylesheet; they are built together with
 the daemon and are not a library. The kit's components are small, new, and
-talk only to the port below. `KnowledgeCatalogViewer` is the exception: it
-reads a catalog, which needs no AI, so it takes a source of its own.
+talk only to the port below. Two take a source of their own instead:
+`KnowledgeCatalogViewer` reads a catalog, which needs no AI, and `EnginePill`
+also serves apps that talk to models without the port.
 
 ## The layers
 
@@ -33,7 +34,7 @@ reads a catalog, which needs no AI, so it takes a source of its own.
 | `.` | `AiHost` and its types, `AI_WIRE_LIMITS`, the wire parsers, `selectModel`, `chatOnce`, the catalog reference tools, citation helpers | Anywhere |
 | `./host` | `createKitHost`: an `AiHost` over the connections an app's `KitConnector` makes; `buildChatCompletionBody` | Electron main, a Capacitor webview |
 | `./electron-main`, `./electron-preload` | `registerAiHostIpc` and `createAiHostBridge`: an `AiHost` across Electron IPC | Electron |
-| `./react` | `AiProvider`, `useAiSettings`, `AiSettings` and its pieces, `KnowledgeCatalogs`, `KnowledgeCatalogViewer`, `KnowledgeSources`, `useChatSession`, `Chat` and its pieces, `GenerationStatus`, `useAiKnowledge`, labels | A renderer |
+| `./react` | `AiProvider`, `useAiSettings`, `AiSettings` and its pieces, `KnowledgeCatalogs`, `KnowledgeCatalogViewer`, `KnowledgeSources`, `useChatSession`, `Chat` and its pieces, `GenerationStatus`, `EnginePill`, `useAiKnowledge`, labels | A renderer |
 | `./testing` | `createFakeAiHost`, `aiHostContract` | Tests |
 
 **The port is the seam.** An app's interface talks only to `AiHost`. Its shape
@@ -172,8 +173,14 @@ and holds the open document. Document ids can come from a link in an article,
 so a source must check them. The viewer follows `knowledge:` links and leaves
 every other link to the app's renderer.
 
+`EnginePill` shows what the app's own models do and the memory they hold
+([0043](decisions/0043-engine-pill-in-app-kit.md)). Its `read` is asked every
+five seconds, and every two while a model works or the panel is open, never
+twice at once and not while the page is hidden. So `read` must not start
+anything. Null draws nothing.
+
 Every string is in a labels object (`AiKitLabels`, `KnowledgeLabels`,
-`KnowledgeViewerLabels`, `ChatLabels`, `GenerationLabels`), with American English defaults that name
+`KnowledgeViewerLabels`, `ChatLabels`, `GenerationLabels`, `EnginePillLabels`), with American English defaults that name
 the app through `appName` and never name a provider on their own. The
 add-catalog dialog is a render prop, so an app can draw it with its own
 dialog stack; the default is a native `<dialog>`. Measured scores

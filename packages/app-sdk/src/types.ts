@@ -10,7 +10,12 @@
  */
 
 import type { AppChatProgress } from '@bendyline/gezel-client/app-models';
-export type { AppChatProgress } from '@bendyline/gezel-client/app-models';
+export type {
+  AppAiActivity,
+  AppAiActivityMemory,
+  AppAiActivityModel,
+  AppChatProgress,
+} from '@bendyline/gezel-client/app-models';
 
 export interface DetectResult {
   /**

@@ -82,6 +82,12 @@ export {
   workspacePassageUri,
 } from './port/knowledge.js';
 export type {
+  AiActivity,
+  AiActivityMemory,
+  AiActivityModel,
+  ReadAiActivity,
+} from './port/activity.js';
+export type {
   KnowledgeCatalogInfo,
   KnowledgeCatalogLink,
   KnowledgeCatalogSource,

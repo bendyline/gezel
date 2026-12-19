@@ -117,6 +117,9 @@ describe('in-process inference host', () => {
         .status,
     ).toBe(400);
     expect((await request('/v1/knowledge/state')).status).toBe(200);
+    expect((await request('/v1/activity', undefined, 'invalid')).status).toBe(401);
+    // Nothing is in memory, so nothing was measured or started to find out.
+    expect(await (await request('/v1/activity')).json()).toEqual({ models: [], memory: null });
     expect(await readdir(home)).not.toContain('gezels');
     expect(await readdir(home)).not.toContain('projects');
     expect(globalThis.fetch).not.toHaveBeenCalled();

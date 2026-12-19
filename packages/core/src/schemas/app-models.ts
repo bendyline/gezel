@@ -1,3 +1,4 @@
+export * from './app-activity.js';
 export * from './app-knowledge.js';
 export * from './app-chat.js';
 export * from './app-images.js';

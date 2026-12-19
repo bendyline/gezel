@@ -27,6 +27,12 @@ export type {
   KnowledgeSearchHit,
   KnowledgeTopic,
 } from './port/catalog-source.js';
+export type {
+  AiActivity,
+  AiActivityMemory,
+  AiActivityModel,
+  ReadAiActivity,
+} from './port/activity.js';
 export type { AiHost } from './port/types.js';
 export {
   AiEnableControls,
@@ -114,6 +120,8 @@ export type {
   KnowledgeCatalogViewerProps,
   KnowledgeViewerLabels,
 } from './react/catalog-viewer.js';
+export { DEFAULT_ENGINE_PILL_LABELS, EnginePill } from './react/engine-pill.js';
+export type { EnginePillLabels, EnginePillProps } from './react/engine-pill.js';
 export { useAiKnowledge } from './react/use-ai-knowledge.js';
 export { useAiSettings } from './react/use-ai-settings.js';
 export type { AiSettingsState } from './react/use-ai-settings.js';

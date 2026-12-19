@@ -479,6 +479,7 @@ Browser apps can't trust the loopback self-signed cert without OS-level interven
 | `app.runTurn()` | One turn the engine runs to its end, calling your tool handlers (preview) |
 | `app.embeddings()` | OpenAI-compatible embeddings |
 | `app.models()` | List available models |
+| `app.activity()` | What the models of a Gezel hosted in your app do now, and the memory they hold. Null from the person's own Gezel (preview) |
 | `app.ensureModel()` | Make sure a local model is downloaded |
 | `app.streamEnsureEvents()` | SSE: install progress + done/error |
 | `app.revokeMyToken(appId)` | Self-revoke this app's token (the user can also revoke it in Settings) |

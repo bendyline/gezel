@@ -103,6 +103,8 @@ export interface NativeProcessSnapshot {
 
 export interface NativeEngineLifecycleSnapshot {
   running: boolean;
+  /** Set while the process loads its model and cannot answer yet. */
+  starting?: true;
   active: boolean;
   pid?: number;
   lastUsedAt: number | null;
@@ -581,6 +583,7 @@ export class NativeEngineSupervisor {
     const pid = this.currentChildPid();
     return {
       running,
+      ...(this.state.kind === 'starting' ? { starting: true as const } : {}),
       active,
       ...(pid !== undefined ? { pid } : {}),
       lastUsedAt: this.lastUsedAt > 0 ? this.lastUsedAt : null,

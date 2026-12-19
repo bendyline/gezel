@@ -86,6 +86,9 @@ export type {
   OpenChatOptions,
 } from './host-types.js';
 export type {
+  AppAiActivity,
+  AppAiActivityMemory,
+  AppAiActivityModel,
   AppToolCallContext,
   AppToolBaseContext,
   AppToolDefinition,

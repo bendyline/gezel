@@ -1,4 +1,6 @@
 import {
+  type AppAiActivity,
+  AppAiActivitySchema,
   AppChatProgressSchema,
   AppEnsureEventSchema,
   AppEnsureResultSchema,
@@ -201,6 +203,27 @@ export class GezelApp<F extends ChatResponseFormat = 'openai'> {
     });
     if (!res.ok) throw await errorFromResponse(res);
     return parseBoundary(AppModelListSchema, await res.json());
+  }
+
+  /**
+   * What the models of a Gezel hosted inside your app do now, and the memory
+   * they take: enough for a status light. Asking starts nothing, so it may be
+   * polled. Null from a Gezel that does not say, such as the person's own,
+   * which does not tell one app what another runs.
+   */
+  async activity(opts: RequestOptions = {}): Promise<AppAiActivity | null> {
+    const res = await this.fetchFn(`${this.baseUrl}/v1/activity`, {
+      headers: { Authorization: `Bearer ${this.token}` },
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+    const isJson = res.headers.get('content-type')?.includes('json') ?? false;
+    // A Gezel with a web interface answers an address it does not know with a page.
+    if (res.status === 404 || (res.ok && !isJson)) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.ok) throw await errorFromResponse(res);
+    return parseBoundary(AppAiActivitySchema, await res.json());
   }
 
   /**
