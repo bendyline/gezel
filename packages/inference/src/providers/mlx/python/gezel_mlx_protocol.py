@@ -12,6 +12,7 @@ import base64
 import io
 import json
 import re
+import threading
 import time
 import uuid
 from typing import Any, Dict, List, Optional
@@ -364,3 +365,21 @@ def finish_reason(engine_reason: Optional[str], has_calls: bool) -> str:
     if engine_reason == "length":
         return "length"
     return "tool_calls" if has_calls else "stop"
+
+
+# ───────── Structured output ─────────
+
+_grammar_lock = threading.Lock()
+
+
+def grammar_compiler(engine: Any) -> Any:
+    """The engine's grammar compiler, or None when it cannot have one.
+
+    oMLX builds it on first use, and while it builds, it answers None to
+    every other request, as if grammar support were not installed. An app
+    that asks several questions at once right after a model loads had those
+    refused. Here one request builds it and the others wait for it. Once it
+    is built, oMLX hands it back at once, so the lock costs nothing.
+    """
+    with _grammar_lock:
+        return getattr(engine, "grammar_compiler", None)
