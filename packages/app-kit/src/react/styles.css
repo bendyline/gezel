@@ -497,12 +497,359 @@
   background: var(--gk-surface-hover, color-mix(in srgb, currentColor 8%, transparent));
 }
 
+/*
+ * Catalog viewer. It fills the box it is put in, and its layout follows the
+ * width of that box, not of the window, so it also works beside a sidebar.
+ */
+.gk-viewer {
+  container-type: inline-size;
+  height: 100%;
+  min-height: 0;
+  font-family: var(--gk-font, inherit);
+  font-size: var(--gk-font-size, 0.875rem);
+  color: var(--gk-text, inherit);
+}
+
+.gk-viewer-panes {
+  display: grid;
+  /* The article comes first: the other two give way before it gets narrow. */
+  grid-template-columns: clamp(11rem, 20cqw, 15rem) clamp(12rem, 25cqw, 18rem) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+}
+
+.gk-viewer-topics,
+.gk-viewer-documents {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap, 0.5rem);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--gk-gap-wide, 1rem) var(--gk-gap, 0.5rem);
+  border-right: 1px solid var(--gk-border, color-mix(in srgb, currentColor 28%, transparent));
+}
+
+.gk-viewer-topics,
+.gk-viewer-article,
+.gk-viewer-scroll {
+  overflow-y: auto;
+}
+
+.gk-viewer-name {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.gk-viewer-search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--gk-border, color-mix(in srgb, currentColor 28%, transparent));
+  border-radius: var(--gk-radius, 4px);
+  font: inherit;
+  color: inherit;
+  background: var(--gk-surface, transparent);
+}
+
+.gk-viewer-tree,
+.gk-viewer-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gk-viewer-tree .gk-viewer-tree {
+  padding-left: 0.875rem;
+}
+
+/* The line, not its buttons, shows hover and choice, so both span the chevron. */
+.gk-viewer-topic-line {
+  display: flex;
+  border-radius: var(--gk-radius, 4px);
+}
+
+.gk-viewer-topic-line:hover,
+.gk-viewer-row:hover,
+.gk-viewer-letter:hover:not(:disabled) {
+  background: var(--gk-surface-hover, color-mix(in srgb, currentColor 8%, transparent));
+}
+
+.gk-viewer-topic-line[data-current="true"],
+.gk-viewer-row[aria-current="true"] {
+  background: var(--gk-surface-selected, color-mix(in srgb, currentColor 12%, transparent));
+}
+
+.gk-viewer-toggle,
+.gk-viewer-topic,
+.gk-viewer-row,
+.gk-viewer-letter {
+  border: 0;
+  border-radius: var(--gk-radius, 4px);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  cursor: pointer;
+}
+
+.gk-viewer-toggle {
+  display: inline-flex;
+  flex: 0 0 1.25rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: default;
+}
+
+button.gk-viewer-toggle {
+  cursor: pointer;
+}
+
+.gk-viewer-toggle svg {
+  transition: transform 0.15s ease;
+}
+
+.gk-viewer-toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.gk-viewer-topic {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gk-gap, 0.5rem);
+  min-width: 0;
+  padding: 0.3rem 0.375rem;
+}
+
+.gk-viewer-topic[aria-current="true"] {
+  font-weight: 600;
+}
+
+.gk-viewer-topic > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gk-viewer-count {
+  font-size: var(--gk-small-size, 0.75rem);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-viewer-list-title {
+  margin: 0 0.5rem;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  font-weight: 600;
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-viewer-documents > .gk-hint {
+  margin: 0 0.5rem;
+}
+
+.gk-viewer-list {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* The list puts its scroll position right by itself when rows arrive above it. */
+.gk-viewer-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-anchor: none;
+}
+
+.gk-viewer-letters {
+  display: flex;
+  flex: 0 0 1.25rem;
+  flex-direction: column;
+}
+
+.gk-viewer-letter {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 1.3rem;
+  padding: 0;
+  overflow: hidden;
+  font-size: var(--gk-small-size, 0.75rem);
+  font-weight: 600;
+  line-height: 1;
+  text-align: center;
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-viewer-letter[aria-current="true"] {
+  color: var(--gk-accent, #2f6fdb);
+}
+
+.gk-viewer-letter:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+
+.gk-viewer-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--gk-gap, 0.5rem);
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+}
+
+.gk-viewer-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.gk-viewer-row-title {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.gk-viewer-row-detail {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--gk-hint-size, 0.8125rem);
+  overflow-wrap: anywhere;
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.gk-viewer-more {
+  margin: 0.25rem 0.5rem;
+}
+
+.gk-viewer-article {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gk-gap-wide, 1rem);
+  min-width: 0;
+  padding: var(--gk-gap-wide, 1rem) 1.5rem;
+}
+
+/* The article scrolls. Without this, its parts would shrink to fit instead. */
+.gk-viewer-article > *,
+.gk-viewer-documents > .gk-viewer-back {
+  flex-shrink: 0;
+}
+
+.gk-viewer-title {
+  margin: 0 0 0.25rem;
+  font-size: var(--gk-title-size, 1.625rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.gk-viewer-body {
+  flex: 1 0 auto;
+  min-width: 0;
+}
+
+.gk-viewer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gk-gap, 0.5rem) var(--gk-gap-wide, 1rem);
+  padding-top: var(--gk-gap, 0.5rem);
+  border-top: 1px solid var(--gk-border, color-mix(in srgb, currentColor 28%, transparent));
+  font-size: var(--gk-hint-size, 0.8125rem);
+  overflow-wrap: anywhere;
+  color: var(--gk-text-muted, color-mix(in srgb, currentColor 68%, transparent));
+}
+
+.gk-viewer-footer .gk-actions {
+  margin-left: auto;
+}
+
+.gk-viewer-overview {
+  margin: auto;
+  text-align: center;
+}
+
+.gk-viewer-back {
+  display: none;
+}
+
+/* Topics beside either the list or the article. */
+@container (max-width: 54rem) {
+  .gk-viewer-panes {
+    grid-template-columns: minmax(10rem, 14rem) minmax(0, 1fr);
+  }
+
+  .gk-viewer-documents {
+    border-right: 0;
+  }
+
+  .gk-viewer-panes[data-pane="article"] .gk-viewer-documents,
+  .gk-viewer-panes:not([data-pane="article"]) .gk-viewer-article {
+    display: none;
+  }
+
+  .gk-viewer-back:not(.gk-viewer-back--topics) {
+    display: block;
+  }
+}
+
+/* One at a time. */
+@container (max-width: 34rem) {
+  .gk-viewer-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .gk-viewer-topics {
+    border-right: 0;
+  }
+
+  .gk-viewer-panes[data-pane="topics"] .gk-viewer-documents,
+  .gk-viewer-panes:not([data-pane="topics"]) .gk-viewer-topics {
+    display: none;
+  }
+
+  .gk-viewer-back--topics {
+    display: block;
+  }
+
+  .gk-viewer-article {
+    padding-right: var(--gk-gap-wide, 1rem);
+    padding-left: var(--gk-gap-wide, 1rem);
+  }
+}
+
+@media (any-pointer: coarse) {
+  .gk-viewer-topic,
+  .gk-viewer-row,
+  .gk-viewer-toggle {
+    min-height: 44px;
+  }
+
+  .gk-viewer-topic {
+    align-items: center;
+  }
+
+  /* As tall as a finger, but no wider than it has to be: the names need the room. */
+  .gk-viewer-toggle {
+    flex-basis: 1.75rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gk-spinner {
     animation: none;
   }
 
-  .gk-knowledge-item-caret {
+  .gk-knowledge-item-caret,
+  .gk-viewer-toggle svg {
     transition: none;
   }
 }

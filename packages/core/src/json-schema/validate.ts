@@ -167,7 +167,8 @@ function validateAt(
       (t): t is string => typeof t === 'string' && TYPE_NAMES.has(t),
     );
     if (candidates.length > 0 && !candidates.some((t) => matchesType(value, t))) {
-      const choices = Array.isArray(s.enum) && s.enum.length > 0 ? ` (${describeChoices(s.enum)})` : '';
+      const choices =
+        Array.isArray(s.enum) && s.enum.length > 0 ? ` (${describeChoices(s.enum)})` : '';
       out.push({
         path,
         message: `expected ${candidates.join(' | ')}${choices}, got ${describe(value)}`,

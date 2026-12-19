@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { Task } from '../schemas/task.js';
 import {
   isGatedStep,
+  renderOutputSchemaBlock,
   renderTaskContextBlock,
   renderTaskContractBlock,
   renderTaskOutline,
-  renderOutputSchemaBlock,
 } from './prompt-context.js';
 import { resolveNextStep } from './step-routing.js';
 
@@ -454,15 +454,23 @@ describe('the task contract block', () => {
 });
 
 describe('renderOutputSchemaBlock', () => {
-  it('shows each jsonSchema check\'s schema, and nothing for other checks', () => {
-    const schema = { type: 'object', required: ['verdict'], properties: { verdict: { enum: ['accept', 'needs-review'] } } };
+  it("shows each jsonSchema check's schema, and nothing for other checks", () => {
+    const schema = {
+      type: 'object',
+      required: ['verdict'],
+      properties: { verdict: { enum: ['accept', 'needs-review'] } },
+    };
     const block = renderOutputSchemaBlock([
       { kind: 'sniff', file: 'out.json', sniff: 'json-valid', artifact: true },
       { kind: 'jsonSchema', file: 'out.json', schema, artifact: true },
     ]);
     expect(block).toContain('#### Output schema');
-    expect(block).toContain('`out.json` (artifacts drawer) must be a JSON document matching this schema');
+    expect(block).toContain(
+      '`out.json` (artifacts drawer) must be a JSON document matching this schema',
+    );
     expect(block).toContain(JSON.stringify(schema));
-    expect(renderOutputSchemaBlock([{ kind: 'sniff', file: 'out.json', sniff: 'json-valid' }])).toBeNull();
+    expect(
+      renderOutputSchemaBlock([{ kind: 'sniff', file: 'out.json', sniff: 'json-valid' }]),
+    ).toBeNull();
   });
 });

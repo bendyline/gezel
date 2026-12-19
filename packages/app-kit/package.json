@@ -1,7 +1,7 @@
 {
   "name": "@bendyline/gezel-app-kit",
   "version": "1.0.0",
-  "description": "AI for your own app on Gezel: a host-neutral AI port, an adapter from the Gezel app SDK, an Electron bridge, and React components for turning AI on and picking and downloading models.",
+  "description": "AI for your own app on Gezel: a host-neutral AI port, an adapter from the Gezel app SDK, an Electron bridge, and React components for turning AI on, picking and downloading models, managing knowledge catalogs, and chat with app tools.",
   "license": "MIT",
   "keywords": ["gezel", "ai", "react", "electron", "local-first", "models"],
   "homepage": "https://github.com/bendyline/gezel",
@@ -29,28 +29,34 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./host": {
       "types": "./dist/host.d.ts",
-      "import": "./dist/host.js"
+      "import": "./dist/host.js",
+      "default": "./dist/host.js"
     },
     "./electron-main": {
       "types": "./dist/electron-main.d.ts",
-      "import": "./dist/electron-main.js"
+      "import": "./dist/electron-main.js",
+      "default": "./dist/electron-main.js"
     },
     "./electron-preload": {
       "types": "./dist/electron-preload.d.ts",
-      "import": "./dist/electron-preload.js"
+      "import": "./dist/electron-preload.js",
+      "default": "./dist/electron-preload.js"
     },
     "./react": {
       "types": "./dist/react.d.ts",
-      "import": "./dist/react.js"
+      "import": "./dist/react.js",
+      "default": "./dist/react.js"
     },
     "./react/styles.css": "./dist/styles.css",
     "./testing": {
       "types": "./dist/testing.d.ts",
-      "import": "./dist/testing.js"
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
     },
     "./package.json": "./package.json"
   },

@@ -5,7 +5,11 @@ The engineering contract for `@bendyline/gezel-app-kit`. Its
 what is promised and why it is shaped the way it is.
 
 **Preview.** The surface may change between minor versions until DocBlocks
-ships on it. DocBlocks' desktop runs on it today through a local link.
+ships on it. DocBlocks pins the published kit: its React package and desktop
+run on it, and its core package (`@bendyline/docblocks`) re-exports the port's
+types, limits and parsers as its own. A change to the port's names, shapes or
+what a parser accepts is therefore also a change to DocBlocks' published API;
+DocBlocks' own tests of those parsers catch it when the pin moves.
 
 ## What it is for
 
@@ -19,7 +23,8 @@ kit is that code extracted so the next app starts with it.
 It is not Gezel's own UI. Gezel's React components read the product API and
 share one query cache, event bus and stylesheet; they are built together with
 the daemon and are not a library. The kit's components are small, new, and
-talk only to the port below.
+talk only to the port below. `KnowledgeCatalogViewer` is the exception: it
+reads a catalog, which needs no AI, so it takes a source of its own.
 
 ## The layers
 
@@ -28,7 +33,7 @@ talk only to the port below.
 | `.` | `AiHost` and its types, `AI_WIRE_LIMITS`, the wire parsers, `selectModel`, `chatOnce`, the catalog reference tools, citation helpers | Anywhere |
 | `./host` | `createKitHost`: an `AiHost` over the connections an app's `KitConnector` makes; `buildChatCompletionBody` | Electron main, a Capacitor webview |
 | `./electron-main`, `./electron-preload` | `registerAiHostIpc` and `createAiHostBridge`: an `AiHost` across Electron IPC | Electron |
-| `./react` | `AiProvider`, `useAiSettings`, `AiSettings` and its pieces, `KnowledgeCatalogs`, `KnowledgeSources`, `useChatSession`, `Chat` and its pieces, `GenerationStatus`, `useAiKnowledge`, labels | A renderer |
+| `./react` | `AiProvider`, `useAiSettings`, `AiSettings` and its pieces, `KnowledgeCatalogs`, `KnowledgeCatalogViewer`, `KnowledgeSources`, `useChatSession`, `Chat` and its pieces, `GenerationStatus`, `useAiKnowledge`, labels | A renderer |
 | `./testing` | `createFakeAiHost`, `aiHostContract` | Tests |
 
 **The port is the seam.** An app's interface talks only to `AiHost`. Its shape
@@ -47,6 +52,12 @@ one SDK function, `knowledgeContext`, which it loads from
 needed by `./host` only, and never bundled into the kit. Electron's
 `ipcMain`, `ipcRenderer` and `webContents` are typed structurally for the few
 members the bridge uses. React is an optional peer, needed by `./react` only.
+
+**It loads from CommonJS too.** The kit is ESM, but unlike Gezel's other
+packages every code entry also has a `default` condition, so `require()` works
+(Node loads the ESM) and so do tools that compile ESM to CommonJS. An Electron
+main or preload is often CommonJS, and DocBlocks' core re-exports the port: with
+`import` alone, its CommonJS consumers could no longer resolve the kit.
 
 ## Rules the host keeps
 
@@ -154,8 +165,15 @@ A download outlives the component that started it: `modelDownloadsFor(host)`
 keeps one session per host for the life of the page, so closing Settings
 neither stops it nor loses its progress.
 
+`KnowledgeCatalogViewer` browses, searches and reads one catalog
+([0041](decisions/0041-catalog-viewer-in-app-kit.md)). It needs no
+`<AiProvider>`. The app supplies a `KnowledgeCatalogSource`, draws the article
+and holds the open document. Document ids can come from a link in an article,
+so a source must check them. The viewer follows `knowledge:` links and leaves
+every other link to the app's renderer.
+
 Every string is in a labels object (`AiKitLabels`, `KnowledgeLabels`,
-`ChatLabels`, `GenerationLabels`), with American English defaults that name
+`KnowledgeViewerLabels`, `ChatLabels`, `GenerationLabels`), with American English defaults that name
 the app through `appName` and never name a provider on their own. The
 add-catalog dialog is a render prop, so an app can draw it with its own
 dialog stack; the default is a native `<dialog>`. Measured scores

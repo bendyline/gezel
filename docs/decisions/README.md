@@ -47,3 +47,4 @@ regression surface when an anecdote is carrying architectural weight.
 | [0038](0038-model-servers.md) | Accepted | Model servers: OpenAI-compatible servers a person adds by address, with their own privacy switch |
 | [0039](0039-native-shell.md) | Accepted | A gezel's own shell, `run_command`, at Unrestricted |
 | [0040](0040-shell-switch-and-connected-level.md) | Accepted | Running commands as the person is a switch of its own; Connected sits below it |
+| [0041](0041-catalog-viewer-in-app-kit.md) | Accepted | The app kit has a viewer for knowledge catalogs |

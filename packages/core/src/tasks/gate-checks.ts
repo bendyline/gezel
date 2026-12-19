@@ -242,8 +242,7 @@ export async function evaluateDeclarativeCheck(
         };
       }
       const violations = validateJsonSchema(value, c.schema);
-      if (violations.length === 0)
-        return { ok: true, detail: `${c.file} matches its JSON schema` };
+      if (violations.length === 0) return { ok: true, detail: `${c.file} matches its JSON schema` };
       return {
         ok: false,
         detail: `${c.file} does not match its JSON schema: ${describeSchemaViolations(violations)}`,

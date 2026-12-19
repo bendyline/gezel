@@ -185,8 +185,8 @@ import {
   MlxToolCallAccumulator,
   callableRequestToolNames,
   chatCompletionToolName,
-  externalToolsAsChatCompletions,
   describeMissingRequiredToolArgs,
+  externalToolsAsChatCompletions,
   missingTopLevelRequiredToolArgs,
   toChatCompletionsTools,
 } from './tool-call-protocol.js';

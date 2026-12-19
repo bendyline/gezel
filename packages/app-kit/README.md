@@ -11,7 +11,7 @@ It has four layers, and you take the ones you need:
 | `@bendyline/gezel-app-kit` | The AI port: `AiHost`, its types, and the parsers that bound every value crossing a process boundary | Anywhere |
 | `@bendyline/gezel-app-kit/host` | `createKitHost`: an `AiHost` over a [Gezel app SDK](../app-sdk/README.md) connection | Electron main, a Capacitor webview |
 | `@bendyline/gezel-app-kit/electron-main`, `/electron-preload` | Carries an `AiHost` across Electron's process boundary | Electron |
-| `@bendyline/gezel-app-kit/react` | `<AiSettings>`, `<KnowledgeCatalogs>`, `<Chat>` and their pieces, plus hooks to draw your own | A renderer |
+| `@bendyline/gezel-app-kit/react` | `<AiSettings>`, `<KnowledgeCatalogs>`, `<KnowledgeCatalogViewer>`, `<Chat>` and their pieces, plus hooks to draw your own | A renderer |
 | `@bendyline/gezel-app-kit/testing` | A fake `AiHost` for interface tests, and a contract suite for any `AiHost` | Tests |
 
 The kit imports neither Electron nor, at build time, the SDK: your app makes the connections and hands the kit what they return. The host loads one SDK function, `knowledgeContext`, from `@bendyline/gezel-app-sdk/browser` when knowledge or chat first needs it.
@@ -123,6 +123,28 @@ const store = createMemoryChatStore(); // or a ChatStore over your own files
 ```
 
 `useChatSession()` gives the same chat without markup. For a single request with no conversation, `chatOnce(host, request)` from the root entry runs it to its end.
+
+## Reading a catalog
+
+`<KnowledgeCatalogViewer>` shows one catalog: topics, documents, search and the article. It needs no AI and no `<AiProvider>`, so your app's own help can be a `.gezk` file.
+
+```tsx
+import { KnowledgeCatalogViewer } from '@bendyline/gezel-app-kit/react';
+
+const [documentId, setDocumentId] = useState<string | null>('welcome');
+
+<KnowledgeCatalogViewer
+  catalog={{ id: 'help', publisherId: 'sentinel', version: '1.0.0', name: 'Sentinel Help' }}
+  source={helpSource}
+  documentId={documentId}
+  onOpenDocument={setDocumentId}
+  renderArticle={({ markdown }) => <MyMarkdown text={markdown} linkSchemes={['knowledge']} />}
+/>;
+```
+
+`source` is a `KnowledgeCatalogSource`: `topics`, `documents`, `read`, `search` and, for an A–Z index, `initials`. Answer them with `CatalogHandle` from `@bendyline/gezel-knowledge` in your main process. Keep the same object between renders. Your renderer decides which links and images work; the viewer follows `knowledge:` links between articles. It fills its parent, so give that a height.
+
+Gezel's own Knowledge area is this viewer. Its additions go through props you can use too: `header` for a choice of catalogs, `articleActions` and `articleLead` around an article, `renderHitImage` for a picture beside a search result, and `initialExpandedTopics` to remember what was open.
 
 ## Your own design
 

@@ -556,7 +556,9 @@ export function renderTaskContextBlock(
       lines.push(
         `#### Phase gate\n\nThis phase is a **gate**: it does not advance until its exit criteria are actually met. ${verifyNote} If any criterion is unmet, route as the procedure says (loop back / re-run the gate) and address the named gap — do **not** advance to a "finish"/"ship" step with anything unmet. Under-delivering is the failure this gate exists to catch.${attemptNote}`,
       );
-      const schemaBlock = step.gate ? renderOutputSchemaBlock(normalizeStepGate(step.gate).checks) : null;
+      const schemaBlock = step.gate
+        ? renderOutputSchemaBlock(normalizeStepGate(step.gate).checks)
+        : null;
       if (schemaBlock) lines.push(schemaBlock);
     }
   }

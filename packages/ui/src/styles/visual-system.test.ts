@@ -112,7 +112,6 @@ describe('the one treatment for a selected row', () => {
     '.dp-list-item-active',
     '.gh-changes-list li.is-selected',
     '.gh-timeline-item.is-selected',
-    '.knowledge-doc-row[aria-current="true"]',
     '.handboek-toc-entry-active',
     '.codebase-guide-file[aria-current="true"]',
     '.reports-list-item[aria-current="true"]',
@@ -138,6 +137,13 @@ describe('the one treatment for a selected row', () => {
         .map((rule) => `${rule.file}: ${rule.selector}`);
     });
     expect(offenders).toEqual([]);
+  });
+
+  it('hands the app kit the same token for the Knowledge rows', () => {
+    const view = rules().filter((rule) => rule.selector.trim() === '.knowledge-view');
+    expect(view.map((rule) => rule.body).join()).toMatch(
+      /--gk-surface-selected:\s*var\(--selected-bg\)/,
+    );
   });
 
   it('keeps cool blue out of the chrome', () => {

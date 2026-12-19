@@ -31,7 +31,10 @@ describe('validateJsonSchema', () => {
   it('reports missing required properties at the parent path', () => {
     const violations = validateJsonSchema({}, toolSchema);
     expect(violations).toEqual([
-      { path: '', message: `missing required property 'action' (one of "create", "update", "delete")` },
+      {
+        path: '',
+        message: `missing required property 'action' (one of "create", "update", "delete")`,
+      },
     ]);
   });
 
@@ -129,15 +132,24 @@ describe('naming what a schema expected', () => {
 
   it('says what shape a missing property takes', () => {
     expect(validateJsonSchema({ confidence: 'high', tags: [] }, unit)).toEqual([
-      { path: '', message: "missing required property 'people' (an object with present, evidence)" },
+      {
+        path: '',
+        message: "missing required property 'people' (an object with present, evidence)",
+      },
     ]);
   });
 
   it('lists the choices when an enum field has the wrong type', () => {
     expect(
-      validateJsonSchema({ people: { present: 'no', evidence: 'x' }, confidence: { level: 'high' }, tags: [] }, unit),
+      validateJsonSchema(
+        { people: { present: 'no', evidence: 'x' }, confidence: { level: 'high' }, tags: [] },
+        unit,
+      ),
     ).toEqual([
-      { path: '/confidence', message: 'expected string (one of "low", "medium", "high"), got object' },
+      {
+        path: '/confidence',
+        message: 'expected string (one of "low", "medium", "high"), got object',
+      },
     ]);
   });
 

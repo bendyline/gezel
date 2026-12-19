@@ -115,10 +115,14 @@ describe('MLX required-field refusal', () => {
   });
 
   it('says what the refused call carried, and where a nested field went', async () => {
-    const { execute, feedback } = await exercise({ content: 'lookup_record({"filter":{"query":"invoice"}})' });
+    const { execute, feedback } = await exercise({
+      content: 'lookup_record({"filter":{"query":"invoice"}})',
+    });
     expect(feedback).toContain('missing required fields: query');
     expect(feedback).toContain("This call's top-level arguments were: filter.");
-    expect(feedback).toContain('`query` is inside `filter`; it belongs at the top level, beside it.');
+    expect(feedback).toContain(
+      '`query` is inside `filter`; it belongs at the top level, beside it.',
+    );
     expect(execute).toHaveBeenCalledTimes(1);
   });
 

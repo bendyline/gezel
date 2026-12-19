@@ -7,13 +7,13 @@ import { GezelClient } from './client.js';
 import {
   DaemonExitedDuringStartupError,
   DaemonInAnotherNamespaceError,
+  KEYCHAIN_READ_MARKER,
   type SpawnLike,
   SpawnedDaemonExitedError,
   describeStartupFailure,
   discoverOrSpawn,
   readStartupFailure,
   readStartupStall,
-  KEYCHAIN_READ_MARKER,
   stopOwnedDaemon,
 } from './discover-or-spawn.js';
 import type { RuntimeInfo } from './discovery.js';
@@ -860,10 +860,7 @@ describe('startup failures in plain words', () => {
       expect(await readStartupStall(logs, Date.now() - 60_000)).toMatch(
         /OS keychain, which may be waiting for you to allow it in a dialog/,
       );
-      await writeFile(
-        log,
-        '2026-12-18T16:15:23.788Z INFO  [service] [secrets] backend=keyring\n',
-      );
+      await writeFile(log, '2026-12-18T16:15:23.788Z INFO  [service] [secrets] backend=keyring\n');
       expect(await readStartupStall(logs, Date.now() - 60_000)).toBe(
         'its log ends with "[service] [secrets] backend=keyring"',
       );

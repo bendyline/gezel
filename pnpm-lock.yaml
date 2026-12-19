@@ -1066,6 +1066,9 @@ importers:
       '@bendyline/gezel':
         specifier: workspace:*
         version: link:../core
+      '@bendyline/gezel-app-kit':
+        specifier: workspace:*
+        version: link:../app-kit
       '@bendyline/gezel-app-sdk':
         specifier: workspace:*
         version: link:../app-sdk

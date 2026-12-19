@@ -176,7 +176,12 @@ describe('jsonSchema checks', () => {
       {},
       {
         'out.json': JSON.stringify({
-          units: [{ people: { present: 'yes', evidence: 'Two walkers on the deck.' }, confidence: 'high' }],
+          units: [
+            {
+              people: { present: 'yes', evidence: 'Two walkers on the deck.' },
+              confidence: 'high',
+            },
+          ],
         }),
       },
     );
@@ -197,7 +202,9 @@ describe('jsonSchema checks', () => {
     const outcome = await evaluateDeclarativeCheck(check('out.json'), bad);
     expect(outcome.ok).toBe(false);
     expect(outcome.detail).toContain('/units/0/people/evidence: expected string, got array');
-    expect(outcome.detail).toContain('/units/0/confidence: expected one of "low", "medium", "high"');
+    expect(outcome.detail).toContain(
+      '/units/0/confidence: expected one of "low", "medium", "high"',
+    );
     expect(outcome.evidence).toEqual({ violations: 2 });
   });
 
@@ -214,7 +221,11 @@ describe('jsonSchema checks', () => {
   it('summarizes beyond eight violations and labels by file', async () => {
     const many = reader(
       {},
-      { 'out.json': JSON.stringify({ units: Array.from({ length: 10 }, () => ({ people: {}, confidence: 'x' })) }) },
+      {
+        'out.json': JSON.stringify({
+          units: Array.from({ length: 10 }, () => ({ people: {}, confidence: 'x' })),
+        }),
+      },
     );
     const outcome = await evaluateDeclarativeCheck(check('out.json'), many);
     expect(outcome.detail).toMatch(/; and \d+ more$/);

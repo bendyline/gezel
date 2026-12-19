@@ -15,6 +15,18 @@
  * `ProviderSwitch`) can be placed in the app's own layout. Works with React
  * 18 and 19.
  */
+export type {
+  KnowledgeCatalogInfo,
+  KnowledgeCatalogLink,
+  KnowledgeCatalogSource,
+  KnowledgeDocument,
+  KnowledgeDocumentInitial,
+  KnowledgeDocumentPage,
+  KnowledgeDocumentRequest,
+  KnowledgeDocumentSummary,
+  KnowledgeSearchHit,
+  KnowledgeTopic,
+} from './port/catalog-source.js';
 export type { AiHost } from './port/types.js';
 export {
   AiEnableControls,
@@ -94,6 +106,14 @@ export type {
   GenerationState,
   GenerationStatusProps,
 } from './react/generation.js';
+export {
+  DEFAULT_KNOWLEDGE_VIEWER_LABELS,
+  KnowledgeCatalogViewer,
+} from './react/catalog-viewer.js';
+export type {
+  KnowledgeCatalogViewerProps,
+  KnowledgeViewerLabels,
+} from './react/catalog-viewer.js';
 export { useAiKnowledge } from './react/use-ai-knowledge.js';
 export { useAiSettings } from './react/use-ai-settings.js';
 export type { AiSettingsState } from './react/use-ai-settings.js';

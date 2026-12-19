@@ -624,7 +624,8 @@ async function bootProductService(
   // the keychain, and the read waits for that dialog. Saying so first lets the
   // CLI's start timeout name the dialog (KEYCHAIN_READ_MARKER in
   // @bendyline/gezel-client's discover-or-spawn.ts matches these words).
-  if (secrets.backend === 'keyring') log.info('[identity] reading the device key from the OS keychain');
+  if (secrets.backend === 'keyring')
+    log.info('[identity] reading the device key from the OS keychain');
   const deviceIdentity = await loadOrCreateDeviceIdentity(home, secrets);
   const remotes = await createRemotesRegistry({ home });
   // One browser for the Remote servers panel and for following a paired

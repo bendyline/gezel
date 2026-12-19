@@ -82,6 +82,18 @@ export {
   workspacePassageUri,
 } from './port/knowledge.js';
 export type {
+  KnowledgeCatalogInfo,
+  KnowledgeCatalogLink,
+  KnowledgeCatalogSource,
+  KnowledgeDocument,
+  KnowledgeDocumentInitial,
+  KnowledgeDocumentPage,
+  KnowledgeDocumentRequest,
+  KnowledgeDocumentSummary,
+  KnowledgeSearchHit,
+  KnowledgeTopic,
+} from './port/catalog-source.js';
+export type {
   AiChatCompletion,
   AiChatEvent,
   AiChatHandle,
