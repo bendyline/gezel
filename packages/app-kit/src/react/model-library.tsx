@@ -276,6 +276,25 @@ function versionLabel(version: ModelVersion, labels: ModelLibraryLabels): string
   ]);
 }
 
+/** A model's license, as a link where it can be read on Hugging Face. */
+function licenseOf(model: AiLibraryModel, name: string, labels: ModelLibraryLabels): ReactNode {
+  const { license, licenseUrl } = model;
+  if (!licenseUrl) return license;
+  const text = license ?? labels.license;
+  return (
+    <a
+      key="license"
+      className="gk-link"
+      href={licenseUrl}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={labels.licenseNamed(text, name)}
+    >
+      {text}
+    </a>
+  );
+}
+
 function GroupRow({
   group,
   needle,
@@ -296,14 +315,15 @@ function GroupRow({
   if (!version) return null;
   const { model } = version;
   const { lead, name } = group;
-  const facts = isAdvanced
-    ? join([
-        lead.contextWindow && labels.contextWindow(lead.contextWindow),
-        lead.toolTurns?.supported && labels.tools,
-        lead.license,
-        lead.docbench && labels.measured(lead.docbench),
-      ])
-    : join([formatDownloadSize(version.bytes), version.fit?.label]);
+  const facts = (
+    isAdvanced
+      ? [
+          lead.maker && labels.madeBy(lead.maker),
+          licenseOf(lead, name, labels),
+          lead.docbench && labels.measured(lead.docbench),
+        ]
+      : [formatDownloadSize(version.bytes), version.fit?.label]
+  ).filter(Boolean);
   const isPaused = model?.state === 'paused';
   const isHere = model?.state === 'ready' || model?.state === 'unavailable';
   return (
@@ -311,9 +331,9 @@ function GroupRow({
       <div className="gk-model-text">
         <strong className="gk-model-name">{highlighted(name, needle)}</strong>
         {group.recommended && <p className="gk-hint">{labels.recommended}</p>}
-        {facts && (
+        {facts.length > 0 && (
           <p className="gk-hint" title={version.fit?.detail || undefined}>
-            {facts}
+            {facts.flatMap((fact, at) => (at === 0 ? [fact] : [' · ', fact]))}
           </p>
         )}
         {isAdvanced &&

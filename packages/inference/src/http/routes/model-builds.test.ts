@@ -1,6 +1,13 @@
-import type { ChatModelManifest } from '@bendyline/gezel';
+import { type ChatModelManifest, IMPORTED_CHAT_MODEL_TAG } from '@bendyline/gezel';
 import { describe, expect, it } from 'vitest';
-import { type BuildHost, catalogBuilds, defaultBuild, modelGroup } from './model-builds.js';
+import {
+  type BuildHost,
+  catalogBuilds,
+  catalogFacts,
+  defaultBuild,
+  licensePage,
+  modelGroup,
+} from './model-builds.js';
 
 const windows: BuildHost = {
   platform: 'win32',
@@ -79,5 +86,31 @@ describe('the builds of a catalog model', () => {
     expect(modelGroup(model({ upstream: page, parameterSize: '9B' }))).not.toBe(small);
     expect(modelGroup(model({ upstream: page, parameterSize: '0.8B', id: 'other' }))).toBe(small);
     expect(modelGroup(model({}))).toBe('writer-9b-q4');
+  });
+});
+
+describe('what the catalog says of a model', () => {
+  const weights = { llamaCpp: { huggingfaceRepo: 'unsloth/Writer-9B-GGUF' } };
+
+  it('finds its license on Hugging Face, or the page that names it', () => {
+    const license = 'https://huggingface.co/acme/Writer-9B/blob/main/LICENSE';
+    const page = 'https://huggingface.co/acme/Writer-9B';
+    expect(licensePage(model({ ...weights, licenseUrl: license, upstream: page }))).toBe(license);
+    expect(
+      licensePage(
+        model({ ...weights, licenseUrl: 'https://acme.example/license', upstream: page }),
+      ),
+    ).toBe(page);
+    expect(licensePage(model({ ...weights, upstream: 'https://ollama.com/library/writer' }))).toBe(
+      'https://huggingface.co/unsloth/Writer-9B-GGUF',
+    );
+    expect(licensePage(model({ upstream: 'https://ollama.com/library/writer' }))).toBeUndefined();
+  });
+
+  it('names who made a catalog model, and nobody for one that was imported', () => {
+    const made = { maintainer: { name: 'bartowski' }, maker: { name: 'Acme' } };
+    expect(catalogFacts(model(made)).maker).toBe('Acme');
+    expect(catalogFacts(model({ maintainer: { name: 'Acme' } })).maker).toBe('Acme');
+    expect(catalogFacts(model({ ...made, tags: [IMPORTED_CHAT_MODEL_TAG] })).maker).toBeUndefined();
   });
 });

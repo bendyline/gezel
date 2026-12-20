@@ -64,6 +64,8 @@ export interface KitModelEntry {
   readonly size_bytes?: unknown;
   readonly quantization?: unknown;
   readonly license?: unknown;
+  readonly license_url?: unknown;
+  readonly maker?: unknown;
   readonly removable?: unknown;
   readonly shared?: unknown;
   readonly download?: unknown;

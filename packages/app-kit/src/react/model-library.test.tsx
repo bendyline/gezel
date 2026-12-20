@@ -230,6 +230,32 @@ describe('adding a model, with every choice', () => {
     await waitFor(() => expect(library.calls).toEqual([`add ${writerQ8.id}`]));
   });
 
+  it('says who made a model, and links to its license instead of listing what it can do', async () => {
+    const page = 'https://huggingface.co/acme/Writer-9B';
+    const made = {
+      ...writer,
+      maker: 'Acme',
+      license: 'Apache 2.0',
+      licenseUrl: page,
+      contextWindow: 262_144,
+      toolTurns: {
+        supported: true,
+        maxTools: 64,
+        transcript: 'wire' as const,
+        reliability: 'verified' as const,
+      },
+    };
+    const dialog = (await show([made], { mode: 'advanced' })).openDialog();
+    const row = dialog.getByRole('listitem');
+    expect(within(row).getByText(/^Made by/).textContent).toBe('Made by Acme · Apache 2.0');
+    expect(row.textContent).not.toMatch(/tokens|tools/);
+    const link = within(row).getByRole('link', {
+      name: 'Apache 2.0, the license of Writer (9B), on Hugging Face',
+    });
+    expect(link.getAttribute('href')).toBe(page);
+    expect(link.getAttribute('rel')).toBe('noreferrer');
+  });
+
   it('narrows the list to one engine', async () => {
     const dialog = (await show(undefined, { mode: 'advanced' })).openDialog();
     fireEvent.change(dialog.getByRole('combobox', { name: 'Engine' }), {

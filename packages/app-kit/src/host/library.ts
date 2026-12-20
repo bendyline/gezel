@@ -1,17 +1,18 @@
-import type {
-  AiCommandLine,
-  AiLibraryBuild,
-  AiLibraryChange,
-  AiLibraryFit,
-  AiLibraryModel,
-  AiLibraryState,
-  AiModelReview,
-  AiModelRunsOn,
-  AiModelSource,
-  AiModelTransfer,
-  CommandLineLibrary,
-  ModelImportLibrary,
-  ModelLibrary,
+import {
+  type AiCommandLine,
+  type AiLibraryBuild,
+  type AiLibraryChange,
+  type AiLibraryFit,
+  type AiLibraryModel,
+  type AiLibraryState,
+  type AiModelReview,
+  type AiModelRunsOn,
+  type AiModelSource,
+  type AiModelTransfer,
+  type CommandLineLibrary,
+  type ModelImportLibrary,
+  type ModelLibrary,
+  isHuggingFacePage,
 } from '../port/library.js';
 import type { AiResult } from '../port/types.js';
 import { AI_WIRE_LIMITS, isBoundedString } from '../port/wire.js';
@@ -179,6 +180,7 @@ export function toAiLibrary(
     const state = stateOf(entry, download.state === 'paused');
     const total = bytesOf(download.total_bytes) ?? bytesOf(entry.download_bytes);
     const transfer = transferOf(bytesOf(download.bytes_written), total);
+    const maker = textOf(entry.maker, AI_WIRE_LIMITS.labelCharacters);
     models.push({
       id: entry.id,
       label,
@@ -196,6 +198,8 @@ export function toAiLibrary(
       sizeBytes: bytesOf(entry.size_bytes) ?? bytesOf(entry.download_bytes),
       contextWindow: tokenWindow(entry.launch_context_window) ?? tokenWindow(entry.context_window),
       license: textOf(entry.license, AI_WIRE_LIMITS.labelCharacters),
+      ...(isHuggingFacePage(entry.license_url) ? { licenseUrl: entry.license_url } : {}),
+      ...(maker ? { maker } : {}),
       fit: fitOf(entry.fit),
       ...rankingOf(entry, policy),
       removable: entry.removable === true,

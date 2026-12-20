@@ -21,6 +21,8 @@ const offered: KitModelEntry = {
   group: 'lab/writer@9b',
   quantization: '4bit',
   license: 'MIT',
+  license_url: 'https://huggingface.co/lab/writer',
+  maker: 'Lab',
   context_window: 32_768,
   fit: { tier: 'fits', label: 'fits', detail: 'It fits.' },
   recommendation: { score: 100, recommended: true },
@@ -56,6 +58,8 @@ describe('a listing as the library shows it', () => {
       group: 'lab/writer@9b',
       sizeBytes: 400,
       license: 'MIT',
+      licenseUrl: 'https://huggingface.co/lab/writer',
+      maker: 'Lab',
       recommended: true,
       removable: false,
       transfer: null,
@@ -87,6 +91,18 @@ describe('a listing as the library shows it', () => {
     ).toMatchObject({ runsOn: 'this-computer', source: 'catalog' });
   });
 
+  it('links only to a page on Hugging Face', () => {
+    for (const license_url of [
+      'http://huggingface.co/lab/writer',
+      'https://huggingface.co.example/lab/writer',
+      'https://user@huggingface.co/lab/writer',
+      'javascript:alert(1)',
+    ]) {
+      expect(toAiLibrary([{ ...offered, license_url }])[0]).not.toHaveProperty('licenseUrl');
+    }
+    expect(toAiLibrary([{ ...offered, maker: '  ' }])[0]).not.toHaveProperty('maker');
+  });
+
   it("applies the app's own rules for what it recommends", () => {
     const policy = { neverRecommend: ({ id }: { id: string }) => id === 'mlx:writer' };
     expect(toAiLibrary([offered], { policy })[0]).toMatchObject({
@@ -101,6 +117,8 @@ describe('a listing as the library shows it', () => {
     expect(parseAiLibraryModels([{ ...models[0], state: 'maybe' }])).toBeNull();
     expect(parseAiLibraryModels([{ ...models[0], sizeBytes: -1 }])).toBeNull();
     expect(parseAiLibraryModels([{ ...models[0], label: 'x'.repeat(5_000) }])).toBeNull();
+    expect(parseAiLibraryModels([{ ...models[0], licenseUrl: 'https://example.com/' }])).toBeNull();
+    expect(parseAiLibraryModels([{ ...models[0], maker: '' }])).toBeNull();
     expect(parseAiLibraryModels({})).toBeNull();
     // A newer host may say more.
     expect(parseAiLibraryModels([{ ...models[0], extra: 1 }])).toEqual([models[0]]);

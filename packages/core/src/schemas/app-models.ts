@@ -188,6 +188,15 @@ export const AppModelSchema = z
     size_bytes: bytes.optional().catch(undefined),
     quantization: z.string().max(64).optional().catch(undefined),
     license: z.string().max(256).optional().catch(undefined),
+    /** Where the license can be read on Hugging Face: the license itself, or a page that names it. */
+    license_url: z
+      .string()
+      .max(2048)
+      .startsWith('https://huggingface.co/')
+      .optional()
+      .catch(undefined),
+    /** Who made a catalog model, such as "Alibaba". Not who gets what it is asked: see `company`. */
+    maker: z.string().min(1).max(128).optional().catch(undefined),
     /** `DELETE /v1/models/:id` would free its space. */
     removable: z.boolean().optional().catch(undefined),
     /** Its files belong to another Gezel on this computer, which this host only reads. */

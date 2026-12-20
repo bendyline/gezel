@@ -41,6 +41,8 @@ export const AI_WIRE_LIMITS = Object.freeze({
   labelCharacters: 1_024,
   /** A sentence shown to the person. */
   messageCharacters: 2_000,
+  /** A web address shown as a link. */
+  linkCharacters: 2_048,
   verificationCodeCharacters: 16,
   progressPhaseCharacters: 64,
   modelEntries: 200,

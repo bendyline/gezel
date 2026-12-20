@@ -110,14 +110,36 @@ export function modelGroup(manifest: ChatModelManifest): string {
   return `${pathname.slice(1)}@${manifest.parameterSize ?? ''}`.toLowerCase().slice(0, 512);
 }
 
+const HUGGING_FACE = 'https://huggingface.co/';
+
+/**
+ * Where to read a model's license on Hugging Face: the license itself where
+ * the catalog names it there, else the model's own page, else the page of its
+ * weights. A model page names its license at the top.
+ */
+export function licensePage(manifest: ChatModelManifest): string | undefined {
+  const repos = [manifest.llamaCpp, manifest.mlx, manifest.ds4].flatMap(
+    (source) => source?.huggingfaceRepo ?? [],
+  );
+  return [manifest.licenseUrl, manifest.upstream, ...repos.map((repo) => HUGGING_FACE + repo)].find(
+    (page) => page?.startsWith(HUGGING_FACE) && page.length <= 2048,
+  );
+}
+
 /** What the catalog knows of a model, wherever its entry comes from. */
 export function catalogFacts(
   manifest: ChatModelManifest,
-): Pick<AppModel, 'group' | 'license' | 'source'> {
+): Pick<AppModel, 'group' | 'license' | 'license_url' | 'maker' | 'source'> {
   const license = manifest.licenseShortName ?? manifest.license;
+  const licenseUrl = licensePage(manifest);
+  const isImported = isImportedChatModel(manifest);
+  // An imported model's maintainer is whoever published the files, or this computer.
+  const maker = isImported ? undefined : (manifest.maker?.name ?? manifest.maintainer?.name);
   return {
-    source: isImportedChatModel(manifest) ? 'file' : 'catalog',
+    source: isImported ? 'file' : 'catalog',
     group: modelGroup(manifest),
     ...(license ? { license } : {}),
+    ...(licenseUrl ? { license_url: licenseUrl } : {}),
+    ...(maker ? { maker: maker.slice(0, 128) } : {}),
   };
 }

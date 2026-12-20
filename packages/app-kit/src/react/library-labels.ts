@@ -49,7 +49,12 @@ export interface ModelLibraryLabels {
   readonly engine: (engine: string) => string;
   readonly version: (name: string) => string;
   readonly contextWindow: (tokens: number) => string;
-  readonly tools: string;
+  /** Who made a model, such as "Alibaba". */
+  readonly madeBy: (maker: string) => string;
+  /** The link to a license that is not named. */
+  readonly license: string;
+  /** What the link to a model's license on Hugging Face says to a screen reader. */
+  readonly licenseNamed: (license: string, name: string) => string;
   readonly tooBig: string;
   readonly measured: (docbench: AiModelDocbench) => string | null;
 
@@ -160,7 +165,10 @@ export const DEFAULT_MODEL_LIBRARY_LABELS: ModelLibraryLabels = Object.freeze({
   engine: (engine: string) => ENGINES[engine] ?? engine,
   version: (name: string) => `Version of ${name}`,
   contextWindow: (tokens: number) => `reads ${Math.round(tokens / 1024).toLocaleString()}K tokens`,
-  tools: 'uses tools',
+  madeBy: (maker: string) => `Made by ${maker}`,
+  license: 'License',
+  licenseNamed: (license: string, name: string) =>
+    `${license}, the license of ${name}, on Hugging Face`,
   tooBig: 'too big for this computer',
   measured: () => null,
 

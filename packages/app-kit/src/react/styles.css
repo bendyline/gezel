@@ -178,11 +178,17 @@
 }
 
 .gk-input:focus-visible,
+.gk-link:focus-visible,
 .gk-link-button:focus-visible,
 .gk-knowledge-item-toggle:focus-visible,
 .gk-chat-list-open:focus-visible {
   outline: 2px solid var(--gk-focus, var(--gk-accent, #2f6fdb));
   outline-offset: 2px;
+}
+
+.gk-link {
+  color: var(--gk-accent, #2f6fdb);
+  text-decoration: underline;
 }
 
 .gk-link-button {

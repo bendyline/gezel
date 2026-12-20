@@ -83,6 +83,10 @@ export interface AiLibraryModel {
   /** The window it runs with here, or else the one it was trained with. */
   readonly contextWindow: number | null;
   readonly license: string | null;
+  /** Where its license can be read on Hugging Face. Absent where that is not known. */
+  readonly licenseUrl?: string;
+  /** Who made it, such as "Alibaba". Absent where that is not known. */
+  readonly maker?: string;
   readonly fit: AiLibraryFit | null;
   /** How well it suits this computer, 0 to 100. Null when unrated. */
   readonly score: number | null;
@@ -197,6 +201,20 @@ export interface ModelLibrary {
   onChange(listener: (change: AiLibraryChange) => void): () => void;
 }
 
+/** An `https` page on Hugging Face, which is all that a library may link to. */
+export function isHuggingFacePage(value: unknown): value is string {
+  if (!isBoundedString(value, AI_WIRE_LIMITS.linkCharacters, 1) || !URL.canParse(value))
+    return false;
+  const url = new URL(value);
+  return (
+    url.protocol === 'https:' &&
+    url.hostname === 'huggingface.co' &&
+    url.port === '' &&
+    url.username === '' &&
+    url.password === ''
+  );
+}
+
 const SOURCES = ['catalog', 'file', 'server', 'cli', 'account', 'system', 'paired'] as const;
 const RUNS_ON = ['this-computer', 'local-network', 'cloud'] as const;
 const STATES = ['ready', 'unavailable', 'downloading', 'paused', 'offered'] as const;
@@ -269,7 +287,7 @@ function build(value: unknown): AiLibraryBuild {
 
 function model(value: unknown): AiLibraryModel {
   if (!isRecord(value)) return refuse();
-  const { builds, docbench, toolTurns } = value;
+  const { builds, docbench, toolTurns, licenseUrl, maker } = value;
   if (!Array.isArray(builds) || builds.length > MAX_BUILDS) return refuse();
   return {
     id: identifier(value.id),
@@ -285,6 +303,10 @@ function model(value: unknown): AiLibraryModel {
     sizeBytes: nullOr(value.sizeBytes, size),
     contextWindow: nullOr(value.contextWindow, count(AI_WIRE_LIMITS.contextWindowCeiling)),
     license: nullOr(value.license, label),
+    ...(licenseUrl === undefined
+      ? {}
+      : { licenseUrl: isHuggingFacePage(licenseUrl) ? licenseUrl : refuse() }),
+    ...(maker === undefined ? {} : { maker: label(maker) }),
     fit: nullOr(value.fit, fit),
     score: nullOr(value.score, count(100)),
     recommended: flag(value.recommended),
