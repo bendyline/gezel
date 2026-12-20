@@ -250,11 +250,18 @@ export class CapacityDeniedError extends Error {
    * must not render it as a generic "won't fit".
    */
   readonly reason?: 'resident-below-minimum';
+  /**
+   * Budget bytes the refused model needs at its smallest usable window. With
+   * it the pool can tell a model that fits once others unload from one that
+   * never fits; without it a refusal stands.
+   */
+  readonly neededBytes?: number;
 
-  constructor(message: string, opts?: { reason?: 'resident-below-minimum' }) {
+  constructor(message: string, opts?: { reason?: 'resident-below-minimum'; neededBytes?: number }) {
     super(message);
     this.name = 'CapacityDeniedError';
     if (opts?.reason) this.reason = opts.reason;
+    if (opts?.neededBytes !== undefined) this.neededBytes = opts.neededBytes;
   }
 }
 
@@ -681,6 +688,11 @@ function recentVmStatAvailableBytes(): number | null {
   const out = execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 3_000 });
   vmStatReading = { at: now, bytes: parseVmStatAvailableBytes(out) };
   return vmStatReading.bytes;
+}
+
+/** Drop the shared reading, for a caller that just freed memory and plans again. */
+export function forgetAvailableRamReading(): void {
+  vmStatReading = null;
 }
 
 /** Pure vm_stat parser (exported for tests). Returns null when the output
@@ -1310,6 +1322,8 @@ export interface CtxMemoryAdmissionPlanResult extends CtxMemoryClampResult {
   minimumPerTurnCtxTokens: number;
   /** False means even one slot cannot fit the required working window. */
   minimumSatisfied: boolean;
+  /** On a denial: bytes that would hold the weights and one slot at the minimum window. */
+  neededBytes?: number;
 }
 
 /**
@@ -1401,11 +1415,16 @@ export function planCtxTokensForMemory(
     }
   }
   const denied = last ?? clampCtxTokensForMemory({ ...input, slots: 1, minPerTurnCtxTokens: 1 });
+  // The clamp's own arithmetic, solved for the memory: it grants whole 1024s.
+  const minimumKvBytes = Math.ceil(minimum / 1024) * 1024 * input.kvBytesPerToken;
   return {
     ...denied,
     slots: 1,
     minimumPerTurnCtxTokens: minimum,
     minimumSatisfied: false,
+    neededBytes: Math.ceil(
+      input.weightsResidentBytes + minimumKvBytes / (1 - LOCAL_ENGINE_COMPUTE_HEADROOM),
+    ),
   };
 }
 

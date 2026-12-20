@@ -17,7 +17,9 @@ import {
 const ENGINE_REFUSAL_RETRY_DELAYS_MS = [2_000, 8_000] as const;
 
 // A refusal rewrapped on its way up keeps the pool's wording but not its code.
-const ENGINE_REFUSAL_MESSAGE_RE = /^Not enough (?:graphics |unified |free )?memory\b/i;
+// Both wordings: the pool's, and NOT_ENOUGH_MEMORY_MESSAGE from a context plan.
+const ENGINE_REFUSAL_MESSAGE_RE =
+  /^(?:There is )?not enough (?:graphics |unified |free )?memory\b/i;
 
 /** Whether `err` is the engine declining to start a turn, as opposed to a turn that failed. */
 export function isEngineRefusal(err: unknown): boolean {

@@ -1055,6 +1055,33 @@ describe('model-aware context admission', () => {
     );
   });
 
+  it('says on a denial how much memory would have been enough', () => {
+    // Gemma 4 31B at 48K with 22 GB of the 48 GB budget held by another model.
+    const input = {
+      requestedPerTurnCtxTokens: 49_152,
+      minimumPerTurnCtxTokens: 49_152,
+      slots: 4,
+      kvBytesPerToken: 133_000,
+      weightsResidentBytes: 28.4 * GB,
+      vramBytes: 0,
+    };
+    const denied = planCtxTokensForMemory({
+      ...input,
+      budgetBytes: 48 * GB,
+      committedOtherBytes: 22 * GB,
+    });
+    expect(denied.minimumSatisfied).toBe(false);
+    const needed = denied.neededBytes!;
+    expect(needed).toBeGreaterThan(28.4 * GB);
+    expect(needed).toBeLessThan(48 * GB);
+
+    const exact = planCtxTokensForMemory({ ...input, budgetBytes: needed });
+    expect(exact.minimumSatisfied).toBe(true);
+    expect(exact.neededBytes).toBeUndefined();
+    const short = planCtxTokensForMemory({ ...input, budgetBytes: needed - 64 * 1024 ** 2 });
+    expect(short.minimumSatisfied).toBe(false);
+  });
+
   it('uses a genuinely smaller native window as the model floor', () => {
     expect(
       resolveLocalContextRequirement({

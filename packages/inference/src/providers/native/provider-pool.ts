@@ -25,6 +25,7 @@ import {
   type CapacityBroker,
   CapacityDeniedError,
   EngineBusyError,
+  forgetAvailableRamReading,
   formatCapacityDenial,
 } from './capacity-broker.js';
 import {
@@ -666,9 +667,10 @@ export class ProviderPool {
         throw new CapacityDeniedError(measured.message);
       }
     }
+    const build = () => this.withGpuLoadSlot(() => builder({ modelId, replicaIdx }));
     let built: Awaited<ReturnType<ProviderBuilder>>;
     try {
-      built = await this.withGpuLoadSlot(() => builder({ modelId, replicaIdx }));
+      built = await build();
     } catch (err) {
       if (!(err instanceof CapacityDeniedError)) throw err;
 
@@ -680,14 +682,23 @@ export class ProviderPool {
       // estimate and can run its ordinary makeRoom pass.
       //
       // Reclaim stopped, idle entries only after a real capacity denial, then
-      // retry the non-binding build once. Running/warm engines stay intact;
-      // an intrinsically too-large target simply returns the retried denial.
+      // retry the non-binding build once. That alone leaves running engines
+      // intact; buildAfterMakingRoom unloads those when the denial says the
+      // model fits without them.
       const reclaimed = await this.reclaimReleasedReservations();
-      if (reclaimed <= 0) throw err;
-      log.info(
-        `reclaimed ${gb(reclaimed)} of released model reservations for ${key}; retrying admission`,
-      );
-      built = await this.withGpuLoadSlot(() => builder({ modelId, replicaIdx }));
+      if (reclaimed <= 0) {
+        built = await this.buildAfterMakingRoom(key, err, build, opts);
+      } else {
+        log.info(
+          `reclaimed ${gb(reclaimed)} of released model reservations for ${key}; retrying admission`,
+        );
+        try {
+          built = await build();
+        } catch (retryErr) {
+          if (!(retryErr instanceof CapacityDeniedError)) throw retryErr;
+          built = await this.buildAfterMakingRoom(key, retryErr, build, opts);
+        }
+      }
     }
     if (largerThanCard) {
       const gpuNeed = built.provider.plannedGpuBytes?.() ?? residentBytes;
@@ -753,6 +764,39 @@ export class ProviderPool {
       opts,
     );
     return built.provider;
+  }
+
+  /**
+   * Build once more after making room for what the builder found it needs.
+   *
+   * The estimate that sized the first {@link makeRoom} leaves the context
+   * window out, so a model can clear it beside a resident engine and then be
+   * refused by its own plan. The refusal is not about this machine: waiting
+   * for the other engine's turn, as a larger estimate would have, is enough.
+   * Captured: a background summary loaded a 26B model while a 31B model's task
+   * steps were queued. Eight steps were refused with 57 GB free, spent their
+   * retries within ten seconds, and paused for help.
+   *
+   * A refusal that names no size, or one the whole budget could not hold,
+   * stands: unloading for it would cost warm engines and change nothing.
+   */
+  private async buildAfterMakingRoom(
+    key: string,
+    denial: CapacityDeniedError,
+    build: () => Promise<Awaited<ReturnType<ProviderBuilder>>>,
+    opts: EngineWaitOpts,
+  ): Promise<Awaited<ReturnType<ProviderBuilder>>> {
+    const needed = denial.neededBytes;
+    if (needed === undefined || needed > this.broker.committed().budgetBytes) throw denial;
+    if (this.broker.canReserve(needed)) throw denial;
+    log.info(`${key} needs ${gb(needed)} with its context window; making room and retrying`);
+    if (!(await this.makeRoom(needed, opts))) throw denial;
+    // Waiting out a busy engine can outlast the pool.
+    if (this.retiring) {
+      throw new Error('local engine pool retired after machine engine adoption');
+    }
+    forgetAvailableRamReading();
+    return build();
   }
 
   /**

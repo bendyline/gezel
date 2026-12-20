@@ -1,6 +1,7 @@
 import {
   CapacityDeniedError,
   EngineBusyError,
+  NOT_ENOUGH_MEMORY_MESSAGE,
 } from '@bendyline/gezel-inference/internal/providers/native/capacity-broker';
 import { describe, expect, it } from 'vitest';
 import { handoffRetryDelayMs, isEngineRefusal } from './handoff-retry-delay.js';
@@ -21,6 +22,7 @@ describe('handoffRetryDelayMs', () => {
   it('recognizes a refusal that lost its code on the way up', () => {
     expect(isEngineRefusal(new Error(DENIED))).toBe(true);
     expect(handoffRetryDelayMs(new Error(DENIED), 1)).toBe(2_000);
+    expect(isEngineRefusal(new Error(NOT_ENOUGH_MEMORY_MESSAGE))).toBe(true);
   });
 
   it('retries a turn that ran and failed without waiting', () => {

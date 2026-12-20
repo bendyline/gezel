@@ -520,7 +520,9 @@ export async function buildMlxProvider(opts: {
           plan: admission,
         })}`,
       );
-      throw new CapacityDeniedError(NOT_ENOUGH_MEMORY_MESSAGE);
+      throw new CapacityDeniedError(NOT_ENOUGH_MEMORY_MESSAGE, {
+        neededBytes: admission.neededBytes,
+      });
     }
     if (admission.slots < mlxSlots) {
       log.info(
