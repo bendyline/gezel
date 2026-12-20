@@ -285,7 +285,13 @@ describe('finding and starting a program', () => {
   });
 
   it('stops a program that prints without end', async () => {
-    const args = ['-e', 'const x = "x".repeat(1e6); for (;;) process.stdout.write(x);'];
+    // Each write waits for the one before it. A `for (;;)` loop never yields,
+    // so on Linux, where a child's stdout is non-blocking, it stalls once the
+    // socket buffer fills (about 180 KB) and never reaches the cap.
+    const args = [
+      '-e',
+      'const x = "x".repeat(1e6); const go = () => process.stdout.write(x, go); go();',
+    ];
     await expect(
       runProgram(process.execPath, { args, env: {}, cwd: folder, timeoutMs: 30_000 }),
     ).rejects.toThrow(/too much/);

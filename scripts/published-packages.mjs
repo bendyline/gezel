@@ -88,6 +88,10 @@ export const RELEASE_IGNORED_PACKAGE_PATHS = [
   'packages/phonemizer-compat',
   'packages/ml-runtime',
   'packages/libreoffice-extension',
+  // `@bendyline/gezel-sandbox` (ADR 0048) is meant for npm, but stays out of the
+  // release until it is bootstrapped there by hand (docs/npm-release.md, "A
+  // package added after the bootstrap"). Then move it to PUBLISHED_PACKAGES.
+  'packages/sandbox',
   'evals',
 ];
 
