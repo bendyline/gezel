@@ -3,10 +3,10 @@
  *
  * An in-memory parent → children map over one store's tasks. Resuming a task
  * can reveal dormant descendants (a child inherits its ancestors' pause), so
- * the task runner re-reads the resumed task's subtree. Without this index the
- * only way to find that subtree was to read every task the project ever ran:
- * on a 115k-task media-review project each resume took 1.5–3 minutes and held
- * the status request open the whole time (2026-10-26).
+ * the task runner re-reads the live tasks in the resumed task's subtree.
+ * Without this index the only way to find them was to read every task the
+ * project ever ran: on a 115k-task media-review project each resume took
+ * 1.5–3 minutes and held the status request open the whole time (2026-10-26).
  *
  * The store feeds the index. Every task it reads or writes is noted, and a
  * project counts as complete once one full listing of it has run to the end
@@ -18,6 +18,7 @@
  * Only tasks that name a parent take memory: two map entries each.
  *
  * Related files: `task-files-store.ts` (feeds and queries it),
+ * `task-status-index.ts` (which of a subtree's tasks are still live),
  * `tasks/runner.ts` (`rehydrateFromStore({ rootTaskRef })`),
  * `tasks/effective-status.ts` (how a child inherits its ancestors' status).
  *
@@ -26,7 +27,7 @@
  * machine) is noted on its next read. Callers must re-read each child and
  * check its `parentTaskRef`: an entry can outlive the task it names.
  */
-import type { Task } from '@bendyline/gezel';
+import { type Task, taskRef as buildTaskRef, parseTaskRef } from '@bendyline/gezel';
 
 interface ProjectLineage {
   complete: boolean;
@@ -74,6 +75,22 @@ export class TaskLineageIndex {
   childNums(projectId: string, parentRef: string): number[] {
     const children = this.projects.get(projectId)?.childrenOf.get(parentRef);
     return children ? [...children].sort((a, b) => a - b) : [];
+  }
+
+  /** Whether `num` is the task `rootRef` or a descendant of it, within its own project. */
+  isWithin(projectId: string, num: number, rootRef: string): boolean {
+    const parentOf = this.projects.get(projectId)?.parentOf;
+    const seen = new Set<string>();
+    let ref = buildTaskRef(projectId, num);
+    while (ref !== rootRef) {
+      const parsed = parseTaskRef(ref);
+      if (parsed?.projectId !== projectId || seen.has(ref)) return false;
+      seen.add(ref);
+      const parentRef = parentOf?.get(parsed.num);
+      if (parentRef === undefined) return false;
+      ref = parentRef;
+    }
+    return true;
   }
 
   private project(projectId: string): ProjectLineage {
