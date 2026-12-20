@@ -164,10 +164,11 @@ vi.mock('../theme.js', () => ({ useEffectiveTheme: () => 'dark' }));
 
 const { ProjectsView } = await import('./ProjectsView.js');
 const { api } = await import('../api.js');
-// The Connections tab loads lazily. Loaded cold inside a test, its graph is
-// transformed while findBy's one second runs, which a loaded machine did not
+// The Tools tab's sections load lazily. Loaded cold inside a test, their graph
+// is transformed while findBy's one second runs, which a loaded machine did not
 // always have. Collection has no clock; the tab then loads from the cache.
 await import('../components/ProjectConnectionsTab.js');
+await import('./ProjectToolsTab.js');
 
 // Workspace, Artifacts and Tools belong to code projects outside debug mode,
 // so the fixture these file-tab tests open is a codebase.
@@ -1028,20 +1029,61 @@ describe('ProjectsView', () => {
     // The page renders its sections in the order the index lists them.
     const sections = Array.from(document.querySelectorAll('.project-about-main > section'));
     expect(sections.map((section) => `#${section.id}`)).toEqual(hrefs);
-    // Connections and Toolsets live on their own tab.
+    // Connections and Toolsets live on the Tools tab.
     expect(document.querySelector('#project-connections')).toBeNull();
     expect(screen.queryByTestId('toolsets-editor')).not.toBeInTheDocument();
   });
 
-  it('gives Connections and Toolsets their own tab, without preview features', async () => {
+  it('puts Connections, Toolsets and Lookouts on the Tools tab, ahead of the packages of a code project', async () => {
+    vi.mocked(api.listPackageScripts).mockResolvedValue({ scripts: {} } as never);
+    vi.mocked(api.getProjectApprovals).mockResolvedValue({} as never);
+    // A pull-request connection gives Lookouts something to follow.
+    vi.mocked(api.listConnectors).mockResolvedValue({
+      bindings: [{ id: 'pulls', type: 'github-pulls', displayName: 'GitHub Pull Requests' }],
+    } as never);
+    vi.mocked(api.listConnectorActions).mockResolvedValue({ pending: [] } as never);
+    vi.mocked(api.listLookouts).mockResolvedValue({
+      lookouts: [],
+      firings: [],
+      paused: false,
+    } as never);
+    vi.mocked(api.listProjectCraftbooks).mockResolvedValue({ items: [] } as never);
     render(<ProjectsView forceProjectId="pj-alpha" />);
     await screen.findByTestId('project-chat');
-    await chooseSection('Connections');
+    expect(screen.queryByRole('tab', { name: 'Connections' })).not.toBeInTheDocument();
+    await chooseSection('Tools');
 
     expect(await screen.findByRole('button', { name: 'Add connection' })).toBeInTheDocument();
-    expect(document.querySelector('#project-connections')).not.toBeNull();
     expect(screen.getByRole('heading', { name: 'Toolsets' })).toBeInTheDocument();
     expect(screen.getByTestId('toolsets-editor')).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Add a lookout' });
+    await screen.findByRole('region', { name: 'Packages' });
+    const sections = Array.from(document.querySelectorAll('.project-tools-page > section'));
+    expect(sections.map((section) => section.id)).toEqual([
+      'project-connections',
+      'project-toolsets',
+      'project-lookouts',
+      'project-tools-packages',
+      'project-tools-scripts',
+      'project-tools-approvals',
+    ]);
+  });
+
+  it('gives a project without code a Tools tab of Connections and Toolsets alone', async () => {
+    vi.mocked(api.getProject).mockResolvedValue({
+      id: 'pj-alpha',
+      name: 'Invoices',
+      packages: [],
+      managedWorkspaceWritePolicy: 'deny',
+    } as never);
+    render(<ProjectsView forceProjectId="pj-alpha" />);
+    await screen.findByTestId('project-chat');
+    await chooseSection('Tools');
+
+    expect(await screen.findByRole('button', { name: 'Add connection' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Toolsets' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Packages' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Approvals' })).not.toBeInTheDocument();
   });
 
   it('keeps a failed project-document edit dirty and retries it', async () => {
@@ -2260,14 +2302,14 @@ describe('ProjectsView', () => {
     await screen.findByTestId('project-chat');
 
     expect(screen.getByRole('tab', { name: 'Chat' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Connections' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Tools' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument();
-    for (const name of ['Overview', 'Tasks', 'Tools', 'Workspace', 'Artifacts', 'Village view']) {
+    for (const name of ['Overview', 'Tasks', 'Workspace', 'Artifacts', 'Village view']) {
       expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
     }
 
     await chooseSection('Settings');
-    expect(screen.getByText(/Chat, Connections and Settings always stay/i)).toBeInTheDocument();
+    expect(screen.getByText(/Chat, Tools and Settings always stay/i)).toBeInTheDocument();
     const tasksToggle = screen.getByRole('checkbox', { name: 'Tasks' });
     expect(tasksToggle).not.toBeChecked();
     fireEvent.click(tasksToggle);
@@ -2375,21 +2417,22 @@ describe('ProjectsView', () => {
     };
     const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent ?? '');
 
-    it('belong to code projects: a plain project shows Chat, Overview, Tasks, Artifacts and Settings', async () => {
+    it('belong to code projects: a plain project shows Chat, Overview, Tasks, Artifacts, Tools and Settings', async () => {
       vi.mocked(api.getProject).mockResolvedValue(plain as never);
       render(<ProjectsView forceProjectId="pj-alpha" />);
       await screen.findByTestId('project-chat');
       const names = tabNames();
-      for (const hidden of ['Tools', 'Workspace', 'Village view']) {
+      for (const hidden of ['Workspace', 'Village view']) {
         expect(names.some((n) => n.includes(hidden))).toBe(false);
       }
-      for (const shown of ['Chat', 'Work', 'Tasks', 'Files', 'Settings']) {
+      for (const shown of ['Chat', 'Work', 'Tasks', 'Files', 'Tools', 'Settings']) {
         expect(names.some((n) => n.includes(shown))).toBe(true);
       }
       // Settings offers them, unchecked, so a person can turn one on. The
       // Views tab is there for the Overview alone.
       await chooseSection('Settings');
       expect(screen.getByRole('checkbox', { name: 'Workspace' })).not.toBeChecked();
+      expect(screen.getByRole('checkbox', { name: 'Packages and scripts' })).not.toBeChecked();
       expect(screen.getByRole('checkbox', { name: 'Other views' })).not.toBeChecked();
       expect(screen.getByRole('checkbox', { name: 'Artifacts' })).toBeChecked();
     });

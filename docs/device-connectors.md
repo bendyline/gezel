@@ -30,7 +30,7 @@ LiveConnectorHost ── one capture per physical device (CameraSourcePool)
 | Live host, gating, registry | `packages/service/src/connectors/live/` |
 | Camera family: ffmpeg args, discovery, capture, captures store, pipeline, reviewer, event writer, simulator, frame access | `packages/service/src/connectors/live/camera/` |
 | Routes | `routes/devices.ts` (`/api/devices/cameras…`), `routes/connectors.ts` (`PATCH`, `/preview`, `/captures…`), `routes/lookouts.ts` (`/cameras/look`) |
-| UI | `components/cameras/`, the Connections tab, `WatchingIndicator` in the titlebar |
+| UI | `components/cameras/`, the Tools tab's Connections section, `WatchingIndicator` in the titlebar |
 
 ## The live host
 

@@ -2,12 +2,16 @@ import './ProjectToolsTab.css';
 import type { ProjectApprovalsResponse, ProjectDetail } from '@bendyline/gezel';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
+import { SettingsSection } from '../components/SettingsSection.js';
 
 /**
- * The project Tools tab: npm packages installed in the workspace, the
- * `package.json` scripts a gezel may ask to run, and the answers the user
- * gave when a gezel asked. The tab's value (`packages`) and its visibility
- * key (`approvals`) are persisted names and predate the Tools label.
+ * The code half of the project Tools tab: npm packages installed in the
+ * workspace, the `package.json` scripts a gezel may ask to run, and the
+ * answers the user gave when a gezel asked. ProjectsView draws it after the
+ * Connections and Toolsets sections every project has, and only where the
+ * `approvals` visibility key is on (code projects and debug mode). The tab's
+ * value (`packages`) and that key are persisted names and predate the Tools
+ * label.
  */
 
 type Decision = 'approved' | 'declined' | 'shipped';
@@ -119,16 +123,12 @@ export function ProjectToolsTab({ project, onProjectChange }: ProjectToolsTabPro
   const npxRows = recordRows(approvals?.npxApprovals);
 
   return (
-    <div className="project-tools">
-      <p className="project-tools-lede">
-        The packages and scripts Gezel can use in this project. It asks before it installs a package
-        or runs a script for the first time, and your answer is remembered here.
-      </p>
-
-      <section className="project-tools-section" aria-labelledby="project-tools-packages">
-        <h3 id="project-tools-packages" className="project-tools-title">
-          Packages
-        </h3>
+    <>
+      <SettingsSection
+        id="project-tools-packages"
+        title="Packages"
+        hint="Installed in this project's workspace. Gezel asks before it installs a package or runs a script for the first time, and remembers your answer under Approvals."
+      >
         <form
           className="new-row project-tools-install"
           onSubmit={(e) => {
@@ -161,15 +161,17 @@ export function ProjectToolsTab({ project, onProjectChange }: ProjectToolsTabPro
             No packages installed in this project's workspace yet.
           </p>
         )}
-      </section>
+      </SettingsSection>
 
-      <section className="project-tools-section" aria-labelledby="project-tools-scripts">
-        <h3 id="project-tools-scripts" className="project-tools-title">
-          Scripts
-        </h3>
-        <p className="project-tools-hint">
-          Defined in the workspace's <code>package.json</code>. Gezel can ask to run any of these.
-        </p>
+      <SettingsSection
+        id="project-tools-scripts"
+        title="Scripts"
+        hint={
+          <>
+            Defined in the workspace's <code>package.json</code>. Gezel can ask to run any of these.
+          </>
+        }
+      >
         {scripts.length > 0 ? (
           <ul className="project-tools-list">
             {scripts.map(([name, body]) => (
@@ -182,26 +184,29 @@ export function ProjectToolsTab({ project, onProjectChange }: ProjectToolsTabPro
         ) : (
           <p className="project-tools-empty">No scripts defined in package.json.</p>
         )}
-      </section>
+      </SettingsSection>
 
-      <section className="project-tools-section" aria-labelledby="project-tools-approvals">
-        <h3 id="project-tools-approvals" className="project-tools-title">
-          Approvals
-        </h3>
-        <p className="project-tools-hint">
-          What you answered when Gezel asked. Anything approved runs without asking again.
-        </p>
-        <h4 className="project-tools-subtitle">npm packages</h4>
-        <DecisionList rows={npmRows} empty="No npm packages approved for this project yet." />
-        <h4 className="project-tools-subtitle">Scripts</h4>
-        <DecisionList rows={scriptRows} empty="No script approvals yet." />
+      <SettingsSection
+        id="project-tools-approvals"
+        title="Approvals"
+        hint="What you answered when Gezel asked. Anything approved runs without asking again."
+      >
+        {/* Each label stays with its list; the section body spaces the groups. */}
+        <div className="project-tools-group">
+          <h4 className="project-tools-subtitle">npm packages</h4>
+          <DecisionList rows={npmRows} empty="No npm packages approved for this project yet." />
+        </div>
+        <div className="project-tools-group">
+          <h4 className="project-tools-subtitle">Scripts</h4>
+          <DecisionList rows={scriptRows} empty="No script approvals yet." />
+        </div>
         {npxRows.length > 0 && (
-          <>
+          <div className="project-tools-group">
             <h4 className="project-tools-subtitle">npx commands</h4>
             <DecisionList rows={npxRows} empty="" />
-          </>
+          </div>
         )}
-      </section>
-    </div>
+      </SettingsSection>
+    </>
   );
 }

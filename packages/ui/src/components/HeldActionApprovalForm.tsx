@@ -8,7 +8,7 @@ import '../styles/workspace-permission.css';
 /**
  * A send or post a gezel prepared while no one was attending, waiting in the
  * connection's outbox. "Send it" sends it as the person's own click; "Not
- * now" leaves it in the outbox, where Connections can send or discard it.
+ * now" leaves it in the outbox, where Tools → Connections can send or discard it.
  */
 export function HeldActionApprovalForm({
   question,
@@ -73,7 +73,8 @@ export function HeldActionApprovalForm({
         <dd>This one {intent.action}</dd>
       </dl>
       <p className="workspace-permission-note">
-        Choose Not now to keep this in the outbox. You can send or discard it later in Connections.
+        Choose Not now to keep this in the outbox. You can send or discard it later under Tools →
+        Connections.
       </p>
       {error && (
         <p className="pending-question-error" role="alert">

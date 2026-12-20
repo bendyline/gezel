@@ -1387,6 +1387,12 @@ a.license-button:hover {
   align-items: center;
 }
 
+/* A section label over the tiles (docs/ux.md → "Section labels"), not a
+   line of body copy a size below the section's hint. */
+.gezel-toolsets-label {
+  font-weight: 600;
+}
+
 .gezel-toolsets-list {
   list-style: none;
   margin: 0;

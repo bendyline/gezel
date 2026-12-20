@@ -210,7 +210,7 @@ export default function WebPagesProjectView({
           </button>
           <p className="reports-view-note">
             Gezel visits the page once in its own browser and keeps a copy here. It does not follow
-            links or refresh it on its own; add the site under Connections for that.
+            links or refresh it on its own; add the site under Tools → Connections for that.
           </p>
         </form>
       )}
@@ -224,7 +224,8 @@ export default function WebPagesProjectView({
       {error && <p className="reports-view-empty">Couldn’t load the saved pages: {error}</p>}
       {!error && data && visible.length === 0 && (
         <p className="reports-view-empty">
-          No pages saved yet. Add a website under Connections, or save one page with Save a page.
+          No pages saved yet. Add a website under Tools → Connections, or save one page with Save a
+          page.
         </p>
       )}
       {listed.length > 0 && (

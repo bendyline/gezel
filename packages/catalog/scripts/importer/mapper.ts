@@ -68,9 +68,16 @@ export function mapEntry(input: MapperInput): MapperOutput {
     if (!input.npmFacts) {
       throw new Error(`mapEntry(${server.name}): npm package matched but npmFacts not supplied`);
     }
-    envHints = (npmPkg.environmentVariables ?? [])
-      .map((e) => e.name)
-      .filter((n): n is string => Boolean(n));
+    // The npm runtime schema takes only upper-case env names. One a
+    // publisher wrote as `LicenceKey` or a pattern like
+    // `GB_HTTP_HEADER_*` would otherwise refuse the whole entry, and a
+    // hint is only a hint: the config field still sets the variable.
+    envHints = [];
+    for (const env of npmPkg.environmentVariables ?? []) {
+      if (!env.name) continue;
+      if (NPM_ENV_HINT_NAME.test(env.name)) envHints.push(env.name);
+      else diagnostics.push(`env hint dropped: ${env.name}`);
+    }
     runtime = {
       kind: 'npm-package',
       package: npmPkg.identifier,
@@ -176,17 +183,25 @@ function httpRuntimeFromRemote(remote: RegistryTransport): HttpMcpRuntime {
   };
 }
 
+/** `envHints` of an npm-package runtime, as core's toolset schema takes them. */
+const NPM_ENV_HINT_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
+
+/** `GB_HTTP_HEADER_*` describes a family of names; no one can fill it in as one setting. */
+function isNamePattern(name: string): boolean {
+  return name.includes('*');
+}
+
 function configFieldsFrom(
   envVars: RegistryKeyValueInput[] | undefined,
   firstRemote: RegistryTransport | undefined,
 ): ToolsetConfigField[] {
   const fields: ToolsetConfigField[] = [];
   for (const env of envVars ?? []) {
-    if (!env.name) continue;
+    if (!env.name || isNamePattern(env.name)) continue;
     fields.push(toConfigField(env));
   }
   for (const header of firstRemote?.headers ?? []) {
-    if (!header.name) continue;
+    if (!header.name || isNamePattern(header.name)) continue;
     if (fields.some((f) => f.id === header.name)) continue;
     fields.push(toConfigField(header));
   }

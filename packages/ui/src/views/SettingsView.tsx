@@ -2022,7 +2022,7 @@ function DaemonSettingsView() {
               <SettingsSection
                 id="settings-lookouts"
                 title="Lookouts"
-                hint="A lookout is a standing instruction on a project: when its camera, a website or its pull requests show something, do this. Each project keeps its own under Connections."
+                hint="A lookout is a standing instruction on a project: when its camera, a website or its pull requests show something, do this. Each project keeps its own under Tools → Connections."
               >
                 <LookoutCeilingSetting />
               </SettingsSection>

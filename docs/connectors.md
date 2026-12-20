@@ -376,7 +376,7 @@ own. Resolution ladder (`resolveOAuthClient` in
    (config.json; client IDs are public identifiers) and the client secret in the
    SecretStore under the `oauth-client` toolset namespace, keyed by the same name. Managed
    through `/api/oauth-clients` (listings never reflect the secret back, only `hasSecret`)
-   and registered in-product by the bind flow's setup panel in the project Connections tab.
+   and registered in-product by the bind flow's setup panel under the project's Tools → Connections.
 3. **Gezel's own app**
    ([connectors/builtin-oauth-clients.ts](../packages/service/src/connectors/builtin-oauth-clients.ts)),
    only for a bundled type and only when it may ask for **every** scope the type declares.
@@ -486,7 +486,7 @@ loopback, link-local and virtual adapters do not count). A pass whose only failu
 the network returns `unreachable`, and the manager:
 
 - records `binding.unreachable` (`since`, `offline`, `host`) instead of `lastError`; the
-  Connections tab shows "Offline since 10:45 AM" in gray, and one line above the list
+  Connections section shows "Offline since 10:45 AM" in gray, and one line above the list
   while any connection is offline: everything already downloaded is here, and they catch
   up on their own;
 - retries on a short ladder (1, 2, then every 5 minutes) instead of the failure ladder;
@@ -502,7 +502,7 @@ the network dropped never count toward giving up on them.
 
 ### What a connection holds
 
-Each row in the Connections tab says how many records its connection holds, in the
+Each row under Tools → Connections says how many records its connection holds, in the
 family's word ("1,204 emails", "38 events", "items" for a type not named in
 [connector-items.ts](../packages/ui/src/components/connector-items.ts)), and **Open** shows
 its folder in the Artifacts tab. A pass that changes a document corpus recounts its record

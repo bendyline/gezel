@@ -343,7 +343,7 @@ are saved through the same check as a window's Done.
 
 ## The person
 
-- **Connections tab**: a website row with its status line (`describeStatus`),
+- **Tools → Connections**: a website row with its status line (`describeStatus`),
   Sync now, Edit (in place, from the manifest's schema, plus "Ask me before
   Gezel saves a page it wants to read"), Sign in… / Sign out, Remove.
 - **Web pages view** (Views tab, offered when the project follows a website):
