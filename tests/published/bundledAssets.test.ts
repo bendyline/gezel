@@ -14,6 +14,7 @@
  * succeeds, the tarball still publishes, and the failure only shows up as a
  * blank page for a user who installed from npm.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -214,6 +215,20 @@ describe('service bundled assets', () => {
       .filter((name) => /\bmolen(?![a-z])/i.test(readFileSync(resolve(evalsDir, name), 'utf8')));
     expect(leaking).toEqual([]);
   });
+
+  it('loads the bundled eval harness with every file its scenarios read', () => {
+    // Scenarios read fixtures beside themselves while the registry loads, and
+    // the bundle flattens them all into dist/evals. A fixture folder nobody
+    // staged made every `gezel bench` command fail on an npm install, while a
+    // source checkout runs the harness from evals/ and never noticed. Loading
+    // the registry covers a new fixture without anyone listing it here.
+    const stdout = execFileSync(process.execPath, [resolve(service.dist, 'evals/catalog.js')], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    const catalog = JSON.parse(stdout) as { scenarios: unknown[] };
+    expect(catalog.scenarios.length).toBeGreaterThan(0);
+  }, 60_000);
 
   it('stages the MLX engine python tree, including its hard imports', () => {
     // gezel_mlx_server.py imports omlx_runtime and the gezel_mlx_* helpers

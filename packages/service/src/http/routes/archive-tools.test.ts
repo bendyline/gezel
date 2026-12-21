@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { createTrustingFetch } from '@bendyline/gezel-client/node';
 import AdmZip from 'adm-zip';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -35,6 +36,17 @@ afterAll(async () => {
 
 async function extract(body: Record<string, unknown>): Promise<Response> {
   return httpFetch(`${baseUrl}/api/projects/default/tools/archive/extract`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+async function list(body: Record<string, unknown>): Promise<Response> {
+  return httpFetch(`${baseUrl}/api/projects/default/tools/archive/list`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -238,6 +250,64 @@ describe('archive extraction route safety', () => {
     expect(res.status).not.toBe(200);
     const body = (await res.json()) as { error: string };
     expect(body.error).toMatch(/type is not allowed/i);
+  });
+
+  it.each([
+    ['plain.tar', (bytes: Buffer) => bytes],
+    ['packed.tar.gz', (bytes: Buffer) => gzipSync(bytes)],
+  ])('lists and extracts %s', async (name, pack) => {
+    // Larger than one read of the file, so a body arrives in parts.
+    const large = 'x'.repeat(200_000);
+    const archive = makeTar([
+      makeTarEntry({ name: 'docs/', type: '5' }),
+      makeTarEntry({ name: 'docs/ok.txt', type: '0', content: 'ok' }),
+      makeTarEntry({ name: 'repo/.git/config', type: '0', content: '[core]\n' }),
+      makeTarEntry({ name: 'docs/large.txt', type: '0', content: `${name}${large}` }),
+      makeTarEntry({ name: 'empty.txt', type: '0' }),
+    ]);
+    await writeFile(join(workspaceDir, name), pack(archive));
+
+    const listed = await list({ path: name });
+    expect(listed.status).toBe(200);
+    const listing = (await listed.json()) as {
+      entries: { name: string; size: number; isDirectory: boolean }[];
+      truncated: boolean;
+    };
+    expect(listing.truncated).toBe(false);
+    expect(listing.entries).toEqual([
+      { name: 'docs/', size: 0, isDirectory: true },
+      { name: 'docs/ok.txt', size: 2, isDirectory: false },
+      { name: 'repo/.git/config', size: 7, isDirectory: false },
+      { name: 'docs/large.txt', size: large.length + name.length, isDirectory: false },
+      { name: 'empty.txt', size: 0, isDirectory: false },
+    ]);
+
+    const capped = await list({ path: name, maxEntries: 2 });
+    expect((await capped.json()) as unknown).toMatchObject({
+      truncated: true,
+      entries: [{ name: 'docs/' }, { name: 'docs/ok.txt' }],
+    });
+
+    const out = `${name}-out`;
+    const res = await extract({ path: name, outputPath: out });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ extractedCount: 4, skippedGitEntries: 1 });
+    const read = (path: string) => readFile(join(workspaceDir, out, path), 'utf8');
+    await expect(read('docs/ok.txt')).resolves.toBe('ok');
+    await expect(read('docs/large.txt')).resolves.toBe(`${name}${large}`);
+    await expect(read('empty.txt')).resolves.toBe('');
+    await expect(read('repo/.git/config')).rejects.toThrow();
+  });
+
+  it('reports a damaged tar without taking the service down', async () => {
+    const whole = gzipSync(
+      makeTar([makeTarEntry({ name: 'a.txt', type: '0', content: 'a'.repeat(5_000) })]),
+    );
+    await writeFile(join(workspaceDir, 'cut.tar.gz'), whole.subarray(0, whole.length - 20));
+    const res = await extract({ path: 'cut.tar.gz', outputPath: 'cut-out' });
+    expect(res.status).not.toBe(200);
+    const health = await httpFetch(`${baseUrl}/api/health`);
+    expect(health.status).toBe(200);
   });
 
   it('rejects tar traversal and special link entries', async () => {

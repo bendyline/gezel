@@ -19,13 +19,16 @@ import { parseRemoteModelId } from '../remote/model-id.js';
 import { REMOTE_STREAM_IDLE_MS, readSseFrames } from '../remote/session.js';
 import {
   type InstalledVideoModelInfo,
+  NoLocalVideoModelError,
   VideoCapacityError,
   type VideoEngineHealth,
+  VideoEngineNotInstalledError,
   VideoGenerationCancelledError,
   type VideoGenerationInput,
   type VideoGenerationMeta,
   type VideoGenerationOutput,
   type VideoGenerationProgress,
+  VideoModelNotInstalledError,
   type VideoModelPullEvent,
   type VideoProvider,
   VideoRenderTimedOutError,
@@ -50,6 +53,9 @@ export interface RemoteVideoGenResult {
  * answers a smaller-clip hint as a 409 rather than an opaque 500.
  */
 export function remoteVideoError(message: string, code: string | undefined): Error {
+  if (code === 'no_local_video_model') return new NoLocalVideoModelError(message);
+  if (code === 'video_model_not_installed') return new VideoModelNotInstalledError(message);
+  if (code === 'video_engine_not_installed') return new VideoEngineNotInstalledError(message);
   if (code === 'video_capacity') return new VideoCapacityError(message);
   if (code === 'video_render_timed_out') return new VideoRenderTimedOutError(message);
   if (code === 'video_generation_cancelled') return new VideoGenerationCancelledError(message);

@@ -21,7 +21,11 @@ import type {
   VideoModelPullEvent,
   VideoProvider,
 } from './types.js';
-import { VideoGenerationCancelledError } from './types.js';
+import {
+  NoLocalVideoModelError,
+  VideoGenerationCancelledError,
+  VideoModelNotInstalledError,
+} from './types.js';
 
 const log = createLogger('video');
 
@@ -88,11 +92,9 @@ export class LocalVideoProvider implements VideoProvider {
   async generate(input: VideoGenerationInput): Promise<VideoGenerationOutput> {
     const model = await this.resolveRenderModel(input.model);
     if (!model) {
-      throw new Error(
-        input.model
-          ? `Video model '${input.model}' is not available locally. Download it in Settings → Video generation, or omit \`model\` to use the default.`
-          : 'No video model is available locally. Download one from Settings → Video generation before generating.',
-      );
+      throw input.model
+        ? VideoModelNotInstalledError.for(input.model)
+        : new NoLocalVideoModelError();
     }
     const previous = this.renderTail;
     let finished!: () => void;

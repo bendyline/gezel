@@ -64,6 +64,13 @@ pin and release. From 2026-10-27 it also blocked high advisories, until 13 node-
 highs published on 2026-12-02 with no fix in the pinned major turned the release
 gate red.
 
+Everything uses tar 8 from 2026-12-21, which clears those highs. An override
+holds electron-builder and `@capacitor/cli` to it, although they still declare
+tar 7: they only call `extract()` and `create()` with a file. `node-gyp` is held
+at 13, its first line on tar 8, because 12 pipes into tar, which tar 8 cannot do.
+The one tar 7 left is the copy inside the pnpm that the app bundles, which only a
+newer pnpm can replace.
+
 ReDoS advisories (CWE-1333) never fail this gate or the workspace
 `audit:vulnerabilities` gate, whatever their severity; both print them. Decided
 2026-11-17, when picomatch's GHSA-fc5q-39xc-vjpf, which has no fixed release,

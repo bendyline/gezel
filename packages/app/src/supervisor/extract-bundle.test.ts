@@ -456,7 +456,7 @@ describe('extractBundleIfNeeded', () => {
     await writeFile(join(staging, 'dist', 'bin', 'gezeld.js'), '#!/usr/bin/env node\n');
     const { link } = await import('node:fs/promises');
     await link(join(staging, 'package.json'), join(staging, 'package.copy.json'));
-    tar.create({ gzip: true, file: tarballPath, cwd: staging, sync: true, strict: true }, ['.']);
+    await tar.create({ gzip: true, file: tarballPath, cwd: staging, strict: true }, ['.']);
     await writeFile(
       metaPath,
       JSON.stringify({
@@ -686,9 +686,8 @@ describe('extractBundleIfNeeded as a root installer', () => {
         file: tarballPath,
         cwd: source,
         onWriteEntry: (entry) => {
-          if (!entry.stat) return;
-          entry.stat.uid = foreign;
-          entry.stat.gid = foreign;
+          entry.uid = foreign;
+          entry.gid = foreign;
         },
       },
       ['.'],

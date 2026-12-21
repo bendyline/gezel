@@ -4,11 +4,14 @@ import type { ServiceContext } from '../../http/context.js';
 import { v1RemoteRoutes } from '../../http/routes/v1-remote.js';
 import { RemoteVideoProvider } from './remote-video.js';
 import {
+  NoLocalVideoModelError,
   VideoCapacityError,
+  VideoEngineNotInstalledError,
   VideoGenerationCancelledError,
   type VideoGenerationInput,
   type VideoGenerationOutput,
   type VideoGenerationProgress,
+  VideoModelNotInstalledError,
   type VideoProvider,
 } from './types.js';
 
@@ -94,6 +97,19 @@ describe('RemoteVideoProvider', () => {
     const err = await provider.generate({ prompt: 'waves' }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(VideoCapacityError);
     expect((err as Error).message).toBe('A clip this long needs 30 GB; try 3 seconds.');
+  });
+
+  it.each([
+    new NoLocalVideoModelError('No video model here.'),
+    new VideoModelNotInstalledError("Video model 'x' is not here."),
+    new VideoEngineNotInstalledError('No video engine here.'),
+  ])('keeps a $name its own kind across the wire', async (failure) => {
+    const { provider } = pair(async () => {
+      throw failure;
+    });
+    const err = await provider.generate({ prompt: 'waves' }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(failure.constructor);
+    expect((err as Error).message).toBe(failure.message);
   });
 
   it('falls back to the one-shot route on a server from before the stream', async () => {

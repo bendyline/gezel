@@ -45,6 +45,29 @@ Three ideas are load-bearing:
 
 3. **The Meester is the front door.** The first gezel every user meets is the **Meester** — a guildmaster/concierge figure whose job is to help the user figure out which other gezels they need and to spin them up. They have MCP tools for the job. This is deliberately not a generic "AI assistant" — it's a character with a role.
 
+## Read before you change
+
+Read the matching doc before editing in that area. These rules came from real failures and the code rarely shows them. Nothing opens these docs for you, so check this table first. Where a doc and this file disagree, check the code.
+
+| Area | Doc |
+|---|---|
+| Electron shell, supervisor, daemon start, autostart, bundled runtimes, env flags | [hosting-and-runtime.md](docs/engineering/hosting-and-runtime.md) |
+| Anything read or written under `~/.gezel/`, and who owns it | [state-on-disk.md](docs/engineering/state-on-disk.md) |
+| Package roles, `exports`, dependencies, build order, npm publishing | [packages-and-publishing.md](docs/engineering/packages-and-publishing.md) |
+| Gilde content, catalog loading, schema export, live updates | [catalog-content.md](docs/engineering/catalog-content.md) |
+| Gezels, projects, sessions, the Meester, history, usage | [crew-projects-and-sessions.md](docs/engineering/crew-projects-and-sessions.md) |
+| Launching craftbooks, request tracker, generalist mode, efficiency, strategies | [tasks-and-craftbooks.md](docs/engineering/tasks-and-craftbooks.md) |
+| Step gates, fanout, loop-backs, step sessions, writing craftbook steps | [task-gates.md](docs/engineering/task-gates.md) |
+| Diffpacks, night work, nightly reports, albums, Squisq syntax in prompts | [proposals-and-night-work.md](docs/engineering/proposals-and-night-work.md) |
+| Prompt text, compaction, tool-call parsing, mid-turn hints, tool arguments | [prompts-and-turn-loop.md](docs/engineering/prompts-and-turn-loop.md) |
+| Providers, llama.cpp, MLX, ds4, sd.cpp, model servers, added models | [engines-and-models.md](docs/engineering/engines-and-models.md) |
+| `/v1`, Ollama, Office, harness tools, issue triage, the MCP server | [integrations-and-mcp.md](docs/engineering/integrations-and-mcp.md) |
+| Connectors, websites, cameras, lookouts, kept-local data | [connections-and-lookouts.md](docs/engineering/connections-and-lookouts.md) |
+| Search, context injection, the shared library, factual writing | [retrieval-and-grounding.md](docs/engineering/retrieval-and-grounding.md) |
+| Auth, scope guards, sandboxing, credentials, agent shells | [security-rules.md](docs/engineering/security-rules.md) |
+| UI, characters, notifications, page libraries, Help, Squisq editors, wording | [ui-and-documents.md](docs/engineering/ui-and-documents.md) |
+| **Something is broken** | [troubleshooting.md](docs/engineering/troubleshooting.md) — symptom, then first place to look |
+
 ## Runtime shape
 
 ```

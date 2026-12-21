@@ -108,6 +108,11 @@ async function buildEvalHarness(): Promise<void> {
     resolve(evalsSrc, 'scenarios', 'failing-tests-spec.vitest.config.mjs'),
     'dist/evals/failing-tests-spec.vitest.config.mjs',
   );
+  // Read while the scenario registry loads, so without it `gezel bench` cannot
+  // even list what it runs.
+  cpSync(resolve(evalsSrc, 'scenarios', 'unattended-kit'), 'dist/evals/unattended-kit', {
+    recursive: true,
+  });
   cpSync(resolve(evalsSrc, 'index-bench', 'corpora'), 'dist/evals/corpora', { recursive: true });
   // js-yaml is the one third-party module inlined above; carry its notice.
   const jsYamlLicense = resolve(

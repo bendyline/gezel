@@ -63,6 +63,13 @@ describe('mediaFailureText', () => {
     );
     expect(speech).toContain('gezel audio pull kokoro-82m-v1.0');
     for (const text of [engine, speech]) expect(text).not.toContain('Settings');
+    // Nothing in the CLI downloads a video model, so this one names the web app.
+    expect(
+      mediaFailureText(failure(409, { error: 'No model.', code: 'no_local_video_model' })),
+    ).toContain('gezel start --web --open');
+    expect(
+      mediaFailureText(failure(409, { error: 'No engine.', code: 'video_engine_not_installed' })),
+    ).toContain('gezel native install --engine sd-server');
   });
 
   it('names the missing speech runtime instead of a pull that cannot work', () => {

@@ -125,7 +125,12 @@ import {
 } from '../run-options.js';
 import { RunProgress } from '../run-progress.js';
 import { resolveRunPrompt } from '../run-prompt.js';
-import { canOfferRunSetup, checkRunReadiness } from '../run-readiness.js';
+import {
+  type OnDeviceSetup,
+  canOfferRunSetup,
+  checkRunReadiness,
+  inspectOnDeviceSetup,
+} from '../run-readiness.js';
 import { RunOutput } from '../run-reply.js';
 import { registerSecretCommands } from '../secrets-command.js';
 import {
@@ -2652,6 +2657,7 @@ program
     // with this command — doctor never leaves a daemon behind.
     let modelId: string | undefined;
     let fitnessAdmitted: boolean | null = null;
+    let setup: OnDeviceSetup | null = null;
     if (serviceReachable || globals.connect) {
       try {
         await withTransientConnection(globals, async (client) => {
@@ -2669,6 +2675,7 @@ program
           for (const line of renderToolsetStatus(toolsets)) console.log(line);
           const provider = config.provider ?? 'llama-cpp';
           modelId = config.defaultModel?.[provider as keyof typeof config.defaultModel];
+          setup = await inspectOnDeviceSetup(client, config, provider).catch(() => null);
           const key = modelId ? `${provider}:${modelId}` : '';
           const entry = fitness.records.find((r) => r.key === key);
           if (entry?.record.status === 'probed' && !entry.stale)
@@ -2682,6 +2689,7 @@ program
             provider,
             modelId,
             fitness: entry,
+            setup,
             probing: fitness.probing.includes(key),
             dataset: SCORECARD,
             device,
@@ -2698,6 +2706,7 @@ program
         nodeOk: unsupportedNodeMessage(process.versions.node) === undefined,
         serviceReachable,
         modelId,
+        setup,
         fitnessAdmitted,
       }),
     );

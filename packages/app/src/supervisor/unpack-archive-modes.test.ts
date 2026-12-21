@@ -2,6 +2,7 @@ import { mkdir as makeDirectory, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { Readable } from 'node:stream';
+import { gzipSync } from 'node:zlib';
 import * as tar from 'tar';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { unpackArchive } from './unpack-archive.js';
@@ -71,7 +72,10 @@ function entry(path: string, type: string, mode: number, body = Buffer.alloc(0))
   return Buffer.concat([block, body, Buffer.alloc((512 - (body.length % 512)) % 512)]);
 }
 
-const archive = Buffer.concat([
+/** Stored rather than squeezed, so a small piece of it unpacks to a small piece. */
+const gzipped = (...blocks: Buffer[]) => gzipSync(Buffer.concat(blocks), { level: 0 });
+
+const archive = gzipped(
   entry('./', 'Directory', 0o750),
   entry('dir', 'Directory', 0o750),
   entry('dir/inner', 'Directory', 0o500),
@@ -81,7 +85,7 @@ const archive = Buffer.concat([
   entry('dir/big', 'File', 0o600, Buffer.alloc(1024 * 1024 + 1)),
   entry('unlisted/file', 'File', 0o600, Buffer.from('x')),
   Buffer.alloc(1024),
-]);
+);
 
 const modes = () =>
   Object.fromEntries(
@@ -91,13 +95,12 @@ const modes = () =>
   );
 
 it('asks for the modes the archive records', async () => {
-  // In one piece and byte by byte: an entry that has no body can end, and the
-  // next one begin, inside the call that says it is not wanted.
+  // In one piece and in many: headers and bodies then end in the middle of one.
   for (const source of [
     Readable.from([archive]),
     Readable.from(
-      Array.from({ length: Math.ceil(archive.length / 512) }, (_, i) =>
-        archive.subarray(i * 512, (i + 1) * 512),
+      Array.from({ length: Math.ceil(archive.length / 500) }, (_, i) =>
+        archive.subarray(i * 500, (i + 1) * 500),
       ),
     ),
   ]) {
@@ -121,18 +124,17 @@ it('asks for the modes the archive records', async () => {
 
 it('keeps a directory’s mode when its entry had to wait for room', async () => {
   // Fill every slot, so the directory after them waits, then finish all of the
-  // writes in one tick. The directory goes on with room to spare, and saying
-  // its entry has no body delivers the file inside it there and then: the
-  // directory must be recorded by that point, or the file makes it instead.
+  // writes in one tick. The directory must be recorded before the file inside
+  // it is read, or the file makes it instead, with another mode.
   barrier.size = 32;
   await unpackArchive({
     source: Readable.from([
-      Buffer.concat([
+      gzipped(
         ...Array.from({ length: 32 }, (_, i) => entry(`f-${i}`, 'File', 0o644, Buffer.from('x'))),
         entry('late', 'Directory', 0o750),
         entry('late/file', 'File', 0o640, Buffer.from('x')),
         Buffer.alloc(1024),
-      ]),
+      ),
     ]),
     root,
   });

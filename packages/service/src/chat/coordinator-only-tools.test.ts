@@ -200,8 +200,8 @@ describe('the roster reads the same predicate the session token is minted with',
 });
 
 describe('a specialist made the project voorman stays a worker', () => {
-  // `voormanGezelId` is informational and changes no access (CLAUDE.md,
-  // "Project"); the token's team bit comes from the role. The roster must
+  // `voormanGezelId` is informational and changes no access ("Project" in
+  // docs/engineering/crew-projects-and-sessions.md); the token's team bit comes from the role. The roster must
   // agree, or the project's lead is offered tools that 403.
   it('is offered no coordinator-only tool, matching its worker token', async () => {
     expect(roleHasTeamScope('Developer', 'crew')).toBe(false);

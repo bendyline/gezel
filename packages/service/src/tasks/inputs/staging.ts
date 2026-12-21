@@ -35,7 +35,7 @@ const log = createLogger('task-inputs');
  * Layout: `projects/<id>/input-staging/<stagingId>/{meta.json,files/}` —
  * beside `artifacts/` on purpose, so adopting a finished upload into
  * `artifacts/tasks/<num>/inputs/<param>/` is one same-volume rename.
- * Owned by this manager (a CLAUDE.md carve-out); unadopted areas are swept.
+ * Owned by this manager (a carve-out in docs/engineering/state-on-disk.md); unadopted areas are swept.
  */
 
 export const INPUT_STAGING_DIR_NAME = 'input-staging';

@@ -128,6 +128,23 @@ describe('createLinkedEmbedding', () => {
     await expect(embedding().chat(ask(CLOUD))).rejects.toMatchObject({ code: 'gezel_away' });
   });
 
+  it('stays with Gezel until the app prepares the model again, for an app that wants that', async () => {
+    const models = embedding({ staysInGezel: true });
+    await models.prepare(LOCAL);
+    theirs.chat.mockRejectedValue(new TypeError('fetch failed'));
+    link.resume.mockImplementation(async () => {
+      open = null;
+      return { status: 'off' };
+    });
+    // The question that was open, and every one after it.
+    await expect(models.chat(ask(LOCAL))).rejects.toMatchObject({ code: 'gezel_away' });
+    await expect(models.chat(ask(LOCAL))).rejects.toMatchObject({ code: 'gezel_away' });
+    expect(own).not.toHaveBeenCalled();
+    await models.prepare(LOCAL);
+    expect(await models.chat(ask(LOCAL))).toEqual({ answeredBy: 'app' });
+    expect(prepare).toHaveBeenCalledTimes(1);
+  });
+
   it('puts a question again to a Gezel that was started again', async () => {
     theirs.chat.mockRejectedValue(new TypeError('fetch failed'));
     const restarted = surface('gezel again', gezelModels);

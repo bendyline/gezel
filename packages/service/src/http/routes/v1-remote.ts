@@ -54,11 +54,9 @@ import type {
   RemoteVideoGenResult,
 } from '../../providers/video/remote-video.js';
 import {
-  VideoCapacityError,
-  VideoGenerationCancelledError,
   type VideoGenerationInput,
   type VideoGenerationOutput,
-  VideoRenderTimedOutError,
+  expectedVideoFailure,
 } from '../../providers/video/types.js';
 import type { EngineContext } from '../engine-context.js';
 import { serializeSseWrites } from './chat-events.js';
@@ -859,16 +857,4 @@ function remoteVideoResult(out: VideoGenerationOutput): RemoteVideoGenResult {
     video: out.video.toString('base64'),
     ...(out.poster ? { poster: out.poster.toString('base64') } : {}),
   };
-}
-
-/** A render that could not fit, ran out of time, or was stopped: the engine's own sentence and code. */
-function expectedVideoFailure(err: unknown): { error: string; code: string } | undefined {
-  if (
-    err instanceof VideoCapacityError ||
-    err instanceof VideoRenderTimedOutError ||
-    err instanceof VideoGenerationCancelledError
-  ) {
-    return { error: err.message, code: err.code };
-  }
-  return undefined;
 }

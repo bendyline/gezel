@@ -1,7 +1,7 @@
 # Gezel KV- & Prompt-Cache Strategy (and the turn machinery around it)
 
 > **MLX changed on 2026-12-02.** The MLX engine is now oMLX's engine layer embedded in
-> `gezel_mlx_server.py` (see CLAUDE.md, "The MLX engine embeds oMLX's engine layer"). oMLX
+> `gezel_mlx_server.py` (see [engines-and-models.md](engineering/engines-and-models.md), "The MLX engine embeds oMLX's engine layer"). oMLX
 > keeps a paged prompt cache keyed by content, on disk, with block snapshots for caches that
 > cannot be trimmed, and batches requests continuously. Everything below about the MLX
 > sidecar's own machinery (`cache_id`-keyed entries, prefix layers and bands, disk

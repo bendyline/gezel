@@ -32,6 +32,12 @@ export interface LinkedEmbeddingOptions {
    * the app's own engines for both, or it would be in memory twice.
    */
   usesTurns?: boolean;
+  /**
+   * A model that Gezel made ready, or answered with, is asked only there until
+   * the app calls `prepare` again. When Gezel closes, it fails with `gezel_away`
+   * as a cloud model does. For work that must not move without the person knowing.
+   */
+  staysInGezel?: boolean;
 }
 
 /**
@@ -77,7 +83,7 @@ interface Listing {
 }
 
 export function createLinkedEmbedding(options: LinkedEmbeddingOptions): LinkedEmbedding {
-  const { link, minContextWindow = 0, usesTurns = false } = options;
+  const { link, minContextWindow = 0, usesTurns = false, staysInGezel = false } = options;
   let listing: Listing | null = null;
   let own: Promise<DesktopEmbeddingConnection> | null = null;
   let joined: { of: DesktopEmbeddingConnection; manager: ModelManager } | null = null;
@@ -179,7 +185,8 @@ export function createLinkedEmbedding(options: LinkedEmbeddingOptions): LinkedEm
       const theirs = await inGezel();
       const model = theirs?.models.get(id);
       if (!theirs || !model || !suits(model)) {
-        if (!isOwn) throw nowhere(id, theirs === null);
+        const isLost = staysInGezel && !model && left.has(id);
+        if (!isOwn || isLost) throw nowhere(id, theirs === null);
         const { app, models } = await openOwn();
         await takeBack(id, models);
         signal?.throwIfAborted();
@@ -216,7 +223,9 @@ export function createLinkedEmbedding(options: LinkedEmbeddingOptions): LinkedEm
             left.set(id, null);
             return id;
           }
-          return (await models.prepare(id, request)).id;
+          const { id: ready } = await models.prepare(id, request);
+          left.delete(id);
+          return ready;
         },
         ...(imports ? { imports } : {}),
         ...(commandLines ? { commandLines } : {}),
@@ -237,6 +246,7 @@ export function createLinkedEmbedding(options: LinkedEmbeddingOptions): LinkedEm
       }
       if (!OWN_ENGINE.test(id)) throw nowhere(id, theirs === null);
       await (await openOwn()).models.prepare(id, request);
+      left.delete(id);
     },
 
     chat(request, chatOptions) {

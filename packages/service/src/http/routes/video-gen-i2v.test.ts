@@ -1,10 +1,14 @@
 import type { VideoModelManifest } from '@bendyline/gezel';
 import { Hono } from 'hono';
 import { describe, expect, it, vi } from 'vitest';
-import type {
-  InstalledVideoModelInfo,
-  VideoGenerationInput,
-  VideoProvider,
+import {
+  type InstalledVideoModelInfo,
+  NoLocalVideoModelError,
+  VideoCapacityError,
+  VideoEngineNotInstalledError,
+  type VideoGenerationInput,
+  VideoModelNotInstalledError,
+  type VideoProvider,
 } from '../../providers/video/types.js';
 import type { ServiceContext } from '../context.js';
 import { videoGenRoutes } from './video-gen.js';
@@ -111,7 +115,7 @@ function harness(installed: InstalledVideoModelInfo[], defaultVideoModel?: strin
     });
     return { status: res.status, body: (await res.json()) as Record<string, unknown> };
   };
-  return { post, calls };
+  return { post, calls, provider };
 }
 
 const picture = { artifactPath: 'artifacts/generated/cat.png' };
@@ -164,5 +168,27 @@ describe('image-to-video through the generate route', () => {
     const res = await h.post({ prompt: 'waves', numFrames: 80 });
     expect(h.calls[0]?.numFrames).toBe(77);
     expect((res.body.meta as { settingsNotes?: string[] }).settingsNotes?.[0]).toMatch(/77 frames/);
+  });
+});
+
+describe('a render that cannot start', () => {
+  // A 5xx body is replaced with an opaque error, so as a 500 `gezel
+  // create-video` on a new install failed without saying a model was missing.
+  it.each([
+    [new NoLocalVideoModelError(), 'no_local_video_model'],
+    [VideoModelNotInstalledError.for('nope'), 'video_model_not_installed'],
+    [new VideoEngineNotInstalledError(), 'video_engine_not_installed'],
+    [new VideoCapacityError('Try a shorter clip.'), 'video_capacity'],
+  ])('answers %s with its sentence and code, not a 500', async (failure, code) => {
+    const h = harness([]);
+    vi.mocked(h.provider.generate).mockRejectedValueOnce(failure);
+    const res = await h.post({ prompt: 'waves' });
+    expect(res).toEqual({ status: 409, body: { error: failure.message, code } });
+  });
+
+  it('keeps a real fault a 500', async () => {
+    const h = harness([]);
+    vi.mocked(h.provider.generate).mockRejectedValueOnce(new Error('boom'));
+    expect((await h.post({ prompt: 'waves' })).status).toBe(500);
   });
 });

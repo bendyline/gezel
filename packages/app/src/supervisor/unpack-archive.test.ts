@@ -105,9 +105,7 @@ function unpackRaw(entries: RawEntry[], platform?: NodeJS.Platform): Promise<voi
 
 async function packTree(source: string): Promise<string> {
   const archive = join(scratch, 'tree.tar.gz');
-  tar.create({ gzip: true, file: archive, cwd: source, portable: true, strict: true, sync: true }, [
-    '.',
-  ]);
+  await tar.create({ gzip: true, file: archive, cwd: source, portable: true, strict: true }, ['.']);
   return archive;
 }
 

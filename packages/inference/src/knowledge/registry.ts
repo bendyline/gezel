@@ -5,7 +5,7 @@
  * infers state from directory presence; the registry is the truth, and a
  * catalog whose bytes exist but whose entry is gone is just unreferenced
  * disk to prune. Owned by this module — a deliberate Store carve-out like
- * the other feature-owned subtrees (see CLAUDE.md).
+ * the other feature-owned subtrees (see docs/engineering/state-on-disk.md).
  */
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';

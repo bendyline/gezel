@@ -176,8 +176,10 @@ playwright-report/
 
 # Claude Code local session state (per-developer, not team-shared)
 .claude/*
-# …except team-shared skills under .claude/skills/
+# …except team-shared skills, and the pointers that open docs/engineering/ by area.
+# Keep rules as plain text: an @import there loads in every session.
 !.claude/skills/
+!.claude/rules/
 
 # Spike / evaluation scratchpad — never committed.
 .spike/

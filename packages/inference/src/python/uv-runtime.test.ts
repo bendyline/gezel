@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UvRuntime, uvCacheDir, uvChildEnv } from './uv-runtime.js';
 
 describe('uv cache location', () => {
@@ -67,5 +68,95 @@ describe('uv cache location', () => {
       expect(envs.length).toBeGreaterThanOrEqual(2);
       for (const env of envs) expect(env?.UV_CACHE_DIR).toBe(uvCacheDir(home));
     });
+  });
+});
+
+// Real processes: the point is what the operating system still has running.
+describe.skipIf(process.platform === 'win32')('UvRuntime.shutdown', () => {
+  let home: string;
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), 'gezel-uv-stop-'));
+  });
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** A stand-in for uv that makes a venv, then sits in `pip install` with a child of its own. */
+  async function fakeUv(stallAt: 'venv' | 'pip'): Promise<string> {
+    const path = join(home, 'uv');
+    const stall = ['sleep 60 &', `echo "$$ $!" > '${join(home, 'pids')}'`, 'wait'].join('\n');
+    await writeFile(
+      path,
+      [
+        '#!/bin/sh',
+        'if [ "$1" = "--version" ]; then echo "uv 0.9.0"; exit 0; fi',
+        'if [ "$1" = "venv" ]; then',
+        '  for venv; do :; done',
+        '  mkdir -p "$venv/bin"',
+        '  printf "#!/bin/sh\\necho Python 3.12.0\\n" > "$venv/bin/python"',
+        '  chmod +x "$venv/bin/python"',
+        stallAt === 'venv' ? stall : '  exit 0',
+        'fi',
+        stall,
+        '',
+      ].join('\n'),
+    );
+    await chmod(path, 0o755);
+    return path;
+  }
+
+  async function installerPids(): Promise<number[]> {
+    return vi.waitFor(
+      async () => {
+        const pids = (await readFile(join(home, 'pids'), 'utf8')).trim().split(' ').map(Number);
+        expect(pids).toHaveLength(2);
+        return pids;
+      },
+      { timeout: 10_000, interval: 20 },
+    );
+  }
+
+  it('ends the installer and what it started, and refuses the next install', async () => {
+    // `gezel stop` reported the service stopped while `uv pip install` went on
+    // downloading for minutes with no parent.
+    const uv = new UvRuntime({ home, bundledUvBin: await fakeUv('pip'), onLog: () => {} });
+    const install = uv.ensureVenv({ name: 'mlx', packages: ['mlx==1'] });
+    const settled = install.catch((err: unknown) => err as Error);
+    // Queued behind the first on the per-name lock.
+    const queued = uv
+      .ensureVenv({ name: 'mlx', packages: ['mlx==1'] })
+      .catch((err: unknown) => err as Error);
+    const pids = await installerPids();
+    expect(pids.every(alive)).toBe(true);
+
+    uv.shutdown();
+
+    for (const outcome of await Promise.all([settled, queued])) {
+      expect(outcome).toBeInstanceOf(Error);
+      expect((outcome as Error).message).toContain('Gezel is shutting down');
+    }
+    await vi.waitFor(() => expect(pids.some(alive)).toBe(false), { timeout: 5_000 });
+    // No manifest, so the next start redoes the install.
+    expect(await uv.listVenvs()).toEqual([]);
+  });
+
+  it('leaves no half-made venv for the next start to mistake for a finished one', async () => {
+    const uv = new UvRuntime({ home, bundledUvBin: await fakeUv('venv'), onLog: () => {} });
+    const settled = uv
+      .ensureVenv({ name: 'mlx', packages: ['mlx==1'] })
+      .catch((err: unknown) => err as Error);
+    await installerPids();
+    uv.shutdown();
+    expect(await settled).toBeInstanceOf(Error);
+    expect(existsSync(join(home, 'engines', 'uv', 'venvs', 'mlx'))).toBe(false);
   });
 });

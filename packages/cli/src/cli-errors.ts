@@ -65,6 +65,11 @@ const MEDIA_NEXT_STEPS: Readonly<Record<string, string>> = {
     "this computer's image engine is not installed yet. Install it with `gezel native install --engine sd-server`, then download a model with `gezel image pull <id>`, for example `gezel image pull krea-2-turbo-q4`.",
   no_local_image_model:
     'no image model is downloaded yet. Download one with `gezel image pull <id>`, for example `gezel image pull krea-2-turbo-q4`.',
+  // There is no `gezel video` group, so the step is the web app's.
+  no_local_video_model:
+    'no video model is downloaded yet. Run `gezel start --web --open` and download one under Settings → Video generation, then try again.',
+  video_engine_not_installed:
+    "this computer's video engine is not installed yet. Install it with `gezel native install --engine sd-server`, then try again.",
   text_to_speech_not_ready:
     'no voice model is downloaded yet. Download one with `gezel audio pull kokoro-82m-v1.0`.',
 };

@@ -84,7 +84,7 @@ const PACKED_SIZE_BUDGETS: Record<string, number> = {
   // to fetch. That is essentially all of this budget. About 16 MB of it is
   // harper's two WASM binaries under `dist/ui/harper/` — a pinned, fixed
   // floor the proofing feature cannot ship without (both binaries are
-  // load-bearing; see the proofing gotcha in CLAUDE.md), so the headroom
+  // load-bearing; see proofing in docs/engineering/ui-and-documents.md), so the headroom
   // here covers the ~21 MB that actually grows with feature work. Raised from
   // 45 MB for Squisq 2.11.8, whose media-edit audio cleanup ships RNNoise
   // (~3.1 MB gzipped, base64-embedded WASM) twice — once in the worker and

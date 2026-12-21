@@ -87,7 +87,7 @@ Before reviewing, internalize the full system. Gezel ships from a single pnpm mo
 
 ### Critical conventions baked in
 
-These come from `CLAUDE.md` — re-read it at the start of every review.
+These come from `CLAUDE.md` and the area docs it lists in `docs/engineering/` — re-read them at the start of every review.
 
 - **All gezel/project/session/document/config state goes through `Store`.** Subtree carve-outs (`runtime/`, `logs/`, `history.jsonl`, `memories/index/`, `system-toolsets/`, `github/`, `sandbox/`, `python/`, native-binary trees) are owned by their feature module — they don't share Store's atomic-write contract because they're binary, append-only, or external working copies.
 - **Path-safety primitives in `packages/inference/src/fs/safe-paths.ts`.** Any path built from user/model input funnels through `safeJoin` / `realpathContained`. The file's header documents the three latent bugs the naive `normalize(join).startsWith` pattern hides.
@@ -285,9 +285,10 @@ This skill is also responsible for the AI-assisted development infrastructure.
 
 ### 4.1 CLAUDE.md review
 
-- **Accuracy:** File paths still valid? Commands still in `package.json`? The "Architectural intent — hosting modes" section listing 5 supervisor branches still matches `app/src/supervisor/index.ts`?
+- **Accuracy:** File paths still valid? Commands still in `package.json`? The hosting modes there and in `docs/engineering/hosting-and-runtime.md` still match `app/src/supervisor/index.ts`?
 - **Completeness:** New providers / packages / system-toolsets reflected?
-- **Gotchas section:** Still complete? Recent incidents documented?
+- **Placement:** `CLAUDE.md` still under 40,000 characters, with one area's detail in `docs/engineering/` and the `.claude/rules/` globs still matching real paths?
+- **Rules from past failures:** Still complete in `docs/engineering/`? Recent incidents documented?
 
 ### 4.2 Skills inventory
 

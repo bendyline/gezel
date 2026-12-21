@@ -50,7 +50,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
  *   - native binary trees / extracted runtimes (supervisor-owned)
  *   - sandboxed script outputs and other external working copies
  *
- * See CLAUDE.md "Don't bypass the Store" / carve-outs section for
+ * See docs/engineering/state-on-disk.md for
  * the canonical list of paths that opt out of this contract.
  */
 export async function writeFileAtomic(

@@ -20,6 +20,7 @@
 import { closeSync, openSync, readSync, readdirSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import * as tar from 'tar';
+import { readEntryBodyIf } from './tar-entry-body.mjs';
 import { LINUX_SYMBOL_FLOOR } from './verify-linux-runtime-dependencies.mjs';
 
 const ELF_MAGIC = 0x7f454c46;
@@ -142,29 +143,16 @@ async function visitTarballElfFiles(file, visit) {
   await tar.list({
     file,
     strict: true,
-    onReadEntry(entry) {
+    async onEntry(entry) {
       if (entry.type !== 'File') return;
-      const chunks = [];
-      let size = 0;
-      let elf;
-      entry.on('data', (chunk) => {
-        if (elf === false) return;
-        chunks.push(chunk);
-        size += chunk.length;
-        if (elf === undefined && size >= 4) {
-          elf = Buffer.concat(chunks).readUInt32BE(0) === ELF_MAGIC;
-          if (!elf) chunks.length = 0;
-        }
-      });
-      entry.on('end', () => {
-        if (!elf) return;
-        const path = entry.path.replace(/^\.\//, '');
-        try {
-          visit(path, parseElfVersionNeeds(bufferReader(Buffer.concat(chunks))));
-        } catch (error) {
-          visit(path, error);
-        }
-      });
+      const body = await readEntryBodyIf(entry, 4, (head) => head.readUInt32BE(0) === ELF_MAGIC);
+      if (!body) return;
+      const path = entry.path.replace(/^\.\//, '');
+      try {
+        visit(path, parseElfVersionNeeds(bufferReader(body)));
+      } catch (error) {
+        visit(path, error);
+      }
     },
   });
 }

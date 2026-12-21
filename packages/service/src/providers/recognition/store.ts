@@ -11,7 +11,7 @@ const log = createLogger('recognition');
  *
  * Follows the handboek narration precedent: hash-keyed derived files owned by
  * the feature that writes them, rebuildable, safe to delete. Registered as a
- * carve-out in CLAUDE.md rather than routed through `Store`, which is for
+ * carve-out in docs/engineering/state-on-disk.md rather than routed through `Store`, which is for
  * user-facing state.
  *
  * Home-scoped rather than project-scoped so the same screenshot pasted into

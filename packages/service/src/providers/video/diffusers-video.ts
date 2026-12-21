@@ -20,14 +20,15 @@ import type { VideoAccelerator } from '@bendyline/gezel';
 import type { GpuArbiter } from '@bendyline/gezel-inference/internal/providers/gpu-arbiter';
 import type { NativeEngineSupervisor } from '@bendyline/gezel-inference/internal/providers/native/supervisor';
 import type { VideoModelManager, VideoModelSelector } from './models.js';
-import type {
-  InstalledVideoModelInfo,
-  VideoEngineHealth,
-  VideoGenerationInput,
-  VideoGenerationOutput,
-  VideoGenerationProgress,
-  VideoModelPullEvent,
-  VideoProvider,
+import {
+  type InstalledVideoModelInfo,
+  type VideoEngineHealth,
+  type VideoGenerationInput,
+  type VideoGenerationOutput,
+  type VideoGenerationProgress,
+  VideoModelNotInstalledError,
+  type VideoModelPullEvent,
+  type VideoProvider,
 } from './types.js';
 
 const log = createLogger('video');
@@ -171,9 +172,7 @@ export class DiffusersVideoProvider implements VideoProvider {
           this.selector.requestedId = input.model;
           const desired = await this.selector.pick();
           if (input.model && desired?.id !== input.model) {
-            throw new Error(
-              `Video model '${input.model}' is not available locally. Download it in Settings → Video generation, or omit \`model\` to use the default.`,
-            );
+            throw VideoModelNotInstalledError.for(input.model);
           }
           if (this.selector.launchedId && desired && this.selector.launchedId !== desired.id) {
             emitStatus(`Loading ${desired.id} (switching models)…`);

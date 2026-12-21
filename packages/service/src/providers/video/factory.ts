@@ -52,7 +52,7 @@ import {
   buildSdVideoServerArgs,
   sdCppVideoLaunchComponents,
 } from './sd-cpp-video.js';
-import type { VideoProvider } from './types.js';
+import { NoLocalVideoModelError, type VideoProvider } from './types.js';
 import {
   VIDEO_VENV_NAME,
   detectVideoAccelerator,
@@ -166,9 +166,7 @@ function createDiffusersEngine(
       // model at launch, so this selection is which weights run.
       const model = await selector.pick();
       if (!model) {
-        throw new Error(
-          'No video model is available locally. Download one from Settings → Video generation before generating.',
-        );
+        throw new NoLocalVideoModelError();
       }
       selector.launchedId = model.id;
 

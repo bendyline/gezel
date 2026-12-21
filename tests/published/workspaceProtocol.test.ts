@@ -39,16 +39,11 @@ afterAll(() => {
 
 function readPackedManifest(tarball: string): PackageJson {
   let manifest: PackageJson | undefined;
-  const chunks: Buffer[] = [];
-  tar.list({
+  tar.listSync({
     file: tarball,
-    sync: true,
     filter: (path) => path === 'package/package.json',
-    onReadEntry: (entry) => {
-      entry.on('data', (chunk: Buffer) => chunks.push(chunk));
-      entry.on('end', () => {
-        manifest = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      });
+    onEntry: (entry) => {
+      manifest = JSON.parse(entry.text());
     },
   });
 

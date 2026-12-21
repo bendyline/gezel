@@ -44,7 +44,7 @@ describe('GezelLinkSetting', () => {
     const { onTryAgain } = show({ status: 'away', reason: 'not-running' });
     expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(true);
     expect(screen.getByRole('status').textContent).toBe(
-      'Gezel is closed. Until you open it, Qualla runs models by itself.',
+      'Gezel is closed. Until you open it, Qualla runs models on this computer by itself.',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Look again' }));
     expect(onTryAgain).toHaveBeenCalled();

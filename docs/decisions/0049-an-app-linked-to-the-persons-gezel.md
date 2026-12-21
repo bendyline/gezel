@@ -36,7 +36,9 @@ the same model in both, so an app stores one choice.
 request is put again, to a Gezel that came back or to the app's engines. A turn
 that began has run the app's tools, so its failure goes to the app. A cloud
 model never becomes another model: without Gezel it fails with `gezel_away`, and
-the app decides, since only the app knows what the person agreed to.
+the app decides, since only the app knows what the person agreed to. An app that
+must not move work unseen sets `staysInGezel`: then a model on this computer that
+Gezel was running fails the same way, until the app prepares it again.
 
 **Memory needs no new protocol.** Gezel and the app's engines already share a
 ledger of memory, or the machine's engine. The link adds that a model that

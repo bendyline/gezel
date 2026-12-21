@@ -212,7 +212,7 @@ already committed, not in the working diff; they still have to be fixed.
   `check-layer-direction`, `check-single-owner-symbols`,
   `check-patient-fetch`, `check-provider-default`, markdown links, NOTICE)
   → read the script's header comment for its intent and fix the code to
-  satisfy it. The relevant rule is usually spelled out in CLAUDE.md
+  satisfy it. The relevant rule is usually spelled out in CLAUDE.md or `docs/engineering/`
   (patient-fetch, safe-paths, single owners). A module over its size budget
   is split along a real seam, not trimmed of comments.
 - **`test:audit-vulnerabilities`** → a fix usually means a dependency bump,

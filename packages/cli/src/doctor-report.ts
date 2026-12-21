@@ -10,6 +10,7 @@ import {
   scorecardHardwareLabel,
 } from '@bendyline/gezel';
 import type { ModelFitnessEntry } from '@bendyline/gezel-client';
+import type { OnDeviceSetup } from './run-readiness.js';
 
 /**
  * The second half of `gezel doctor`: not whether the service runs, but
@@ -25,6 +26,8 @@ export interface DoctorModelInput {
   provider: string;
   modelId: string | undefined;
   fitness: ModelFitnessEntry | undefined;
+  /** Null when nothing here can say, as for a hosted model. */
+  setup: OnDeviceSetup | null;
   /** True while a probe for this model is running. */
   probing: boolean;
   dataset: ScorecardDataset;
@@ -134,8 +137,14 @@ export function renderDoctorModel(input: DoctorModelInput): string[] {
       '  `gezel model list --available` shows what fits this machine; `gezel model pull <id>` downloads one.',
     ];
   }
-  const lines = [`model: ${input.modelId} (${input.provider})`];
-  for (const line of renderFitness(input.fitness, input.probing)) lines.push(`  ${line}`);
+  const notDownloaded = input.setup?.modelReady === false;
+  const lines = [
+    `model: ${input.modelId} (${input.provider})${notDownloaded ? ', not downloaded yet' : ''}`,
+  ];
+  if (input.setup?.engineMissing) lines.push('  engine: not installed yet');
+  if (!notDownloaded) {
+    for (const line of renderFitness(input.fitness, input.probing)) lines.push(`  ${line}`);
+  }
   for (const line of renderMeasured(input.dataset, input.modelId, input.device, input.rows)) {
     lines.push(`  ${line}`);
   }
@@ -186,6 +195,8 @@ export interface DoctorVerdictInput {
   nodeOk: boolean;
   serviceReachable: boolean;
   modelId: string | undefined;
+  /** Null when nothing here can say, as for a hosted model. */
+  setup: OnDeviceSetup | null;
   fitnessAdmitted: boolean | null;
 }
 
@@ -198,10 +209,20 @@ export function doctorVerdict(input: DoctorVerdictInput): string {
   if (!input.modelId) {
     return 'Verdict: the service runs but has no model to chat with. `gezel model list --available` shows what fits; `gezel model pull <id>` downloads one.';
   }
+  if (input.setup && (input.setup.engineMissing || !input.setup.modelReady)) {
+    const { engineMissing, modelReady } = input.setup;
+    // First run chooses a model before anything is downloaded, and `doctor`
+    // called that choice "installed" while `gezel run` refused to start.
+    const missing = [
+      ...(modelReady ? [] : [`${input.modelId} is chosen but not downloaded`]),
+      ...(engineMissing ? ['the on-device engine is not installed'] : []),
+    ].join(', and ');
+    return `Verdict: not ready yet: ${missing}. \`gezel run --download "hello"\` downloads what is missing and sends a message.`;
+  }
   if (input.fitnessAdmitted === false) {
     return `Verdict: ${input.modelId} failed its fitness check on this machine. Pick a smaller model with \`gezel model list --available\`, or re-run the check from Settings → Models.`;
   }
-  return `Verdict: ready. ${input.modelId} is installed and ${
+  return `Verdict: ready. ${input.modelId} is ${input.setup ? 'installed' : 'selected'} and ${
     input.fitnessAdmitted ? 'passed its fitness check' : 'has not been fitness-checked yet'
   }; \`gezel run "hello"\` to talk to it, \`gezel bench\` to measure it.`;
 }

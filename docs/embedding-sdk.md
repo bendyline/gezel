@@ -178,6 +178,8 @@ const reply = await ai.chat({ model, messages });
 - **When Gezel closes**, a model on this computer goes on in your own engines. A
   request without an answer is put again; a turn that began is not, because its
   tools ran. A cloud model has nowhere else to run and fails with `gezel_away`.
+  With `staysInGezel`, so does a model on this computer that Gezel was running,
+  until you call `prepare` again: for work that must not move unseen.
 - **Cloud models are in the list**, with `runs_on: 'cloud'` and `company`. Tell
   the person who gets their data before you send any: Gezel's approval says
   only that the app may use these models. `capabilities.structuredOutput` says

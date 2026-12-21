@@ -70,15 +70,40 @@ export async function checkRunReadiness(
       // Let the turn itself report an unknown gezel.
     }
   }
-  if (provider !== 'llama-cpp' && provider !== 'mlx') return READY;
+  const setup = await inspectOnDeviceSetup(client, config, provider);
+  if (!setup || (!setup.engineMissing && setup.modelReady)) return READY;
+  return { ready: false, message: formatRunSetupMessage(setup) };
+}
+
+/** What an on-device chat needs, and which of it this computer has. */
+export interface OnDeviceSetup {
+  provider: LocalProvider;
+  engineMissing: boolean;
+  /** The model chosen in settings, downloaded or not. */
+  pinned: string | undefined;
+  installedIds: string[];
+  /** The chosen model is downloaded, or none is chosen and one is. */
+  modelReady: boolean;
+}
+
+/**
+ * Null when there is nothing on this computer to check: a hosted provider, an
+ * engine or model file the person points at, or a platform with no native
+ * build, whose provider explains itself.
+ */
+export async function inspectOnDeviceSetup(
+  client: Pick<GezelClient, 'getNativeEngineStatus' | 'listLlamaCppModels' | 'listMlxModels'>,
+  config: ConfigResponse,
+  provider: string | undefined,
+): Promise<OnDeviceSetup | null> {
+  if (provider !== 'llama-cpp' && provider !== 'mlx') return null;
   if (provider === 'llama-cpp' && (config.llamaCppBaseUrl || config.llamaCppModelPath)) {
-    return READY;
+    return null;
   }
-  if (provider === 'mlx' && (config.mlxBaseUrl || config.mlxModelPath)) return READY;
+  if (provider === 'mlx' && (config.mlxBaseUrl || config.mlxModelPath)) return null;
 
   const native = await client.getNativeEngineStatus();
-  // No native build for this platform: the provider's own error explains it.
-  if (!native.platformKey) return READY;
+  if (!native.platformKey) return null;
 
   const installed =
     provider === 'mlx' ? await client.listMlxModels() : await client.listLlamaCppModels();
@@ -92,17 +117,7 @@ export async function checkRunReadiness(
     (engine) => engine.name === ENGINE_BINARY[provider] && engine.installed,
   );
   const modelReady = pinned ? installedIds.includes(pinned) : installedIds.length > 0;
-  if (!engineMissing && modelReady) return READY;
-
-  return {
-    ready: false,
-    message: formatRunSetupMessage({
-      provider,
-      engineMissing,
-      pinned,
-      installedIds,
-    }),
-  };
+  return { provider, engineMissing, pinned, installedIds, modelReady };
 }
 
 /**

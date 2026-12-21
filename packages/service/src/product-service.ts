@@ -2988,6 +2988,7 @@ async function bootProductService(
     // outlive it as an orphan.
     const systemBootstrapsStopped = stopSystemBootstraps();
     const windowsScriptSandboxStopped = stopWindowsScriptSandbox?.();
+    uvRuntime.shutdown();
     // Each gezel shell command leads its own process group, so one still
     // running when the turn ends would outlive this process.
     const shellsStopped = stopRunningShellCommands();

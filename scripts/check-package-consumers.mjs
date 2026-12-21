@@ -42,6 +42,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import * as tar from 'tar';
 import { consumerCheckReportPath, writeConsumerCheckReport } from './consumer-check-report.mjs';
 import {
@@ -179,22 +180,24 @@ function logicalTreeBytes(root) {
 
 function auditTarballArchive(tarball) {
   const names = new Set();
-  tar.list({
-    file: tarball,
-    sync: true,
-    onReadEntry(entry) {
-      const path = entry.path.replaceAll('\\', '/');
-      if (!path.startsWith('package/') || path.startsWith('/') || path.split('/').includes('..')) {
-        fail(`${basename(tarball)} contains an unsafe archive path: ${JSON.stringify(path)}`);
-      }
-      if (!['File', 'Directory'].includes(entry.type)) {
-        fail(`${basename(tarball)} contains unexpected ${entry.type} entry ${path}`);
-      }
-      if (names.has(path)) fail(`${basename(tarball)} contains duplicate archive entry ${path}`);
-      names.add(path);
-      entry.resume();
-    },
-  });
+  // The parser and not `tar.listSync`, which leaves out devices, pipes and
+  // unknown types without a word.
+  const parser = new tar.Parser({ strict: true });
+  parser.push(gunzipSync(readFileSync(tarball)));
+  parser.end();
+  for (let event = parser.next(); event; event = parser.next()) {
+    if (event.type !== 'entry') continue;
+    const { entry } = event;
+    const path = entry.path.replaceAll('\\', '/');
+    if (!path.startsWith('package/') || path.startsWith('/') || path.split('/').includes('..')) {
+      fail(`${basename(tarball)} contains an unsafe archive path: ${JSON.stringify(path)}`);
+    }
+    if (!['File', 'Directory'].includes(entry.type)) {
+      fail(`${basename(tarball)} contains unexpected ${entry.type} entry ${path}`);
+    }
+    if (names.has(path)) fail(`${basename(tarball)} contains duplicate archive entry ${path}`);
+    names.add(path);
+  }
 }
 
 const SENSITIVE_PATH =

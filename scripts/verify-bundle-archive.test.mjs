@@ -171,16 +171,7 @@ describe('verifyBundleArchiveRoundTrip', () => {
       join(sourceDir, 'dist', 'bin', 'gezeld.js'),
       join(sourceDir, 'dist', 'bin', 'gezeld-link.js'),
     );
-    tar.create(
-      {
-        cwd: archiveSourceDir,
-        file: archivePath,
-        gzip: true,
-        strict: true,
-        sync: true,
-      },
-      ['.'],
-    );
+    await tar.create({ cwd: archiveSourceDir, file: archivePath, gzip: true, strict: true }, ['.']);
 
     const entries = await inventoryBundleArchiveEntries(archivePath);
     assert.equal(entries.filter((entry) => entry.type === 'Link').length, 1);

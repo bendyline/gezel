@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { LocalVideoProvider } from './local-video.js';
 import type { InstalledVideoModel, VideoModelManager } from './models.js';
-import type { VideoGenerationInput, VideoProvider } from './types.js';
+import {
+  NoLocalVideoModelError,
+  type VideoGenerationInput,
+  VideoModelNotInstalledError,
+  type VideoProvider,
+} from './types.js';
 
 function installed(id: string, engine: 'diffusers' | 'sd-cpp'): InstalledVideoModel {
   return {
@@ -52,8 +57,10 @@ function engine(name: string) {
   return { provider, calls, stops: () => stops };
 }
 
-function setup(defaultModelId?: string) {
-  const all = [installed('ltx-2.3-22b', 'diffusers'), installed('wan2.2-ti2v-5b-q4', 'sd-cpp')];
+function setup(
+  defaultModelId?: string,
+  all = [installed('ltx-2.3-22b', 'diffusers'), installed('wan2.2-ti2v-5b-q4', 'sd-cpp')],
+) {
   const models = {
     resolveModel: async (id: string) => all.find((m) => m.id === id) ?? null,
     resolveDefaultModel: async () => all[0] ?? null,
@@ -92,9 +99,14 @@ describe('LocalVideoProvider', () => {
 
   it('names a requested model that is not installed', async () => {
     const { local } = setup();
-    await expect(local.generate({ prompt: 'x', model: 'nope' })).rejects.toThrow(
-      /'nope' is not available locally/,
-    );
+    const err = await local.generate({ prompt: 'x', model: 'nope' }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(VideoModelNotInstalledError);
+    expect((err as Error).message).toMatch(/'nope' is not available locally/);
+  });
+
+  it('says no model is downloaded as a state with a fix, not a fault', async () => {
+    const { local } = setup(undefined, []);
+    await expect(local.generate({ prompt: 'x' })).rejects.toBeInstanceOf(NoLocalVideoModelError);
   });
 
   it('never stops an engine while its render is running', async () => {

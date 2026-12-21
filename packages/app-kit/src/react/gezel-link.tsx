@@ -23,14 +23,14 @@ export interface GezelLinkLabels {
 export const DEFAULT_GEZEL_LINK_LABELS: GezelLinkLabels = Object.freeze({
   connect: 'Connect to Gezel',
   hint: (appName: string) =>
-    `Use the models of the Gezel app on this computer, including cloud models that you set up there with your own keys. While Gezel is closed, ${appName} runs models by itself.`,
+    `Use the models of the Gezel app on this computer, including cloud models that you set up there with your own keys. While Gezel is closed, ${appName} runs models on this computer by itself.`,
   learnMore: 'What this means',
   connecting: 'Connecting to Gezel…',
   verificationCode: (appName: string) => `To allow ${appName}, type this code into Gezel:`,
   connected: (version: string | undefined) =>
     version ? `Connected to Gezel ${version}.` : 'Connected to Gezel.',
   away: (reason: AiGezelLinkAway, appName: string, message: string | undefined) => {
-    const alone = `${appName} runs models by itself.`;
+    const alone = `${appName} runs models on this computer by itself.`;
     switch (reason) {
       case 'not-installed':
         return `Gezel was not found on this computer. ${alone}`;
