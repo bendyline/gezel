@@ -158,6 +158,28 @@ describe('device health telemetry parsers', () => {
     expect(commands).toEqual(['/bundled/gezel-device-health']);
   });
 
+  it('uses a helper that arrives after the probe was made', async () => {
+    const before = process.env.GEZEL_DEVICE_HEALTH_BIN;
+    const commands: string[] = [];
+    try {
+      delete process.env.GEZEL_DEVICE_HEALTH_BIN;
+      const probe = createSystemDeviceHealthProbe({
+        preferredVendor: 'nvidia',
+        commandRunner: async (command) => {
+          commands.push(command);
+          throw new Error('not here');
+        },
+      });
+      await probe.sample();
+      process.env.GEZEL_DEVICE_HEALTH_BIN = '/engine/gezel-device-health';
+      await probe.sample();
+      expect(commands).toEqual(['nvidia-smi', '/engine/gezel-device-health', 'nvidia-smi']);
+    } finally {
+      if (before === undefined) delete process.env.GEZEL_DEVICE_HEALTH_BIN;
+      else process.env.GEZEL_DEVICE_HEALTH_BIN = before;
+    }
+  });
+
   it('falls back to SMI and retains helper diagnostics when native telemetry is empty', async () => {
     const commands: string[] = [];
     const probe = createSystemDeviceHealthProbe({

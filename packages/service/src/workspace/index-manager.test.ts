@@ -133,3 +133,32 @@ describe('statusForUi embeddings health', () => {
     );
   });
 });
+
+describe('stop', () => {
+  it('does not hold a shutdown for an indexing pass under way, and starts none after', async () => {
+    const manager = new WorkspaceIndexManager({
+      home: 'D:\\gezel-home',
+      store: {
+        projectIndexingEnabled: vi.fn(async () => true),
+        projectWorkspaceDir: vi.fn(async () => 'D:\\workspace'),
+      } as unknown as Store,
+      chat: { isProjectActive: () => false } as unknown as ChatManager,
+      catalog: {} as never,
+    });
+    const internals = manager as unknown as {
+      runScan(projectId: string): Promise<void>;
+      indexOne(projectId: string): Promise<void>;
+    };
+    // A pass over a large workspace that is still going when the daemon stops.
+    const runScan = vi.spyOn(internals, 'runScan').mockImplementation(() => new Promise(() => {}));
+    void internals.indexOne('qualla-internal');
+    await vi.waitFor(() => expect(runScan).toHaveBeenCalledTimes(1));
+
+    const startedAt = Date.now();
+    await manager.stop(20);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+
+    await internals.indexOne('another');
+    expect(runScan).toHaveBeenCalledTimes(1);
+  });
+});

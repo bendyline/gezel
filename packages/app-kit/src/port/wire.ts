@@ -41,6 +41,8 @@ export const AI_WIRE_LIMITS = Object.freeze({
   labelCharacters: 1_024,
   /** A sentence shown to the person. */
   messageCharacters: 2_000,
+  /** A web address shown as a link. */
+  linkCharacters: 2_048,
   verificationCodeCharacters: 16,
   progressPhaseCharacters: 64,
   modelEntries: 200,
@@ -183,7 +185,7 @@ function docbenchField(value: Record<string, unknown>): { docbench?: AiModelDocb
   return docbench ? { docbench } : null;
 }
 
-function parseToolTurns(value: unknown): AiModelToolTurns | null {
+export function parseAiModelToolTurns(value: unknown): AiModelToolTurns | null {
   if (!isRecord(value)) return null;
   if (!hasExactKeys(value, ['supported', 'maxTools', 'transcript', 'reliability'])) return null;
   if (typeof value.supported !== 'boolean') return null;
@@ -224,7 +226,8 @@ export function parseAiModelInfo(value: unknown): AiModelInfo | null {
   }
   const docbench = docbenchField(value);
   if (!docbench) return null;
-  const toolTurns = value.toolTurns === undefined ? undefined : parseToolTurns(value.toolTurns);
+  const toolTurns =
+    value.toolTurns === undefined ? undefined : parseAiModelToolTurns(value.toolTurns);
   if (toolTurns === null) return null;
   if (
     value.launchContextWindow !== undefined &&

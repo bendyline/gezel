@@ -347,8 +347,8 @@
    hairline, never by a box. A box inside a section marks one thing you act
    on (a crew member, a suggestion, an editor), not a group of settings. */
 .gz-settings-section + .gz-settings-section {
-  margin-top: 2.25rem;
-  padding-top: 2rem;
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
   border-top: 1px solid var(--border);
 }
 

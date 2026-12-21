@@ -7345,6 +7345,15 @@ export class Store {
     return this.taskFiles.iterateProjectTasksWithStatus(projectId, status);
   }
 
+  /** The same, limited to the task `rootRef` and its descendants. */
+  iterateTaskTreeWithStatus(
+    projectId: string,
+    rootRef: string,
+    status: LiveTaskStatus,
+  ): AsyncIterable<Task> {
+    return this.taskFiles.iterateTaskTreeWithStatus(projectId, rootRef, status);
+  }
+
   iterateAllTasksWithStatus(status: LiveTaskStatus): AsyncIterable<Task> {
     return this.taskFiles.iterateAllTasksWithStatus(status);
   }

@@ -13,6 +13,7 @@ on:
       - 'tests/embedding-consumers/**'
       - 'scripts/check-embedding-consumers.mjs'
       - 'packages/app-sdk/**'
+      - 'packages/app-kit/**'
       - 'packages/core/**'
       - 'packages/client/**'
       - 'packages/gezk/**'
@@ -401,11 +402,11 @@ jobs:
           echo "Simulator runtime: $runtime"
           device=$(xcrun simctl create 'Gezel Mobile CI' "$device_type" "$runtime")
           echo "GEZEL_CI_SIMULATOR=$device" >> "$GITHUB_ENV"
-          xcrun simctl boot "$device"
-          xcrun simctl bootstatus "$device" -b
-      - name: Test shared product, QuickJS, persistence, and native inference in WKWebView
-        id: simulator-tests
-        shell: bash
+      - name: Build the app and its tests before the simulator boots
+        # The runner has 7 GB. Compiling beside a booted simulator pushed the
+        # idle device out to disk, and paging it back in as the tests launched
+        # failed: SimLaunchHost died with KERN_MEMORY_ERROR, the device shut
+        # down, and the test runner never connected (2026-12-18).
         run: |
           node --input-type=module <<'JS'
           import { withDependencyReadLease } from './scripts/dependency-lease.mjs';
@@ -417,16 +418,72 @@ jobs:
               '-configuration', 'Debug', '-destination', `platform=iOS Simulator,id=${process.env.GEZEL_CI_SIMULATOR}`,
               '-derivedDataPath', path.join(process.env.RUNNER_TEMP, 'mobile-ios-build'),
               '-clonedSourcePackagesDirPath', path.join(process.env.RUNNER_TEMP, 'mobile-spm'),
-              '-resultBundlePath', path.join(process.env.RUNNER_TEMP, 'mobile-native.xcresult'),
+              '-disableAutomaticPackageResolution', '-onlyUsePackageVersionsFromResolvedFile', '-skipPackageUpdates',
+              'CODE_SIGNING_ALLOWED=NO', `ARCHS=${process.arch === 'arm64' ? 'arm64' : 'x86_64'}`, 'ONLY_ACTIVE_ARCH=YES',
+              'build-for-testing',
+            ], { env: { ...process.env, ...leaseEnv }, stdio: 'inherit' });
+            if (result.error) throw result.error;
+            if (result.status !== 0) throw new Error(`iOS simulator test build exited with ${result.status}`);
+          }, { command: 'iOS native CI simulator test build' });
+          JS
+      - name: Boot the test simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun simctl boot "$GEZEL_CI_SIMULATOR"
+          xcrun simctl bootstatus "$GEZEL_CI_SIMULATOR" -b
+      - name: Test shared product, QuickJS, persistence, and native inference in WKWebView
+        id: simulator-tests
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import { withDependencyReadLease } from './scripts/dependency-lease.mjs';
+          import { spawnSync } from 'node:child_process';
+          import { appendFileSync, existsSync, renameSync } from 'node:fs';
+          import path from 'node:path';
+          const device = process.env.GEZEL_CI_SIMULATOR;
+          const bundle = path.join(process.env.RUNNER_TEMP, 'mobile-native.xcresult');
+          const deviceState = () => {
+            const listed = spawnSync('xcrun', ['simctl', 'list', 'devices', '--json'], { encoding: 'utf8' });
+            if (listed.status !== 0) return 'unknown';
+            const devices = Object.values(JSON.parse(listed.stdout).devices ?? {}).flat();
+            return devices.find((entry) => entry.udid === device)?.state ?? 'missing';
+          };
+          await withDependencyReadLease(process.cwd(), ({ leaseEnv }) => {
+            const env = { ...process.env, ...leaseEnv };
+            const test = () => spawnSync('xcodebuild', [
+              '-project', 'packages/mobile/ios/App/App.xcodeproj', '-scheme', 'AppSmoke',
+              '-configuration', 'Debug', '-destination', `platform=iOS Simulator,id=${device}`,
+              '-derivedDataPath', path.join(process.env.RUNNER_TEMP, 'mobile-ios-build'),
+              '-clonedSourcePackagesDirPath', path.join(process.env.RUNNER_TEMP, 'mobile-spm'),
+              '-resultBundlePath', bundle,
               '-disableAutomaticPackageResolution', '-onlyUsePackageVersionsFromResolvedFile', '-skipPackageUpdates',
               // One retry, in a fresh app process: on 2026-10-30 the simulator shut
               // down mid-test ("Test crashed with signal term"), and xcodebuild
               // retries a test whose process died only when relaunch is enabled.
               '-retry-tests-on-failure', '-test-iterations', '2', '-test-repetition-relaunch-enabled', 'YES',
               '-collect-test-diagnostics', 'never', 'CODE_SIGNING_ALLOWED=NO',
-              `ARCHS=${process.arch === 'arm64' ? 'arm64' : 'x86_64'}`, 'ONLY_ACTIVE_ARCH=YES', 'test',
-            ], { env: { ...process.env, ...leaseEnv }, stdio: 'inherit' });
+              `ARCHS=${process.arch === 'arm64' ? 'arm64' : 'x86_64'}`, 'ONLY_ACTIVE_ARCH=YES', 'test-without-building',
+            ], { env, stdio: 'inherit' });
+            let result = test();
             if (result.error) throw result.error;
+            // xcodebuild relaunches nothing when the simulator goes down before
+            // the test runner connects ("never finished bootstrapping - no
+            // restart will be attempted", 2026-12-18). A failing test leaves the
+            // device booted, so only a device that went down runs the tests again.
+            const state = result.status === 0 ? 'Booted' : deviceState();
+            if (state !== 'Booted') {
+              console.log(`::warning title=Simulator went down during the tests::The simulator was ${state} after the tests failed, so they ran again on a freshly booted simulator. The first attempt and the simulator logs are in the ios-native-results artifact.`);
+              appendFileSync(process.env.GITHUB_OUTPUT, 'simulator-restarted=true\n');
+              if (existsSync(bundle)) renameSync(bundle, path.join(process.env.RUNNER_TEMP, 'mobile-native-first-attempt.xcresult'));
+              spawnSync('xcrun', ['simctl', 'shutdown', device], { stdio: 'inherit' });
+              for (const args of [['boot', device], ['bootstatus', device, '-b']]) {
+                const step = spawnSync('xcrun', ['simctl', ...args], { stdio: 'inherit' });
+                if (step.status !== 0) throw new Error(`simctl ${args[0]} exited with ${step.status} while restarting the simulator`);
+              }
+              result = test();
+              if (result.error) throw result.error;
+            }
             process.exitCode = result.status ?? 1;
           }, { command: 'iOS native CI simulator tests' });
           JS
@@ -529,7 +586,7 @@ jobs:
         # "Test crashed with signal term". Why it went down is in CoreSimulator's
         # log, the device's unified log and any crash reports, which removing
         # the device below would discard.
-        if: env.GEZEL_CI_SIMULATOR != '' && (failure() || steps.simulator-retries.outputs.retried == 'true')
+        if: env.GEZEL_CI_SIMULATOR != '' && (failure() || steps.simulator-retries.outputs.retried == 'true' || steps.simulator-tests.outputs.simulator-restarted == 'true')
         shell: bash
         run: |
           out="$RUNNER_TEMP/simulator-logs"
@@ -548,6 +605,7 @@ jobs:
           name: ios-native-results
           path: |
             ${{ runner.temp }}/mobile-native.xcresult
+            ${{ runner.temp }}/mobile-native-first-attempt.xcresult
             ${{ runner.temp }}/mobile-product-contracts
             ${{ runner.temp }}/ios-archive-verification.json
             ${{ runner.temp }}/simulator-logs

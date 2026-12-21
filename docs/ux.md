@@ -810,8 +810,8 @@ Don't restyle a settings page per surface; extend the recipe and this section.
   works here), About and Mission (what the work is), Memories, Workspace
   (where the files live and what may change them), Access (what reaches
   beyond this project), Preferences (how the work is tailored), History,
-  and Archive. Connections and Toolsets have their own tab (see "The
-  Connections tab"). One section titled "Settings" that held fifteen
+  and Archive. Connections and Toolsets live on the Tools tab (see "The
+  Tools tab"). One section titled "Settings" that held fifteen
   unrelated controls is what this replaced: the only way to find anything in
   it was to read all of it. A setting sits beside the thing it changes, so
   the Crew Lead picker goes under the crew it picks from, not eight fields
@@ -824,7 +824,11 @@ Don't restyle a settings page per surface; extend the recipe and this section.
   It drops to zero below 520px of container width, where width matters more
   than hierarchy.
 - **Sections are parted by space and one hairline, nothing else.** There is
-  2.25rem above the hairline and 2rem below it. Inside a body, settings sit
+  1.5rem above the hairline and 1.5rem below it, and a project page drawn
+  with the recipe (Settings, Tools) keeps a gutter of at most 1.25rem above
+  and 1.5rem beside its content. Both were larger (2.25rem and 2rem between
+  sections, up to 2.5rem of gutter) until 2026-12, which left a page's
+  headings floating in their own margins. Inside a body, settings sit
   1.5rem apart and the body owns that rhythm. A child's own vertical margin
   is reset, so no pair of settings drifts further apart than the rest.
 - **Never draw a box around a group of settings.** A border says "this is
@@ -872,7 +876,11 @@ Don't restyle a settings page per surface; extend the recipe and this section.
   final section: a heading, what it does, and one key. It never sits
   between ordinary preferences.
 - **A whole-section action goes in `actions`.** Reset gezel templates and
-  Uninstall sit at the right of their heading row, like Archive.
+  Uninstall sit at the right of their heading row, like Archive. A component
+  that owns its section's action (Connections owns Add connection) draws its
+  heading row with `SettingsSectionHead`, never a bare `<h3>`: a bare one
+  takes the `--text-lg` default, and Connections sat a size below Toolsets
+  on the same page.
 - **Name sections in sentence case.** The nav and every section heading:
   "Your team", "Security & compliance", "Artificial intelligence". Proper
   names keep their capitals (GitHub Copilot, OpenAI, Anthropic Claude,
@@ -2439,7 +2447,8 @@ alone retains its accessible name and a tooltip. Project sections pass
 what folds into the "…" menu. Use `SectionIcon` and the trigger's
 `data-face` for styling.
 
-**Developer tabs belong to code projects.** Tools and Workspace show by
+**Developer tabs belong to code projects.** Workspace, and the Tools tab's
+Packages, Scripts and Approvals sections, show by
 default only for a codebase (core's `projectHoldsCode`: a code folder, a
 code-category type, a coding type, or a linked repository) and in debug
 mode. The Views tab's Overview shows on every project; its other views show
@@ -2460,12 +2469,16 @@ tab listed the composer's prompt drafts; those no longer list there. An app
 with nothing to keep there (a board game, Just Chat) turns it off in its
 manifest's `tabVisibility`.
 
-**The Connections tab holds what the project reaches outside itself.** Its
-Connections section (the outside sources mirrored in, with the Lookouts that
-act on a camera) and its Toolsets section (the tools every gezel here can
-use) are drawn with the settings-page recipe. It shows for every project,
-like Chat and Settings, because any kind of project can take a mailbox or a
-toolset.
+**The Tools tab holds what the project reaches beyond itself.** Its
+Connections (the outside sources mirrored in), Toolsets (the tools every gezel
+here can use) and Lookouts (what to do when something a connection follows
+shows up, once there is something to follow) come first, then, in a code
+project, Packages, Scripts and Approvals. Every section is drawn with the
+settings-page recipe, and every heading on the page is a section title. The tab shows for every
+project, like Chat and Settings, because any kind of project can take a
+mailbox or a toolset; the Project tabs box "Packages and scripts" turns only
+the code sections on and off. Connections had a tab of its own until
+2026-12, and a place saved there opens Tools.
 
 **Activity lists what happened to the work.** The Overview's Recent activity
 and the History view ask for `audience: 'person'` outside debug mode: project,
@@ -3443,7 +3456,7 @@ reader leads with the title, the original address (opening in the browser),
 checked and changed times, and a synopsis labeled "written from the page";
 **Reading** and **Screenshots** are keys in a tray, never tabs, because the
 same page is re-presented. A link inside a saved page to another saved page
-opens it in place. A website connection's row on the Connections tab
+opens it in place. A website connection's row under Tools → Connections
 carries its status line, Sync now, Edit (in place, from the catalog form),
 Sign in… (or Open browser and Sign out, once signed in) and Remove; signing
 in shows one short instruction — check the address bar, sign in, come back
@@ -3456,7 +3469,7 @@ site's pages load from are listed in Edit, each with a Forget key.
 computer, so losing the network takes nothing away, and the interface says
 so rather than alarming anyone. A connection that could not reach its
 service reads "Offline since 10:45 AM" (or "Couldn't reach … since …. Trying
-again.") in muted text, never the red error line, and the Connections tab
+again.") in muted text, never the red error line, and the Connections section
 puts one sentence above the list while any connection is offline: everything
 already downloaded is here, and connections catch up on their own. Each row
 still leads with its count, so the person sees what they have. Coming back
@@ -3879,6 +3892,13 @@ With only Help installed, the overview offers **Browse knowledge
 catalogs**. An article's title is shown once, in the reader's header: a first
 `#` heading that repeats it is dropped (`withoutRepeatedTitle`).
 
+**The browser itself is the app kit's.** The panes, topic tree, document list
+and reader are `KnowledgeCatalogViewer`, which apps beside Gezel use for their
+own help ([0041](decisions/0041-catalog-viewer-in-app-kit.md)). `knowledge.css`
+hands it Gezel's tokens. Change how it works in `packages/app-kit`, and what
+only Gezel has (marks, media, citations) in `KnowledgeView`. **All documents**
+heads the topic tree, so there is always a way back from a topic.
+
 **Catalog management opens over the Knowledge browser, not in Settings.** The
 rail's add key opens `KnowledgeCatalogsDialog`, which hosts the same
 `KnowledgeCatalogManager` that Settings → Knowledge shows. Changing what is on
@@ -3892,7 +3912,7 @@ either edge comes within reach, so the list can open in the middle and still
 scroll to both ends. It opens on the article being read (returning to the
 view, or to the list on a narrow screen, lands where the person was) and on
 the top of a topic they just picked. An alphabetical listing longer than a
-page gets `.knowledge-letter-index` down its left edge: `#` then A–Z as plain
+page gets `.gk-viewer-letters` down its left edge: `#` then A–Z as plain
 `--text-2xs` letters, not keys, since it is a ruler rather than a choice.
 The column's header and the index stay put; only the list moves. A letter
 with nothing under it stays in place, dimmed, so the ruler keeps its shape,

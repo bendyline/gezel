@@ -68,7 +68,7 @@ test('a docs link opens the Handboek article in Knowledge', async () => {
   await openUrl('gezel://docs/model-scorecard');
   const view = page.getByTestId('knowledge-view');
   await expect(view).toBeVisible({ timeout: 30_000 });
-  await expect(view.locator('.knowledge-reader-header h2')).toContainText(/scorecard/i, {
+  await expect(view.locator('.gk-viewer-title')).toContainText(/scorecard/i, {
     timeout: 30_000,
   });
 });

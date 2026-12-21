@@ -738,6 +738,33 @@ below". Each model's band is its place in the published field. The command
 refuses a re-run whose judge, fixtures, prompt date, launch context, machine or
 pack line (`major.minor`) differs from the published round's.
 
+## liniebench: security review for Linie
+
+How well models find security flaws in code, asked the way Linie asks, and which
+way of asking works best. Linie's pack (`../linie/packages/bench`) holds the
+cases, their answer keys and the ways to review (arms). There is no judge.
+[0042](../docs/decisions/0042-liniebench-in-the-eval-harness.md) says why, and
+Linie's `docs/liniebench.md` describes the cases.
+
+```bash
+# In Linie: build the pack once, and after every pull
+pnpm build
+
+# Here
+pnpm eval:liniebench --run-id my-round --models qwen4-35b-a3b-q4,claude-opus-5-5 --allow-download
+pnpm eval:liniebench --run-id my-round --models qwen4-35b-a3b-q4 --arms product,bundles --fixtures dev
+```
+
+Without `--fixtures` it uses the official cases. `--fixtures dev` uses the ones
+for tuning, and a folder the private holdout. `--tags quick` is the short run.
+Local models run as often as the pack asks, references once. The same id
+continues a round and can add models or arms; a changed pack is refused.
+
+`runs/liniebench-<id>/report.md` has the score of each model and arm with its
+95% range, and each arm against `product`, case by case. A frontier reference
+also shows errors in the cases: read what it reports in a fixed version before
+calling it a false alarm.
+
 ## The in-app runner (Settings → Benchmarks)
 
 The app runs this same harness; it does not have its own copy of any scenario,

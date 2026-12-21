@@ -8,7 +8,10 @@ import json
 import os
 import struct
 import sys
+import threading
+import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -205,6 +208,50 @@ def test_image_parts():
         pass
     else:
         raise AssertionError("more than MAX_IMAGES images must be refused")
+
+
+class LazyGrammarEngine:
+    """Builds its grammar compiler on first use, as oMLX does, and answers
+    None to anyone who asks while it builds."""
+
+    def __init__(self) -> None:
+        self._compiler = None
+        self._attempted = False
+        self.builds = 0
+        self.building = threading.Event()
+
+    @property
+    def grammar_compiler(self):
+        if self._compiler is not None:
+            return self._compiler
+        if self._attempted:
+            return None
+        self._attempted = True
+        self.builds += 1
+        self.building.set()
+        time.sleep(0.05)
+        self._compiler = object()
+        return self._compiler
+
+
+def test_grammar_compiler_waits_for_its_build():
+    # Asked straight, a request during the build gets none.
+    engine = LazyGrammarEngine()
+    first = threading.Thread(target=lambda: engine.grammar_compiler)
+    first.start()
+    engine.building.wait()
+    assert engine.grammar_compiler is None
+    first.join()
+
+    # Through the helper, every request gets the one compiler, built once.
+    engine = LazyGrammarEngine()
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        got = list(pool.map(lambda _: protocol.grammar_compiler(engine), range(6)))
+    assert got[0] is not None
+    assert all(compiler is got[0] for compiler in got)
+    assert engine.builds == 1
+    # An engine without grammar support stays without.
+    assert protocol.grammar_compiler(SimpleNamespace()) is None
 
 
 if __name__ == "__main__":

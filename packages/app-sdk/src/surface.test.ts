@@ -83,6 +83,7 @@ describe('published surface', () => {
         'GezelTurnError',
         'connectOrHost',
         'hostedGezelHome',
+        'readAiActivity',
         'registerAppTools',
         'createDesktopEmbedding',
         'connectDesktopEmbedding',

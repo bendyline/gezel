@@ -25,6 +25,7 @@ import {
   nearbyPathMatches,
   readArtifactText,
   reanchorText,
+  scriptRunText,
   sliceWorkspaceText,
   stepCheckedArtifactPaths,
   stepCompletionMode,
@@ -40,6 +41,30 @@ function ok(result: ReturnType<typeof sliceWorkspaceText>): WorkspaceReadFileSuc
   if (result.status !== 'ok') throw new Error(`expected ok, got ${result.code}: ${result.error}`);
   return result;
 }
+
+describe('scriptRunText', () => {
+  it('names the SDK entry point a failed run imported from wrongly', () => {
+    const { text, isError } = scriptRunText({
+      runId: 'r1',
+      status: 'error',
+      error:
+        "SyntaxError: The requested module '@bendyline/gezel-sdk/checks' does not provide an export named 'defineScript'",
+      callsSummary: [],
+    });
+    expect(isError).toBe(true);
+    expect(text).toContain('`defineScript` is exported from "@bendyline/gezel-sdk"');
+  });
+
+  it('leaves other failures as they were', () => {
+    const { text } = scriptRunText({
+      runId: 'r1',
+      status: 'error',
+      error: 'ReferenceError: x is not defined',
+      callsSummary: [],
+    });
+    expect(text).toBe('ReferenceError: x is not defined');
+  });
+});
 
 describe('toolErrorText', () => {
   it('prefixes the code and appends retryability and the next step only when given', () => {

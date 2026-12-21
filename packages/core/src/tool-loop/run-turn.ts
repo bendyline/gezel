@@ -35,6 +35,7 @@ import {
   toolConductNote,
 } from './listing.js';
 import { createChatProgressReporter } from './progress.js';
+import { ReplyPrinter, visibleReply } from './visible-reply.js';
 
 const log = createLogger('tool-loop');
 
@@ -233,8 +234,13 @@ async function runPrepared(
     });
   };
   const emit = turn.emit;
+  // An app shows `delta` as the reply, so it gets the reply without the tool
+  // calls a local model may write into its text. `streamed` and the transcript
+  // keep what the model wrote.
+  const reply = new ReplyPrinter((content) => emit({ type: 'delta', content }));
   // The window fills as tool results land, so a reading follows each one.
   toolEvents.emit = (event) => {
+    if (event.type === 'tool.started') reply.toolCalled();
     emit(event);
     if (event.type === 'tool.finished') reportContext();
   };
@@ -243,12 +249,15 @@ async function runPrepared(
     session.onDelta((chunk) => {
       streamed += chunk;
       progress.activity('generating');
-      emit({ type: 'delta', content: chunk });
+      reply.push(chunk);
     }),
     session.onUsage((value) => {
       usage = value;
     }),
-    session.onReasoningDelta?.(() => progress.activity('reasoning')),
+    session.onReasoningDelta?.((chunk) => {
+      progress.activity('reasoning');
+      if (chunk) emit({ type: 'reasoning', content: chunk });
+    }),
     session.onEnginePhase?.((event) => progress.engine(event)),
     session.onWarning?.((message) => emit({ type: 'notice', code: 'engine_warning', message })),
   ];
@@ -276,10 +285,11 @@ async function runPrepared(
       queue: { lane: 'interactive', ...engine.send?.queue, signal: turn.signal },
     });
     progress.flush();
+    reply.finish(text);
     const finishReason: AppTurnFinishReason =
       executor.turnEnd ?? (session.lastTurnFinish?.reason === 'length' ? 'length' : 'stop');
     return {
-      text,
+      text: visibleReply(text, false),
       finishReason,
       usage: usageOf(usage),
       append: appended(text, true),
@@ -289,7 +299,8 @@ async function runPrepared(
     const message = error instanceof Error ? error.message : String(error);
     if (turn.signal.aborted || isTurnCancelledMessage(message)) {
       return {
-        text: streamed,
+        // What was shown: a call cut off mid-way is not part of the reply.
+        text: reply.shown,
         finishReason: 'cancelled',
         usage: usageOf(usage),
         append: appended(streamed, false),

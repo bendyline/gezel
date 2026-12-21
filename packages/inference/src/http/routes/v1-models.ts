@@ -4,13 +4,19 @@ import {
   docbenchScoreFor,
   estimateManifestKvBytes,
   externalGezelModelId,
+  isImportedChatModel,
   isRecommendedModel,
-  llamaCppBackendExclusion,
   localContextFloorTokens,
+  modelRunsOnThisComputer,
   rateModelsForDevice,
   resolveDistributionProfile,
 } from '@bendyline/gezel';
-import { APP_TURN_MAX_TOOLS, type AppModel } from '@bendyline/gezel/app-models';
+import {
+  APP_TURN_MAX_TOOLS,
+  type AppModel,
+  type AppModelBuild,
+  type AppModelDownload,
+} from '@bendyline/gezel/app-models';
 
 /**
  * A manifest's docbench result for the engine an entry runs on, in the shape
@@ -33,10 +39,11 @@ function withDocbench(manifest: ChatModelManifest, engine: string): Pick<AppMode
   const docbench = docbenchEntry(manifest, engine);
   return docbench ? { docbench } : {};
 }
-import { resolveOnDeviceProvider } from '@bendyline/gezel/native';
 import { Hono } from 'hono';
-import { currentLlamaCppBackend } from '../../providers/llama-cpp/backend-health.js';
-import { CapacityBroker } from '../../providers/native/capacity-broker.js';
+import { KnownEnsureError, type ModelDownload, type ModelOnDisk } from '../../models/ensure.js';
+import { CapacityBroker, EngineBusyError } from '../../providers/native/capacity-broker.js';
+import type { AddedModel, TextClis } from '../../providers/text-cli/text-clis.js';
+import { TEXT_CLI_COMPANIES, isTextCliName } from '../../providers/text-cli/types.js';
 import type { ProviderName } from '../../providers/types.js';
 import { type MemoryProfile, detectMemoryProfileCached } from '../../system/memory.js';
 import type { InferenceContext as ServiceContext } from '../inference-context.js';
@@ -44,6 +51,14 @@ import { appleSystemModel } from '../openai-compat/apple-model.js';
 import { servesCallerOwnedTurns } from '../openai-compat/caller-providers.js';
 import { resolveFallbackGezelId } from '../openai-compat/chat-target.js';
 import { TOOL_LOOP_PROVIDERS } from '../openai-compat/tool-loop-providers.js';
+import {
+  type CatalogBackend,
+  type CatalogBuild,
+  catalogBuilds,
+  catalogFacts,
+  defaultBuild,
+  thisBuildHost,
+} from './model-builds.js';
 
 /**
  * `/v1/models` — OpenAI-compatible model directory aggregated across
@@ -126,11 +141,48 @@ interface V1ModelsRouteOptions {
    * Defaults to the cached probe `/api/system/memory` reads.
    */
   memoryProfile?: () => Promise<MemoryProfile>;
+  /**
+   * For a host that belongs to the app calling it: the app may remove models.
+   * Never on the person's own Gezel, whose models are not an app's to delete.
+   */
+  manage?: {
+    /** Let go of a model's files before they are deleted. Throws while it answers. */
+    unload(provider: CatalogBackend, model: string): Promise<void>;
+  };
+  /**
+   * Models of the command lines that the person added (ADR 0047). They are
+   * listed without starting anything.
+   */
+  commandLines?: Pick<TextClis, 'added' | 'remove'>;
 }
 
-type CatalogBackend = 'llama-cpp' | 'mlx' | 'ds4';
-
 type OpenAIModelEntry = AppModel;
+
+function commandLineEntry(model: AddedModel, created: number, canManage: boolean): AppModel {
+  return {
+    id: `${model.cli}:${model.id}`,
+    object: 'model',
+    created,
+    owned_by: model.cli,
+    name: model.name,
+    availability: 'available',
+    locality: 'network',
+    preparation: 'none',
+    source: 'cli',
+    engine: model.cli,
+    runs_on: 'cloud',
+    company: TEXT_CLI_COMPANIES[model.cli],
+    ...(model.contextWindow ? { context_window: model.contextWindow } : {}),
+    capabilities: {
+      text: true,
+      tools: false,
+      structuredOutput: true,
+      images: false,
+      foregroundOnly: false,
+    },
+    ...(canManage ? { removable: true } : {}),
+  };
+}
 
 /**
  * Engines that enforce `response_format` with a grammar: llama-server's
@@ -206,25 +258,6 @@ async function launchWindow(
   return window;
 }
 
-function catalogBackend(manifest: ChatModelManifest): CatalogBackend | null {
-  // ds4 has no portable fallback: `discoverNativeBinaries` stamps its binary
-  // only where a build for this host is on disk, which is the gate the
-  // Settings availability check reads too. Windows has none.
-  const ds4 = manifest.ds4 && process.env.GEZEL_DS4_SERVER_BIN ? 'ds4' : null;
-  // Store hosts have no provisioned Python runtime. Only advertise models
-  // backed by bundled native engines until a frozen MLX runtime ships.
-  const store = resolveDistributionProfile().pythonProvisioning === 'frozen-only';
-  const llamaCpp =
-    manifest.llamaCpp && !llamaCppBackendExclusion(manifest.llamaCpp, currentLlamaCppBackend());
-  if (store) return llamaCpp ? 'llama-cpp' : ds4;
-  const preferred = resolveOnDeviceProvider(process.platform, process.arch);
-  if (preferred === 'mlx' && manifest.mlx && !manifest.mlx.disabledReason) return 'mlx';
-  if (preferred === 'llama-cpp' && llamaCpp) return 'llama-cpp';
-  if (llamaCpp) return 'llama-cpp';
-  if (manifest.mlx && !manifest.mlx.disabledReason && process.platform === 'darwin') return 'mlx';
-  return ds4;
-}
-
 /**
  * What loading a catalog model would hold, priced as the capacity broker
  * prices it: the catalog's measured pin when it has one, else the engine's
@@ -232,7 +265,7 @@ function catalogBackend(manifest: ChatModelManifest): CatalogBackend | null {
  * figure already bounds its streamed working set, so it takes no extra KV.
  */
 function footprintBytes(
-  { manifest, provider, source }: DownloadCandidate,
+  { manifest, provider, source }: Omit<DownloadCandidate, 'entry'>,
   memory: MemoryProfile,
 ): number {
   const mmprojBytes = provider === 'llama-cpp' ? manifest.llamaCpp?.mmproj?.sizeBytes : undefined;
@@ -277,12 +310,72 @@ function recoDevice(memory: MemoryProfile): RecoDevice {
   };
 }
 
+function isCatalogBackend(provider: string): provider is CatalogBackend {
+  return provider === 'llama-cpp' || provider === 'mlx' || provider === 'ds4';
+}
+
 interface DownloadCandidate {
   entry: OpenAIModelEntry;
   manifest: ChatModelManifest;
   provider: CatalogBackend;
   /** The engine block this entry would download. */
-  source: { approxSizeBytes: number; residentBytes?: number; quantization?: string };
+  source: CatalogBuild['source'];
+}
+
+/** The memory a build needs, in the shape the rating takes. */
+function rateable(candidate: Omit<DownloadCandidate, 'entry'>, id: string, memory: MemoryProfile) {
+  const { manifest, source, provider } = candidate;
+  const docbench = docbenchScoreFor(manifest, provider);
+  return {
+    id,
+    residentBytes: footprintBytes(candidate, memory),
+    tags: manifest.tags,
+    supportsTools: manifest.supportsTools,
+    ...(manifest.recoScore !== undefined ? { recoScore: manifest.recoScore } : {}),
+    ...(manifest.licenseClass ? { licenseClass: manifest.licenseClass } : {}),
+    ...(source.quantization ? { quantization: source.quantization } : {}),
+    ...(docbench !== undefined ? { docbench } : {}),
+  };
+}
+
+/** Each engine's weights for a model, with how they fit this machine where that is known. */
+function describeBuilds(
+  manifest: ChatModelManifest,
+  builds: readonly CatalogBuild[],
+  memory: MemoryProfile | null,
+): AppModelBuild[] {
+  const idOf = ({ engine }: CatalogBuild) => `${engine}:${manifest.id}`;
+  const ratings = memory
+    ? rateModelsForDevice(
+        builds.map((build) =>
+          rateable({ manifest, provider: build.engine, source: build.source }, idOf(build), memory),
+        ),
+        recoDevice(memory),
+      )
+    : [];
+  return builds.map((build) => {
+    const fit = ratings.find(({ id }) => id === idOf(build))?.fit;
+    const { quantization, approxSizeBytes } = build.source;
+    return {
+      id: idOf(build),
+      engine: build.engine,
+      ...(quantization ? { quantization: quantization.slice(0, 64) } : {}),
+      ...(approxSizeBytes ? { download_bytes: approxSizeBytes } : {}),
+      ...(fit ? { fit: { tier: fit.tier, label: fit.label, detail: fit.detail } } : {}),
+      usable: build.unusable === null,
+      ...(build.unusable ? { unusable_reason: build.unusable } : {}),
+    };
+  });
+}
+
+function describeDownload(download: ModelDownload, size: number | undefined): AppModelDownload {
+  const total = download.totalBytes ?? size;
+  return {
+    state: download.state,
+    bytes_written: download.bytesWritten,
+    ...(total ? { total_bytes: total } : {}),
+    ...(download.jobId ? { job_id: download.jobId } : {}),
+  };
 }
 
 /** Curated order, for when this machine's memory could not be read. */
@@ -304,62 +397,58 @@ async function downloadableCatalogEntries(
   items: Awaited<ReturnType<ServiceContext['catalog']['list']>>,
   created: number,
   existingIds: ReadonlySet<string>,
-  memoryProfile: () => Promise<MemoryProfile>,
+  memory: MemoryProfile | null,
   toolLoop: (provider: ProviderName) => boolean,
+  downloads: ReadonlyMap<string, ModelDownload>,
 ): Promise<OpenAIModelEntry[]> {
+  const host = thisBuildHost();
+  /** Builds somebody chose over the default one. Listed, but not rated against other models. */
+  const chosen: OpenAIModelEntry[] = [];
   const candidates = items.flatMap<DownloadCandidate>((item) => {
     const manifest = item.manifest;
     if (manifest.kind !== 'chat-model') return [];
-    const provider = catalogBackend(manifest);
-    const source =
-      provider === 'mlx' ? manifest.mlx : provider === 'ds4' ? manifest.ds4 : manifest.llamaCpp;
-    if (!provider || !source) return [];
-    const id = `${provider}:${manifest.id}`;
-    if (existingIds.has(id)) return [];
-    return [
-      {
-        manifest,
-        provider,
-        source,
-        entry: {
-          id,
-          object: 'model',
-          created,
-          owned_by: provider,
-          name: manifest.name,
-          availability: 'download-required',
-          preparation: 'app-download',
-          reason_code: 'model_download_required',
-          recovery_actions: ['prepare'],
-          locality: 'on-device',
-          download_bytes: manifest.approxSizeBytes,
-          ...(manifest.contextWindow ? { context_window: manifest.contextWindow } : {}),
-          capabilities: catalogCapabilities(manifest, provider),
-          ...(toolLoop(provider) ? { tool_loop: LOCAL_TOOL_LOOP } : {}),
-          ...withDocbench(manifest, provider),
-        },
-      },
-    ];
+    const all = catalogBuilds(manifest, host);
+    const suggested = defaultBuild(all, host);
+    const builds = describeBuilds(manifest, all, memory);
+    return all.flatMap<DownloadCandidate>(({ engine: provider, source }) => {
+      const id = `${provider}:${manifest.id}`;
+      const download = downloads.get(id);
+      const isSuggested = provider === suggested?.engine;
+      if (existingIds.has(id) || !(isSuggested || download)) return [];
+      const bytes = source.approxSizeBytes ?? manifest.approxSizeBytes;
+      const entry: OpenAIModelEntry = {
+        id,
+        object: 'model',
+        created,
+        owned_by: provider,
+        name: manifest.name,
+        availability: download && download.state !== 'paused' ? 'downloading' : 'download-required',
+        preparation: 'app-download',
+        reason_code: 'model_download_required',
+        recovery_actions: ['prepare'],
+        locality: 'on-device',
+        download_bytes: bytes,
+        ...(manifest.contextWindow ? { context_window: manifest.contextWindow } : {}),
+        capabilities: catalogCapabilities(manifest, provider),
+        ...(toolLoop(provider) ? { tool_loop: LOCAL_TOOL_LOOP } : {}),
+        ...withDocbench(manifest, provider),
+        ...catalogFacts(manifest),
+        runs_on: 'this-computer',
+        engine: provider,
+        ...(source.quantization ? { quantization: source.quantization.slice(0, 64) } : {}),
+        builds,
+        ...(download ? { download: describeDownload(download, bytes) } : {}),
+      };
+      if (isSuggested) return [{ manifest, provider, source, entry }];
+      const fit = builds.find((build) => build.id === id)?.fit;
+      chosen.push({ ...entry, ...(fit ? { fit } : {}) });
+      return [];
+    });
   });
-  if (candidates.length === 0) return [];
+  if (candidates.length === 0) return chosen;
+  if (!memory) return [...chosen, ...candidates.sort(byCuratedScore).map(({ entry }) => entry)];
 
-  const memory = await memoryProfile().catch(() => null);
-  if (!memory) return candidates.sort(byCuratedScore).map(({ entry }) => entry);
-
-  const rated = candidates.map((candidate) => {
-    const { entry, manifest, source, provider } = candidate;
-    const docbench = docbenchScoreFor(manifest, provider);
-    return {
-      id: entry.id,
-      residentBytes: footprintBytes(candidate, memory),
-      tags: manifest.tags,
-      supportsTools: manifest.supportsTools,
-      ...(manifest.recoScore !== undefined ? { recoScore: manifest.recoScore } : {}),
-      ...(manifest.licenseClass ? { licenseClass: manifest.licenseClass } : {}),
-      ...(source.quantization ? { quantization: source.quantization } : {}),
-      ...(docbench !== undefined ? { docbench } : {}),
-    };
-  });
+  const rated = candidates.map((candidate) => rateable(candidate, candidate.entry.id, memory));
   const entries = new Map(candidates.map(({ entry }) => [entry.id, entry]));
   const device = recoDevice(memory);
   // A second ranking, for document work, only when anything is measured:
@@ -372,7 +461,7 @@ async function downloadableCatalogEntries(
         ]),
       )
     : null;
-  return rateModelsForDevice(rated, device).flatMap((rating) => {
+  const suggestions = rateModelsForDevice(rated, device).flatMap((rating) => {
     const entry = entries.get(rating.id);
     if (!entry) return [];
     const docbenchRecommendation = forDocuments?.get(rating.id);
@@ -385,6 +474,54 @@ async function downloadableCatalogEntries(
       },
     ];
   });
+  return [...chosen, ...suggestions];
+}
+
+/** Where an entry's model comes from and runs, so no app has to read that off its id. */
+function origin(
+  provider: ProviderName,
+  model: string,
+  config: { ollamaBaseUrl?: string } | null,
+): Pick<AppModel, 'source' | 'runs_on' | 'engine'> {
+  if (provider === 'llama-cpp' || provider === 'mlx' || provider === 'ds4')
+    return { source: 'catalog', runs_on: 'this-computer', engine: provider };
+  if (provider === 'ollama') {
+    const ollamaBaseUrl = config?.ollamaBaseUrl;
+    const isHere = modelRunsOnThisComputer(provider, model, ollamaBaseUrl ? { ollamaBaseUrl } : {});
+    // A hosted Ollama model answers from its servers, through a local address.
+    const isHosted =
+      !isHere &&
+      modelRunsOnThisComputer(provider, undefined, ollamaBaseUrl ? { ollamaBaseUrl } : {});
+    return {
+      source: 'server',
+      runs_on: isHere ? 'this-computer' : isHosted ? 'cloud' : 'local-network',
+    };
+  }
+  return { source: 'account', runs_on: 'cloud' };
+}
+
+/** What is known of an installed model beyond what its engine lists. */
+function installedFacts(
+  id: string,
+  manifest: ChatModelManifest | undefined,
+  onDisk: ModelOnDisk | undefined,
+  memory: MemoryProfile | null,
+  canManage: boolean,
+): Partial<AppModel> {
+  return {
+    ...(manifest ? catalogFacts(manifest) : {}),
+    ...(manifest && !isImportedChatModel(manifest)
+      ? { builds: describeBuilds(manifest, catalogBuilds(manifest), memory) }
+      : {}),
+    ...(onDisk
+      ? {
+          size_bytes: onDisk.sizeBytes,
+          shared: onDisk.shared,
+          ...(onDisk.quantization ? { quantization: onDisk.quantization.slice(0, 64) } : {}),
+          ...(canManage ? { removable: !onDisk.shared } : {}),
+        }
+      : {}),
+  };
 }
 
 /**
@@ -457,6 +594,13 @@ async function buildModelEntries(
       servesCallerOwnedTurns(provider) &&
       providerListable(provider, config, gezels),
   );
+  const [memory, onDisk, downloads] = await Promise.all([
+    (options.memoryProfile ?? (() => detectMemoryProfileCached()))().catch(() => null),
+    ctx.ensureModel.installed().catch(() => []),
+    ctx.ensureModel.downloads().catch(() => []),
+  ]);
+  const files = new Map(onDisk.map((model) => [model.modelId, model]));
+  const canManage = options.manage !== undefined;
   const buckets = await Promise.all(
     providers.map(async (provider) => {
       try {
@@ -474,7 +618,7 @@ async function buildModelEntries(
           // moment it finished downloading. The catalog's name, not the
           // provider's: a provider decorates its own with size and context.
           ...(manifests.has(m.id) ? { name: manifests.get(m.id)!.name } : {}),
-          ...(provider === 'llama-cpp' || provider === 'mlx' || provider === 'ds4'
+          ...(isCatalogBackend(provider)
             ? {
                 availability: 'available' as const,
                 locality: 'on-device' as const,
@@ -489,6 +633,16 @@ async function buildModelEntries(
             ? { capabilities: catalogCapabilities(manifests.get(m.id)!, provider) }
             : {}),
           ...(manifests.has(m.id) ? withDocbench(manifests.get(m.id)!, provider) : {}),
+          ...origin(provider, m.id, config),
+          ...(isCatalogBackend(provider)
+            ? installedFacts(
+                `${provider}:${m.id}`,
+                manifests.get(m.id),
+                files.get(`${provider}:${m.id}`),
+                memory,
+                canManage,
+              )
+            : {}),
         }));
       } catch {
         // Provider not configured / not available on this host —
@@ -503,11 +657,15 @@ async function buildModelEntries(
     catalogItems,
     created,
     existingIds,
-    options.memoryProfile ?? (() => detectMemoryProfileCached()),
+    memory,
     (provider) => servesToolLoop(ctx, provider),
+    new Map(downloads.map((download) => [download.modelId, download])),
   );
   const apple = await appleSystemModel(created);
-  return [...gezelEntries, ...apple, ...availableEntries, ...downloadable];
+  const commandLines = ((await options.commandLines?.added()) ?? []).map((model) =>
+    commandLineEntry(model, created, canManage),
+  );
+  return [...gezelEntries, ...apple, ...availableEntries, ...commandLines, ...downloadable];
 }
 
 export function v1ModelsRoutes(ctx: ServiceContext, options: V1ModelsRouteOptions = {}): Hono {
@@ -540,6 +698,32 @@ export function v1ModelsRoutes(ctx: ServiceContext, options: V1ModelsRouteOption
     }
     return c.json(found);
   });
+
+  const { manage } = options;
+  if (manage) {
+    app.delete('/:id{.+}', async (c) => {
+      const id = c.req.param('id');
+      const failed = (status: 400 | 404 | 409, code: string, message: string) =>
+        c.json({ error: { message, type: 'invalid_request_error', code } }, status);
+      const [provider = '', ...rest] = id.split(':');
+      const model = rest.join(':');
+      if (isTextCliName(provider) && (await options.commandLines?.remove(provider, model)))
+        return c.body(null, 204);
+      if (!isCatalogBackend(provider) || !model)
+        return failed(404, 'unknown_model', `"${id}" is not a model Gezel keeps files for.`);
+      try {
+        await manage.unload(provider, model);
+        await ctx.ensureModel.remove(id);
+      } catch (error) {
+        if (error instanceof EngineBusyError)
+          return failed(409, 'model_busy', 'This model is answering. Try again when it is done.');
+        if (error instanceof KnownEnsureError)
+          return failed(error.code === 'unknown_model' ? 404 : 409, error.code, error.message);
+        throw error;
+      }
+      return c.body(null, 204);
+    });
+  }
 
   return app;
 }

@@ -1,6 +1,8 @@
 import { resetAppleStatusCache } from '@bendyline/gezel-inference/internal/http/openai-compat/apple-model';
 import { v1ModelsRoutes } from '@bendyline/gezel-inference/internal/http/routes/v1-models';
 import { appleFoundationModelsStatus } from '@bendyline/gezel-inference/internal/providers/apple-foundation-models/status';
+import { EngineBusyError } from '@bendyline/gezel-inference/internal/providers/native/capacity-broker';
+import { AppModelListSchema } from '@bendyline/gezel/app-models';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceContext } from '../context.js';
 vi.mock('@bendyline/gezel-inference/internal/providers/apple-foundation-models/status', () => ({
@@ -37,6 +39,7 @@ function modelContext(): ServiceContext {
           ? [{ id: 'installed-model', contextWindow: 16_384, supportsReasoning: false }]
           : [],
     },
+    ensureModel: { installed: async () => [], downloads: async () => [] },
     catalog: {
       list: async () => [
         {
@@ -382,6 +385,147 @@ describe('GET /v1/models catalog metadata', () => {
     // The chat routes refuse them: they run their own tools on this computer.
     expect(providers).not.toContain('anthropic-cli');
     expect(providers).not.toContain('codex-cli');
+  });
+});
+
+describe('what an app needs to manage models', () => {
+  const list = async (ctx: ServiceContext, options = {}) => {
+    const response = await v1ModelsRoutes(ctx, { localOnly: true, ...options }).request(
+      'http://x/',
+    );
+    const { data } = AppModelListSchema.parse(await response.json());
+    return new Map(data.map((entry) => [entry.id, entry]));
+  };
+  const twoEngines = () => {
+    const ctx = modelContext();
+    const list = ctx.catalog.list;
+    ctx.catalog.list = (async () => {
+      const [item] = await list('chat-model');
+      const manifest = {
+        ...item!.manifest,
+        upstream: 'https://huggingface.co/gezel/Small-Writer',
+        licenseShortName: 'MIT',
+        llamaCpp: { approxSizeBytes: 11, quantization: 'Q4_K_M' },
+        ds4: { approxSizeBytes: 22 },
+      };
+      return [{ ...item, manifest }];
+    }) as typeof list;
+    return ctx;
+  };
+
+  it('says where a model runs and lists its builds, so no id has to be read', async () => {
+    const entry = (await list(twoEngines())).get('llama-cpp:small-writer');
+    expect(entry).toMatchObject({
+      source: 'catalog',
+      runs_on: 'this-computer',
+      engine: 'llama-cpp',
+      group: 'gezel/small-writer@4b',
+      license: 'MIT',
+      quantization: 'Q4_K_M',
+      // The size of this build, not of whichever one the catalog describes.
+      download_bytes: 11,
+    });
+    expect(entry?.builds?.map(({ id, download_bytes }) => [id, download_bytes])).toEqual([
+      ['llama-cpp:small-writer', 11],
+      ['ds4:small-writer', 22],
+    ]);
+  });
+
+  it('shows a download that runs or stopped, also of a build that is not the suggested one', async () => {
+    const ctx = twoEngines();
+    ctx.ensureModel.downloads = async () => [
+      { modelId: 'llama-cpp:small-writer', state: 'paused', bytesWritten: 4 },
+      {
+        modelId: 'ds4:small-writer',
+        state: 'downloading',
+        bytesWritten: 5,
+        totalBytes: 22,
+        jobId: 'job',
+      },
+    ];
+    const entries = await list(ctx);
+    expect(entries.get('llama-cpp:small-writer')).toMatchObject({
+      availability: 'download-required',
+      download: { state: 'paused', bytes_written: 4, total_bytes: 11 },
+    });
+    expect(entries.get('ds4:small-writer')).toMatchObject({
+      availability: 'downloading',
+      download: { state: 'downloading', bytes_written: 5, total_bytes: 22, job_id: 'job' },
+    });
+  });
+
+  it('offers removal only to the app that owns the host, and never of a shared model', async () => {
+    const ctx = modelContext();
+    ctx.ensureModel.installed = async () => [
+      { modelId: 'llama-cpp:installed-model', sizeBytes: 9, shared: false },
+    ];
+    const remove = vi.fn(async () => {});
+    ctx.ensureModel.remove = remove;
+    expect((await list(ctx)).get('llama-cpp:installed-model')).toMatchObject({ size_bytes: 9 });
+    expect((await list(ctx)).get('llama-cpp:installed-model')).not.toHaveProperty('removable');
+    const path = 'http://x/llama-cpp:installed-model';
+    const refused = await v1ModelsRoutes(ctx).request(path, { method: 'DELETE' });
+    expect(refused.status).toBe(404);
+    expect(remove).not.toHaveBeenCalled();
+
+    const unload = vi.fn(async () => {});
+    const manage = { unload };
+    expect((await list(ctx, { manage })).get('llama-cpp:installed-model')?.removable).toBe(true);
+    const removed = await v1ModelsRoutes(ctx, { manage }).request(path, { method: 'DELETE' });
+    expect(removed.status).toBe(204);
+    expect(unload).toHaveBeenCalledWith('llama-cpp', 'installed-model');
+    expect(remove).toHaveBeenCalledWith('llama-cpp:installed-model');
+
+    ctx.ensureModel.installed = async () => [
+      { modelId: 'llama-cpp:installed-model', sizeBytes: 9, shared: true },
+    ];
+    expect((await list(ctx, { manage })).get('llama-cpp:installed-model')).toMatchObject({
+      removable: false,
+      shared: true,
+    });
+  });
+
+  it('keeps a model that is answering', async () => {
+    const ctx = modelContext();
+    ctx.ensureModel.remove = vi.fn();
+    const manage = { unload: () => Promise.reject(new EngineBusyError('busy')) };
+    const response = await v1ModelsRoutes(ctx, { manage }).request('http://x/llama-cpp:m', {
+      method: 'DELETE',
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: { code: 'model_busy' } });
+    expect(ctx.ensureModel.remove).not.toHaveBeenCalled();
+  });
+
+  it('tells hosted models from local ones, also behind Ollama', async () => {
+    const ctx = modelContext();
+    ctx.store.readConfig = (async () => ({
+      ollamaBaseUrl: 'http://127.0.0.1:11434',
+    })) as typeof ctx.store.readConfig;
+    ctx.chat.listModelsForProvider = (async (provider: string) =>
+      provider === 'anthropic'
+        ? [{ id: 'claude', name: 'Claude' }]
+        : provider === 'ollama'
+          ? [
+              { id: 'llama3', name: 'l' },
+              { id: 'gpt-oss:120b-cloud', name: 'g' },
+            ]
+          : []) as typeof ctx.chat.listModelsForProvider;
+    const response = await v1ModelsRoutes(ctx).request('http://x/');
+    const { data } = AppModelListSchema.parse(await response.json());
+    const runsOn = new Map(data.map((entry) => [entry.id, entry.runs_on]));
+    expect(runsOn.get('anthropic:claude')).toBe('cloud');
+    expect(runsOn.get('ollama:llama3')).toBe('this-computer');
+    expect(runsOn.get('ollama:gpt-oss:120b-cloud')).toBe('cloud');
+  });
+
+  it('reads a value of a newer Gezel as absent instead of refusing its list', () => {
+    const [entry] = AppModelListSchema.parse({
+      object: 'list',
+      data: [{ id: 'a', object: 'model', created: 0, owned_by: 'b', source: 'satellite' }],
+    }).data;
+    expect(entry).toMatchObject({ id: 'a' });
+    expect(entry?.source).toBeUndefined();
   });
 });
 

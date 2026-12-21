@@ -82,6 +82,46 @@ export {
   workspacePassageUri,
 } from './port/knowledge.js';
 export type {
+  AiCommandLine,
+  AiLibraryBuild,
+  AiLibraryChange,
+  AiLibraryFit,
+  AiLibraryModel,
+  AiLibraryState,
+  AiModelCheck,
+  AiModelReview,
+  AiModelRunsOn,
+  AiModelSource,
+  AiModelTransfer,
+  CommandLineLibrary,
+  ModelImportLibrary,
+  ModelLibrary,
+} from './port/library.js';
+export {
+  parseAiCommandLines,
+  parseAiLibraryChange,
+  parseAiLibraryModels,
+  parseAiModelReview,
+} from './port/library.js';
+export type {
+  AiActivity,
+  AiActivityMemory,
+  AiActivityModel,
+  ReadAiActivity,
+} from './port/activity.js';
+export type {
+  KnowledgeCatalogInfo,
+  KnowledgeCatalogLink,
+  KnowledgeCatalogSource,
+  KnowledgeDocument,
+  KnowledgeDocumentInitial,
+  KnowledgeDocumentPage,
+  KnowledgeDocumentRequest,
+  KnowledgeDocumentSummary,
+  KnowledgeSearchHit,
+  KnowledgeTopic,
+} from './port/catalog-source.js';
+export type {
   AiChatCompletion,
   AiChatEvent,
   AiChatHandle,

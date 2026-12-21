@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ResolvedModelProfile } from '../../model-profile/types.js';
 import type { LLMSession } from '../types.js';
 import { MlxProvider } from './provider.js';
+import { describeMissingRequiredToolArgs } from './tool-call-protocol.js';
 
 const profile = {
   catalogId: 'qwen-test',
@@ -111,5 +112,33 @@ describe('MLX required-field refusal', () => {
     );
     expect(feedback).toContain('Missing required fields: scope');
     expect(execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('says what the refused call carried, and where a nested field went', async () => {
+    const { execute, feedback } = await exercise({
+      content: 'lookup_record({"filter":{"query":"invoice"}})',
+    });
+    expect(feedback).toContain('missing required fields: query');
+    expect(feedback).toContain("This call's top-level arguments were: filter.");
+    expect(feedback).toContain(
+      '`query` is inside `filter`; it belongs at the top level, beside it.',
+    );
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('words the refusal the way Gemma 4 26B needed it (Qualla media review)', () => {
+    expect(
+      describeMissingRequiredToolArgs('write_artifact', ['path'], {
+        jsonContent: { binding: 'b', path: 'out.json', units: [] },
+      }),
+    ).toBe(
+      'ERROR: write_artifact was not executed because its arguments are missing required fields: path. ' +
+        "This call's top-level arguments were: jsonContent. " +
+        '`path` is inside `jsonContent`; it belongs at the top level, beside it. ' +
+        'Retry the call with all declared required fields.',
+    );
+    expect(describeMissingRequiredToolArgs('read_artifact', ['path'], {})).toContain(
+      'top-level arguments were: none.',
+    );
   });
 });

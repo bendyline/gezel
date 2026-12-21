@@ -323,17 +323,17 @@ test.describe('Knowledge catalogs', () => {
     // Anchored: a topic with a nested shelf also has an "Expand Joinery" toggle.
     const joinery = page.getByRole('button', { name: /^Joinery/ });
     await expect(joinery).toBeVisible();
-    await expect(joinery.locator('.knowledge-topic-count')).toHaveText('2');
+    await expect(joinery.locator('.gk-viewer-count')).toHaveText('2');
     await joinery.click();
-    await expect(page.locator('.knowledge-doc-row .knowledge-doc-title')).toHaveText([
+    await expect(page.locator('.gk-viewer-row-title')).toHaveText([
       'Half-Blind Dovetails',
       'Dovetail Joints',
     ]);
     await page.getByRole('button', { name: /Dovetail Joints/ }).click();
-    await expect(page.locator('.knowledge-reader-header h2')).toHaveText('Dovetail Joints', {
+    await expect(page.locator('.gk-viewer-title')).toHaveText('Dovetail Joints', {
       timeout: 10_000,
     });
-    await expect(page.locator('.knowledge-reader-body img[src^="blob:"]')).toBeVisible({
+    await expect(page.locator('.gk-viewer-body img[src^="blob:"]')).toBeVisible({
       timeout: 10_000,
     });
     await expect(page.getByRole('button', { name: 'Copy citation' })).toBeVisible();

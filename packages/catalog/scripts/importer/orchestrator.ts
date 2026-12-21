@@ -2,7 +2,6 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CommunityPolicy } from './community-policy.js';
 import { classify, pickNpmStdioPackage } from './filter.js';
-import { formatPathsViaBiome } from './fs-utils.js';
 import { LicenseResolver, isPermissive } from './license-resolver.js';
 import { mapEntry } from './mapper.js';
 import { NpmMetadataResolver } from './npm-metadata.js';
@@ -160,11 +159,6 @@ export class Orchestrator {
     };
     const rejections: RunSummary['rejections'] = [];
     const integrityViolations: RunSummary['integrityViolations'] = [];
-    // Manifest paths touched this run. Drained through biome's
-    // formatter at the end so the persisted shape (short arrays
-    // inline, etc.) matches what `pnpm lint` expects. Skipped on
-    // `dryRun`, since nothing actually landed on disk.
-    const touchedPaths = new Set<string>();
 
     let highestPublishedAt = watermark.lastUpdatedAt;
     let processed = 0;
@@ -315,14 +309,10 @@ export class Orchestrator {
         switch (outcome.kind) {
           case 'created':
             bump('created');
-            touchedPaths.add(outcome.identityPath);
-            touchedPaths.add(outcome.versionPath);
             if (this.opts.verbose) console.log(`created ${slug} (${server.name})`);
             break;
           case 'updated':
             bump('updated');
-            touchedPaths.add(outcome.identityPath);
-            touchedPaths.add(outcome.versionPath);
             if (this.opts.verbose) console.log(`updated ${slug} (${server.name})`);
             break;
           case 'noop':
@@ -390,16 +380,6 @@ export class Orchestrator {
       if (this.opts.verbose) {
         for (const c of result.candidates) console.log(`trim ${c.slug} ${c.version}`);
       }
-      // Reachable only under `--all-versions --keep-versions=N`, where
-      // the import can write a version retention then removes. One
-      // missing path makes biome exit non-zero, and that step is
-      // failure-tolerant by design — it would drop the *whole* batch
-      // and leave every other manifest unformatted.
-      for (const removed of result.removed) {
-        for (const path of touchedPaths) {
-          if (path.startsWith(`${removed.dir}/`)) touchedPaths.delete(path);
-        }
-      }
     }
 
     const finishedAt = new Date().toISOString();
@@ -437,16 +417,6 @@ export class Orchestrator {
         });
       }
       await writeJson(runLogPath, summary);
-      // Run biome over the manifest paths we touched this turn so the
-      // persisted shape matches `pnpm lint`. JSON.stringify expands
-      // every array vertically, but biome's formatter wants short
-      // arrays inline (e.g. `"envHints": ["FOO"]`). Skipping this
-      // step is what produced 5000+ lint errors in the wild.
-      // Excludes the slug-map and watermark since they live under
-      // `.import-state/` which biome ignores anyway.
-      if (touchedPaths.size > 0) {
-        await formatPathsViaBiome([...touchedPaths]);
-      }
     }
 
     return summary;

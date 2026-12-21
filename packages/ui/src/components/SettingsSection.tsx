@@ -28,17 +28,39 @@ export function SettingsSection({
       className={['gz-settings-section', className].filter(Boolean).join(' ')}
       aria-labelledby={titleId}
     >
-      <header className="gz-settings-section-head">
-        <div className="gz-settings-section-heading">
-          <h3 id={titleId} className="gz-settings-section-title">
-            {title}
-          </h3>
-          {hint && <p className="gz-settings-section-hint">{hint}</p>}
-        </div>
-        {actions && <div className="gz-settings-section-actions">{actions}</div>}
-      </header>
+      <SettingsSectionHead titleId={titleId} title={title} hint={hint} actions={actions} />
       {children && <div className="gz-settings-section-body">{children}</div>}
     </section>
+  );
+}
+
+/**
+ * A section's heading row on its own, for a component that owns its
+ * section's actions (Connections owns Add connection) and is placed inside a
+ * `.gz-settings-section` by its parent. Drawing the heading any other way
+ * left Connections a size below Toolsets on the same page.
+ */
+export function SettingsSectionHead({
+  titleId,
+  title,
+  hint,
+  actions,
+}: {
+  titleId?: string;
+  title: ReactNode;
+  hint?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="gz-settings-section-head">
+      <div className="gz-settings-section-heading">
+        <h3 id={titleId} className="gz-settings-section-title">
+          {title}
+        </h3>
+        {hint && <p className="gz-settings-section-hint">{hint}</p>}
+      </div>
+      {actions && <div className="gz-settings-section-actions">{actions}</div>}
+    </header>
   );
 }
 

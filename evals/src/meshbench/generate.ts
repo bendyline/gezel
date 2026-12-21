@@ -52,7 +52,26 @@ export function parseContestant(id: string): { model: string; arm: string } {
   return { model: id.slice(0, at), arm: id.slice(at + 1) };
 }
 
+/** What differs between the benchmarks that run a pack's arms this way. */
+export interface ArmBenchProfile {
+  /** For log lines and temporary folders. */
+  readonly name: string;
+  readonly launchContext: number;
+  /** Flags the pack takes beside `--arm`. */
+  readonly extraArgs: readonly string[];
+  readonly allowImages: boolean;
+}
+
+const MESHBENCH_PROFILE: ArmBenchProfile = {
+  name: 'meshbench',
+  launchContext: MESHBENCH_LAUNCH_CONTEXT,
+  extraArgs: ['--context', String(MESHBENCH_LAUNCH_CONTEXT), '--split', 'all'],
+  allowImages: true,
+};
+
 export interface GenerateModelOptions {
+  /** Meshbench's own when absent. */
+  readonly profile?: ArmBenchProfile;
   readonly pack: PackCommand;
   readonly modelId: string;
   readonly jobs: readonly ArmJob[];
@@ -95,7 +114,8 @@ async function materializeModel(
       })
     : null;
   if (sourceDir) {
-    options.log(`[meshbench] ${options.modelId}: cloning read-only from ${sourceDir}`);
+    const { name } = options.profile ?? MESHBENCH_PROFILE;
+    options.log(`[${name}] ${options.modelId}: cloning read-only from ${sourceDir}`);
     await cloneModelDirIntoTrial({ sourceDir, trialHome: home, engine, modelId: options.modelId });
     return;
   }
@@ -149,6 +169,7 @@ async function runJobs(
   target: Target,
   log: (line: string) => void,
 ): Promise<ContestantResult[]> {
+  const { extraArgs } = options.profile ?? MESHBENCH_PROFILE;
   const results: ContestantResult[] = [];
   for (const job of options.jobs) {
     const contestant = contestantId(options.modelId, job.arm);
@@ -172,14 +193,7 @@ async function runJobs(
           tasks: [],
           cases,
           outDir: casesDir,
-          extraArgs: [
-            '--arm',
-            job.arm,
-            '--context',
-            String(MESHBENCH_LAUNCH_CONTEXT),
-            '--split',
-            'all',
-          ],
+          extraArgs: ['--arm', job.arm, ...extraArgs],
           stderrPath: join(dir, 'pack.log'),
         });
         await runPackTrial(options.pack, {
@@ -233,17 +247,18 @@ async function runJobs(
 
 /** Every arm job for one model, on one daemon (or one CLI endpoint for a frontier reference). */
 export async function generateModel(options: GenerateModelOptions): Promise<ContestantResult[]> {
-  const log = (line: string) => options.log(`[meshbench] ${options.modelId}: ${line}`);
+  const { name, launchContext, allowImages } = options.profile ?? MESHBENCH_PROFILE;
+  const log = (line: string) => options.log(`[${name}] ${options.modelId}: ${line}`);
   const reference = referenceModel(options.modelId);
   if (reference) {
     const endpoint = await startCliEndpoint({
       modelId: options.modelId,
       reference,
-      contextWindow: MESHBENCH_LAUNCH_CONTEXT,
+      contextWindow: launchContext,
       claudeBin: options.claudeBin ?? 'claude',
       codexBin: options.codexBin ?? 'codex',
       callLog: join(options.runDir, `${options.modelId}.cli-calls.jsonl`),
-      allowImages: true,
+      allowImages,
       timeoutMs: 20 * 60_000,
       log,
     });
@@ -256,7 +271,7 @@ export async function generateModel(options: GenerateModelOptions): Promise<Cont
   }
   const llamaBin = options.llamaBin;
   if (!llamaBin) throw new Error(`no llama-server binary to run ${options.modelId} on`);
-  const home = await mkdtemp(join(tmpdir(), `gezel-meshbench-${options.modelId}-`));
+  const home = await mkdtemp(join(tmpdir(), `gezel-${name}-${options.modelId}-`));
   const catalogVersion = chatModelInstallIdentity(options.modelId, 'llama-cpp')?.catalogVersion;
   try {
     await materializeModel({ ...options, llamaBin }, home);
@@ -265,7 +280,7 @@ export async function generateModel(options: GenerateModelOptions): Promise<Cont
       home,
       provider: 'llama-cpp',
       modelId: options.modelId,
-      launchContext: MESHBENCH_LAUNCH_CONTEXT,
+      launchContext,
       llamaBin,
       daemonLogPath: join(options.runDir, `${options.modelId}.daemon.log`),
       log,

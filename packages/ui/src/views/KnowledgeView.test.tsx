@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockApi } from '../test-utils/mockApi.js';
 
@@ -90,6 +90,10 @@ beforeEach(() => {
   vi.mocked(api.searchKnowledge).mockResolvedValue({ results: [] });
 });
 
+/** Which part a narrow window shows: the topics, the documents or the article. */
+const shownPane = () =>
+  screen.getByTestId('knowledge-view').querySelector<HTMLElement>('.gk-viewer-panes')?.dataset.pane;
+
 describe('KnowledgeView', () => {
   it('renders the catalog TOC and opens a document with provenance', async () => {
     render(<KnowledgeView />);
@@ -125,11 +129,65 @@ describe('KnowledgeView', () => {
       ],
     });
     render(<KnowledgeView />);
-    const box = await screen.findByLabelText('Search knowledge');
+    const box = await screen.findByLabelText('Search this catalog…');
     fireEvent.change(box, { target: { value: 'dovetail' } });
     expect(await screen.findByText('Search results')).toBeInTheDocument();
     await waitFor(() => expect(api.searchKnowledge).toHaveBeenCalled());
     expect(await screen.findByText('Tails and pins interlock…')).toBeInTheDocument();
+  });
+
+  it('opens a photo hit on its photo, and the next article without it', async () => {
+    vi.mocked(api.fetchKnowledgeAsset).mockResolvedValue(new Blob(['webp']));
+    vi.mocked(api.searchKnowledge).mockResolvedValue({
+      results: [
+        {
+          kind: 'knowledge',
+          id: 'knowledge:shop-notes:photo',
+          title: 'Dovetail Joints',
+          snippet: 'Tails laid out',
+          documentId: 'dovetails',
+          catalogId: 'shop-notes',
+          uri: 'knowledge://gezel-tests/shop-notes/dovetails',
+          relevance: 0.8,
+          tier: 'strong',
+          score: 296,
+          media: {
+            modality: 'image',
+            assetPath: 'assets/tails.webp',
+            mimeType: 'image/webp',
+            attribution: { license: 'CC BY 4.0' },
+          },
+        },
+      ],
+    });
+    const { container } = render(<KnowledgeView />);
+    fireEvent.change(await screen.findByLabelText('Search this catalog…'), {
+      target: { value: 'tails' },
+    });
+    expect(await screen.findByText('Photo')).toBeInTheDocument();
+    await waitFor(() => expect(container.querySelector('.knowledge-doc-thumb')).not.toBeNull());
+
+    fireEvent.click(screen.getByText('Tails laid out'));
+    expect(await screen.findByText('Photo · CC BY 4.0')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('See shellac'));
+    await waitFor(() => expect(screen.queryByText('Photo · CC BY 4.0')).not.toBeInTheDocument());
+  });
+
+  it('shows the article again when another part of Gezel opens the one already open', async () => {
+    render(<KnowledgeView />);
+    fireEvent.click(await screen.findByText('Dovetail Joints'));
+    expect(await screen.findByTestId('linear-doc-view')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Documents' }));
+    expect(shownPane()).toBe('documents');
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('gezel:open-knowledge-document', {
+          detail: { catalogId: 'shop-notes', documentId: 'dovetails' },
+        }),
+      );
+    });
+    await waitFor(() => expect(shownPane()).toBe('article'));
+    expect(await screen.findByTestId('linear-doc-view')).toBeInTheDocument();
   });
 
   it('shows subtree totals on topic rows', async () => {
@@ -233,7 +291,7 @@ describe('KnowledgeView', () => {
     });
     render(<KnowledgeView />);
     const index = await screen.findByRole('navigation', { name: 'Jump to letter' });
-    expect(index.closest('.knowledge-list-scroll')).toBeNull();
+    expect(index.closest('.gk-viewer-scroll')).toBeNull();
     expect(screen.getByRole('button', { name: 'B' })).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'M' }));
@@ -353,10 +411,8 @@ describe('KnowledgeView', () => {
     await waitFor(() =>
       expect(api.readKnowledgeDocument).toHaveBeenCalledWith('handboek', 'welcome'),
     );
-    fireEvent.click(screen.getByRole('button', { name: '← Documents' }));
-    await waitFor(() =>
-      expect(screen.getByTestId('knowledge-view')).toHaveClass('knowledge-view--list'),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Documents' }));
+    await waitFor(() => expect(shownPane()).toBe('documents'));
     expect(window.localStorage.getItem('gezel:knowledge:catalog')).toBe('shop-notes');
   });
 
@@ -364,10 +420,8 @@ describe('KnowledgeView', () => {
     render(<KnowledgeView />);
     fireEvent.click(await screen.findByText('Dovetail Joints'));
     expect(await screen.findByTestId('linear-doc-view')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '← Documents' }));
-    await waitFor(() =>
-      expect(screen.getByTestId('knowledge-view')).toHaveClass('knowledge-view--list'),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Documents' }));
+    await waitFor(() => expect(shownPane()).toBe('documents'));
     expect(screen.getByRole('button', { name: /Dovetail Joints/ })).toHaveAttribute(
       'aria-current',
       'true',

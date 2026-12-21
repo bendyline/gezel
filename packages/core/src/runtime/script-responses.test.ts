@@ -5,6 +5,7 @@ import {
   saveConflictResponse,
   saveConflicts,
   savedSourceResponse,
+  scriptNotFoundText,
   scriptRunResponse,
 } from './script-responses.js';
 
@@ -50,5 +51,22 @@ describe('save conflicts', () => {
   });
   it('names what was not found', () => {
     expect(notFoundBody('script run')).toEqual({ error: 'Script run not found' });
+  });
+});
+
+describe('scriptNotFoundText', () => {
+  it('points a wrong scope at the project script of that name', () => {
+    expect(scriptNotFoundText('verify', 'user', ['verify'])).toBe(
+      'script "verify" is a project script, not a user one. Run it with scope "project", or leave scope out.',
+    );
+  });
+
+  it('lists what exists when the name is unknown', () => {
+    expect(scriptNotFoundText('verfy', 'project', ['verify'])).toBe(
+      'script "verfy" not found. Available scripts: verify',
+    );
+    expect(scriptNotFoundText('verfy', undefined, [])).toBe(
+      'script "verfy" not found. Available scripts: (none)',
+    );
   });
 });

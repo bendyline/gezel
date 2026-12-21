@@ -211,7 +211,7 @@ export function ToolsetsEditor({ scope: incomingScope, subject, hint }: Toolsets
     try {
       // The reviewed toolsets, plus the installed community ones this panel
       // names. The picker loads the whole registry itself, only when opened:
-      // this panel mounts with every project's Connections tab.
+      // this panel mounts with every project's Tools tab.
       const [system, roster, reviewed] = await Promise.all([
         api.listInstalledToolsets({ kind: 'system' }),
         api.listInstalledToolsets(scope),
@@ -470,7 +470,7 @@ export function ToolsetsEditor({ scope: incomingScope, subject, hint }: Toolsets
   return (
     <div className="gezel-toolsets-panel">
       <div className="gezel-toolsets-header">
-        <span className="muted small">
+        <span className="gezel-toolsets-label muted small">
           {scope.kind === 'project' ? (
             'Additional project toolsets'
           ) : (

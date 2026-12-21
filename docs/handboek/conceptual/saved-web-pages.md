@@ -11,7 +11,7 @@ A project can follow web pages: a product's documentation, a supplier's price li
 
 ## Follow a site
 
-1. Open the project's **Connections** tab, choose **Add connection**, then **Websites**.
+1. Open the project's **Tools** tab, choose **Add connection** under **Connections**, then **Websites**.
 2. Paste one or more addresses, separated by commas. A bare site name like `example.com` works.
 3. Choose how far to follow links (2 means the pages it links to, and the pages those link to), how many pages to keep, and how often to check for changes.
 4. Press **Add**. Gezel saves the first pages right away and keeps going in the background.
@@ -30,7 +30,7 @@ Each site also gets two files Gezel reads: an **overview** of every saved page, 
 
 ## Get told when a page changes
 
-In **Connections → Lookouts**, choose the site and what to watch for: a page that changed, a new page, or words that appear (for example "sold out" or "version 2.0"). You can limit it to part of the site, like `/pricing`. Then choose what happens: a notification, a sound, a message to your phone, an email, or having Gezel look into it. Gezel checks each time it refreshes the site.
+In **Tools → Lookouts**, choose the site and what to watch for: a page that changed, a new page, or words that appear (for example "sold out" or "version 2.0"). You can limit it to part of the site, like `/pricing`. Then choose what happens: a notification, a sound, a message to your phone, an email, or having Gezel look into it. Gezel checks each time it refreshes the site.
 
 ## Sites you sign in to
 

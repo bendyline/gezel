@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MAX_RESTART_RESUMES, type TaskCraftbookStep } from '@bendyline/gezel';
+import { MAX_RESTART_RESUMES, type Task, type TaskCraftbookStep } from '@bendyline/gezel';
 import { ProviderQueue } from '@bendyline/gezel-inference/internal/providers/queue';
 import type { ProviderName } from '@bendyline/gezel-inference/internal/providers/types';
 import { MACHINE_SHARED_MARKER } from '@bendyline/gezel/paths';
@@ -1425,36 +1425,45 @@ describe('TaskRunner — startup rehydration', () => {
     expect(after.taskRefs.sort()).toEqual(['p1/2', 'p1/5']);
   });
 
-  it('walks a subtree wider than its queue compaction step once per task, breadth first', async () => {
-    // A collection root's subtree is the whole project: the walk keeps task
-    // numbers rather than tasks and compacts its queue as it goes.
-    const level1 = Array.from({ length: 5000 }, (_, i) => i + 2);
-    const children = new Map([
-      ['p1/1', level1],
-      ['p1/5001', [6000, 6001]],
-    ]);
-    const parentOf = (num: number) => (num === 1 ? undefined : num < 6000 ? 'p1/1' : 'p1/5001');
-    const stub = {
-      readTask: async (_projectId: string, num: number) => ({
+  it('resumes a collection root without reading its finished descendants', async () => {
+    // A collection root's subtree is the whole project. Walking it read 704k
+    // finished tasks, and the resume request took 14 minutes (2026-12-17).
+    await store.createProject({ name: 'p1' });
+    await store.createGezel({ name: 'Bea' });
+    const now = new Date().toISOString();
+    const write = (num: number, status: Task['status'], parentTaskRef?: string) =>
+      store.writeTask({
         projectId: 'p1',
         num,
         ref: `p1/${num}`,
-        parentTaskRef: parentOf(num),
-      }),
-      listChildTaskNums: async (_projectId: string, ref: string) => children.get(ref) ?? [],
-    };
-    const runner = new TaskRunner({
-      store: stub as unknown as Store,
-      dispatcher: new FakeDispatcher(new Map()),
-    });
-    const walk = (
-      runner as unknown as {
-        iterateTaskTree(projectId: string, rootRef: string): AsyncGenerator<{ num: number }>;
-      }
-    ).iterateTaskTree('p1', 'p1/1');
-    const nums: number[] = [];
-    for await (const task of walk) nums.push(task.num);
-    expect(nums).toEqual([1, ...level1, 6000, 6001]);
+        title: `task ${num}`,
+        status,
+        assignee: { kind: 'gezel', gezelId: 'bea' },
+        craftbook: fixtureCraftbook([
+          { id: 'plan', name: 'plan', assignee: { kind: 'gezel', gezelId: 'bea' }, createdAt: now },
+        ]),
+        activeStepId: 'plan',
+        ...(parentTaskRef ? { parentTaskRef } : {}),
+        createdAt: now,
+        updatedAt: now,
+        createdBy: { kind: 'user' },
+      });
+    await write(1, 'active');
+    await write(2, 'complete', 'p1/1');
+    await write(3, 'active', 'p1/1');
+    await write(4, 'active', 'p1/3');
+    await write(5, 'paused', 'p1/1');
+    for (let num = 6; num <= 30; num++) await write(num, 'complete', 'p1/3');
+    const runner = new TaskRunner({ store, dispatcher: new FakeDispatcher(new Map()) });
+    await runner.rehydrateFromStore({ projectId: 'p1' });
+
+    const reads = vi.spyOn(
+      (store as unknown as { taskFiles: { readTask: Store['readTask'] } }).taskFiles,
+      'readTask',
+    );
+    const tree = await runner.rehydrateFromStore({ projectId: 'p1', rootTaskRef: 'p1/1' });
+    expect(tree.taskRefs).toEqual(['p1/1', 'p1/3', 'p1/4']);
+    expect([...new Set(reads.mock.calls.map(([, num]) => num))].sort()).toEqual([1, 3, 4, 5]);
   });
 
   it('stops resuming a step that has never survived a restart, and holds it', async () => {

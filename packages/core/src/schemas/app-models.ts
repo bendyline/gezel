@@ -1,5 +1,7 @@
+export * from './app-activity.js';
 export * from './app-knowledge.js';
 export * from './app-chat.js';
+export * from './app-command-lines.js';
 export * from './app-images.js';
 export * from './app-turn.js';
 
@@ -33,6 +35,57 @@ export const AppModelCapabilitiesSchema = z.object({
   images: z.boolean(),
   foregroundOnly: z.boolean(),
 });
+/**
+ * Where a model comes from. `catalog`: Gezel's own catalog. `file`: weights
+ * the person brought, from a file or a Hugging Face repository. `server`: an
+ * OpenAI-compatible server they added by address. `cli`: a command line they
+ * are signed in to. `account`: a hosted provider Gezel holds a sign-in or key
+ * for. `system`: part of the operating system. `paired`: another computer's
+ * Gezel.
+ */
+export const AppModelSourceSchema = z.enum([
+  'catalog',
+  'file',
+  'server',
+  'cli',
+  'account',
+  'system',
+  'paired',
+]);
+export type AppModelSource = z.infer<typeof AppModelSourceSchema>;
+/** Where a prompt goes when this model answers it. */
+export const AppModelRunsOnSchema = z.enum(['this-computer', 'local-network', 'cloud']);
+export type AppModelRunsOn = z.infer<typeof AppModelRunsOnSchema>;
+const AppModelFitSchema = z.object({
+  tier: z.enum(['fits', 'fits-offload', 'tight', 'too-big']),
+  label: z.string().max(256),
+  detail: z.string().max(4096),
+});
+/**
+ * One way to run a catalog model: its weights for one engine. Pass `id` to
+ * `/v1/models/ensure` to download this build rather than the suggested one.
+ */
+export const AppModelBuildSchema = z.object({
+  id,
+  engine: z.string().min(1).max(64),
+  quantization: z.string().max(64).optional(),
+  download_bytes: bytes.optional(),
+  fit: AppModelFitSchema.optional(),
+  /** False when this computer, or this app's build, cannot run it. */
+  usable: z.boolean(),
+  /** Why not, in a sentence. */
+  unusable_reason: z.string().max(4096).optional(),
+});
+export type AppModelBuild = z.infer<typeof AppModelBuildSchema>;
+/** A download that runs, or that stopped and can continue. */
+export const AppModelDownloadSchema = z.object({
+  state: z.enum(['downloading', 'verifying', 'paused']),
+  bytes_written: bytes,
+  total_bytes: bytes.optional(),
+  /** Names the job to `/v1/models/ensure/:jobId`. Absent when another surface started it. */
+  job_id: id.optional(),
+});
+export type AppModelDownload = z.infer<typeof AppModelDownloadSchema>;
 /** v1 permits additive server fields, but validates every field used for decisions. */
 export const AppModelSchema = z
   .object({
@@ -64,13 +117,7 @@ export const AppModelSchema = z
       .optional(),
     download_bytes: bytes.optional(),
     /** How a downloadable on-device model fits this machine's memory. */
-    fit: z
-      .object({
-        tier: z.enum(['fits', 'fits-offload', 'tight', 'too-big']),
-        label: z.string().max(256),
-        detail: z.string().max(4096),
-      })
-      .optional(),
+    fit: AppModelFitSchema.optional(),
     /**
      * How well a downloadable on-device model suits this machine, 0–100.
      * `recommended` marks the single model first run would install.
@@ -119,6 +166,42 @@ export const AppModelSchema = z
      * before the model is loaded; `turn.started` always carries it.
      */
     launch_context_window: z.number().int().positive().optional(),
+    /*
+     * What an app needs to show, choose and manage a model without reading its
+     * id. A value this build does not know reads as absent, so a newer Gezel
+     * may add one without its whole list failing in an older app.
+     */
+    source: AppModelSourceSchema.optional().catch(undefined),
+    runs_on: AppModelRunsOnSchema.optional().catch(undefined),
+    /** Who gets what this model is asked, such as "OpenAI". Absent for one on this computer. */
+    company: z.string().min(1).max(128).optional().catch(undefined),
+    /** What runs it: an engine such as `llama-cpp`, or a command line such as `codex-cli`. */
+    engine: z.string().min(1).max(64).optional().catch(undefined),
+    /** The same for every entry of one model at another quantization. */
+    group: id.optional().catch(undefined),
+    /**
+     * Every build of this catalog model, the one this entry stands for
+     * included. A build that is installed has an entry of its own.
+     */
+    builds: z.array(AppModelBuildSchema).max(16).optional().catch(undefined),
+    /** On disk, for a model that is here. */
+    size_bytes: bytes.optional().catch(undefined),
+    quantization: z.string().max(64).optional().catch(undefined),
+    license: z.string().max(256).optional().catch(undefined),
+    /** Where the license can be read on Hugging Face: the license itself, or a page that names it. */
+    license_url: z
+      .string()
+      .max(2048)
+      .startsWith('https://huggingface.co/')
+      .optional()
+      .catch(undefined),
+    /** Who made a catalog model, such as "Alibaba". Not who gets what it is asked: see `company`. */
+    maker: z.string().min(1).max(128).optional().catch(undefined),
+    /** `DELETE /v1/models/:id` would free its space. */
+    removable: z.boolean().optional().catch(undefined),
+    /** Its files belong to another Gezel on this computer, which this host only reads. */
+    shared: z.boolean().optional().catch(undefined),
+    download: AppModelDownloadSchema.optional().catch(undefined),
   })
   .passthrough();
 export const AppModelListSchema = z.object({

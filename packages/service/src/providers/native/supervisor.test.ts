@@ -1507,6 +1507,42 @@ not a process row
     expect(sup.currentBaseUrl()).toBeUndefined();
   });
 
+  it('reports a crash as one when a stop was decided before the engine was gone', async () => {
+    const child = makeFakeChild(55122);
+    let printed: ((buf: Buffer) => void) | undefined;
+    child.stderr = {
+      on: (ev: string, fn: (buf: Buffer) => void) => {
+        if (ev === 'data') printed = fn;
+      },
+    };
+    // It is already going down, so the signal changes nothing.
+    child.kill = () => {
+      queueMicrotask(() => child.emitExit(0xc0000409, null));
+      return true;
+    };
+    const sup = new NativeEngineSupervisor({
+      resolveLaunch: async () => ({
+        command: 'fake-engine',
+        args: [],
+        baseUrl: 'http://127.0.0.1:9998',
+      }),
+      spawn: (() => child as never) as never,
+      fetchImpl: async () => new Response('ok', { status: 200 }),
+      idleTimeoutMs: 0,
+      healthIntervalMs: 10_000_000,
+      onLog: () => {},
+      psRunner: async () => [],
+    });
+    await sup.ensureRunning();
+    const requestStartedAt = Date.now();
+    printed?.(Buffer.from('CUDA error: out of memory\n'));
+    await sup.stop('memory-pressure');
+
+    const snapshot = await sup.waitForUnexpectedExitSince(requestStartedAt, 0);
+    expect(snapshot).toMatchObject({ expected: false, panicKind: 'cuda-out-of-memory' });
+    expect(snapshot).not.toHaveProperty('expectedReason');
+  });
+
   it('classifies a silent SIGILL during startup as an unrunnable build', async () => {
     // The field case: a CUDA build that could not execute on the host CPU
     // died before binding its port and printed nothing at all, so the

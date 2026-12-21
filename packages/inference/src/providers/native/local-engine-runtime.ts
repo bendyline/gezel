@@ -949,6 +949,12 @@ export class LocalEngineRuntime {
     return router?.snapshot() ?? null;
   }
 
+  /** What each live local engine does now. Builds nothing, like {@link peekEngineStatus}. */
+  peekEngineLoads(): import('./provider-pool.js').EngineLoad[] {
+    const router = this.engineRouter ?? this.engineRouterCache;
+    return router?.pool.engineLoads() ?? [];
+  }
+
   /**
    * Live provider-queue summaries for pool-resident local engines, keyed
    * by provider name — the data `/api/queues` needs to reflect pooled

@@ -70,6 +70,26 @@ afterEach(() => {
 });
 
 describe('discoverNativeBinaries — Windows + NVIDIA (system service case)', () => {
+  it("finds the helper in the engine's own archive, but prefers the general one", () => {
+    const find = () => {
+      clearEnv();
+      discover({
+        home,
+        nativeBinDirOverride: nativeBinDir,
+        platform: 'win32',
+        arch: 'x64',
+        llamaProbeOverride: { fileExists: (p) => p.endsWith('nvcuda.dll') },
+      });
+      return process.env.GEZEL_DEVICE_HEALTH_BIN;
+    };
+    stageBinary(nativeBinDir, 'win32-x64-cuda', 'llama-server', 'win32');
+    expect(find()).toBeUndefined();
+    const beside = stageBinary(nativeBinDir, 'win32-x64-cuda', 'gezel-device-health', 'win32');
+    expect(find()).toBe(beside);
+    const general = stageBinary(nativeBinDir, 'win32-x64', 'gezel-device-health', 'win32');
+    expect(find()).toBe(general);
+  });
+
   it('probes CUDA, resolves the cuda llama-server, and stamps env vars', () => {
     const llamaBin = stageBinary(nativeBinDir, 'win32-x64-cuda', 'llama-server', 'win32');
     const sdBin = stageBinary(nativeBinDir, 'win32-x64', 'sd-server', 'win32');

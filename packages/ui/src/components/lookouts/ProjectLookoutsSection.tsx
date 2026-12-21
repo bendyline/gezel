@@ -11,6 +11,7 @@ import { api } from '../../api.js';
 import { formatAbsoluteTime, formatRelativeTime } from '../../relative-time.js';
 import { streamSharedProjectChatEvents } from '../../shared-chat-events.js';
 import { ConfirmDialog } from '../ConfirmDialog.js';
+import { SettingsSectionHead } from '../SettingsSection.js';
 import { type LookoutChoices, LookoutSentenceBuilder } from './LookoutSentenceBuilder.js';
 import './lookouts.css';
 
@@ -341,16 +342,33 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
     );
   };
 
+  const hint =
+    choices.cameras.length > 0
+      ? 'Tell a camera what to keep a lookout for and what to do when it sees it: play a sound, tell you, or have Gezel follow up.'
+      : choices.websites.length > 0
+        ? 'Tell Gezel what to watch for on a site, such as a page that changed, a new page or words that appear, and what to do then: play a sound, tell you, or have Gezel follow up.'
+        : choices.repos.length > 0
+          ? 'Tell Gezel what to do when a pull request opens or gets new commits: tell you, have someone on the crew look, or run a plan such as a review.'
+          : undefined;
+
   return (
-    <section className="settings-section lookouts-section" aria-labelledby="project-lookouts-title">
-      <div className="gz-mail-header">
-        <h3 id="project-lookouts-title">Lookouts</h3>
-        {editing !== 'new' && canFollow ? (
-          <button type="button" onClick={() => setEditing('new')}>
-            Add a lookout
-          </button>
-        ) : null}
-      </div>
+    <section
+      id="project-lookouts"
+      className="gz-settings-section settings-section"
+      aria-labelledby="project-lookouts-title"
+    >
+      <SettingsSectionHead
+        titleId="project-lookouts-title"
+        title="Lookouts"
+        hint={hint}
+        actions={
+          editing !== 'new' && canFollow ? (
+            <button type="button" onClick={() => setEditing('new')}>
+              Add a lookout
+            </button>
+          ) : undefined
+        }
+      />
       {data.paused ? (
         <p className="small camera-setup-notice">
           Every lookout is paused. Gezel keeps watching, but nothing acts on what it sees.{' '}
@@ -369,17 +387,7 @@ export function ProjectLookoutsSection({ projectId }: { projectId: string }) {
           </button>
         </p>
       ) : null}
-      {data.lookouts.length === 0 && editing !== 'new' ? (
-        <p className="muted">
-          {choices.cameras.length > 0
-            ? 'Tell a camera what to keep a lookout for and what to do when it sees it: play a sound, tell you, or have Gezel follow up.'
-            : choices.websites.length > 0
-              ? 'Tell Gezel what to watch for on a site, such as a page that changed, a new page or words that appear, and what to do then: play a sound, tell you, or have Gezel follow up.'
-              : 'Tell Gezel what to do when a pull request opens or gets new commits: tell you, have someone on the crew look, or run a plan such as a review.'}
-        </p>
-      ) : (
-        <ul className="settings-list">{data.lookouts.map(row)}</ul>
-      )}
+      {data.lookouts.length > 0 && <ul className="settings-list">{data.lookouts.map(row)}</ul>}
       {editing === 'new' ? (
         <LookoutSentenceBuilder
           choices={choices}

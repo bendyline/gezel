@@ -30,6 +30,12 @@ import {
   parseAiKnowledgeQuery,
   parseAiKnowledgeState,
 } from '../port/knowledge.js';
+import {
+  type AiLibraryModel,
+  type ModelLibrary,
+  parseAiLibraryChange,
+  parseAiLibraryModels,
+} from '../port/library.js';
 import type {
   AiError,
   AiHost,
@@ -426,6 +432,31 @@ export function createAiHostBridge(options: AiHostBridgeOptions): AiHost {
   }
 
   if (options.modelDownloads === false) return host;
+
+  const change = (channel: string, modelId: string) =>
+    nullable(channel, () => null, 'an answer about a model', modelId);
+  const library: ModelLibrary = {
+    list: () =>
+      result<readonly AiLibraryModel[]>(
+        channels.libraryList,
+        parseAiLibraryModels,
+        'a list of models',
+      ),
+    add: (modelId) => change(channels.libraryAdd, modelId),
+    cancel: (modelId) => change(channels.libraryCancel, modelId),
+    remove: (modelId) => change(channels.libraryRemove, modelId),
+    onChange(listener) {
+      const receive = (_event: unknown, value: unknown) => {
+        const event = parseAiLibraryChange(value);
+        if (event) listener(event);
+      };
+      ipcRenderer.on(channels.libraryEvent, receive);
+      return () => {
+        ipcRenderer.removeListener(channels.libraryEvent, receive);
+      };
+    },
+  };
+  (host as { library?: ModelLibrary }).library = library;
 
   host.availableModels = () =>
     result<readonly AiModelDownloadInfo[]>(

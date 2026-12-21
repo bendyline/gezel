@@ -44,6 +44,12 @@ function context(
     catalog: {
       list: async () => [],
     },
+    // `/v1/models` lists downloaded and downloading models beside what each
+    // provider reports.
+    ensureModel: {
+      installed: async () => [],
+      downloads: async () => [],
+    },
     chat: {
       listModelsForProvider: async () => [],
       getProviderForModel: async () => opts.provider!,

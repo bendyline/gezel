@@ -23,6 +23,7 @@ import {
   totalMinBytes,
 } from '../checks/index.js';
 import type { WorkspaceLike } from '../checks/types.js';
+import { type JsonSchemaViolation, validateJsonSchema } from '../json-schema/validate.js';
 import { todayIso } from '../prompt-clock.js';
 import type { GateCheck } from '../schemas/gate.js';
 import { normalizeFolder } from '../task-owned-paths.js';
@@ -51,6 +52,7 @@ export const SHARED_GATE_CHECK_KINDS = [
   'csvShape',
   'tableShape',
   'recordSchema',
+  'jsonSchema',
 ] as const;
 
 export type SharedGateCheck = Extract<
@@ -226,7 +228,44 @@ export async function evaluateDeclarativeCheck(
         ...(rowCount !== undefined ? { evidence: { rowCount } } : {}),
       };
     }
+    case 'jsonSchema': {
+      const content = await reader.read(c.file);
+      if (content === null)
+        return { ok: false, detail: `${c.file} not found (needed for the JSON schema check)` };
+      let value: unknown;
+      try {
+        value = JSON.parse(content);
+      } catch (error) {
+        return {
+          ok: false,
+          detail: `${c.file} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+        };
+      }
+      const violations = validateJsonSchema(value, c.schema);
+      if (violations.length === 0) return { ok: true, detail: `${c.file} matches its JSON schema` };
+      return {
+        ok: false,
+        detail: `${c.file} does not match its JSON schema: ${describeSchemaViolations(violations)}`,
+        evidence: { violations: violations.length },
+      };
+    }
   }
+}
+
+/** How many schema violations a failing check names before summarizing. */
+export const SCHEMA_VIOLATIONS_SHOWN = 8;
+
+/**
+ * Each offending path with what it expected, so a repair can fix them all
+ * at once: "/units/0/people/evidence: expected string, got array".
+ */
+export function describeSchemaViolations(violations: readonly JsonSchemaViolation[]): string {
+  const shown = violations
+    .slice(0, SCHEMA_VIOLATIONS_SHOWN)
+    .map((v) => `${v.path || '/'}: ${v.message}`)
+    .join('; ');
+  const more = violations.length - SCHEMA_VIOLATIONS_SHOWN;
+  return more > 0 ? `${shown}; and ${more} more` : shown;
 }
 
 /**
@@ -274,6 +313,8 @@ export function gateCheckLabel(c: GateCheck): string {
       return `tableShape ${c.file}`;
     case 'recordSchema':
       return `recordSchema ${c.file}`;
+    case 'jsonSchema':
+      return `jsonSchema ${c.file}`;
     case 'nodeRuns':
       return `nodeRuns ${c.file}`;
     case 'citationsResolve':
@@ -320,6 +361,25 @@ export const MAX_GATE_VERDICT_BULLETS = 6;
 const TASK_ARTIFACT_FOLDER = /^tasks\/\d+(?=\/)/;
 
 /**
+ * Whether a same-named file can be a misplaced copy of `file`: inside its
+ * folder, in a folder above it, or at its path with leading folders added or
+ * dropped. A file in a sibling folder is another item's work. The Qualla media
+ * review gives every photo its own `<run>/item-N/assess/output.json`, and a
+ * step that had saved nothing was told its file "was saved as" three outputs
+ * of a different run (2026-12-19).
+ */
+function isMisplacedCopy(file: string, path: string): boolean {
+  const folder = file.slice(0, file.lastIndexOf('/') + 1);
+  const pathFolder = path.slice(0, path.lastIndexOf('/') + 1);
+  return (
+    pathFolder.startsWith(folder) ||
+    folder.startsWith(pathFolder) ||
+    path.endsWith(`/${file}`) ||
+    file.endsWith(`/${path}`)
+  );
+}
+
+/**
  * Where a rejected gate looked for each file it could not find, and any file
  * of the same name saved somewhere else. "handover.md not found" alone sent a
  * 2B model on the iPhone back to `artifacts/1/handover.md` until its loop
@@ -363,12 +423,15 @@ export async function locateMissingGateFiles(
       const folder = TASK_ARTIFACT_FOLDER.exec(path)?.[0];
       return artifact && folder !== undefined && folder !== ownTaskFolder;
     };
+    const inOwnTaskFolder = (path: string) =>
+      artifact && ownTaskFolder !== undefined && path.startsWith(`${ownTaskFolder}/`);
     const elsewhere = (await listings.get(artifact)!)
       .filter(
         (path) =>
           path !== file &&
           path.slice(path.lastIndexOf('/') + 1).toLowerCase() === base &&
-          !anotherTasks(path),
+          !anotherTasks(path) &&
+          (inOwnTaskFolder(path) || isMisplacedCopy(file, path)),
       )
       .slice(0, 3);
     const where = artifact ? 'the artifacts drawer' : 'the project workspace';

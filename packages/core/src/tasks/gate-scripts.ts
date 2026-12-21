@@ -66,8 +66,9 @@ export function tailGateLogs(logs: string | undefined, maxChars = 2_000): string
  * Symbols a script author reliably reaches for from the wrong SDK subpath,
  * mapped to where they actually live. A message that says where the symbol
  * lives is the difference between a one-line correction and an abandoned run.
+ * Read at run time here and at save time by the script validator.
  */
-const SDK_SYMBOL_HOMES: ReadonlyArray<{ symbols: readonly string[]; from: string }> = [
+export const SDK_SYMBOL_HOMES: ReadonlyArray<{ symbols: readonly string[]; from: string }> = [
   { symbols: ['defineScript', 'gezel', 'InferredInput'], from: '@bendyline/gezel-sdk' },
   { symbols: ['gateResult', 'workspaceFromGezel'], from: '@bendyline/gezel-sdk/checks' },
 ];

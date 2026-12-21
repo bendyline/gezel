@@ -257,6 +257,7 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
             sampling: {
               ...defaults.tuning.sampling,
               ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+              ...(request.seed !== undefined ? { seed: request.seed } : {}),
               ...(request.limits?.maxOutputTokens !== undefined
                 ? { maxTokens: request.limits.maxOutputTokens }
                 : {}),

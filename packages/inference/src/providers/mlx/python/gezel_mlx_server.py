@@ -398,7 +398,8 @@ def compile_response_format(engine: Any, response_format: dict, prepared: Prepar
         return None
     if kind not in ("json_object", "json_schema"):
         raise ResponseFormatError(f"Unsupported response_format type {kind!r}")
-    if getattr(engine, "grammar_compiler", None) is None:
+    compiler = protocol.grammar_compiler(engine)
+    if compiler is None:
         raise ResponseFormatError("The response format's schema cannot be enforced: "
                                   "grammar support is not installed")
     from omlx.api.openai_models import ResponseFormat
@@ -423,7 +424,6 @@ def compile_response_format(engine: Any, response_format: dict, prepared: Prepar
         fmt = omlx_server._build_format_element(None, ResponseFormat(**fields))
         if fmt is None:
             return None
-        compiler = engine.grammar_compiler
         if parser_name:
             return omlx_server._compile_with_structural_tag(
                 compiler, fmt, parser_name, template_kwargs)

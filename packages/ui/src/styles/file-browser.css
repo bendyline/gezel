@@ -424,7 +424,14 @@ button.danger {
   width: 100%;
   max-width: 96rem;
   margin: 0 auto;
-  padding: clamp(1rem, 2.5vw, 2rem) clamp(1rem, 3vw, 2.5rem) 3rem;
+}
+
+/* The gutter of a project page drawn with the settings-page recipe (Settings,
+   Tools). It was up to 2rem above and 2.5rem beside the content, which on a
+   wide window left the page's first heading floating in its own margin. */
+.project-about-page,
+.project-tools-page {
+  padding: clamp(0.75rem, 1.5vw, 1.25rem) clamp(1rem, 2vw, 1.5rem) 2rem;
 }
 
 .project-about-main {
@@ -1168,19 +1175,24 @@ button.danger {
   padding: 0;
 }
 
-/* The Connections tab: what flows into the project (connectors, with the
-   lookouts that act on cameras) and the toolsets its crew can reach, drawn
-   with the settings-page recipe. Left-aligned like the Tools tab. */
-.project-connections-page {
+/* The Tools tab: what flows into the project (connections), the toolsets
+   its crew can reach, the lookouts that act on what it follows and, in a
+   code project, its packages, scripts and approvals. One left-aligned
+   column drawn with the settings-page recipe. */
+.project-tools-page {
   width: 100%;
   max-width: 64rem;
-  padding: clamp(1rem, 2.5vw, 2rem) clamp(1rem, 3vw, 2.5rem) 3rem;
+  /* Text the components leave unsized (a lookout's empty state, a
+     connection's name) took the browser's 16px, a step above the 14px
+     section hints beside it. */
+  font-size: var(--text-md);
 }
 
-/* Connections brings its own heading; drop its top margin so it lines up
-   with the section divider like every other section title. */
-.gz-settings-section .gz-mail-header h3 {
-  margin-top: 0;
+/* Sub-headings inside a section (Waiting for your approval, a lookout's
+   Recently, the Approvals groups), one step below its title, as in Settings. */
+.project-tools-page h4 {
+  font-size: var(--text-lg);
+  line-height: 1.3;
 }
 
 @container (max-width: 900px) {

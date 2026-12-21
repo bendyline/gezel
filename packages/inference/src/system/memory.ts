@@ -123,11 +123,25 @@ let pendingMemoryProfile: Promise<MemoryProfile> | null = null;
  *     inference — works, but slower, with headroom left for the OS).
  */
 export async function detectMemoryProfile(): Promise<MemoryProfile> {
+  return probeMemoryProfile(setDetectedGpuVramBytes);
+}
+
+/**
+ * The same, for showing it only. It sets no memory budget, and
+ * `detectMemoryProfileCached` does not keep it: before a host runs there is no
+ * engine to ask, so an AMD or Intel computer looks like one without a GPU, and
+ * a host that starts soon after must not size its models by that.
+ */
+export async function peekMemoryProfile(): Promise<MemoryProfile> {
+  return probeMemoryProfile(() => {});
+}
+
+async function probeMemoryProfile(publish: typeof setDetectedGpuVramBytes): Promise<MemoryProfile> {
   const plat = osPlatform();
   const totalRam = totalMemoryBytes();
 
   if (plat === 'darwin') {
-    setDetectedGpuVramBytes(null);
+    publish(null);
     return {
       platform: 'darwin',
       totalRamBytes: totalRam,
@@ -156,7 +170,7 @@ export async function detectMemoryProfile(): Promise<MemoryProfile> {
   const nvidia = await probeNvidiaMemory();
   if (nvidia !== null) {
     const unified = nvidia.memoryKind === 'unified';
-    setDetectedGpuVramBytes(nvidia.vramBytes, unified);
+    publish(nvidia.vramBytes, unified);
     return {
       platform: plat,
       totalRamBytes: totalRam,
@@ -228,7 +242,7 @@ export async function detectMemoryProfile(): Promise<MemoryProfile> {
     // an integrated adapter's shared allocation there would add it to RAM a
     // second time, so publish null for that host class — and its carve-out,
     // which is the one part of it that is not RAM, separately.
-    setDetectedGpuVramBytes(
+    publish(
       profile.gpuMemoryKind === 'integrated' ? null : gpu.vramBytes,
       profile.gpuMemoryKind === 'integrated' || profile.gpuMemoryKind === 'unified',
       profile.gpuReservedBytes ?? null,
@@ -241,7 +255,7 @@ export async function detectMemoryProfile(): Promise<MemoryProfile> {
     return profile;
   }
 
-  setDetectedGpuVramBytes(null);
+  publish(null);
   return {
     platform: plat,
     totalRamBytes: totalRam,

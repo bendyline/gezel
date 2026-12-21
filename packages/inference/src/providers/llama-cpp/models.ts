@@ -59,7 +59,10 @@ import {
   catalogPayloadFingerprint,
   describeCatalogPayload,
 } from '../../models/catalog-payload-identity.js';
-import { writeImportedModelEntry } from '../../models/imports/entry-store.js';
+import {
+  importedModelsChanged,
+  writeImportedModelEntry,
+} from '../../models/imports/entry-store.js';
 import {
   catalogContextWindow,
   supportedContextWindow,
@@ -668,6 +671,7 @@ export class LlamaCppModelManager {
       throw readOnlyModelError(id);
     }
     await removeModelDir(join(this.modelsRoot, id), this.modelsRoot);
+    importedModelsChanged();
   }
 
   /**

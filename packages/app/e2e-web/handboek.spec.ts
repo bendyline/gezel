@@ -34,7 +34,7 @@ test('Handboek readiness waits for article content after the view has mounted', 
       'true',
     );
     await expect(view.getByText('Loading…', { exact: true })).toHaveCount(0);
-    await expect(view.locator('.knowledge-reader-body')).toHaveCount(0);
+    await expect(view.locator('.gk-viewer-body')).toHaveCount(0);
     expect(ready).toBe(false);
   } finally {
     releaseArticle();
@@ -50,13 +50,13 @@ test('Handboek navigation loads the newly selected article', async ({ page }) =>
   await expectHandboekArticle(page);
   // The welcome carries the brand image, painted from the UI bundle. The
   // helper's every-image check passes vacuously on an article with none.
-  await expect(page.locator('.knowledge-reader-body img')).not.toHaveCount(0);
-  const row = page.locator('.knowledge-doc-row:not([aria-current="true"])').first();
-  const article = { title: (await row.locator('.knowledge-doc-title').innerText()).trim() };
-  const previousBody = await page.locator('.knowledge-reader-body').innerText();
+  await expect(page.locator('.gk-viewer-body img')).not.toHaveCount(0);
+  const row = page.locator('.gk-viewer-row:not([aria-current="true"])').first();
+  const article = { title: (await row.locator('.gk-viewer-row-title').innerText()).trim() };
+  const previousBody = await page.locator('.gk-viewer-body').innerText();
   await row.click();
   await expectHandboekArticle(page, article);
-  await expect(page.locator('.knowledge-reader-body')).not.toHaveText(previousBody);
+  await expect(page.locator('.gk-viewer-body')).not.toHaveText(previousBody);
 });
 
 test('Handboek article links open catalog documents', async ({ page }) => {
@@ -64,13 +64,11 @@ test('Handboek article links open catalog documents', async ({ page }) => {
   await openArea(page, 'knowledge');
   await openFirstHandboekArticle(page);
   await expectHandboekArticle(page);
-  const previousBody = await page.locator('.knowledge-reader-body').innerText();
-  await page
-    .locator('.knowledge-reader-body a[href="knowledge://bendyline/handboek/the-crew"]')
-    .click();
+  const previousBody = await page.locator('.gk-viewer-body').innerText();
+  await page.locator('.gk-viewer-body a[href="knowledge://bendyline/handboek/the-crew"]').click();
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem('gezel:knowledge:document')))
     .toBe('the-crew');
   await expectHandboekArticle(page);
-  await expect(page.locator('.knowledge-reader-body')).not.toHaveText(previousBody);
+  await expect(page.locator('.gk-viewer-body')).not.toHaveText(previousBody);
 });

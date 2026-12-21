@@ -13,6 +13,7 @@ import {
   notFoundBody,
   savedSourceResponse,
   scriptCreatedResponse,
+  scriptNotFoundText,
   scriptRunResponse,
 } from './script-responses.js';
 import type { EditableScriptScope } from './script-sources.js';
@@ -74,13 +75,8 @@ export async function handlePortableScriptRoute(
       // unparseable meta is the author's 422 — the same replies the desktop
       // gives, so a model self-corrects the same way on either host.
       if (error instanceof Error && error.name === 'ScriptNotFoundError') {
-        const available = (await store.listScriptSources(scope))
-          .map((record) => record.name)
-          .join(', ');
-        return json(
-          { error: `script "${body.name}" not found. Available scripts: ${available || '(none)'}` },
-          404,
-        );
+        const available = (await store.listScriptSources(scope)).map((record) => record.name);
+        return json({ error: scriptNotFoundText(body.name, body.scope, available) }, 404);
       }
       if (error instanceof Error && error.name === 'ScriptMetaError')
         return json({ error: `script "${body.name}" has invalid meta: ${error.message}` }, 422);

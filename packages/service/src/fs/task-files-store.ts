@@ -385,6 +385,26 @@ export class TaskFilesStore {
     }
   }
 
+  /**
+   * {@link iterateProjectTasksWithStatus}, only for the task `rootRef` and its
+   * descendants. Finished tasks are never read: a collection root's subtree is
+   * the whole project, and resuming one read 704k task files over 14 minutes
+   * to find the handful still live (2026-12-17).
+   */
+  async *iterateTaskTreeWithStatus(
+    projectId: string,
+    rootRef: string,
+    status: LiveTaskStatus,
+  ): AsyncGenerator<Task> {
+    await this.ensureIndexed(projectId);
+    for (const num of this.statuses.nums(projectId, status)) {
+      if (!this.lineage.isWithin(projectId, num, rootRef)) continue;
+      const task = await this.readTask(projectId, num);
+      // The read notes a parent or status that changed on disk.
+      if (task?.status === status && this.lineage.isWithin(projectId, num, rootRef)) yield task;
+    }
+  }
+
   /** {@link iterateProjectTasksWithStatus} across every project, project by project. */
   async *iterateAllTasksWithStatus(status: LiveTaskStatus): AsyncGenerator<Task> {
     for (const id of await this.listProjectIds()) {

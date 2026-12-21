@@ -39,6 +39,9 @@ export type {
   KitDetection,
   KitHost,
   KitHostOptions,
+  KitModelCommandLines,
+  KitModelImportReview,
+  KitModelImports,
   KitModelManager,
   KitModelProgress,
   KitPreferenceStore,
@@ -62,5 +65,7 @@ export type {
   KitTurnResult,
   KitTurnWireEvent,
 } from './host/chat.js';
+export { createModelLibrary, toAiLibrary } from './host/library.js';
+export type { HostModelLibrary, ModelLibraryOptions } from './host/library.js';
 export { toAiModelDownloadList, toAiModelList } from './host/models.js';
 export type { KitModelEntry, ModelPolicy } from './host/models.js';

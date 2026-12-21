@@ -144,7 +144,10 @@ same model-free check Gezel's [factual writing](factual-writing.md) uses.
 | --- | --- |
 | `list({ signal })` | Installed models, system readiness, and available catalog entries |
 | `inspect(id, { signal })` | One descriptor or `null`; accepts a catalog alias for installed weights |
-| `prepare(id, { allowDownload, signal, onProgress })` | One explicit preparation operation; concurrent preparation rejects `busy` |
+| `prepare(id, { allowDownload, signal, onProgress })` | One explicit preparation operation. A model that is being prepared rejects `busy`; so does a second model, except on a Gezel hosted inside a desktop app |
+| `cancelDownload(id)` | Stop a download. What it fetched stays, and `prepare` continues there. Only on a Gezel hosted inside a desktop app; absent elsewhere |
+| `remove(id)` | Delete a model's files, or what a stopped download left. Absent like `cancelDownload` |
+| `commandLines` | `look()` finds Claude Code and Codex, and `add(commandLine, model)` lists one of their models, which run in the cloud ([0047](decisions/0047-command-lines-as-text-only-models.md)). Only with `host.commandLines` |
 | `watch(listener, { signal, intervalMs, onError })` | Read-only polling, initial `ready` barrier, changed snapshots only, awaited `dispose()` |
 | `close()` | Abort owned preparation and watches and await completion; permanently closes this manager |
 

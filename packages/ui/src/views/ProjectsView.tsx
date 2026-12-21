@@ -312,10 +312,7 @@ function preloadProjectTab(tab: ProjectTab): void {
       loading = loadProjectViewsModule();
       break;
     case 'packages':
-      loading = loadProjectToolsModule();
-      break;
-    case 'connections':
-      loading = loadProjectConnectionsModule();
+      loading = Promise.all([loadProjectToolsModule(), loadProjectConnectionsModule()]);
       break;
     case 'about':
       loading = loadHistoryModule();
@@ -351,7 +348,9 @@ const PROJECT_TAB_VISIBILITY_OPTIONS: ReadonlyArray<{
   { key: 'overview', label: 'Overview' },
   { key: 'map', label: 'Other views' },
   { key: 'tasks', label: 'Tasks' },
-  { key: 'approvals', label: 'Tools' },
+  // Packages, scripts and approvals: the code sections of the Tools tab,
+  // which itself always shows.
+  { key: 'approvals', label: 'Packages and scripts' },
   { key: 'workspace', label: 'Workspace' },
   { key: 'artifacts', label: 'Artifacts' },
 ];
@@ -577,6 +576,9 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
     },
   });
   const queueViewsRequest = projectViews.queueRequest;
+  // The Tools tab's Packages, Scripts and Approvals sections.
+  const showsCodeTools =
+    caps.terminal && selected !== null && projectTabIsVisible(selected, 'approvals', { debugMode });
   const filesOpen = tab === 'files';
   // A file that arrives from a link elsewhere (a chat reference, the night
   // shift report, a search hit) is what the person came to read, so its tab
@@ -2647,19 +2649,17 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                       icon: 'mail',
                       show: isEmailProject(selected),
                     },
+                    // Every project has Connections and Toolsets here; packages,
+                    // scripts and approvals join them in a code project.
                     {
                       value: 'packages',
                       label: 'Tools',
                       icon: 'tools',
                       show:
-                        projectTabIsVisible(selected, 'approvals', { debugMode }) ||
+                        runtimeCapabilities().connections ||
+                        runtimeCapabilities().catalog ||
+                        showsCodeTools ||
                         tab === 'packages',
-                    },
-                    {
-                      value: 'connections',
-                      label: 'Connections',
-                      icon: 'connections',
-                      show: true,
                     },
                     { value: 'about', label: 'Settings', icon: 'settings', show: true },
                   ] satisfies Array<ProjectSectionTab & { show: boolean }>
@@ -3198,7 +3198,7 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
 
                           <SettingField
                             label="Project tabs"
-                            hint="Hide the work areas this project doesn’t use. Chat, Connections and Settings always stay, and Output appears whenever there is a page to preview."
+                            hint="Hide the work areas this project doesn’t use. Chat, Tools and Settings always stay, and Output appears whenever there is a page to preview."
                           >
                             <div className="gz-setting-options">
                               {PROJECT_TAB_VISIBILITY_OPTIONS.filter((option) =>
@@ -3313,9 +3313,42 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                   />
 
                   {tab === 'packages' && (
-                    <ProjectPaneBoundary>
-                      <ProjectToolsTab project={selected} onProjectChange={setSelected} />
-                    </ProjectPaneBoundary>
+                    <div className="project-tools-page">
+                      {runtimeCapabilities().connections && (
+                        <section id="project-connections" className="gz-settings-section">
+                          <ProjectPaneBoundary>
+                            <ProjectConnectionsTab
+                              project={selected}
+                              onProjectChange={setSelected}
+                              onOpenFolder={openArtifactsFolder}
+                            />
+                          </ProjectPaneBoundary>
+                        </section>
+                      )}
+                      {runtimeCapabilities().catalog && (
+                        <SettingsSection
+                          id="project-toolsets"
+                          title="Toolsets"
+                          hint="Available to everyone working in this project. Project MCP files are discovered automatically."
+                        >
+                          <ToolsetsEditor
+                            scope={{ kind: 'project', projectId: selected.id }}
+                            subject={selected.name}
+                          />
+                        </SettingsSection>
+                      )}
+                      {/* Its own section: shown only once there is something to follow. */}
+                      {runtimeCapabilities().connections && (
+                        <ProjectPaneBoundary>
+                          <ProjectLookoutsSection projectId={selected.id} />
+                        </ProjectPaneBoundary>
+                      )}
+                      {showsCodeTools && (
+                        <ProjectPaneBoundary>
+                          <ProjectToolsTab project={selected} onProjectChange={setSelected} />
+                        </ProjectPaneBoundary>
+                      )}
+                    </div>
                   )}
 
                   {filesOpen && (
@@ -3595,37 +3628,6 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                     <ProjectPaneBoundary>
                       <ProjectMailTab project={selected} onProjectChange={setSelected} />
                     </ProjectPaneBoundary>
-                  )}
-
-                  {tab === 'connections' && (
-                    <div className="project-connections-page">
-                      {runtimeCapabilities().connections && (
-                        <section id="project-connections" className="gz-settings-section">
-                          <ProjectPaneBoundary>
-                            <ProjectConnectionsTab
-                              project={selected}
-                              onProjectChange={setSelected}
-                              onOpenFolder={openArtifactsFolder}
-                            />
-                          </ProjectPaneBoundary>
-                          <ProjectPaneBoundary>
-                            <ProjectLookoutsSection projectId={selected.id} />
-                          </ProjectPaneBoundary>
-                        </section>
-                      )}
-                      {runtimeCapabilities().catalog && (
-                        <SettingsSection
-                          id="project-toolsets"
-                          title="Toolsets"
-                          hint="Available to everyone working in this project. Project MCP files are discovered automatically."
-                        >
-                          <ToolsetsEditor
-                            scope={{ kind: 'project', projectId: selected.id }}
-                            subject={selected.name}
-                          />
-                        </SettingsSection>
-                      )}
-                    </div>
                   )}
 
                   {tab === 'map' && projectViews.view && (
@@ -4244,11 +4246,11 @@ function supportsProjectSection(section: string): boolean {
   const caps = runtimeCapabilities();
   if (section === 'output') return caps.htmlPreview;
   if (section === 'overview' || section === 'tasks') return caps.tasks;
-  if (section === 'packages' || section === 'approvals') return caps.terminal;
+  if (section === 'packages') return caps.terminal || caps.connections || caps.catalog;
+  if (section === 'approvals') return caps.terminal;
   if (section === 'proposals') return caps.background;
   if (section === 'github') return caps.git;
   if (section === 'mail') return caps.connections;
-  if (section === 'connections') return caps.connections || caps.catalog;
   // The Views tab: the Overview needs tasks, the other views the index.
   if (section === 'map') return caps.index || caps.tasks;
   return true;

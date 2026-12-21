@@ -575,7 +575,7 @@ accounts; the fourth is the last-mile check against real services.
    world.ts.
 4. **Live acceptance** ([live-acceptance.test.ts](../packages/service/src/connectors/testing/live-acceptance.test.ts),
    skipped unless `GEZEL_CONNECTOR_LIVE=1`). Link real test accounts in a running app's
-   Connections tab, then point the check at that daemon and project: every binding syncs,
+   Tools → Connections, then point the check at that daemon and project: every binding syncs,
    its corpus passes `assertCorpusInvariants`, `_meta.json` is right, the type's expected
    frontmatter is present, and a second sync is quiet. The file header has the commands;
    [connector-live-testing.md](./connector-live-testing.md) lists the test accounts and

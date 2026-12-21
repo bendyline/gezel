@@ -20,24 +20,33 @@
   padding: 0.6rem 0.75rem;
 }
 
+/* A notice under the repository row: inset by the toolbar's own gutter so it
+   lines up with the address above it rather than running into the pane's
+   edges. */
+.github-banner {
+  flex: 0 0 auto;
+  margin: 0 0.75rem 0.75rem;
+}
+
 .gh-banner-warn {
   padding: 0.5rem 0.75rem;
   background: var(--warning-bg);
   border: 1px solid var(--warning);
   border-radius: var(--radius-md);
-  margin-bottom: 0.5rem;
   font-size: var(--text-md);
 }
 
+/* Changes waiting on GitHub are ready to take, not something that just
+   happened, so the strip is a soft wash of the Ready sage (docs/ux.md →
+   "Sage is chrome; --success is an event"), never the --success mint. */
 .gh-banner-nudge {
   display: flex;
   align-items: center;
   gap: 0.6rem;
   padding: 0.4rem 0.75rem;
-  background: var(--success-bg);
-  border: 1px solid var(--success);
+  background: color-mix(in srgb, var(--status-ready) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--status-ready) 34%, transparent);
   border-radius: var(--radius-md);
-  margin-bottom: 0.5rem;
   font-size: var(--text-md);
 }
 

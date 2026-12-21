@@ -13,7 +13,6 @@ export type ProjectTab =
   | 'proposals'
   | 'github'
   | 'mail'
-  | 'connections'
   | 'map'
   | 'history'
   // Compact-only: when the project area is too narrow for the output
@@ -31,7 +30,6 @@ export const PROJECT_TAB_LABELS: Record<ProjectTab, string> = {
   proposals: 'Proposals',
   github: 'GitHub',
   mail: 'Mail',
-  connections: 'Connections',
   map: 'Views',
   history: 'History',
   output: 'Output',
@@ -59,6 +57,10 @@ export function projectLocationOf(part: ViewPart | undefined): ProjectLocation |
   // Files tree's top folders.
   if (value.tab === 'workspace' || value.tab === 'artifacts') {
     return { projectId: value.projectId, tab: 'files' };
+  }
+  // Connections had a tab of its own before its sections joined Tools.
+  if (value.tab === 'connections') {
+    return { projectId: value.projectId, tab: 'packages' };
   }
   if (!(value.tab in PROJECT_TAB_LABELS)) return null;
   return { projectId: value.projectId, tab: value.tab as ProjectTab };

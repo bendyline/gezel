@@ -1051,6 +1051,65 @@ describe('ProviderPool', () => {
     expect(pool.queueSummaries().get('mlx')!.taskConcurrency).toBe(3);
   });
 
+  it('engineLoads tells loading, working and idle engines apart, and leaves out stopped ones', async () => {
+    const made: QueueFakeProvider[] = [];
+    let finishBuild = () => {};
+    const pool = new ProviderPool({
+      broker: new CapacityBroker({ budgetBytes: 200 * GB }),
+      builders: {
+        'llama-cpp': async ({ modelId }) => {
+          if (modelId === 'slow') {
+            await new Promise<void>((resolve) => {
+              finishBuild = resolve;
+            });
+          }
+          const provider = new QueueFakeProvider(modelId);
+          made.push(provider);
+          return { provider, residentBytes: 10 * GB };
+        },
+      },
+    });
+    await pool.ensure('llama-cpp', 'a', 0, 10 * GB);
+    const [provider] = made;
+    const setEngine = (engine: object) =>
+      Object.assign(provider!, { engineLifecycleSnapshot: () => engine });
+
+    // The process starts with the first request, and cannot answer it yet.
+    setEngine({ running: false });
+    expect(pool.engineLoads()).toEqual([]);
+    provider!.desc = mkDesc({ running: 1, queuedBackground: 2 });
+    expect(pool.engineLoads()).toMatchObject([{ isLoading: true, running: 1, waiting: 2 }]);
+    setEngine({ running: true, starting: true });
+    expect(pool.engineLoads()).toMatchObject([{ isLoading: true }]);
+
+    provider!.launchedSlots = 4;
+    setEngine({ running: true, pid: 7 });
+    expect(pool.engineLoads()).toEqual([
+      {
+        provider: 'llama-cpp',
+        modelId: 'a',
+        residentBytes: 10 * GB,
+        lifecycle: { running: true, pid: 7 },
+        isLoading: false,
+        running: 1,
+        waiting: 2,
+        slots: 4,
+      },
+    ]);
+
+    const build = pool.ensure('llama-cpp', 'slow', 0, 10 * GB);
+    await vi.waitFor(() => expect(pool.engineLoads()).toHaveLength(2));
+    expect(pool.engineLoads()[1]).toMatchObject({
+      modelId: 'slow',
+      isLoading: true,
+      residentBytes: 0,
+      slots: 0,
+    });
+    finishBuild();
+    await build;
+    expect(pool.engineLoads()).toHaveLength(2);
+  });
+
   it('queueSummaries returns an empty map for an empty pool', () => {
     const broker = new CapacityBroker({ budgetBytes: 64 * GB });
     const pool = new ProviderPool({ broker, builders: {} });
@@ -1666,6 +1725,107 @@ describe('ProviderPool released-reservation reclamation', () => {
     expect(pool.has(makeEngineKey('mlx', 'running', 0))).toBe(true);
     expect(made[0]!.shutdownCalls).toBe(0);
     expect(builder).toHaveBeenCalledTimes(2); // running + one denied new attempt
+  });
+
+  // Captured 2026-12-19: a background summary had just started a 26B model
+  // (22 GB held) when a 31B model's queued task steps came back for it. The
+  // 31B's 20-odd GB estimate fits beside it; with its context window it does not.
+  function mkContextRefusal(neededBytes: number) {
+    const made: BusyFakeProvider[] = [];
+    const broker = new CapacityBroker({ budgetBytes: 48 * GB });
+    const builder = vi.fn<ProviderBuilder>(async ({ modelId, replicaIdx }) => {
+      const others = broker.committed().committedBytes;
+      if (modelId === 'new' && others + neededBytes > 48 * GB) {
+        throw new CapacityDeniedError('too little context memory', { neededBytes });
+      }
+      const provider = new BusyFakeProvider(`${modelId}:${replicaIdx}`);
+      made.push(provider);
+      return { provider, residentBytes: modelId === 'new' ? 34 * GB : 22 * GB };
+    });
+    const t = { now: 0, polls: 0 };
+    const pool = new ProviderPool({
+      broker,
+      builders: { mlx: builder },
+      now: () => t.now,
+      sleep: async () => {
+        t.now += 1_000;
+        t.polls += 1;
+        if (t.polls === 5) made[0]!.busy = false;
+      },
+    });
+    return { made, broker, builder, pool, t };
+  }
+
+  it('waits out a busy engine when the refusal says the model fits without it', async () => {
+    const { made, broker, builder, pool, t } = mkContextRefusal(35 * GB);
+    await pool.ensure('mlx', 'resident', 0, 22 * GB);
+    made[0]!.busy = true;
+
+    await expect(pool.ensure('mlx', 'new', 0, 20 * GB)).resolves.toBeDefined();
+
+    expect(t.polls).toBeGreaterThanOrEqual(5); // its turn was never cut short
+    expect(made[0]!.shutdownCalls).toBe(1);
+    expect(pool.has(makeEngineKey('mlx', 'resident', 0))).toBe(false);
+    expect(builder).toHaveBeenCalledTimes(3); // resident + denied new + retried new
+    expect(broker.committed().committedBytes).toBe(34 * GB);
+  });
+
+  it('unloads an idle warm engine for such a refusal', async () => {
+    const { made, pool, t } = mkContextRefusal(35 * GB);
+    await pool.ensure('mlx', 'resident', 0, 22 * GB);
+
+    await expect(pool.ensure('mlx', 'new', 0, 20 * GB)).resolves.toBeDefined();
+
+    expect(t.polls).toBe(0);
+    expect(made[0]!.shutdownCalls).toBe(1);
+  });
+
+  it('keeps every engine when the model could not fit in an empty budget', async () => {
+    const { made, builder, pool } = mkContextRefusal(49 * GB);
+    await pool.ensure('mlx', 'resident', 0, 22 * GB);
+
+    await expect(pool.ensure('mlx', 'new', 0, 20 * GB)).rejects.toThrow('too little context');
+
+    expect(made[0]!.shutdownCalls).toBe(0);
+    expect(pool.has(makeEngineKey('mlx', 'resident', 0))).toBe(true);
+    expect(builder).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps every engine when something outside the pool holds the memory', async () => {
+    const broker = new CapacityBroker({ budgetBytes: 48 * GB });
+    const made: FakeProvider[] = [];
+    const pool = new ProviderPool({
+      broker,
+      builders: {
+        mlx: async ({ modelId }) => {
+          // The budget has room for this one; the machine's free RAM has not.
+          if (modelId === 'new') {
+            throw new CapacityDeniedError('too little free RAM', { neededBytes: 10 * GB });
+          }
+          const provider = new FakeProvider(modelId);
+          made.push(provider);
+          return { provider, residentBytes: 22 * GB };
+        },
+      },
+    });
+    await pool.ensure('mlx', 'resident', 0, 22 * GB);
+
+    await expect(pool.ensure('mlx', 'new', 0, 8 * GB)).rejects.toThrow('too little free RAM');
+    expect(made[0]!.shutdownCalls).toBe(0);
+  });
+
+  it('does not let background work stop a busy engine for such a refusal', async () => {
+    const { made, pool, t } = mkContextRefusal(35 * GB);
+    await pool.ensure('mlx', 'resident', 0, 22 * GB);
+    made[0]!.busy = true;
+    t.polls = 10; // past the poll that frees it: busy throughout
+
+    await expect(
+      pool.ensure('mlx', 'new', 0, 20 * GB, { background: true, drainWaitMs: 30_000 }),
+    ).rejects.toThrow();
+
+    expect(made[0]!.shutdownCalls).toBe(0);
+    expect(pool.has(makeEngineKey('mlx', 'resident', 0))).toBe(true);
   });
 });
 

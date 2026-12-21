@@ -1263,7 +1263,9 @@ export async function buildLlamaCppProvider(opts: {
                 plan: ladderPlan,
               })}`,
             );
-            throw new CapacityDeniedError(NOT_ENOUGH_MEMORY_MESSAGE);
+            throw new CapacityDeniedError(NOT_ENOUGH_MEMORY_MESSAGE, {
+              neededBytes: ladderPlan.neededBytes,
+            });
           }
           if (ladderPlan.slots < slots) {
             log.info(

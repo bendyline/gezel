@@ -203,6 +203,8 @@ export type AiTurnEvent =
     }
   | { readonly kind: 'progress'; readonly progress: AiChatProgress }
   | { readonly kind: 'delta'; readonly text: string }
+  /** More of what the model thinks before it answers. Not part of the answer. */
+  | { readonly kind: 'reasoning'; readonly text: string }
   | { readonly kind: 'notice'; readonly message: string }
   | {
       readonly kind: 'tool-finished';
@@ -805,6 +807,11 @@ export function parseAiTurnEvent(value: unknown): AiTurnEvent | null {
       return hasExactKeys(value, ['kind', 'text']) &&
         isBoundedString(value.text, AI_WIRE_LIMITS.deltaCharacters)
         ? { kind: 'delta', text: value.text }
+        : null;
+    case 'reasoning':
+      return hasExactKeys(value, ['kind', 'text']) &&
+        isBoundedString(value.text, AI_WIRE_LIMITS.deltaCharacters)
+        ? { kind: 'reasoning', text: value.text }
         : null;
     case 'notice':
       return hasExactKeys(value, ['kind', 'message']) &&

@@ -21,12 +21,10 @@ test('Handboek renders its article in both themes', async ({ page }) => {
   }
   const viewport = page.viewportSize();
   if (viewport && viewport.width <= 650) {
-    await view.getByRole('button', { name: '← Documents' }).click();
+    await view.getByRole('button', { name: 'Documents', exact: true }).click();
     await expect(view.getByRole('region', { name: 'Documents' })).toBeVisible();
-    await view.getByRole('button', { name: '← Topics' }).click();
-    await expect(
-      view.getByRole('navigation', { name: 'Knowledge catalogs and topics' }),
-    ).toBeVisible();
+    await view.getByRole('button', { name: 'Topics', exact: true }).click();
+    await expect(view.getByRole('navigation', { name: 'Topics' })).toBeVisible();
     await view.getByRole('button', { name: 'All documents' }).click();
     await expect(view.getByRole('region', { name: 'Documents' })).toBeVisible();
   }

@@ -30,7 +30,7 @@ export interface ConnectorTypeArt {
 
 /**
  * One listing of the connector catalog for every mark on screen: the composer
- * strip, message rows and the Connections tab all show the same few types.
+ * strip, message rows and the Tools tab's Connections all show the same few types.
  */
 let listing: Promise<Map<string, ConnectorTypeArt>> | null = null;
 

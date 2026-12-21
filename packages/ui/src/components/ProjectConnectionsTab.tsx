@@ -7,6 +7,7 @@ import { setVisibleInterval } from '../visible-interval.js';
 import { AddConnectionDialog, type AddedConnection } from './AddConnectionDialog.js';
 import { ConnectionCloudSwitch } from './ConnectionCloudSwitch.js';
 import { RemoveConnectionDialog } from './RemoveConnectionDialog.js';
+import { SettingsSectionHead } from './SettingsSection.js';
 import { WebsiteBindingRow } from './WebsiteBindingRow.js';
 import { CameraBindingCard } from './cameras/CameraBindingCard.js';
 import { connectorItemCount, connectorItemNoun, connectorWaitingLine } from './connector-items.js';
@@ -48,7 +49,7 @@ function TableStats({ tables }: { tables: NonNullable<ConnBinding['tables']> }) 
 }
 
 /**
- * Project Connections tab — manage bound connectors (per-binding status,
+ * The Tools tab's Connections section — manage bound connectors (per-binding status,
  * sync, check, pause, unbind) and add new ones through AddConnectionDialog,
  * which is data-driven off the connector-type catalog, so new driver types
  * appear automatically.
@@ -291,19 +292,17 @@ export function ProjectConnectionsTab({
 
   return (
     <div className="settings-section">
-      <div className="gz-mail-header">
-        <h3>Connections</h3>
-        <button type="button" onClick={openAdd}>
-          Add connection
-        </button>
-      </div>
+      <SettingsSectionHead
+        title="Connections"
+        hint="Mirror an outside source, such as email, issues or a data source, into this project as searchable files."
+        actions={
+          <button type="button" onClick={openAdd}>
+            Add connection
+          </button>
+        }
+      />
 
-      {bindings.length === 0 ? (
-        <p className="muted">
-          No connectors yet. Add one to mirror an external source (email, issues, a data source)
-          into this project as searchable files.
-        </p>
-      ) : (
+      {bindings.length > 0 && (
         <>
           {offline ? (
             <p className="muted small" aria-live="polite">

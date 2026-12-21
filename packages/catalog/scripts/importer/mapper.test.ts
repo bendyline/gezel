@@ -164,6 +164,28 @@ describe('mapEntry — npm package', () => {
     expect(out.identity.yankedVersions).toEqual(['1.2.3']);
   });
 
+  it('keeps an entry whose env names the npm runtime cannot hint', () => {
+    const server = npmServer();
+    server.packages![0]!.environmentVariables = [
+      { name: 'GB_API_KEY', isSecret: true },
+      { name: 'LicenceKey', description: 'Your licence key.' },
+      { name: 'GB_HTTP_HEADER_*', description: 'Extra headers to send.' },
+    ];
+    const out = mapEntry({
+      server,
+      slug: 'acme-widget',
+      license: 'MIT',
+      npmFacts: { sha256: FAKE_SHA, entry: 'dist/index.js', resolvedVersion: '1.2.3' },
+    });
+    if (out.version.runtime.kind !== 'npm-package') throw new Error('kind');
+    expect(out.version.runtime.envHints).toEqual(['GB_API_KEY']);
+    expect(out.version.config.map((f) => f.envVar)).toEqual(['GB_API_KEY', 'LicenceKey']);
+    expect(out.diagnostics).toEqual([
+      'env hint dropped: LicenceKey',
+      'env hint dropped: GB_HTTP_HEADER_*',
+    ]);
+  });
+
   it('throws when npm package matched but facts missing', () => {
     expect(() => mapEntry({ server: npmServer(), slug: 'acme-widget', license: 'MIT' })).toThrow();
   });

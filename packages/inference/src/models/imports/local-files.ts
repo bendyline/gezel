@@ -49,7 +49,7 @@ import type { LlamaCppModelManager } from '../../providers/llama-cpp/models.js';
 import { type MemoryProfile, detectMemoryProfileCached } from '../../system/memory.js';
 import { checkDiskSpace } from '../../utils/disk-space.js';
 import { modelStorageRoots } from '../storage-roots.js';
-import { writeImportedModelEntryInto } from './entry-store.js';
+import { importedModelsChanged, writeImportedModelEntryInto } from './entry-store.js';
 import { HubRequestError } from './hub.js';
 import { readLocalGgufHeader } from './remote-header.js';
 import { catalogChatModels, ggufChoiceFit, resolveImportSettings } from './shared.js';
@@ -260,6 +260,7 @@ export class LocalModelImports {
         replace: review.alreadyInstalled,
         precomputedSha256,
       });
+      importedModelsChanged();
       await rm(this.stagePath(importId), { recursive: true, force: true }).catch(() => {});
       log.info(
         `[model-import] added ${manifest.id} from ${choiceFiles.length} local file(s)${tuningFrom ? `, settings from ${tuningFrom}` : ''}`,

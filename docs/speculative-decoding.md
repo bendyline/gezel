@@ -54,10 +54,12 @@ download payloads on each version:
 ## The rules
 
 1. **Speculation is per backend.** A drafter is turned on only for backends it
-   was measured on: CUDA for every entry below, and ROCm and Vulkan for Muse
-   Glimmer. The gain differs by backend and by model (see
-   [AMD results](#amd-rocm-and-vulkan)): the 27B's drafter is barely ahead of
-   MTP on Vulkan, and Bolt E4B's slows Vulkan decode as the context grows.
+   was measured on: CUDA for the entries measured on the Spark, ROCm and
+   Vulkan for Muse Glimmer, and Metal for Muse Glimmer 1.5 (see
+   [Entries with a drafter](#entries-with-a-drafter)). The gain differs by
+   backend and by model (see [AMD results](#amd-rocm-and-vulkan)): the 27B's
+   drafter is barely ahead of MTP on Vulkan, and Bolt E4B's slows Vulkan
+   decode as the context grows.
    Every other backend, and any build that predates `byBackend`, keeps the
    base block. An unknown backend (an external server, a host whose probe has
    not run) is treated as untested.
@@ -271,15 +273,47 @@ configuration named.
   against 25.5 free), and so does the 74B: the launch prices it about 2 GiB
   above what it uses, the safe direction.
 
+### Metal (Apple silicon)
+
+llama.cpp v1.2.0 (build 13368), Metal, an M5 Max (128 GB unified memory),
+one slot at a 64K window with f16 KV, 2026-12-18. Muse Glimmer 1.5 with
+Meta's own drafter (`dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf`, which
+llama.cpp loads as DFlash2). Three workloads (code, prose and JSON, 1,500
+tokens each, sampled at temperature 1, low reasoning), A-B-B-A with a fresh
+server per arm. The two no-speculation arms agreed within 5%, and the three
+n=4 runs varied by about 10% each way, so read the figures as averages.
+
+| Workload | No speculation | DFlash2 n=4 | Gain | Accepted (first n=4 run) |
+| --- | --- | --- | --- | --- |
+| Code | 17.3 t/s | 37.8 t/s | 2.19x | 83% |
+| Prose | 15.8 t/s | 17.8 t/s | 1.13x | 26% |
+| JSON | 15.0 t/s | 22.0 t/s | 1.47x | 42% |
+| 25.5K-token prompt | 25.4 t/s | 34.2 t/s | 1.35x | |
+
+- **n=4, not Meta's 15.** At n=15 code reached 52.6 t/s, but prose fell to
+  13.0 t/s (8% accepted), below no speculation. n=3 and n=5 to 14 were not
+  measured.
+- **Prefill held up**: 427 against 426 t/s on the 25.5K-token prompt, and
+  both arms found the fact planted in it.
+- **The drafter costs 2.43 GiB** of GPU memory after the long prompt (16.56
+  against 18.99 GiB in use, read from the AGX accelerator's
+  `In use system memory`). `residentBytes` rounds it up to 2,512 MiB.
+- **Through the daemon**, three smoke scenarios (tictactoe,
+  tool-routing-image, symptom-debug) loaded the drafter from the entry and
+  passed, one trial each. 45 to 91% of drafts were accepted over the agent
+  turns, and tool calls parsed as they did without it.
+
 ## Entries with a drafter
 
 Greedy drafting, from the Gilde versions that set `minGezelVersion: 1.26312`
-(the 74B's predates the contract):
+(the 74B's predates the contract; Muse Glimmer 1.5's first version sets
+1.26350):
 
 | Entries | Drafter | Backends and `nMax` | `residentBytes` |
 | --- | --- | --- | --- |
 | `qwen3.8-27b-q2`, `-q3`, `-q4`, `-q6`, `-q8` | `incoai/Qwen3.8-27B-DFlash2-GGUF`, Q4_K_M (1.1 GB) | CUDA 4 | 2,720 MiB |
 | `muse-glimmer-30b-q4` | `incoai/Muse-Glimmer-30B-DFlash2-GGUF`, Q4_K_M (1.6 GB) | CUDA 4; ROCm, Vulkan 3 | 2,752 MiB |
+| `muse-glimmer-1.5-30b-q4` | `meta-models/Muse-Glimmer-1.5-30B-GGUF`, `dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` (1.9 GB) | Metal 4 | 2,512 MiB |
 | `nemotron3.5-bolt-e4b-q4` | `nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-DFlash`, BF16 (0.7 GB) | CUDA 4 | 2,032 MiB |
 | `nemotron3.5-bolt-74b-iq2` | `nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF` (1.0 GB) | every backend 7; Vulkan 3 | 2,832 MiB |
 | `qwen4-35b-a3b-q4` (1.0.2), `qwen4-35b-a3b-q8` (1.0.0) | MTP head `ggml-org/Qwen4-35B-A3B-GGUF`, `mtp-Qwen4-35B-A3B-Q4_0.gguf` (1.1 GB), as `spec.mtp` with the sidecar | CUDA 2 | 5,440 MiB |
@@ -316,8 +350,11 @@ plus `GEZEL_EVAL_SPEC_DRAFT_N_MAX` and `GEZEL_EVAL_SPEC_DRAFT_SAMPLING`.
 
 ## Not covered
 
-- Metal is untested, so no entry turns a DFlash2 drafter on there. ROCm and
-  Vulkan were measured on one RDNA4 card under Windows; other AMD
+- Metal was measured on one M5 Max, for Muse Glimmer 1.5 alone; no other
+  entry turns a drafter on there, and other Apple chips are untested. Muse
+  Glimmer 1.5's drafter is unmeasured on CUDA, ROCm and Vulkan, so it runs
+  without speculation there.
+- ROCm and Vulkan were measured on one RDNA4 card under Windows; other AMD
   generations, Linux, and Vulkan on Intel or NVIDIA are not. There is no
   Windows ARM64 Vulkan build to test with.
 - `residentBytes` is one number for every backend and `nMax`, so it carries

@@ -28,27 +28,47 @@ import { AI_WIRE_LIMITS, isBoundedString, parseAiModelDocbench } from '../port/w
  */
 export interface KitModelEntry {
   readonly id: string;
-  readonly owned_by?: string;
-  readonly context_window?: number;
+  readonly owned_by?: string | undefined;
+  readonly context_window?: number | undefined;
   /** The most a reply may ask for. A phone refuses a request above it. */
-  readonly max_output_tokens?: number;
+  readonly max_output_tokens?: number | undefined;
   /** The request options the model accepts, when the provider says. A phone refuses others. */
-  readonly supported_options?: readonly string[];
-  readonly name?: string;
-  readonly role?: string;
-  readonly is_fallback?: boolean;
-  readonly availability?: 'available' | 'unavailable' | 'download-required' | 'downloading';
-  readonly unavailable_reason?: string;
-  readonly locality?: 'on-device' | 'network' | 'unknown';
+  readonly supported_options?: readonly string[] | undefined;
+  readonly name?: string | undefined;
+  readonly role?: string | undefined;
+  readonly is_fallback?: boolean | undefined;
+  readonly availability?:
+    | 'available'
+    | 'unavailable'
+    | 'download-required'
+    | 'downloading'
+    | undefined;
+  readonly unavailable_reason?: string | undefined;
+  readonly locality?: 'on-device' | 'network' | 'unknown' | undefined;
   /** How the model becomes ready; a system value marks an OS model such as Apple's. */
-  readonly preparation?: string;
-  readonly download_bytes?: number;
+  readonly preparation?: string | undefined;
+  readonly download_bytes?: number | undefined;
   readonly fit?: unknown;
   readonly recommendation?: unknown;
   readonly tool_loop?: unknown;
   readonly launch_context_window?: unknown;
   readonly docbench?: unknown;
   readonly docbench_recommendation?: unknown;
+  /** What {@link toAiLibrary} reads besides. See Gezel's `AppModelSchema`. */
+  readonly source?: unknown;
+  readonly runs_on?: unknown;
+  readonly company?: unknown;
+  readonly engine?: unknown;
+  readonly group?: unknown;
+  readonly builds?: unknown;
+  readonly size_bytes?: unknown;
+  readonly quantization?: unknown;
+  readonly license?: unknown;
+  readonly license_url?: unknown;
+  readonly maker?: unknown;
+  readonly removable?: unknown;
+  readonly shared?: unknown;
+  readonly download?: unknown;
 }
 
 /** An app's own rules for which models it recommends. */
@@ -67,16 +87,16 @@ export interface ModelPolicy {
 
 const RUNNABLE_FIT_TIERS: ReadonlySet<unknown> = new Set(['fits', 'fits-offload', 'tight']);
 
-function bound(text: string, limit: number): string {
+export function boundText(text: string, limit: number): string {
   const clean = text.replaceAll('\0', '').trim();
   return clean.length <= limit ? clean : `${clean.slice(0, limit - 1)}…`;
 }
 
 function boundLabel(label: string): string {
-  return bound(label, AI_WIRE_LIMITS.labelCharacters);
+  return boundText(label, AI_WIRE_LIMITS.labelCharacters);
 }
 
-function tokenWindow(value: unknown): number | null {
+export function tokenWindow(value: unknown): number | null {
   return typeof value === 'number' &&
     Number.isInteger(value) &&
     value > 0 &&
@@ -99,7 +119,7 @@ function fitOf(entry: KitModelEntry): AiModelFit | 'too-big' | null {
   return {
     tier: tier as AiModelFit['tier'],
     label: shortLabel,
-    detail: bound(detail, AI_WIRE_LIMITS.messageCharacters),
+    detail: boundText(detail, AI_WIRE_LIMITS.messageCharacters),
   };
 }
 
@@ -116,7 +136,10 @@ function readDocbench(value: unknown): AiModelDocbench | undefined {
   );
 }
 
-function docbenchOf(entry: KitModelEntry, policy: ModelPolicy): { docbench?: AiModelDocbench } {
+export function docbenchOf(
+  entry: KitModelEntry,
+  policy: ModelPolicy,
+): { docbench?: AiModelDocbench } {
   const docbench = readDocbench(entry.docbench) ?? policy.docbenchFor?.(entry.id);
   return docbench ? { docbench } : {};
 }
@@ -133,7 +156,7 @@ function readRanking(value: unknown): { score: number | null; recommended: boole
   };
 }
 
-function rankingOf(
+export function rankingOf(
   entry: KitModelEntry,
   policy: ModelPolicy,
 ): { score: number | null; recommended: boolean } {
@@ -143,11 +166,11 @@ function rankingOf(
 }
 
 /** The operating system supplies this model (Apple Foundation Models), not a download. */
-function isSystemModel(entry: KitModelEntry): boolean {
+export function isSystemModel(entry: KitModelEntry): boolean {
   return entry.preparation === 'system-download' || entry.preparation === 'system-settings';
 }
 
-function toolTurnsOf(entry: KitModelEntry): { toolTurns?: AiModelToolTurns } {
+export function toolTurnsOf(entry: KitModelEntry): { toolTurns?: AiModelToolTurns } {
   const value = entry.tool_loop;
   if (typeof value !== 'object' || value === null) return {};
   const {
@@ -177,7 +200,7 @@ function providerOf(entry: KitModelEntry): string | null {
   return separator > 0 ? entry.id.slice(0, separator) : (entry.owned_by ?? null);
 }
 
-function labelFor(entry: KitModelEntry): string {
+export function labelFor(entry: KitModelEntry): string {
   if (entry.owned_by === 'gezel') {
     const name = entry.name?.trim();
     if (!name) return entry.id;
@@ -231,7 +254,10 @@ export function toAiModelList(
       id: entry.id,
       label,
       // Locality is a reported capability, never a guess from a provider name.
-      local: entry.locality === 'on-device',
+      local:
+        entry.runs_on === undefined
+          ? entry.locality === 'on-device'
+          : entry.runs_on === 'this-computer',
       contextWindow: tokenWindow(entry.context_window),
       isDefault: index === defaultIndex,
       ...docbenchOf(entry, policy),
@@ -243,7 +269,7 @@ export function toAiModelList(
             availability: 'unavailable' as const,
             ...(entry.unavailable_reason
               ? {
-                  unavailableReason: bound(
+                  unavailableReason: boundText(
                     entry.unavailable_reason,
                     AI_WIRE_LIMITS.messageCharacters,
                   ),
@@ -260,10 +286,9 @@ export function toAiModelList(
  * recommendation, the best-scored remaining model takes its place and the
  * other scores are rescaled against it, as the provider rates them.
  */
-function withoutNeverRecommended(
-  models: AiModelDownloadInfo[],
-  policy: ModelPolicy,
-): AiModelDownloadInfo[] {
+export function withoutNeverRecommended<
+  M extends Pick<AiModelDownloadInfo, 'id' | 'label' | 'recommended' | 'score'>,
+>(models: M[], policy: ModelPolicy): M[] {
   const never = policy.neverRecommend;
   if (!never || !models.some((model) => never(model))) return models;
   const lostRecommendation = models.some((model) => model.recommended && never(model));
@@ -271,7 +296,7 @@ function withoutNeverRecommended(
     never(model) ? { ...model, recommended: false, score: null } : model,
   );
   if (!lostRecommendation || kept.some((model) => model.recommended)) return kept;
-  const best = kept.reduce<AiModelDownloadInfo | null>(
+  const best = kept.reduce<M | null>(
     (top, model) => (model.score !== null && model.score > (top?.score ?? 0) ? model : top),
     null,
   );

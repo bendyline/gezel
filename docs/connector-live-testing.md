@@ -84,7 +84,7 @@ bring-your-own path a person uses, which is part of what this run tests. Each ma
   the test account added as an Instagram tester.
 - **LinkedIn**: callback `http://127.0.0.1:6243/callback`.
 
-Register the client IDs in the app (the Connections tab's setup panel) or set the
+Register the client IDs in the app (the setup panel under Tools → Connections) or set the
 `GEZEL_*_CLIENT_ID` / `_SECRET` env vars the manifests name.
 
 ## Seeding the accounts
@@ -107,7 +107,7 @@ is the shape to reproduce, because each item exercises a code path:
 ## Running the live acceptance check
 
 1. Start Gezel against a test home (`pnpm app` uses `~/.gezel-dev`).
-2. In one project, link every account from the Connections tab. Linking is part of the
+2. In one project, link every account from Tools → Connections. Linking is part of the
    test: each OAuth flow, the bring-your-own setup panel, and the first sync run the way
    a person sees them.
 3. Run the check against that daemon:

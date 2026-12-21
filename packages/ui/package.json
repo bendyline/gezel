@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@bendyline/gezel": "workspace:*",
+    "@bendyline/gezel-app-kit": "workspace:*",
     "@bendyline/gezel-app-sdk": "workspace:*",
     "@bendyline/gezel-client": "workspace:*",
     "@bendyline/squisq": "2.14.10",

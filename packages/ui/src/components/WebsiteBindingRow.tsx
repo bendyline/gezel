@@ -71,7 +71,7 @@ interface OpenWindow {
 const WINDOW_POLL_MS = 3_000;
 
 /**
- * A website connection on the Connections tab: what it has saved, Sync now,
+ * A website connection in the Tools tab's Connections section: what it has saved, Sync now,
  * Edit in place, signing in to the site, opening it signed in, and Remove.
  * Signing in opens a browser window on this computer; the person signs in
  * there and comes back to press Done. Gezel never sees the password. Once

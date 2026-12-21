@@ -46,7 +46,7 @@ The levels are presets. **Settings → Security & compliance** can turn individu
 
 **Cloud model providers** receive what you would send them using their own product, under their terms. Gezel talks to them directly from this machine and adds no middleman. At `super-lockdown`, the service refuses to start a cloud chat at all, whichever path asks for one.
 
-**Google data and cloud models.** What a Google Calendar, Gmail or Google Drive connection brings in stays on models that run on this computer until you turn on **Let cloud AI read this** for that connection, in the project's **Connections**. A conversation that read it stays on this computer too, along with its memories and the files it saves to the project's artifacts. A gezel on a cloud model can still work in the project; it just can't read that connection. Files a gezel writes into your own folders, or into the shared library, are ordinary files that any gezel can read.
+**Google data and cloud models.** What a Google Calendar, Gmail or Google Drive connection brings in stays on models that run on this computer until you turn on **Let cloud AI read this** for that connection, under the project's **Tools → Connections**. A conversation that read it stays on this computer too, along with its memories and the files it saves to the project's artifacts. A gezel on a cloud model can still work in the project; it just can't read that connection. Files a gezel writes into your own folders, or into the shared library, are ordinary files that any gezel can read.
 
 **Web search and pages a gezel opens on its own** carry what Gezel is researching. They are the main reason `lockdown` and `free` differ: a model that can reach the open web can be steered by what it reads there, so this is off by default.
 

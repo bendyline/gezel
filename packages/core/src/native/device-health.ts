@@ -135,7 +135,8 @@ export interface SystemDeviceHealthProbeOptions {
   commandRunner?: DeviceHealthCommandRunner;
   timeoutMs?: number;
   /**
-   * Bundled native helper. `undefined` reads GEZEL_DEVICE_HEALTH_BIN;
+   * Bundled native helper. `undefined` reads GEZEL_DEVICE_HEALTH_BIN each
+   * time, because it can arrive with an engine that is downloaded later;
    * `null` disables the helper (primarily useful in tests/operators).
    */
   helperPath?: string | null;
@@ -642,10 +643,10 @@ export function createSystemDeviceHealthProbe(
 ): DeviceHealthProbe {
   const run = opts.commandRunner ?? defaultCommandRunner;
   const timeoutMs = opts.timeoutMs ?? 5_000;
-  const helperPath =
-    opts.helperPath === undefined ? process.env.GEZEL_DEVICE_HEALTH_BIN : opts.helperPath;
   return {
     async sample(): Promise<DeviceHealthSample> {
+      const helperPath =
+        opts.helperPath === undefined ? process.env.GEZEL_DEVICE_HEALTH_BIN : opts.helperPath;
       const readings: DeviceHealthReading[] = [];
       const sources: string[] = [];
       const errors: string[] = [];

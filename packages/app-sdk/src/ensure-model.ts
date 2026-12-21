@@ -118,7 +118,9 @@ async function ensureEngineBinary(
   }
   if (status.engines.some((entry) => entry.name === binary && entry.installed)) return;
 
-  emit({ phase: 'engine', engine: binary, message: `downloading the ${binary} engine` });
+  // A fresh host reports no engine until it has resolved one, so this one may
+  // already be on disk. Only bytes that arrive are a download.
+  emit({ phase: 'engine', engine: binary, message: `preparing the ${binary} engine` });
   await deps.client.ensureNativeEngine(
     binary,
     (event) => {
