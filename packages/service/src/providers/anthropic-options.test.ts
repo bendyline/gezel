@@ -105,7 +105,10 @@ describe('Sonnet 5.5 request options', () => {
 
 describe('current-generation request options', () => {
   it.each([
+    ['claude-opus-5-6', 'medium'],
+    ['claude-sonnet-5-6', 'medium'],
     ['claude-opus-5-5', 'medium'],
+    ['claude-fable-5-2', 'high'],
     ['claude-fable-5-1', 'high'],
     ['claude-fable-5', 'high'],
     ['claude-mythos-5-1', 'high'],
@@ -184,6 +187,68 @@ describe('current-generation request options', () => {
       buildAnthropicGenerationOptions(model, undefined, tuning({ toolChoice: 'required' }))
         .tool_choice,
     ).toEqual({ type });
+  });
+
+  it.each(['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-2'])(
+    'answers with %s, which always thinks, when an app asks for no thinking',
+    (model) => {
+      const asked = tuning({
+        sampling: { temperature: 0, maxTokens: 2000 },
+        reasoning: { enableThinking: false },
+      });
+      expect(buildAnthropicGenerationOptions(model, 'none', asked)).toEqual({
+        model,
+        max_tokens: 2000 + 8192,
+        thinking: { type: 'adaptive', display: 'summarized' },
+        output_config: { effort: 'low' },
+      });
+    },
+  );
+
+  it('turns thinking off for an app that asks, where the model can', () => {
+    const asked = tuning({
+      sampling: { temperature: 0, maxTokens: 2000 },
+      reasoning: { enableThinking: false },
+    });
+    expect(buildAnthropicGenerationOptions('claude-haiku-5-5', 'none', asked)).toEqual({
+      model: 'claude-haiku-5-5',
+      max_tokens: 2000,
+      thinking: { type: 'disabled' },
+      output_config: { effort: 'medium' },
+    });
+    // A manual budget would have been larger than the reply cap.
+    expect(buildAnthropicGenerationOptions('claude-sonnet-4-6', 'none', asked)).toEqual({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 2000,
+      temperature: 0,
+    });
+  });
+
+  it('holds a reply to a schema beside the effort, or without one', () => {
+    const jsonSchema = {
+      type: 'object',
+      properties: { a: { type: 'integer', minimum: 1 } },
+      required: ['a'],
+      additionalProperties: false,
+    };
+    const format = {
+      type: 'json_schema',
+      schema: {
+        ...jsonSchema,
+        properties: { a: { type: 'integer', description: '{minimum: 1}' } },
+      },
+    };
+    const asked = tuning({ output: { jsonSchema } });
+    expect(buildAnthropicGenerationOptions('claude-opus-5-6', 'high', asked).output_config).toEqual(
+      { effort: 'high', format },
+    );
+    expect(
+      buildAnthropicGenerationOptions('claude-haiku-4-5', 'none', asked).output_config,
+    ).toEqual({ format });
+    // The API would refuse the whole request.
+    expect(
+      buildAnthropicGenerationOptions('claude-3-5-sonnet-20241022', undefined, asked),
+    ).not.toHaveProperty('output_config');
   });
 
   it('shares a family contract with its dated snapshot but not with a newer point release', () => {

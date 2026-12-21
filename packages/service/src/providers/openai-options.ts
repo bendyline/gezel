@@ -46,12 +46,29 @@ const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'
 const NON_CHAT_MODEL = /-(?:image|realtime|audio|tts|transcribe|live|search|whisper)(?:-|$)/;
 const CHAT_MODEL_PREFIXES = ['gpt-', 'o1', 'o3', 'o4', 'chatgpt'];
 
+/**
+ * Added to a reply cap when the caller asked for no reasoning and the model
+ * reasons anyway: both count toward max_output_tokens, and the caller sized
+ * the cap for the reply alone. Only what is used is billed.
+ */
+const UNREQUESTED_REASONING_TOKENS = 8192;
+
 function reasoningContract(model: string): OpenAIReasoningContract | undefined {
   return REASONING_CONTRACTS.find(([pattern]) => pattern.test(model))?.[1];
 }
 
 export function isOpenAIChatModel(id: string): boolean {
   return CHAT_MODEL_PREFIXES.some((p) => id.startsWith(p)) && !NON_CHAT_MODEL.test(id);
+}
+
+/**
+ * Whether a reply can be held to a JSON Schema: GPT-4o and every family since.
+ * `chatgpt-` ids follow the ChatGPT app and `-pro` ids differ per release, so
+ * neither is claimed.
+ */
+export function openAIStructuredOutput(id: string): boolean {
+  if (/-(?:pro|chat)(?:-|$)/.test(id)) return false;
+  return /^gpt-4(?:o|\.1)(?:-|$)/.test(id) || reasoningContract(id) !== undefined;
 }
 
 export function isOpenAIReasoningModel(model: string): boolean {
@@ -98,6 +115,7 @@ export function applyOpenAIModelContract(request: Record<string, unknown>, model
   const contract = reasoningContract(model);
   if (!contract) return;
   const reasoning = request.reasoning as { effort?: unknown } | undefined;
+  const asked = reasoning?.effort;
   if (typeof reasoning?.effort === 'string') {
     const effort = supportedOpenAIEffort(model, reasoning.effort);
     if (!effort) {
@@ -116,5 +134,7 @@ export function applyOpenAIModelContract(request: Record<string, unknown>, model
   if ((effective ?? contract.defaultEffort) !== 'none') {
     delete request.temperature;
     delete request.top_p;
+    if (asked === 'none' && typeof request.max_output_tokens === 'number')
+      request.max_output_tokens += UNREQUESTED_REASONING_TOKENS;
   }
 }

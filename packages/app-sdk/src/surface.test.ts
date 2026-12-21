@@ -87,6 +87,8 @@ describe('published surface', () => {
         'registerAppTools',
         'createDesktopEmbedding',
         'connectDesktopEmbedding',
+        'createGezelLink',
+        'createLinkedEmbedding',
         ...shared,
       ].sort(),
     );

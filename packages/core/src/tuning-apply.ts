@@ -8,6 +8,7 @@
  * phone writes the same request fields the desktop does.
  */
 
+import { fitsOpenAIStrictMode } from './openai-strict-schema.js';
 import type { ProviderName } from './schemas/gezel.js';
 import type { ResolvedTuning } from './tuning-resolve.js';
 
@@ -211,6 +212,26 @@ function writeOpenAIJsonSchema(target: Record<string, unknown>, value: unknown):
   target.response_format = {
     type: 'json_schema',
     json_schema: { name: 'response', strict: true, schema: value },
+  };
+}
+
+/** The Responses API takes the format of its reply inside `text`. */
+function writeOpenAITextFormat(target: Record<string, unknown>, value: unknown): void {
+  // A schema, when also set, is the more specific ask: never replace it.
+  if (value === 'json_object' && target.text === undefined) {
+    target.text = { format: { type: 'json_object' } };
+  }
+}
+
+function writeOpenAITextSchema(target: Record<string, unknown>, value: unknown): void {
+  if (!value || typeof value !== 'object') return;
+  target.text = {
+    format: {
+      type: 'json_schema',
+      name: 'response',
+      strict: fitsOpenAIStrictMode(value),
+      schema: value,
+    },
   };
 }
 
@@ -474,17 +495,23 @@ export const ANTHROPIC_TUNING_MAP: TuningMap = {
   toolChoice: { key: 'tool_choice' },
 };
 
+/**
+ * OpenAI's Responses API, which refuses a field it does not define. It has no
+ * `seed` or penalties, and Chat Completions' `max_tokens` and
+ * `response_format` go by other names here. Every request that set one of
+ * them failed until 2026-12, when this map still sent the old names.
+ */
 export const OPENAI_TUNING_MAP: TuningMap = {
   'sampling.temperature': { key: 'temperature' },
   'sampling.topP': { key: 'top_p' },
   'sampling.topK': null,
   'sampling.minP': null,
-  'sampling.maxTokens': { key: 'max_tokens' },
-  'sampling.seed': { key: 'seed' },
+  'sampling.maxTokens': { key: 'max_output_tokens' },
+  'sampling.seed': null,
   'sampling.repetitionPenalty': null,
   'sampling.repetitionContext': null,
-  'sampling.frequencyPenalty': { key: 'frequency_penalty' },
-  'sampling.presencePenalty': { key: 'presence_penalty' },
+  'sampling.frequencyPenalty': null,
+  'sampling.presencePenalty': null,
   'sampling.dry': null,
   'sampling.xtc': null,
   'reasoning.effort': {
@@ -496,8 +523,8 @@ export const OPENAI_TUNING_MAP: TuningMap = {
   'reasoning.thinkingBudget': null,
   'reasoning.enableThinking': null,
   'reasoning.templateKwargs': null,
-  'output.responseFormat': { write: writeOpenAIResponseFormat },
-  'output.jsonSchema': { write: writeOpenAIJsonSchema },
+  'output.responseFormat': { write: writeOpenAITextFormat },
+  'output.jsonSchema': { write: writeOpenAITextSchema },
   'output.grammar': null,
   toolChoice: { key: 'tool_choice' },
 };

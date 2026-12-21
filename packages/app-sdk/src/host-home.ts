@@ -206,6 +206,16 @@ export function childHostEnvironment(
   return { home, env: childEnv };
 }
 
+let personHome: string | null = null;
+
+/**
+ * The person's own Gezel home while a daemon in this process has `GEZEL_HOME`
+ * point at the app's. Null when none does, and the variable means what it says.
+ */
+export function personHomeWhileHosting(): string | null {
+  return personHome;
+}
+
 /**
  * Apply the environment an in-process daemon needs, before the service is
  * imported.
@@ -222,6 +232,10 @@ export function applyHostEnvironment(
 ): HostEnvironment {
   const { home, variables } = computeHostEnvironment(appId, opts, env);
   const previous = new Map<string, string | undefined>();
+  const previousPersonHome = personHome;
+  if (env === process.env) {
+    personHome ??= env.GEZEL_HOME?.trim() || join(homedir(), '.gezel');
+  }
   for (const [key, value] of variables) {
     if (!previous.has(key)) previous.set(key, env[key]);
     if (value === undefined) delete env[key];
@@ -236,6 +250,7 @@ export function applyHostEnvironment(
         else env[key] = value;
       }
       previous.clear();
+      if (env === process.env) personHome = previousPersonHome;
     },
   };
 }

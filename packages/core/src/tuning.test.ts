@@ -861,18 +861,40 @@ describe('applyTuning — openai', () => {
     expect(target.reasoning).toEqual({ effort: 'medium' });
   });
 
-  it('wraps json_schema in the OpenAI strict-mode envelope', () => {
-    const schema = { type: 'object', properties: {} };
+  it('puts a schema where the Responses API reads it, strict when it can be', () => {
+    const written = (schema: Record<string, unknown>) => {
+      const target: Record<string, unknown> = {};
+      applyTuning(
+        target,
+        resolveTuning({
+          catalog: { output: { responseFormat: 'json_object', jsonSchema: schema } },
+        }),
+        OPENAI_TUNING_MAP,
+      );
+      expect(target).not.toHaveProperty('response_format');
+      return target.text;
+    };
+    const object = { type: 'object', properties: { a: { type: 'string' } } };
+    const strict = { ...object, required: ['a'], additionalProperties: false };
+    expect(written(strict)).toEqual({
+      format: { type: 'json_schema', name: 'response', strict: true, schema: strict },
+    });
+    // An optional property is a 400 in strict mode.
+    expect(written(object)).toMatchObject({ format: { strict: false } });
+  });
+
+  it('caps the reply under the name the Responses API has, without fields it refuses', () => {
     const target: Record<string, unknown> = {};
     applyTuning(
       target,
-      resolveTuning({ catalog: { output: { jsonSchema: schema } } }),
+      resolveTuning({
+        catalog: {
+          sampling: { maxTokens: 900, seed: 7, frequencyPenalty: 0.1, presencePenalty: 0.1 },
+        },
+      }),
       OPENAI_TUNING_MAP,
     );
-    expect(target.response_format).toEqual({
-      type: 'json_schema',
-      json_schema: { name: 'response', strict: true, schema },
-    });
+    expect(target).toEqual({ max_output_tokens: 900 });
   });
 
   it('drops top_k and min_p — OpenAI Responses API has neither', () => {

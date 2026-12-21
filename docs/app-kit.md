@@ -23,9 +23,10 @@ kit is that code extracted so the next app starts with it.
 It is not Gezel's own UI. Gezel's React components read the product API and
 share one query cache, event bus and stylesheet; they are built together with
 the daemon and are not a library. The kit's components are small, new, and
-talk only to the port below. Three take a source of their own instead:
-`KnowledgeCatalogViewer` reads a catalog, which needs no AI, and `EnginePill`
-and `ModelLibraryView` also serve apps that talk to models without the port.
+talk only to the port below. Four take a source of their own instead:
+`KnowledgeCatalogViewer` reads a catalog, which needs no AI, and `EnginePill`,
+`GezelLinkSetting` and `ModelLibraryView` also serve apps that talk to models
+without the port.
 
 ## The layers
 
@@ -34,7 +35,7 @@ and `ModelLibraryView` also serve apps that talk to models without the port.
 | `.` | `AiHost` and its types, `AI_WIRE_LIMITS`, the wire parsers, `selectModel`, `chatOnce`, the catalog reference tools, citation helpers | Anywhere |
 | `./host` | `createKitHost`: an `AiHost` over the connections an app's `KitConnector` makes; `buildChatCompletionBody` | Electron main, a Capacitor webview |
 | `./electron-main`, `./electron-preload` | `registerAiHostIpc` and `createAiHostBridge`: an `AiHost` across Electron IPC | Electron |
-| `./react` | `AiProvider`, `useAiSettings`, `AiSettings` and its pieces, `KnowledgeCatalogs`, `KnowledgeCatalogViewer`, `KnowledgeSources`, `useChatSession`, `Chat` and its pieces, `GenerationStatus`, `EnginePill`, `useAiKnowledge`, labels | A renderer |
+| `./react` | `AiProvider`, `useAiSettings`, `AiSettings` and its pieces, `KnowledgeCatalogs`, `KnowledgeCatalogViewer`, `KnowledgeSources`, `useChatSession`, `Chat` and its pieces, `GenerationStatus`, `EnginePill`, `GezelLinkSetting`, `useAiKnowledge`, labels | A renderer |
 | `./testing` | `createFakeAiHost`, `aiHostContract` | Tests |
 
 **The port is the seam.** An app's interface talks only to `AiHost`. Its shape
@@ -234,8 +235,15 @@ twice at once and not while the page is hidden. So `read` must not start
 anything: `readAiActivity(app | null)` from the app SDK does not, and also says
 what other programs use while no model is in memory. Null draws nothing.
 
+`GezelLinkSetting` is the checkbox "Connect to Gezel" for an app with engines
+of its own ([0049](decisions/0049-an-app-linked-to-the-persons-gezel.md)). The
+app keeps the setting and passes on the state that `createGezelLink()` in the
+app SDK reports; `parseAiGezelLinkState` checks one that crossed a process
+boundary. The checkbox stays on while Gezel is closed, and the line under it
+says who runs models then.
+
 Every string is in a labels object (`AiKitLabels`, `ModelLibraryLabels`, `KnowledgeLabels`,
-`KnowledgeViewerLabels`, `ChatLabels`, `GenerationLabels`, `EnginePillLabels`), with American English defaults that name
+`KnowledgeViewerLabels`, `ChatLabels`, `GenerationLabels`, `EnginePillLabels`, `GezelLinkLabels`), with American English defaults that name
 the app through `appName` and never name a provider on their own. The
 add-catalog dialog is a render prop, so an app can draw it with its own
 dialog stack; the default is a native `<dialog>`. Measured scores

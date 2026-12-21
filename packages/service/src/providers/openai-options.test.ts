@@ -5,6 +5,7 @@ import {
   isOpenAIReasoningModel,
   openAIDefaultReasoningEffort,
   openAIReasoningEfforts,
+  openAIStructuredOutput,
   supportedOpenAIEffort,
 } from './openai-options.js';
 
@@ -85,6 +86,25 @@ describe('applyOpenAIModelContract', () => {
     expect(legacy).toEqual({ temperature: 0.2 });
   });
 
+  it('leaves room to reason for a model that cannot go without', () => {
+    const capped = (model: string) => {
+      const request: Record<string, unknown> = {
+        reasoning: { effort: 'none' },
+        max_output_tokens: 2000,
+      };
+      applyOpenAIModelContract(request, model);
+      return request;
+    };
+    expect(capped('gpt-6.1-sol')).toEqual({
+      reasoning: { effort: 'low' },
+      max_output_tokens: 2000 + 8192,
+    });
+    expect(capped('gpt-6-luna')).toEqual({
+      reasoning: { effort: 'none' },
+      max_output_tokens: 2000,
+    });
+  });
+
   it('falls back to the model default for an unknown effort label', () => {
     const request: Record<string, unknown> = { reasoning: { effort: 'typo' } };
     applyOpenAIModelContract(request, 'gpt-6-astra');
@@ -118,4 +138,16 @@ describe('isOpenAIChatModel', () => {
   ])('hides %s, which cannot hold a text conversation', (id) => {
     expect(isOpenAIChatModel(id)).toBe(false);
   });
+});
+
+describe('openAIStructuredOutput', () => {
+  it.each(['gpt-4o', 'gpt-4o-mini', 'gpt-4.1', 'gpt-5', 'gpt-5.3-codex', 'gpt-6.1-sol', 'o3'])(
+    'is claimed for %s',
+    (id) => expect(openAIStructuredOutput(id)).toBe(true),
+  );
+
+  it.each(['gpt-4', 'gpt-4-turbo', 'gpt-3.5-turbo', 'chatgpt-4o-latest', 'gpt-5.2-pro'])(
+    'is not claimed for %s',
+    (id) => expect(openAIStructuredOutput(id)).toBe(false),
+  );
 });

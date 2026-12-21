@@ -136,6 +136,55 @@ templated prompt is mostly document. `citations: 'numbered'` labels the passages
 Check the output with `groundText()` from `@bendyline/gezel/grounding`, the
 same model-free check Gezel's [factual writing](factual-writing.md) uses.
 
+## The person's Gezel beside your own engines
+
+`connectOrHost` decides once: the person's Gezel, or yours. An app that must
+work either way, and wants the person's Gezel whenever it is open, holds both
+([0049](decisions/0049-an-app-linked-to-the-persons-gezel.md)):
+
+```ts
+import {
+  connectDesktopEmbedding,
+  createGezelLink,
+  createLinkedEmbedding,
+} from '@bendyline/gezel-app-sdk/host';
+
+const link = createGezelLink({
+  appId: 'qualla',
+  appName: 'Qualla',
+  tokenStorage, // load, save and delete; the token is a secret
+  onState: (state) => showInSettings(state),
+});
+if (settings.useGezel) await link.resume(); // never raises a prompt
+
+const ai = createLinkedEmbedding({
+  link,
+  own: () => connectDesktopEmbedding(ownOptions, { interactive: false }),
+  minContextWindow: 32_768,
+  usesTurns: true, // if you call runTurn as well as chat
+});
+
+await ai.prepare(model);
+const reply = await ai.chat({ model, messages });
+```
+
+- **Only `link.connect()` can raise a prompt in Gezel.** Call it from the
+  person's click. `resume()` and `current()` use the permission that is saved.
+- **A model goes to Gezel if Gezel has it**, with the window you need, and for a
+  turn, the tool loop. Everything else goes to your own engines, which start
+  when first needed. Downloads, imports and command lines are always yours. With
+  `usesTurns`, a model that Gezel can only chat with stays yours for both, so it
+  is not in memory twice.
+- **When Gezel closes**, a model on this computer goes on in your own engines. A
+  request without an answer is put again; a turn that began is not, because its
+  tools ran. A cloud model has nowhere else to run and fails with `gezel_away`.
+- **Cloud models are in the list**, with `runs_on: 'cloud'` and `company`. Tell
+  the person who gets their data before you send any: Gezel's approval says
+  only that the app may use these models. `capabilities.structuredOutput` says
+  whether a reply can be held to a JSON schema.
+
+`GezelLinkSetting` in the [app kit](app-kit.md) draws the checkbox.
+
 ## Models and readiness
 
 `ModelManager` has the same contract on both platforms:
