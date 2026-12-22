@@ -73,7 +73,7 @@ attribution file is taken from the exact Electron distribution being packaged.
 |---|---|---|---|
 | **Electron** | `43.8.13` | MIT, with bundled Chromium notices | [electron/electron](https://github.com/electron/electron) |
 | **Node.js** | `24.22.3` | MIT, with bundled third-party notices | [nodejs/node](https://github.com/nodejs/node) |
-| **pnpm** | `11.28.9` | MIT | [pnpm/pnpm](https://github.com/pnpm/pnpm) |
+| **pnpm** | `11.29.1` | MIT | [pnpm/pnpm](https://github.com/pnpm/pnpm) |
 | **DuckDB** | `1.5.5` | MIT | [duckdb/duckdb](https://github.com/duckdb/duckdb) |
 | **MXC launcher** | `1.0.0` | MIT | [microsoft/mxc](https://github.com/microsoft/mxc) — Microsoft eXecution Containers' `wxc-exec.exe`, taken unmodified from the [`@microsoft/mxc-sdk`](https://www.npmjs.com/package/@microsoft/mxc-sdk) npm package; Windows installers only |
 
@@ -91,27 +91,22 @@ published installer are intentionally omitted.
 
 | Package | Version | License | Installer targets |
 |---|---|---|---|
-| `@isaacs/fs-minipass` | `4.0.1` | ISC | all released targets |
 | `abbrev` | `4.0.0` | ISC | all released targets |
-| `chownr` | `3.0.0` | BlueOak-1.0.0 | all released targets |
 | `env-paths` | `2.2.1` | MIT | all released targets |
 | `exponential-backoff` | `3.1.3` | Apache-2.0 | all released targets |
 | `fdir` | `6.5.0` | MIT | all released targets |
-| `graceful-fs` | `4.2.11` | ISC | all released targets |
+| `graceful-fs` | `4.2.12` | BlueOak-1.0.0 | all released targets |
 | `isexe` | `4.0.0` | BlueOak-1.0.0 | all released targets |
-| `minipass` | `7.1.3` | BlueOak-1.0.0 | all released targets |
-| `minizlib` | `3.1.0` | MIT | all released targets |
 | `node-gyp` | `12.3.0` | MIT | all released targets |
 | `nopt` | `9.0.0` | ISC | all released targets |
 | `picomatch` | `4.0.7` | MIT | all released targets |
 | `proc-log` | `6.1.0` | ISC | all released targets |
-| `semver` | `7.8.5` | ISC | all released targets |
-| `tar` | `7.5.22` | BlueOak-1.0.0 | all released targets |
+| `semver` | `7.8.6` | ISC | all released targets |
+| `tar` | `8.0.2` | BlueOak-1.0.0 | all released targets |
 | `tinyglobby` | `0.2.17` | MIT | all released targets |
-| `undici` | `6.29.1` | MIT | all released targets |
+| `undici` | `7.30.2` | MIT | all released targets |
 | `v8-compile-cache` | `2.4.0` | MIT | all released targets |
 | `which` | `6.0.1` | ISC | all released targets |
-| `yallist` | `5.0.0` | BlueOak-1.0.0 | all released targets |
 
 ---
 

@@ -8,6 +8,16 @@ import {
   renderFitness,
   renderToolsetStatus,
 } from './doctor-report.js';
+import type { OnDeviceSetup } from './run-readiness.js';
+
+const installed: OnDeviceSetup = {
+  provider: 'llama-cpp',
+  engineMissing: false,
+  pinned: 'm',
+  installedIds: ['m'],
+  modelReady: true,
+};
+const running = { nodeOk: true, serviceReachable: true, modelId: 'm' };
 
 const passed: ModelFitnessEntry = {
   key: 'llama-cpp:qwen3.8-27b-q4',
@@ -42,6 +52,7 @@ describe('gezel doctor model report', () => {
       provider: 'llama-cpp',
       modelId: 'qwen3.8-27b-q4',
       fitness: passed,
+      setup: installed,
       probing: false,
       dataset: SCORECARD,
       device,
@@ -79,6 +90,7 @@ describe('gezel doctor model report', () => {
       provider: 'llama-cpp',
       modelId: 'no-such-model-q4',
       fitness: undefined,
+      setup: installed,
       probing: false,
       dataset: SCORECARD,
       device,
@@ -112,6 +124,7 @@ describe('gezel doctor model report', () => {
         nodeOk: false,
         serviceReachable: false,
         modelId: undefined,
+        setup: null,
         fitnessAdmitted: null,
       }),
     ).toContain('Node.js 24');
@@ -120,6 +133,7 @@ describe('gezel doctor model report', () => {
         nodeOk: true,
         serviceReachable: false,
         modelId: undefined,
+        setup: null,
         fitnessAdmitted: null,
       }),
     ).toContain('`gezel start`');
@@ -128,17 +142,66 @@ describe('gezel doctor model report', () => {
         nodeOk: true,
         serviceReachable: true,
         modelId: undefined,
+        setup: null,
         fitnessAdmitted: null,
       }),
     ).toContain('gezel model pull');
-    expect(
-      doctorVerdict({ nodeOk: true, serviceReachable: true, modelId: 'm', fitnessAdmitted: false }),
-    ).toContain('failed its fitness check');
-    expect(
-      doctorVerdict({ nodeOk: true, serviceReachable: true, modelId: 'm', fitnessAdmitted: true }),
-    ).toBe(
+    expect(doctorVerdict({ ...running, setup: installed, fitnessAdmitted: false })).toContain(
+      'failed its fitness check',
+    );
+    expect(doctorVerdict({ ...running, setup: installed, fitnessAdmitted: true })).toBe(
       'Verdict: ready. m is installed and passed its fitness check; `gezel run "hello"` to talk to it, `gezel bench` to measure it.',
     );
+  });
+});
+
+describe('gezel doctor on a computer that has chosen a model but not downloaded it', () => {
+  // First run pins a model before anything is downloaded. `doctor` answered
+  // "ready. <model> is installed" there, and `gezel run` then refused.
+  const chosen: OnDeviceSetup = { ...installed, installedIds: [], modelReady: false };
+
+  it('never calls the model installed or the computer ready', () => {
+    const verdict = doctorVerdict({ ...running, setup: chosen, fitnessAdmitted: null });
+    expect(verdict).toBe(
+      'Verdict: not ready yet: m is chosen but not downloaded. `gezel run --download "hello"` downloads what is missing and sends a message.',
+    );
+    expect(
+      doctorVerdict({
+        ...running,
+        setup: { ...chosen, engineMissing: true },
+        fitnessAdmitted: null,
+      }),
+    ).toContain('m is chosen but not downloaded, and the on-device engine is not installed.');
+    expect(
+      doctorVerdict({
+        ...running,
+        setup: { ...installed, engineMissing: true },
+        fitnessAdmitted: true,
+      }),
+    ).toContain('not ready yet: the on-device engine is not installed.');
+  });
+
+  it('marks the model line, and leaves out a fitness check that cannot have run', () => {
+    const lines = renderDoctorModel({
+      provider: 'llama-cpp',
+      modelId: 'no-such-model-q4',
+      fitness: undefined,
+      setup: { ...chosen, engineMissing: true },
+      probing: false,
+      dataset: SCORECARD,
+      device,
+    });
+    expect(lines.slice(0, 2)).toEqual([
+      'model: no-such-model-q4 (llama-cpp), not downloaded yet',
+      '  engine: not installed yet',
+    ]);
+    expect(lines.join('\n')).not.toContain('fitness check');
+  });
+
+  it('does not call a hosted model installed', () => {
+    const verdict = doctorVerdict({ ...running, setup: null, fitnessAdmitted: null });
+    expect(verdict).toContain('Verdict: ready. m is selected');
+    expect(verdict).not.toContain('installed');
   });
 });
 

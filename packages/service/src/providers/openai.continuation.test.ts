@@ -58,6 +58,45 @@ async function harness(
   return { session: new OpenAISession(deps), deps, requests, execute };
 }
 
+describe('OpenAI request for an app that wants JSON', () => {
+  it('sends only fields the Responses API has, and reports the end of the reply', async () => {
+    const schema = {
+      type: 'object',
+      properties: { a: { type: 'string' } },
+      required: ['a'],
+      additionalProperties: false,
+    };
+    const { session, requests } = await harness([[text('{"a":"b"}'), terminal('resp-1')]], {
+      model: 'gpt-6.1-sol',
+      reasoningEffort: 'none',
+      tuning: {
+        sampling: { temperature: 0, maxTokens: 2, seed: 1 },
+        reasoning: { enableThinking: false },
+        output: { jsonSchema: schema },
+        promptTags: {},
+        wasThinking: false,
+      },
+    });
+
+    await expect(session.sendAndWait('go')).resolves.toBe('{"a":"b"}');
+    expect(requests).toEqual([
+      {
+        model: 'gpt-6.1-sol',
+        input: [{ role: 'user', content: 'go' }],
+        instructions: 'Test assistant',
+        stream: true,
+        store: true,
+        truncation: 'auto',
+        reasoning: { effort: 'low' },
+        max_output_tokens: 2 + 8192,
+        text: { format: { type: 'json_schema', name: 'response', strict: true, schema } },
+      },
+    ]);
+    // Four tokens were used, reasoning included, which is over the caller's cap of two.
+    expect(session.lastTurnFinish).toEqual({ reason: 'stop' });
+  });
+});
+
 describe('OpenAI continuation state', () => {
   it('advances past an incomplete response that already received a tool result', async () => {
     const { session, requests, execute } = await harness([

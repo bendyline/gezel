@@ -18,7 +18,7 @@ import {
   sdCppVideoLaunchComponents,
   shapeVideoPrompt,
 } from './sd-cpp-video.js';
-import { VideoGenerationCancelledError } from './types.js';
+import { VideoEngineNotInstalledError, VideoGenerationCancelledError } from './types.js';
 
 const BASE = 'http://127.0.0.1:9999';
 const WEBM = Buffer.from('fake-webm');
@@ -443,12 +443,13 @@ describe('SdCppVideoProvider', () => {
     listInstalled: async () => [model],
   } as unknown as VideoModelManager;
 
-  function provider(fetchImpl: typeof fetch) {
+  function provider(fetchImpl: typeof fetch, opts: { configured?: boolean } = {}) {
     return new SdCppVideoProvider({
       baseUrl: BASE,
       models,
       selector: new VideoModelSelector(models, () => undefined, 'sd-cpp'),
       fetchImpl,
+      ...opts,
     });
   }
 
@@ -599,5 +600,13 @@ describe('SdCppVideoProvider', () => {
     await expect(
       provider(server.fetchImpl).generate({ prompt: 'x', model: 'nope' }),
     ).rejects.toThrow(/'nope' is not available locally/);
+  });
+
+  it('says the engine is not installed as a state with a fix, not a fault', async () => {
+    const server = fakeServer({ states: [completed] });
+    const err = await provider(server.fetchImpl, { configured: false })
+      .generate({ prompt: 'x' })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(VideoEngineNotInstalledError);
   });
 });

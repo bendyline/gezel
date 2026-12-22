@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import * as tar from 'tar';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   extractNpmPackageFiles,
+  extractNpmPackageTarball,
   fetchPinnedNpmTarball,
   installNpmPackageToolset,
   validateNpmArchiveEntry,
@@ -94,6 +95,37 @@ function manifest(sha256: string): ToolsetManifest & { runtime: { kind: 'npm-pac
     },
   } as unknown as ToolsetManifest & { runtime: { kind: 'npm-package' } };
 }
+
+describe('a package archive with an unsafe entry', () => {
+  // The refusal comes from inside tar's entry callback. On tar 7 that throw
+  // escaped the promise as an uncaught exception, so a bad archive ended the
+  // daemon instead of failing one install.
+  it.each([
+    ['extractNpmPackageTarball', extractNpmPackageTarball],
+    [
+      'extractNpmPackageFiles',
+      (opts: Parameters<typeof extractNpmPackageTarball>[0]) =>
+        extractNpmPackageFiles({ ...opts, include: ['dist/'] }),
+    ],
+  ])('is refused by %s with nothing written', async (_name, extract) => {
+    const fixture = join(home, 'linked');
+    await mkdir(join(fixture, 'package', 'dist'), { recursive: true });
+    await writeFile(
+      join(fixture, 'package', 'package.json'),
+      JSON.stringify({ name: 'test-tool', version: '1.0.0' }),
+    );
+    await symlink('../../outside', join(fixture, 'package', 'dist', 'link'));
+    const tarballPath = join(home, 'linked.tgz');
+    await tar.create({ cwd: fixture, file: tarballPath, gzip: true }, ['package']);
+    const destination = join(home, 'out');
+    await mkdir(destination);
+
+    await expect(
+      extract({ tarballPath, destination, expectedName: 'test-tool', expectedVersion: '1.0.0' }),
+    ).rejects.toThrow('unsafe package archive entry: package/dist/link');
+    expect(await readdir(destination)).toEqual([]);
+  });
+});
 
 describe('npm package toolset installer', () => {
   it.each([

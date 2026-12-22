@@ -21,6 +21,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import * as tar from 'tar';
+import { readEntryBodyIf } from './tar-entry-body.mjs';
 
 const execFileP = promisify(execFile);
 
@@ -172,33 +173,20 @@ export function machOMacMinimums(bytes, label = 'Mach-O') {
 export async function scanTarballMachOs(tarballPath) {
   const found = [];
   const failures = [];
-  await tar.t({
+  await tar.list({
     file: tarballPath,
-    onReadEntry: (entry) => {
+    strict: true,
+    async onEntry(entry) {
       if (entry.type !== 'File' && entry.type !== 'OldFile' && entry.type !== 'ContiguousFile') {
         return;
       }
-      const chunks = [];
-      let length = 0;
-      let machO = null;
-      entry.on('data', (chunk) => {
-        if (machO === false) return;
-        chunks.push(chunk);
-        length += chunk.length;
-        if (machO === null && length >= 8) {
-          machO = hasMachOMagic(Buffer.concat(chunks, length));
-          if (!machO) chunks.length = 0;
-        }
-      });
-      entry.on('end', () => {
-        if (!machO) return;
-        try {
-          const result = machOMacMinimums(Buffer.concat(chunks, length), entry.path);
-          found.push({ path: entry.path, ...result });
-        } catch (error) {
-          failures.push(error instanceof Error ? error.message : String(error));
-        }
-      });
+      const body = await readEntryBodyIf(entry, 8, hasMachOMagic);
+      if (!body) return;
+      try {
+        found.push({ path: entry.path, ...machOMacMinimums(body, entry.path) });
+      } catch (error) {
+        failures.push(error instanceof Error ? error.message : String(error));
+      }
     },
   });
   if (failures.length > 0) {

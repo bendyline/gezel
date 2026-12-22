@@ -6,7 +6,7 @@
  * service starts. Importing from `@bendyline/gezel-service` would
  * force electron-builder to copy the service's ~100 transitive deps
  * into app.asar, conflicting with the canonical service-bundle tree
- * under app.asar.unpacked (the same kind of failure CLAUDE.md flags
+ * under app.asar.unpacked (the same kind of failure docs/engineering/hosting-and-runtime.md flags
  * for the embedded path). The probe uses only Node built-ins, so core
  * is a clean home for it.
  *

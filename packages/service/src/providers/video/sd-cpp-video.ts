@@ -44,11 +44,14 @@ import {
 } from './sd-cpp-video-jobs.js';
 import {
   type InstalledVideoModelInfo,
+  NoLocalVideoModelError,
   VideoCapacityError,
   type VideoEngineHealth,
+  VideoEngineNotInstalledError,
   VideoGenerationCancelledError,
   type VideoGenerationInput,
   type VideoGenerationOutput,
+  VideoModelNotInstalledError,
   type VideoModelPullEvent,
   type VideoProvider,
   VideoRenderTimedOutError,
@@ -369,9 +372,7 @@ export class SdCppVideoProvider implements VideoProvider {
 
   private async generateInner(input: VideoGenerationInput): Promise<VideoGenerationOutput> {
     if (!this.configured) {
-      throw new Error(
-        'The sd.cpp video engine is not available in this build. Update Gezel, or pick a model that runs on the other video engine.',
-      );
+      throw new VideoEngineNotInstalledError();
     }
     const started = Date.now();
     let lastStatus = '';
@@ -388,11 +389,9 @@ export class SdCppVideoProvider implements VideoProvider {
     this.selector.requestedId = input.model;
     const model = await this.selector.pick();
     if (!model || (input.model && model.id !== input.model)) {
-      throw new Error(
-        input.model
-          ? `Video model '${input.model}' is not available locally. Download it in Settings → Video generation, or omit \`model\` to use the default.`
-          : 'No video model is available locally. Download one from Settings → Video generation before generating.',
-      );
+      throw input.model
+        ? VideoModelNotInstalledError.for(input.model)
+        : new NoLocalVideoModelError();
     }
 
     const recentLines: string[] = [];

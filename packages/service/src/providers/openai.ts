@@ -33,6 +33,7 @@ import {
   isOpenAIReasoningModel,
   openAIDefaultReasoningEffort,
   openAIReasoningEfforts,
+  openAIStructuredOutput,
 } from './openai-options.js';
 
 const log = createLogger('openai');
@@ -156,6 +157,7 @@ export class OpenAIProvider implements LLMProvider {
         supportsReasoning: isOpenAIReasoningModel(m.id),
         reasoningEfforts: openAIReasoningEfforts(m.id),
         defaultReasoningEffort: openAIDefaultReasoningEffort(m.id),
+        structuredOutput: openAIStructuredOutput(m.id),
       });
     }
     // Sort alphabetically so the dropdown is stable run-to-run.
@@ -229,6 +231,8 @@ export class OpenAISession extends StreamingSessionBase implements LLMSession {
   private readonly externalToolNames: Set<string>;
   /** Captured external tool calls from the most recent `sendAndWait`. */
   private capturedCalls: ExternalToolCall[] = [];
+  /** What the API said ended the reply. Usage would count reasoning as reply. */
+  lastTurnFinish: LLMSession['lastTurnFinish'] = null;
 
   constructor(private readonly deps: OpenAISessionDeps) {
     super();
@@ -257,6 +261,7 @@ export class OpenAISession extends StreamingSessionBase implements LLMSession {
   private async sendAndWaitInner(prompt: string, opts?: SendAndWaitOpts): Promise<string> {
     // Reset captures — each turn surfaces only its own externals.
     this.capturedCalls = [];
+    this.lastTurnFinish = null;
 
     // The outer loop continues the conversation while the model keeps
     // emitting tool calls. Timeout bounds the entire multi-turn exchange.
@@ -344,10 +349,9 @@ export class OpenAISession extends StreamingSessionBase implements LLMSession {
         if (this.deps.reasoningEffort && isOpenAIReasoningModel(this.deps.model)) {
           request.reasoning = { effort: this.deps.reasoningEffort };
         }
-        // Per-model tuning. Sampling (temperature/top_p/max_tokens/seed/
-        // freq+pres penalty), structured output (response_format /
-        // json_schema), tool_choice, and a tuning-block effort override
-        // land here. A `tuning.reasoning.effort` overwrites the legacy
+        // Per-model tuning. Sampling (temperature/top_p), the reply cap,
+        // structured output (`text.format`), tool_choice, and a
+        // tuning-block effort override land here. A `tuning.reasoning.effort` overwrites the legacy
         // `request.reasoning.effort` set above when both apply.
         if (this.deps.tuning) {
           applyTuning(request, this.deps.tuning, OPENAI_TUNING_MAP);
@@ -457,6 +461,7 @@ export class OpenAISession extends StreamingSessionBase implements LLMSession {
             `[openai] ${status}${terminalReason ? ` (${terminalReason})` : ''}${responseId ? '' : '; no response id received'}`,
           );
         }
+        this.lastTurnFinish = { reason: 'stop' };
         fullText += turnTextParts.join('');
 
         // External tool capture: when the model called any caller-supplied

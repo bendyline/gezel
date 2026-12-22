@@ -33,7 +33,7 @@ export interface PoppetjeManagerOptions {
  * character's grain pattern stays stable even across rerolls.
  *
  * This file is a deliberate carve-out from the Store's atomic-write
- * contract (see CLAUDE.md Store conventions list): it's owned end-to-end
+ * contract (see docs/engineering/state-on-disk.md): it's owned end-to-end
  * by this manager so the schema can evolve independently of gezel.md.
  */
 export class PoppetjeManager {

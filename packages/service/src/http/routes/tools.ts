@@ -15,7 +15,6 @@ import { spawn } from 'node:child_process';
 import { createReadStream } from 'node:fs';
 import { readFile as fsReadFile, mkdir, stat, writeFile } from 'node:fs/promises';
 import { join, posix, relative, resolve, sep, win32 } from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import {
   ApplyIssueVerdictsRequestSchema,
   ArchiveExtractRequestSchema,
@@ -1886,24 +1885,18 @@ async function listArchive(
     }
   } else {
     const tar = await import('tar');
-    const stream = createReadStream(path);
-    await pipeline(
-      stream,
-      tar.t({
-        gzip: format === 'tar.gz',
-        onentry: (entry) => {
-          entries.push({
-            name: entry.path,
-            size: entry.size ?? 0,
-            isDirectory: entry.type === 'Directory',
-          });
-          if (entries.length >= max) {
-            truncated = true;
-            entry.resume();
-          }
-        },
-      }),
-    );
+    // Compression is read from the bytes, whatever the file is called.
+    for await (const entry of tar.entries(createReadStream(path))) {
+      entries.push({
+        name: entry.path,
+        size: entry.size,
+        isDirectory: entry.type === 'Directory',
+      });
+      if (entries.length >= max) {
+        truncated = true;
+        break;
+      }
+    }
   }
   return { format, entries, truncated };
 }
@@ -1925,7 +1918,7 @@ async function extractArchive(
   if (format === 'zip') {
     return extractZipArchive(path, destination);
   }
-  return extractTarArchive(path, format, destination);
+  return extractTarArchive(path, destination);
 }
 
 async function extractZipArchive(path: string, destination: string): Promise<ExtractCounts> {
@@ -1964,99 +1957,38 @@ async function extractZipArchive(path: string, destination: string): Promise<Ext
   return { extracted: count, skippedGit };
 }
 
-async function extractTarArchive(
-  path: string,
-  format: 'tar' | 'tar.gz',
-  destination: string,
-): Promise<ExtractCounts> {
+async function extractTarArchive(path: string, destination: string): Promise<ExtractCounts> {
   const tar = await import('tar');
   const archiveSize = Math.max(1, (await stat(path)).size);
   let count = 0;
   let totalSize = 0;
   let skippedGit = 0;
-  let firstError: unknown;
-  const writes: Promise<void>[] = [];
-  await pipeline(
-    createReadStream(path),
-    tar
-      .t({
-        gzip: format === 'tar.gz',
-        onentry: () => {
-          // Work happens on the parser's `entry` event below so async
-          // mkdir/write errors can be surfaced through one promise list.
-        },
-      })
-      .on('entry', (entry: ReadEntry) => {
-        writes.push(
-          extractTarEntry(entry, destination, archiveSize, {
-            get count() {
-              return count;
-            },
-            set count(next: number) {
-              count = next;
-            },
-            get totalSize() {
-              return totalSize;
-            },
-            set totalSize(next: number) {
-              totalSize = next;
-            },
-            get skippedGit() {
-              return skippedGit;
-            },
-            set skippedGit(next: number) {
-              skippedGit = next;
-            },
-          }).catch((err: unknown) => {
-            firstError ??= err;
-          }),
-        );
-      }),
-  );
-  await Promise.all(writes);
-  if (firstError) throw firstError;
-  return { extracted: count, skippedGit };
-}
-
-async function extractTarEntry(
-  entry: ReadEntry,
-  destination: string,
-  archiveSize: number,
-  totals: { count: number; totalSize: number; skippedGit: number },
-): Promise<void> {
-  try {
+  for await (const entry of tar.entries(createReadStream(path))) {
     const rel = archiveEntryRelativePath(entry.path);
-    if (rel === null) {
-      entry.resume();
-      return;
-    }
+    if (rel === null) continue;
     assertTarEntryType(entry);
     if (await isGitControlTarget(destination, rel)) {
-      totals.skippedGit += 1;
-      entry.resume();
-      return;
+      skippedGit += 1;
+      continue;
     }
     assertArchiveEntryBudget({
-      count: totals.count + 1,
-      entrySize: entry.size ?? 0,
-      totalSize: totals.totalSize + (entry.size ?? 0),
+      count: count + 1,
+      entrySize: entry.size,
+      totalSize: totalSize + entry.size,
       compressedSize: archiveSize,
     });
 
     const target = await resolveInside(destination, rel);
     if (entry.type === 'Directory') {
       await mkdir(target, { recursive: true });
-      entry.resume();
     } else {
       await mkdir(join(target, '..'), { recursive: true });
-      await writeFile(target, await entry.concat());
+      await writeFile(target, await entry.bytes());
     }
-    totals.count += 1;
-    totals.totalSize += entry.size ?? 0;
-  } catch (err) {
-    entry.resume();
-    throw err;
+    count += 1;
+    totalSize += entry.size;
   }
+  return { extracted: count, skippedGit };
 }
 
 function archiveEntryRelativePath(rawName: string): string | null {

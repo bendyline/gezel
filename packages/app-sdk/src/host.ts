@@ -111,6 +111,8 @@ export type {
 export * from './model-manager.js';
 export * from './embedding.js';
 export * from './desktop-embedding.js';
+export * from './gezel-link.js';
+export * from './linked-embedding.js';
 
 export * from './knowledge-candidates.js';
 export * from './knowledge-context.js';

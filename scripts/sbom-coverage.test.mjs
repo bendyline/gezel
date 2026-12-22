@@ -313,14 +313,15 @@ test('the SBOM merge emits every shipped pnpm identity, scope, and dependency ed
   const inventory = await loadPnpmRuntimeInventory();
   const components = shippedPnpmRuntimePackages(inventory);
   const runtime = { ...inventory, components };
-  const tarVersion = components.find((pkg) => pkg.name === 'tar').version;
-  const existingRef = `pkg:npm/tar@${tarVersion}`;
+  // One with dependencies of its own, for the last assertion.
+  const { version } = components.find((pkg) => pkg.name === 'node-gyp');
+  const existingRef = `pkg:npm/node-gyp@${version}`;
   const sbomComponents = [
     {
       type: 'library',
       'bom-ref': existingRef,
-      name: 'tar',
-      version: tarVersion,
+      name: 'node-gyp',
+      version,
       purl: existingRef,
     },
   ];

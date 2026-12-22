@@ -44,7 +44,7 @@ import { KnownEnsureError, type ModelDownload, type ModelOnDisk } from '../../mo
 import { CapacityBroker, EngineBusyError } from '../../providers/native/capacity-broker.js';
 import type { AddedModel, TextClis } from '../../providers/text-cli/text-clis.js';
 import { TEXT_CLI_COMPANIES, isTextCliName } from '../../providers/text-cli/types.js';
-import type { ProviderName } from '../../providers/types.js';
+import type { ModelInfo, ProviderName } from '../../providers/types.js';
 import { type MemoryProfile, detectMemoryProfileCached } from '../../system/memory.js';
 import type { InferenceContext as ServiceContext } from '../inference-context.js';
 import { appleSystemModel } from '../openai-compat/apple-model.js';
@@ -477,6 +477,44 @@ async function downloadableCatalogEntries(
   return [...chosen, ...suggestions];
 }
 
+/** Who gets what a model of a hosted provider is asked. */
+const COMPANIES: Partial<Record<ProviderName, string>> = {
+  copilot: 'GitHub',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  ollama: 'Ollama',
+};
+
+/**
+ * What an app must know to offer a model that Gezel reaches by account or on a
+ * server: whose it is, its name, and what it can do. Its own company's name
+ * for it, as nothing else names it. `tools` says that a caller's tools reach
+ * it over `/v1/chat/completions`.
+ */
+function hostedFacts(
+  provider: ProviderName,
+  model: ModelInfo,
+  runsOn: AppModel['runs_on'],
+): Partial<AppModel> {
+  const isHere = runsOn === 'this-computer';
+  const company = runsOn === 'cloud' ? COMPANIES[provider] : undefined;
+  return {
+    name: model.name,
+    availability: 'available',
+    preparation: 'none',
+    locality: isHere ? 'on-device' : 'network',
+    ...(company ? { company } : {}),
+    capabilities: {
+      text: true,
+      tools: provider === 'copilot' ? false : (model.supportsTools ?? provider !== 'ollama'),
+      // Ollama's `format` is a grammar on its own engine. Its hosted models are not checked.
+      structuredOutput: model.structuredOutput ?? (provider === 'ollama' && isHere),
+      images: false,
+      foregroundOnly: false,
+    },
+  };
+}
+
 /** Where an entry's model comes from and runs, so no app has to read that off its id. */
 function origin(
   provider: ProviderName,
@@ -609,6 +647,9 @@ async function buildModelEntries(
           ? await Promise.all(models.map((m) => launchWindow(ctx, provider, m.id)))
           : [];
         return models.map<OpenAIModelEntry>((m, index) => ({
+          ...(isCatalogBackend(provider)
+            ? {}
+            : hostedFacts(provider, m, origin(provider, m.id, config).runs_on)),
           id: `${provider}:${m.id}`,
           object: 'model' as const,
           created,

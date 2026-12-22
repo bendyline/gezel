@@ -55,3 +55,4 @@ regression surface when an anecdote is carrying architectural weight.
 | [0046](0046-model-library-for-apps.md) | Accepted | Apps get one model list, whatever the engine or source, and a dialog that adds to it |
 | [0047](0047-command-lines-as-text-only-models.md) | Accepted | Claude Code and Codex as text-only models in an app's own host, checked to have no tools |
 | [0048](0048-any-program-in-the-sandbox.md) | Proposed | Any program runs in the sandbox, from a small package of its own |
+| [0049](0049-an-app-linked-to-the-persons-gezel.md) | Proposed | An app with engines of its own can also use the person's Gezel, whenever that is open |

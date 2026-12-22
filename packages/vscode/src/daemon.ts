@@ -104,8 +104,8 @@ export async function acquireAppConnection(
 
 /**
  * Locate the bundled `gezeld.js` entry. The service package explicitly
- * exports `./dist/bin/gezeld.js` (do not remove that entry — see the
- * "Gotchas" section in the project's CLAUDE.md). We resolve from this
+ * exports `./dist/bin/gezeld.js` (do not remove that entry — see
+ * docs/engineering/packages-and-publishing.md). We resolve from this
  * extension module's location so it works whether the extension is
  * installed via pnpm in the monorepo or unpacked from a VSIX.
  */

@@ -25,11 +25,10 @@ import {
 import { RemoteVideoProvider } from '../../providers/video/remote-video.js';
 import {
   type InstalledVideoModelInfo,
-  VideoCapacityError,
   VideoGenerationCancelledError,
   type VideoInputBytes,
   type VideoProvider,
-  VideoRenderTimedOutError,
+  expectedVideoFailure,
 } from '../../providers/video/types.js';
 import { cameraInputWithheld } from '../caller-location.js';
 import type { ServiceContext } from '../context.js';
@@ -352,18 +351,15 @@ export function videoGenRoutes(ctx: ServiceContext): Hono {
       }
       return c.json(respBody);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
       // Expected outcomes carry our own sentence on a 4xx: a 5xx body is
       // replaced with an opaque error (http/errors.ts), and the person needs
-      // to hear that a smaller clip would work.
-      if (err instanceof VideoCapacityError || err instanceof VideoRenderTimedOutError) {
-        return c.json({ error: message, code: err.code }, 409);
+      // to hear that a model is missing or that a smaller clip would work.
+      const expected = expectedVideoFailure(err);
+      if (expected) {
+        // A caller that hung up never reads this.
+        return c.json(expected, err instanceof VideoGenerationCancelledError ? 504 : 409);
       }
-      // A caller that hung up never reads this.
-      if (err instanceof VideoGenerationCancelledError) {
-        return c.json({ error: message, code: err.code }, 504);
-      }
-      return c.json({ error: message }, 500);
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
     } finally {
       if (swapScope) {
         ctx.chatEvents.publish(swapScope, {

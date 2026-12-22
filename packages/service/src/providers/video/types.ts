@@ -52,6 +52,48 @@ export class VideoCapacityError extends Error {
   }
 }
 
+/**
+ * Nothing to render with: the person has to download a video model first.
+ * This and the two below are states with a fix, each its own type so a route
+ * answers with the sentence; a plain error becomes a 500, whose body is
+ * replaced, and `gezel create-video` could not say why it failed.
+ */
+export class NoLocalVideoModelError extends Error {
+  readonly code = 'no_local_video_model';
+  constructor(
+    message = 'No video model is available locally. Download one from Settings → Video generation before generating.',
+  ) {
+    super(message);
+    this.name = 'NoLocalVideoModelError';
+  }
+}
+
+/** The model the caller named is not downloaded. */
+export class VideoModelNotInstalledError extends Error {
+  readonly code = 'video_model_not_installed';
+  constructor(message: string) {
+    super(message);
+    this.name = 'VideoModelNotInstalledError';
+  }
+
+  static for(modelId: string): VideoModelNotInstalledError {
+    return new VideoModelNotInstalledError(
+      `Video model '${modelId}' is not available locally. Download it in Settings → Video generation, or omit \`model\` to use the default.`,
+    );
+  }
+}
+
+/** The model is downloaded, but the sd.cpp engine that renders it is not installed. */
+export class VideoEngineNotInstalledError extends Error {
+  readonly code = 'video_engine_not_installed';
+  constructor(
+    message = 'The sd.cpp video engine is not available in this build. Update Gezel, or pick a model that runs on the other video engine.',
+  ) {
+    super(message);
+    this.name = 'VideoEngineNotInstalledError';
+  }
+}
+
 /** The render ran past the time a clip is allowed and was stopped. */
 export class VideoRenderTimedOutError extends Error {
   readonly code = 'video_render_timed_out';
@@ -68,6 +110,24 @@ export class VideoGenerationCancelledError extends Error {
     super(message);
     this.name = 'VideoGenerationCancelledError';
   }
+}
+
+/**
+ * An outcome the person can act on, with its code: routes answer these on a
+ * 4xx with our own sentence. Undefined for a fault.
+ */
+export function expectedVideoFailure(err: unknown): { error: string; code: string } | undefined {
+  if (
+    err instanceof NoLocalVideoModelError ||
+    err instanceof VideoModelNotInstalledError ||
+    err instanceof VideoEngineNotInstalledError ||
+    err instanceof VideoCapacityError ||
+    err instanceof VideoRenderTimedOutError ||
+    err instanceof VideoGenerationCancelledError
+  ) {
+    return { error: err.message, code: err.code };
+  }
+  return undefined;
 }
 
 export interface VideoGenerationInput {

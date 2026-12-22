@@ -176,6 +176,7 @@ export async function startService(
       components.llamaCppModels.abortInstalls();
       components.ds4Models.abortInstalls();
       components.mlxModels.abortInstalls();
+      components.uvRuntime.shutdown();
     });
     const commandLines =
       options.commandLines === true ? new TextClis({ home }) : options.commandLines || undefined;

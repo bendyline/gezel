@@ -14,7 +14,7 @@ const log = createLogger('handboek');
  * disk under `~/.gezel/handboek/narration/` keyed by a content hash so
  * an article is only ever synthesized once per (text, voice, provider).
  * The cache is a handboek-owned carve-out (derived data, safe to
- * delete — see CLAUDE.md's Store carve-out list).
+ * delete — see docs/engineering/state-on-disk.md).
  *
  * Narration text comes from squisq's own `buildNarrationScript`, so the
  * audio matches the words the player's captions expect. Blocks the

@@ -59,6 +59,13 @@ concurrency:
   group: mobile-native-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Gradle gives up on a repository after three tries a few seconds apart, and
+  # Maven Central's 429s outlast that. Eight tries wait about two minutes. The
+  # Gradle caches below cannot cover a release: a tag reads only its own caches
+  # and main's, and this workflow never runs on main.
+  GRADLE_OPTS: '-Dorg.gradle.internal.repository.max.tentatives=8 -Dorg.gradle.internal.repository.initial.backoff=1000'
+
 jobs:
   bridge:
     name: Pinned llama.cpp host contracts

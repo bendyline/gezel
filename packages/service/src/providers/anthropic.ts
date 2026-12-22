@@ -31,6 +31,7 @@ import {
   anthropicReasoningEfforts,
   buildAnthropicGenerationOptions,
 } from './anthropic-options.js';
+import { anthropicStructuredOutput } from './anthropic-schema.js';
 import { type ApiObservationContext, apiToolSurface, observeApiStream } from './api-observation.js';
 import { cloudToolRoundLimit } from './cloud-tool-limits.js';
 import { HOSTED_PROVIDER_DEFAULT_MODELS } from './hosted-default-models.js';
@@ -274,6 +275,7 @@ export class AnthropicProvider implements LLMProvider {
         id: m.id,
         name: m.display_name ?? m.id,
         supportsReasoning: reasoning,
+        structuredOutput: anthropicStructuredOutput(m.id),
         reasoningEfforts: anthropicReasoningEfforts(m.id),
         defaultReasoningEffort: anthropicDefaultReasoningEffort(m.id),
       });
@@ -281,6 +283,18 @@ export class AnthropicProvider implements LLMProvider {
     models.sort((a, b) => a.id.localeCompare(b.id));
     return models;
   }
+}
+
+/**
+ * Why a reply that was to follow a schema does not, or undefined when it may.
+ * Models after Claude 5.5 can fail to keep to one, and any model can decline;
+ * both arrive as an ordinary 200, whose text must not be read as the JSON.
+ */
+function replyWithoutSchema(stopReason: string | null): string | undefined {
+  if (stopReason === 'schema_enforcement_failed')
+    return 'did not keep to the requested JSON schema (schema_enforcement_failed)';
+  if (stopReason === 'refusal') return 'declined to answer this request (refusal)';
+  return undefined;
 }
 
 /** @internal Exported alongside {@link AnthropicSession} for unit tests. */
@@ -346,6 +360,8 @@ export class AnthropicSession extends StreamingSessionBase implements LLMSession
    * resolves and persisted on `ChatMessage.reasoning`.
    */
   private lastTurnReasoning = '';
+  /** What the API said ended the reply. Usage would count thinking as reply. */
+  lastTurnFinish: LLMSession['lastTurnFinish'] = null;
 
   constructor(private readonly deps: AnthropicSessionDeps) {
     super();
@@ -483,6 +499,7 @@ export class AnthropicSession extends StreamingSessionBase implements LLMSession
     // Reset captures — each turn surfaces only its own externals.
     this.capturedCalls = [];
     this.lastTurnReasoning = '';
+    this.lastTurnFinish = null;
 
     const budget = new AwakeBudget(opts?.timeoutMs ?? 120_000);
     const start = Date.now();
@@ -653,6 +670,10 @@ export class AnthropicSession extends StreamingSessionBase implements LLMSession
         }
         // message_stop: nothing to do — the iterator ends.
       }
+
+      const unfinished = this.deps.tuning?.output.jsonSchema && replyWithoutSchema(stopReason);
+      if (unfinished) throw new Error(`[anthropic] ${this.deps.model} ${unfinished}`);
+      this.lastTurnFinish = { reason: stopReason === 'max_tokens' ? 'length' : 'stop' };
 
       // Persist this assistant turn into our running message array. Even if
       // stop_reason is `end_turn`, keeping it here means a subsequent

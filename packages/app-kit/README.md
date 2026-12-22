@@ -11,7 +11,7 @@ It has four layers, and you take the ones you need:
 | `@bendyline/gezel-app-kit` | The AI port: `AiHost`, its types, and the parsers that bound every value crossing a process boundary | Anywhere |
 | `@bendyline/gezel-app-kit/host` | `createKitHost`: an `AiHost` over a [Gezel app SDK](../app-sdk/README.md) connection | Electron main, a Capacitor webview |
 | `@bendyline/gezel-app-kit/electron-main`, `/electron-preload` | Carries an `AiHost` across Electron's process boundary | Electron |
-| `@bendyline/gezel-app-kit/react` | `<AiSettings>`, `<KnowledgeCatalogs>`, `<KnowledgeCatalogViewer>`, `<EnginePill>`, `<Chat>` and their pieces, plus hooks to draw your own | A renderer |
+| `@bendyline/gezel-app-kit/react` | `<AiSettings>`, `<KnowledgeCatalogs>`, `<KnowledgeCatalogViewer>`, `<EnginePill>`, `<GezelLinkSetting>`, `<Chat>` and their pieces, plus hooks to draw your own | A renderer |
 | `@bendyline/gezel-app-kit/testing` | A fake `AiHost` for interface tests, and a contract suite for any `AiHost` | Tests |
 
 The kit imports neither Electron nor, at build time, the SDK: your app makes the connections and hands the kit what they return. The host loads one SDK function, `knowledgeContext`, from `@bendyline/gezel-app-sdk/browser` when knowledge or chat first needs it.
@@ -178,6 +178,25 @@ import { EnginePill } from '@bendyline/gezel-app-kit/react';
 `read` returns what `readAiActivity(connection?.app ?? null)` from `@bendyline/gezel-app-sdk/host` answers; in an Electron app, pass that through a channel of your own. It is asked every few seconds, so do not make a connection for it: without one, it still says what other programs use. Return null when you cannot know, and nothing is drawn. Keep the same function between renders.
 
 The pill takes its color from the bar around it. Its panel uses the `--gk-*` tokens. In a frameless Electron window, give `.gk-engine` `-webkit-app-region: no-drag`.
+
+## Using the person's own Gezel too
+
+`<GezelLinkSetting>` is a checkbox, "Connect to Gezel", for an app that runs models itself and can also use the Gezel app the person has. It shows the code to type into Gezel, and says who runs models while Gezel is closed. It needs no `<AiProvider>`.
+
+```tsx
+import { GezelLinkSetting } from '@bendyline/gezel-app-kit/react';
+
+<GezelLinkSetting
+  appName="Sentinel"
+  enabled={settings.useGezel}
+  state={linkState}
+  onChange={(on) => (on ? connect() : disconnect())}
+  onTryAgain={connect}
+  onLearnMore={() => openHelp('gezel')}
+/>;
+```
+
+The state is what `createGezelLink()` from `@bendyline/gezel-app-sdk/host` reports. In an Electron app, keep the link in a process with Node, send its state to the page, and check it there with `parseAiGezelLinkState`. Never send the permission to the page.
 
 ## Your own design
 

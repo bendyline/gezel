@@ -670,6 +670,8 @@ export interface ModelInfo {
    * is pinned to a non-tool-capable local model.
    */
   supportsTools?: boolean;
+  /** Whether a reply can be held to a JSON Schema. Absent where nobody has checked. */
+  structuredOutput?: boolean;
   /** Short human-friendly size hint (Ollama's `details.parameter_size`). */
   parameterSize?: string;
 }

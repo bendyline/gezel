@@ -40,11 +40,11 @@ const STAGING_SUFFIX =
   /^\.staging-([1-9][0-9]{0,9})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * Read size for the tarball stream. Each chunk is hashed and inflated on this
- * thread in one go, and on a per-user first launch this thread is Electron's
- * main one: 16 MB, node-tar's own default, held it for a quarter of a second
- * at a time and cost a fresh 16 MB buffer each (see CLAUDE.md on big read
- * streams there). Node's 64 KiB default is thousands of extra loop turns.
+ * Read size for the tarball stream. Each chunk is hashed on this thread in one
+ * go, and on a per-user first launch this thread is Electron's main one: at
+ * 16 MB it was held for a quarter of a second at a time, and each read cost a
+ * fresh 16 MB buffer (see big read streams in
+ * docs/engineering/hosting-and-runtime.md). Node's 64 KiB default is thousands of extra loop turns.
  */
 const TARBALL_READ_SIZE = 1024 * 1024;
 

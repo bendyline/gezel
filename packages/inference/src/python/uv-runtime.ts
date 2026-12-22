@@ -34,13 +34,14 @@
  * there is hidden behind the `source` field for Settings to display.
  */
 
-import { exec as nodeExec, spawn as nodeSpawn } from 'node:child_process';
+import { type ChildProcess, exec as nodeExec, spawn as nodeSpawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { KeyedLock, createLogger, resolveDistributionProfile } from '@bendyline/gezel';
 import { windowsHeadlessSpawnOptions } from '@bendyline/gezel/native';
+import { killProcessTree } from '../utils/kill-process-tree.js';
 
 const log = createLogger('uv');
 
@@ -155,6 +156,7 @@ export interface UvRuntimeOptions {
   onLog?: (line: string) => void;
 }
 
+const INSTALL_STOPPED = 'The Python install was stopped because Gezel is shutting down.';
 const DEFAULT_MIN_PY = '3.10';
 const DEFAULT_PREFERRED_PY = '3.11';
 
@@ -205,6 +207,9 @@ export class UvRuntime {
    * instead of rebuilding it.
    */
   private readonly venvLocks = new KeyedLock();
+  /** Installer runs in progress, ended by {@link shutdown}. */
+  private readonly running = new Set<ChildProcess>();
+  private closed = false;
 
   constructor(opts: UvRuntimeOptions) {
     this.home = opts.home;
@@ -265,7 +270,14 @@ export class UvRuntime {
     await mkdir(this.venvsRoot, { recursive: true });
 
     if (!existsSync(pythonPath)) {
-      await this.createVenv(probe, venvRoot, preferredPy);
+      try {
+        await this.createVenv(probe, venvRoot, preferredPy);
+      } catch (err) {
+        // A venv stopped halfway already has its python, so the next call
+        // would take it for a finished one and fail on the missing pip.
+        await rm(venvRoot, { recursive: true, force: true }).catch(() => {});
+        throw err;
+      }
     }
     if (packages.length > 0) {
       await this.installPackages(probe, venvRoot, packages, indexConfig);
@@ -290,6 +302,18 @@ export class UvRuntime {
     };
     await writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf8');
     return toHandle(manifest, venvRoot);
+  }
+
+  /**
+   * End every install under way and refuse new ones. A child process does not
+   * end with its parent: without this, `uv pip install` kept downloading for
+   * minutes after `gezel stop` said the service had stopped. The manifest is
+   * written last, so the next start redoes an install ended here, from uv's
+   * download cache.
+   */
+  shutdown(): void {
+    this.closed = true;
+    for (const child of this.running) killProcessTree(child);
   }
 
   /** Delete a venv entirely. No-op when it doesn't exist. */
@@ -566,12 +590,17 @@ export class UvRuntime {
    * drive the lifecycle without real subprocesses.
    */
   private run(command: string, args: string[]): Promise<void> {
+    if (this.closed) return Promise.reject(new Error(INSTALL_STOPPED));
     return new Promise((resolve, reject) => {
       const child = this.spawn(command, args, {
         env: uvChildEnv(process.env, this.home),
         stdio: ['ignore', 'pipe', 'pipe'],
+        // Its own process group, so shutdown also ends what the installer
+        // started, such as a package's build step.
+        detached: process.platform !== 'win32',
         ...windowsHeadlessSpawnOptions(),
       });
+      this.running.add(child);
       // Keep a ring buffer of the most recent meaningful (non-noise)
       // lines so a non-zero exit can surface WHY it failed (e.g.
       // "ERROR: Could not find a version that satisfies torch==2.5.1")
@@ -596,10 +625,18 @@ export class UvRuntime {
       child.stderr?.on('data', (buf: Buffer) => {
         for (const line of buf.toString().split('\n')) emit(line);
       });
-      child.on('error', (err) => reject(err));
+      child.on('error', (err) => {
+        this.running.delete(child);
+        reject(err);
+      });
       child.on('exit', (code) => {
+        this.running.delete(child);
         if (code === 0) {
           resolve();
+          return;
+        }
+        if (this.closed) {
+          reject(new Error(INSTALL_STOPPED));
           return;
         }
         // Prefer the actual error lines (pip prints `ERROR:` / `error:`)

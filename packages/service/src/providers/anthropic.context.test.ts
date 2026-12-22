@@ -246,3 +246,42 @@ describe('AnthropicProvider — the model’s context window', () => {
     ).toBeNull();
   });
 });
+
+describe('AnthropicSession: a reply that was to follow a schema', () => {
+  const answering = (stopReason: string, jsonSchema?: Record<string, unknown>) => {
+    const events = textTurn('{"a":', { input_tokens: 10 });
+    events[4] = {
+      type: 'message_delta',
+      delta: { stop_reason: stopReason },
+      usage: { output_tokens: 3 },
+    };
+    return makeSession({
+      model: 'claude-opus-5-6',
+      anthropic: stubAnthropic(() => streamOf(events)),
+      tuning: {
+        sampling: {},
+        reasoning: {},
+        output: jsonSchema ? { jsonSchema } : {},
+        promptTags: {},
+        wasThinking: false,
+      },
+    });
+  };
+  const schema = { type: 'object', properties: { a: { type: 'string' } } };
+
+  it.each(['schema_enforcement_failed', 'refusal'])('fails on %s', async (stopReason) => {
+    const session = await answering(stopReason, schema);
+    await expect(session.sendAndWait('go')).rejects.toThrow(stopReason);
+  });
+
+  it('leaves a refusal in a chat as it was', async () => {
+    const session = await answering('refusal');
+    await expect(session.sendAndWait('go')).resolves.toBe('{"a":');
+  });
+
+  it('says when the reply was cut off', async () => {
+    const session = await answering('max_tokens', schema);
+    await session.sendAndWait('go');
+    expect(session.lastTurnFinish).toEqual({ reason: 'length' });
+  });
+});

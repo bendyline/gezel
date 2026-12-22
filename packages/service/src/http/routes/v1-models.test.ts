@@ -519,6 +519,43 @@ describe('what an app needs to manage models', () => {
     expect(runsOn.get('ollama:gpt-oss:120b-cloud')).toBe('cloud');
   });
 
+  it('says whose a hosted model is and what it can do, so an app can ask before it sends anything', async () => {
+    const ctx = modelContext();
+    ctx.store.readConfig = (async () => ({
+      ollamaBaseUrl: 'http://127.0.0.1:11434',
+    })) as typeof ctx.store.readConfig;
+    ctx.chat.listModelsForProvider = (async (provider: string) =>
+      ({
+        openai: [{ id: 'gpt-6.1-sol', name: 'gpt-6.1-sol', structuredOutput: true }],
+        copilot: [{ id: 'auto', name: 'Auto' }],
+        ollama: [{ id: 'llama3', name: 'llama3', supportsTools: true }],
+      })[provider] ?? []) as typeof ctx.chat.listModelsForProvider;
+    const response = await v1ModelsRoutes(ctx).request('http://x/');
+    const { data } = AppModelListSchema.parse(await response.json());
+    const entry = (id: string) => data.find((model) => model.id === id);
+
+    expect(entry('openai:gpt-6.1-sol')).toMatchObject({
+      name: 'gpt-6.1-sol',
+      availability: 'available',
+      locality: 'network',
+      preparation: 'none',
+      source: 'account',
+      runs_on: 'cloud',
+      company: 'OpenAI',
+      capabilities: { tools: true, structuredOutput: true },
+    });
+    expect(entry('copilot:auto')).toMatchObject({
+      company: 'GitHub',
+      capabilities: { tools: false, structuredOutput: false },
+    });
+    expect(entry('ollama:llama3')).toMatchObject({
+      locality: 'on-device',
+      source: 'server',
+      capabilities: { tools: true, structuredOutput: true },
+    });
+    expect(entry('ollama:llama3')).not.toHaveProperty('company');
+  });
+
   it('reads a value of a newer Gezel as absent instead of refusing its list', () => {
     const [entry] = AppModelListSchema.parse({
       object: 'list',

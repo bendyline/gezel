@@ -109,6 +109,8 @@ export type {
   AiActivityModel,
   ReadAiActivity,
 } from './port/activity.js';
+export { parseAiGezelLinkState } from './port/gezel-link.js';
+export type { AiGezelLinkAway, AiGezelLinkState } from './port/gezel-link.js';
 export type {
   KnowledgeCatalogInfo,
   KnowledgeCatalogLink,

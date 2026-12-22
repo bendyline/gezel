@@ -3,8 +3,8 @@ import { awakeNow } from '@bendyline/gezel/base';
 /**
  * Give something back once it has gone unused for a while: a model worker, a
  * cache, a listing. Idle time is awake time, so a laptop nap does not count
- * as idleness nobody could have avoided (CLAUDE.md, "deadlines budget in awake
- * time").
+ * as idleness nobody could have avoided ("deadlines budget in AWAKE time"
+ * in docs/engineering/engines-and-models.md).
  *
  * One timer, armed at the first touch. When it fires it re-reads the awake
  * clock and, if anything touched it since, re-arms for the shortfall, the way

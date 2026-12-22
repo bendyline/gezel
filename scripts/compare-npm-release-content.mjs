@@ -47,29 +47,13 @@ const DEPENDENCY_FIELDS = [
 /** Read every regular file of an npm tarball into memory, keyed by its path under `package/`. */
 export async function readPackageTarball(file) {
   const files = new Map();
-  const reads = [];
   await tar.list({
     file,
-    onReadEntry(entry) {
-      if (entry.type !== 'File' && entry.type !== 'OldFile') {
-        entry.resume();
-        return;
-      }
-      const path = entry.path.replace(/^[^/]+\//, '');
-      const chunks = [];
-      reads.push(
-        new Promise((done, fail) => {
-          entry.on('data', (chunk) => chunks.push(chunk));
-          entry.on('end', () => {
-            files.set(path, Buffer.concat(chunks));
-            done();
-          });
-          entry.on('error', fail);
-        }),
-      );
+    async onEntry(entry) {
+      if (entry.type !== 'File' && entry.type !== 'OldFile') return;
+      files.set(entry.path.replace(/^[^/]+\//, ''), Buffer.from(await entry.bytes()));
     },
   });
-  await Promise.all(reads);
   const manifestBytes = files.get('package.json');
   if (!manifestBytes) throw new Error(`${file} has no package/package.json`);
   const manifest = JSON.parse(manifestBytes.toString('utf8'));

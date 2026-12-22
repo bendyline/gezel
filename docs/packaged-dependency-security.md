@@ -64,6 +64,13 @@ pin and release. From 2026-10-27 it also blocked high advisories, until 13 node-
 highs published on 2026-12-02 with no fix in the pinned major turned the release
 gate red.
 
+Everything uses tar 8 from 2026-12-21, which clears those highs. An override
+holds electron-builder and `@capacitor/cli` to it, although they still declare
+tar 7: they only call `extract()` and `create()` with a file. `node-gyp` is held
+at 13, its first line on tar 8, because 12 pipes into tar, which tar 8 cannot do.
+The pnpm that the app bundles and the CLI depends on brings its own copy, which is
+tar 8 from 11.29.1.
+
 ReDoS advisories (CWE-1333) never fail this gate or the workspace
 `audit:vulnerabilities` gate, whatever their severity; both print them. Decided
 2026-11-17, when picomatch's GHSA-fc5q-39xc-vjpf, which has no fixed release,
@@ -119,7 +126,7 @@ non-reachability exception was used to close this set.
 | `body-parser` | Override to `2.4.0`. | [GHSA-27r3-jxmh-p828](https://github.com/advisories/GHSA-27r3-jxmh-p828) (high) |
 | `follow-redirects` | Override to `1.16.2`. | [GHSA-q3jh-wrc6-jgq8](https://github.com/advisories/GHSA-q3jh-wrc6-jgq8) (high), [GHSA-8r9p-f939-6h3c](https://github.com/advisories/GHSA-8r9p-f939-6h3c) (high), [GHSA-mrwp-f3q8-3g9p](https://github.com/advisories/GHSA-mrwp-f3q8-3g9p) (high) |
 | `markdown-it` | Override to `14.3.3`. | [GHSA-gfr2-rv44-r23c](https://github.com/advisories/GHSA-gfr2-rv44-r23c) (high), [GHSA-vfgh-jcmw-g37q](https://github.com/advisories/GHSA-vfgh-jcmw-g37q) (low) |
-| `undici` | Upgrade workspace copy to `8.12.3`; bundle pnpm `11.28.9` with vendored `6.29.1`. Major-specific overrides also protect future 6/7/8 dependency paths. | [GHSA-xjj6-f33q-929c](https://github.com/advisories/GHSA-xjj6-f33q-929c) (high), [GHSA-4qv8-2p9j-2685](https://github.com/advisories/GHSA-4qv8-2p9j-2685) (moderate), [GHSA-f72v-6w45-q472](https://github.com/advisories/GHSA-f72v-6w45-q472) (moderate) |
+| `undici` | Upgrade workspace copy to `8.12.3`; bundle pnpm `11.29.1` with vendored `7.30.2`. Major-specific overrides also protect future 6/7/8 dependency paths. | [GHSA-xjj6-f33q-929c](https://github.com/advisories/GHSA-xjj6-f33q-929c) (high), [GHSA-4qv8-2p9j-2685](https://github.com/advisories/GHSA-4qv8-2p9j-2685) (moderate), [GHSA-f72v-6w45-q472](https://github.com/advisories/GHSA-f72v-6w45-q472) (moderate) |
 | `zod` | Upgrade main API to `4.6.7`; backport bounded-collection admission to legacy `3.25.76` and the `4.6.7` v3 compatibility export. Exact hashes required. | [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) (high) |
 | `@tiptap/core` | Verify the existing `2.27.3` published code already contains the own-property fix; retain exact CJS/ESM/UMD hashes. | [GHSA-cp6q-959q-f8rh](https://github.com/advisories/GHSA-cp6q-959q-f8rh) (moderate) |
 | `fast-uri` | Override to `3.1.9`. | [GHSA-w74x-v6f9-j3xg](https://github.com/advisories/GHSA-w74x-v6f9-j3xg) (moderate), [GHSA-wjr9-j795-jxcr](https://github.com/advisories/GHSA-wjr9-j795-jxcr) (moderate), [GHSA-xhq7-xmqj-769h](https://github.com/advisories/GHSA-xhq7-xmqj-769h) (low), [GHSA-333x-w4r6-6crp](https://github.com/advisories/GHSA-333x-w4r6-6crp) (low) |
@@ -135,7 +142,7 @@ The Undici regression runs a disposable process against a loopback server that
 returns six gzip content encodings and closes an incomplete response. It catches
 the fetch rejection, allows asynchronous stream errors to surface, then checks
 that a normal gzip request still succeeds. The original `8.11.2` release copy
-exited with an unhandled error; the installed `8.12.3` and pnpm-vendored `6.29.1` copies pass under the exact shipped Windows ARM64 Node `24.22.1`. That Node runtime itself reports the fixed built-in Undici `7.30.1`.
+exited with an unhandled error; the installed `8.12.3` and the `6.29.1` copy pnpm then vendored pass under the exact shipped Windows ARM64 Node `24.22.1`. That Node runtime itself reports the fixed built-in Undici `7.30.1`.
 
 The Zod backport follows the admission principle of upstream
 [a0ebf97](https://github.com/colinhacks/zod/commit/a0ebf97): reject an oversized

@@ -3566,6 +3566,8 @@ export const ModelInfoSchema = z.object({
    * a gezel is pinned to a non-tool-capable local model.
    */
   supportsTools: z.boolean().optional(),
+  /** Whether a reply can be held to a JSON Schema. Absent where nobody has checked. */
+  structuredOutput: z.boolean().optional(),
   /** Short human-friendly size hint (Ollama's `details.parameter_size`, etc). */
   parameterSize: z.string().optional(),
 });

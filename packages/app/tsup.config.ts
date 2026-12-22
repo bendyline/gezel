@@ -64,8 +64,8 @@ export default defineConfig({
   // into the Electron main entry instead.
   noExternal: [/^@bendyline\/gezel(?:\/.*)?$/, /^@bendyline\/gezel-client(?:\/.*)?$/],
   // `@bendyline/gezel-service` is a devDep rather than a prod dep (see the
-  // CLAUDE.md gotcha about the embedded fallback loading from the unpacked
-  // service-bundle) — but tsup only auto-externalizes prod deps, so the
+  // rule in docs/engineering/hosting-and-runtime.md on the embedded fallback
+  // loading from the unpacked service-bundle) — but tsup only auto-externalizes prod deps, so the
   // dev-mode `import('@bendyline/gezel-service')` fallback in supervisor's
   // startEmbeddedRaw would otherwise pull the entire service tree
   // (including native .node addons) into the bundled main.js. Explicit

@@ -11,11 +11,13 @@
 
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, readdir, readlink, rm, stat } from 'node:fs/promises';
+import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import * as tar from 'tar';
 import { unpackArchive } from '../packages/app/src/supervisor/unpack-archive.ts';
+
+const { lstat, mkdtemp, readdir, readlink, rm, stat } = fs;
 
 function slash(path) {
   return path.replace(/\\/g, '/');
@@ -82,18 +84,13 @@ export async function inventoryBundleTree(root) {
  * silently omitting individual files from large service trees, so it is not a
  * safe release-artifact creator.
  *
- * node-tar's async Pack deadlocks on trees containing hardlinked files. In
- * file mode that leaves its promise unsettled, drains Node's event loop, and
- * exits 0 with a truncated archive. pnpm deployment trees use hardlinks on
- * Windows and Linux, so archive synchronously until the upstream async Pack
- * invariant is fixed: https://github.com/isaacs/node-tar/issues/460
+ * Never `createSync`: with gzip it holds the whole archive in memory, twice.
  *
- * Do not let node-tar encode hardlinks, even in synchronous mode. It keys its
- * hardlink cache by the numeric `dev` and `ino` values returned by `fs.stat`.
- * NTFS file IDs can exceed Number.MAX_SAFE_INTEGER, making distinct files
- * collide after rounding and causing one archive entry to link to unrelated
- * content. The service runtime does not rely on hardlink identity, so storing
- * each pathname as a full file is the portable and deterministic contract.
+ * Do not let node-tar encode hardlinks. pnpm deployment trees are full of them
+ * on Windows and Linux, but the service runtime does not rely on hardlink
+ * identity, so storing each pathname as a full file is the portable and
+ * deterministic contract. node-tar has no option for that; it writes a link
+ * only for a file that says it has more than one name, so none may say so.
  *
  * `portable` keeps the build machine's identity out of the headers. Without it
  * every entry carried the CI runner's uid/gid (501/20 on macOS, 1001 on Linux)
@@ -104,26 +101,24 @@ export async function inventoryBundleTree(root) {
  * libarchive. It also clears group/other write from every mode, so no entry
  * arrives writable by anyone but its owner.
  */
-export function createBundleArchive({ sourceDir, archivePath }) {
-  const disabledHardlinkCache = new (class extends Map {
-    get() {
-      return undefined;
-    }
+export async function createBundleArchive({ sourceDir, archivePath }) {
+  const oneNamePerFile = {
+    ...fs,
+    async lstat(path, options) {
+      const stats = await lstat(path, options);
+      stats.nlink = typeof stats.nlink === 'bigint' ? 1n : 1;
+      return stats;
+    },
+  };
 
-    set() {
-      return this;
-    }
-  })();
-
-  tar.create(
+  await tar.create(
     {
       cwd: sourceDir,
       file: archivePath,
+      fs: oneNamePerFile,
       gzip: true,
-      linkCache: disabledHardlinkCache,
       portable: true,
       strict: true,
-      sync: true,
     },
     ['.'],
   );

@@ -8,8 +8,8 @@
  * not fail the build, does not fail a typecheck, and does not fail any
  * in-package test — it fails at runtime, in production, often silently.
  *
- * CLAUDE.md documents two of these under "Gotchas" (the MCP server entry
- * and the gezeld binary); this test is their executable form, extended to
+ * docs/engineering/packages-and-publishing.md documents two of these (the MCP
+ * server entry and the gezeld binary); this test is their executable form, extended to
  * every such call site in the repo.
  */
 import { spawnSync } from 'node:child_process';

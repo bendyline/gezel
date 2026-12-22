@@ -41,8 +41,8 @@ a book asked for.
 
 Mark the input `required` unless the book has a real path without it. An
 optional input that is left empty interpolates to nothing, and an empty
-branch is still text in the prompt (see the CLAUDE.md gotcha on dead
-branches).
+branch is still text in the prompt (see the rule on dead branches in
+[prompts-and-turn-loop.md](engineering/prompts-and-turn-loop.md)).
 
 ## Writing a book that uses one
 
