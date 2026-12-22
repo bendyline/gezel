@@ -386,8 +386,8 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0(ink@7.1.1(@types/react@19.2.17)(react@19.2.8))(react@19.2.8)
       pnpm:
-        specifier: 11.28.9
-        version: 11.28.9
+        specifier: 11.29.1
+        version: 11.29.1
       react:
         specifier: ^19.2.8
         version: 19.2.8
@@ -7338,8 +7338,8 @@ packages:
     resolution: {integrity: sha512-uysumyrvkUX0rX/dEVqt8gC3sTBzd4zoWfLeS29nb53imdaXVvLINYXTI2GNqzaMuvacNx4uJQ8+b3zXR0pkgQ==}
     engines: {node: '>=10.4.0'}
 
-  pnpm@11.28.9:
-    resolution: {integrity: sha512-NUIc6icg7KP1rXIrZ+jvGPTTzUdF7S/P6w3CiNTpQ3+tOHDZHuboPyaPD29+D2JyMxexlhe7Re5DMxcu9RFZ+A==}
+  pnpm@11.29.1:
+    resolution: {integrity: sha512-wTrf2/a6mt25cUyk3JU4gZ1JwW7T8UL/HVCcJZ34JTePaISqbGc7DGfe1dCOfKXgUjk6TWOPcu85gUcpiYNscw==}
     engines: {node: '>=22.13'}
     hasBin: true
 
@@ -15431,7 +15431,7 @@ snapshots:
       base64-js: 1.5.1
       xmlbuilder: 15.1.1
 
-  pnpm@11.28.9: {}
+  pnpm@11.29.1: {}
 
   points-on-curve@0.2.0: {}
 

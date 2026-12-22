@@ -10,12 +10,12 @@
  * package, computes sha256s, and rewrites this file. The PR diff is the
  * audit trail. Never hand-edit a sha.
  */
-export const PNPM_VERSION = '11.28.9';
+export const PNPM_VERSION = '11.29.1';
 
 /** sha256 of the exact ordinary `pnpm` package tarball from the npm registry. */
 export const PNPM_PACKAGE_SHA256 =
-  'e54b07e5634b7bf4352153e0c8c25bcef2930a29e3d1bdc42a9eaf2ffd4436df';
+  '80db3c56a93e915268e9e0f44cf98df41be811a0014bc01bbb9c1a732fc211cf';
 
 /** sha256 of `package/LICENSE` embedded in that package tarball. */
 export const PNPM_LICENSE_SHA256 =
-  'e0a867ff513ea7be2a0ddc339ac6a031e459a38668e077b8f0e649544062f9f2';
+  'cbc7e4f9b1da2c7db614f8b33e0489554edde1f4ef80364eadcf76df28573e78';

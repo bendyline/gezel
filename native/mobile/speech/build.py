@@ -18,12 +18,25 @@ CACHE = HERE.parent / '.build/speech-deps'
 PINS = json.loads((HERE / 'pins.json').read_text())
 DISTRIBUTION_GUIDE = HERE.parent.parent / 'runtime/PUBLIC-DISTRIBUTION.md'
 IOS_MINIMUM = '16.4'
+# Second hosts that serve the same files. They live here, not in pins.json, whose
+# hash keys CI's cache of these downloads.
+MIRRORS = {'https://repo1.maven.org/maven2/': 'https://maven-central.storage-download.googleapis.com/maven2/'}
 
 def digest(path):
     value = hashlib.sha256()
     with path.open('rb') as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b''): value.update(block)
     return value.hexdigest()
+
+def download(url, path):
+    # Plain --retry skips a dropped connection (curl exit 56): Hugging Face
+    # stalled one Kokoro file and reset it, failing iOS CI on 2026-11-13.
+    # A stall now times out and every failure retries.
+    subprocess.run(['curl', '-fL', '--retry', '5', '--retry-all-errors', '--connect-timeout', '30',
+                    '--speed-limit', '1024', '--speed-time', '30', url, '-o', str(path)], check=True)
+
+def mirror_of(url):
+    return next((mirror + url[len(host):] for host, mirror in MIRRORS.items() if url.startswith(host)), None)
 
 def verified(url, path, sha256, name, fetch):
     # The cache is keyed by file name, so a pin bump that keeps the name
@@ -35,12 +48,17 @@ def verified(url, path, sha256, name, fetch):
         if not fetch: raise ValueError('Missing ' + name + '; run with --fetch after approving dependencies.')
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(path.suffix + '.partial')
-        # Plain --retry skips a dropped connection (curl exit 56): Hugging Face
-        # stalled one Kokoro file and reset it, failing iOS CI on 2026-11-13.
-        # A stall now times out and every failure retries; the digest below
-        # still decides what is kept.
-        subprocess.run(['curl', '-fL', '--retry', '5', '--retry-all-errors', '--connect-timeout', '30',
-                        '--speed-limit', '1024', '--speed-time', '30', url, '-o', str(temporary)], check=True)
+        # Maven Central answered every retry with 429 Too Many Requests and
+        # failed the native-v0.1.69 release on 2026-12-21. Waiting longer only
+        # helps if the runner's shared address is let back in, so ask a second
+        # host. The digest decides what is kept, whoever served it.
+        try:
+            download(url, temporary)
+        except subprocess.CalledProcessError:
+            mirror = mirror_of(url)
+            if not mirror: raise
+            print('Download failed for ' + name + '; trying its mirror: ' + mirror, flush=True)
+            download(mirror, temporary)
         if digest(temporary) != sha256: raise ValueError('Checksum mismatch: ' + name)
         temporary.replace(path)
     if digest(path) != sha256: raise ValueError('Checksum mismatch: ' + name)

@@ -1,12 +1,15 @@
+import hashlib
 import importlib.util
 import io
 import json
 from pathlib import Path
 import plistlib
 import shutil
+import subprocess
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 
@@ -337,6 +340,47 @@ class PublicSdkTests(unittest.TestCase):
             release.verify_speech_aar(zip_bytes({**base, 'classes.jar': zip_bytes({'A.class': b''})}), notices)
         with self.assertRaisesRegex(ValueError, 'Incomplete'):
             release.verify_speech_aar(zip_bytes({k: v for k, v in base.items() if 'onnxruntime' not in k}), notices)
+
+
+class SpeechDownloadTests(unittest.TestCase):
+    PIN = 'https://repo1.maven.org/maven2/ort/1/ort-1.aar'
+    MIRROR = 'https://maven-central.storage-download.googleapis.com/maven2/ort/1/ort-1.aar'
+    GOOD = b'pinned bytes'
+
+    def fetch(self, served, pin=PIN):
+        """Run one cold download; `served` maps a URL to its bytes, and any other URL fails as curl does."""
+        asked = []
+
+        def download(url, path):
+            asked.append(url)
+            if url not in served:
+                raise subprocess.CalledProcessError(22, ['curl', url])
+            path.write_bytes(served[url])
+
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(speech, 'download', download):
+            path = Path(directory) / 'deps/ort.aar'
+            sha256 = hashlib.sha256(self.GOOD).hexdigest()
+            try:
+                speech.verified(pin, path, sha256, 'onnx-android', True)
+                self.assertEqual(self.GOOD, path.read_bytes())
+            except Exception:
+                self.assertFalse(path.exists(), 'a failed download must not enter the cache')
+                raise
+        return asked
+
+    def test_mirror_is_asked_only_when_the_pinned_host_fails(self):
+        self.assertEqual([self.PIN], self.fetch({self.PIN: self.GOOD, self.MIRROR: self.GOOD}))
+        self.assertEqual([self.PIN, self.MIRROR], self.fetch({self.MIRROR: self.GOOD}))
+
+    def test_failure_without_a_working_mirror_is_still_a_failure(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.fetch({self.MIRROR: self.GOOD}, pin='https://unmirrored.test/ort.aar')
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.fetch({})
+
+    def test_mirror_bytes_must_match_the_pin(self):
+        with self.assertRaisesRegex(ValueError, 'Checksum mismatch'):
+            self.fetch({self.MIRROR: b'other bytes'})
 
 
 if __name__ == '__main__':
