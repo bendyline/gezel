@@ -137,6 +137,7 @@ const IMPORTABLE = [
   '@bendyline/gezel-knowledge/browser',
   '@bendyline/gezel-retrieval',
   '@bendyline/gezel-retrieval/sqlite-wasm',
+  '@bendyline/gezel-sandbox',
   '@bendyline/gezel-mcp',
   '@bendyline/gezel-capacitor',
 ];

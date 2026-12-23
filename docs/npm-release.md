@@ -6,7 +6,7 @@ version line.
 
 ## What ships
 
-Eighteen packages under the `@bendyline` scope, all public API under semver,
+Nineteen packages under the `@bendyline` scope, all public API under semver,
 plus three unscoped short names (below):
 
 | Package | What it is |
@@ -21,6 +21,7 @@ plus three unscoped short names (below):
 | `@bendyline/gezel-catalog` | Catalog loader (content lives in `@bendyline/gilde`) |
 | `@bendyline/gezel-knowledge` | The `.gezk` toolchain: compiler, verified archive reader, retrieval |
 | `@bendyline/gezel-retrieval` | A mutable, browser-safe retrieval index for documents an app owns: FTS5 over `node:sqlite` or sqlite-wasm (`./sqlite-wasm`) |
+| `@bendyline/gezel-sandbox` | Runs any program in the operating system's sandbox, with no gezel dependency ([ADR 0048](decisions/0048-any-program-in-the-sandbox.md)) |
 | `@bendyline/gezel-connectors-spectral` | Spawned Prismatic component host |
 | `@bendyline/gezel-script-stdlib` | Standard gate-script library |
 | `@bendyline/gezel-script-runtime` | Portable, capability-mediated script execution: the `ScriptExecutor` contract and the QuickJS-WASM executor |
@@ -46,7 +47,7 @@ and a short name bootstrapped by hand depends on one of those.
 
 Three tiers, and the tier is a property of the manifest, not a list:
 
-- **Published** — the twenty above.
+- **Published** — the twenty-two above.
 - **Versioned but not published** — `packages/app` and `packages/vscode`.
   multi-semantic-release versions, tags and changelogs them, but they stay
   `private: true`, and the release publishes only the packages
@@ -548,9 +549,17 @@ not obvious:
 2. On npmjs.com, register a trusted publisher per package — npm's bulk
    trusted-publisher configuration makes that manageable:
    - repository: `bendyline/gezel`
-   - workflow: `.github/workflows/publish-npm.yml`
+   - workflow: `publish-npm.yml` (the bare filename; npm does not take the path)
    - environment: **none** (the release job configures none, so the trusted
      publisher must not require one)
+   - allowed actions: **`npm publish`**. The release publishes directly, and npm
+     allows only staged publishing unless this is chosen.
+
+   npm 11.15 or newer does the same from the command line, signed in with 2FA:
+   `npm trust github <package> --file publish-npm.yml --repo bendyline/gezel --allow-publish`.
+   npm checks none of these values when it saves them, and a new trusted
+   publisher expires unless it publishes within 2 days, so register it when the
+   release that uses it is ready to run.
 3. Delete the token. Every release after this is token-free.
 4. Confirm `@semantic-release/git` can push to `main`. `.releaserc.json` commits
    `CHANGELOG.md` and `package.json` back, and branch protection that rejects a
@@ -583,7 +592,9 @@ it to `PUBLISHED_PACKAGES` in
 [`scripts/published-packages.mjs`](../scripts/published-packages.mjs) so every
 shape and consumer gate covers it. Do that in the same change that creates the
 package: `packageShape.test.ts` fails on an unaccounted-for workspace
-directory, which is the reminder.
+directory, which is the reminder. A package that has to wait goes in
+`RELEASE_IGNORED_PACKAGE_PATHS` and the workflow's `--ignore-packages` until its
+bootstrap, as `packages/sandbox` did.
 Its first CI release will be `1.0.0`, independent of where the other lines are.
 
 ### The unscoped short names

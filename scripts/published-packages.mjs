@@ -46,6 +46,8 @@ export const PUBLISHED_PACKAGES = [
   { dir: 'mcp', typed: true },
   { dir: 'inference', typed: true },
   { dir: 'retrieval', typed: true },
+  // Runs any program in the OS sandbox (ADR 0048). Depends on nothing but Node.
+  { dir: 'sandbox', typed: true },
   // Carries the pinned native release's mobile SDKs, which its `prepack` stages
   // through scripts/stage-capacitor-native.mjs. They are never committed.
   { dir: 'capacitor', typed: true },
@@ -88,10 +90,6 @@ export const RELEASE_IGNORED_PACKAGE_PATHS = [
   'packages/phonemizer-compat',
   'packages/ml-runtime',
   'packages/libreoffice-extension',
-  // `@bendyline/gezel-sandbox` (ADR 0048) is meant for npm, but stays out of the
-  // release until it is bootstrapped there by hand (docs/npm-release.md, "A
-  // package added after the bootstrap"). Then move it to PUBLISHED_PACKAGES.
-  'packages/sandbox',
   'evals',
 ];
 
