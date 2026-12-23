@@ -1,6 +1,6 @@
 {
   "name": "@bendyline/gezel-app-kit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "AI for your own app on Gezel: a host-neutral AI port, an adapter from the Gezel app SDK, an Electron bridge, and React components for turning AI on, picking and downloading models, managing knowledge catalogs, and chat with app tools.",
   "license": "MIT",
   "keywords": ["gezel", "ai", "react", "electron", "local-first", "models"],
