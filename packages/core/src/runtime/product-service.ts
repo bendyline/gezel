@@ -101,7 +101,7 @@ import {
   buildPortableInstructions,
   buildSystemModelInstructions,
 } from './portable-instructions.js';
-import { portableToolSurface } from './product-tools.js';
+import { type PortableCompute, portableToolSurface } from './product-tools.js';
 import {
   handlePortableProjectTypeRoute,
   portableProjectScriptTools,
@@ -235,6 +235,7 @@ function withNotice(notice: string | undefined, warnings: readonly string[]) {
 
 export class PortableProductService {
   private readonly documents: PortableDocumentTools | undefined;
+  private readonly compute: PortableCompute | undefined;
   private readonly audio?: PortableSpeechRoutes;
   private readonly vision?: PortableVision;
   /** Other devices' gezel servers this one paired with, for their models. */
@@ -409,6 +410,8 @@ export class PortableProductService {
     private readonly token: string,
     host: {
       documents?: PortableDocumentTools;
+      /** Engines for `calculate` and `run_sql`; omitted hosts do not offer them. */
+      compute?: PortableCompute;
       htmlPreview?: boolean;
       speech?: PortableSpeech;
       /** The host's bundled catalog project types; omitted hosts offer none. */
@@ -430,6 +433,7 @@ export class PortableProductService {
     this.pageLibrariesNote = pageLibrariesNote(pageLibraryLines);
     this.pageLibraryIds = [...new Set(pageLibraryLines.map((line) => line.library))];
     this.documents = host.documents;
+    this.compute = host.compute;
     this.vision = host.vision;
     this.remotes = new PortableRemoteServers(store, host.remote ?? null);
     if (host.speech)
@@ -1313,6 +1317,7 @@ export class PortableProductService {
         !!this.scripts,
         projectTools,
         !!this.documents,
+        !!this.compute,
       );
       // Only phones and tablets host this runtime, and every prompt token is
       // prefill time there — unless another device runs the model.
@@ -1939,6 +1944,8 @@ export class PortableProductService {
             },
             actions: {
               documents: this.documents,
+              compute: this.compute,
+              signal: turn.abort.signal,
               userDirectedTurn: turn.userDirected,
               askQuestion: async (input) => {
                 const result = await this.store.askQuestion({

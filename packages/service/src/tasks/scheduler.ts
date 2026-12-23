@@ -13,6 +13,7 @@ import {
   localDateKey,
   projectAllowsUnattendedWork,
   projectManagedWorkspaceWritable,
+  stepEditsArtifacts,
   stepOwnerGezelId,
   workshopTempoDefaults,
 } from '@bendyline/gezel';
@@ -1294,6 +1295,7 @@ function stuckStepGateNudgeText(task: Task, step: TaskCraftbookStep): string {
             failingBullets: verdict,
             frozen: true,
             surface,
+            artifactEdit: stepEditsArtifacts(step),
           })
         : 'Fix the failing checks the gate named in the task notes, then call `advance_task_step` again.';
   return `You're still assigned step \`${step.id}\` ("${step.name}") of task ${task.ref}. The completion gate keeps rejecting the current deliverable — it has not changed since the last rejection.\n\n${directive}`;

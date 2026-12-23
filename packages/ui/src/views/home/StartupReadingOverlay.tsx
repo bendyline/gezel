@@ -1,6 +1,6 @@
 import type { MeesterStatusReport, StartupHomeSnapshot } from '@bendyline/gezel';
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { HomeGreetingTab } from './GreetingBand.js';
+import type { HomeTab } from './HomeTabs.js';
 
 /**
  * How the startup screen's reading copy gives way to the live panel: not
@@ -20,13 +20,17 @@ export function startupHandover({
   savedStatus,
   liveStatus,
   statusSettled,
+  inviting,
   nightSettled,
 }: {
-  tab: HomeGreetingTab;
+  tab: HomeTab;
   /** The fresh report the copy shows, or null when it shows the tip. */
   savedStatus: StartupHomeSnapshot['status'];
   liveStatus: MeesterStatusReport | null;
+  /** The live greeting knows its report and whether it has a question to ask. */
   statusSettled: boolean;
+  /** It has one, which the copy never shows. */
+  inviting: boolean;
   nightSettled: boolean;
 }): StartupHandover {
   switch (tab) {
@@ -39,6 +43,7 @@ export function startupHandover({
       return nightSettled ? 'changed' : 'wait';
     case 'greeting':
       if (!statusSettled) return 'wait';
+      if (inviting) return 'changed';
       if (!savedStatus || !liveStatus) return !savedStatus && !liveStatus ? 'same' : 'changed';
       return savedStatus.headline === liveStatus.headline &&
         savedStatus.content === liveStatus.report &&

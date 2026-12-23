@@ -58,6 +58,9 @@ test('an installed page embeds native chat, sends to its crew, and keeps the dra
   await expect(app.locator('#state')).toHaveText('In a pane');
   await expect(chat).toBeHidden();
   await page.keyboard.press('F5');
+  // The text matches while the slot is still hidden, and a hidden editor
+  // cannot take focus, so an Enter sent then goes nowhere.
+  await expect(editor).toBeVisible();
   await expect(editor).toHaveText('Why is this move useful?');
   await editor.press('Enter');
   await expect(chat).toContainText('Mock reply:', { timeout: 30_000 });

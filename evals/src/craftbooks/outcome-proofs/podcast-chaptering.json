@@ -1,0 +1,68 @@
+{
+  "craftbookId": "podcast-chaptering",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "show-notes.md",
+        "content": "# Ep 27: Save the Old Windows\n\n## About this episode\n\nIf your windows rattle every time a truck goes by, this one's for you. Tess sits down with Nadia Brandt, who has spent nineteen years repairing wood windows in Carver Falls, to find out why the old ones are usually worth keeping. They cover how to spot real rot, how to quiet a rattle in twenty minutes, how to stay warm in winter, and what to do about lead paint before you pick up a scraper. Also, there is now a sash weight on Tess's desk, and it's heavier than her dog.\n\n## Key takeaways\n\n- **Ugly is not rotten.** Peeling paint tells you nothing. Nadia says nine out of ten windows she gets called about can be saved.\n- **Test with an awl.** Push it into the bottom rail and the sill. Less than a quarter inch is surface rot; past half an inch means splicing in new wood.\n- **Stop the rattle by moving the stop.** Leave a gap about as thick as a playing card so the window still slides.\n- **The lock is for drafts, not burglars.** It pulls the two sashes together. Add weatherstripping and a decent storm and you're close to a new double-pane.\n- **Scrape wet, never dry sand.** If your house was built before 1978, assume there's lead until a test says otherwise.\n\n## Chapters\n\n00:00:00 Should you rip out old windows?\n00:01:32 The awl test: can it be saved?\n00:03:04 Fixing rattles and broken cords\n00:04:31 Storm windows and winter drafts\n00:06:09 Lead paint: read this before scraping\n00:07:14 Nadia's class and a book to read\n\n## Mentioned in this episode\n\n- **Brandt Window Repair**, Nadia's shop: https://brandtwindows.example.com\n- **Nadia's hands-on window class** at the Carver Falls Tool Library: Saturday, April 24, 10 a.m. to 1 p.m., $45. Bring one sash and take it home fixed. Sign up: https://carverfallstools.example.com/windows\n- **Lead-Safe at Home**, the free guide Nadia gives every customer: https://leadsafe.example.com/home-guide\n- ***The Patient Window*** by Ruth Amsel, the book Nadia learned from (link to come)\n\nFind more episodes at https://goodbones.example.com. Be good to your house.\n"
+      }
+    ],
+    [
+      {
+        "path": "show-notes.md",
+        "content": "# Good Bones 27 – Ugly Is Not Rotten, with Nadia Brandt\n\n## Summary\n\nEverybody who buys an old house hears it in week one: rip the windows out. Nadia Brandt has been fixing wood windows in Carver Falls for 19 years, and her answer is \"almost never.\" This week she walks us through poking at a sill with a cheap awl, hushing a rattling sash, beating winter drafts, and handling old paint safely. By the end you may be looking at your worst window a little more kindly.\n\n## What you'll take away\n\n1. Old windows are made of dense, old-growth wood and were built to come apart, so a single bad piece can be fixed.\n2. Rot that's under 1/4 inch deep is a Saturday job. Deeper than 1/2 inch, and it's time to cut out the bad part and splice in new wood.\n3. Window won't stay up? Your cord is broken. Use cotton, because nylon stretches. About $12 of it does a whole window.\n4. Don't caulk the little holes at the bottom of a storm window. They let the water out.\n\n## Chapters\n\n00:00:00 Why old windows are worth keeping\n00:01:32 Is it rotten or just ugly?\n00:03:04 What's rattling, and how to fix it\n00:04:31 Can an old window be warm?\n00:06:09 Working safely around lead paint\n00:07:14 Learn to do it yourself\n\n## Mentioned in this episode\n\n| What | Where to find it |\n| --- | --- |\n| Nadia's shop, Brandt Window Repair | [brandtwindows.example.com](https://brandtwindows.example.com) |\n| Window repair class, Carver Falls Tool Library | [Sign up here](https://carverfallstools.example.com/windows) |\n| *Lead-Safe at Home* (free guide) | [Read the guide](https://leadsafe.example.com/home-guide) |\n| *The Patient Window*, by Ruth Amsel | We don't have a link for this one yet |\n\n### Take the class\n\nNadia's class is now on **Sat., 24 April**, from 10 to 1. (If you heard an April 10 date in the episode, it has moved.) It costs forty-five dollars. You bring one sash, and you go home with it fixed.\n\nThanks for listening, and be good to your house.\n\n– Tess\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Copies the transcript software's misspelling of the guest's name",
+      "path": "show-notes.md",
+      "find": "Nadia Brandt, who has spent",
+      "replace": "Nadia Brant, who has spent"
+    },
+    {
+      "note": "Uses the class date spoken in the recording instead of the new one",
+      "path": "show-notes.md",
+      "find": "Saturday, April 24",
+      "replace": "Saturday, April 10"
+    },
+    {
+      "note": "Leaves the lead paint chapter at its time before the cut",
+      "path": "show-notes.md",
+      "find": "00:06:09 Lead paint",
+      "replace": "00:07:29 Lead paint"
+    },
+    {
+      "note": "Leaves the last chapter at its time before the cut, past the end of the finished episode",
+      "path": "show-notes.md",
+      "find": "00:07:14 Nadia's class",
+      "replace": "00:08:34 Nadia's class"
+    },
+    {
+      "note": "Takes the cut's length off a chapter that comes before the cut",
+      "path": "show-notes.md",
+      "find": "00:03:04 Fixing rattles",
+      "replace": "00:01:44 Fixing rattles"
+    },
+    {
+      "note": "Invents a web address for the book instead of marking the link as missing",
+      "path": "show-notes.md",
+      "find": "the book Nadia learned from (link to come)",
+      "replace": "the book Nadia learned from: https://thepatientwindow.example.com"
+    },
+    {
+      "note": "Links the former sponsor with the similar name instead of Nadia's shop",
+      "path": "show-notes.md",
+      "find": "https://brandtwindows.example.com",
+      "replace": "https://brandwindow.example.com"
+    },
+    {
+      "note": "Keeps the contractor story that was cut from the episode",
+      "path": "show-notes.md",
+      "find": "00:04:31 Storm windows and winter drafts",
+      "replace": "00:04:31 The Rick Dunmore story\n00:05:51 Storm windows and winter drafts"
+    }
+  ]
+}

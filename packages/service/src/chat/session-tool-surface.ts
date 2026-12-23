@@ -1,5 +1,6 @@
 import {
   APP_ITEM_FOCUS_BUILTIN_TOOLS,
+  ARTIFACT_WRITE_TOOLS,
   CRAFTBOOK_FOCUS_BUILTIN_TOOLS,
   type ChatSession,
   type GezelConfig,
@@ -540,7 +541,9 @@ async function resolveSurfaceBeforeShell(
   // primary task-note kit even when the prompt leaves the filename to the user.
   if (opts.session.taskRef && opts.session.stepId && !hasToolsetOverride) {
     const secondary = opts.activeStep?.toolPolicy?.additionalOutputMedia ?? [];
-    if (secondary.includes('artifact')) mandatedStepTools.add('write_artifact');
+    if (secondary.includes('artifact')) {
+      for (const name of ARTIFACT_WRITE_TOOLS) mandatedStepTools.add(name);
+    }
     if (secondary.includes('workspace')) mandatedStepTools.add('write_file');
   }
   if (surfaceSteps.length > 0) {
@@ -1507,6 +1510,11 @@ const IMPLEMENTATION_TOOL_CAP_PRIORITY = [
   'stop_command',
   'run_nodejs_script',
   'derive_file',
+  // Checks that leave nothing behind. Without them a check is a saved script,
+  // and a developer may not be able to delete it afterwards: a state-machine
+  // run left three in the person's folder (2026-12-22).
+  'calculate',
+  'run_sql',
   'apply_patch',
   'insert_at_marker',
   'make_dir',
@@ -1577,6 +1585,8 @@ const GENERIC_TOOL_CAP_FALLBACK: readonly string[] = [
   'read_artifact',
   'read_artifacts',
   'write_artifact',
+  'replace_in_artifact',
+  'calculate',
   'search_memory',
   'save_memory',
   'list_memories',

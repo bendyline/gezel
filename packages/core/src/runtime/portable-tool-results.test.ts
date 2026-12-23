@@ -115,6 +115,15 @@ describe('portableToolResultText', () => {
     expect((await save('tasks/2/handover.md'))?.text).toMatch(
       /^Wrote tasks\/2\/handover\.md\nSaving an artifact does not complete the task step\./,
     );
+    const editable = await portableToolResultText(
+      store,
+      session,
+      'write_artifact',
+      { path: 'handover.md' },
+      { path: 'handover.md', written: true },
+      { hasTool: (name) => name === 'replace_in_artifact' },
+    );
+    expect(editable?.text).toContain('call `replace_in_artifact` with only the text that changes');
   });
 
   it('reports a line edit with its counts and the region as it now reads', async () => {

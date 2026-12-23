@@ -2734,11 +2734,9 @@ const GezelConfigObject = z.object({
    */
   sidebarSide: z.enum(['left', 'right']).optional(),
   /**
-   * Whether the Home "workshop" greeting band is collapsed to its single
-   * status row. Server-side for the same reason as `themePref` — the
-   * embedded service rebinds an ephemeral port each launch and
-   * `localStorage` is keyed by origin, so a localStorage-only pref would
-   * strand on the previous boot's port. Absent = expanded (default).
+   * @deprecated Nothing reads this. Home's greeting was a sheet over the
+   * conversation that could be rolled up; it is an ordinary tab since 2026-12.
+   * Kept so an older client's write still validates.
    */
   homeGreetingCollapsed: z.boolean().optional(),
   /**

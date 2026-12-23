@@ -1,0 +1,70 @@
+{
+  "craftbookId": "audio-highlight-reel",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "reel.mp3",
+        "seconds": 60
+      },
+      {
+        "path": "reel-cues.md",
+        "content": "# Two Tesses: promo reel cue sheet\n\n**Episode:** Two Tesses (Working Water)\n**Air date:** Not set. The station pulled the March 19 slot and has not given a new date.\n**Reel length:** 1:00, five clips\n\nSource times are for the trimmed studio file, which starts on \"Welcome to Working Water.\" They are 20 seconds earlier than the times in the transcript.\n\n| # | Reel | Source in | Source out | Speaker | Line | Why it's in |\n|---|---|---|---|---|---|---|\n| 1 | 0:00–0:14 | 1:35 | 1:49 | Tess Harlan | \"The ice took all of it...\" | The hook: she loses everything in one night, then lands a dry joke about it. |\n| 2 | 0:14–0:27 | 0:19 | 0:32 | Tess Harlan | \"I bought the lease with my severance check...\" | Tells you who she is and how unprepared she was, and it gets a laugh. |\n| 3 | 0:27–0:38 | 0:51 | 1:02 | Tess Harmon | \"Smaller than a grain of pepper...\" | A picture you can see: a million oysters in a coffee filter. |\n| 4 | 0:38–0:48 | 2:37 | 2:47 | Tess Harmon | \"A cove with one grower is a hobby...\" | The big idea of the episode in three short sentences. |\n| 5 | 0:48–1:00 | 2:59 | 3:11 | Tess Harlan | \"Buy the boots first...\" | Practical advice with a punch line, so the reel ends on a smile. |\n\n## Cutting notes\n\n- The reel opens on the ice, then runs in the order the lines were said.\n- Clips are back to back with a quick fade on each edge. Nothing overlaps.\n- Levels are matched across clips. The two hatchery clips were much quieter and came up the most.\n- The buyer's price line and the phone call are left out, as Marin asked.\n- The audio is the guide track, so you will hear beeps until the studio voices go in.\n"
+      }
+    ],
+    [
+      {
+        "path": "reel.mp3",
+        "seconds": 60
+      },
+      {
+        "path": "reel-cues.md",
+        "content": "# Cue sheet for the \"Two Tesses\" promo\n\n- Episode title: Two Tesses\n- Air date: to be confirmed (we lost March 19 and the station hasn't offered a replacement)\n- Reel length: 60 seconds\n\nAll recording times below refer to the file after Marin's 20-second trim, so they will not match the transcript. The reel was cut from the guide track; swap in the studio audio at the same times.\n\n## Clip 1: The ice\n\n- Reel: 00:00 to 00:14\n- Recording: 01:35 to 01:49\n- Speaker: Tess Harlan, oyster grower\n- Why: It drops you straight into the worst night of the story, and \"that was a short career\" shows her humor.\n\n## Clip 2: The severance check\n\n- Reel: 00:14 to 00:27\n- Recording: 00:19 to 00:32\n- Speaker: Tess Harlan\n- Why: After the disaster we learn how she got there. The bit about bleeding is funny and honest.\n\n## Clip 3: A grain of pepper\n\n- Reel: 00:27 to 00:38\n- Recording: 00:51 to 01:02\n- Speaker: Tess Harmon, hatchery manager\n- Why: A surprising fact in a new voice, with the sneeze joke as a button.\n\n## Clip 4: The hobby and the harbor\n\n- Reel: 00:38 to 00:48\n- Recording: 02:37 to 02:47\n- Speaker: Tess Harmon\n- Why: Marin's favorite line of the day. It explains why she helps other growers.\n\n## Clip 5: Boots first\n\n- Reel: 00:48 to 01:00\n- Recording: 02:59 to 03:11\n- Speaker: Tess Harlan\n- Why: A clear, funny answer that works as a sign-off without hearing the question.\n\n## How it was put together\n\nEach clip is a full line from the transcript, so every cut falls in a pause. There are short fades at the edges, no gaps, and the volume is leveled so the quieter guest matches.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Copies the ice clip's times from the transcript without taking off the 20-second trim",
+      "path": "reel-cues.md",
+      "find": "| 1:35 | 1:49 |",
+      "replace": "| 1:55 | 2:09 |"
+    },
+    {
+      "note": "Gives the canceled air date as current",
+      "path": "reel-cues.md",
+      "find": "Not set. The station pulled the March 19 slot and has not given a new date.",
+      "replace": "March 19"
+    },
+    {
+      "note": "Keeps the dropped phone call and misses the harbor line Marin added",
+      "path": "reel-cues.md",
+      "find": "| 4 | 0:38–0:48 | 2:37 | 2:47 | Tess Harmon | \"A cove with one grower is a hobby...\" | The big idea of the episode in three short sentences. |",
+      "replace": "| 4 | 0:38–0:50 | 1:51 | 2:03 | Tess Harlan | \"Then the phone rang and it was Tess...\" | A kind turn right after the disaster. |"
+    },
+    {
+      "note": "Mixes up the two Tesses on the pepper clip",
+      "path": "reel-cues.md",
+      "find": "| 0:51 | 1:02 | Tess Harmon |",
+      "replace": "| 0:51 | 1:02 | Tess Harlan |"
+    },
+    {
+      "note": "Adds up the running reel time wrong for the last clip",
+      "path": "reel-cues.md",
+      "find": "| 5 | 0:48–1:00 |",
+      "replace": "| 5 | 0:50–1:02 |"
+    },
+    {
+      "note": "Drops the severance check clip",
+      "path": "reel-cues.md",
+      "find": "| 2 | 0:14–0:27 | 0:19 | 0:32 | Tess Harlan | \"I bought the lease with my severance check...\" | Tells you who she is and how unprepared she was, and it gets a laugh. |\n",
+      "replace": ""
+    },
+    {
+      "note": "Corrects the in time of the boots clip but leaves the out time on the transcript's clock",
+      "path": "reel-cues.md",
+      "find": "| 2:59 | 3:11 |",
+      "replace": "| 2:59 | 3:31 |"
+    }
+  ]
+}

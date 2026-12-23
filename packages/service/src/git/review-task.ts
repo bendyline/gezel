@@ -166,7 +166,7 @@ function fallbackSteps(args: CreateReviewTaskArgs, gezelId: string) {
         reportSkeleton(args.reviewId),
         '```',
         '',
-        'Do not write any workspace file. If the gate rejects, fix exactly the gap it names and rewrite the whole artifact in one `write_artifact` call. When the report is written, call `advance_task_step` (writing the file may advance this step for you).',
+        'Do not write any workspace file. If the gate rejects, fix exactly the gap it names with `replace_in_artifact` and leave the rest of the report as it is. When the report is written, call `advance_task_step` (writing the file may advance this step for you).',
       ].join('\n'),
       advanceWhen: { file: reportPath, artifact: true, minBytes: 400 },
       gate: {

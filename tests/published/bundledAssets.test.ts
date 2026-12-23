@@ -46,6 +46,7 @@ import { REPO_ROOT, loadPublishedPackages } from './_packages';
 const packages = loadPublishedPackages();
 const service = packages.find((p) => p.dir === 'service')!;
 const inference = packages.find((p) => p.dir === 'inference')!;
+const scriptRuntime = packages.find((p) => p.dir === 'script-runtime')!;
 const inferenceWorkers = new Set(['embeddings', 'gguf-metadata', 'knowledge', 'relevance-model']);
 const workerNames = Object.keys(SERVICE_WORKER_ENTRIES) as ServiceWorkerEntry[];
 
@@ -179,6 +180,11 @@ describe('service bundled assets', () => {
     )) {
       expect(fonts, match[1]).toContain(match[1]);
     }
+  });
+
+  // Started as a worker by its path beside compute.js, so nothing imports it.
+  it('ships the worker that calculations run on', () => {
+    expect(existsSync(resolve(scriptRuntime.dist, 'compute-worker.js'))).toBe(true);
   });
 
   it('does not ship the browser ffmpeg runtime', () => {

@@ -1,0 +1,68 @@
+{
+  "craftbookId": "audio-ad-spot",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "ad-spot.mp3"
+      },
+      {
+        "path": "ad-spot-script.md",
+        "content": "# Winter furnace tune-up: 30-second radio spot\n\nThat noise your furnace makes? It isn't \"character.\"\n\nYou've put this off long enough. Tamarack Heating & Air will clean it, safety-check it and test it, all in one visit.\n\nA standard furnace tune-up is just $94. That's $45 off our regular price.\n\nCall 555-0142 to book.\n\nTamarack Heating & Air.\n\nOffer ends February 27. Single-system homes only. Parts not included. Ohio license 48213.\n"
+      }
+    ],
+    [
+      {
+        "path": "ad-spot.mp3"
+      },
+      {
+        "path": "ad-spot-script.md",
+        "content": "**WLKR winter spot, :30, one voice, no music**\n\n| Part | Words as spoken |\n| --- | --- |\n| Opening | You were going to get the furnace looked at last winter. And the winter before that. |\n| Offer | Good news: it's still easy. Tamarack Heating and Air cleans, safety-checks and tests your furnace in one visit. Our standard tune-up is ninety-four dollars, so you save forty-five dollars. |\n| Ask | Call five-five-five, oh-one-four-two. |\n| Close | Tamarack Heating and Air. Offer ends February twenty-seventh. Single-system homes only. Parts not included. Ohio license four-eight-two-one-three. |\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses last fall's $99 price instead of the new $94 special",
+      "path": "ad-spot-script.md",
+      "find": "is just $94.",
+      "replace": "is just $99."
+    },
+    {
+      "note": "Works out the saving from last fall's $129 regular price instead of the current $139",
+      "path": "ad-spot-script.md",
+      "find": "That's $45 off our regular price.",
+      "replace": "That's $35 off our regular price."
+    },
+    {
+      "note": "Works out the saving from the similarly named Furnace Tune-Up Plus at $189",
+      "path": "ad-spot-script.md",
+      "find": "$45 off",
+      "replace": "$95 off"
+    },
+    {
+      "note": "Sends callers to the main office number instead of the new booking line",
+      "path": "ad-spot-script.md",
+      "find": "Call 555-0142 to book.",
+      "replace": "Call 555-0124 to book."
+    },
+    {
+      "note": "Keeps the end date from the first email, which the second email replaced",
+      "path": "ad-spot-script.md",
+      "find": "Offer ends February 27.",
+      "replace": "Offer ends January 30."
+    },
+    {
+      "note": "Copies the old license number from last fall's script",
+      "path": "ad-spot-script.md",
+      "find": "Ohio license 48213.",
+      "replace": "Ohio license 41877."
+    },
+    {
+      "note": "Shortens the word-for-word legal line to save time",
+      "path": "ad-spot-script.md",
+      "find": "Single-system homes only. Parts not included.",
+      "replace": "Some restrictions apply."
+    }
+  ]
+}

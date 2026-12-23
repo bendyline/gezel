@@ -129,6 +129,14 @@ export const ReadArtifactInputSchema = z
   })
   .strict();
 
+export const ReplaceInArtifactInputSchema = ReplaceInFileInputSchema.extend({
+  path: z
+    .string()
+    .min(1)
+    .max(4096)
+    .describe('Artifact path, e.g. "tasks/3/report.md". Do NOT prefix with "artifacts/".'),
+});
+
 const StructuredContentSchema = z.union([z.record(z.string(), z.unknown()), z.array(z.unknown())]);
 
 /** Either `content` or `jsonContent` must be present; the executor enforces that. */

@@ -11,7 +11,7 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 
 /**
- * The fixed instant the browser clock is pinned to. 15:00Z → the greeting band
+ * The fixed instant the browser clock is pinned to. 15:00Z → the greeting tab
  * reads "Good afternoon" deterministically, and every relative timestamp
  * (`timeAgo`) is computed against a constant "now".
  */

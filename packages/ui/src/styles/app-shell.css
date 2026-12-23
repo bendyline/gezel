@@ -436,6 +436,22 @@
   transform: translateY(1px);
 }
 
+/* A key's own shadow hides the app-wide focus ring, so the ring goes inside
+   the key, in the titlebar ink. */
+.app-header
+  :is(
+    .activity-control,
+    .engine-pill,
+    .queue-meter-button,
+    .narration-stop,
+    .quota-meter,
+    .boekwachter-pill
+  ):focus-visible {
+  outline: none;
+  box-shadow: var(--titlebar-key-shadow), inset 0 0 0 2px
+    color-mix(in srgb, var(--titlebar-ink) 75%, transparent);
+}
+
 /* A busy engine's key keeps a brighter rim, so the one doing work stands out
    from an idle sibling even between pulses of its dot. */
 .app-header .engine-pill-busy {
@@ -2228,6 +2244,7 @@ button.machine-memory-unload-button {
 .queue-meter-panel-item-open:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+  box-shadow: none;
 }
 .queue-meter-panel-item:has(> .queue-meter-panel-item-open) > span {
   position: relative;
@@ -3209,6 +3226,7 @@ button.machine-memory-unload-button {
 .project-row-status:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+  box-shadow: none;
 }
 .project-row-status-active::before {
   background: var(--status-ready);
@@ -3522,6 +3540,7 @@ button.machine-memory-unload-button {
 .gezel-actions-trigger:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+  box-shadow: none;
 }
 .gezel-actions-trigger--row {
   width: 1.4rem;
@@ -4131,10 +4150,6 @@ body.app-resizing webview {
 }
 button.boekwachter-pill {
   cursor: pointer;
-}
-button.boekwachter-pill:focus-visible {
-  outline: 2px solid var(--focus-ring, var(--accent));
-  outline-offset: 2px;
 }
 .boekwachter-pill-label {
   min-width: 0;

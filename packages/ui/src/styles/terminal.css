@@ -253,6 +253,7 @@
 .terminal-output-viewport:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
   outline-offset: 2px;
+  box-shadow: none;
 }
 
 .terminal-output-body {
@@ -297,6 +298,7 @@
 .terminal-file-link:focus-visible {
   outline: 1px solid currentColor;
   outline-offset: 2px;
+  box-shadow: none;
 }
 
 /* Light-mode terminal surfaces — `--color-*` tokens above are undefined

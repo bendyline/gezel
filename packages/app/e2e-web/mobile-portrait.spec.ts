@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { openChatTab } from '../e2e/helpers/greeting.js';
 import { LAYOUT_TOLERANCE_PX } from '../e2e/helpers/layout.js';
 import { expect, test } from './fixtures/test.js';
 import { setTheme, settle } from './helpers/determinism.js';
@@ -99,12 +100,12 @@ for (const profile of [
         );
       };
       await capture('navigation');
-      await page.getByRole('button', { name: /^Home ·/ }).click();
+      await page.getByTestId('sidebar-meester').click();
       await expect(page.getByTestId('home-workshop')).toBeVisible();
       await capture('home');
       await page.getByRole('tab', { name: 'Create', exact: true }).click();
       await capture('home-starters');
-      await page.getByRole('button', { name: 'Return to Meester chat', exact: true }).click();
+      await openChatTab(page);
       await openProject(page, world!.projectId);
       await expect(page.getByTestId('project-tab-chat')).toBeVisible();
       await expect(page.getByTestId('chat-timeline')).toContainText(

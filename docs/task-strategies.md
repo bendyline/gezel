@@ -49,7 +49,8 @@ Precedence, highest first:
    actually run: the assignee's model, or for an auto-assigned single-owner
    task the Generalist gezel's model. An outcome pick that cannot render for
    this book (no contract, owner steps, branches) falls back to
-   `generalistMode`'s task rule, with a warning naming the reason.
+   `generalistMode`'s task rule, with a log line naming the reason: a warning
+   when the book has a contract, plain information when it never had one.
 5. The default for a model nobody measured: outcome without the recipe on
    device (`llama-cpp`, `mlx`, `ds4`, `ollama`, and a paired device's
    `remote`) and on a hosted frontier provider (`copilot`, `anthropic`,
@@ -247,6 +248,43 @@ contract (229 trials) they agreed with the eval's own verdict on 80%. What
 still misses is regex breadth: a pattern written without seeing outputs
 misses a phrasing models use.
 
+### Every book has a contract and a test that reads the work
+
+A research document ran one session per step in December 2026 because its book
+had no contract: 283 of 301 live books had none, so goal only could not be
+used on them. They all have one now, and 288 books run goal only. Thirteen
+stay on their steps on purpose (§4). Gilde's `npm run check` refuses a live
+book with no contract, or with a test that only looks for files.
+
+107 tests had checked nothing but that a file was there. A test like that passes a
+run that wrote the wrong thing, and an outcome run with only a size check
+finishes the moment the file exists. The order that worked:
+
+1. **Draft the contract** (above).
+2. **Draft the test.** `pnpm --filter @bendyline/gezel-evals
+   craftbook:draft-tests` writes a request a person could have sent, supplied
+   files with a trap in them, and checks on the facts. Each test comes with a
+   proof ([outcome-proof.ts](../evals/src/craftbooks/outcome-proof.ts)): two
+   complete answers worded differently, which must pass the test and the
+   contract, and single mistakes, which must each fail the test.
+3. **Answer it blind.** `--solve-only` gives a model the request, the files and
+   the contract, never the test. A good answer that is turned away is a bug in
+   the test or the contract. This found eight tests that no answer could
+   pass and 158 length floors above what the contract asked for.
+4. **Enforce what good answers pass.** A drafted content check stays advisory
+   until every saved good answer passes it and a person has read it. That
+   moved 398 criteria to enforced, from 1.5 to 2.6 per book. Citation, figure
+   and judged criteria stay advisory.
+5. **Release.** `add-contract.mjs --from <folder> --tests <folder> --write`
+   puts both in one new version. It also drops the generator's step list from
+   a description (it opens every task, so a goal-only run was handed the
+   recipe) and sets `minGezelVersion`.
+
+`outcome-proofs/<id>.json` keeps each proof beside the evals, and
+`outcome-proofs.test.ts` replays them without a model, so a stricter runtime
+check that turns good work away fails there first. `GEZEL_FULL_PROOFS=1` also
+runs the tests' own programs.
+
 ## 4. The outcome render
 
 `renderCraftbookAsOutcome` ([craftbook-outcome.ts](../packages/core/src/craftbook-outcome.ts))
@@ -271,10 +309,17 @@ folds the book into one terminal step, `outcome`:
   a procedure names stays callable. It is the union of those steps' kits, also
   for an owner with its own toolset installs: the installs cap the union rather
   than replacing it, so the owner does not carry its whole roster.
+- **The project folder** stays closed when the recipe never writes to it: if
+  every step withholds `workspace-fs-write` and every deliverable is in the
+  artifacts drawer, the outcome step withholds it too. About 70 books are
+  drawer-only this way.
+- **Libraries:** the union of every step's `libraries`, since the one session
+  writes every page.
 - **Refused** (`outcomeRenderGap`): no contract, or one with nothing checked;
   a step the person does; `runWhen`; script branches; an activation gate; an
-  `onEnter` after the entry step; any `onExit`. Each depends on the recipe's
-  order, which an outcome gives up.
+  `onEnter` after the entry step; any `onExit`; `hooks`, for a book that guards
+  the project until the person ends it. Each depends on the recipe's order,
+  which an outcome gives up.
 
 The prompt anchor changes too: an outcome task gets no "first action" pin and
 no "Step procedure takes precedence" line. It is told the contract is what it

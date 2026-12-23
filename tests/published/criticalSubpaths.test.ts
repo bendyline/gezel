@@ -168,6 +168,12 @@ const RUNTIME_RESOLVED: ReadonlyArray<{
     mode: 'require',
     usedBy: 'src/scripts/script-runtime-lazy.ts — preview page module compilation',
   },
+  {
+    specifier: '@bendyline/gezel-script-runtime/compute',
+    from: 'mcp',
+    mode: 'import',
+    usedBy: 'src/calculation-tools.ts — calculate and run_sql, loaded on first use',
+  },
   // gezel's own tool server hosted in the daemon (GEZEL_MCP_HOST=inproc).
   {
     specifier: '@bendyline/gezel-mcp/session-server',

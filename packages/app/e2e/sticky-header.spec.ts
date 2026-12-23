@@ -19,7 +19,7 @@ import { type ElectronApplication, type Page, expect, test } from '@playwright/t
 import { _electron as electron } from 'playwright';
 import { waitForAppReady } from './helpers/app-ready.js';
 import { closeApp } from './helpers/close-app.js';
-import { openGreetingTab } from './helpers/greeting.js';
+import { openChatTab } from './helpers/greeting.js';
 import { buildLaunchEnv } from './helpers/launch-env.js';
 import { LAYOUT_TOLERANCE_PX } from './helpers/layout.js';
 import { captureScreenshot } from './helpers/screenshot.js';
@@ -38,14 +38,7 @@ async function openMeesterChat() {
   await expect(home).toBeVisible({ timeout: 20_000 });
   await home.click();
   await expect(page.getByTestId('home-workshop')).toBeVisible({ timeout: 20_000 });
-  await openGreetingTab(page);
-  await page.getByRole('button', { name: 'Return to Meester chat', exact: true }).click();
-  const conversation = page.getByRole('region', { name: 'Meester chat', exact: true });
-  await expect(conversation).not.toHaveAttribute('inert');
-  // The strip invites writing, so returning puts the caret in the composer.
-  await expect(
-    conversation.locator('[data-testid="chat-composer"] [contenteditable="true"]'),
-  ).toBeFocused();
+  await openChatTab(page);
   await expect(page.getByTestId('chat-composer')).toBeVisible({ timeout: 20_000 });
 }
 

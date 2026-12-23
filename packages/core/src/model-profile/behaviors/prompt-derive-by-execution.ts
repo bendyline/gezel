@@ -28,7 +28,26 @@ import type { Behavior, PromptCtx } from '../types.js';
 /** Execution tools this steer can actually point at, in preference order. */
 const EXECUTION_TOOLS = ['derive_file', 'run_nodejs_script'] as const;
 
-function guidance(execution: readonly string[], writeTool: string | null): string {
+/**
+ * The same rule for a number inside prose. Month close added its totals up by
+ * hand and got them wrong before correcting them, because the tools above save
+ * a file and nothing on its roster could just work out a sum (2026-12-22).
+ */
+const FIGURES =
+  '\n\nFor a figure you state in a report or reply (a total, a difference, a percentage, a count, days between dates), get it from `calculate` rather than adding up by hand. It saves nothing.';
+
+function guidance(
+  execution: readonly string[],
+  writeTool: string | null,
+  calculates = false,
+): string {
+  if (execution.length === 0) {
+    return `
+
+---
+
+## Figures: work them out, don't estimate${FIGURES}`;
+  }
   const how =
     execution.length === 2
       ? `\`${execution[0]}({ script, outputPath })\`, or a script file + \`${execution[1]}\``
@@ -44,7 +63,7 @@ function guidance(execution: readonly string[], writeTool: string | null): strin
 
 ## Derived data outputs — execute, don't retype
 
-For a json/csv/tsv deliverable BUILT FROM other files (transform, dedup, convert, aggregate): write a small Node script and execute it — ${how}. Hand-typing rows loses data.${carveOut}`;
+For a json/csv/tsv deliverable BUILT FROM other files (transform, dedup, convert, aggregate): write a small Node script and execute it — ${how}. Hand-typing rows loses data.${carveOut}${calculates ? FIGURES : ''}`;
 }
 
 /**
@@ -64,11 +83,12 @@ export function deriveByExecutionPrompt(ctx?: PromptCtx, _config?: undefined): s
   // fell back to hand-transcribing 509 paths — exactly what this steer exists
   // to prevent. Silence is the honest output; the step's own instructions and
   // the cap-truncation hint carry the recovery from there.
-  if (execution.length === 0) return null;
+  const calculates = ctx.availableToolNames.has('calculate');
+  if (execution.length === 0 && !calculates) return null;
   const writeTool = ['write_file', 'write_artifact'].find((tool) =>
     ctx.availableToolNames.has(tool),
   );
-  return guidance(execution, writeTool ?? null);
+  return guidance(execution, writeTool ?? null, calculates);
 }
 
 export const PromptDeriveByExecution: Behavior = {

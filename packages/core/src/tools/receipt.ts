@@ -155,6 +155,12 @@ export function humanizeToolCall(
       return `Listed ${str('path') ?? 'the folder'}`;
     case 'write_artifact':
       return `Saved a note${str('path') ? ` (${str('path')})` : ''}`;
+    case 'replace_in_artifact':
+      return `Edited a note${str('path') ? ` (${str('path')})` : ''}`;
+    case 'calculate':
+      return 'Ran a calculation';
+    case 'run_sql':
+      return str('file') ? `Ran the query in ${str('file')}` : 'Ran a query';
     case 'read_artifact':
       return `Read a note${str('path') ? ` (${str('path')})` : ''}`;
     case 'list_artifacts':

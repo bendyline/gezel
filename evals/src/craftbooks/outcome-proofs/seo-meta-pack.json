@@ -1,0 +1,68 @@
+{
+  "craftbookId": "seo-meta-pack",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "seo-meta.json",
+        "content": "[\n  {\n    \"page\": \"rentals\",\n    \"title\": \"Kayak Rental in Orrin Falls from $28 | Pinehook Paddle\",\n    \"titleChars\": 54,\n    \"metaDescription\": \"Kayak rental in Orrin Falls from $28 for a half day, with paddles and life jackets included. Pick up on Mill Street and reserve your boat today.\",\n    \"descChars\": 144,\n    \"slug\": \"kayak-rental-orrin-falls\",\n    \"og\": {\n      \"title\": \"Rent a kayak in Orrin Falls\",\n      \"description\": \"Half-day kayak rentals from our Mill Street shop, with paddles and life jackets included.\",\n      \"type\": \"website\"\n    },\n    \"twitter\": {\n      \"card\": \"summary\",\n      \"title\": \"Rent a kayak in Orrin Falls\",\n      \"description\": \"Paddle the Orrin River at your own pace. Half days from $28.\"\n    }\n  },\n  {\n    \"page\": \"sunset-tour\",\n    \"title\": \"Sunset Kayak Tour on Lake Orrin, $55 | Pinehook Paddle\",\n    \"titleChars\": 54,\n    \"metaDescription\": \"Join a two-hour guided sunset kayak tour on Lake Orrin for $55 per person. Kayak and life jacket included, beginners welcome. Book your evening paddle.\",\n    \"descChars\": 151,\n    \"slug\": \"sunset-kayak-tour\",\n    \"og\": {\n      \"title\": \"Sunset kayak tour on Lake Orrin\",\n      \"description\": \"Two hours on the water with a guide as the sun goes down. Beginners welcome.\",\n      \"type\": \"website\"\n    },\n    \"twitter\": {\n      \"card\": \"summary\",\n      \"title\": \"Sunset kayak tour on Lake Orrin\",\n      \"description\": \"A guided two-hour evening paddle, launching from Cedar Landing. $55 per person.\"\n    }\n  },\n  {\n    \"page\": \"family-package\",\n    \"title\": \"Family Kayak Package with Picnic, $107 | Pinehook Paddle\",\n    \"titleChars\": 56,\n    \"metaDescription\": \"Our family kayak package gets four of you on the water for $107: two tandems for a half day plus a picnic hamper. Choose a date and bring the kids.\",\n    \"descChars\": 147,\n    \"slug\": \"family-kayak-package\",\n    \"og\": {\n      \"title\": \"A family day out by kayak\",\n      \"description\": \"Two tandem kayaks for a half day and a packed picnic hamper, all in one package.\",\n      \"type\": \"website\"\n    },\n    \"twitter\": {\n      \"card\": \"summary\",\n      \"title\": \"A family day out by kayak\",\n      \"description\": \"Two tandems, a half day on the water and a picnic hamper for a family of four.\"\n    }\n  },\n  {\n    \"page\": \"winter-storage\",\n    \"title\": \"Kayak Winter Storage, Indoors and Racked | Pinehook Paddle\",\n    \"titleChars\": 58,\n    \"metaDescription\": \"Kayak winter storage in Orrin Falls, indoors on padded racks from November 1 to April 15. Spring hull rinse included. Ask us to hold a rack for you.\",\n    \"descChars\": 148,\n    \"slug\": \"kayak-winter-storage\",\n    \"og\": {\n      \"title\": \"Indoor winter storage for your kayak\",\n      \"description\": \"We keep your boat on a padded rack all winter and rinse the hull before you collect it.\",\n      \"type\": \"website\"\n    },\n    \"twitter\": {\n      \"card\": \"summary\",\n      \"title\": \"Indoor winter storage for your kayak\",\n      \"description\": \"Padded racks, indoors, from November 1 to April 15 at our Orrin Falls shop.\"\n    }\n  }\n]\n"
+      }
+    ],
+    [
+      {
+        "path": "seo-meta.json",
+        "content": "[\n  { \"page\": \"winter-storage\",\n    \"title\": \"Winter Kayak Storage in Orrin Falls - Pinehook Paddle\",\n    \"titleChars\": 53,\n    \"metaDescription\": \"Winter kayak storage that keeps your boat dry, racked and out of the snow until mid-April. We rinse the hull before you collect it. Ask for a space.\",\n    \"descChars\": 148,\n    \"slug\": \"winter-kayak-storage\",\n    \"og\": { \"title\": \"Winter Kayak Storage at Pinehook Paddle\", \"description\": \"Indoor racks for your kayak from November to mid-April, with a rinse before you pick it up.\", \"type\": \"article\" },\n    \"twitter\": { \"card\": \"summary\", \"title\": \"Winter Kayak Storage at Pinehook Paddle\", \"description\": \"Leave your kayak indoors with us until spring.\" } },\n  { \"page\": \"family-package\",\n    \"title\": \"Family Kayak Package: Tandems and Lunch - Pinehook Paddle\",\n    \"titleChars\": 57,\n    \"metaDescription\": \"Plan an easy day out with our family kayak package: two tandem kayaks for four hours and a packed picnic hamper, $107.00 all in. Reserve yours soon.\",\n    \"descChars\": 148,\n    \"slug\": \"family-kayak-package\",\n    \"og\": { \"title\": \"Family Kayak Package: Two Tandems and a Picnic\", \"description\": \"Four hours on the water for two adults and two children, picnic included, for $107.00.\", \"type\": \"article\" },\n    \"twitter\": { \"card\": \"summary\", \"title\": \"Family Kayak Package: Two Tandems and a Picnic\", \"description\": \"Bring the kids. We'll pack the hamper.\" } },\n  { \"page\": \"sunset-tour\",\n    \"title\": \"Guided Sunset Kayak Tour, Lake Orrin - Pinehook Paddle\",\n    \"titleChars\": 54,\n    \"metaDescription\": \"See Lake Orrin at dusk on a guided sunset kayak tour. $55.00 a person covers two hours, your boat and a life jacket. No experience needed, so come along.\",\n    \"descChars\": 153,\n    \"slug\": \"sunset-kayak-tour-lake-orrin\",\n    \"og\": { \"title\": \"Watch the Sun Set from a Kayak on Lake Orrin\", \"description\": \"Guided evening tours, Thursday to Sunday, June through September. We meet at Cedar Landing, 20 minutes from Orrin Falls.\", \"type\": \"article\" },\n    \"twitter\": { \"card\": \"summary\", \"title\": \"Watch the Sun Set from a Kayak on Lake Orrin\", \"description\": \"Two hours, one guide, and beginners are welcome.\" } },\n  { \"page\": \"rentals\",\n    \"title\": \"Orrin Falls Kayak Rental, Half Day $28 - Pinehook Paddle\",\n    \"titleChars\": 56,\n    \"metaDescription\": \"Rent a kayak in Orrin Falls: singles from $28.00, tandems $46.00 per half day. Paddles and life jackets come with every kayak rental. Check open dates.\",\n    \"descChars\": 151,\n    \"slug\": \"orrin-falls-kayak-rental\",\n    \"og\": { \"title\": \"Kayak Rental in Orrin Falls\", \"description\": \"Singles and tandems by the half day, May through October. Paddles and life jackets included.\", \"type\": \"article\" },\n    \"twitter\": { \"card\": \"summary\", \"title\": \"Kayak Rental in Orrin Falls\", \"description\": \"Four hours on the Orrin River, starting from Mill Street.\" } }\n]\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses last fall's single kayak price instead of the March 1 price",
+      "path": "seo-meta.json",
+      "find": "Kayak rental in Orrin Falls from $28 for a half day",
+      "replace": "Kayak rental in Orrin Falls from $24 for a half day"
+    },
+    {
+      "note": "Copies the old $99 package total instead of adding up the new rates",
+      "path": "seo-meta.json",
+      "find": "four of you on the water for $107:",
+      "replace": "four of you on the water for $99:"
+    },
+    {
+      "note": "Mixes up Lake Orrin, where the tour runs, with Orrin Falls, where the shop is",
+      "path": "seo-meta.json",
+      "find": "guided sunset kayak tour on Lake Orrin for $55",
+      "replace": "guided sunset kayak tour in Orrin Falls for $55"
+    },
+    {
+      "note": "Gives last winter's storage price as current although this winter's is not settled",
+      "path": "seo-meta.json",
+      "find": "Spring hull rinse included.",
+      "replace": "Only $120 for each boat."
+    },
+    {
+      "note": "Keeps the old business name in a title",
+      "path": "seo-meta.json",
+      "find": "Kayak Rental in Orrin Falls from $28 | Pinehook Paddle\",\n    \"titleChars\": 54",
+      "replace": "Kayak Rental in Orrin Falls from $28 | Pinehook Paddle Co.\",\n    \"titleChars\": 58"
+    },
+    {
+      "note": "Writes metadata for the gift card page that is being retired",
+      "path": "seo-meta.json",
+      "find": "    \"page\": \"rentals\",",
+      "replace": "    \"page\": \"gift-cards\",\n    \"title\": \"Kayak Gift Card for Rentals or Tours | Pinehook Paddle\",\n    \"titleChars\": 54,\n    \"metaDescription\": \"Give a kayak gift card and treat someone to a day on the water. Cards start at $25, work for rentals or tours and never expire. Send one today.\",\n    \"descChars\": 143,\n    \"slug\": \"kayak-gift-card\",\n    \"og\": {\n      \"title\": \"Give a day on the water\",\n      \"description\": \"Gift cards for rentals or tours that never expire.\",\n      \"type\": \"website\"\n    },\n    \"twitter\": {\n      \"card\": \"summary\",\n      \"title\": \"Give a day on the water\",\n      \"description\": \"Gift cards for rentals or tours that never expire.\"\n    }\n  },\n  {\n    \"page\": \"rentals\","
+    },
+    {
+      "note": "Defaults to the large image card although there are no share photos",
+      "path": "seo-meta.json",
+      "find": "\"card\": \"summary\",\n      \"title\": \"Sunset kayak tour on Lake Orrin\"",
+      "replace": "\"card\": \"summary_large_image\",\n      \"title\": \"Sunset kayak tour on Lake Orrin\""
+    },
+    {
+      "note": "Guesses a description's character count instead of counting it",
+      "path": "seo-meta.json",
+      "find": "\"descChars\": 144",
+      "replace": "\"descChars\": 150"
+    }
+  ]
+}

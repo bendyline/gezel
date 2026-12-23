@@ -6,6 +6,7 @@ import { initialPoppetjeForGezel } from '@bendyline/gezel/poppetje';
 import { expect, test } from '@playwright/test';
 import { _electron as electron } from 'playwright';
 import { closeApp } from './helpers/close-app.js';
+import { GREETING_TAB, openChatTab } from './helpers/greeting.js';
 import { buildLaunchEnv } from './helpers/launch-env.js';
 import { expectLayoutToMatch } from './helpers/layout.js';
 import { captureScreenshot } from './helpers/screenshot.js';
@@ -71,7 +72,13 @@ test('local Home matches the live chrome and preserves reading across service na
     const page = await app.firstWindow();
     await expect(page.locator('#startup-home')).toBeVisible();
     expect(page.url()).toContain('/startup/index.html');
+    // It opens on the greeting, which it can already fill in.
+    await expect(page.getByRole('tab', { name: GREETING_TAB })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await expect(page.getByText('The workshop is in good shape')).toBeVisible();
+    await expect(page.locator('.home-workshop-figure svg')).toBeVisible();
     const native = await app.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0]!;
       return {
@@ -81,7 +88,6 @@ test('local Home matches the live chrome and preserves reading across service na
       };
     });
     expect(native).toEqual({ resizable: true, minimizable: true, maximizable: true });
-    await expect(page.locator('.home-workshop-figure svg')).toBeVisible();
     await expect(page.locator('.startup-home textarea, .startup-search')).toHaveCount(0);
     // The rail holds the live rail's places: Home, Knowledge and Settings
     // rows, with the groups between them.
@@ -132,6 +138,11 @@ test('local Home matches the live chrome and preserves reading across service na
         });
     const startupPill = await pillMetrics();
     await captureScreenshot(page, { path: join(screenshots, 'startup-home-local.png') });
+    // The conversation is not here yet: its tab shows one on its way.
+    await page.getByRole('tab', { name: 'Chat with Vanya', exact: true }).click();
+    await expect(page.locator('.startup-messages .startup-bubble').last()).toBeVisible();
+    await expect(page.getByText('Opening Gezel')).toBeVisible();
+    await captureScreenshot(page, { path: join(screenshots, 'startup-home-chat.png') });
     await page.getByRole('tab', { name: 'Night shift', exact: true }).click();
     await expect(page.getByText('The research notes are ready for your review.')).toBeVisible();
 
@@ -198,7 +209,7 @@ test('local Home matches the live chrome and preserves reading across service na
     expectLayoutToMatch(await pillMetrics(), startupPill);
     expectLayoutToMatch(await readerMetrics(liveReader), startupReader);
     await captureScreenshot(page, { path: join(screenshots, 'startup-home-live.png') });
-    await page.getByRole('button', { name: 'Return to Meester chat', exact: true }).click();
+    await openChatTab(page);
     await expect(
       page.locator('[data-testid="meester-chat"] [contenteditable="true"]').first(),
     ).toContainText('Keep this startup draft exactly.');

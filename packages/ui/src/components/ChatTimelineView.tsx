@@ -378,7 +378,11 @@ export function ChatTimelineView({
         }
         const paths = tool.paths?.length ? tool.paths : tool.path ? [tool.path] : [];
         for (const path of paths) {
-          if (tool.name === 'read_artifact' || tool.name === 'write_artifact') {
+          if (
+            tool.name === 'read_artifact' ||
+            tool.name === 'write_artifact' ||
+            tool.name === 'replace_in_artifact'
+          ) {
             register('artifact', path);
           } else if (
             tool.name === 'read_file' ||

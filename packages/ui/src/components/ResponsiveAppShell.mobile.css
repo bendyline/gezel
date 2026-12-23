@@ -57,18 +57,12 @@
   flex-shrink: 0;
 }
 
-/* Compact chat is a dock, with no desktop gutters around the compose surface.
-   Text and controls retain their own small inset for touch and focus rings. */
-.app.app-compact .home-workshop-main {
-  padding-inline: 0;
-}
-
 .app.app-compact .home-workshop-greeting-cols {
   padding-block: 12px 14px;
   padding-inline: var(--app-main-pad-inline, 0.75rem);
 }
 
-.app.app-compact .home-workshop-greeting-top {
+.app.app-compact .home-workshop-tabbar {
   padding: 6px var(--app-main-pad-inline, 0.75rem) 0;
 }
 
@@ -81,10 +75,10 @@
   margin-top: 10px;
 }
 
-/* Keep all intro labels visible beside the collapse key. The tabs stay on
-   one row on the seam; a long label breaks inside its own tab. */
-.app.app-compact .home-workshop-greeting-top {
-  gap: 8px;
+/* Keep every tab's label visible. The tabs stay on one row on the seam; a
+   long label breaks inside its own tab. */
+.app.app-compact .home-workshop-tabbar {
+  gap: 0 8px;
   flex-wrap: wrap;
 }
 
@@ -93,18 +87,30 @@
   padding-inline: var(--home-tab-pad-inline);
 }
 
-/* A finger needs more rail to take hold of than a pointer does. */
 .app.app-compact .home-workshop {
-  --home-sheet-rail-h: 28px;
-  --home-tab-pad-inline: 10px;
+  --home-tab-pad-inline: 8px;
 }
 
-/* A collapsed band's chips wrap below the tabs, so they carry the bottom
-   inset the tab row gives up to stand on the seam. */
-.app.app-compact .home-workshop-collapsed-chips {
-  order: 1;
+/* The smallest phones, with all six tabs standing. */
+@container home-tabbar (max-width: 330px) {
+  .app.app-compact .home-workshop-tab {
+    padding-inline: 4px;
+  }
+}
+
+/* Labels break first. Text enlarged past that slides the row sideways, or
+   Help would stand outside the window. */
+.app.app-compact .home-workshop-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* The chips take a row of their own above the tabs, which have to stay on the
+   seam with the surface they open. */
+.app.app-compact .home-workshop-chips {
+  order: -1;
   width: 100%;
-  padding-bottom: 8px;
+  padding-bottom: 4px;
 }
 
 /* The meester's welcome gives its words the full width: beside the figure

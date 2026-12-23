@@ -1513,6 +1513,72 @@ describe('consolidated MCP tools', () => {
     expect(text).toContain('"review"');
   });
 
+  // The notes come back newest first and the closing line took the last one,
+  // so a month close ended on its first draft's wrong total (2026-12-22).
+  it.each([
+    ['the newest note', '2026-12-22T21:16:00.000Z', true],
+    ['no note when the report changed after both', '2026-12-22T21:22:06.000Z', false],
+  ])('closes a finished task on %s', async (_label, reportChangedAt, quoted) => {
+    const author = { kind: 'gezel', gezelId: 'meester', name: 'Tamsin' };
+    handler = (url, method) => {
+      if (method === 'POST' && url.pathname.endsWith('/tasks/1/steps/outcome/complete')) {
+        const task = {
+          ref: 'project-a/1',
+          projectId: 'project-a',
+          num: 1,
+          title: 'Close November',
+          status: 'complete',
+          craftbook: {
+            id: 'month-close',
+            name: 'Close the Month',
+            steps: [
+              {
+                id: 'outcome',
+                name: 'Deliver the outcome',
+                completedAt: '2026-12-22T21:25:26.000Z',
+                advanceWhen: { file: 'tasks/1/report.md', artifact: true },
+              },
+            ],
+          },
+        };
+        return { task };
+      }
+      if (method === 'GET' && url.pathname.endsWith('/tasks/1/notes')) {
+        return {
+          notes: [
+            { id: 'b', at: '2026-12-22T21:18:30.958Z', author, text: 'Out $3,000.08.' },
+            { id: 'a', at: '2026-12-22T21:15:25.265Z', author, text: 'Out $2,996.39.' },
+          ],
+        };
+      }
+      if (method === 'GET' && url.pathname === '/api/projects/project-a/artifacts') {
+        return {
+          files: [
+            {
+              name: 'report.md',
+              path: 'tasks/1/report.md',
+              isDirectory: false,
+              mtimeMs: Date.parse(reportChangedAt),
+            },
+          ],
+        };
+      }
+      throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+    };
+
+    const result = await client.callTool({
+      name: 'advance_task_step',
+      arguments: { ref: 'project-a/1', stepId: 'outcome' },
+    });
+    const text = (result.content as Array<{ type: string; text?: string }>)
+      .map((item) => item.text ?? '')
+      .join('\n');
+
+    expect(text).toContain('Finished "Deliver the outcome"');
+    expect(text).not.toContain('$2,996.39');
+    expect(text.includes('$3,000.08')).toBe(quoted);
+  });
+
   // derive_file appended "The script must fs.writeFileSync the output
   // itself." to every verification failure, including the one where the
   // script had already done exactly that and the file was on disk — it was

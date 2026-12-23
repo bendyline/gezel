@@ -72,6 +72,11 @@ wrapped in several independent layers:
 The layers deliberately overlap, but they are defense in depth rather than a
 promise that hostile code can never escape.
 
+For a sum or a quick query, a gezel doesn't need a script at all. **Calculations**
+run in a small interpreter inside Gezel that can read the project files the gezel
+could already open, and do nothing else: it can't save a file, start a program or
+go online. Turning off **Execute scripts** turns calculations off too.
+
 Some tools deliberately run with more authority. **Package scripts and
 installed package binaries** (`run_package_script` and `run_npx`) are off
 unless Settings → Security & compliance has **Run package scripts** on, which

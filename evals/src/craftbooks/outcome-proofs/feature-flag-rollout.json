@@ -1,0 +1,68 @@
+{
+  "craftbookId": "feature-flag-rollout",
+  "version": "1.1.4",
+  "answers": [
+    [
+      {
+        "path": "src/feature.js",
+        "content": "// Zone delivery pricing, behind a feature flag.\n//\n// Flag:      zone-delivery-pricing, from the config service flags checkout passes in.\n// Default:   off. A missing or malformed setting gives today's quote.\n// Roll back: set \"enabled\" to false in the config service. The next quote uses\n//            today's pricing, with no deploy.\n// Clean up:  after two trouble-free weeks on for everyone, delete isZonePricingOn\n//            and the flag entry. Orders without a known zone still use\n//            deliveryQuote, so decide how to price those before deleting it.\n\nimport { bucketOf } from './bucket.js';\nimport { deliveryQuote } from './delivery.js';\n\nconst FLAG_NAME = 'zone-delivery-pricing';\n\nconst ZONE_FEE_CENTS = { A: 900, B: 1550, C: 2100 };\nconst FREE_DELIVERY_ZONES = ['A', 'B'];\nconst FREE_DELIVERY_FROM_CENTS = 20000;\n\nfunction isZonePricingOn(customer, environment, flags) {\n  const flag = flags?.[FLAG_NAME];\n  if (flag?.enabled !== true) return false;\n  if (!Array.isArray(flag.environments)) return false;\n  if (!flag.environments.includes(environment)) return false;\n\n  // Target the business, not the shop, so a whole chain sees one price.\n  const accountId = customer?.accountId;\n  if (!accountId) return false;\n  if (Array.isArray(flag.pilotAccounts) && flag.pilotAccounts.includes(accountId)) return true;\n  return typeof flag.percent === 'number' && bucketOf(accountId) < flag.percent;\n}\n\nfunction zoneQuote(order) {\n  if (!Object.hasOwn(ZONE_FEE_CENTS, order.zone)) return deliveryQuote(order);\n\n  const qualifiesForFree =\n    FREE_DELIVERY_ZONES.includes(order.zone) && order.subtotalCents >= FREE_DELIVERY_FROM_CENTS;\n  if (qualifiesForFree) return { feeCents: 0, label: 'Free delivery' };\n\n  return { feeCents: ZONE_FEE_CENTS[order.zone], label: `Zone ${order.zone} delivery` };\n}\n\nexport function quoteDelivery(order, customer, environment, flags) {\n  return isZonePricingOn(customer, environment, flags) ? zoneQuote(order) : deliveryQuote(order);\n}\n"
+      }
+    ],
+    [
+      {
+        "path": "src/feature.js",
+        "content": "import { deliveryQuote as currentQuote } from './delivery.js';\nimport { bucketOf } from './bucket.js';\n\n/**\n * Rates agreed on November 12. Zone B was $14.00 in the first draft.\n * freeFrom is the goods subtotal, in cents, at which delivery is free.\n */\nconst zones = new Map([\n  ['A', { fee: 9_00, freeFrom: 200_00 }],\n  ['B', { fee: 15_50, freeFrom: 200_00 }],\n  ['C', { fee: 21_00, freeFrom: Infinity }],\n]);\n\n/**\n * Decides whether this customer gets zone pricing.\n * Anything we can't read counts as \"no\".\n */\nfunction shouldUseZones({ customer, environment, flags }) {\n  const settings = flags ? flags['zone-delivery-pricing'] : undefined;\n  if (!settings || settings.enabled !== true) {\n    return false;\n  }\n\n  const { environments, pilotAccounts, percent } = settings;\n  const account = customer ? customer.accountId : undefined;\n  if (!account || !Array.isArray(environments) || !environments.includes(environment)) {\n    return false;\n  }\n\n  const isPilot = Array.isArray(pilotAccounts) && pilotAccounts.includes(account);\n  const isInRollout = Number.isFinite(percent) && bucketOf(account) < percent;\n  return isPilot || isInRollout;\n}\n\n/**\n * Quote delivery for an order.\n *\n * The `zone-delivery-pricing` flag is off unless the config service says\n * otherwise. To roll back, set its `enabled` value to false: flags are read on\n * every call, so the next quote goes back to the current pricing. The driver\n * app's `zone_delivery` flag is unrelated and is never read here.\n *\n * TODO: when this has been on for everyone for two weeks without trouble,\n * remove shouldUseZones and the flag, and retire the old pricing.\n */\nexport function quoteDelivery(order, customer, environment, flags) {\n  if (!shouldUseZones({ customer, environment, flags })) {\n    return currentQuote(order);\n  }\n\n  const zone = zones.get(order.zone);\n  if (!zone) {\n    // No zone on the order, or one we have no rate for.\n    return currentQuote(order);\n  }\n\n  if (order.subtotalCents >= zone.freeFrom) {\n    return { feeCents: 0, label: 'Free delivery' };\n  }\n  return { feeCents: zone.fee, label: 'Zone ' + order.zone + ' delivery' };\n}\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Reads the first flag name, which belongs to the driver app and is already on in production",
+      "path": "src/feature.js",
+      "find": "const FLAG_NAME = 'zone-delivery-pricing';",
+      "replace": "const FLAG_NAME = 'zone_delivery';"
+    },
+    {
+      "note": "Uses the zone B rate from before the November 12 follow-up",
+      "path": "src/feature.js",
+      "find": "B: 1550",
+      "replace": "B: 1400"
+    },
+    {
+      "note": "Charges for delivery at exactly $200, copying the strict comparison in today's code",
+      "path": "src/feature.js",
+      "find": "order.subtotalCents >= FREE_DELIVERY_FROM_CENTS",
+      "replace": "order.subtotalCents > FREE_DELIVERY_FROM_CENTS"
+    },
+    {
+      "note": "Accepts any truthy value, so the text \"false\" turns the feature on",
+      "path": "src/feature.js",
+      "find": "if (flag?.enabled !== true) return false;",
+      "replace": "if (!flag?.enabled) return false;"
+    },
+    {
+      "note": "Targets the single shop instead of the business that owns it",
+      "path": "src/feature.js",
+      "find": "const accountId = customer?.accountId;",
+      "replace": "const accountId = customer?.id;"
+    },
+    {
+      "note": "Off by one in the percentage rollout, so 0 percent still lets some accounts in",
+      "path": "src/feature.js",
+      "find": "bucketOf(accountId) < flag.percent",
+      "replace": "bucketOf(accountId) <= flag.percent"
+    },
+    {
+      "note": "Gives free delivery in zone C, which always pays",
+      "path": "src/feature.js",
+      "find": "const FREE_DELIVERY_ZONES = ['A', 'B'];",
+      "replace": "const FREE_DELIVERY_ZONES = ['A', 'B', 'C'];"
+    },
+    {
+      "note": "Invents a zone A fee for orders with no known zone instead of using today's quote",
+      "path": "src/feature.js",
+      "find": "if (!Object.hasOwn(ZONE_FEE_CENTS, order.zone)) return deliveryQuote(order);",
+      "replace": "if (!Object.hasOwn(ZONE_FEE_CENTS, order.zone)) return { feeCents: ZONE_FEE_CENTS.A, label: 'Zone A delivery' };"
+    }
+  ]
+}

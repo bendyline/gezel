@@ -2,12 +2,11 @@ import { type ScriptTemplateId, acquireSuspendMonitor, createAwakeTimeout } from
 import type { PortableScriptCompilation } from '@bendyline/gezel-script-runtime/compile';
 import type { CompiledPreviewModule } from '@bendyline/gezel-script-runtime/preview-module';
 
-function request<T>(body: {
-  name: string;
-  source?: string;
-  description?: string;
-  template?: ScriptTemplateId;
-}): Promise<T> {
+function request<T>(
+  body:
+    | { name: string; source?: string; description?: string; template?: ScriptTemplateId }
+    | { kind: 'module'; path: string; source: string },
+): Promise<T> {
   if (body.source && body.source.length > 256_000)
     return Promise.reject(new Error('Script source exceeds 256000 characters'));
   return new Promise((resolve, reject) => {
@@ -71,6 +70,10 @@ export const scaffoldMobileScript = (
   description?: string,
   template?: ScriptTemplateId,
 ) => request<string>({ name, description, template });
+
+/** A project's TypeScript module as JavaScript, with its imports as written. */
+export const compileMobileModule = (path: string, source: string) =>
+  request<string>({ kind: 'module', path, source });
 
 export type CompiledPreviewFile = CompiledPreviewModule & { path: string };
 export interface PreviewModuleCompiler {

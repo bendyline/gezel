@@ -162,7 +162,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   context: async ({ context, daemon }, use) => {
     await context.addInitScript(
       (args: { fixedMs: number; token: string }) => {
-        // Freeze the clock so the greeting band + relative timestamps are stable.
+        // Freeze the clock so the greeting + relative timestamps are stable.
         const RealDate = Date;
         class FrozenDate extends RealDate {
           constructor(...a: unknown[]) {

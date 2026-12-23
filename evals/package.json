@@ -33,6 +33,7 @@
     "postmortems:enrich": "tsx src/bin/enrich-postmortems.ts",
     "craftbook:coverage": "tsx src/bin/craftbook-coverage.ts",
     "craftbook:plan": "tsx src/bin/craftbook-plan.ts",
+    "craftbook:draft-tests": "tsx src/bin/draft-craftbook-tests.ts",
     "craftbook:repair-quarantine": "tsx src/bin/repair-craftbook-quarantine.ts",
     "compare:scores": "tsx src/bin/compare-scores.ts",
     "regression-flags": "tsx src/bin/regression-flags.ts",

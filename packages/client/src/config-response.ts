@@ -459,9 +459,8 @@ export interface ConfigResponse {
    */
   sidebarSide?: 'left' | 'right';
   /**
-   * Whether the Home greeting band is collapsed to its single status
-   * row. Cross-boot source of truth (same ephemeral-port reasoning as
-   * `themePref`). Absent/false = expanded.
+   * @deprecated Nothing reads this: Home's greeting is a tab, not a sheet
+   * that collapses.
    */
   homeGreetingCollapsed?: boolean;
   /** First-run onboarding steps finished or skipped; see `GezelConfig.onboarding`. */

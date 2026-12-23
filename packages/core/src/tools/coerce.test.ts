@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ExpectedDeliverableSchema } from '../schemas/session.js';
-import { coerceJsonArray, coerceJsonObject, coerceStringArray } from './coerce.js';
+import { coerceFileList, coerceJsonArray, coerceJsonObject, coerceStringArray } from './coerce.js';
+import { RunSqlInputSchema } from './inputs/calculation.js';
 
 describe('coerceJsonObject', () => {
   const schema = coerceJsonObject(
@@ -125,5 +126,27 @@ describe('coerceStringArray', () => {
 
   it('leaves object-shaped strings for the inner validator to reject', () => {
     expect(() => schema.parse('{"path":"contract-test.mjs"}')).toThrow();
+  });
+});
+
+describe('coerceFileList', () => {
+  const schema = coerceFileList(z.array(z.string()).optional());
+
+  it.each([
+    ['sales 2026.csv', ['sales 2026.csv']],
+    ['db/schema.sql, db/seed.sql', ['db/schema.sql', 'db/seed.sql']],
+    ['db/schema.sql\ndb/seed.sql', ['db/schema.sql', 'db/seed.sql']],
+    ['["a.csv","b, c.csv"]', ['a.csv', 'b, c.csv']],
+    // Only one half ends like a file, so this is one name with a comma in it.
+    ['Totals, 2026.csv', ['Totals, 2026.csv']],
+    ['  ', []],
+  ])('reads %j as file names', (text, files) => {
+    expect(schema.parse(text)).toEqual(files);
+  });
+
+  it('still tells the model to send an optional list', () => {
+    const shown = z.toJSONSchema(RunSqlInputSchema, { target: 'openapi-3.0' });
+    expect(shown.properties?.load).toMatchObject({ type: 'array', items: { type: 'string' } });
+    expect(shown.required ?? []).not.toContain('load');
   });
 });

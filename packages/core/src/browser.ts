@@ -215,6 +215,7 @@ export * from './tools/tool-call-fixtures.js';
 export * from './tools/tool-names.js';
 export * from './tools/advance-note.js';
 export * from './tools/results.js';
+export * from './tools/calculation.js';
 export * from './tasks/gate-fixtures.js';
 export * from './tasks/gate-handoff.js';
 export * from './tasks/gate-checks.js';

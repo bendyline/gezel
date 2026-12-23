@@ -74,6 +74,7 @@ import {
   resolveSteps,
   runWhenVerdict,
   stampGateHandoff,
+  stepEditsArtifacts,
   stepInsertionIndex,
   summarizePlanDocument,
   taskEffectiveStatus,
@@ -3649,6 +3650,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
               failingBullets: step.lastGateReject.message,
               frozen: true,
               surface: frozenSurface,
+              artifactEdit: stepEditsArtifacts(step),
             });
       const updated = await persistTrail();
       log.info(
@@ -3826,6 +3828,7 @@ Pausing so it stops re-running unattended. Check what ${assignee} has already wr
             failingBullets: rawMessage,
             frozen: false,
             surface: rejectSurface,
+            artifactEdit: stepEditsArtifacts(step),
           })
         : stage === 2 && deliverableFile
           ? buildStageTwoNudge({

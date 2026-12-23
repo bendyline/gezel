@@ -580,6 +580,16 @@ async function evalCheckInner(
     ...(ws.readArtifactBytes ? { readBytes: ws.readArtifactBytes.bind(ws) } : {}),
   };
   const reader: WorkspaceLike = usesArtifact ? artifactReader : ws;
+  // A check's `artifact` says where the DOCUMENT is. Its sources live on either
+  // surface: a workspace deck cites a drawer-side sources.md, and a drawer
+  // report draws on workspace files.
+  const sourceReader: WorkspaceLike = {
+    read: async (f) =>
+      usesArtifact
+        ? ((await artifactReader.read(f)) ?? (await ws.read(f)))
+        : ((await ws.read(f)) ?? (await artifactReader.read(f))),
+    list: async () => [...(await ws.list()), ...(await artifactReader.list())],
+  };
   switch (c.kind) {
     case 'contains': {
       const r = await containsPattern(reader, c.file, c.pattern, c.flags, c.label);
@@ -591,7 +601,10 @@ async function evalCheckInner(
     }
     case 'unsupportedClaims': {
       const r = await unsupportedClaims(
-        reader,
+        {
+          list: sourceReader.list,
+          read: (f) => (f === c.file ? reader.read(f) : sourceReader.read(f)),
+        },
         c.file,
         c.sourceFiles,
         c.patterns,
@@ -796,17 +809,7 @@ async function evalCheckInner(
       };
     }
     case 'claimsGrounded': {
-      // Cited sources live on either surface, like citationsResolve: a
-      // workspace deck cites a drawer-side sources.md, a drawer report cites
-      // workspace files. The document itself reads from the surface it names.
-      const claimsReader: WorkspaceLike = {
-        read: async (f) =>
-          usesArtifact
-            ? ((await artifactReader.read(f)) ?? (await ws.read(f)))
-            : ((await ws.read(f)) ?? (await artifactReader.read(f))),
-        list: async () => [...(await ws.list()), ...(await artifactReader.list())],
-      };
-      const r = await claimsGrounded(claimsReader, c.file, {
+      const r = await claimsGrounded(sourceReader, c.file, {
         ...(c.sources ? { sources: c.sources } : {}),
         ...(c.maxUnsupported !== undefined ? { maxUnsupported: c.maxUnsupported } : {}),
         ...(c.maxBadCitations !== undefined ? { maxBadCitations: c.maxBadCitations } : {}),

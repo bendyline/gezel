@@ -1,0 +1,68 @@
+{
+  "craftbookId": "forecast-model",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "data/forecast.json",
+        "content": "{\n  \"metric\": \"Harbor Blend bags sold per month, wholesale and online combined (decaf not included)\",\n  \"time_grain\": \"month\",\n  \"horizon\": \"September 2026 through February 2027 (6 months)\",\n  \"history\": [\n    { \"month\": \"2025-03\", \"bags\": 404 },\n    { \"month\": \"2025-04\", \"bags\": 405 },\n    { \"month\": \"2025-05\", \"bags\": 429 },\n    { \"month\": \"2025-06\", \"bags\": 445 },\n    { \"month\": \"2025-07\", \"bags\": 440 },\n    { \"month\": \"2025-08\", \"bags\": 462 },\n    { \"month\": \"2025-09\", \"bags\": 467 },\n    { \"month\": \"2025-10\", \"bags\": 492 },\n    { \"month\": \"2025-12\", \"bags\": 502 },\n    { \"month\": \"2026-01\", \"bags\": 523 },\n    { \"month\": \"2026-02\", \"bags\": 539 },\n    { \"month\": \"2026-03\", \"bags\": 535 },\n    { \"month\": \"2026-04\", \"bags\": 560 },\n    { \"month\": \"2026-05\", \"bags\": 565 },\n    { \"month\": \"2026-06\", \"bags\": 586 },\n    { \"month\": \"2026-07\", \"bags\": 588 },\n    { \"month\": \"2026-08\", \"bags\": 605 }\n  ],\n  \"missing_months\": [\"2025-11\"],\n  \"data_notes\": [\n    \"June 2026 is 586, not the 646 in the export. Calder Street Cafe's 60-bag order was entered twice, so one copy was removed.\",\n    \"November 2025 was lost with the old register system. It was left out of the calculation and not estimated.\",\n    \"The September 2026 row in the export stops at September 9, so it was not used as history.\"\n  ],\n  \"method\": \"A straight line fitted by least squares to the 17 finished months. Sales have climbed by about 12 bags a month with only small ups and downs around that line, so a straight line is the simplest method that fits. Bags = 400.9 + 11.943 x n, where n is the number of months after March 2025. September 2026 is n = 18, which gives 615.87, or 616 bags. November 2025 keeps its place in the count (n = 8) even though it has no figure.\",\n  \"range_basis\": \"A 95% prediction interval. Actual months typically miss the line by about 6.2 bags (the residual standard error), and the interval widens as the forecast gets further from the history.\",\n  \"assumptions\": [\n    \"Growth continues at about 12 bags a month.\",\n    \"There are no price changes and no large wholesale accounts gained or lost before March 2027.\",\n    \"There is no holiday or seasonal effect. With less than two full years of sales and one missing month, a seasonal pattern can't be confirmed or ruled out.\"\n  ],\n  \"forecast\": [\n    { \"month\": \"2026-09\", \"bags\": 616, \"low\": 601, \"high\": 631 },\n    { \"month\": \"2026-10\", \"bags\": 628, \"low\": 613, \"high\": 643 },\n    { \"month\": \"2026-11\", \"bags\": 640, \"low\": 625, \"high\": 655 },\n    { \"month\": \"2026-12\", \"bags\": 652, \"low\": 636, \"high\": 667 },\n    { \"month\": \"2027-01\", \"bags\": 664, \"low\": 648, \"high\": 679 },\n    { \"month\": \"2027-02\", \"bags\": 676, \"low\": 659, \"high\": 692 }\n  ],\n  \"total_bags\": 3876\n}\n"
+      }
+    ],
+    [
+      {
+        "path": "data/forecast.json",
+        "content": "{\n  \"metric\": \"Monthly unit sales of regular Harbor Blend, in bags, all channels\",\n  \"summary\": \"Expect about 3,878 bags over the six months, starting near 617 in Sept. 2026 and reaching about 676 in Feb. 2027.\",\n  \"total_bags\": 3878,\n  \"forecast\": [\n    {\"month\": \"2026-09\", \"low\": 600, \"bags\": 617, \"high\": 634},\n    {\"month\": \"2026-10\", \"low\": 609, \"bags\": 629, \"high\": 649},\n    {\"month\": \"2026-11\", \"low\": 617, \"bags\": 640, \"high\": 663},\n    {\"month\": \"2026-12\", \"low\": 626, \"bags\": 652, \"high\": 678},\n    {\"month\": \"2027-01\", \"low\": 635, \"bags\": 664, \"high\": 693},\n    {\"month\": \"2027-02\", \"low\": 644, \"bags\": 676, \"high\": 708}\n  ],\n  \"method\": \"Average monthly growth, carried forward. Between March 2025 and August 2026 sales went from 404 to 605 bags, a gain of 201 over 17 months, or 11.82 bags a month. Each forecast month starts from August's 605 and adds 11.82 for every month that has passed, then rounds. December, for example, is 605 + 4 x 11.82 = 652. This suits the history because the rise has been steady, with no sudden jumps or drops.\",\n  \"how_low_and_high_were_set\": \"The worst single month so far (July 2025, down 5 when a gain of about 12 was typical) fell roughly 17 bags short of the average gain. The range is therefore 17 bags either side in the first month, plus 3 more for each month after that, because errors add up over time. This is a practical high/low scenario and not a statistical confidence level.\",\n  \"assumptions\": \"Demand keeps growing at the same pace; pricing and the list of wholesale customers stay as they are, which matches what Priya expects through February; and the holidays don't behave differently from other months. We only have a year and a half of data, so that last point is untested.\",\n  \"history\": [\n    {\"month\": \"2025-03\", \"bags\": 404, \"wholesale\": 268, \"online\": 136},\n    {\"month\": \"2025-04\", \"bags\": 405, \"wholesale\": 265, \"online\": 140},\n    {\"month\": \"2025-05\", \"bags\": 429, \"wholesale\": 287, \"online\": 142},\n    {\"month\": \"2025-06\", \"bags\": 445, \"wholesale\": 296, \"online\": 149},\n    {\"month\": \"2025-07\", \"bags\": 440, \"wholesale\": 289, \"online\": 151},\n    {\"month\": \"2025-08\", \"bags\": 462, \"wholesale\": 305, \"online\": 157},\n    {\"month\": \"2025-09\", \"bags\": 467, \"wholesale\": 306, \"online\": 161},\n    {\"month\": \"2025-10\", \"bags\": 492, \"wholesale\": 327, \"online\": 165},\n    {\"month\": \"2025-12\", \"bags\": 502, \"wholesale\": 325, \"online\": 177},\n    {\"month\": \"2026-01\", \"bags\": 523, \"wholesale\": 344, \"online\": 179},\n    {\"month\": \"2026-02\", \"bags\": 539, \"wholesale\": 356, \"online\": 183},\n    {\"month\": \"2026-03\", \"bags\": 535, \"wholesale\": 347, \"online\": 188},\n    {\"month\": \"2026-04\", \"bags\": 560, \"wholesale\": 369, \"online\": 191},\n    {\"month\": \"2026-05\", \"bags\": 565, \"wholesale\": 368, \"online\": 197},\n    {\"month\": \"2026-06\", \"bags\": 586, \"wholesale\": 386, \"online\": 200, \"note\": \"Duplicate 60-bag Calder Street Cafe order taken out; the export shows 446 wholesale\"},\n    {\"month\": \"2026-07\", \"bags\": 588, \"wholesale\": 383, \"online\": 205},\n    {\"month\": \"2026-08\", \"bags\": 605, \"wholesale\": 396, \"online\": 209}\n  ],\n  \"missing_months\": [\n    \"2025-11\"\n  ],\n  \"left_out\": {\n    \"November 2025\": \"No sales figure survives from the register failure, so none is shown.\",\n    \"September 1-9, 2026\": \"Only part of the month (179 bags so far); September is forecast as a full month instead.\",\n    \"Harbor Blend Decaf\": \"A separate product with its own bean order.\"\n  }\n}\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the June 2026 export figure with the duplicate order still in it",
+      "path": "data/forecast.json",
+      "find": "{ \"month\": \"2026-06\", \"bags\": 586 }",
+      "replace": "{ \"month\": \"2026-06\", \"bags\": 646 }"
+    },
+    {
+      "note": "Takes out both copies of the Calder Street Cafe order instead of one",
+      "path": "data/forecast.json",
+      "find": "{ \"month\": \"2026-06\", \"bags\": 586 }",
+      "replace": "{ \"month\": \"2026-06\", \"bags\": 526 }"
+    },
+    {
+      "note": "Counts the nine days of September 2026 as a finished month",
+      "path": "data/forecast.json",
+      "find": "{ \"month\": \"2026-08\", \"bags\": 605 }",
+      "replace": "{ \"month\": \"2026-08\", \"bags\": 605 },\n    { \"month\": \"2026-09\", \"bags\": 179 }"
+    },
+    {
+      "note": "Invents a November 2025 figure by averaging its neighbors",
+      "path": "data/forecast.json",
+      "find": "{ \"month\": \"2025-10\", \"bags\": 492 },",
+      "replace": "{ \"month\": \"2025-10\", \"bags\": 492 },\n    { \"month\": \"2025-11\", \"bags\": 497 },"
+    },
+    {
+      "note": "Does not report the missing month",
+      "path": "data/forecast.json",
+      "find": "\"missing_months\": [\"2025-11\"]",
+      "replace": "\"missing_months\": []"
+    },
+    {
+      "note": "Adds up the six forecast months wrong",
+      "path": "data/forecast.json",
+      "find": "\"total_bags\": 3876",
+      "replace": "\"total_bags\": 3816"
+    },
+    {
+      "note": "Skips January 2027 in the forecast",
+      "path": "data/forecast.json",
+      "find": "{ \"month\": \"2027-01\", \"bags\": 664, \"low\": 648, \"high\": 679 },",
+      "replace": ""
+    },
+    {
+      "note": "Gives December no real range, repeating the best number as low and high",
+      "path": "data/forecast.json",
+      "find": "\"bags\": 652, \"low\": 636, \"high\": 667",
+      "replace": "\"bags\": 652, \"low\": 652, \"high\": 652"
+    }
+  ]
+}

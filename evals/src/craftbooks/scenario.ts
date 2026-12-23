@@ -95,6 +95,10 @@ const WORKSPACE_EVAL_TOOLSET_IDS = [
   // installed only for specs that declare such a mock (wild-caught: four
   // ship-pilot attempts where no prompt or feedback could ever work).
   'builtin.code-execution',
+  // Every role that writes has this in its own kit. Left out, month-close did
+  // its sums in prose while the same gezel in the app had `calculate`
+  // (2026-12-22).
+  'builtin.calculation',
 ] as const;
 
 const CRAFTBOOK_TASK_EVAL_TOOLSET_IDS = ['builtin.artifacts', 'builtin.tasks'] as const;
@@ -1325,7 +1329,7 @@ function normalizedPath(path: string): string {
  * inside one (a declared folder such as `invoices`). `./`, the project
  * itself, declares no file.
  */
-function contractDeclaresPath(declaredPaths: readonly string[]): (path: string) => boolean {
+export function contractDeclaresPath(declaredPaths: readonly string[]): (path: string) => boolean {
   const declared = declaredPaths.map(normalizedPath).filter(Boolean);
   return (path) => {
     const p = normalizedPath(path);
@@ -1386,6 +1390,14 @@ export function contractScopedSpec(
       ...(step.gate && 'checks' in step.gate ? (step.gate.checks ?? []).flatMap(filesOf) : []),
     ];
     for (const file of written) if (!isDeclared(file)) processFiles.add(normalizedPath(file));
+  }
+  // A step can also write a working file that only its prompt names, such as
+  // album-curate's caption evidence. In the drawer, a graded file that neither
+  // the contract nor the request asks for is one of those.
+  for (const { path, artifact } of spec.success.deliverables ?? []) {
+    if (artifact && !isDeclared(resolved(path)) && !promptNamesPath(spec.prompt ?? '', path)) {
+      processFiles.add(normalizedPath(resolved(path)));
+    }
   }
   const isProcess = (path: string) => processFiles.has(normalizedPath(resolved(path)));
   const readsProcess = (check: object) => filesOf(check).some(isProcess);

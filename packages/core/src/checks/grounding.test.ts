@@ -129,6 +129,40 @@ describe('citationsResolve — knownPaths (task-supplied metadata)', () => {
     expect(r.ok).toBe(false);
   });
 
+  it('reads a route, a path template or a device as neither a source nor a fabrication', async () => {
+    const spec = [
+      'Add `/v1/exports` and `/v1/reports/:id.csv` beside `src/routes.ts`.',
+      'Store each file at `exports/{id}.csv`.',
+      'The command in the finding writes to `/dev/null`.',
+    ].join('\n');
+    const files = ws({ 'spec.md': spec, 'src/routes.ts': 'x' });
+    const r = await citationsResolve(files, 'spec.md', { minCitations: 1 });
+    expect(r.ok).toBe(true);
+    expect(r.resolved).toEqual(['src/routes.ts']);
+    // Neither fills a citation floor.
+    expect((await citationsResolve(files, 'spec.md', { minCitations: 2 })).ok).toBe(false);
+  });
+
+  it('reads a pinned action as a release, and a file at a revision as a citation', async () => {
+    const review = [
+      '`actions/checkout@v6` is pinned in `.github/workflows/ci.yml`.',
+      '`src/gone.ts@4f2a91` was removed.',
+    ].join('\n');
+    const files = ws({ 'review.md': review, '.github/workflows/ci.yml': 'x' });
+    const r = await citationsResolve(files, 'review.md', { minCitations: 1 });
+    expect(r.resolved).toEqual(['.github/workflows/ci.yml']);
+    expect(r.unresolved).toEqual(['src/gone.ts@4f2a91']);
+  });
+
+  it('still requires a rooted file path to exist', async () => {
+    const files = ws({
+      'review.md': 'See `/src/invented.ts` and `/src/routes.ts:4`.',
+      'src/routes.ts': 'x',
+    });
+    const r = await citationsResolve(files, 'review.md', { minCitations: 1 });
+    expect(r.unresolved).toEqual(['/src/invented.ts']);
+  });
+
   it('genuinely fabricated citations are still caught alongside forgiven ones', async () => {
     const packet = 'Metadata `tasks/8/`; evidence from `data/market-sizes.csv`.';
     const r = await citationsResolve(ws({ 'sources.md': packet }), 'sources.md', {

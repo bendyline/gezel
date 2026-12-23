@@ -1,0 +1,116 @@
+{
+  "craftbookId": "logo-set",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "assets/primary.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 100\" width=\"400\" height=\"100\" role=\"img\" aria-label=\"Pellworth Cycle Works\">\n  <g fill=\"none\" stroke=\"#17594A\">\n    <circle cx=\"50\" cy=\"50\" r=\"42\" stroke-width=\"8\"/>\n    <path stroke-width=\"6\" d=\"M50 11V33M50 67V89M83.8 30.5L64.7 41.5M83.8 69.5L64.7 58.5M16.2 30.5L35.3 41.5M16.2 69.5L35.3 58.5\"/>\n  </g>\n  <path fill=\"#F2A922\" fill-rule=\"evenodd\" d=\"M65 50L57.5 63H42.5L35 50L42.5 37H57.5ZM50 45a5 5 0 1 0 0 10a5 5 0 1 0 0-10Z\"/>\n  <g fill=\"#17594A\" font-family=\"Arial, Helvetica, sans-serif\" font-weight=\"700\" font-size=\"40\">\n    <text x=\"116\" y=\"44\">Pellworth</text>\n    <text x=\"116\" y=\"86\">Cycle Works</text>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "assets/horizontal.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 620 100\" width=\"620\" height=\"100\" role=\"img\" aria-label=\"Pellworth Cycle Works\">\n  <g fill=\"none\" stroke=\"#17594A\">\n    <circle cx=\"50\" cy=\"50\" r=\"42\" stroke-width=\"8\"/>\n    <path stroke-width=\"6\" d=\"M50 11V33M50 67V89M83.8 30.5L64.7 41.5M83.8 69.5L64.7 58.5M16.2 30.5L35.3 41.5M16.2 69.5L35.3 58.5\"/>\n  </g>\n  <path fill=\"#F2A922\" fill-rule=\"evenodd\" d=\"M65 50L57.5 63H42.5L35 50L42.5 37H57.5ZM50 45a5 5 0 1 0 0 10a5 5 0 1 0 0-10Z\"/>\n  <text x=\"116\" y=\"64\" fill=\"#17594A\" font-family=\"Arial, Helvetica, sans-serif\" font-weight=\"700\" font-size=\"40\">Pellworth Cycle Works</text>\n</svg>\n"
+      },
+      {
+        "path": "assets/stacked.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 280 205\" width=\"280\" height=\"205\" role=\"img\" aria-label=\"Pellworth Cycle Works\">\n  <g transform=\"translate(90 0)\">\n    <g fill=\"none\" stroke=\"#17594A\">\n      <circle cx=\"50\" cy=\"50\" r=\"42\" stroke-width=\"8\"/>\n      <path stroke-width=\"6\" d=\"M50 11V33M50 67V89M83.8 30.5L64.7 41.5M83.8 69.5L64.7 58.5M16.2 30.5L35.3 41.5M16.2 69.5L35.3 58.5\"/>\n    </g>\n    <path fill=\"#F2A922\" fill-rule=\"evenodd\" d=\"M65 50L57.5 63H42.5L35 50L42.5 37H57.5ZM50 45a5 5 0 1 0 0 10a5 5 0 1 0 0-10Z\"/>\n  </g>\n  <g fill=\"#17594A\" font-family=\"Arial, Helvetica, sans-serif\" font-weight=\"700\" font-size=\"40\" text-anchor=\"middle\">\n    <text x=\"140\" y=\"146\">Pellworth</text>\n    <text x=\"140\" y=\"190\">Cycle Works</text>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "assets/icon.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\" width=\"100\" height=\"100\" role=\"img\" aria-label=\"Pellworth Cycle Works badge\">\n  <g fill=\"none\" stroke=\"#17594A\">\n    <circle cx=\"50\" cy=\"50\" r=\"42\" stroke-width=\"8\"/>\n    <path stroke-width=\"6\" d=\"M50 11V33M50 67V89M83.8 30.5L64.7 41.5M83.8 69.5L64.7 58.5M16.2 30.5L35.3 41.5M16.2 69.5L35.3 58.5\"/>\n  </g>\n  <path fill=\"#F2A922\" fill-rule=\"evenodd\" d=\"M65 50L57.5 63H42.5L35 50L42.5 37H57.5ZM50 45a5 5 0 1 0 0 10a5 5 0 1 0 0-10Z\"/>\n</svg>\n"
+      },
+      {
+        "path": "assets/mono.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 100\" width=\"400\" height=\"100\" role=\"img\" aria-label=\"Pellworth Cycle Works\">\n  <g fill=\"none\" stroke=\"#000000\">\n    <circle cx=\"50\" cy=\"50\" r=\"42\" stroke-width=\"8\"/>\n    <path stroke-width=\"6\" d=\"M50 11V33M50 67V89M83.8 30.5L64.7 41.5M83.8 69.5L64.7 58.5M16.2 30.5L35.3 41.5M16.2 69.5L35.3 58.5\"/>\n  </g>\n  <path fill=\"#000000\" fill-rule=\"evenodd\" d=\"M65 50L57.5 63H42.5L35 50L42.5 37H57.5ZM50 45a5 5 0 1 0 0 10a5 5 0 1 0 0-10Z\"/>\n  <g fill=\"#000000\" font-family=\"Arial, Helvetica, sans-serif\" font-weight=\"700\" font-size=\"40\">\n    <text x=\"116\" y=\"44\">Pellworth</text>\n    <text x=\"116\" y=\"86\">Cycle Works</text>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "assets/reversed.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 100\" width=\"400\" height=\"100\" role=\"img\" aria-label=\"Pellworth Cycle Works\">\n  <g fill=\"none\" stroke=\"#FFFFFF\">\n    <circle cx=\"50\" cy=\"50\" r=\"42\" stroke-width=\"8\"/>\n    <path stroke-width=\"6\" d=\"M50 11V33M50 67V89M83.8 30.5L64.7 41.5M83.8 69.5L64.7 58.5M16.2 30.5L35.3 41.5M16.2 69.5L35.3 58.5\"/>\n  </g>\n  <path fill=\"#FFFFFF\" fill-rule=\"evenodd\" d=\"M65 50L57.5 63H42.5L35 50L42.5 37H57.5ZM50 45a5 5 0 1 0 0 10a5 5 0 1 0 0-10Z\"/>\n  <g fill=\"#FFFFFF\" font-family=\"Arial, Helvetica, sans-serif\" font-weight=\"700\" font-size=\"40\">\n    <text x=\"116\" y=\"44\">Pellworth</text>\n    <text x=\"116\" y=\"86\">Cycle Works</text>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Pellworth Cycle Works logo sheet</title>\n<style>\nbody { font-family: Arial, Helvetica, sans-serif; color: #000000; background: #FFFFFF; max-width: 960px; margin: 0 auto; padding: 32px 20px; line-height: 1.5; }\nh1, h2 { color: #17594A; }\nsection { margin: 0 0 40px; }\n.row { display: flex; flex-wrap: wrap; align-items: center; gap: 36px; padding: 28px; border: 1px solid #17594A; }\n.dark { background: #17594A; }\nimg { max-width: 100%; height: auto; }\ntable { border-collapse: collapse; width: 100%; }\nth, td { text-align: left; padding: 10px; border-bottom: 1px solid #17594A; }\n.chip { display: inline-block; width: 28px; height: 28px; vertical-align: middle; }\n</style>\n</head>\n<body>\n<header>\n<h1>Pellworth Cycle Works</h1>\n<p>Logo sheet for sign-off by Tess and Dell. The badge is a wheel with a hex nut for a hub, and its six spokes stand for the six days the shop is open.</p>\n</header>\n<main>\n<section>\n<h2>Primary</h2>\n<div class=\"row\">\n<img src=\"assets/primary.svg\" alt=\"Primary logo, large\" width=\"400\">\n<img src=\"assets/primary.svg\" alt=\"Primary logo, small\" width=\"180\">\n</div>\n</section>\n<section>\n<h2>Horizontal</h2>\n<p>For the shop front.</p>\n<div class=\"row\">\n<img src=\"assets/horizontal.svg\" alt=\"Horizontal logo, large\" width=\"560\">\n<img src=\"assets/horizontal.svg\" alt=\"Horizontal logo, small\" width=\"240\">\n</div>\n</section>\n<section>\n<h2>Stacked</h2>\n<div class=\"row\">\n<img src=\"assets/stacked.svg\" alt=\"Stacked logo, large\" width=\"260\">\n<img src=\"assets/stacked.svg\" alt=\"Stacked logo, small\" width=\"120\">\n</div>\n</section>\n<section>\n<h2>Icon</h2>\n<p>Shown at 128, 64 and 32 pixels. The last one is browser icon size.</p>\n<div class=\"row\">\n<img src=\"assets/icon.svg\" alt=\"Badge at 128 pixels\" width=\"128\" height=\"128\">\n<img src=\"assets/icon.svg\" alt=\"Badge at 64 pixels\" width=\"64\" height=\"64\">\n<img src=\"assets/icon.svg\" alt=\"Badge at 32 pixels\" width=\"32\" height=\"32\">\n</div>\n</section>\n<section>\n<h2>All black</h2>\n<p>For receipts and the rubber stamp.</p>\n<div class=\"row\">\n<img src=\"assets/mono.svg\" alt=\"All black logo\" width=\"360\">\n</div>\n</section>\n<section>\n<h2>White on dark</h2>\n<p>For the van and dark shirts. Every part is plain white, so it cuts from one piece of vinyl.</p>\n<div class=\"row dark\">\n<img src=\"assets/reversed.svg\" alt=\"White logo on a dark green panel, large\" width=\"400\">\n<img src=\"assets/reversed.svg\" alt=\"White logo on a dark green panel, small\" width=\"180\">\n</div>\n</section>\n<section>\n<h2>Colors</h2>\n<table>\n<thead><tr><th>Color</th><th>Web</th><th>Pantone</th><th>Used for</th></tr></thead>\n<tbody>\n<tr><td><span class=\"chip\" style=\"background:#17594A\"></span> Green</td><td>#17594A</td><td>3305 C</td><td>Rim, spokes and name</td></tr>\n<tr><td><span class=\"chip\" style=\"background:#F2A922\"></span> Marigold</td><td>#F2A922</td><td>Not confirmed yet. Dell will check the swatch book in the new year.</td><td>The hex nut only</td></tr>\n</tbody>\n</table>\n</section>\n<section>\n<h2>Clear space</h2>\n<p>Keep an empty margin on all sides equal to a quarter of the badge height. On the van door the badge is 18 inches tall, so leave 4.5 inches on every side.</p>\n</section>\n<section>\n<h2>Do and don't</h2>\n<ul>\n<li>Do use the white version on dark backgrounds.</li>\n<li>Do use the files as supplied, so the lettering always matches.</li>\n<li>Don't put the logo on red. That is the Dunmore shop's color.</li>\n<li>Don't stretch or tilt it.</li>\n<li>Don't recolor the nut. In the color versions it is always marigold.</li>\n</ul>\n</section>\n</main>\n</body>\n</html>\n"
+      }
+    ],
+    [
+      {
+        "path": "assets/pellworth-primary.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 780 200\">\n  <title>Pellworth Cycle Works, primary logo</title>\n  <style>.g{fill:#17594a}.r{fill:none;stroke:#17594a;stroke-width:14}.n{fill:#f2a922}text{font:bold 78px Helvetica,Arial,sans-serif}</style>\n  <circle class=\"r\" cx=\"100\" cy=\"100\" r=\"84\"/>\n  <path class=\"r\" d=\"M100 22V70\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(60 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(120 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(180 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(240 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(300 100 100)\"/>\n  <path class=\"n\" fill-rule=\"evenodd\" d=\"M128 100L114 124.2H86L72 100L86 75.8H114ZM100 90a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z\"/>\n  <text class=\"g\"><tspan x=\"230\" y=\"88\">Pellworth</tspan><tspan x=\"230\" y=\"172\">Cycle Works</tspan></text>\n</svg>\n"
+      },
+      {
+        "path": "assets/pellworth-horizontal.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1200 200\">\n  <title>Pellworth Cycle Works, horizontal logo</title>\n  <style>.g{fill:#17594a}.r{fill:none;stroke:#17594a;stroke-width:14}.n{fill:#f2a922}text{font:bold 78px Helvetica,Arial,sans-serif}</style>\n  <circle class=\"r\" cx=\"100\" cy=\"100\" r=\"84\"/>\n  <path class=\"r\" d=\"M100 22V70\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(60 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(120 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(180 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(240 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(300 100 100)\"/>\n  <path class=\"n\" fill-rule=\"evenodd\" d=\"M128 100L114 124.2H86L72 100L86 75.8H114ZM100 90a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z\"/>\n  <text class=\"g\" x=\"230\" y=\"127\">Pellworth Cycle Works</text>\n</svg>\n"
+      },
+      {
+        "path": "assets/pellworth-stacked.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-180 0 560 400\">\n  <title>Pellworth Cycle Works, stacked logo</title>\n  <style>.g{fill:#17594a}.r{fill:none;stroke:#17594a;stroke-width:14}.n{fill:#f2a922}text{font:bold 78px Helvetica,Arial,sans-serif;text-anchor:middle}</style>\n  <circle class=\"r\" cx=\"100\" cy=\"100\" r=\"84\"/>\n  <path class=\"r\" d=\"M100 22V70\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(60 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(120 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(180 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(240 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(300 100 100)\"/>\n  <path class=\"n\" fill-rule=\"evenodd\" d=\"M128 100L114 124.2H86L72 100L86 75.8H114ZM100 90a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z\"/>\n  <text class=\"g\"><tspan x=\"100\" y=\"286\">Pellworth</tspan><tspan x=\"100\" y=\"370\">Cycle Works</tspan></text>\n</svg>\n"
+      },
+      {
+        "path": "assets/pellworth-icon.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 200\">\n  <title>Pellworth Cycle Works, icon</title>\n  <style>.r{fill:none;stroke:#17594a;stroke-width:14}.n{fill:#f2a922}</style>\n  <circle class=\"r\" cx=\"100\" cy=\"100\" r=\"84\"/>\n  <path class=\"r\" d=\"M100 22V70\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(60 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(120 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(180 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(240 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(300 100 100)\"/>\n  <path class=\"n\" fill-rule=\"evenodd\" d=\"M128 100L114 124.2H86L72 100L86 75.8H114ZM100 90a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z\"/>\n</svg>\n"
+      },
+      {
+        "path": "assets/pellworth-mono-black.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 780 200\">\n  <title>Pellworth Cycle Works, one-color black</title>\n  <style>.g,.n{fill:#000}.r{fill:none;stroke:#000;stroke-width:14}text{font:bold 78px Helvetica,Arial,sans-serif}</style>\n  <circle class=\"r\" cx=\"100\" cy=\"100\" r=\"84\"/>\n  <path class=\"r\" d=\"M100 22V70\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(60 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(120 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(180 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(240 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(300 100 100)\"/>\n  <path class=\"n\" fill-rule=\"evenodd\" d=\"M128 100L114 124.2H86L72 100L86 75.8H114ZM100 90a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z\"/>\n  <text class=\"g\"><tspan x=\"230\" y=\"88\">Pellworth</tspan><tspan x=\"230\" y=\"172\">Cycle Works</tspan></text>\n</svg>\n"
+      },
+      {
+        "path": "assets/pellworth-reversed.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 780 200\">\n  <title>Pellworth Cycle Works, white for dark backgrounds</title>\n  <style>.g,.n{fill:#fff}.r{fill:none;stroke:#fff;stroke-width:14}text{font:bold 78px Helvetica,Arial,sans-serif}</style>\n  <circle class=\"r\" cx=\"100\" cy=\"100\" r=\"84\"/>\n  <path class=\"r\" d=\"M100 22V70\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(60 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(120 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(180 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(240 100 100)\"/>\n  <path class=\"r\" d=\"M100 22V70\" transform=\"rotate(300 100 100)\"/>\n  <path class=\"n\" fill-rule=\"evenodd\" d=\"M128 100L114 124.2H86L72 100L86 75.8H114ZM100 90a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z\"/>\n  <text class=\"g\"><tspan x=\"230\" y=\"88\">Pellworth</tspan><tspan x=\"230\" y=\"172\">Cycle Works</tspan></text>\n</svg>\n"
+      },
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Logo approval sheet</title>\n<style>\n* { box-sizing: border-box; }\nbody { margin: 0; font: 16px/1.55 Helvetica, Arial, sans-serif; color: #17594a; background: #fff; }\n.wrap { max-width: 1080px; margin: auto; padding: 40px 24px; }\n.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }\nfigure { margin: 0; padding: 24px; border: 2px solid #17594a; border-radius: 8px; }\nfigure img { display: block; margin-bottom: 18px; max-width: 100%; }\n.on-green { background: #17594a; color: #fff; }\n.swatch { padding: 24px; border-radius: 8px; }\n</style>\n</head>\n<body>\n<div class=\"wrap\">\n<h1>Logo approval sheet: Pellworth Cycle Works</h1>\n<p>One badge, six versions. A six-spoke wheel turns around a hex nut: bikes, and fixing them.</p>\n<div class=\"grid\">\n<figure><img src=\"./assets/pellworth-primary.svg\" alt=\"Primary logo\" width=\"300\"><img src=\"./assets/pellworth-primary.svg\" alt=\"Primary logo, smaller\" width=\"150\"><figcaption>1. Primary, the everyday version</figcaption></figure>\n<figure><img src=\"./assets/pellworth-horizontal.svg\" alt=\"Horizontal logo\" width=\"320\"><img src=\"./assets/pellworth-horizontal.svg\" alt=\"Horizontal logo, smaller\" width=\"200\"><figcaption>2. Horizontal, for the shop front</figcaption></figure>\n<figure><img src=\"./assets/pellworth-stacked.svg\" alt=\"Stacked logo\" width=\"220\"><img src=\"./assets/pellworth-stacked.svg\" alt=\"Stacked logo, smaller\" width=\"110\"><figcaption>3. Stacked, for narrow spots</figcaption></figure>\n<figure><img src=\"./assets/pellworth-icon.svg\" alt=\"Icon at 96px\" width=\"96\" height=\"96\"><img src=\"./assets/pellworth-icon.svg\" alt=\"Icon at 48px\" width=\"48\" height=\"48\"><img src=\"./assets/pellworth-icon.svg\" alt=\"Icon at 32px\" width=\"32\" height=\"32\"><figcaption>4. Icon at 96px, 48px and 32px</figcaption></figure>\n<figure><img src=\"./assets/pellworth-mono-black.svg\" alt=\"Black logo\" width=\"300\"><img src=\"./assets/pellworth-mono-black.svg\" alt=\"Black logo, smaller\" width=\"150\"><figcaption>5. Black, for receipts and the stamp</figcaption></figure>\n<figure class=\"on-green\"><img src=\"./assets/pellworth-reversed.svg\" alt=\"White logo on green\" width=\"300\"><img src=\"./assets/pellworth-reversed.svg\" alt=\"White logo on green, smaller\" width=\"150\"><figcaption>6. White, for the van and dark shirts</figcaption></figure>\n</div>\n<h2>How to use it</h2>\n<h3>Palette</h3>\n<div class=\"grid\">\n<div class=\"swatch on-green\"><strong>Green</strong><br>#17594a<br>Pantone 3305 C<br>Wheel and lettering. This replaces the lighter #1f7a5c in the November 3 notes.</div>\n<div class=\"swatch\" style=\"background:#f2a922;color:#000\"><strong>Marigold</strong><br>#f2a922<br>Pantone: TBC<br>Nut only. Dell is waiting for the swatch book, so please don’t order ink for this one.</div>\n</div>\n<h3>Clear space</h3>\n<p>Leave ¼ of the badge’s height empty all the way around. For the van: 18\" badge, 4½\" of space on each side.</p>\n<h3>Please do</h3>\n<p>Pick the white version for anything dark, and the black version when there is only one ink.</p>\n<h3>Please never</h3>\n<ul>\n<li>Place it on a red background</li>\n<li>Squash, stretch or rotate it</li>\n<li>Change the color of the nut: marigold in the color versions, always</li>\n<li>Shorten the name to “Pellworth Cycles,” which belongs to the shop in Dunmore</li>\n</ul>\n</div>\n</body>\n</html>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Lists the old green from the November 3 notes in the palette",
+      "path": "index.html",
+      "find": "<td>#17594A</td>",
+      "replace": "<td>#1F7A5C</td>"
+    },
+    {
+      "note": "Works out the van clear space from the old 20 inch badge",
+      "path": "index.html",
+      "find": "On the van door the badge is 18 inches tall, so leave 4.5 inches on every side.",
+      "replace": "On the van door the badge is 20 inches tall, so leave 5 inches on every side."
+    },
+    {
+      "note": "Invents a Pantone number for the marigold",
+      "path": "index.html",
+      "find": "<td>Not confirmed yet. Dell will check the swatch book in the new year.</td>",
+      "replace": "<td>137 C</td>"
+    },
+    {
+      "note": "Drops the rule about red backgrounds",
+      "path": "index.html",
+      "find": "<li>Don't put the logo on red. That is the Dunmore shop's color.</li>\n",
+      "replace": ""
+    },
+    {
+      "note": "Uses the old name, which belongs to another shop, in the primary logo",
+      "path": "assets/primary.svg",
+      "find": "Cycle Works</text>",
+      "replace": "Cycles</text>"
+    },
+    {
+      "note": "Leaves the nut marigold on the white version",
+      "path": "assets/reversed.svg",
+      "find": "<path fill=\"#FFFFFF\" fill-rule=\"evenodd\"",
+      "replace": "<path fill=\"#F2A922\" fill-rule=\"evenodd\""
+    },
+    {
+      "note": "Leaves the nut marigold on the all-black version",
+      "path": "assets/mono.svg",
+      "find": "<path fill=\"#000000\" fill-rule=\"evenodd\"",
+      "replace": "<path fill=\"#F2A922\" fill-rule=\"evenodd\""
+    },
+    {
+      "note": "Points the page to a file name that was never made, so the black logo is broken",
+      "path": "index.html",
+      "find": "<img src=\"assets/mono.svg\" alt=\"All black logo\" width=\"360\">",
+      "replace": "<img src=\"assets/monochrome-black.svg\" alt=\"All black logo\" width=\"360\">"
+    }
+  ]
+}

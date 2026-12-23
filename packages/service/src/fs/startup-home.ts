@@ -8,6 +8,7 @@ import {
   type NightShiftReviewResponse,
   type StartupHomeSnapshot,
   StartupHomeSnapshotSchema,
+  displayName,
   isUserCreatedProject,
 } from '@bendyline/gezel';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
@@ -59,7 +60,13 @@ export class StartupHomeCache {
     await this.update({
       ...(welcome !== undefined ? { welcome } : {}),
       meester: meester
-        ? { id: meester.id, name: meester.name.slice(0, 200), poppetje: meester.poppetje }
+        ? {
+            id: meester.id,
+            // The name every live surface shows, so the start screen's
+            // "Chat with …" is not renamed when Home takes over.
+            name: displayName(meester, config.roleBasedNameOnlyMode === true).slice(0, 200),
+            poppetje: meester.poppetje,
+          }
         : null,
       showPoppetjes: config.showPoppetjes !== false,
       theme: config.themePref ?? 'system',

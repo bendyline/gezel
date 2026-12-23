@@ -2901,6 +2901,7 @@ label.gz-setting-inline {
 .accounts-row-menu:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+  box-shadow: none;
 }
 
 .accounts-row-menu[disabled] {

@@ -1,0 +1,76 @@
+{
+  "craftbookId": "monitor-and-alert",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "monitor.py",
+        "content": "\"\"\"Texts the camp when the Tarrow River at Mill Bridge rises to the move-the-tents level.\n\nrun_watch.py calls run_once() from cron every 15 minutes.\n\"\"\"\nimport json\nimport os\nimport sys\nfrom pathlib import Path\n\nFEED_URL = \"https://api.tarrowgauges.example.com/v1/stations\"\nSTATION_ID = \"TRW-41\"  # Mill Bridge, above the dam\nALERT_LEVEL_FT = 8.5\nQUIET_SECONDS = 6 * 60 * 60\n\n\ndef load_state(path):\n    \"\"\"Return the saved state, or an empty one before the first run.\"\"\"\n    try:\n        saved = json.loads(Path(path).read_text(encoding=\"utf-8\"))\n    except (FileNotFoundError, ValueError):\n        saved = {}\n    return {\n        \"level_ft\": saved.get(\"level_ft\"),\n        \"last_text_at\": saved.get(\"last_text_at\"),\n    }\n\n\ndef save_state(path, state):\n    \"\"\"Write to a temporary file first so a crash cannot leave half a file.\"\"\"\n    path = Path(path)\n    temporary = path.with_suffix(\".tmp\")\n    temporary.write_text(json.dumps(state), encoding=\"utf-8\")\n    os.replace(temporary, path)\n\n\ndef read_level(fetch):\n    \"\"\"Return the current level in feet, or None when there is no usable reading.\"\"\"\n    try:\n        stations = json.loads(fetch(FEED_URL))[\"stations\"]\n        station = next(s for s in stations if s[\"id\"] == STATION_ID)\n        if station[\"status\"] != \"ok\":\n            return None\n        return float(station[\"level_ft\"])\n    except Exception as error:  # a flaky feed must never stop the watcher\n        print(f\"No reading this time: {error!r}\", file=sys.stderr)\n        return None\n\n\ndef run_once(fetch, send_text, state_path, now):\n    \"\"\"Check the gauge once and text if the river has just come up to the alert level.\"\"\"\n    level = read_level(fetch)\n    if level is None:\n        return  # keep the last good level for next time\n\n    state = load_state(state_path)\n    previous = state[\"level_ft\"]\n    last_text_at = state[\"last_text_at\"]\n\n    rose = previous is not None and previous < ALERT_LEVEL_FT <= level\n    quiet = last_text_at is not None and now - last_text_at < QUIET_SECONDS\n    if rose and not quiet:\n        send_text(\n            f\"Mill Bridge gauge: the river is at {level} ft, up from {previous} ft. \"\n            \"Time to move the lower tents.\"\n        )\n        state[\"last_text_at\"] = now\n\n    state[\"level_ft\"] = level\n    save_state(state_path, state)\n"
+      },
+      {
+        "path": "monitor_test.py",
+        "content": "\"\"\"Run with: python3 -m unittest monitor_test\"\"\"\nimport json\nimport tempfile\nimport unittest\nfrom pathlib import Path\nfrom urllib.error import URLError\n\nimport monitor\n\nSTART = 1_772_000_000\nHOUR = 3600\n\n\ndef feed(level, status=\"ok\", lower=5.2):\n    return json.dumps(\n        {\n            \"stations\": [\n                {\n                    \"id\": \"TRW-14\",\n                    \"name\": \"Tarrow River at Mill Bridge (Lower)\",\n                    \"status\": \"ok\",\n                    \"level_ft\": lower,\n                },\n                {\n                    \"id\": \"TRW-41\",\n                    \"name\": \"Tarrow River at Mill Bridge\",\n                    \"status\": status,\n                    \"level_ft\": level,\n                },\n            ]\n        }\n    )\n\n\nclass RiverWatchTest(unittest.TestCase):\n    def setUp(self):\n        folder = tempfile.TemporaryDirectory()\n        self.addCleanup(folder.cleanup)\n        self.state_path = Path(folder.name) / \"state.json\"\n\n    def poll(self, hour, reading):\n        \"\"\"Run one check and return the texts sent.\n\n        reading is a level in feet, a raw response body, or an exception to raise.\n        \"\"\"\n        texts = []\n\n        def fetch(url):\n            if isinstance(reading, Exception):\n                raise reading\n            return reading if isinstance(reading, str) else feed(reading)\n\n        monitor.run_once(fetch, texts.append, self.state_path, START + hour * HOUR)\n        return texts\n\n    def saved(self):\n        return json.loads(self.state_path.read_text(encoding=\"utf-8\"))\n\n    def test_first_run_saves_the_level_without_texting(self):\n        self.assertEqual(self.poll(0, 9.1), [])\n        self.assertEqual(self.saved(), {\"level_ft\": 9.1, \"last_text_at\": None})\n\n    def test_unchanged_level_sends_nothing(self):\n        self.poll(0, 7.9)\n        self.assertEqual(self.poll(0.25, 7.9), [])\n\n    def test_rise_sends_one_text_with_old_and_new_levels(self):\n        self.poll(0, 8.1)\n        texts = self.poll(0.25, 8.7)\n        self.assertEqual(len(texts), 1)\n        self.assertIn(\"up from 8.1 ft\", texts[0])\n        self.assertIn(\"at 8.7 ft\", texts[0])\n        self.assertEqual(\n            self.saved(), {\"level_ft\": 8.7, \"last_text_at\": START + 0.25 * HOUR}\n        )\n\n    def test_exactly_the_alert_level_counts(self):\n        self.poll(0, 8.4)\n        self.assertEqual(len(self.poll(0.25, 8.5)), 1)\n\n    def test_staying_high_does_not_text_again(self):\n        self.poll(0, 8.1)\n        self.poll(1, 8.7)\n        self.assertEqual(self.poll(1.25, 8.9), [])\n        self.assertEqual(self.poll(9, 8.9), [])\n\n    def test_repeat_rise_inside_six_hours_is_skipped_for_good(self):\n        self.poll(0, 8.0)\n        self.poll(1, 8.6)\n        self.poll(2, 8.3)\n        self.assertEqual(self.poll(4, 8.7), [])\n        self.assertEqual(self.poll(7.5, 8.7), [])\n\n    def test_new_rise_after_six_hours_texts_again(self):\n        self.poll(0, 8.0)\n        self.poll(1, 8.6)\n        self.poll(2, 8.3)\n        self.assertEqual(len(self.poll(7, 8.6)), 1)\n\n    def test_bad_readings_are_ignored_and_the_last_good_level_kept(self):\n        self.poll(0, 8.1)\n        before = self.saved()\n        for bad in (URLError(\"timed out\"), \"<html>502</html>\", feed(99.9, \"fault\")):\n            with self.subTest(bad=bad):\n                self.assertEqual(self.poll(0.5, bad), [])\n                self.assertEqual(self.saved(), before)\n        self.assertIn(\"up from 8.1 ft\", self.poll(1, 8.7)[0])\n\n    def test_lower_mill_bridge_gauge_is_ignored(self):\n        self.poll(0, 7.0)\n        self.assertEqual(self.poll(0.25, feed(7.0, lower=9.6)), [])\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+      }
+    ],
+    [
+      {
+        "path": "monitor.py",
+        "content": "\"\"\"River watcher for the campground.\n\nOne call to run_once() is one look at the gauge. A text goes out only when the\nlevel climbs from under the limit to the limit or above, and never within six\nhours of the last text that was sent.\n\"\"\"\nimport json\nimport logging\nfrom datetime import datetime, timedelta, timezone\n\nlog = logging.getLogger(\"river\")\n\nSTATIONS = \"https://api.tarrowgauges.example.com/v1/stations\"\nGAUGE = \"TRW-41\"\nLIMIT = 8.5\nCOOLDOWN = timedelta(hours=6)\n\n\nclass NoReading(Exception):\n    \"\"\"The feed gave us nothing we can trust.\"\"\"\n\n\ndef current_level(fetch):\n    try:\n        payload = json.loads(fetch(STATIONS))\n        by_id = {entry[\"id\"]: entry for entry in payload[\"stations\"]}\n        gauge = by_id[GAUGE]\n        status, level = gauge[\"status\"], gauge[\"level_ft\"]\n    except Exception as problem:\n        raise NoReading(f\"feed problem: {problem}\") from problem\n    if status != \"ok\" or not isinstance(level, (int, float)):\n        raise NoReading(f\"gauge status is {status}\")\n    return level\n\n\ndef read_memory(path):\n    try:\n        with open(path, encoding=\"utf-8\") as handle:\n            return json.load(handle)\n    except FileNotFoundError:\n        return None\n\n\ndef write_memory(path, level, last_alert):\n    with open(path, \"w\", encoding=\"utf-8\") as handle:\n        json.dump({\"level\": level, \"last_alert\": last_alert}, handle, indent=2)\n\n\ndef cooled_down(last_alert, moment):\n    if last_alert is None:\n        return True\n    return moment - datetime.fromisoformat(last_alert) >= COOLDOWN\n\n\ndef run_once(fetch, send, state_file, timestamp):\n    try:\n        level = current_level(fetch)\n    except NoReading as reason:\n        log.warning(\"Skipping this check, %s\", reason)\n        return\n\n    memory = read_memory(state_file)\n    if memory is None:\n        write_memory(state_file, level, None)\n        return\n\n    moment = datetime.fromtimestamp(timestamp, tz=timezone.utc)\n    before, last_alert = memory[\"level\"], memory[\"last_alert\"]\n    crossed = before < LIMIT and level >= LIMIT\n\n    if crossed and cooled_down(last_alert, moment):\n        send(f\"RIVER ALERT - Mill Bridge went from {before:.2f} ft to {level:.2f} ft (limit {LIMIT:.2f} ft).\")\n        last_alert = moment.isoformat()\n\n    write_memory(state_file, level, last_alert)\n"
+      },
+      {
+        "path": "monitor_test.py",
+        "content": "import json\nimport os\nimport tempfile\nimport unittest\nfrom datetime import datetime, timezone\nfrom unittest.mock import Mock\n\nfrom monitor import STATIONS, run_once\n\nNOON = datetime(2026, 3, 4, 12, 0, tzinfo=timezone.utc)\nNOW = NOON.timestamp()\n\n\ndef body(level, status=\"ok\"):\n    ours = {\"id\": \"TRW-41\", \"status\": status, \"level_ft\": level}\n    other = {\"id\": \"TRW-14\", \"status\": \"ok\", \"level_ft\": 9.7}\n    return json.dumps({\"stations\": [other, ours]})\n\n\nclass WatcherCase(unittest.TestCase):\n    def setUp(self):\n        self.tmp = tempfile.TemporaryDirectory()\n        self.addCleanup(self.tmp.cleanup)\n        self.state = os.path.join(self.tmp.name, \"river.json\")\n        self.send = Mock(return_value=None)\n\n    def remember(self, level, last_alert=None):\n        with open(self.state, \"w\", encoding=\"utf-8\") as handle:\n            json.dump({\"level\": level, \"last_alert\": last_alert}, handle)\n\n    def recall(self):\n        with open(self.state, encoding=\"utf-8\") as handle:\n            return json.load(handle)\n\n    def look(self, level):\n        fetch = Mock(return_value=body(level))\n        run_once(fetch, self.send, self.state, NOW)\n        fetch.assert_called_once_with(STATIONS)\n\n\nclass Alerts(WatcherCase):\n    def test_nothing_saved_yet(self):\n        self.look(8.9)\n        self.send.assert_not_called()\n        self.assertEqual(self.recall()[\"level\"], 8.9)\n\n    def test_no_change(self):\n        self.remember(7.6)\n        self.look(7.6)\n        self.send.assert_not_called()\n        self.assertEqual(self.recall(), {\"level\": 7.6, \"last_alert\": None})\n\n    def test_just_under_the_limit(self):\n        self.remember(8.0)\n        self.look(8.4)\n        self.send.assert_not_called()\n\n    def test_reaching_the_limit(self):\n        self.remember(8.2)\n        self.look(8.5)\n        self.send.assert_called_once()\n        message = self.send.call_args.args[0]\n        self.assertIn(\"from 8.20 ft to 8.50 ft\", message)\n        self.assertIn(\"Mill Bridge\", message)\n        self.assertEqual(self.recall(), {\"level\": 8.5, \"last_alert\": NOON.isoformat()})\n\n    def test_still_high(self):\n        self.remember(8.8, \"2026-03-04T01:00:00+00:00\")\n        self.look(8.8)\n        self.send.assert_not_called()\n\n\nclass Cooldown(WatcherCase):\n    def test_second_rise_five_hours_later_is_dropped(self):\n        self.remember(8.1, \"2026-03-04T07:00:00+00:00\")\n        self.look(8.7)\n        self.send.assert_not_called()\n        # The skipped rise must not restart the clock.\n        self.assertEqual(self.recall(), {\"level\": 8.7, \"last_alert\": \"2026-03-04T07:00:00+00:00\"})\n\n    def test_second_rise_at_six_hours_is_sent(self):\n        self.remember(8.1, \"2026-03-04T06:00:00+00:00\")\n        self.look(8.7)\n        self.send.assert_called_once()\n\n\nclass FeedTrouble(WatcherCase):\n    def check_ignored(self, fetch):\n        self.remember(8.1)\n        run_once(fetch, self.send, self.state, NOW)\n        self.send.assert_not_called()\n        self.assertEqual(self.recall(), {\"level\": 8.1, \"last_alert\": None})\n\n    def test_timeout(self):\n        self.check_ignored(Mock(side_effect=TimeoutError(\"too slow\")))\n\n    def test_error_page(self):\n        self.check_ignored(Mock(return_value=\"<html>Service unavailable</html>\"))\n\n    def test_faulty_gauge(self):\n        self.check_ignored(Mock(return_value=body(99.9, status=\"fault\")))\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the old 9.0 ft level from the notes instead of Dana's 8.5",
+      "path": "monitor.py",
+      "find": "ALERT_LEVEL_FT = 8.5",
+      "replace": "ALERT_LEVEL_FT = 9.0"
+    },
+    {
+      "note": "Uses the old two-hour quiet time instead of six hours",
+      "path": "monitor.py",
+      "find": "QUIET_SECONDS = 6 * 60 * 60",
+      "replace": "QUIET_SECONDS = 2 * 60 * 60"
+    },
+    {
+      "note": "Watches the similarly named gauge below the dam",
+      "path": "monitor.py",
+      "find": "STATION_ID = \"TRW-41\"",
+      "replace": "STATION_ID = \"TRW-14\""
+    },
+    {
+      "note": "Misses a level of exactly 8.5 ft",
+      "path": "monitor.py",
+      "find": "previous < ALERT_LEVEL_FT <= level",
+      "replace": "previous < ALERT_LEVEL_FT < level"
+    },
+    {
+      "note": "Trusts the junk level from a station whose status is not ok",
+      "path": "monitor.py",
+      "find": "if station[\"status\"] != \"ok\":",
+      "replace": "if station[\"level_ft\"] is None:"
+    },
+    {
+      "note": "Texts on the very first run when the river is already high",
+      "path": "monitor.py",
+      "find": "rose = previous is not None and previous < ALERT_LEVEL_FT <= level",
+      "replace": "rose = (previous is None or previous < ALERT_LEVEL_FT) and level >= ALERT_LEVEL_FT"
+    },
+    {
+      "note": "Leaves the earlier level out of the text",
+      "path": "monitor.py",
+      "find": ", up from {previous} ft. ",
+      "replace": ". "
+    },
+    {
+      "note": "The after-cooldown test only checks a time still inside the six hours, so nothing proves texts resume",
+      "path": "monitor_test.py",
+      "find": "self.assertEqual(len(self.poll(7, 8.6)), 1)",
+      "replace": "self.assertEqual(self.poll(6.9, 8.6), [])"
+    }
+  ]
+}

@@ -438,7 +438,7 @@ final class MobileBridgeTests: XCTestCase {
         _ = try await run(#"""
             const probe = await api('/api/models/test?provider=llama-cpp');
             check(probe.ok && probe.modelCount > 0, 'Selected native model is unavailable to the shared product: ' + JSON.stringify(probe));
-            window.dispatchEvent(new CustomEvent('gezel:navigate',{detail:{view:'home'}}));
+            window.dispatchEvent(new CustomEvent('gezel:navigate',{detail:{view:'chat'}}));
             await until(()=>visible(document.querySelector('[data-testid="home-workshop"] .chat-composer')),'Meester composer');
             return true;
             """#)

@@ -3,6 +3,7 @@ import { stepDeliverableTarget } from './deliverable.js';
 import type { ReferencedFile, ReferencedFileKind } from './schemas/referenced-file.js';
 import type { ChatSession } from './schemas/session.js';
 import type { Task } from './schemas/task.js';
+import { reroutedTool } from './tools/results.js';
 
 /**
  * Which of a task's files is THE deliverable — the thing the person asked
@@ -290,7 +291,7 @@ export function outputsWithDeliverableFirst(
   return [{ kind: deliverable.kind, path: deliverable.path }, ...outputs.filter((f) => !same(f))];
 }
 
-const ARTIFACT_WRITERS: ReadonlySet<string> = new Set(['write_artifact']);
+const ARTIFACT_WRITERS: ReadonlySet<string> = new Set(['write_artifact', 'replace_in_artifact']);
 const WORKSPACE_WRITERS: ReadonlySet<string> = new Set([
   'write_file',
   'append_to_file',
@@ -322,9 +323,10 @@ export function collectTaskOutputs(
     for (const message of session.messages) {
       for (const call of message.toolCalls ?? []) {
         if (!call.success) continue;
-        const kind = ARTIFACT_WRITERS.has(call.name)
+        const tool = reroutedTool(call.resultText) ?? call.name;
+        const kind = ARTIFACT_WRITERS.has(tool)
           ? 'artifact'
-          : WORKSPACE_WRITERS.has(call.name)
+          : WORKSPACE_WRITERS.has(tool)
             ? 'workspace'
             : null;
         if (!kind) continue;

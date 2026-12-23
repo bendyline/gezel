@@ -5,7 +5,7 @@ import { MeesterFigureFrame } from './MeesterFigureFrame.js';
 
 /**
  * The meester standing full-figure on their plank, with a name label. The
- * greeting band and the welcome both stage the meester this way, so it is
+ * greeting tab and the welcome both stage the meester this way, so it is
  * the same figure wherever the person meets them.
  */
 export function MeesterFigure({

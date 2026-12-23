@@ -346,6 +346,7 @@
   /* Tab lists scroll horizontally, so an outward focus ring is clipped at
      the scrollport's top edge. Draw it inward to keep all four sides visible. */
   outline-offset: -2px;
+  box-shadow: none;
   border-radius: 3px;
 }
 
@@ -1650,6 +1651,7 @@
 .gz-npd-rail-item:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+  box-shadow: none;
 }
 
 .gz-npd-rail-item.active {

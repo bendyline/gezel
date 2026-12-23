@@ -1,0 +1,68 @@
+{
+  "craftbookId": "diagram-from-text",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Fernhill Tool Library database</title>\n  <style>\n    body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 1200px; padding: 0 1rem; color: #1f2933; }\n    h1 { margin-bottom: 0.25rem; }\n    .live { margin-top: 0; color: #52606d; }\n    .mermaid { overflow-x: auto; text-align: center; }\n  </style>\n</head>\n<body>\n  <h1>Fernhill Tool Library: database diagram</h1>\n  <p class=\"live\">Go-live: February 22, 2027</p>\n\n  <pre class=\"mermaid\">\nerDiagram\n    branch ||--o{ tool : \"is home to\"\n    tool_type ||--o{ tool : \"describes\"\n    member ||--o{ loan : \"borrows through\"\n    tool ||--o{ loan : \"is lent in\"\n    member ||--o{ hold : \"places\"\n    tool_type ||--o{ hold : \"is requested in\"\n    branch ||--o{ hold : \"is pickup point for\"\n    tool ||--o{ repair : \"is fixed in\"\n    member |o--o{ repair : \"volunteers for\"\n\n    branch {\n        int branch_id PK\n        text name\n        text address\n    }\n    member {\n        int member_id PK\n        text full_name\n        text email\n        date joined_on\n    }\n    tool_type {\n        int tool_type_id PK\n        text name\n        text category\n    }\n    tool {\n        int tool_id PK\n        int tool_type_id FK\n        int branch_id FK\n        text serial_no\n    }\n    loan {\n        int loan_id PK\n        int member_id FK\n        int tool_id FK\n        date loaned_on\n        date due_on\n        date returned_on\n    }\n    hold {\n        int hold_id PK\n        int member_id FK\n        int tool_type_id FK\n        int pickup_branch_id FK\n        date placed_on\n    }\n    repair {\n        int repair_id PK\n        int tool_id FK\n        int assigned_member_id FK \"blank until someone takes the job\"\n        date reported_on\n        date fixed_on\n    }\n  </pre>\n\n  <h2>How to read it</h2>\n  <ul>\n    <li>Two short bars mean exactly one. A circle and a bar mean one or none. A circle and a crow's foot mean any number, including none.</li>\n    <li>A <strong>tool</strong> is one physical item. A <strong>tool_type</strong> is the catalog entry it belongs to. Loans and repairs are for a tool, and holds are for a tool_type.</li>\n    <li>Each loan covers one tool, so borrowing three tools makes three loans.</li>\n  </ul>\n\n  <script type=\"module\">\n    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs';\n    mermaid.initialize({ startOnLoad: true, theme: 'neutral' });\n  </script>\n</body>\n</html>\n"
+      }
+    ],
+    [
+      {
+        "path": "index.html",
+        "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>ER diagram | Fernhill Tool Library</title>\n<style>\n  body { margin: 0; font: 16px/1.5 Georgia, serif; background: #fafaf7; }\n  header { padding: 1.5rem 2rem; background: #21493a; color: #fff; }\n  header h1 { margin: 0; font-size: 1.6rem; }\n  main { padding: 2rem; }\n  #chart { background: #fff; border: 1px solid #ddd; padding: 1rem; overflow: auto; }\n  table { border-collapse: collapse; margin-top: 1.5rem; }\n  td, th { border: 1px solid #ccc; padding: 0.3rem 0.7rem; text-align: left; }\n</style>\n<script src=\"https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js\"></script>\n</head>\n<body>\n<header>\n  <h1>Fernhill Tool Library</h1>\n  <div>Database tables and how they connect. Goes live 22 Feb 2027.</div>\n</header>\n<main>\n  <div id=\"chart\">Drawing the diagram...</div>\n  <table>\n    <tr><th>Line ending</th><th>Meaning</th></tr>\n    <tr><td>Double bar</td><td>Exactly one, always filled in</td></tr>\n    <tr><td>Circle and bar</td><td>Zero or one (only the volunteer on a repair)</td></tr>\n    <tr><td>Circle and fork</td><td>Zero or more</td></tr>\n  </table>\n  <p>Changed since the November notes: the loan_item table was dropped, email took the place of phone, and holds gained a pickup branch. Late fees were voted down, so there is no fine table.</p>\n</main>\n<script>\n  // Edit the text below to change the diagram.\n  const source = `\nerDiagram\n  direction LR\n\n  %% people\n  member[\"member\"] {\n    int member_id PK\n    text full_name\n    text email\n    date joined_on\n  }\n  loan {\n    int loan_id PK\n    int tool_id FK \"one tool per loan\"\n    int member_id FK\n    date loaned_on\n    date due_on\n    date returned_on\n  }\n  hold {\n    int hold_id PK\n    int tool_type_id FK\n    int member_id FK\n    int pickup_branch_id FK \"points to branch\"\n    date placed_on\n  }\n  repair {\n    int repair_id PK\n    int tool_id FK\n    int assigned_member_id FK \"optional, points to member\"\n    date reported_on\n    date fixed_on\n  }\n\n  %% stock\n  tool {\n    int tool_id PK\n    int branch_id FK\n    int tool_type_id FK\n    text serial_no\n  }\n  tool_type {\n    int tool_type_id PK\n    text name\n    text category\n  }\n  branch {\n    int branch_id PK\n    text name\n    text address\n  }\n\n  loan }o--|| member : \"made by\"\n  loan }o--|| tool : \"for\"\n  hold }o--|| member : \"placed by\"\n  hold }o--|| tool_type : \"waiting for any\"\n  hold }o--|| branch : \"collected at\"\n  repair }o--|| tool : \"work on\"\n  repair }o--o| member : \"assigned to\"\n  tool }o--|| tool_type : \"is a\"\n  tool }o--|| branch : \"kept at\"\n`;\n  mermaid.initialize({ startOnLoad: false, theme: 'forest' });\n  mermaid.render('er-svg', source).then(({ svg }) => {\n    document.getElementById('chart').innerHTML = svg;\n  });\n</script>\n</body>\n</html>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the go-live date from the November notes instead of the date in the later email",
+      "path": "index.html",
+      "find": "Go-live: February 22, 2027",
+      "replace": "Go-live: January 18, 2027"
+    },
+    {
+      "note": "Confuses tool with tool_type and attaches holds to a physical tool",
+      "path": "index.html",
+      "find": "tool_type ||--o{ hold : \"is requested in\"",
+      "replace": "tool ||--o{ hold : \"is requested in\""
+    },
+    {
+      "note": "Shows every repair as having a volunteer, although the field stays blank until someone takes the job",
+      "path": "index.html",
+      "find": "member |o--o{ repair : \"volunteers for\"",
+      "replace": "member ||--o{ repair : \"volunteers for\""
+    },
+    {
+      "note": "Keeps the dropped loan_item table between loans and tools",
+      "path": "index.html",
+      "find": "tool ||--o{ loan : \"is lent in\"",
+      "replace": "loan ||--|{ loan_item : \"contains\"\n    tool ||--o{ loan_item : \"is lent in\""
+    },
+    {
+      "note": "Keeps the old phone field on member instead of email",
+      "path": "index.html",
+      "find": "text email",
+      "replace": "text phone"
+    },
+    {
+      "note": "Leaves out the new link between holds and the pickup branch",
+      "path": "index.html",
+      "find": "    branch ||--o{ hold : \"is pickup point for\"\n",
+      "replace": ""
+    },
+    {
+      "note": "Draws the planned fine table that was never created",
+      "path": "index.html",
+      "find": "tool ||--o{ repair : \"is fixed in\"",
+      "replace": "tool ||--o{ repair : \"is fixed in\"\n    loan ||--o{ fine : \"incurs\""
+    },
+    {
+      "note": "Reverses the cardinality, so one tool sits in many branches",
+      "path": "index.html",
+      "find": "branch ||--o{ tool : \"is home to\"",
+      "replace": "branch }o--|| tool : \"is home to\""
+    }
+  ]
+}

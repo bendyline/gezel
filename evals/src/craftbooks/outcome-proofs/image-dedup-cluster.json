@@ -1,0 +1,78 @@
+{
+  "craftbookId": "image-dedup-cluster",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/report.md",
+        "artifact": true,
+        "content": "# Spring shoot: duplicate photo report\n\nNothing has been deleted. Everything below is a recommendation, based on the index exported November 17, 2026.\n\n## Summary\n\n| Item | Result |\n|---|---|\n| Images in the folder | 14 |\n| Clusters | 4 |\n| Duplicates to remove | 6 |\n| Singletons | 4 |\n| Space freed | 16,447,970 bytes (about 16.4 MB) |\n\nThe video (bowls-spin-01.mov) and Thumbs.db are left out of these numbers.\n\n## Method\n\nTwo photos count as duplicates when their md5 checksums are identical or their perceptual hashes are at a distance of 6 or less. Matches are chained, so a burst forms one cluster. The file chosen has the most pixels, then the larger size, then the shorter name.\n\n## Cluster 1: green teapot\n\n| File | Dimensions | Size (bytes) |\n|---|---|---|\n| teapot-green-01.jpg | 4032 × 3024 | 3,812,440 |\n| teapot-green-01-edit.png | 2016 × 1512 | 6,204,118 |\n| teapot-green-01-web.jpg | 1600 × 1200 | 412,906 |\n\n**Keep:** teapot-green-01.jpg, which has the most pixels. The PNG is a heavier file but a smaller picture.\n**Remove:** teapot-green-01-edit.png, teapot-green-01-web.jpg (6,617,024 bytes)\n\n## Cluster 2: tall vase\n\n| File | Dimensions | Size (bytes) |\n|---|---|---|\n| vase-tall-03.jpg | 4032 × 3024 | 2,954,771 |\n| vase-tall-03-copy.jpg | 4032 × 3024 | 2,954,771 |\n\nThese are the same file twice, with matching md5 checksums.\n\n**Keep:** vase-tall-03.jpg, the shorter name.\n**Remove:** vase-tall-03-copy.jpg (2,954,771 bytes)\n\n## Cluster 3: stacked bowls (burst)\n\n| File | Dimensions | Size (bytes) |\n|---|---|---|\n| bowls-stack-07.jpg | 4032 × 3024 | 3,310,225 |\n| bowls-stack-08.jpg | 4032 × 3024 | 3,468,902 |\n| bowls-stack-09.jpg | 4032 × 3024 | 3,297,640 |\n\n**Keep:** bowls-stack-08.jpg, the largest file at equal dimensions.\n**Remove:** bowls-stack-07.jpg, bowls-stack-09.jpg (6,607,865 bytes)\n\n**Worth a look before you delete:** this is the least certain cluster. The first and last frames are 9 bits apart and belong together only because the middle frame matches both (5 bits and 4 bits).\n\n## Cluster 4: blue mug\n\n| File | Dimensions | Size (bytes) |\n|---|---|---|\n| mug-blue-11.jpg | 4032 × 3024 | 2,788,054 |\n| mug-blue-11-small.jpg | 1200 × 900 | 268,310 |\n\n**Keep:** mug-blue-11.jpg, which has the most pixels.\n**Remove:** mug-blue-11-small.jpg (268,310 bytes)\n\n## Singletons\n\n- mug-blue-12.jpg (4032 × 3024, 2,801,337 bytes): 8 bits from mug-blue-11.jpg, so past the cutoff\n- plate-speckled-02.jpg (4032 × 3024, 2,645,190 bytes)\n- kiln-shelf-05.jpg (4032 × 3024, 3,098,512 bytes)\n- kiln-shelf-04.jpg (4032 × 3024, 3,120,884 bytes): the indexer hit a read error and produced no perceptual hash, so it was not compared by appearance. Marit should open it and look.\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/report.md",
+        "artifact": true,
+        "content": "# What to clear out of the 2026 spring shoot\n\nTobias, you can delete **six files** and get back **16.45 MB** (16447970 bytes). I looked at fourteen photos. Ten of them fall into four groups, and the other four stand alone. I skipped the .mov and the Thumbs.db file, as Marit asked, and I haven't touched anything in the folder.\n\n## How I decided\n\nPhotos are grouped if the MD5 is the same, or if their visual hashes differ by six bits or fewer. That is Marit's November 16 figure, which replaced the original suggestion of 10. If one frame links two others, all three go together. The survivor is the one with the most pixels; ties go to the bigger file, and exact copies to the shorter filename.\n\n## The groups\n\n### A. Bowls, burst of three\n\n| Photo | Pixels | Size | What to do |\n|---|---|---|---|\n| `bowls-stack-07.jpg` | 4032x3024 | 3.31 MB (3310225 B) | Delete |\n| `bowls-stack-08.jpg` | 4032x3024 | 3.47 MB (3468902 B) | **Keep** (same pixels, biggest file) |\n| `bowls-stack-09.jpg` | 4032x3024 | 3.30 MB (3297640 B) | Delete |\n\nPlease check this one by eye. Frames 07 and 09 are 9 bits apart, so they're only joined through 08.\n\n### B. Blue mug no. 11\n\n| Photo | Pixels | Size | What to do |\n|---|---|---|---|\n| `mug-blue-11.jpg` | 4032x3024 | 2.79 MB (2788054 B) | **Keep** (full size) |\n| `mug-blue-11-small.jpg` | 1200x900 | 0.27 MB (268310 B) | Delete |\n\n### C. Green teapot\n\n| Photo | Pixels | Size | What to do |\n|---|---|---|---|\n| `teapot-green-01-edit.png` | 2016x1512 | 6.20 MB (6204118 B) | Delete |\n| `teapot-green-01-web.jpg` | 1600x1200 | 0.41 MB (412906 B) | Delete |\n| `teapot-green-01.jpg` | 4032x3024 | 3.81 MB (3812440 B) | **Keep** (camera original, most pixels) |\n\n### D. Tall vase, exact copies\n\n| Photo | Pixels | Size | What to do |\n|---|---|---|---|\n| `vase-tall-03-copy.jpg` | 4032x3024 | 2.95 MB (2954771 B) | Delete |\n| `vase-tall-03.jpg` | 4032x3024 | 2.95 MB (2954771 B) | **Keep** (shorter name) |\n\n## Photos with no match\n\nLeave these four where they are.\n\n1. `kiln-shelf-04.jpg`: **needs a person to look at it.** The indexer couldn't decode this one, so I can't say whether it repeats another shot. The similar name to 05 proves nothing.\n2. `kiln-shelf-05.jpg`\n3. `mug-blue-12.jpg`: close to no. 11, but 8 bits away, so I've treated it as a different piece.\n4. `plate-speckled-02.jpg`\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the replaced cutoff of 10 from the first email",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "at a distance of 6 or less",
+      "replace": "at a distance of 10 or less"
+    },
+    {
+      "note": "Counts every row in the index, including the video and Thumbs.db",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "| Images in the folder | 14 |",
+      "replace": "| Images in the folder | 16 |"
+    },
+    {
+      "note": "Leaves bowls-stack-09.jpg out of the space freed because it is 9 bits from the first frame",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "16,447,970 bytes (about 16.4 MB)",
+      "replace": "13,150,330 bytes (about 13.2 MB)"
+    },
+    {
+      "note": "Keeps the heaviest teapot file, following the old rule, instead of the one with the most pixels",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "**Keep:** teapot-green-01.jpg, which has the most pixels. The PNG is a heavier file but a smaller picture.\n**Remove:** teapot-green-01-edit.png, teapot-green-01-web.jpg (6,617,024 bytes)",
+      "replace": "**Keep:** teapot-green-01-edit.png, which is the largest file.\n**Remove:** teapot-green-01.jpg, teapot-green-01-web.jpg (4,225,346 bytes)"
+    },
+    {
+      "note": "Keeps the first frame of the burst instead of the largest file",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "**Keep:** bowls-stack-08.jpg, the largest file at equal dimensions.\n**Remove:** bowls-stack-07.jpg, bowls-stack-09.jpg (6,607,865 bytes)",
+      "replace": "**Keep:** bowls-stack-07.jpg, the first frame of the burst.\n**Remove:** bowls-stack-08.jpg, bowls-stack-09.jpg (6,766,542 bytes)"
+    },
+    {
+      "note": "Keeps the copy of the vase photo instead of the shorter name",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "**Keep:** vase-tall-03.jpg, the shorter name.\n**Remove:** vase-tall-03-copy.jpg (2,954,771 bytes)",
+      "replace": "**Keep:** vase-tall-03-copy.jpg, since the two are identical.\n**Remove:** vase-tall-03.jpg (2,954,771 bytes)"
+    },
+    {
+      "note": "Invents a comparison result for the photo the indexer could not read",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": ": the indexer hit a read error and produced no perceptual hash, so it was not compared by appearance. Marit should open it and look.",
+      "replace": ": 21 bits from kiln-shelf-05.jpg, so a clearly different shot"
+    },
+    {
+      "note": "Drops mug-blue-12.jpg from the report, so one photo is unaccounted for",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "- mug-blue-12.jpg (4032 × 3024, 2,801,337 bytes): 8 bits from mug-blue-11.jpg, so past the cutoff\n",
+      "replace": ""
+    }
+  ]
+}

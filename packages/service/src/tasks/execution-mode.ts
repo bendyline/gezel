@@ -189,7 +189,12 @@ export async function applyExecutionMode(
       throw new Error(`task ${args.ref} cannot run as an outcome: ${rendered.reason}`);
     } else {
       strategy = resolution.fallback ?? 'generalist';
-      log.warn(`[tasks] ${args.ref} runs ${strategy}: ${rendered.reason}`);
+      // A plan someone wrote or a built-in job never has a contract, and the
+      // nightly review logged this at every fresh start. Only a contract that
+      // exists and cannot be used is worth a warning.
+      const line = `[tasks] ${args.ref} runs ${strategy}: ${rendered.reason}`;
+      if (args.craftbook.contract) log.warn(line);
+      else log.info(line);
     }
   }
   if (strategy !== 'outcome' && (options?.contract ?? 'enforced') === 'enforced') {

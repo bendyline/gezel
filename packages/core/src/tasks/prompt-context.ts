@@ -396,7 +396,7 @@ export function renderTaskContextBlock(
       ? ` This step's completion checks read ${checkedElsewhere.map((path) => `\`${path}\``).join(' and ')}; save ${checkedElsewhere.length === 1 ? 'that file' : 'those files'} at exactly that path, not in the task folder.`
       : '';
     lines.push(
-      `Task artifact folder: \`${taskArtifactFolder}/\` in the **artifacts drawer** — store this task's working files (notes, drafts, reports, analysis) there, e.g. \`write_artifact({ path: ${JSON.stringify(`${taskArtifactFolder}/notes.md`)}, ... })\`, unless the step procedure names another path.${exception}`,
+      `Task artifact folder: \`${taskArtifactFolder}/\` in the **artifacts drawer** — store this task's working files (notes, drafts, reports, analysis) there, e.g. \`write_artifact({ path: ${JSON.stringify(`${taskArtifactFolder}/notes.md`)}, ... })\`, unless the step procedure names another path.${exception}${wired('replace_in_artifact') ? ' To change a file you already saved there, use `replace_in_artifact` and send only the part that changes.' : ''}`,
     );
   }
   const taskInputs = t.inputs ?? {};

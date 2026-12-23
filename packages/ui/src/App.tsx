@@ -76,6 +76,7 @@ import { dataChanged } from './data/invalidation.js';
 import { useApiRead } from './data/use-api-read.js';
 import { readAppSurface } from './embedded/app-surface.js';
 import { type DocumentFocus, readDocumentFocus } from './embedded/document-focus.js';
+import { requestHomeChat } from './home-nav.js';
 import { useBackNavigation } from './hooks/useBackNavigation.js';
 import { useResponsiveLayout } from './hooks/useResponsiveLayout.js';
 import { beginNavigation } from './nav-timing.js';
@@ -828,8 +829,9 @@ function FullApp() {
 
   useEffect(() => {
     const route = (v: string) => {
-      // Legacy deep links to the removed Chat view route to Home (where
-      // the Meester chat now lives).
+      // Chat was once a view of its own; the menu's Chat and a question's
+      // notification still name it, and mean the Meester chat on Home.
+      if (v === 'chat') requestHomeChat();
       if (v === 'chat' || v === 'home') {
         commitSelection(null);
         return;

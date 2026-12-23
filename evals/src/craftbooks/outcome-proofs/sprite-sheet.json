@@ -1,0 +1,160 @@
+{
+  "craftbookId": "sprite-sheet",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "assets/pip-sheet.png"
+      },
+      {
+        "path": "assets/pip_idle_0.png"
+      },
+      {
+        "path": "assets/pip_idle_1.png"
+      },
+      {
+        "path": "assets/pip_walk_0.png"
+      },
+      {
+        "path": "assets/pip_walk_1.png"
+      },
+      {
+        "path": "assets/pip_walk_2.png"
+      },
+      {
+        "path": "assets/pip_walk_3.png"
+      },
+      {
+        "path": "assets/pip_jump_0.png"
+      },
+      {
+        "path": "assets/pip_jump_1.png"
+      },
+      {
+        "path": "assets/pip_throw_0.png"
+      },
+      {
+        "path": "assets/pip_throw_1.png"
+      },
+      {
+        "path": "assets/pip_throw_2.png"
+      },
+      {
+        "path": "assets/pip_nap_0.png"
+      },
+      {
+        "path": "assets/pip_nap_1.png"
+      },
+      {
+        "path": "atlas.json",
+        "content": "{\n  \"image\": \"assets/pip-sheet.png\",\n  \"cell\": { \"w\": 48, \"h\": 48 },\n  \"sheet\": { \"w\": 192, \"h\": 240 },\n  \"pivot\": { \"x\": 24, \"y\": 48 },\n  \"animations\": {\n    \"idle\": {\n      \"fps\": 4,\n      \"loop\": true,\n      \"frames\": [\n        { \"name\": \"pip_idle_0\", \"animation\": \"idle\", \"order\": 0, \"x\": 0, \"y\": 0, \"w\": 48, \"h\": 48 },\n        { \"name\": \"pip_idle_1\", \"animation\": \"idle\", \"order\": 1, \"x\": 48, \"y\": 0, \"w\": 48, \"h\": 48 }\n      ]\n    },\n    \"walk\": {\n      \"fps\": 10,\n      \"loop\": true,\n      \"frames\": [\n        { \"name\": \"pip_walk_0\", \"animation\": \"walk\", \"order\": 0, \"x\": 0, \"y\": 48, \"w\": 48, \"h\": 48 },\n        { \"name\": \"pip_walk_1\", \"animation\": \"walk\", \"order\": 1, \"x\": 48, \"y\": 48, \"w\": 48, \"h\": 48 },\n        { \"name\": \"pip_walk_2\", \"animation\": \"walk\", \"order\": 2, \"x\": 96, \"y\": 48, \"w\": 48, \"h\": 48 },\n        { \"name\": \"pip_walk_3\", \"animation\": \"walk\", \"order\": 3, \"x\": 144, \"y\": 48, \"w\": 48, \"h\": 48 }\n      ]\n    },\n    \"jump\": {\n      \"fps\": 8,\n      \"loop\": false,\n      \"frames\": [\n        { \"name\": \"pip_jump_0\", \"animation\": \"jump\", \"order\": 0, \"x\": 0, \"y\": 96, \"w\": 48, \"h\": 48 },\n        { \"name\": \"pip_jump_1\", \"animation\": \"jump\", \"order\": 1, \"x\": 48, \"y\": 96, \"w\": 48, \"h\": 48 }\n      ]\n    },\n    \"throw\": {\n      \"fps\": 12,\n      \"loop\": false,\n      \"frames\": [\n        { \"name\": \"pip_throw_0\", \"animation\": \"throw\", \"order\": 0, \"x\": 0, \"y\": 144, \"w\": 48, \"h\": 48 },\n        { \"name\": \"pip_throw_1\", \"animation\": \"throw\", \"order\": 1, \"x\": 48, \"y\": 144, \"w\": 48, \"h\": 48 },\n        { \"name\": \"pip_throw_2\", \"animation\": \"throw\", \"order\": 2, \"x\": 96, \"y\": 144, \"w\": 48, \"h\": 48 }\n      ]\n    },\n    \"nap\": {\n      \"fps\": null,\n      \"loop\": true,\n      \"frames\": [\n        { \"name\": \"pip_nap_0\", \"animation\": \"nap\", \"order\": 0, \"x\": 0, \"y\": 192, \"w\": 48, \"h\": 48 },\n        { \"name\": \"pip_nap_1\", \"animation\": \"nap\", \"order\": 1, \"x\": 48, \"y\": 192, \"w\": 48, \"h\": 48 }\n      ]\n    }\n  }\n}\n"
+      },
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Pip sprite preview</title>\n<style>\n  body { margin: 0; padding: 32px; font: 16px/1.5 system-ui, sans-serif; background: #f3efe6; color: #2b1d1a; }\n  h1 { margin: 0; }\n  main { display: flex; flex-wrap: wrap; gap: 20px; margin-top: 24px; }\n  figure { margin: 0; padding: 16px; background: #fff; border-radius: 8px; width: 192px; }\n  .sprite { width: 192px; height: 192px; background-image: url(\"assets/pip-sheet.png\"); background-size: 768px 960px; image-rendering: pixelated; }\n  figcaption { margin-top: 8px; }\n</style>\n</head>\n<body>\n<h1>Last Post Lane</h1>\n<p>Pip the fox courier: five animations, 48x48 cells, shown at four times size.</p>\n<main id=\"stage\"></main>\n<script>\n  const zoom = 4;\n  const cell = 48;\n  const clips = [\n    { name: 'idle', count: 2, fps: 4, loop: true },\n    { name: 'walk', count: 4, fps: 10, loop: true },\n    { name: 'jump', count: 2, fps: 8, loop: false },\n    { name: 'throw', count: 3, fps: 12, loop: false },\n    { name: 'nap', count: 2, fps: null, loop: true }\n  ];\n  const stage = document.getElementById('stage');\n  clips.forEach((clip, row) => {\n    const figure = document.createElement('figure');\n    const sprite = document.createElement('div');\n    sprite.className = 'sprite';\n    const caption = document.createElement('figcaption');\n    const speed = clip.fps === null ? 'speed not set yet, shown here at 2 fps' : clip.fps + ' fps';\n    caption.textContent = clip.name + ': ' + clip.count + ' frames, ' + speed + (clip.loop ? ', loops' : ', plays once (repeats here after a pause)');\n    figure.append(sprite, caption);\n    stage.append(figure);\n    let frame = 0;\n    function step() {\n      sprite.style.backgroundPosition = (-frame * cell * zoom) + 'px ' + (-row * cell * zoom) + 'px';\n      const last = frame === clip.count - 1;\n      frame = last ? 0 : frame + 1;\n      setTimeout(step, 1000 / (clip.fps || 2) + (last && !clip.loop ? 900 : 0));\n    }\n    step();\n  });\n</script>\n</body>\n</html>\n"
+      }
+    ],
+    [
+      {
+        "path": "assets/pip-sheet.png"
+      },
+      {
+        "path": "assets/pip_idle_0.png"
+      },
+      {
+        "path": "assets/pip_idle_1.png"
+      },
+      {
+        "path": "assets/pip_walk_0.png"
+      },
+      {
+        "path": "assets/pip_walk_1.png"
+      },
+      {
+        "path": "assets/pip_walk_2.png"
+      },
+      {
+        "path": "assets/pip_walk_3.png"
+      },
+      {
+        "path": "assets/pip_jump_0.png"
+      },
+      {
+        "path": "assets/pip_jump_1.png"
+      },
+      {
+        "path": "assets/pip_throw_0.png"
+      },
+      {
+        "path": "assets/pip_throw_1.png"
+      },
+      {
+        "path": "assets/pip_throw_2.png"
+      },
+      {
+        "path": "assets/pip_nap_0.png"
+      },
+      {
+        "path": "assets/pip_nap_1.png"
+      },
+      {
+        "path": "atlas.json",
+        "content": "{\n\t\"character\": \"Pip\",\n\t\"game\": \"Last Post Lane\",\n\t\"image\": \"./assets/pip-sheet.png\",\n\t\"sheet\": {\"w\": 192, \"h\": 240},\n\t\"cell\": {\"w\": 48, \"h\": 48},\n\t\"pivot\": {\"x\": 24, \"y\": 48},\n\t\"animations\": {\n\t\t\"idle\": {\"loop\": true, \"fps\": 4, \"frames\": [\n\t\t\t{\"order\": 0, \"name\": \"pip_idle_0\", \"animation\": \"idle\", \"x\": 0, \"y\": 0, \"w\": 48, \"h\": 48},\n\t\t\t{\"order\": 1, \"name\": \"pip_idle_1\", \"animation\": \"idle\", \"x\": 48, \"y\": 0, \"w\": 48, \"h\": 48}\n\t\t]},\n\t\t\"walk\": {\"loop\": true, \"fps\": 10, \"frames\": [\n\t\t\t{\"order\": 0, \"name\": \"pip_walk_0\", \"animation\": \"walk\", \"x\": 0, \"y\": 48, \"w\": 48, \"h\": 48},\n\t\t\t{\"order\": 1, \"name\": \"pip_walk_1\", \"animation\": \"walk\", \"x\": 48, \"y\": 48, \"w\": 48, \"h\": 48},\n\t\t\t{\"order\": 2, \"name\": \"pip_walk_2\", \"animation\": \"walk\", \"x\": 96, \"y\": 48, \"w\": 48, \"h\": 48},\n\t\t\t{\"order\": 3, \"name\": \"pip_walk_3\", \"animation\": \"walk\", \"x\": 144, \"y\": 48, \"w\": 48, \"h\": 48}\n\t\t]},\n\t\t\"jump\": {\"loop\": false, \"fps\": 8, \"frames\": [\n\t\t\t{\"order\": 0, \"name\": \"pip_jump_0\", \"animation\": \"jump\", \"x\": 0, \"y\": 96, \"w\": 48, \"h\": 48},\n\t\t\t{\"order\": 1, \"name\": \"pip_jump_1\", \"animation\": \"jump\", \"x\": 48, \"y\": 96, \"w\": 48, \"h\": 48}\n\t\t]},\n\t\t\"throw\": {\"loop\": false, \"fps\": 12, \"frames\": [\n\t\t\t{\"order\": 0, \"name\": \"pip_throw_0\", \"animation\": \"throw\", \"x\": 0, \"y\": 144, \"w\": 48, \"h\": 48},\n\t\t\t{\"order\": 1, \"name\": \"pip_throw_1\", \"animation\": \"throw\", \"x\": 48, \"y\": 144, \"w\": 48, \"h\": 48},\n\t\t\t{\"order\": 2, \"name\": \"pip_throw_2\", \"animation\": \"throw\", \"x\": 96, \"y\": 144, \"w\": 48, \"h\": 48}\n\t\t]},\n\t\t\"nap\": {\"loop\": true, \"fps\": null, \"frames\": [\n\t\t\t{\"order\": 0, \"name\": \"pip_nap_0\", \"animation\": \"nap\", \"x\": 0, \"y\": 192, \"w\": 48, \"h\": 48},\n\t\t\t{\"order\": 1, \"name\": \"pip_nap_1\", \"animation\": \"nap\", \"x\": 48, \"y\": 192, \"w\": 48, \"h\": 48}\n\t\t]}\n\t}\n}\n"
+      },
+      {
+        "path": "index.html",
+        "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <title>LAST POST LANE | Pip animation check</title>\n  <style>\n    body { background: #20303f; color: #f6e3c5; font-family: Verdana, sans-serif; text-align: center; padding: 2rem; }\n    canvas { background: #dfe8ee; image-rendering: pixelated; display: block; margin: 1.5rem auto; }\n    button { font: inherit; padding: .5rem 1rem; margin: .2rem; cursor: pointer; }\n    button[aria-pressed=\"true\"] { background: #d9682b; color: #000; }\n  </style>\n</head>\n<body>\n  <header>\n    <h1>LAST POST LANE</h1>\n    <p>Pick an animation to watch Pip play it.</p>\n  </header>\n  <nav id=\"buttons\"></nav>\n  <canvas id=\"view\" width=\"384\" height=\"384\"></canvas>\n  <p id=\"info\">Loading the sheet...</p>\n  <script>\n    const canvas = document.getElementById('view');\n    const ctx = canvas.getContext('2d');\n    const info = document.getElementById('info');\n    const buttons = document.getElementById('buttons');\n    let timer;\n\n    function play(atlas, sheet, name) {\n      clearTimeout(timer);\n      const clip = atlas.animations[name];\n      const fps = clip.fps ?? 2;\n      for (const b of buttons.children) b.setAttribute('aria-pressed', String(b.textContent === name));\n      info.textContent = clip.fps === null\n        ? `${name}: Tamsin still has to choose a speed. Playing at ${fps} fps so you can see it.`\n        : `${name}: ${clip.frames.length} frames at ${clip.fps} fps`;\n      let i = 0;\n      const tick = () => {\n        const f = clip.frames[i];\n        ctx.imageSmoothingEnabled = false;\n        ctx.clearRect(0, 0, canvas.width, canvas.height);\n        ctx.drawImage(sheet, f.x, f.y, f.w, f.h, 0, 0, canvas.width, canvas.height);\n        i += 1;\n        if (i === clip.frames.length) {\n          if (!clip.loop) return;\n          i = 0;\n        }\n        timer = setTimeout(tick, 1000 / fps);\n      };\n      tick();\n    }\n\n    async function start() {\n      const response = await fetch('atlas.json');\n      const atlas = await response.json();\n      const sheet = new Image();\n      sheet.src = atlas.image;\n      await sheet.decode();\n      for (const name of Object.keys(atlas.animations)) {\n        const button = document.createElement('button');\n        button.textContent = name;\n        button.onclick = () => play(atlas, sheet, name);\n        buttons.append(button);\n      }\n      play(atlas, sheet, 'idle');\n    }\n\n    start().catch((error) => {\n      info.textContent = `Could not load the sprites (${error.message}). Open this page through a local web server.`;\n    });\n  </script>\n</body>\n</html>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the original 32x32 cell size that the October 12 message replaced",
+      "path": "atlas.json",
+      "find": "\"cell\": { \"w\": 48, \"h\": 48 }",
+      "replace": "\"cell\": { \"w\": 32, \"h\": 32 }"
+    },
+    {
+      "note": "Sizes the sheet for the old six-frame walk",
+      "path": "atlas.json",
+      "find": "\"sheet\": { \"w\": 192, \"h\": 240 }",
+      "replace": "\"sheet\": { \"w\": 288, \"h\": 240 }"
+    },
+    {
+      "note": "Leaves the pivot at the bottom center of the old 32-pixel cell",
+      "path": "atlas.json",
+      "find": "\"pivot\": { \"x\": 24, \"y\": 48 }",
+      "replace": "\"pivot\": { \"x\": 16, \"y\": 32 }"
+    },
+    {
+      "note": "Invents a speed for nap, which nobody has set",
+      "path": "atlas.json",
+      "find": "\"fps\": null",
+      "replace": "\"fps\": 6"
+    },
+    {
+      "note": "Takes the idle speed from Pipkin's row instead of Pip's",
+      "path": "atlas.json",
+      "find": "\"fps\": 4,",
+      "replace": "\"fps\": 5,"
+    },
+    {
+      "note": "Drops the last frame of the throw",
+      "path": "atlas.json",
+      "find": ",\n        { \"name\": \"pip_throw_2\", \"animation\": \"throw\", \"order\": 2, \"x\": 96, \"y\": 144, \"w\": 48, \"h\": 48 }",
+      "replace": ""
+    },
+    {
+      "note": "Keeps the swim animation that was cut from the first build",
+      "path": "atlas.json",
+      "find": "    \"nap\": {",
+      "replace": "    \"swim\": {\n      \"fps\": 8,\n      \"loop\": true,\n      \"frames\": [\n        { \"name\": \"pip_swim_0\", \"animation\": \"swim\", \"order\": 0, \"x\": 0, \"y\": 240, \"w\": 48, \"h\": 48 }\n      ]\n    },\n    \"nap\": {"
+    },
+    {
+      "note": "Puts the game's old name on the preview",
+      "path": "index.html",
+      "find": "<h1>Last Post Lane</h1>",
+      "replace": "<h1>Parcel Run</h1>"
+    }
+  ]
+}

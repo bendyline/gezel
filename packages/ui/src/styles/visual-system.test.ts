@@ -154,6 +154,32 @@ describe('the one treatment for a selected row', () => {
   });
 });
 
+describe('one focus ring', () => {
+  // Home's selected tab showed two orange rectangles: its own outline, and the
+  // app-wide ring outside that (2026-12-22). So did every other tab row.
+  // These have a shadow of their own, which already keeps the ring off them.
+  const OWN_SHADOW = [
+    '.project-add-gezel-option',
+    '.gz-npd-card',
+    '.settings-panel .machine-health-temperature-slider',
+  ];
+  // Form fields drop the ring in foundation.css; the scrim's falls off screen.
+  const NO_RING_TO_DROP = [
+    '.step-bench .bench-step-assignee .bench-step-select',
+    '.app-questions-scrim',
+  ];
+
+  it('is drawn once: a control with its own outline turns the app-wide ring off', () => {
+    const exempt = [...OWN_SHADOW, ...NO_RING_TO_DROP].map((name) => `${name}:focus-visible`);
+    const doubled = rules()
+      .filter(({ selector }) => selector.includes(':focus-visible'))
+      .filter(({ body }) => /outline:(?!\s*(?:none|0)\b)/.test(body) && !/box-shadow:/.test(body))
+      .filter(({ selector }) => !exempt.includes(selector))
+      .map(({ file, selector }) => `${file} ${selector}`);
+    expect(doubled).toEqual([]);
+  });
+});
+
 describe('the three status colors', () => {
   it('names needs-you, working and ready once, from the palette', () => {
     expect(rootToken('status-attention')).toBe('var(--warning)');

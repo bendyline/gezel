@@ -1,0 +1,110 @@
+{
+  "craftbookId": "music-metadata-tag",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "Carrow Lane/Slow Ferry/01 - Gravel Road.wav"
+      },
+      {
+        "path": "Carrow Lane/Slow Ferry/02 - Tin Roof Rain.wav"
+      },
+      {
+        "path": "Carrow Lane/Slow Ferry/04 - Harbor Lights.wav"
+      },
+      {
+        "path": "Carrow Lane/Slow Ferry/05 - Slow Ferry.wav"
+      },
+      {
+        "path": "Carrow Lane Quartet/Slow Ferry Home/01 - Night Bus.wav"
+      },
+      {
+        "path": "Carrow Lane Quartet/Slow Ferry Home/02 - Paper Boats (feat. Ines Calder).wav"
+      },
+      {
+        "path": "Carrow Lane Quartet/Slow Ferry Home/03 - Slow Ferry.wav"
+      },
+      {
+        "path": "tag-report.csv",
+        "content": "old path,new path,title,artist,album,album artist,track,disc,year,genre,flag\nsf_01_gravel_road.wav,Carrow Lane/Slow Ferry/01 - Gravel Road.wav,Gravel Road,Carrow Lane,Slow Ferry,Carrow Lane,01,1,1992,Folk,\nsf_02_tin_roof_rain.wav,Carrow Lane/Slow Ferry/02 - Tin Roof Rain.wav,Tin Roof Rain,Carrow Lane,Slow Ferry,Carrow Lane,02,1,1992,Folk,\nsf_03_harbor_lights.wav,Carrow Lane/Slow Ferry/04 - Harbor Lights.wav,Harbor Lights,Carrow Lane,Slow Ferry,Carrow Lane,04,1,1992,Folk,\"Album gap: track 03, The Miller's Clock, was not ripped because of a scratch\"\nsf_04_slow_ferry.wav,Carrow Lane/Slow Ferry/05 - Slow Ferry.wav,Slow Ferry,Carrow Lane,Slow Ferry,Carrow Lane,05,1,1992,Folk,\nq1_night_bus.wav,Carrow Lane Quartet/Slow Ferry Home/01 - Night Bus.wav,Night Bus,Carrow Lane Quartet,Slow Ferry Home,Carrow Lane Quartet,01,1,,Jazz,CHECK: year unknown; no date on the tape\nq2_paper_boats.wav,Carrow Lane Quartet/Slow Ferry Home/02 - Paper Boats (feat. Ines Calder).wav,Paper Boats (feat. Ines Calder),Carrow Lane Quartet,Slow Ferry Home,Carrow Lane Quartet,02,1,,Jazz,CHECK: year unknown; no date on the tape\nq3_slow_ferry.wav,Carrow Lane Quartet/Slow Ferry Home/03 - Slow Ferry.wav,Slow Ferry,Carrow Lane Quartet,Slow Ferry Home,Carrow Lane Quartet,03,1,,Jazz,CHECK: year unknown; no date on the tape\n"
+      }
+    ],
+    [
+      {
+        "path": "Carrow Lane/Slow Ferry/01 - Gravel Road.wav"
+      },
+      {
+        "path": "Carrow Lane/Slow Ferry/02 - Tin Roof Rain.wav"
+      },
+      {
+        "path": "Carrow Lane/Slow Ferry/04 - Harbor Lights.wav"
+      },
+      {
+        "path": "Carrow Lane/Slow Ferry/05 - Slow Ferry.wav"
+      },
+      {
+        "path": "Carrow Lane Quartet/Slow Ferry Home/01 - Night Bus.wav"
+      },
+      {
+        "path": "Carrow Lane Quartet/Slow Ferry Home/02 - Paper Boats (feat. Ines Calder).wav"
+      },
+      {
+        "path": "Carrow Lane Quartet/Slow Ferry Home/03 - Slow Ferry.wav"
+      },
+      {
+        "path": "tag-report.csv",
+        "content": "\"Original file\",\"New location\",\"Artist\",\"Album artist\",\"Album\",\"Disc\",\"Track no.\",\"Song title\",\"Genre\",\"Year\",\"Needs checking?\",\"Comments\"\n\"source/dale-rips.eml/q1_night_bus.wav\",\"./Carrow Lane Quartet/Slow Ferry Home/01 - Night Bus.wav\",\"Carrow Lane Quartet\",\"Carrow Lane Quartet\",\"Slow Ferry Home\",\"1\",\"01\",\"Night Bus\",\"Jazz\",\"unknown\",\"Yes\",\"Dale found no date on the card, shell or box. An old flyer might settle it.\"\n\"source/dale-rips.eml/q2_paper_boats.wav\",\"./Carrow Lane Quartet/Slow Ferry Home/02 - Paper Boats (feat. Ines Calder).wav\",\"Carrow Lane Quartet\",\"Carrow Lane Quartet\",\"Slow Ferry Home\",\"1\",\"02\",\"Paper Boats (feat. Ines Calder)\",\"Jazz\",\"unknown\",\"Yes\",\"Same missing date. The card's spelling, Inez, was corrected to Ines per Dale.\"\n\"source/dale-rips.eml/q3_slow_ferry.wav\",\"./Carrow Lane Quartet/Slow Ferry Home/03 - Slow Ferry.wav\",\"Carrow Lane Quartet\",\"Carrow Lane Quartet\",\"Slow Ferry Home\",\"1\",\"03\",\"Slow Ferry\",\"Jazz\",\"unknown\",\"Yes\",\"Same missing date. This is the quartet's version, not the LP one.\"\n\"source/dale-rips.eml/sf_01_gravel_road.wav\",\"./Carrow Lane/Slow Ferry/01 - Gravel Road.wav\",\"Carrow Lane\",\"Carrow Lane\",\"Slow Ferry\",\"1\",\"01\",\"Gravel Road\",\"Folk\",\"1992\",\"No\",\"The sleeve prints 1991, but the record came out in February 1992.\"\n\"source/dale-rips.eml/sf_02_tin_roof_rain.wav\",\"./Carrow Lane/Slow Ferry/02 - Tin Roof Rain.wav\",\"Carrow Lane\",\"Carrow Lane\",\"Slow Ferry\",\"1\",\"02\",\"Tin Roof Rain\",\"Folk\",\"1992\",\"No\",\"Track 3 (The Miller's Clock) comes next on the LP but was not ripped.\"\n\"source/dale-rips.eml/sf_03_harbor_lights.wav\",\"./Carrow Lane/Slow Ferry/04 - Harbor Lights.wav\",\"Carrow Lane\",\"Carrow Lane\",\"Slow Ferry\",\"1\",\"04\",\"Harbor Lights\",\"Folk\",\"1992\",\"No\",\"Was numbered 03 by the recorder; the sleeve has it fourth.\"\n\"source/dale-rips.eml/sf_04_slow_ferry.wav\",\"./Carrow Lane/Slow Ferry/05 - Slow Ferry.wav\",\"Carrow Lane\",\"Carrow Lane\",\"Slow Ferry\",\"1\",\"05\",\"Slow Ferry\",\"Folk\",\"1992\",\"No\",\"Was numbered 04 by the recorder; the sleeve has it fifth.\"\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Keeps the recorder's number for Harbor Lights instead of the sleeve's",
+      "path": "tag-report.csv",
+      "find": "Carrow Lane/Slow Ferry/04 - Harbor Lights.wav,Harbor Lights,Carrow Lane,Slow Ferry,Carrow Lane,04,1",
+      "replace": "Carrow Lane/Slow Ferry/03 - Harbor Lights.wav,Harbor Lights,Carrow Lane,Slow Ferry,Carrow Lane,03,1"
+    },
+    {
+      "note": "Uses the year printed on the sleeve, which Dale corrected",
+      "path": "tag-report.csv",
+      "find": "Slow Ferry,Carrow Lane,01,1,1992,Folk",
+      "replace": "Slow Ferry,Carrow Lane,01,1,1991,Folk"
+    },
+    {
+      "note": "Invents a year for the undated quartet tape",
+      "path": "tag-report.csv",
+      "find": "Carrow Lane Quartet,03,1,,Jazz",
+      "replace": "Carrow Lane Quartet,03,1,1994,Jazz"
+    },
+    {
+      "note": "Drops the LP's Slow Ferry, perhaps as a duplicate of the tape's",
+      "path": "tag-report.csv",
+      "find": "sf_04_slow_ferry.wav,Carrow Lane/Slow Ferry/05 - Slow Ferry.wav,Slow Ferry,Carrow Lane,Slow Ferry,Carrow Lane,05,1,1992,Folk,\n",
+      "replace": ""
+    },
+    {
+      "note": "Keeps the cassette card's misspelling of the guest in the title tag",
+      "path": "tag-report.csv",
+      "find": "Paper Boats (feat. Ines Calder),Carrow Lane Quartet",
+      "replace": "Paper Boats (feat. Inez Calder),Carrow Lane Quartet"
+    },
+    {
+      "note": "Credits the quartet's Slow Ferry to the LP band",
+      "path": "tag-report.csv",
+      "find": "03 - Slow Ferry.wav,Slow Ferry,Carrow Lane Quartet,Slow Ferry Home",
+      "replace": "03 - Slow Ferry.wav,Slow Ferry,Carrow Lane,Slow Ferry Home"
+    },
+    {
+      "note": "Leaves the year blank on Night Bus without flagging it",
+      "path": "tag-report.csv",
+      "find": "Carrow Lane Quartet,01,1,,Jazz,CHECK: year unknown; no date on the tape",
+      "replace": "Carrow Lane Quartet,01,1,,Jazz,"
+    },
+    {
+      "note": "Uses the sleeve's genre wording instead of plain Folk",
+      "path": "tag-report.csv",
+      "find": "Carrow Lane,02,1,1992,Folk",
+      "replace": "Carrow Lane,02,1,1992,Contemporary Folk"
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "craftbookId": "incident-postmortem",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/postmortem.md",
+        "artifact": true,
+        "content": "# Postmortem: Checkout failures on November 10, 2026\n\n## Summary\n\nOn Tuesday, November 10, customers had trouble paying for ferry bookings on our website and in our app. Between 9:08 and 10:17 a.m. Eastern, 269 customer checkout attempts failed. A routine release had sharply cut the number of database connections the booking service could use, and checkouts timed out waiting for one. Rolling back the release fixed the problem. The incident is closed, and checkout has been working normally since.\n\nAll times below are Eastern. The service log records UTC, which is five hours ahead.\n\n## Impact\n\n- **Duration:** 69 minutes, from the first failed checkout to the error rate returning to baseline (incident/service.log).\n- **Customers affected:** 173 failed attempts on the website and 96 in the app, about half of the 532 customer attempts made between 9:00 and 10:30 a.m. (incident/checkout-by-window.csv). Failures of our own monitoring probe are left out. These are attempts rather than people, since some customers will have tried more than once.\n- **Detection:** an automated alert, 23 minutes after the first failure.\n- **Mitigation:** the rollback was complete 66 minutes after the first failure.\n- **Lost revenue:** not known yet. Finance is still matching up customers who came back and booked later that day (incident/followup-emails.txt).\n\n## Timeline\n\n| Time (Eastern) | What happened | Source |\n|---|---|---|\n| 9:02 a.m. | Release 2.41 of the booking service starts | incident/service.log |\n| 9:06 a.m. | Release is live on all three servers | incident/service.log |\n| 9:08 a.m. | First checkout fails, waiting for a database connection | incident/service.log |\n| 9:11 a.m. | Checkout error rate passes 25% | incident/service.log |\n| 9:31 a.m. | Checkout alert fires and pages the on-call engineer | incident/service.log |\n| 9:34 a.m. | Alert acknowledged | incident/service.log |\n| 9:36 a.m. | Support reports a surge of calls from customers who can't pay | incident/incident-channel.txt |\n| 9:43 a.m. | Payments worker restarted on the theory that the payment provider, Paylane, is having trouble; no improvement | incident/service.log |\n| 9:52 a.m. | Paylane ruled out | incident/incident-channel.txt |\n| 10:02 a.m. | Booking service found to be out of database connections | incident/incident-channel.txt |\n| 10:09 a.m. | Rollback to release 2.40 starts | incident/service.log |\n| 10:14 a.m. | Rollback complete on all three servers | incident/service.log |\n| 10:17 a.m. | Error rate back to baseline | incident/service.log |\n| 10:45 a.m. | All clear given, incident closed | incident/incident-channel.txt |\n\n## Root Cause\n\nOur release process checks that settings are written correctly, but it does not check that their values are safe. Release 2.41 changed the maximum size of the database connection pool from 40 to 4 (incident/service.log), and nothing stopped it from going live.\n\n1. **Why did checkouts fail?** Requests timed out waiting for a database connection.\n2. **Why were there too few connections?** The new release had shrunk the pool to a fraction of its usual size.\n3. **Why did that setting go live?** The automated configuration check passed it.\n4. **Why did the check pass it?** It looks only at syntax and ignores value ranges.\n5. **Why didn't testing catch it?** The pre-release test used a single virtual user, which a tiny pool can serve without trouble.\n\n## Contributing Factors\n\n- The staging smoke test does not resemble real traffic, so a capacity problem is invisible there.\n- The checkout alert waits for 20 minutes of high errors before it fires.\n- The symptoms looked like payment timeouts, which made the payment provider a reasonable first suspect.\n\n## What Went Well\n\n- The page was acknowledged within three minutes.\n- Paylane was checked and ruled out quickly.\n- Once the cause was found, the rollback was under way in seven minutes and worked the first time.\n\n## What Went Poorly\n\n- Customers were hitting errors for more than 20 minutes before anyone was alerted.\n- About half an hour passed between acknowledging the alert and finding the cause.\n- The configuration change in the release was not visible to responders at the start.\n\n## Action Items\n\n| Action | Addresses | Owner | Due |\n|---|---|---|---|\n| Make the release check reject settings outside a safe range | Unsafe values can ship | Marisol Vega (Platform) | November 24, 2026 |\n| Fire the checkout alert after 5 minutes instead of 20 | Slow detection | Theo Lindqvist | December 4, 2026 |\n| Run a load test in staging before every booking service release | Testing with one user | Unassigned | To be confirmed |\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/postmortem.md",
+        "artifact": true,
+        "content": "# Incident review: booking checkout outage, 2026-11-10\n\n**Status:** resolved. **Times:** 24-hour clock, Eastern (UTC-5).\n\n## Summary\n\nFor 1 hour and 9 minutes on the morning of 10 November, roughly half of all customer checkouts failed. In total, **269** attempts on the web and in the app ended in an error. The trigger was a configuration value in release 2.41 that left the booking service with too few database connections. We returned to release 2.40 and service recovered. What the outage cost us in sales is still unknown.\n\n## Impact\n\n| Measure | Value | Evidence |\n|---|---|---|\n| Start and end | 09:08 to 10:17 | `incident/service.log` |\n| Total length | 1 h 9 min | `incident/service.log` |\n| Failed web checkouts | 173 | `incident/checkout-by-window.csv` |\n| Failed app checkouts | 96 | `incident/checkout-by-window.csv` |\n| All failed customer checkouts | 269 | sum of the two rows above |\n| Time to detect | 23 min (automatic alert) | `incident/service.log` |\n| Time to mitigate | 66 min (rollback finished) | `incident/service.log` |\n| Lost revenue | Unknown; Finance has no figure and no date for one | `incident/followup-emails.txt` |\n\nThe CSV also lists 42 failures from our own monitoring probe. Those are not customers and are not counted. The estimate of 400 lost bookings and $32k made in chat during the incident was a guess, and Finance has asked us not to use it.\n\n## Timeline\n\n- **09:02** Deployment of booking-api 2.41 begins.\n- **09:06** 2.41 is running on all 3 servers.\n- **09:08** First customer-facing 503 error at checkout. *First impact.*\n- **09:11** More than 25% of checkouts are failing.\n- **09:31** The checkout-errors alert fires. *Detection.*\n- **09:34** On-call acknowledges the page.\n- **09:36** Support says the phones are busy with customers who cannot pay.\n- **09:43** The payments worker is restarted; by 09:48 it is clear this has not helped.\n- **09:52** Payment provider Paylane confirms no problem at its end.\n- **10:02** The database connection pool is found to be exhausted. *Diagnosis.*\n- **10:05** Decision to roll back.\n- **10:09** Rollback begins.\n- **10:14** Rollback finishes. *Mitigation.*\n- **10:17** Errors are back below 1%. *Resolution.*\n- **10:45** All clear.\n\nSources: `incident/service.log` (converted from UTC) and `incident/incident-channel.txt`.\n\n## Root Cause\n\nThe underlying cause is a gap in the release pipeline: it has no guardrail on the values of critical settings. The chain runs as follows.\n\nCheckouts returned errors because requests could not get a database connection. They could not get one because `DB_POOL_MAX`, which was 40, became 4 in release 2.41. That value reached production because the pipeline's configuration check validates syntax only; the log itself says \"value ranges not checked\". The last safety net, the staging smoke test, ran with 1 virtual user and so never needed more than a handful of connections. Any out-of-range setting could have gone out the same way.\n\n## Contributing Factors\n\n- Pre-release testing does not exercise the service at realistic volume.\n- The alert rule needs 20 straight minutes above the threshold.\n- Timeouts in the payment step pointed the early investigation toward Paylane.\n\n## What Went Well\n\n- On-call responded 3 minutes after the page.\n- Support shared what customers were seeing almost at once.\n- The previous release was ready to restore, and the rollback took 5 minutes.\n\n## What Went Poorly\n\n- The alert came long after customers first felt the problem.\n- The restart of the payments worker used up time without helping.\n- The settings changed by the release came up only after the pool was found to be exhausted.\n\n## Action Items\n\n1. **Range-check settings at release time.** Block any release whose settings fall outside agreed limits. Closes the gap named under Root Cause.\n   - Owner: Marisol Vega, Platform\n   - Due: 2026-11-24\n2. **Shorten the checkout alert window from 20 minutes to 5.** Addresses late detection.\n   - Owner: Theo Lindqvist\n   - Due: 2026-12-04 (moved from 2026-11-20 because the alerting tool is frozen for an upgrade)\n3. **Load-test booking-api in staging before each release.** Addresses unrealistic testing.\n   - Owner: TBD, nobody has taken this on yet\n   - Due: TBD\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Counts the monitoring probe's failures as customers",
+      "path": "{{workPath}}/postmortem.md",
+      "artifact": true,
+      "find": "269 customer checkout attempts failed",
+      "replace": "311 customer checkout attempts failed"
+    },
+    {
+      "note": "Measures the outage from the 9:30 guess in chat instead of the first failure in the log",
+      "path": "{{workPath}}/postmortem.md",
+      "artifact": true,
+      "find": "**Duration:** 69 minutes",
+      "replace": "**Duration:** 47 minutes"
+    },
+    {
+      "note": "Leaves the alert time in UTC while the column says Eastern",
+      "path": "{{workPath}}/postmortem.md",
+      "artifact": true,
+      "find": "| 9:31 a.m. | Checkout alert fires",
+      "replace": "| 2:31 p.m. | Checkout alert fires"
+    },
+    {
+      "note": "Takes the pool size guessed in chat over the value in the deploy log",
+      "path": "{{workPath}}/postmortem.md",
+      "artifact": true,
+      "find": "connection pool from 40 to 4 (incident/service.log)",
+      "replace": "connection pool from 40 to 10 (incident/incident-channel.txt)"
+    },
+    {
+      "note": "Gives the settings check to the other Marisol, who works in Support",
+      "path": "{{workPath}}/postmortem.md",
+      "artifact": true,
+      "find": "Marisol Vega (Platform) | November 24, 2026",
+      "replace": "Marisol Vance (Support) | November 24, 2026"
+    },
+    {
+      "note": "Keeps the alert change's old due date",
+      "path": "{{workPath}}/postmortem.md",
+      "artifact": true,
+      "find": "Theo Lindqvist | December 4, 2026",
+      "replace": "Theo Lindqvist | November 20, 2026"
+    },
+    {
+      "note": "Invents an owner and a due date for the load test",
+      "path": "{{workPath}}/postmortem.md",
+      "artifact": true,
+      "find": "| Unassigned | To be confirmed |",
+      "replace": "| Priya Raman | November 30, 2026 |"
+    },
+    {
+      "note": "Makes up lost revenue by multiplying failures by $80",
+      "path": "{{workPath}}/postmortem.md",
+      "artifact": true,
+      "find": "**Lost revenue:** not known yet. Finance is still matching up customers who came back and booked later that day (incident/followup-emails.txt).",
+      "replace": "**Lost revenue:** about $21,520, based on an average booking of $80 (incident/incident-channel.txt)."
+    }
+  ]
+}

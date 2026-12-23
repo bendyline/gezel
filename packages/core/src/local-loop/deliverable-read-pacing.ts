@@ -30,6 +30,7 @@ const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
   'apply_patch',
   'insert_at_marker',
   'write_artifact',
+  'replace_in_artifact',
   'copy_artifact_to_workspace',
 ]);
 

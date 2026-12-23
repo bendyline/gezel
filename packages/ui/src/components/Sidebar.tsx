@@ -287,7 +287,6 @@ export function Sidebar({
     [projects, selectedProjectId],
   );
   const [gezels, setGezels] = useState<GezelSummary[]>([]);
-  const [meesterGezelId, setMeesterGezelId] = useState<string | undefined>(undefined);
   const [docs, setDocs] = useState<FileEntry[]>([]);
   const [showNewDoc, setShowNewDoc] = useState(false);
   const [renameDocTarget, setRenameDocTarget] = useState<FileEntry | null>(null);
@@ -325,17 +324,7 @@ export function Sidebar({
   const hasKnowledgeCatalogs = useHasKnowledgeCatalogs();
   // Until setup is done, the home tab reads "Get started" instead of "Home".
   const firstRun = useFirstRun();
-  const meester = gezels.find((gezel) => gezel.id === meesterGezelId);
-  const meesterName = meester ? displayName(meester, roleBasedNameOnly) : '';
-  // "Home" carries the weight; the meester's name rides along muted. The
-  // old dash-paren form ("Home - (Meester Ada Lovela…") truncated into
-  // punctuation soup.
-  const homeLabel = firstRun ? 'Get started' : meesterName ? `Home · ${meesterName}` : 'Home';
-  const homeTitle = firstRun
-    ? 'Get started'
-    : meesterName
-      ? `Home — your meester, ${meesterName}`
-      : 'Home';
+  const homeLabel = firstRun ? 'Get started' : 'Home';
   // "Scripts" is a power-user surface — gated behind Settings → About →
   // Advanced → "Show advanced features".
   const currentArea = selection?.kind === 'area' ? selection.area : null;
@@ -442,12 +431,6 @@ export function Sidebar({
       .then((r) => setGezels(r.gezels))
       .catch(() => {});
   }, []);
-  const refreshMeesterConfig = useCallback(() => {
-    api
-      .getConfig()
-      .then((config) => setMeesterGezelId(config.meesterGezelId))
-      .catch(() => {});
-  }, []);
   const refreshDocs = useCallback(() => {
     api
       .listDocuments('', true, { stats: true, hidden: false })
@@ -517,9 +500,8 @@ export function Sidebar({
   useEffect(() => {
     refreshProjects();
     refreshGezels();
-    refreshMeesterConfig();
     refreshDocs();
-  }, [refreshProjects, refreshGezels, refreshMeesterConfig, refreshDocs]);
+  }, [refreshProjects, refreshGezels, refreshDocs]);
 
   // A direct document tab can be restored or opened from outside either
   // documents pane. Count that as use so it joins the five-item quick list.
@@ -531,22 +513,11 @@ export function Sidebar({
   // window events the detail views already broadcast.
   useEffect(() => {
     const onGezel = () => refreshGezels();
-    const onGezelDeleted = () => {
-      refreshGezels();
-      refreshMeesterConfig();
-    };
     const onProject = () => refreshProjects();
     const onDoc = () => refreshDocs();
-    const onConfig = (e: Event) => {
-      const detail = (e as CustomEvent<{ meesterGezelId?: string }>).detail;
-      if (detail && Object.hasOwn(detail, 'meesterGezelId')) {
-        setMeesterGezelId(detail.meesterGezelId);
-      }
-    };
     const refreshAll = () => {
       refreshProjects();
       refreshGezels();
-      refreshMeesterConfig();
       refreshDocs();
     };
     const onVisible = () => {
@@ -556,8 +527,7 @@ export function Sidebar({
     // App's event bridge opened again after a stall; anything announced
     // while it was down never arrived, so re-read every list.
     window.addEventListener('gezel:events-reconnected', refreshAll);
-    window.addEventListener('gezel:gezel-deleted', onGezelDeleted);
-    window.addEventListener('gezel:config-updated', onConfig);
+    window.addEventListener('gezel:gezel-deleted', onGezel);
     window.addEventListener('gezel:project-opened', onProject);
     // Fired by App's global SSE bridge when a project is created
     // anywhere — including a `start_project` macro a gezel runs
@@ -576,8 +546,7 @@ export function Sidebar({
     return () => {
       window.removeEventListener('gezel:gezel-updated', onGezel);
       window.removeEventListener('gezel:events-reconnected', refreshAll);
-      window.removeEventListener('gezel:gezel-deleted', onGezelDeleted);
-      window.removeEventListener('gezel:config-updated', onConfig);
+      window.removeEventListener('gezel:gezel-deleted', onGezel);
       window.removeEventListener('gezel:project-opened', onProject);
       window.removeEventListener('gezel:project-created', onProject);
       window.removeEventListener('gezel:project-updated', onProject);
@@ -587,7 +556,7 @@ export function Sidebar({
       window.removeEventListener('gezel:document-deleted', onDoc);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [refreshProjects, refreshGezels, refreshMeesterConfig, refreshDocs]);
+  }, [refreshProjects, refreshGezels, refreshDocs]);
 
   // ── Persistence helpers ─────────────────────────────────────────
   const commitWidth = useCallback((px: number) => {
@@ -860,16 +829,8 @@ export function Sidebar({
           active={selection === null}
           onOpen={() => onSelect(null)}
           onPreload={() => onPreload?.(null)}
-          title={homeTitle}
-          label={
-            firstRun || !meesterName ? (
-              homeLabel
-            ) : (
-              <>
-                Home <span className="app-sidebar-home-meester">· {meesterName}</span>
-              </>
-            )
-          }
+          title={homeLabel}
+          label={homeLabel}
         />
 
         {/* Projects */}

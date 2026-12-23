@@ -481,7 +481,7 @@ export function ToolsetsEditor({ scope: incomingScope, subject, hint }: Toolsets
           {installed.length > 0 ? ` (${installed.length})` : ''}
         </span>
         <button type="button" onClick={() => setShowPicker(true)}>
-          + Add toolset
+          Add toolset
         </button>
       </div>
       {hint && (

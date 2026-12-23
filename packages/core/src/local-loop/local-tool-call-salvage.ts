@@ -3281,6 +3281,7 @@ const WRITE_SHAPED_TOOL_NAMES = new Set(['write_file', 'append_to_file']);
 const PAYLOAD_MUTATION_TOOL_NAMES = new Set([
   ...WRITE_SHAPED_TOOL_NAMES,
   'write_artifact',
+  'replace_in_artifact',
   'insert_at_marker',
   'replace_in_file',
   'replace_lines',
@@ -3507,6 +3508,9 @@ export function appendCapTruncationHintToRejectedWrite(
   const head = `${toolResult}\n\n[runtime] Your \`${toolName}\` call${target} hit the per-turn output token cap${capLabel} mid-content — ${what} never finished, the write was rejected, and the file on disk is unchanged.`;
   const diagnosis = `${head} Re-emitting the whole file WILL hit the same cap again; do not retry a full rewrite.`;
   const roster = opts?.availableToolNames;
+  if (ARTIFACT_PAYLOAD_TOOL_NAMES.has(toolName) && roster?.has('replace_in_artifact')) {
+    return `${head} ${artifactCapRecovery(toolName, path, roster)}`;
+  }
   const remedies = capRecoveryRemedies(toolName, roster);
   if (
     remedies.length === 0 &&
@@ -3542,12 +3546,12 @@ export function appendCapTruncationHintToRejectedWrite(
  * would edit a different file than the one that failed — or, on a writes-off
  * project, name a tool that does not exist at all.
  */
-const ARTIFACT_PAYLOAD_TOOL_NAMES = new Set(['write_artifact']);
+const ARTIFACT_PAYLOAD_TOOL_NAMES = new Set(['write_artifact', 'replace_in_artifact']);
 
 /**
  * Incremental edit tools, most surgical first. All of these address the
- * WORKSPACE; the artifacts drawer has no incremental writer today, which is
- * why an over-cap `write_artifact` has no remedy to offer.
+ * WORKSPACE; the artifacts drawer has one of its own, `replace_in_artifact`,
+ * whose remedy is {@link artifactCapRecovery}.
  */
 const INCREMENTAL_EDIT_REMEDIES: ReadonlyArray<{
   tool: string;
@@ -3566,6 +3570,28 @@ const INCREMENTAL_EDIT_REMEDIES: ReadonlyArray<{
     example: (path) => `\`append_to_file(path="${path}", content="...the next chunk...")\``,
   },
 ];
+
+/**
+ * How a report that does not fit one call gets saved: short and complete
+ * first, then extended by edits. `replace_in_artifact` needs a file to edit,
+ * and the refused write may have been the first one, so the edits alone are
+ * not a remedy the way they are for a workspace file that already exists.
+ */
+function artifactCapRecovery(
+  toolName: string,
+  path: string | null,
+  roster: ReadonlySet<string>,
+): string {
+  const edit = path
+    ? `\`replace_in_artifact(path="${path}", find="...", replace="...")\``
+    : '`replace_in_artifact`, naming the file explicitly,';
+  if (toolName === 'replace_in_artifact') {
+    return `Sending the same edit again WILL hit the same cap. Split it into several ${edit} calls, each well under the cap. Do not narrate the failure — emit the first smaller edit directly.`;
+  }
+  const revise = `If an earlier version is already saved, leave it and change only the parts that need it with ${edit}, one part per call.`;
+  if (!roster.has(toolName)) return revise;
+  return `Sending the same content again WILL hit the same cap. ${revise} Otherwise save a shorter complete version with one \`${toolName}\` call (every section the work requires, each one brief), then lengthen it section by section with \`replace_in_artifact\`, each call well under the cap. Do not narrate the failure — emit the first call directly.`;
+}
 
 function capRecoveryRemedies(
   toolName: string,

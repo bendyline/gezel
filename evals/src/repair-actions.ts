@@ -24,6 +24,7 @@ import type { EvalRepairActionSnapshot } from './types.ts';
 const COMPLETED_REPAIR_MUTATION_TOOLS = new Set([
   'write_file',
   'write_artifact',
+  'replace_in_artifact',
   'replace_in_file',
   'replace_lines',
   'apply_patch',

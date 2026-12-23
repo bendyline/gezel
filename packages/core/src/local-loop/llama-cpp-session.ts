@@ -35,6 +35,7 @@ import {
   UNQUEUED_LEASE,
 } from '../runtime/provider-queue.js';
 import { AwakeBudget, createAwakeTimeout } from '../suspend-clock.js';
+import { ARTIFACT_WRITE_TOOLS } from '../tools/step-kit.js';
 import { createThinkSplitter } from '../transform/think-splitter.js';
 import { applyTuning } from '../tuning-apply.js';
 import type { ResolvedTuning } from '../tuning-resolve.js';
@@ -791,10 +792,9 @@ export function isGateSurgicalEditTurn(
 ): boolean {
   if (!prompt.includes('GATE_TARGETED_EDIT:')) return false;
   if (isScenarioFileRepairPrompt(prompt)) return false;
-  // Artifact-surface stage-1 directives repair through `write_artifact`
-  // (the drawer has no patch tool) — clamping that turn to the workspace
-  // patch tools would strand it.
-  if (prompt.includes('write_artifact')) return false;
+  // Artifact-surface stage-1 directives repair through the drawer's own
+  // writers — clamping that turn to the workspace patch tools would strand it.
+  if (ARTIFACT_WRITE_TOOLS.some((name) => prompt.includes(name))) return false;
   // Same escape for the note surface: a fileless gate is repaired with
   // `write_task_note`, which a patch-only clamp strips outright.
   if (prompt.includes('write_task_note')) return false;

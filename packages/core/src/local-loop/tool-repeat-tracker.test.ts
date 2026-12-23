@@ -33,6 +33,43 @@ describe('ToolRepeatTracker', () => {
     );
   });
 
+  it('lets a report be edited section by section, and stops an edit that keeps missing', () => {
+    const path = 'tasks/3/report.md';
+    const t = new ToolRepeatTracker();
+    for (let section = 1; section <= 8; section += 1) {
+      const args = { path, find: `## ${section}`, replace: `## Part ${section}` };
+      const r = t.recordCall('replace_in_artifact', args, `Edited ${path} (+1 −1).`);
+      expect(r.shouldAbort).toBe(false);
+    }
+    const missing = new ToolRepeatTracker();
+    const miss = (n: number) =>
+      missing.recordCall(
+        'replace_in_artifact',
+        { path, find: `guess ${n}`, replace: 'x' },
+        'ERROR: that text is not in the file.',
+      );
+    for (let n = 1; n <= 4; n += 1) miss(n);
+    expect(miss(5).shouldAbort).toBe(true);
+    const message = ToolRepeatTracker.buildAbortMessage({
+      providerLabel: 'mlx',
+      toolName: 'replace_in_artifact',
+      args: { path },
+      count: 5,
+    });
+    expect(message).toContain('write_artifact({ path, content })');
+    expect(message).not.toContain('write_file');
+  });
+
+  it('lets a calculation run again when its answer changed', () => {
+    const args = { code: "readCsv('oct.csv').length" };
+    const t = new ToolRepeatTracker();
+    for (let n = 1; n <= 6; n += 1)
+      expect(t.recordCall('calculate', args, `${n}`).shouldAbort).toBe(false);
+    const same = new ToolRepeatTracker();
+    for (let n = 1; n <= 4; n += 1) same.recordCall('calculate', args, '31');
+    expect(same.recordCall('calculate', args, '31').shouldAbort).toBe(true);
+  });
+
   it('lets a file be read back after each edit, and stops rereading an unchanged one', () => {
     const t = new ToolRepeatTracker();
     for (let edit = 1; edit <= 6; edit += 1) {

@@ -1,0 +1,68 @@
+{
+  "craftbookId": "lead-enrichment",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "leads_enriched.json",
+        "content": "[\n  {\n    \"lead_id\": \"L-101\",\n    \"name\": \"Dana Whitlock\",\n    \"email\": \"dana.whitlock@northgatefoods.example.com\",\n    \"phone\": \"614-555-0142\",\n    \"company\": \"Northgate Foods\",\n    \"title\": \"VP Operations\",\n    \"location\": \"Columbus, OH\",\n    \"scanned_on\": \"2026-12-08\",\n    \"wants_demo\": \"yes\",\n    \"company_domain\": \"northgatefoods.example.com\",\n    \"industry\": \"Food & Beverage\",\n    \"employee_band\": \"1000+\",\n    \"seniority\": \"Director\",\n    \"normalized_country\": \"US\",\n    \"lead_score\": 90,\n    \"missing_fields\": [],\n    \"merged_from\": [\"L-105\"]\n  },\n  {\n    \"lead_id\": \"L-102\",\n    \"name\": \"Marcus Ilves\",\n    \"email\": \"m.ilves@northgatefreight.example.com\",\n    \"phone\": \"419-555-0118\",\n    \"company\": \"Northgate Freight\",\n    \"title\": \"Director of Logistics\",\n    \"location\": \"Toledo, Ohio\",\n    \"scanned_on\": \"2026-12-08\",\n    \"wants_demo\": \"no\",\n    \"company_domain\": \"northgatefreight.example.com\",\n    \"industry\": \"Logistics\",\n    \"employee_band\": \"50-249\",\n    \"seniority\": \"Director\",\n    \"normalized_country\": \"US\",\n    \"lead_score\": 40,\n    \"missing_fields\": [],\n    \"merged_from\": []\n  },\n  {\n    \"lead_id\": \"L-103\",\n    \"name\": \"Priya Raman\",\n    \"email\": \"priya.raman@belcourt.example.com\",\n    \"phone\": \"514-555-0163\",\n    \"company\": \"Belcourt Cosmetics\",\n    \"title\": \"Director of Packaging\",\n    \"location\": \"Montreal, QC\",\n    \"scanned_on\": \"2026-12-08\",\n    \"wants_demo\": \"yes\",\n    \"company_domain\": \"belcourt.example.com\",\n    \"industry\": \"Personal Care\",\n    \"employee_band\": \"250-999\",\n    \"seniority\": \"Director\",\n    \"normalized_country\": \"CA\",\n    \"lead_score\": 80,\n    \"missing_fields\": [],\n    \"merged_from\": []\n  },\n  {\n    \"lead_id\": \"L-104\",\n    \"name\": \"Tunde Okafor\",\n    \"email\": \"tunde.okafor@mailhaven.example.com\",\n    \"phone\": \"\",\n    \"company\": \"Quillfeather Paper\",\n    \"title\": \"Owner\",\n    \"location\": \"Leeds, UK\",\n    \"scanned_on\": \"2026-12-08\",\n    \"wants_demo\": \"yes\",\n    \"company_domain\": \"\",\n    \"industry\": \"\",\n    \"employee_band\": \"\",\n    \"seniority\": \"Executive\",\n    \"normalized_country\": \"GB\",\n    \"lead_score\": 70,\n    \"missing_fields\": [\"company_domain\", \"industry\", \"employee_band\"],\n    \"merged_from\": []\n  },\n  {\n    \"lead_id\": \"L-106\",\n    \"name\": \"Sofia Brandt\",\n    \"email\": \"sofia.brandt@lindenhofpharma.example.com\",\n    \"phone\": \"\",\n    \"company\": \"Lindenhof Pharma\",\n    \"title\": \"Head of Procurement\",\n    \"location\": \"Basel, Switzerland\",\n    \"scanned_on\": \"2026-12-08\",\n    \"wants_demo\": \"no\",\n    \"company_domain\": \"lindenhofpharma.example.com\",\n    \"industry\": \"Pharmaceuticals\",\n    \"employee_band\": \"1000+\",\n    \"seniority\": \"Director\",\n    \"normalized_country\": \"CH\",\n    \"lead_score\": 60,\n    \"missing_fields\": [],\n    \"merged_from\": []\n  },\n  {\n    \"lead_id\": \"L-107\",\n    \"name\": \"Greg Palmer\",\n    \"email\": \"greg.palmer@tallowandpine.example.com\",\n    \"phone\": \"828-555-0109\",\n    \"company\": \"Tallow & Pine Candles\",\n    \"title\": \"Founder\",\n    \"location\": \"Asheville, NC\",\n    \"scanned_on\": \"2026-12-08\",\n    \"wants_demo\": \"yes\",\n    \"company_domain\": \"tallowandpine.example.com\",\n    \"industry\": \"\",\n    \"employee_band\": \"\",\n    \"seniority\": \"Executive\",\n    \"normalized_country\": \"US\",\n    \"lead_score\": 70,\n    \"missing_fields\": [\"industry\", \"employee_band\"],\n    \"merged_from\": []\n  },\n  {\n    \"lead_id\": \"L-108\",\n    \"name\": \"Hana Kim\",\n    \"email\": \"hana.kim@orbisbev.example.com\",\n    \"phone\": \"\",\n    \"company\": \"Orbis Beverages\",\n    \"title\": \"Packaging Engineer\",\n    \"location\": \"Georgetown\",\n    \"scanned_on\": \"2026-12-09\",\n    \"wants_demo\": \"yes\",\n    \"company_domain\": \"orbisbev.example.com\",\n    \"industry\": \"Food & Beverage\",\n    \"employee_band\": \"50-249\",\n    \"seniority\": \"Staff\",\n    \"normalized_country\": \"\",\n    \"lead_score\": 45,\n    \"missing_fields\": [\"normalized_country\"],\n    \"merged_from\": []\n  },\n  {\n    \"lead_id\": \"L-109\",\n    \"name\": \"Luis Ferrer\",\n    \"email\": \"luis.ferrer@solanafresh.example.com\",\n    \"phone\": \"+52 81 5555 0177\",\n    \"company\": \"Solana Fresh Produce\",\n    \"title\": \"Purchasing Manager\",\n    \"location\": \"Monterrey, Mexico\",\n    \"scanned_on\": \"2026-12-08\",\n    \"wants_demo\": \"yes\",\n    \"company_domain\": \"solanafresh.example.com\",\n    \"industry\": \"Food & Beverage\",\n    \"employee_band\": \"250-999\",\n    \"seniority\": \"Manager\",\n    \"normalized_country\": \"MX\",\n    \"lead_score\": 65,\n    \"missing_fields\": [],\n    \"merged_from\": [\"L-112\"]\n  },\n  {\n    \"lead_id\": \"L-110\",\n    \"name\": \"Priya Ramanathan\",\n    \"email\": \"priya.ramanathan@belcourt.example.com\",\n    \"phone\": \"\",\n    \"company\": \"Belcourt Cosmetics\",\n    \"title\": \"Packaging Buyer\",\n    \"location\": \"Laval, Quebec\",\n    \"scanned_on\": \"2026-12-09\",\n    \"wants_demo\": \"no\",\n    \"company_domain\": \"belcourt.example.com\",\n    \"industry\": \"Personal Care\",\n    \"employee_band\": \"250-999\",\n    \"seniority\": \"Staff\",\n    \"normalized_country\": \"CA\",\n    \"lead_score\": 25,\n    \"missing_fields\": [],\n    \"merged_from\": []\n  },\n  {\n    \"lead_id\": \"L-111\",\n    \"name\": \"Owen Castellano\",\n    \"email\": \"owen.castellano@ferncliffhome.example.com\",\n    \"phone\": \"416-555-0131\",\n    \"company\": \"Ferncliff Home\",\n    \"title\": \"Chief Supply Chain Officer\",\n    \"location\": \"Toronto, ON\",\n    \"scanned_on\": \"2026-12-09\",\n    \"wants_demo\": \"yes\",\n    \"company_domain\": \"ferncliffhome.example.com\",\n    \"industry\": \"Home Goods\",\n    \"employee_band\": \"\",\n    \"seniority\": \"Executive\",\n    \"normalized_country\": \"CA\",\n    \"lead_score\": 70,\n    \"missing_fields\": [\"employee_band\"],\n    \"merged_from\": []\n  }\n]\n"
+      }
+    ],
+    [
+      {
+        "path": "leads_enriched.json",
+        "content": "[\n{\"lead_id\":\"L-101\",\"lead_score\":90,\"name\":\"Dana Whitlock\",\"title\":\"VP Operations\",\"seniority\":\"Director\",\"company\":\"Northgate Foods\",\"company_domain\":\"northgatefoods.example.com\",\"industry\":\"Food & Beverage\",\"employee_band\":\"1000+\",\"email\":\"dana.whitlock@northgatefoods.example.com\",\"phone\":\"614-555-0142\",\"location\":\"Columbus, OH\",\"normalized_country\":\"US\",\"scanned_on\":\"2026-12-08\",\"wants_demo\":\"yes\",\"merged_from\":[\"L-105\"],\"missing_fields\":[]},\n{\"lead_id\":\"L-103\",\"lead_score\":80,\"name\":\"Priya Raman\",\"title\":\"Director of Packaging\",\"seniority\":\"Director\",\"company\":\"Belcourt Cosmetics\",\"company_domain\":\"belcourt.example.com\",\"industry\":\"Personal Care\",\"employee_band\":\"250-999\",\"email\":\"priya.raman@belcourt.example.com\",\"phone\":\"514-555-0163\",\"location\":\"Montreal, QC\",\"normalized_country\":\"CA\",\"scanned_on\":\"2026-12-08\",\"wants_demo\":\"yes\",\"merged_from\":[],\"missing_fields\":[]},\n{\"lead_id\":\"L-104\",\"lead_score\":70,\"name\":\"Tunde Okafor\",\"title\":\"Owner\",\"seniority\":\"Executive\",\"company\":\"Quillfeather Paper\",\"company_domain\":null,\"industry\":null,\"employee_band\":null,\"email\":\"tunde.okafor@mailhaven.example.com\",\"phone\":null,\"location\":\"Leeds, UK\",\"normalized_country\":\"GB\",\"scanned_on\":\"2026-12-08\",\"wants_demo\":\"yes\",\"merged_from\":[],\"missing_fields\":[\"employee_band\",\"industry\",\"company_domain\"]},\n{\"lead_id\":\"L-107\",\"lead_score\":70,\"name\":\"Greg Palmer\",\"title\":\"Founder\",\"seniority\":\"Executive\",\"company\":\"Tallow & Pine Candles\",\"company_domain\":\"tallowandpine.example.com\",\"industry\":null,\"employee_band\":null,\"email\":\"greg.palmer@tallowandpine.example.com\",\"phone\":\"828-555-0109\",\"location\":\"Asheville, NC\",\"normalized_country\":\"US\",\"scanned_on\":\"2026-12-08\",\"wants_demo\":\"yes\",\"merged_from\":[],\"missing_fields\":[\"employee_band\",\"industry\"]},\n{\"lead_id\":\"L-111\",\"lead_score\":70,\"name\":\"Owen Castellano\",\"title\":\"Chief Supply Chain Officer\",\"seniority\":\"Executive\",\"company\":\"Ferncliff Home\",\"company_domain\":\"ferncliffhome.example.com\",\"industry\":\"Home Goods\",\"employee_band\":null,\"email\":\"owen.castellano@ferncliffhome.example.com\",\"phone\":\"416-555-0131\",\"location\":\"Toronto, ON\",\"normalized_country\":\"CA\",\"scanned_on\":\"2026-12-09\",\"wants_demo\":\"yes\",\"merged_from\":[],\"missing_fields\":[\"employee_band\"]},\n{\"lead_id\":\"L-109\",\"lead_score\":65,\"name\":\"Luis Ferrer\",\"title\":\"Purchasing Manager\",\"seniority\":\"Manager\",\"company\":\"Solana Fresh Produce\",\"company_domain\":\"solanafresh.example.com\",\"industry\":\"Food & Beverage\",\"employee_band\":\"250-999\",\"email\":\"luis.ferrer@solanafresh.example.com\",\"phone\":\"+52 81 5555 0177\",\"location\":\"Monterrey, Mexico\",\"normalized_country\":\"MX\",\"scanned_on\":\"2026-12-08\",\"wants_demo\":\"yes\",\"merged_from\":[\"L-112\"],\"missing_fields\":[]},\n{\"lead_id\":\"L-106\",\"lead_score\":60,\"name\":\"Sofia Brandt\",\"title\":\"Head of Procurement\",\"seniority\":\"Director\",\"company\":\"Lindenhof Pharma\",\"company_domain\":\"lindenhofpharma.example.com\",\"industry\":\"Pharmaceuticals\",\"employee_band\":\"1000+\",\"email\":\"sofia.brandt@lindenhofpharma.example.com\",\"phone\":null,\"location\":\"Basel, Switzerland\",\"normalized_country\":\"CH\",\"scanned_on\":\"2026-12-08\",\"wants_demo\":\"no\",\"merged_from\":[],\"missing_fields\":[]},\n{\"lead_id\":\"L-108\",\"lead_score\":45,\"name\":\"Hana Kim\",\"title\":\"Packaging Engineer\",\"seniority\":\"Staff\",\"company\":\"Orbis Beverages\",\"company_domain\":\"orbisbev.example.com\",\"industry\":\"Food & Beverage\",\"employee_band\":\"50-249\",\"email\":\"hana.kim@orbisbev.example.com\",\"phone\":null,\"location\":\"Georgetown\",\"normalized_country\":null,\"scanned_on\":\"2026-12-09\",\"wants_demo\":\"yes\",\"merged_from\":[],\"missing_fields\":[\"normalized_country\"]},\n{\"lead_id\":\"L-102\",\"lead_score\":40,\"name\":\"Marcus Ilves\",\"title\":\"Director of Logistics\",\"seniority\":\"Director\",\"company\":\"Northgate Freight\",\"company_domain\":\"northgatefreight.example.com\",\"industry\":\"Logistics\",\"employee_band\":\"50-249\",\"email\":\"m.ilves@northgatefreight.example.com\",\"phone\":\"419-555-0118\",\"location\":\"Toledo, Ohio\",\"normalized_country\":\"US\",\"scanned_on\":\"2026-12-08\",\"wants_demo\":\"no\",\"merged_from\":[],\"missing_fields\":[]},\n{\"lead_id\":\"L-110\",\"lead_score\":25,\"name\":\"Priya Ramanathan\",\"title\":\"Packaging Buyer\",\"seniority\":\"Staff\",\"company\":\"Belcourt Cosmetics\",\"company_domain\":\"belcourt.example.com\",\"industry\":\"Personal Care\",\"employee_band\":\"250-999\",\"email\":\"priya.ramanathan@belcourt.example.com\",\"phone\":null,\"location\":\"Laval, Quebec\",\"normalized_country\":\"CA\",\"scanned_on\":\"2026-12-09\",\"wants_demo\":\"no\",\"merged_from\":[],\"missing_fields\":[]}\n]\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the directory's outdated 320 employees for Orbis instead of Renata's 180",
+      "path": "leads_enriched.json",
+      "find": "\"employee_band\": \"50-249\",\n    \"seniority\": \"Staff\"",
+      "replace": "\"employee_band\": \"250-999\",\n    \"seniority\": \"Staff\""
+    },
+    {
+      "note": "Rates Marcus Ilves by the old badge title",
+      "path": "leads_enriched.json",
+      "find": "\"employee_band\": \"50-249\",\n    \"seniority\": \"Director\"",
+      "replace": "\"employee_band\": \"50-249\",\n    \"seniority\": \"Manager\""
+    },
+    {
+      "note": "Takes the industry of the lookalike Tallow Pine Furniture for Tallow & Pine Candles",
+      "path": "leads_enriched.json",
+      "find": "\"company_domain\": \"tallowandpine.example.com\",\n    \"industry\": \"\"",
+      "replace": "\"company_domain\": \"tallowandpine.example.com\",\n    \"industry\": \"Home Goods\""
+    },
+    {
+      "note": "Guesses a country for Georgetown from the company's head office",
+      "path": "leads_enriched.json",
+      "find": "\"normalized_country\": \"\"",
+      "replace": "\"normalized_country\": \"US\""
+    },
+    {
+      "note": "Treats a personal mailbox provider as the company domain",
+      "path": "leads_enriched.json",
+      "find": "\"company_domain\": \"\"",
+      "replace": "\"company_domain\": \"mailhaven.example.com\""
+    },
+    {
+      "note": "Leaves the demo points out of Dana Whitlock's score because only the duplicate row said yes",
+      "path": "leads_enriched.json",
+      "find": "\"lead_score\": 90",
+      "replace": "\"lead_score\": 60"
+    },
+    {
+      "note": "Drops the phone number that only the duplicate row had",
+      "path": "leads_enriched.json",
+      "find": "\"phone\": \"614-555-0142\"",
+      "replace": "\"phone\": \"\""
+    },
+    {
+      "note": "Copies UK instead of the ISO code GB",
+      "path": "leads_enriched.json",
+      "find": "\"normalized_country\": \"GB\"",
+      "replace": "\"normalized_country\": \"UK\""
+    }
+  ]
+}

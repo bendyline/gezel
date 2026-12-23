@@ -30,6 +30,7 @@ import {
   type OutcomeTeammateSlug,
   ReadDocumentInputSchema,
   ReadTaskNotesInputSchema,
+  ReplaceInArtifactInputSchema,
   ReplaceInFileInputSchema,
   ReplaceLinesInputSchema,
   RunInstalledScriptInputSchema,
@@ -39,13 +40,17 @@ import {
   StartProjectInputSchema,
   StepBlueprintSchema,
   type SuggestWorkResult,
+  TOOL_CALL_DIFF_MAX_BYTES,
   type Task,
   UpdateProjectInputSchema,
   WriteArtifactInputSchema,
   WriteDocumentInputSchema,
   WriteFileInputSchema,
   WriteTaskNoteInputSchema,
+  computeReplaceInFile,
+  countLineChanges,
   craftbookInputParams,
+  editedText,
   fillProjectTypeParams,
   formatMediaClock,
   gezelNamesInUse,
@@ -60,6 +65,7 @@ import {
   projectTypesMentionedByBrief,
   renderSuggestWorkResult,
   routingRequestText,
+  singleHunkPatch,
   taskNoteBody,
 } from '@bendyline/gezel';
 /**
@@ -129,6 +135,7 @@ import {
   asyncHandoffReleaseInstruction,
   binaryDocumentWriteRefusalText,
   claimedMolenKind,
+  closingTaskNote,
   coerceDeliverableKind,
   composeCraftbookLaunch,
   craftbookCheckup,
@@ -179,6 +186,7 @@ import {
   taskOwnedPrefixes,
   taskPersonNoun,
   taskReadsArtifactAt,
+  taskResultLocation,
   taskScopedWriteDeniedMessage,
   taskStatusLead,
   uniqueStepId,
@@ -194,6 +202,7 @@ import {
   createTrustingFetch,
 } from '@bendyline/gezel-client/node';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { artifactNotFoundText } from './artifact-not-found.js';
 import {
@@ -203,8 +212,9 @@ import {
   normalizeAssigneeArg,
 } from './assignee-arg.js';
 import { extractPageElementsFromYaml, scorePageElementMatch } from './browser-page-elements.js';
+import { registerCalculationTools } from './calculation-tools.js';
 import { registerCameraTools } from './camera-tools.js';
-import { commandResultIsError } from './command-result.js';
+import { commandFailureHint, commandResultIsError } from './command-result.js';
 import {
   registerConnectorTools,
   registerEmailTools,
@@ -805,7 +815,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     const p = sessionTaskArtifactPath(target.path);
     if (p) {
       throw new Error(
-        `\`${p}\` is this task's working folder in the ARTIFACTS DRAWER, not the project workspace. Write it with \`write_artifact({ path: ${JSON.stringify(p)}, ... })\` and read it back with \`read_artifact\` — the workspace file tools cannot reach the drawer.`,
+        `\`${p}\` is this task's working folder in the ARTIFACTS DRAWER, not the project workspace. Write it with \`write_artifact({ path: ${JSON.stringify(p)}, ... })\`${toolIsAuthorizedForThisSession('replace_in_artifact') ? ', change part of it with `replace_in_artifact`,' : ''} and read it back with \`read_artifact\` — the workspace file tools cannot reach the drawer.`,
       );
     }
   }
@@ -869,6 +879,28 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
         ? draftEditApi(workspaceClient(target), diffpackId)
         : workspaceClient(target);
     return client.statProjectWorkspacePath(target.projectId, target.path);
+  }
+
+  /** When the file a finished task is known by last changed, or undefined when it cannot be read. */
+  async function deliverableChangedAt(task: Task): Promise<number | undefined> {
+    const where = taskResultLocation(task);
+    if (!where) return undefined;
+    try {
+      if (!where.artifact) {
+        const { mtime } = await api.statProjectWorkspacePath(task.projectId, where.path);
+        return mtime ? Date.parse(mtime) : undefined;
+      }
+      const slash = where.path.lastIndexOf('/');
+      const { files } = await api.listProjectArtifacts(
+        task.projectId,
+        slash > 0 ? where.path.slice(0, slash) : undefined,
+        false,
+        { stats: true },
+      );
+      return files.find((file) => file.name === where.path.slice(slash + 1))?.mtimeMs;
+    } catch {
+      return undefined;
+    }
   }
 
   async function writeWorkspaceFile(path: string, content: string) {
@@ -1697,6 +1729,16 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     unwrapApiError,
   };
   registerWorkspaceReadTools(crossDrawerReadDependencies);
+  registerCalculationTools({
+    server,
+    api,
+    projectId,
+    readWorkspaceFile,
+    normalizeArtifactPath,
+    isTaskArtifactPath: (path) => sessionTaskArtifactPath(path) !== null,
+    toolIsAuthorized: toolIsAuthorizedForThisSession,
+    unwrapApiError,
+  });
   server.tool(
     'stat',
     "Return metadata (kind, size, mtime) about a path in the project, or `missing` if it doesn't exist. Cheap existence probe before a write — use this to avoid accidentally overwriting a file. Mirrors Node's `fs.stat`.",
@@ -2412,10 +2454,10 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     }
     try {
       const check = await api.checkMolenDocument(projectId, content);
-      const fix =
-        drawer === 'workspace' && toolIsAuthorizedForThisSession('replace_in_file')
-          ? 'Fix these with replace_in_file, or write the whole document again.'
-          : `Fix these and write the whole document again with ${drawer === 'workspace' ? 'write_file' : 'write_artifact'}.`;
+      const editor = drawer === 'workspace' ? 'replace_in_file' : 'replace_in_artifact';
+      const fix = toolIsAuthorizedForThisSession(editor)
+        ? `Fix these with ${editor}, or write the whole document again.`
+        : `Fix these and write the whole document again with ${drawer === 'workspace' ? 'write_file' : 'write_artifact'}.`;
       return { text: `\n\n${molenCheckText(path, check, fix)}`, failed: !check.ok };
     } catch {
       return { text: '', failed: false };
@@ -2500,8 +2542,9 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       // A whole-file write into this task's folder can only mean the drawer
       // copy. Refusing it taught nothing: Qwen 3.8 27B repeated the same
       // write_file ten times past an error naming write_artifact, and the
-      // step paused (refactor-module, 2026-10-25). Edit tools keep the
-      // refusal, since the drawer has no partial-edit equivalent.
+      // step paused (refactor-module, 2026-10-25). `replace_in_file` reroutes
+      // the same way; the line and patch editors keep the refusal, since the
+      // drawer has no equivalent of either.
       const drawerPath = sessionTaskArtifactPath(path);
       if (drawerPath && toolIsAuthorizedForThisSession('write_artifact')) {
         const written = await writeArtifactToolCall({ path: drawerPath, content });
@@ -2755,6 +2798,10 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     async ({ path, find, replace, occurrence, partial }) => {
       const stale = await staleStepMutationResult();
       if (stale) return stale;
+      const edit = { find, replace, ...(occurrence !== undefined ? { occurrence } : {}) };
+      const drawerPath = sessionTaskArtifactPath(path);
+      const inDrawer = drawerPath && (await editArtifactInstead(drawerPath, edit));
+      if (inDrawer) return inDrawer;
       const scoped = await taskScopedWriteRefusal(path, 'workspace');
       if (scoped) return scoped;
       try {
@@ -2796,10 +2843,11 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
           },
         };
       } catch (err) {
-        return {
-          content: [{ type: 'text' as const, text: explainWriteFailure(err) }],
-          isError: true,
-        };
+        const message = explainWriteFailure(err);
+        const elsewhere = /not found|does not exist|ENOENT/i.test(message)
+          ? await editArtifactInstead(path, edit)
+          : null;
+        return elsewhere ?? { content: [{ type: 'text' as const, text: message }], isError: true };
       }
     },
   );
@@ -3370,6 +3418,8 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
         : `✗ ${label} failed (exit ${res.code})`;
     const parts: string[] = [heading];
     if (res.error) parts.push(`error: ${res.error}`);
+    const hint = commandFailureHint(res, toolIsAuthorizedForThisSession);
+    if (hint) parts.push(hint);
     if (res.stdout) {
       parts.push(`stdout${res.stdoutTruncated ? ' (truncated)' : ''}:`);
       parts.push(res.stdout.trimEnd());
@@ -4459,28 +4509,8 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     const value = jsonContent ?? rawContent;
     const content = typeof value === 'string' ? value : `${JSON.stringify(value, null, 2)}\n`;
     const clean = normalizeArtifactPath(path);
-    if (isReservedShadowArtifactPath(clean)) {
-      return {
-        content: [
-          {
-            type: 'text' as const,
-            text: "artifacts/shadow/ is gezel's derived shadow-file cache (converted documents, image descriptions, transcripts), regenerated automatically by indexing — anything written there would be overwritten or swept. Write your artifact elsewhere, e.g. at the artifacts root or under reports/.",
-          },
-        ],
-        isError: true,
-      };
-    }
-    if (isProtectedConnectorArtifactPath(clean)) {
-      return {
-        content: [
-          {
-            type: 'text' as const,
-            text: 'The artifacts/data directory contains read-only connector mirrors. Editing a synced record can cause permanent data loss because its cursor has already advanced. Write analysis elsewhere in artifacts, or use draft_connector_action to propose a source change for the user.',
-          },
-        ],
-        isError: true,
-      };
-    }
+    const reserved = reservedArtifactRefusal(clean);
+    if (reserved) return reserved;
     if (!force) {
       const redirected = await redirectExpectedDeliverableWriteToWorkspace(
         clean,
@@ -4572,6 +4602,41 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
         };
       }
     }
+    const suffix = await saveArtifactText(clean, content);
+    return {
+      content: [{ type: 'text' as const, text: `Wrote ${clean}${workspaceTwinNote}${suffix}` }],
+    };
+  }
+
+  /** The two parts of the drawer a gezel never writes: derived files and synced records. */
+  function reservedArtifactRefusal(clean: string) {
+    if (isReservedShadowArtifactPath(clean)) {
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: "artifacts/shadow/ is gezel's derived shadow-file cache (converted documents, image descriptions, transcripts), regenerated automatically by indexing — anything written there would be overwritten or swept. Write your artifact elsewhere, e.g. at the artifacts root or under reports/.",
+          },
+        ],
+        isError: true,
+      };
+    }
+    if (isProtectedConnectorArtifactPath(clean)) {
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: 'The artifacts/data directory contains read-only connector mirrors. Editing a synced record can cause permanent data loss because its cursor has already advanced. Write analysis elsewhere in artifacts, or use draft_connector_action to propose a source change for the user.',
+          },
+        ],
+        isError: true,
+      };
+    }
+    return null;
+  }
+
+  /** Save an artifact, and say what its own check and the step's gate make of it. */
+  async function saveArtifactText(clean: string, content: string): Promise<string> {
     // Artifacts may carry line-based data or gate verdicts even in Markdown.
     // Preserve the submitted bytes; prose normalization can change their meaning.
     await api.writeProjectArtifact(projectId, clean, content, {
@@ -4585,17 +4650,115 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       sessionTaskRef && sessionStepId && !molen.failed
         ? artifactCompletionHint(sessionStepCompletion, {
             checkedByStep: sessionStepCheckedArtifacts.includes(clean),
+            editable: toolIsAuthorizedForThisSession('replace_in_artifact'),
           })
         : '';
+    return `${molen.text}${completionHint}`;
+  }
+
+  type TextReplacement = { find: string; replace: string; occurrence?: number | 'all' };
+
+  /**
+   * Change part of a saved artifact. A report revised after a review used to
+   * be sent again whole, minutes of output for a two-line fix (2026-12-22).
+   */
+  async function replaceInArtifactToolCall({
+    path,
+    ...edit
+  }: TextReplacement & { path: string }): Promise<CallToolResult> {
+    const stale = await staleStepMutationResult();
+    if (stale) return stale;
+    const binary = rasterImageWriteRefusal(path) ?? binaryDocumentWriteRefusal(path, 'artifacts');
+    if (binary) return binary;
+    const scoped = await taskScopedWriteRefusal(path, 'artifacts');
+    if (scoped) return scoped;
+    const clean = normalizeArtifactPath(path);
+    const reserved = reservedArtifactRefusal(clean);
+    if (reserved) return reserved;
+    const saved = await api.readProjectArtifactSlice(projectId, clean);
+    if (saved.kind !== 'found' || saved.fuzzy) {
+      const inWorkspace =
+        toolIsAuthorizedForThisSession('replace_in_file') &&
+        (await workspaceCollisionForArtifactPath(clean))?.kind === 'file';
+      return errorResult(
+        inWorkspace
+          ? `${clean} is a project file, not an artifact. Edit it with replace_in_file.`
+          : `${artifactNotFoundText(clean, toolIsAuthorizedForThisSession('list_artifacts'))} To create it, use write_artifact.`,
+      );
+    }
+    const before = saved.content;
+    let after: string;
+    try {
+      after = computeReplaceInFile(before, { tool: 'replace_in_artifact', path: clean, ...edit });
+    } catch (err) {
+      return errorResult(err instanceof Error ? err.message : String(err));
+    }
+    const syntax = await validateSource(clean, after);
+    if (syntax && !syntax.ok) {
+      return errorResult(
+        `${syntax.message}\n\nThe edit was not saved, so ${clean} is as it was before it.`,
+      );
+    }
+    if (clean.toLowerCase().endsWith('.json')) {
+      try {
+        JSON.parse(after);
+      } catch (err) {
+        return errorResult(
+          `The edit would leave ${clean} as invalid JSON (${err instanceof Error ? err.message : String(err)}), so it was not saved. Make one edit that leaves the whole file valid.`,
+        );
+      }
+    }
+    const suffix = await saveArtifactText(clean, after);
+    const change = countLineChanges(before, after);
+    const patch = singleHunkPatch(clean, before, after);
+    const diffTruncated = Buffer.byteLength(patch, 'utf8') > TOOL_CALL_DIFF_MAX_BYTES;
     return {
-      content: [
-        {
-          type: 'text' as const,
-          text: `Wrote ${clean}${workspaceTwinNote}${molen.text}${completionHint}`,
-        },
-      ],
+      content: [{ type: 'text' as const, text: `${editedText(clean, change)}${suffix}` }],
+      structuredContent: {
+        diff: diffTruncated ? patch.slice(0, TOOL_CALL_DIFF_MAX_BYTES) : patch,
+        ...change,
+        ...(diffTruncated ? { diffTruncated: true } : {}),
+      },
     };
   }
+
+  /**
+   * The same edit in the artifacts drawer, when that is where the file is.
+   * Null when it is not there or this session may not write the drawer, which
+   * leaves the workspace tool's own error to stand.
+   */
+  async function editArtifactInstead(
+    path: string,
+    edit: TextReplacement,
+  ): Promise<CallToolResult | null> {
+    if (
+      !toolIsAuthorizedForThisSession('replace_in_artifact') &&
+      !toolIsAuthorizedForThisSession('write_artifact')
+    ) {
+      return null;
+    }
+    const clean = normalizeArtifactPath(path);
+    const saved = await api
+      .readProjectArtifactSlice(projectId, clean, { head: 0 })
+      .catch(() => null);
+    if (saved?.kind !== 'found' || saved.fuzzy) return null;
+    const edited = await replaceInArtifactToolCall({ path: clean, ...edit });
+    const notice = `[Rerouted replace_in_file → replace_in_artifact]\n${JSON.stringify(clean)} is in the artifacts drawer, not the project folder, so the edit was made there.`;
+    return { ...edited, content: [{ type: 'text' as const, text: notice }, ...edited.content] };
+  }
+
+  server.tool(
+    'replace_in_artifact',
+    GEZEL_TOOL_DESCRIPTIONS.replace_in_artifact,
+    ReplaceInArtifactInputSchema.shape,
+    ({ path, find, replace, occurrence }) =>
+      replaceInArtifactToolCall({
+        path,
+        find,
+        replace,
+        ...(occurrence !== undefined ? { occurrence } : {}),
+      }),
+  );
 
   server.tool(
     'run_playwright_script',
@@ -10606,12 +10769,11 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       // what the person should read as the reply (advanceTaskStepText).
       const closingNote =
         task.status === 'complete'
-          ? (await api.listTaskNotes(parsed.projectId, parsed.num, stepId).catch(() => null))?.notes
-              .filter(
-                (note) =>
-                  note.author.kind === 'gezel' && (!gezelId || note.author.gezelId === gezelId),
-              )
-              .at(-1)?.text
+          ? closingTaskNote(
+              (await api.listTaskNotes(parsed.projectId, parsed.num, stepId).catch(() => null))
+                ?.notes ?? [],
+              { gezelId, deliverableChangedAt: await deliverableChangedAt(task) },
+            )
           : undefined;
       const text = advanceTaskStepText(ref, stepId, task, closingNote ? { closingNote } : {});
       return okResult(

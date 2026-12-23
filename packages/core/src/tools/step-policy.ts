@@ -1,7 +1,13 @@
 import { outputMediaForStep } from '../craftbook-output-media.js';
 import { expandToolsetGroups } from './access.js';
-import { ARTIFACT_READ_TOOLS } from './step-kit.js';
+import { ARTIFACT_READ_TOOLS, ARTIFACT_WRITE_TOOLS } from './step-kit.js';
 const SHARED_DOCUMENT_MUTATION_TOOLS: readonly string[] = ['write_document', 'delete_document'];
+
+/** Whether a step's policy leaves it a way to change part of a saved artifact. */
+export function stepEditsArtifacts(step: Parameters<typeof outputMediaForStep>[0]): boolean {
+  const editor = 'replace_in_artifact';
+  return applyStepToolPolicy(new Set([editor]), step)?.has(editor) === true;
+}
 
 /**
  * Apply the active step's authored JSON policy as a hard, subtractive
@@ -43,6 +49,8 @@ export function applyStepToolPolicy(
     }
   }
   for (const name of disabledTools) next.delete(name);
+  // An edit is a write: a step denied the one is denied the other.
+  if (disabledTools.includes('write_artifact')) next.delete('replace_in_artifact');
   if (exactAllowedTools) {
     const ceiling = new Set(exactAllowedTools);
     for (const name of next) if (!ceiling.has(name)) next.delete(name);
@@ -57,7 +65,7 @@ export function applyStepToolPolicy(
       next.delete('derive_file');
     };
     const stripArtifact = (): void => {
-      next.delete('write_artifact');
+      for (const name of ARTIFACT_WRITE_TOOLS) next.delete(name);
     };
     const stripTaskNote = (): void => {
       next.delete('write_task_note');

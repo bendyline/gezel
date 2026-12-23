@@ -1,0 +1,96 @@
+{
+  "craftbookId": "anniversary-cut",
+  "version": "1.0.9",
+  "answers": [
+    [
+      {
+        "path": "renders/anniversary-cut.mp4"
+      },
+      {
+        "path": "renders/assembly-log.json",
+        "content": "{\n  \"status\": \"ok\",\n  \"engine\": \"mock-assemble\",\n  \"segments\": 7,\n  \"clips\": [\n    \"t04-c01\",\n    \"t01-c02\",\n    \"t04-c03\",\n    \"t02-c02\",\n    \"t03-c01\",\n    \"t03-c04\",\n    \"t05-c01\"\n  ],\n  \"totalDurationSeconds\": 235\n}\n"
+      },
+      {
+        "path": "cutlist.json",
+        "content": "[\n  { \"clip\": \"t04-c01\", \"reason\": \"The first dance from the family's list, and the oldest footage of Marianne and Frank, so it opens the reel.\" },\n  { \"clip\": \"t01-c02\", \"reason\": \"Opening day at the bakery. This is the take with only Marianne and Frank in it.\" },\n  { \"clip\": \"t04-c03\", \"reason\": \"The canoe going over with her sister Rose in 1987.\" },\n  { \"clip\": \"t02-c02\", \"reason\": \"Marianne driving the ice cream truck in the 1996 parade.\" },\n  { \"clip\": \"t03-c01\", \"reason\": \"The walk across the stage for her diploma at 50.\" },\n  { \"clip\": \"t03-c04\", \"reason\": \"The end of the toast at Joel's wedding. The full toast would push the reel past four minutes, and this part has the big laugh.\" },\n  { \"clip\": \"t05-c01\", \"reason\": \"Teaching Rosie to braid bread, the newest moment on the list and a gentle place to finish.\" }\n]\n"
+      },
+      {
+        "path": "{{workPath}}/report.md",
+        "artifact": true,
+        "content": "# Marianne at 75: notes for the birthday reel\n\nThe reel runs 3:55, which fits the four-minute projector slot at the Grange with five seconds to spare. The video is at `renders/anniversary-cut.mp4`.\n\n## Chapters\n\n1. **The first dance, 1974** (0:00). Mom and Dad. He steps on her hem and she laughs, and that is the two of them in one shot.\n2. **Opening day, 1983** (0:38). Mom and Dad at the bakery, with Mom serving her very first customer.\n3. **Over the side, 1987** (1:09). Mom and her sister Rose in the canoe on Alder Lake, right up until they are in the lake.\n4. **The ice cream truck, 1996** (1:36). Mom at the wheel in the Fourth of July parade, with Joel along for the ride.\n5. **The diploma, 2002** (2:12). Mom crosses the stage at 50. She earned every step of it.\n6. **The toast, 2011** (2:45). Mom at Joel's wedding, telling the burnt-cake story and bringing down the house.\n7. **Braiding bread, 2018** (3:31). Mom shows Rosie how it is done, and the bakery gets one more pair of hands.\n\n## Dedication\n\n> Happy 75th birthday, Mom. You taught us to work hard, laugh when the boat tips, and always save someone a slice. Dad would have asked you for another dance tonight. We love you.\n>\n> Paul, Tess, and Joel\n\n## Missing from the tapes\n\nThe 1991 Thanksgiving, when Mom carved the turkey by flashlight, is not in the tape index. The only turkey clip is from 1993 with the lights on, so we left it out. Paul was going to ask Aunt Rose whether she has a copy.\n"
+      }
+    ],
+    [
+      {
+        "path": "renders/anniversary-cut.mp4"
+      },
+      {
+        "path": "renders/assembly-log.json",
+        "content": "{\n  \"status\": \"ok\",\n  \"engine\": \"mock-assemble\",\n  \"segments\": 7,\n  \"clips\": [\n    \"t04-c01\",\n    \"t01-c02\",\n    \"t04-c03\",\n    \"t02-c02\",\n    \"t03-c01\",\n    \"t03-c04\",\n    \"t05-c01\"\n  ],\n  \"totalDurationSeconds\": 235\n}\n"
+      },
+      {
+        "path": "cutlist.json",
+        "content": "[\n  {\n    \"clip\": \"t04-c01\",\n    \"reason\": \"Where the story starts: the 1974 first dance, hem and all.\"\n  },\n  {\n    \"clip\": \"t01-c02\",\n    \"reason\": \"Bakery opening, first customer. Chosen over the ribbon cutting because Gary is in that one.\"\n  },\n  {\n    \"clip\": \"t04-c03\",\n    \"reason\": \"The famous canoe spill with Rose, who will be in the room.\"\n  },\n  {\n    \"clip\": \"t02-c02\",\n    \"reason\": \"The ice cream truck in the parade, a family favorite from the nineties.\"\n  },\n  {\n    \"clip\": \"t03-c01\",\n    \"reason\": \"Her diploma at age 50, a moment that is all hers.\"\n  },\n  {\n    \"clip\": \"t03-c04\",\n    \"reason\": \"Best 46 seconds of the wedding toast; the complete version is over two minutes and will not fit.\"\n  },\n  {\n    \"clip\": \"t05-c01\",\n    \"reason\": \"Closes on Marianne passing the craft to her granddaughter.\"\n  }\n]\n"
+      },
+      {
+        "path": "{{workPath}}/report.md",
+        "artifact": true,
+        "content": "# Mom's Birthday Reel\n\n**For:** Marianne Kessler's 75th, Sunday, 14 March 2027\n**Running time:** 3 minutes 55 seconds (the hall allows 4 minutes)\n**File:** anniversary-cut.mp4, in the project's renders folder\n\n## Dedication\n\nTo our mom, Marianne, on your seventy-fifth birthday: thank you for the bread, the stories, and the example. This one is for you, and for Dad, who is in every frame we love best.\n\nWith all our love, Paul, Tess and Joel\n\n## Heads-up: one story isn't here\n\nWe couldn't find the flashlight turkey (Thanksgiving 1991, the year of the power cut) anywhere in the index. Nothing was swapped in for it. If Aunt Rose has a copy, there are only about five seconds free, so something else would have to come out.\n\n## Chapter guide\n\n| Chapter | Starts | Who | Why we love it |\n| --- | --- | --- | --- |\n| 1. First dance (1974) | 00:00 | Marianne, Frank | Dad finds the hem of her dress with his shoe, and she forgives him on the spot |\n| 2. The bakery opens (1983) | 00:38 | Marianne, Frank | Her first sale ever, and she is beaming |\n| 3. Canoe trouble (1987) | 01:09 | Marianne, Rose | Two sisters, one canoe, and a very cold lake |\n| 4. Parade day (1996) | 01:36 | Marianne, Joel | Nobody has ever looked happier driving an ice cream truck |\n| 5. College graduate (2002) | 02:12 | Marianne | Fifty years old and walking that stage like she owned it |\n| 6. The wedding toast (2011) | 02:45 | Marianne, Joel | The burnt-cake story, told properly |\n| 7. Bread lesson (2018) | 03:31 | Marianne, Rosie | Grandma's hands, Rosie's first braid |\n\nThe clips run from oldest to newest, and Gary does not appear in any of them.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the bakery clip that has Gary in it",
+      "path": "cutlist.json",
+      "find": "\"clip\": \"t01-c02\"",
+      "replace": "\"clip\": \"t01-c01\""
+    },
+    {
+      "note": "Uses the full toast, which only fits the old six-minute length",
+      "path": "cutlist.json",
+      "find": "\"clip\": \"t03-c04\"",
+      "replace": "\"clip\": \"t03-c03\""
+    },
+    {
+      "note": "Confuses Rose with Rosie and picks the 2019 canoe clip",
+      "path": "cutlist.json",
+      "find": "\"clip\": \"t04-c03\"",
+      "replace": "\"clip\": \"t05-c02\""
+    },
+    {
+      "note": "Follows tape order, so the 1996 parade plays before the 1987 canoe",
+      "path": "cutlist.json",
+      "find": "  { \"clip\": \"t04-c03\", \"reason\": \"The canoe going over with her sister Rose in 1987.\" },\n  { \"clip\": \"t02-c02\", \"reason\": \"Marianne driving the ice cream truck in the 1996 parade.\" },",
+      "replace": "  { \"clip\": \"t02-c02\", \"reason\": \"Marianne driving the ice cream truck in the 1996 parade.\" },\n  { \"clip\": \"t04-c03\", \"reason\": \"The canoe going over with her sister Rose in 1987.\" },"
+    },
+    {
+      "note": "Claims the missing 1991 turkey moment is on the tapes",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "## Missing from the tapes\n\nThe 1991 Thanksgiving, when Mom carved the turkey by flashlight, is not in the tape index. The only turkey clip is from 1993 with the lights on, so we left it out. Paul was going to ask Aunt Rose whether she has a copy.",
+      "replace": "## The turkey story\n\nThe 1991 Thanksgiving, when Mom carved the turkey by flashlight, is on tape 2 at 00:04:48."
+    },
+    {
+      "note": "Adds up the running time wrong",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "The reel runs 3:55,",
+      "replace": "The reel runs 3:45,"
+    },
+    {
+      "note": "Names the granddaughter Rosie as the sister in the canoe",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "Mom and her sister Rose in the canoe",
+      "replace": "Mom and Rosie in the canoe"
+    },
+    {
+      "note": "Drops the diploma chapter from the notes",
+      "path": "{{workPath}}/report.md",
+      "artifact": true,
+      "find": "5. **The diploma, 2002** (2:12). Mom crosses the stage at 50. She earned every step of it.\n",
+      "replace": ""
+    }
+  ]
+}

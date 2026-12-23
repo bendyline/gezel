@@ -117,11 +117,21 @@ export function findFlexibleMatch(haystack: string, needle: string): FlexibleMat
  * require an explicit 1-based index or `'all'`. Deliberately strict —
  * silently editing a different match than the model intended is the failure
  * mode this avoids.
+ *
+ * `replace_in_artifact` is the same edit in the artifacts drawer, which has
+ * no line editor, so `tool` keeps an error from naming one.
  */
 export function computeReplaceInFile(
   oldContent: string,
-  args: { path: string; find: string; replace: string; occurrence?: number | 'all' },
+  args: {
+    path: string;
+    find: string;
+    replace: string;
+    occurrence?: number | 'all';
+    tool?: 'replace_in_file' | 'replace_in_artifact';
+  },
 ): string {
+  const tool = args.tool ?? 'replace_in_file';
   const matches = findAllOccurrences(oldContent, args.find);
   const notFound = () =>
     new WorkspaceEditError(
@@ -158,7 +168,7 @@ export function computeReplaceInFile(
     const flexible = findFlexibleMatch(oldContent, args.find);
     if (flexible.kind === 'ambiguous') {
       throw new WorkspaceEditError(
-        `pattern matches ${flexible.count} places in ${args.path} (ignoring whitespace); add more surrounding lines to \`find\` so it is unique, or use \`replace_lines\`.`,
+        `pattern matches ${flexible.count} places in ${args.path} (ignoring whitespace); add more surrounding lines to \`find\` so it is unique${tool === 'replace_in_file' ? ', or use `replace_lines`' : ''}.`,
         'ambiguous-match',
       );
     }
@@ -169,11 +179,44 @@ export function computeReplaceInFile(
 
   if (newContent === oldContent) {
     throw new WorkspaceEditError(
-      `replace_in_file is a no-op on ${args.path} — \`find\` and \`replace\` produced identical content.`,
+      `${tool} is a no-op on ${args.path} — \`find\` and \`replace\` produced identical content.`,
       'identity-edit',
     );
   }
   return newContent;
+}
+
+/**
+ * A unified diff with one hunk, from the first line that changed to the last.
+ * A find-and-replace changes one place, so that is the diff; replacing every
+ * match gives one hunk that covers them all.
+ */
+export function singleHunkPatch(path: string, before: string, after: string, context = 3): string {
+  const a = before.split('\n');
+  const b = after.split('\n');
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  if (start === endA && start === endB) return '';
+  const from = Math.max(0, start - context);
+  const lead = a.slice(from, start);
+  const tail = a.slice(endA, endA + context);
+  const count = (changed: number) => lead.length + changed + tail.length;
+  return [
+    `--- ${path}`,
+    `+++ ${path}`,
+    `@@ -${from + 1},${count(endA - start)} +${from + 1},${count(endB - start)} @@`,
+    ...lead.map((line) => ` ${line}`),
+    ...a.slice(start, endA).map((line) => `-${line}`),
+    ...b.slice(start, endB).map((line) => `+${line}`),
+    ...tail.map((line) => ` ${line}`),
+    '',
+  ].join('\n');
 }
 
 /**

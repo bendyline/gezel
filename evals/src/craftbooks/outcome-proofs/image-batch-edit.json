@@ -1,0 +1,78 @@
+{
+  "craftbookId": "image-batch-edit",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "out/cold-shelf-web.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"450\" viewBox=\"0 0 400 250\">\n  <rect x=\"0\" y=\"0\" width=\"400\" height=\"250\" fill=\"#FFFFFF\"/>\n  <rect x=\"0\" y=\"0\" width=\"400\" height=\"70\" fill=\"#1B5E8C\"/>\n  <text x=\"20\" y=\"46\" font-family=\"Arial, sans-serif\" font-size=\"30\" fill=\"#FFFFFF\">Cold shelf</text>\n  <text x=\"20\" y=\"120\" font-family=\"Arial, sans-serif\" font-size=\"20\" fill=\"#333333\">Milk, eggs, yogurt</text>\n  <circle cx=\"34\" cy=\"200\" r=\"14\" fill=\"#2E7D32\"/>\n  <text x=\"60\" y=\"207\" font-family=\"Arial, sans-serif\" font-size=\"18\" fill=\"#333333\">Vegetarian</text>\n</svg>\n"
+      },
+      {
+        "path": "out/dry-shelf-web.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"540\" viewBox=\"0 0 400 300\">\n  <rect x=\"0\" y=\"0\" width=\"400\" height=\"300\" style=\"fill:#FFFFFF\"/>\n  <rect x=\"0\" y=\"0\" width=\"400\" height=\"80\" style=\"fill:#1B5E8C\"/>\n  <text x=\"20\" y=\"52\" font-family=\"Arial, sans-serif\" font-size=\"32\" style=\"fill:#FFFFFF\">Dry shelf</text>\n  <text x=\"20\" y=\"135\" font-family=\"Arial, sans-serif\" font-size=\"20\" style=\"fill:#333333\">Rice, beans, pasta</text>\n  <circle cx=\"34\" cy=\"250\" r=\"14\" style=\"fill:#2E7D32\"/>\n  <text x=\"60\" y=\"257\" font-family=\"Arial, sans-serif\" font-size=\"18\" style=\"fill:#333333\">Vegetarian</text>\n</svg>\n"
+      },
+      {
+        "path": "out/dry-shelf-kids-web.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720\" height=\"360\" viewBox=\"0 0 400 200\">\n  <rect x=\"3\" y=\"3\" width=\"394\" height=\"194\" fill=\"#FFFFFF\" stroke=\"#1B5E8C\" stroke-width=\"6\"/>\n  <rect x=\"0\" y=\"0\" width=\"400\" height=\"60\" fill=\"#1B5E8C\"/>\n  <text x=\"20\" y=\"40\" font-family=\"Arial, sans-serif\" font-size=\"26\" fill=\"#FFFFFF\">Snacks for kids</text>\n  <g font-family=\"Arial, sans-serif\" font-size=\"20\" fill=\"#333333\">\n    <text x=\"20\" y=\"110\">Crackers, raisins, oat bars</text>\n    <text x=\"20\" y=\"150\">Two per child, please</text>\n  </g>\n</svg>\n"
+      }
+    ],
+    [
+      {
+        "path": "out/cold-shelf-web.svg",
+        "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Web copy of source/cold-shelf.svg: 720 px wide, old green replaced with blue -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720px\" height=\"450px\" viewBox=\"0 0 720 450\">\n  <title>Cold shelf</title>\n  <g transform=\"scale(1.8)\" font-family=\"Arial, sans-serif\">\n    <rect width=\"400\" height=\"250\" fill=\"#fff\"/>\n    <rect width=\"400\" height=\"70\" fill=\"#1b5e8c\"/>\n    <text x=\"20\" y=\"46\" font-size=\"30\" fill=\"#fff\">Cold shelf</text>\n    <text x=\"20\" y=\"120\" font-size=\"20\" fill=\"#333\">Milk, eggs, yogurt</text>\n    <circle cx=\"34\" cy=\"200\" r=\"14\" fill=\"#2e7d32\"/>\n    <text x=\"60\" y=\"207\" font-size=\"18\" fill=\"#333\">Vegetarian</text>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "out/dry-shelf-web.svg",
+        "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Web copy of source/dry-shelf.svg: 720 px wide, old green replaced with blue -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720px\" height=\"540px\" viewBox=\"0 0 720 540\">\n  <title>Dry shelf</title>\n  <g transform=\"scale(1.8)\" font-family=\"Arial, sans-serif\">\n    <rect width=\"400\" height=\"300\" style=\"fill: #fff\"/>\n    <rect width=\"400\" height=\"80\" style=\"fill: rgb(27, 94, 140)\"/>\n    <text x=\"20\" y=\"52\" font-size=\"32\" style=\"fill: #fff\">Dry shelf</text>\n    <text x=\"20\" y=\"135\" font-size=\"20\" style=\"fill: #333\">Rice, beans, pasta</text>\n    <circle cx=\"34\" cy=\"250\" r=\"14\" style=\"fill: #2e7d32\"/>\n    <text x=\"60\" y=\"257\" font-size=\"18\" style=\"fill: #333\">Vegetarian</text>\n  </g>\n</svg>\n"
+      },
+      {
+        "path": "out/dry-shelf-kids-web.svg",
+        "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- Web copy of source/dry-shelf-kids.svg: 720 px wide, old green replaced with blue -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"720px\" height=\"360px\" viewBox=\"0 0 720 360\">\n  <title>Snacks for kids</title>\n  <g transform=\"scale(1.8)\" font-family=\"Arial, sans-serif\">\n    <rect x=\"3\" y=\"3\" width=\"394\" height=\"194\" fill=\"#fff\" stroke=\"#1b5e8c\" stroke-width=\"6\"/>\n    <rect width=\"400\" height=\"60\" fill=\"#1b5e8c\"/>\n    <text x=\"20\" y=\"40\" font-size=\"26\" fill=\"#fff\">Snacks for kids</text>\n    <text x=\"20\" y=\"110\" font-size=\"20\" fill=\"#333\">Crackers, raisins, oat bars</text>\n    <text x=\"20\" y=\"150\" font-size=\"20\" fill=\"#333\">Two per child, please</text>\n  </g>\n</svg>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the teal from the first email instead of the blue that replaced it",
+      "path": "out/cold-shelf-web.svg",
+      "find": "height=\"70\" fill=\"#1B5E8C\"",
+      "replace": "height=\"70\" fill=\"#0B7A75\""
+    },
+    {
+      "note": "Uses the old 600 width",
+      "path": "out/cold-shelf-web.svg",
+      "find": "width=\"720\" height=\"450\"",
+      "replace": "width=\"600\" height=\"375\""
+    },
+    {
+      "note": "Recolors the vegetarian dot, mistaking its green for the brand green",
+      "path": "out/cold-shelf-web.svg",
+      "find": "r=\"14\" fill=\"#2E7D32\"",
+      "replace": "r=\"14\" fill=\"#1B5E8C\""
+    },
+    {
+      "note": "Enlarges the canvas of the sign that had no viewBox without scaling its artwork",
+      "path": "out/dry-shelf-web.svg",
+      "find": " viewBox=\"0 0 400 300\"",
+      "replace": ""
+    },
+    {
+      "note": "Misses the old green because this file writes it as rgb()",
+      "path": "out/dry-shelf-web.svg",
+      "find": "fill:#1B5E8C",
+      "replace": "fill:rgb(47,125,79)"
+    },
+    {
+      "note": "Gives the kids sign the cold sign's height instead of working out its own",
+      "path": "out/dry-shelf-kids-web.svg",
+      "find": "width=\"720\" height=\"360\"",
+      "replace": "width=\"720\" height=\"450\""
+    },
+    {
+      "note": "Changes the header but leaves the border in the old green",
+      "path": "out/dry-shelf-kids-web.svg",
+      "find": "stroke=\"#1B5E8C\"",
+      "replace": "stroke=\"#2f7d4f\""
+    }
+  ]
+}

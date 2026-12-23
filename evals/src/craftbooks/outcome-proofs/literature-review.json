@@ -1,0 +1,78 @@
+{
+  "craftbookId": "literature-review",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/review.md",
+        "artifact": true,
+        "content": "# Planned naps for hospital nurses on the night shift: a literature review\n\n## Introduction\n\nThis review asks what the research says about giving hospital nurses a planned nap during the night shift. It was written for the nursing practice council, which is deciding whether to run a pilot.\n\nWe included peer-reviewed studies of hospital nurses, published in 2012 or later, that looked at planned naps taken during a night shift. Any study design qualified. Of the nine papers supplied, seven met these criteria. We left out a 2017 paper by Pruett and Holm because the journal retracted it, and a 2019 trial by Vance and Iqbal because it studied ambulance dispatchers. We worked from database records and the library's notices, not the full papers.\n\n### Included studies\n\n| Study | Design | Nurses analyzed | Nap length |\n|---|---|---|---|\n| Marchetti and Osei 2014 [1] | Before-and-after, no control group | 72 | 40 min |\n| Okafor and Brandt 2016 [2] | Cluster randomized trial, one hospital | 214 | 30 min |\n| Lindqvist 2018 [3] | Randomized crossover trial | 46 | 20 min |\n| Haddad et al. 2020 [4] | Interviews, three hospitals | 29 | Varied by ward |\n| Lindquist and Moreau 2021 [5] | Randomized crossover trial | 38 | 60 min |\n| Reyes and Amundsen 2022 [6] | Cohort study, one hospital | 118 | Not recorded |\n| Tanaka et al. 2023 [7] | Cluster randomized trial, five hospitals | 326 | 30 min |\n\nTogether the seven studies analyzed 843 nurses.\n\n## Theme 1: Alertness and grogginess\n\n**What is established.** Naps make nurses more alert late in the shift. Two randomized crossover trials agree on this even though their naps were very different in length. With the brief nap, attention lapses at 6 a.m. averaged 3.8, against 6.1 on nights without one [3]. With the longer nap they averaged 3.1 against 6.4 [5]. An earlier ward study points the same way: mean sleepiness fell from 6.8 to 5.2 on a 9-point scale [1]. That result is weaker evidence, because there was no control group and the wards gained an extra aide at the same time.\n\n**Where the studies differ.** They part ways on the cost of waking. Lindqvist found no measurable grogginess 10 minutes after the brief nap [3], while Lindquist and Moreau found slower reactions for 35 minutes after the longer one [5]. Nap length is the likely reason, but no study compared the two lengths directly. Both trials were small, and Lindqvist tested nurses in a quiet room rather than on the ward.\n\n## Theme 2: Safety for patients and nurses\n\n**What is established.** Less than we would like. Two large trials tested the same 30-minute nap against usual breaks, and they do not agree.\n\n**Where the studies differ.** In Okafor and Brandt's trial, medication errors fell by 13% (95% CI 2% to 23%), using the figure from the journal's 2017 correction [2]. Tanaka and colleagues found no significant difference (rate ratio 0.97, 95% CI 0.84 to 1.12) [7].\n\nThe best available explanation is whether the naps happened. Okafor and Brandt provided a relief nurse, and 81% of planned naps were taken [2]. Tanaka's wards had no dedicated cover, and only 54% were taken, which the authors think may have diluted any effect [7]. This is plausible but unproven, since neither trial set out to test relief cover. The intervals also overlap, so a small benefit is consistent with both.\n\nOutside the hospital, 22% of regular nappers reported drowsy driving on the way home, compared with 35% of other nurses [6]. The nurses chose whether to nap, so the two groups may have differed in other ways. This is an association, not proof.\n\n## Theme 3: Making naps workable\n\n**What is established.** Cover matters. Nurses interviewed at three hospitals named three barriers: nobody to watch their patients, guilt toward colleagues, and no suitable room. Those with relief cover described naps as normal and useful [4]. The uptake figures in the two large trials fit that account [2, 7].\n\n**Where the studies differ.** We found no direct disagreement here, but the evidence is thin. The interviews explain why naps get skipped; they cannot show how often, or which fix works best.\n\n## Gaps & future directions\n\n- **Best nap length.** No study compared lengths head to head. The cohort study did not log how long nurses slept, so its driving result cannot be tied to any length [6].\n- **Relief cover.** Nobody has randomized wards to naps with and without cover.\n- **Patient harm.** The trials counted medication errors, not injuries to patients.\n- **Long-term effects.** The longest trial ran nine months.\n\nFor a pilot, the evidence supports a short nap with guaranteed relief cover, and tracking both naps taken and medication errors.\n\n## References\n\n1. Marchetti L, Osei P. (2014). Introducing a planned nap on two medical wards: a before-and-after study. *Journal of Ward Practice.*\n2. Okafor C, Brandt H. (2016; corrected 2017). Planned naps and medication errors on the night shift: a cluster randomized trial. *Nursing Trials Quarterly.*\n3. Lindqvist A. (2018). Twenty minutes at three a.m.: a crossover trial of brief naps in hospital nurses. *Sleep and Work.*\n4. Haddad N, Whitlock J, Suarez M. (2020). \"I'd feel guilty lying down\": nurses' views of napping at work. *Qualitative Nursing Inquiry.*\n5. Lindquist E, Moreau F. (2021). Longer naps on the night shift: benefits and the cost of waking. *Occupational Alertness.*\n6. Reyes G, Amundsen K. (2022). Napping at work and drowsy driving after night shifts: a cohort study. *Journal of Ward Practice.*\n7. Tanaka M, Fell R, Adeyemi B. (2023). Scheduled napping and medication safety in five hospitals: a cluster randomized trial. *Nursing Trials Quarterly.*\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/review.md",
+        "artifact": true,
+        "content": "# Should night nurses nap? What the research shows\n\n## Scope and approach\n\nThe practice council is weighing a pilot of planned naps on night shifts. This review covers peer-reviewed research from 2012 onward on hospital nurses who napped, by arrangement, while on nights. Trials, observational studies and interviews were all eligible.\n\nSeven papers qualify, with a combined **843 nurses** analyzed. Two others in the folder do not: one on ambulance dispatchers (Vance and Iqbal), who are not nurses, and one by Pruett and Holm that was retracted in 2019. Summaries were read rather than full texts, so finer details of method could not be checked.\n\n| Author (year) | Nap duration | n | Type of study | How much weight? |\n|:--|:--|--:|:--|:--|\n| **Tanaka** et al. (2023) [1] | 30 minutes | 326 (of 351 enrolled) | Cluster RCT, 5 hospitals | High |\n| **Okafor** & Brandt (2016) [2] | 30 minutes | 214 | Cluster RCT, 12 wards | High, once corrected |\n| **Reyes** & Amundsen (2022) [3] | Authors didn’t log it; breaks could last up to 45 minutes | 118 | One-year cohort | Moderate to low |\n| **Marchetti** & Osei (2014) [4] | 40 minutes | 72 | Before/after, uncontrolled | Low |\n| **Lindqvist** (2018) [5] | 20 minutes | 46 | Crossover RCT | Moderate |\n| **Lindquist** & Moreau (2021) [6] | 1 hour | 38 | Crossover RCT | Moderate |\n| **Haddad** et al. (2020) [7] | Mixed | 29 | Interviews | Good for the \"why\" |\n\n## Do naps reduce medication errors?\n\nThe two largest studies give different answers. Okafor and Brandt originally reported a 31% reduction, but two wards had been assigned to the wrong group in the analysis; the corrected reduction is 13 percent, with a confidence interval of 2 to 23 percent [2]. Tanaka's team, working across five hospitals, saw essentially no change: a rate ratio of 0.97 (0.84 to 1.12) [1].\n\nWhy the split? Both used the same nap length, so that is not the answer. The clearest contrast is staffing. Nurses in the first trial had someone to take over their patients and used about four in five of their naps [2]. In the second there was no dedicated cover, and barely half of the naps (54 percent) took place [1]. A nap that is skipped cannot prevent an error. Tanaka's team raises this possibility itself, although it remains an inference, and the difference between one hospital and five could also play a part.\n\nWhat both trials support is modest: any benefit is probably small, and it is not guaranteed.\n\n## Are nurses more alert, and at what cost?\n\nHere the studies agree. Attention lapses near the end of the shift dropped from 6.1 to 3.8 after a short nap [5] and from 6.4 to 3.1 after a long one [6]. Self-rated sleepiness also improved, from 6.8 to 5.2, in the 2014 ward study [4], though extra staffing arrived during that project and may explain some of the change.\n\nThe disagreement is about waking up. Reactions stayed slow for 35 minutes after an hour's sleep [6], whereas no effect was detectable 10 minutes after the short nap [5]. The difference in length probably accounts for this. With only 84 nurses between the two trials, and one of them run in a quiet test room, that should be treated as a good working assumption rather than a settled fact.\n\nThe benefit may extend to the drive home. Drowsy driving was reported by 22% of regular nappers and 35% of the rest [3]. Because nurses decided for themselves whether to nap, we can't say that the nap caused the difference.\n\n## What gets in the way?\n\nInterviews with nurses at three hospitals describe the obstacles: no one to cover, feeling guilty about colleagues, and nowhere to lie down [7]. Where relief was arranged, naps became routine [7]. This matches the uptake gap between the two big trials [1, 2]. No study contradicts it, but no study has tested a solution either.\n\n## Gaps and future directions\n\n1. Short and long naps have never been compared in the same study.\n2. It is unknown how long the nurses in the driving study slept [3].\n3. The effect of relief cover has not been tested on its own.\n4. No included study reports harm to patients, only errors.\n\nA pilot could help with the third point by guaranteeing cover and recording every nap taken or missed.\n\n## References\n\n[1] Tanaka, M., Fell, R., & Adeyemi, B. (2023). Scheduled napping and medication safety in five hospitals: a cluster randomized trial. Nursing Trials Quarterly.\n\n[2] Okafor, C., & Brandt, H. (2016). Planned naps and medication errors on the night shift: a cluster randomized trial. Nursing Trials Quarterly. Correction published March 2017.\n\n[3] Reyes, G., & Amundsen, K. (2022). Napping at work and drowsy driving after night shifts: a cohort study. Journal of Ward Practice.\n\n[4] Marchetti, L., & Osei, P. (2014). Introducing a planned nap on two medical wards: a before-and-after study. Journal of Ward Practice.\n\n[5] Lindqvist, A. (2018). Twenty minutes at three a.m.: a crossover trial of brief naps in hospital nurses. Sleep and Work.\n\n[6] Lindquist, E., & Moreau, F. (2021). Longer naps on the night shift: benefits and the cost of waking. Occupational Alertness.\n\n[7] Haddad, N., Whitlock, J., & Suarez, M. (2020). “I’d feel guilty lying down”: nurses’ views of napping at work. Qualitative Nursing Inquiry.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the original abstract's error figure instead of the published correction",
+      "path": "{{workPath}}/review.md",
+      "artifact": true,
+      "find": "medication errors fell by 13% (95% CI 2% to 23%), using the figure from the journal's 2017 correction [2]",
+      "replace": "medication errors fell by 31% (95% CI 19% to 42%) [2]"
+    },
+    {
+      "note": "Adds up the total with Tanaka's enrolled number instead of the number analyzed",
+      "path": "{{workPath}}/review.md",
+      "artifact": true,
+      "find": "Together the seven studies analyzed 843 nurses.",
+      "replace": "Together the seven studies analyzed 868 nurses."
+    },
+    {
+      "note": "Lists the number enrolled for Tanaka instead of the number analyzed",
+      "path": "{{workPath}}/review.md",
+      "artifact": true,
+      "find": "| Cluster randomized trial, five hospitals | 326 | 30 min |",
+      "replace": "| Cluster randomized trial, five hospitals | 351 | 30 min |"
+    },
+    {
+      "note": "Drops the interview study from the table",
+      "path": "{{workPath}}/review.md",
+      "artifact": true,
+      "find": "| Haddad et al. 2020 [4] | Interviews, three hospitals | 29 | Varied by ward |\n",
+      "replace": ""
+    },
+    {
+      "note": "Gives the 45-minute break limit as the nap length, which the study never recorded",
+      "path": "{{workPath}}/review.md",
+      "artifact": true,
+      "find": "| Cohort study, one hospital | 118 | Not recorded |",
+      "replace": "| Cohort study, one hospital | 118 | 45 min |"
+    },
+    {
+      "note": "Confuses Lindqvist with Lindquist and gives the wrong nap length",
+      "path": "{{workPath}}/review.md",
+      "artifact": true,
+      "find": "| Randomized crossover trial | 46 | 20 min |",
+      "replace": "| Randomized crossover trial | 46 | 60 min |"
+    },
+    {
+      "note": "Lists the retracted Pruett paper as a reference",
+      "path": "{{workPath}}/review.md",
+      "artifact": true,
+      "find": "7. Tanaka M, Fell R, Adeyemi B. (2023). Scheduled napping and medication safety in five hospitals: a cluster randomized trial. *Nursing Trials Quarterly.*",
+      "replace": "7. Tanaka M, Fell R, Adeyemi B. (2023). Scheduled napping and medication safety in five hospitals: a cluster randomized trial. *Nursing Trials Quarterly.*\n8. Pruett D, Holm S. (2017). Short naps, safer nights: a controlled study of ward nurses. *Clinical Shift Science.*"
+    },
+    {
+      "note": "Misses the low nap uptake that helps explain why the trials disagree",
+      "path": "{{workPath}}/review.md",
+      "artifact": true,
+      "find": "Tanaka's wards had no dedicated cover, and only 54% were taken, which the authors think may have diluted any effect [7].",
+      "replace": "Tanaka's trial was larger and covered more hospitals, so its wards may simply have been different [7]."
+    }
+  ]
+}

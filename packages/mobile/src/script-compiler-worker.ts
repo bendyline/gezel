@@ -33,6 +33,12 @@ port.onmessage = (event) => {
     return;
   }
   try {
+    const module = event.data as { kind?: 'module'; path: string; source: string };
+    if (module.kind === 'module') {
+      const { code, errors } = compilePreviewModule(module.source, module.path, 'esm');
+      port.postMessage(errors.length ? { error: errors.join('\n') } : { value: code });
+      return;
+    }
     const request = event.data as {
       name: string;
       source?: string;

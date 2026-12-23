@@ -30,6 +30,15 @@ export const PROSE_FILE_WRITE_TOOLS: ReadonlySet<string> = new Set([
   'write_document',
 ]);
 
+/**
+ * Tools that change part of a saved file. What they put in is held to the
+ * same rule; what they replace is not, since the file already said it.
+ */
+export const PROSE_FILE_EDIT_TOOLS: ReadonlySet<string> = new Set([
+  'replace_in_file',
+  'replace_in_artifact',
+]);
+
 const PROSE_FILE = /\.(?:md|markdown|mdx|txt|text|rst|adoc)$/i;
 
 /** True for a path whose content is prose a person reads, not code or data. */
@@ -75,7 +84,14 @@ export const EVIDENCE_TOOLS: ReadonlySet<string> = new Set([
   // at all (2026-11-09).
   'query_table',
   'describe_table',
+  // Same reason. The ledger decides which of these results count: a value the
+  // model typed into its own code is not evidence for that value.
+  'calculate',
+  'run_sql',
 ]);
+
+/** Evidence tools that run what the model wrote, so the result can hold its own words. */
+export const CALCULATION_TOOLS: ReadonlySet<string> = new Set(['calculate', 'run_sql']);
 
 const LOOKUP_VERBS = new Set([
   'search',

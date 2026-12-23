@@ -49,6 +49,11 @@
   background: var(--key-bg-hover);
   border-color: var(--accent);
 }
+.home-make-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: var(--key-shadow);
+}
 .home-make-heading button {
   background: transparent;
   color: var(--accent-text);

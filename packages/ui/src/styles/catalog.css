@@ -1249,6 +1249,7 @@
 .hf-repo-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+  box-shadow: none;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1319,6 +1320,7 @@ a.license-button:hover {
 .license-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+  box-shadow: none;
 }
 
 .license-button__ext {

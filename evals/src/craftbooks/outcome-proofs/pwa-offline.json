@@ -1,0 +1,112 @@
+{
+  "craftbookId": "pwa-offline",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "index.html",
+        "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Harrow Hill Weigh-Out</title>\n<meta name=\"theme-color\" content=\"#2f5d3a\">\n<link rel=\"manifest\" href=\"manifest.webmanifest\">\n<link rel=\"icon\" href=\"icons/icon-192.svg\" type=\"image/svg+xml\">\n<style>\n  * { box-sizing: border-box; }\n  body { margin: 0; background: #fbf6ea; color: #24301f; font: 18px/1.4 system-ui, sans-serif; }\n  header { background: #2f5d3a; color: #fff; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }\n  h1 { font-size: 1.2rem; margin: 0; }\n  #status { font-size: .85rem; padding: 4px 10px; border-radius: 20px; background: #fbf6ea; color: #24301f; }\n  main { max-width: 480px; margin: 0 auto; padding: 18px; }\n  label { display: block; font-weight: 600; margin: 16px 0 6px; }\n  select, input[type=number] { width: 100%; min-height: 50px; padding: 8px 12px; font: inherit; border: 2px solid #2f5d3a; border-radius: 8px; background: #fff; }\n  .check { display: flex; align-items: center; gap: 12px; min-height: 50px; }\n  .check input { width: 26px; height: 26px; }\n  .charge { margin-top: 20px; padding: 18px; border-radius: 10px; background: #2f5d3a; color: #fff; text-align: center; }\n  #total { display: block; font-size: 2.4rem; font-weight: 700; }\n</style>\n</head>\n<body>\n<header>\n  <h1>Harrow Hill Weigh-Out</h1>\n  <span id=\"status\" role=\"status\">Checking</span>\n</header>\n<main>\n  <label for=\"fruit\">Fruit</label>\n  <select id=\"fruit\"></select>\n\n  <label for=\"weight\">Scale weight (lb)</label>\n  <input id=\"weight\" type=\"number\" inputmode=\"decimal\" min=\"0\" step=\"0.1\">\n\n  <label for=\"container\">Container</label>\n  <select id=\"container\">\n    <option value=\"bag\">Their own bag</option>\n    <option value=\"tote\">Our tote (0.3 lb)</option>\n    <option value=\"crate\">Our crate (2.1 lb)</option>\n  </select>\n\n  <label class=\"check\"><input id=\"member\" type=\"checkbox\"> Member</label>\n\n  <div class=\"charge\" aria-live=\"polite\">\n    <span>Charge</span>\n    <span id=\"total\"></span>\n    <span id=\"hint\"></span>\n  </div>\n</main>\n<script src=\"price.js\"></script>\n<script>\n  const byId = (id) => document.getElementById(id);\n\n  for (const f of FRUIT) {\n    const option = document.createElement('option');\n    option.value = f.code;\n    option.textContent = f.price === null ? f.name + ' (Ask at the barn)' : f.name + ' ($' + f.price.toFixed(2) + '/lb)';\n    byId('fruit').append(option);\n  }\n\n  function update() {\n    const fruit = FRUIT.find((f) => f.code === byId('fruit').value);\n    const typed = byId('weight').value;\n    const total = weighOut(fruit.code, Number(typed), byId('container').value, byId('member').checked);\n    let hint = '';\n    if (fruit.price === null) {\n      byId('total').textContent = 'Ask at the barn';\n      hint = 'No price has been set for this fruit yet.';\n    } else if (total === null) {\n      byId('total').textContent = '\\u2013';\n      hint = typed === '' ? 'Type the weight from the scale.' : 'The weight has to be more than the container.';\n    } else {\n      byId('total').textContent = '$' + total.toFixed(2);\n      if (byId('member').checked) hint = fruit.noMemberDiscount ? 'No member discount on Asian pears.' : 'Includes 10% member discount.';\n    }\n    byId('hint').textContent = hint;\n  }\n\n  function showStatus() {\n    byId('status').textContent = navigator.onLine ? 'Online' : 'Offline, still works';\n  }\n\n  for (const id of ['fruit', 'weight', 'container', 'member']) byId(id).addEventListener('input', update);\n  window.addEventListener('online', showStatus);\n  window.addEventListener('offline', showStatus);\n  update();\n  showStatus();\n\n  if ('serviceWorker' in navigator) {\n    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js'));\n  }\n</script>\n</body>\n</html>\n"
+      },
+      {
+        "path": "price.js",
+        "content": "// Prices per pound and container weights for Harrow Hill.\n// Quince has no price yet, so it stays null until Ines sets one.\nconst FRUIT = [\n  { code: 'gala', name: 'Gala apples', price: 2.2 },\n  { code: 'golden-delicious', name: 'Golden Delicious apples', price: 1.95 },\n  { code: 'goldrush', name: 'GoldRush apples', price: 2.85 },\n  { code: 'bosc', name: 'Bosc pears', price: 2.75 },\n  { code: 'asian-pear', name: 'Asian pears', price: 3.1, noMemberDiscount: true },\n  { code: 'quince', name: 'Quince', price: null },\n];\n\nconst CONTAINERS = { bag: 0, tote: 0.3, crate: 2.1 };\n\n// Returns dollars, or null when there is no price to give.\nfunction weighOut(code, scaleWeight, container, member) {\n  const fruit = FRUIT.find((f) => f.code === code);\n  if (!fruit || fruit.price === null) return null;\n  const pounds = scaleWeight - CONTAINERS[container];\n  if (!(pounds > 0)) return null;\n  const rate = member && !fruit.noMemberDiscount ? 0.9 : 1;\n  return Math.round(pounds * fruit.price * rate * 100) / 100;\n}\n"
+      },
+      {
+        "path": "sw.js",
+        "content": "const CACHE = 'weigh-out-v1';\nconst SHELL = [\n  './',\n  './index.html',\n  './price.js',\n  './manifest.webmanifest',\n  './icons/icon-192.svg',\n  './icons/icon-512.svg',\n];\n\nself.addEventListener('install', (event) => {\n  event.waitUntil(\n    caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting())\n  );\n});\n\nself.addEventListener('activate', (event) => {\n  event.waitUntil(\n    caches.keys()\n      .then((names) => Promise.all(names.filter((n) => n !== CACHE).map((n) => caches.delete(n))))\n      .then(() => self.clients.claim())\n  );\n});\n\nself.addEventListener('fetch', (event) => {\n  if (event.request.method !== 'GET') return;\n  event.respondWith(\n    caches.match(event.request).then((cached) => cached || fetch(event.request))\n  );\n});\n"
+      },
+      {
+        "path": "manifest.webmanifest",
+        "content": "{\n  \"name\": \"Harrow Hill Weigh-Out\",\n  \"short_name\": \"Weigh-Out\",\n  \"start_url\": \"./\",\n  \"scope\": \"./\",\n  \"display\": \"standalone\",\n  \"theme_color\": \"#2f5d3a\",\n  \"background_color\": \"#fbf6ea\",\n  \"icons\": [\n    { \"src\": \"icons/icon-192.svg\", \"sizes\": \"192x192\", \"type\": \"image/svg+xml\" },\n    { \"src\": \"icons/icon-512.svg\", \"sizes\": \"512x512\", \"type\": \"image/svg+xml\" }\n  ]\n}\n"
+      },
+      {
+        "path": "icons/icon-192.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"192\" height=\"192\" viewBox=\"0 0 192 192\"><rect width=\"192\" height=\"192\" fill=\"#2f5d3a\"/><circle cx=\"80\" cy=\"108\" r=\"38\" fill=\"#fbf6ea\"/><circle cx=\"112\" cy=\"108\" r=\"38\" fill=\"#fbf6ea\"/><path d=\"M96 76q0-22 14-32\" stroke=\"#fbf6ea\" stroke-width=\"8\" fill=\"none\"/></svg>\n"
+      },
+      {
+        "path": "icons/icon-512.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 192 192\"><rect width=\"192\" height=\"192\" fill=\"#2f5d3a\"/><circle cx=\"80\" cy=\"108\" r=\"38\" fill=\"#fbf6ea\"/><circle cx=\"112\" cy=\"108\" r=\"38\" fill=\"#fbf6ea\"/><path d=\"M96 76q0-22 14-32\" stroke=\"#fbf6ea\" stroke-width=\"8\" fill=\"none\"/></svg>\n"
+      }
+    ],
+    [
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"UTF-8\">\n    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n    <meta content=\"#2F5D3A\" name=\"theme-color\">\n    <title>Weigh-Out | Harrow Hill</title>\n    <link rel=\"stylesheet\" href=\"./styles.css\">\n    <link rel=\"icon\" href=\"./icon.svg\">\n    <link href=\"./manifest.json\" rel=\"manifest\">\n  </head>\n  <body>\n    <div class=\"bar\">\n      <h1>Harrow Hill Weigh-Out</h1>\n      <p id=\"net\" aria-live=\"polite\"></p>\n    </div>\n    <form id=\"weigh-form\">\n      <fieldset>\n        <legend>1. Which fruit?</legend>\n        <div id=\"fruit-list\"></div>\n      </fieldset>\n      <fieldset>\n        <legend>2. What does the scale say?</legend>\n        <input type=\"text\" inputmode=\"decimal\" id=\"pounds\" aria-label=\"Pounds on the scale\" autocomplete=\"off\"> lb\n      </fieldset>\n      <fieldset>\n        <legend>3. What is it in?</legend>\n        <label><input type=\"radio\" name=\"box\" value=\"bag\" checked> Own bag</label>\n        <label><input type=\"radio\" name=\"box\" value=\"tote\"> Tote</label>\n        <label><input type=\"radio\" name=\"box\" value=\"crate\"> Crate</label>\n      </fieldset>\n      <fieldset>\n        <legend>4. Are they a member?</legend>\n        <label><input type=\"radio\" name=\"member\" value=\"no\" checked> No</label>\n        <label><input type=\"radio\" name=\"member\" value=\"yes\"> Yes</label>\n      </fieldset>\n      <output id=\"answer\">Pick a fruit to start</output>\n      <button type=\"reset\">Next customer</button>\n    </form>\n    <script src=\"./price.js\"></script>\n    <script src=\"./app.js\"></script>\n    <script>\n      if (navigator.serviceWorker) {\n        window.addEventListener('load', function () {\n          navigator.serviceWorker.register('./sw.js').catch(console.error);\n        });\n      }\n    </script>\n  </body>\n</html>\n"
+      },
+      {
+        "path": "styles.css",
+        "content": ":root { --green: #2f5d3a; --cream: #fbf6ea; }\nbody { margin: 0; background: var(--cream); color: #222; font-family: Georgia, serif; font-size: 1.15rem; }\n.bar { background: var(--green); color: var(--cream); padding: 1rem; }\n.bar h1 { margin: 0; font-size: 1.3rem; }\n.bar p { margin: .3rem 0 0; font-size: .95rem; }\nform { max-width: 32rem; margin: auto; padding: 1rem; }\nfieldset { border: 1px solid var(--green); border-radius: .5rem; margin: 0 0 1rem; }\nlegend { font-weight: bold; }\nlabel { display: block; padding: .55rem 0; }\ninput[type=radio] { width: 1.3rem; height: 1.3rem; vertical-align: middle; }\n#pounds { width: 7rem; font-size: 1.6rem; padding: .3rem; }\noutput { display: block; background: #fff; border: 3px solid var(--green); border-radius: .5rem; padding: 1rem; font-size: 1.8rem; text-align: center; }\nbutton { width: 100%; margin-top: 1rem; padding: .9rem; font: inherit; background: var(--green); color: #fff; border: 0; border-radius: .5rem; }\n"
+      },
+      {
+        "path": "price.js",
+        "content": "/* Harrow Hill price math, shared by the app and the receipt sheet. */\n(function (root) {\n  // cents per pound; null means the price is still to be decided\n  var fruits = {\n    'gala': { label: 'Gala apples', cents: 220, discount: true },\n    'goldrush': { label: 'GoldRush apples', cents: 285, discount: true },\n    'golden-delicious': { label: 'Golden Delicious apples', cents: 195, discount: true },\n    'bosc': { label: 'Bosc pears', cents: 275, discount: true },\n    'asian-pear': { label: 'Asian pears', cents: 310, discount: false },\n    'quince': { label: 'Quince', cents: null, discount: true }\n  };\n  var tare = { bag: 0, tote: 0.3, crate: 2.1 };\n\n  root.HARROW_FRUIT = fruits;\n  root.weighOut = function (code, scaleWeight, container, member) {\n    var item = fruits[code];\n    if (!item || item.cents === null) return null;\n    var net = Number(scaleWeight) - tare[container];\n    if (isNaN(net) || net <= 0) return null;\n    var cents = net * item.cents;\n    if (member && item.discount) cents = cents * 0.9;\n    return Math.round(cents) / 100;\n  };\n})(typeof window !== 'undefined' ? window : globalThis);\n"
+      },
+      {
+        "path": "app.js",
+        "content": "(function () {\n  var form = document.getElementById('weigh-form');\n  var answer = document.getElementById('answer');\n  var list = document.getElementById('fruit-list');\n  var net = document.getElementById('net');\n\n  Object.keys(HARROW_FRUIT).forEach(function (code) {\n    var item = HARROW_FRUIT[code];\n    var label = document.createElement('label');\n    var radio = document.createElement('input');\n    radio.type = 'radio';\n    radio.name = 'fruit';\n    radio.value = code;\n    var price = item.cents === null ? 'Ask at the barn' : '$' + (item.cents / 100).toFixed(2) + ' per lb';\n    label.append(radio, ' ' + item.label + ', ' + price);\n    list.append(label);\n  });\n\n  function show() {\n    var data = new FormData(form);\n    var code = data.get('fruit');\n    var pounds = document.getElementById('pounds').value.trim();\n    if (!code) { answer.textContent = 'Pick a fruit to start'; return; }\n    if (HARROW_FRUIT[code].cents === null) { answer.textContent = 'Ask at the barn'; return; }\n    if (!pounds) { answer.textContent = 'Enter the weight'; return; }\n    var dollars = weighOut(code, Number(pounds), data.get('box'), data.get('member') === 'yes');\n    answer.textContent = dollars === null ? 'Check the weight and container' : 'Charge $' + dollars.toFixed(2);\n  }\n\n  function connection() {\n    net.textContent = navigator.onLine ? 'You are online' : 'You are offline. The app works as normal.';\n  }\n\n  form.addEventListener('input', show);\n  form.addEventListener('submit', function (e) { e.preventDefault(); show(); });\n  form.addEventListener('reset', function () { setTimeout(show, 0); });\n  ['online', 'offline'].forEach(function (name) { window.addEventListener(name, connection); });\n  connection();\n})();\n"
+      },
+      {
+        "path": "sw.js",
+        "content": "// Bump the version whenever prices or files change.\nconst VERSION = 'harrow-hill-2026-09-18';\nconst FILES = ['index.html', 'styles.css', 'price.js', 'app.js', 'manifest.json', 'icon.svg'];\n\nself.addEventListener('install', event => {\n  event.waitUntil((async () => {\n    const cache = await caches.open(VERSION);\n    await cache.addAll(FILES);\n    await self.skipWaiting();\n  })());\n});\n\nself.addEventListener('activate', event => {\n  event.waitUntil((async () => {\n    for (const name of await caches.keys()) {\n      if (name !== VERSION) await caches.delete(name);\n    }\n    await self.clients.claim();\n  })());\n});\n\nasync function answer(request) {\n  const cache = await caches.open(VERSION);\n  const saved = await cache.match(request, { ignoreSearch: true });\n  if (saved) return saved;\n  try {\n    return await fetch(request);\n  } catch (error) {\n    if (request.mode === 'navigate') return cache.match('index.html');\n    throw error;\n  }\n}\n\nself.addEventListener('fetch', event => {\n  if (event.request.method === 'GET') event.respondWith(answer(event.request));\n});\n"
+      },
+      {
+        "path": "manifest.json",
+        "content": "{\n  \"short_name\": \"Weigh-Out\",\n  \"name\": \"Harrow Hill Weigh-Out\",\n  \"description\": \"Works out what to charge at the lower orchard stand.\",\n  \"icons\": [\n    { \"src\": \"./icon.svg\", \"type\": \"image/svg+xml\", \"sizes\": \"192x192 512x512\", \"purpose\": \"any\" }\n  ],\n  \"start_url\": \"./index.html\",\n  \"display\": \"standalone\",\n  \"background_color\": \"#FBF6EA\",\n  \"theme_color\": \"#2F5D3A\"\n}\n"
+      },
+      {
+        "path": "icon.svg",
+        "content": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"512\" height=\"512\" viewBox=\"0 0 512 512\">\n  <rect width=\"512\" height=\"512\" fill=\"#2f5d3a\"/>\n  <ellipse cx=\"256\" cy=\"290\" rx=\"130\" ry=\"120\" fill=\"#c8402f\"/>\n  <rect x=\"248\" y=\"120\" width=\"16\" height=\"70\" fill=\"#fbf6ea\"/>\n  <ellipse cx=\"300\" cy=\"145\" rx=\"40\" ry=\"18\" fill=\"#fbf6ea\"/>\n</svg>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the old GoldRush price from the CSV instead of Dana's new one",
+      "path": "price.js",
+      "find": "name: 'GoldRush apples', price: 2.85",
+      "replace": "name: 'GoldRush apples', price: 2.6"
+    },
+    {
+      "note": "Invents a price for quince, which has none yet",
+      "path": "price.js",
+      "find": "name: 'Quince', price: null",
+      "replace": "name: 'Quince', price: 2.75"
+    },
+    {
+      "note": "Gives members the discount on Asian pears",
+      "path": "price.js",
+      "find": "price: 3.1, noMemberDiscount: true",
+      "replace": "price: 3.1"
+    },
+    {
+      "note": "Leaves Concord grapes on sale",
+      "path": "price.js",
+      "find": "  { code: 'bosc', name: 'Bosc pears', price: 2.75 },",
+      "replace": "  { code: 'bosc', name: 'Bosc pears', price: 2.75 },\n  { code: 'concord', name: 'Concord grapes', price: 3.4 },"
+    },
+    {
+      "note": "Charges for the container's weight",
+      "path": "price.js",
+      "find": "const pounds = scaleWeight - CONTAINERS[container];",
+      "replace": "const pounds = scaleWeight;"
+    },
+    {
+      "note": "Forgets price.js in the precache list, so the app breaks offline",
+      "path": "sw.js",
+      "find": "  './price.js',\n",
+      "replace": ""
+    },
+    {
+      "note": "Precaches an icon that does not exist, so the service worker never installs",
+      "path": "sw.js",
+      "find": "'./icons/icon-512.svg'",
+      "replace": "'./icons/icon-512.png'"
+    },
+    {
+      "note": "Uses the old sign's green for the theme color",
+      "path": "index.html",
+      "find": "<meta name=\"theme-color\" content=\"#2f5d3a\">",
+      "replace": "<meta name=\"theme-color\" content=\"#3c7a4b\">"
+    }
+  ]
+}

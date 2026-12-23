@@ -12,6 +12,7 @@ function toolReferenceKind(name: string): OpenChatReferenceKind | null {
   switch (stripMcpPrefix(name)) {
     case 'read_artifact':
     case 'write_artifact':
+    case 'replace_in_artifact':
     case 'grep_artifact':
       return 'artifact';
     case 'read_document':

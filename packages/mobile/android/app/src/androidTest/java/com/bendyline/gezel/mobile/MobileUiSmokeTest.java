@@ -210,7 +210,7 @@ public final class MobileUiSmokeTest {
 
     @Test public void compactChatRespectsSystemInsetsAndKeyboard() throws Exception {
         run("""
-            window.dispatchEvent(new CustomEvent('gezel:navigate',{detail:{view:'home'}}));
+            window.dispatchEvent(new CustomEvent('gezel:navigate',{detail:{view:'chat'}}));
             await until(()=>visible(document.querySelector('[data-testid="home-workshop"] .chat-composer')),'Meester composer');
             return true;
             """);

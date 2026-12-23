@@ -334,7 +334,7 @@ initiated actions (a human pulling a repo, the app's own npm/CLI processes) are 
 | `allowFileEdits` (model Git/GitHub + script `documents.write`) | ✗ | ✓ | ✓ | ✓ |
 | `allowExternalChat` (cloud LLM providers, and model servers not on this computer) | ✗ | ✓ | ✓ | ✓ |
 | `allowExternalServices` (web search, `fetch_url`, mail, publishing, background connector sync, …) | ✗ | ✗ | ✓ | ✓ |
-| `allowScriptExecution` (gate-scripts, code-exec) | ✗ | ✓ | ✓ | ✓ |
+| `allowScriptExecution` (gate-scripts, code-exec, `calculate`) | ✗ | ✓ | ✓ | ✓ |
 | `allowAppNetwork` (background app egress) | ✗ | ✓ | ✓ | ✓ |
 | `allowPackageScriptExecution` (`run_package_script`, `run_npx`) | ✗ | ✗ | ✗ | ✓ |
 | `allowPackageScriptEdits` (gezel edits to a package manifest's `scripts`) | ✗ | ✗ | ✗ | ✓ |
@@ -443,6 +443,12 @@ call.
 `packages/sdk`. Backs gate-scripts (`defineScript`) and the model's `run_nodejs_script`
 tool. `run_playwright_script` does **not** run here — it starts a browser and needs the
 network — so its boundary is the user's approval instead (§12).
+
+`calculate` and `run_sql` do not run here either. They run in WebAssembly interpreters on a
+worker thread (a Web Worker on a phone), with no way to write, start a program or use the
+network, and `calculate` reads files only through the readers behind `read_file` and
+`read_artifact` ([ADR 0050](decisions/0050-calculations-in-an-interpreter.md)). On a phone,
+the browser storage SQLite could otherwise open is turned off.
 
 **Execution model — a real OS process, not `node:vm`.** `vm` is *not* a security boundary
 (constructor escapes); Gezel correctly avoids it. Each run is `child_process.spawn` of a Node

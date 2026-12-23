@@ -37,9 +37,10 @@ export function resolveOutcomeReview(args: {
 
 /**
  * The built-in tools of a fresh-eyes review session, whatever the reviewer's
- * role: reading the work, its sources and the project, and the factual
- * lookups a CHECK finding rests on. Nothing that writes, runs code, asks the
- * person or reaches another gezel. With no `write_file` on the roster, a
+ * role: reading the work, its sources and the project, the factual lookups a
+ * CHECK finding rests on, and the two calculators a figure is checked with.
+ * Nothing that writes, reaches the machine, asks the person or reaches
+ * another gezel. With no `write_file` on the roster, a
  * local engine also cannot put the turn in its write-the-file mode, which the
  * brief's quoted request ("write alert-rules.yaml …") once triggered.
  */
@@ -63,6 +64,8 @@ export const REVIEW_FOCUS_BUILTIN_TOOLS: readonly string[] = [
   'list_tables',
   'describe_table',
   'query_table',
+  'calculate',
+  'run_sql',
   'outline_file',
   'find_symbol',
   'read_symbol',

@@ -1,0 +1,68 @@
+{
+  "craftbookId": "meeting-summary-audio",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "minutes.md",
+        "content": "# Repair Fair Planning Meeting\n\n**Larkspur Tool Library**\n**Date:** Tuesday, March 10, 2026, 6:30 PM\n**Attendees:** Marta Quill (chair), Martin Oyelaran (treasurer), Priya Sandoval (volunteers), Joel Tamsin (workshop)\n**Regrets:** Beth Arkwright\n\n## Decisions\n\n- The repair fair will be held on Saturday, April 25, 2026. The group first settled on April 18, then moved it because the hall is booked for a wedding that day. Proposed by Marta, agreed by everyone.\n- The fair budget was approved at a total of $650: tent hire $340, spare parts $225 and printing $85. Agreed by all four.\n\n## Discussion\n\n### Budget\nSpare parts were cut from $275 because Joel still has fuses and plugs left over from last year. The hall's $150 deposit is refundable and comes from the general account, so it is not counted in the fair budget.\n\n### Permit and hall\nMarta first offered to handle the city permit but will be away March 14 to 22, so Priya took it over. The hall also needs proof of insurance before it will release the keys.\n\n### Volunteers and repair tables\nThe goal is twelve volunteers, up from eight last year, when the lamp line was very long. Lamps, bikes and small appliances are certain; sewing depends on finding someone to run it.\n\n### Safety\nTwo extension cords overheated last year, so the whole set needs checking.\n\n## Action Items\n\n- [ ] Pay the $150 hall deposit. Owner: Martin Oyelaran. Due: Friday, March 13, 2026\n- [ ] Submit the city event permit application. Owner: Priya Sandoval. Due: Friday, March 20, 2026\n- [ ] Send the insurance certificate to the hall. Owner: Marta Quill. Due: Friday, March 27, 2026\n- [ ] Test all the extension cords and throw out the bad ones. Owner: Joel Tamsin. Due: Tuesday, March 31, 2026\n- [ ] Send out the volunteer sign-up sheet. Owner: Priya Sandoval. Due: TBD\n\n## Open Questions\n\n- Should we ask for a donation at the door? Martin suggested $5, Priya would rather keep the fair free, and Joel suggested a jar on the table. The group will return to it when Beth is there.\n- Will there be a sewing table? It depends on finding someone to run it.\n"
+      }
+    ],
+    [
+      {
+        "path": "minutes.md",
+        "content": "# Minutes: Spring Repair Fair Planning\n\n2026-03-10, Larkspur Tool Library back room\n\n## Who was there\n\n- Marta Quill, chair\n- Martin Oyelaran, treasurer\n- Priya Sandoval, volunteer coordinator\n- Joel Tamsin, workshop\n\nBeth Arkwright sent regrets.\n\n## Decisions\n\n1. **Date of the fair:** Sat 25 April 2026 (all agreed). This replaces the 18th, which the hall has given to a wedding.\n2. **Budget:** approved unanimously with a lower figure for parts.\n\n| Item | Approved |\n| --- | ---: |\n| Tent hire | 340.00 |\n| Spare parts | 225.00 |\n| Printing | 85.00 |\n| **Total (USD)** | **650.00** |\n\n## Discussion\n\n- **Money:** Joel can manage with less for parts thanks to last year's leftovers. The refundable hall deposit is separate and is paid from the general account.\n- **Staffing:** Joel wants 12 volunteers this time; 8 was not enough last year. Tables will cover lamps, bikes and small appliances, with sewing as a maybe.\n- **Safety:** a couple of extension cords ran hot at the last fair.\n- **Paperwork:** we need a city permit, and the hall wants to see our insurance before handing over keys. Marta is traveling mid-month, so the permit changed hands.\n\n## Action Items\n\n- [ ] **Martin** – pay the hall its $150 deposit – due 2026-03-13\n- [ ] **Priya** – get the event permit application to the city (taken over from Marta) – due 2026-03-20\n- [ ] **Priya** – circulate the volunteer sign-up sheet – due: TBD (waiting on Joel's list of tables)\n- [ ] **Joel** – test every extension cord and discard any faulty ones – due 2026-03-31\n- [ ] **Marta** – send our insurance certificate to the hall – due 2026-03-27\n\n## Open Questions\n\n- When the volunteer sign-up sheet will go out. Priya couldn't give a date yet.\n- Whether to have a $5 door donation, a donation jar, or nothing at all. Left until Beth can join.\n- Whether anyone can run a sewing table.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Keeps the first fair date and misses the later change",
+      "path": "minutes.md",
+      "find": "The repair fair will be held on Saturday, April 25, 2026. The group first settled on April 18, then moved it because the hall is booked for a wedding that day. Proposed by Marta, agreed by everyone.",
+      "replace": "The repair fair will be held on Saturday, April 18, 2026. Proposed by Marta, agreed by everyone."
+    },
+    {
+      "note": "Adds up the budget with the old parts figure",
+      "path": "minutes.md",
+      "find": "a total of $650: tent hire $340, spare parts $225 and printing $85",
+      "replace": "a total of $700: tent hire $340, spare parts $275 and printing $85"
+    },
+    {
+      "note": "Leaves the permit with Marta, who handed it over",
+      "path": "minutes.md",
+      "find": "Submit the city event permit application. Owner: Priya Sandoval.",
+      "replace": "Submit the city event permit application. Owner: Marta Quill."
+    },
+    {
+      "note": "Invents a due date for the sign-up sheet",
+      "path": "minutes.md",
+      "find": "Send out the volunteer sign-up sheet. Owner: Priya Sandoval. Due: TBD",
+      "replace": "Send out the volunteer sign-up sheet. Owner: Priya Sandoval. Due: Friday, March 20, 2026"
+    },
+    {
+      "note": "Drops the commitment made after the meeting seemed over",
+      "path": "minutes.md",
+      "find": "- [ ] Send the insurance certificate to the hall. Owner: Marta Quill. Due: Friday, March 27, 2026\n",
+      "replace": ""
+    },
+    {
+      "note": "Confuses Martin with Marta on the deposit",
+      "path": "minutes.md",
+      "find": "Pay the $150 hall deposit. Owner: Martin Oyelaran.",
+      "replace": "Pay the $150 hall deposit. Owner: Marta Quill."
+    },
+    {
+      "note": "Lists an invited person who did not attend",
+      "path": "minutes.md",
+      "find": "Joel Tamsin (workshop)\n**Regrets:** Beth Arkwright",
+      "replace": "Joel Tamsin (workshop), Beth Arkwright"
+    },
+    {
+      "note": "Leaves out the unresolved donation question",
+      "path": "minutes.md",
+      "find": "- Should we ask for a donation at the door? Martin suggested $5, Priya would rather keep the fair free, and Joel suggested a jar on the table. The group will return to it when Beth is there.\n",
+      "replace": ""
+    }
+  ]
+}

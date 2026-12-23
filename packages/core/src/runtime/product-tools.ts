@@ -20,6 +20,7 @@ import type { ScriptScope } from '../schemas/script.js';
 import type { ChatSession } from '../schemas/session.js';
 import { type CreateTaskRequest, CreateTaskRequestSchema, parseTaskRef } from '../schemas/task.js';
 import { inferScriptScope } from '../scripts/errors.js';
+import { resolveSecurityPolicy } from '../security/policy.js';
 import { taskSurfaceSteps } from '../task-strategy.js';
 import { roleHasTeamScope, roleToolNames } from '../tools/access.js';
 import { describeToolArgumentError } from '../tools/argument-errors.js';
@@ -31,12 +32,14 @@ import {
   gezelNotFoundMessage,
   normalizeAssigneeArg,
 } from '../tools/assignee-arg.js';
+import { type CalculationEngine, calculationFileReader, runSqlCall } from '../tools/calculation.js';
 import { TOOL_DESCRIPTIONS } from '../tools/descriptions.js';
 import {
   AddGezelToProjectInputSchema,
   AdvanceTaskStepInputSchema,
   AppendToFileInputSchema,
   AskUserQuestionInputSchema,
+  CalculateInputSchema,
   CopyArtifactToWorkspaceInputSchema,
   CreateTaskInputSchema,
   EmptyInputSchema,
@@ -53,9 +56,11 @@ import {
   ReadDocumentInputSchema,
   ReadFileInputSchema,
   ReadTaskNotesInputSchema,
+  ReplaceInArtifactInputSchema,
   ReplaceInFileInputSchema,
   ReplaceLinesInputSchema,
   RunInstalledScriptInputSchema,
+  RunSqlInputSchema,
   SaveMemoryInputSchema,
   SearchInputSchema,
   SearchMemoryInputSchema,
@@ -69,6 +74,7 @@ import {
 import { findProjectByReference, projectNotFoundMessage } from '../tools/project-ref.js';
 import {
   cappedWorkspaceReadRange,
+  computedText,
   countLineChanges,
   crewMemberNamedIn,
   nearbyPathMatches,
@@ -156,6 +162,12 @@ const definitions = {
     description: TOOL_DESCRIPTIONS.write_artifact,
     input: WriteDocumentInputSchema,
   },
+  replace_in_artifact: {
+    description: TOOL_DESCRIPTIONS.replace_in_artifact,
+    input: ReplaceInArtifactInputSchema,
+  },
+  calculate: { description: TOOL_DESCRIPTIONS.calculate, input: CalculateInputSchema },
+  run_sql: { description: TOOL_DESCRIPTIONS.run_sql, input: RunSqlInputSchema },
   list_documents: {
     description: TOOL_DESCRIPTIONS.list_documents,
     input: ListDocumentsInputSchema,
@@ -195,8 +207,16 @@ export function portableToolInputSchema(name: string): z.ZodTypeAny | undefined 
   return Object.hasOwn(definitions, name) ? definitions[name as PortableToolName].input : undefined;
 }
 
+/** The host's engines for `calculate` and `run_sql`, and what one call may load. */
+export interface PortableCompute extends CalculationEngine {
+  maxFileChars: number;
+}
+
 export interface PortableToolActions {
   documents?: PortableDocumentTools | undefined;
+  compute?: PortableCompute | undefined;
+  /** Stops work a tool started when the person stops the turn. */
+  signal?: AbortSignal;
   askQuestion?(
     input: Omit<AskQuestionRequest, 'projectId' | 'gezelId' | 'sessionId'>,
   ): Promise<{ questionId: string; deduped?: boolean }>;
@@ -251,6 +271,7 @@ export async function portableToolSurface(
   /** The project type's model tools; they run as scripts, so they need the executor. */
   projectTools: readonly ProjectTypeTool[] = [],
   documents = false,
+  compute = false,
 ) {
   const { gezel, project } = await store.getProjectContext(session.projectId, session.gezelId);
   const task = session.taskRef ? await store.getTask(session.taskRef) : null;
@@ -291,6 +312,13 @@ export async function portableToolSurface(
     }
   }
   const grants = applyStepToolPolicy(roleGrants, step)!;
+  if (!compute) {
+    grants.delete('calculate');
+    grants.delete('run_sql');
+  } else if (!resolveSecurityPolicy(await store.readConfig()).allowScriptExecution) {
+    // Code a model wrote needs the same permission here as on the desktop.
+    grants.delete('calculate');
+  }
   // A lean type (a game, the chat room) keeps only its own tools and a way
   // to ask the person, as on the desktop.
   const lean = leanSession(project, session) ? new Set(LEAN_PROFILE_BUILTIN_TOOLS) : null;
@@ -349,6 +377,7 @@ const ARTIFACT_PATH_TOOLS: ReadonlySet<string> = new Set([
   'list_artifacts',
   'read_artifact',
   'write_artifact',
+  'replace_in_artifact',
 ]);
 
 /**
@@ -419,6 +448,7 @@ export async function executePortableTool(
         !!actions.scripts,
         actions.projectTools,
         !!actions.documents,
+        !!actions.compute,
       )
     ).map((tool) => tool.name),
   );
@@ -493,6 +523,7 @@ export async function executePortableTool(
   const readOnly = context.project.status === 'readonly';
   if (
     readOnly &&
+    name !== 'run_sql' &&
     /^(write_|append_|replace_|save_|ensure_|update_|start_|add_|message_|run_|create_|advance_)/.test(
       name,
     )
@@ -525,22 +556,30 @@ export async function executePortableTool(
     return colleague ? { ...asked, colleague } : asked;
   }
   assertPortableTextBudget(args);
-  if (name === 'append_to_file' || name === 'replace_in_file' || name === 'replace_lines') {
+  if (
+    name === 'append_to_file' ||
+    name === 'replace_in_file' ||
+    name === 'replace_in_artifact' ||
+    name === 'replace_lines'
+  ) {
     const file = String(args.path);
     let prior = '';
     let next = '';
-    const edited = await store.editWorkspaceFile(session.projectId, file, (before) => {
+    const inArtifacts = name === 'replace_in_artifact';
+    const area = inArtifacts ? 'artifacts' : 'workspace';
+    const edited = await store.editFile(area, session.projectId, file, (before) => {
       if (before === null && !(name === 'append_to_file' && args.create === true))
         throw new WorkspaceEditError(
-          `Cannot edit ${file}: file does not exist. Use write_file to create it first.`,
+          `Cannot edit ${file}: file does not exist. Use ${inArtifacts ? 'write_artifact' : 'write_file'} to create it first.`,
           'file-not-found',
         );
       prior = before ?? '';
       next =
         name === 'append_to_file'
           ? prior + String(args.content)
-          : name === 'replace_in_file'
+          : name === 'replace_in_file' || name === 'replace_in_artifact'
             ? computeReplaceInFile(prior, {
+                tool: name,
                 path: file,
                 find: String(args.find),
                 replace: String(args.replace),
@@ -557,6 +596,42 @@ export async function executePortableTool(
     // What the desktop's edit result reports: the line counts of the change
     // and, for a line edit, the file as it now reads.
     return { ...edited, ...countLineChanges(prior, next), totalChars: next.length, content: next };
+  }
+  if ((name === 'calculate' || name === 'run_sql') && actions.compute) {
+    const { compute, signal } = actions;
+    const task = session.taskRef ? await store.getTask(session.taskRef) : null;
+    const taskFolder = task ? (task.artifactDir ?? `tasks/${task.num}`) : null;
+    const stored = async (area: 'workspace' | 'artifacts', path: string) => {
+      const text = await store.readFile(area, session.projectId, path);
+      if (text === null) throw new Error('File not found');
+      return text;
+    };
+    const options = {
+      readFile: calculationFileReader({
+        async readWorkspace(raw) {
+          const path = normalizeRelativeToolPath(raw);
+          const prefixed = workspaceDrawerPrefix(path);
+          const inFolder =
+            prefixed && (await store.statFile('workspace', session.projectId, prefixed.folder));
+          return stored('workspace', prefixed && !inFolder ? prefixed.rest : path);
+        },
+        readArtifact: async (raw) =>
+          stored('artifacts', normalizeRelativeToolPath(normalizeArtifactPath(raw))),
+        isTaskArtifactPath: (path) =>
+          taskFolder !== null && normalizeArtifactPath(path).startsWith(`${taskFolder}/`),
+        toolIsAuthorized: (tool) => grants.has(tool),
+      }),
+      ...(signal ? { signal } : {}),
+    };
+    const result =
+      name === 'calculate'
+        ? await compute.calculate(String(args.code), options)
+        : await runSqlCall(compute, args as Parameters<typeof runSqlCall>[1], {
+            ...options,
+            maxFileChars: compute.maxFileChars,
+          });
+    if (!result.ok) throw new Error(computedText(name, result));
+    return result;
   }
   if (name === 'list_gezels') return { items: await store.listGezels() };
   if (name === 'list_projects') return { items: await store.listProjects() };

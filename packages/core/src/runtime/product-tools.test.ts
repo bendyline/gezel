@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import { securityPolicyForLevel } from '../security/policy.js';
 import { portableToolResultText } from './portable-tool-results.js';
 import {
   PERSON_MEMORY_NEEDS_USER_TURN_HINT,
+  type PortableCompute,
   type PortableToolActions,
   executePortableTool,
   personDirectedSession,
@@ -63,6 +65,91 @@ describe('portable tool authority and durable effects', () => {
     await expect(
       executePortableTool(store, review, 'convert_document', input, { ...actions, documents }),
     ).rejects.toThrow(/unavailable/);
+  });
+  it('works out numbers and queries from the files this gezel may read', async () => {
+    const { store, gezel, session } = await fixture();
+    const read = async (_code: string, options: { readFile(path: string): Promise<string> }) => ({
+      ok: true,
+      output: await options.readFile(_code),
+      filesRead: [_code],
+      notes: [],
+    });
+    const compute = {
+      maxFileChars: 40,
+      calculate: vi.fn(read),
+      sql: vi.fn<PortableCompute['sql']>(async (request) => ({
+        ok: true,
+        output: `${request.load.length} loaded, ${request.run.length} run`,
+        notes: [],
+      })),
+    };
+    const using = { ...actions, compute };
+    const names = async (on = true) =>
+      (await portableToolSurface(store, session, false, [], false, on)).map((tool) => tool.name);
+    expect(await names()).toEqual(expect.arrayContaining(['calculate', 'run_sql']));
+    expect(await names(false)).not.toEqual(expect.arrayContaining(['calculate']));
+    await expect(
+      executePortableTool(store, session, 'calculate', { code: '1' }, actions),
+    ).rejects.toThrow('unavailable');
+
+    await store.writeFile('workspace', 'default', 'oct.csv', 'x\n1\n');
+    await store.writeFile('workspace', 'default', 'query.sql', 'SELECT x FROM oct');
+    await store.writeFile('artifacts', 'default', 'tasks/1/oct.csv', 'x\n2\n');
+    const calculate = async (code: string) => {
+      const raw = await executePortableTool(store, session, 'calculate', { code }, using);
+      return (await portableToolResultText(store, session, 'calculate', { code }, raw))?.text;
+    };
+    // The names a model uses for a file, whichever drawer it is in.
+    expect(await calculate('./oct.csv')).toBe('x\n1\n\n\nWorked out from: ./oct.csv');
+    expect(await calculate('workspace/oct.csv')).toContain('x\n1');
+    expect(await calculate('artifacts/tasks/1/oct.csv')).toContain('x\n2');
+    await expect(calculate('gone.csv')).rejects.toThrow('There is no file at gone.csv');
+    await expect(calculate('../../config.json')).rejects.toThrow(/could not be read|no file/);
+    await expect(calculate('book.xlsx')).rejects.toThrow('cannot be read as text');
+
+    const sql = (input: Record<string, unknown>) =>
+      executePortableTool(store, session, 'run_sql', input, using);
+    // The query is listed with the data, and still runs.
+    expect(await sql({ load: ['oct.csv', 'query.sql'] })).toMatchObject({
+      output: '1 loaded, 1 run',
+      filesRead: ['oct.csv', 'query.sql'],
+    });
+    await expect(sql({})).rejects.toThrow('Say what to run');
+    await store.writeFile('workspace', 'default', 'big.csv', 'x\n'.repeat(40));
+    await expect(sql({ load: ['big.csv'], sql: 'SELECT 1' })).rejects.toThrow('too large');
+    compute.sql.mockResolvedValueOnce({
+      ok: false,
+      error: 'sql line 1: no',
+      output: '',
+      notes: [],
+    });
+    await expect(sql({ sql: 'SELECT no' })).rejects.toThrow('sql line 1: no');
+
+    // Neither changes the project, so a read-only one still answers.
+    await store.updateProject('default', { status: 'readonly' });
+    expect(await sql({ sql: 'SELECT 1' })).toMatchObject({ output: '0 loaded, 1 run' });
+    await store.updateProject('default', { status: 'active' });
+
+    // A step that may read only artifacts cannot reach the workspace this way.
+    const task = await store.createTask('default', {
+      title: 'Add up',
+      description: 'Add up the figures in the saved artifact and report the total.',
+      assignee: { kind: 'gezel', gezelId: gezel.id },
+      steps: [{ name: 'Add', toolPolicy: { allowTools: ['calculate', 'read_artifact'] } }],
+    });
+    const step = await store.createSession({
+      gezelId: gezel.id,
+      taskRef: task.ref,
+      stepId: task.activeStepId,
+      providerName: 'llama-cpp',
+    });
+    await expect(
+      executePortableTool(store, step, 'calculate', { code: 'oct.csv' }, using),
+    ).rejects.toThrow('There is no file at oct.csv');
+
+    await store.writeConfig({ securityPolicy: securityPolicyForLevel('super-lockdown') });
+    expect(await names()).not.toContain('calculate');
+    expect(await names()).toContain('run_sql');
   });
   it('refuses permission changes on a host without the grant handler', async () => {
     const { store, session } = await fixture();
@@ -154,6 +241,22 @@ describe('portable tool authority and durable effects', () => {
     expect((await portableToolSurface(store, openSession)).map((tool) => tool.name)).toContain(
       'write_file',
     );
+  });
+
+  it('changes one part of a saved artifact and leaves the workspace file of that name alone', async () => {
+    const { store, session } = await fixture();
+    const run = (name: string, args: Record<string, unknown>) =>
+      executePortableTool(store, session, name, args, actions);
+    const path = 'tasks/1/report.md';
+    await run('write_artifact', { path, content: '# October\n\nTotal: 46,900\n' });
+    await run('write_file', { path, content: 'Total: 46,900\n' });
+    const edited = await run('replace_in_artifact', { path, find: '46,900', replace: '48,200' });
+    expect(edited).toMatchObject({ addedLines: 1, removedLines: 1 });
+    expect(await store.readFile('artifacts', 'default', path)).toContain('Total: 48,200');
+    expect(await store.readFile('workspace', 'default', path)).toBe('Total: 46,900\n');
+    await expect(
+      run('replace_in_artifact', { path: 'tasks/1/none.md', find: 'a', replace: 'b' }),
+    ).rejects.toThrow('Use write_artifact to create it first.');
   });
 
   it('explains a rejected argument in words the model can retry from', async () => {

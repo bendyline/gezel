@@ -25,6 +25,21 @@ it('saves the actual Meester character and display preference for the local scre
     theme: 'dark',
   });
 });
+it('saves the name live Home shows when names are hidden', async () => {
+  home = await mkdtemp(join(tmpdir(), 'gezel-startup-role-name-'));
+  const cache = new StartupHomeCache(home);
+  let hidden = true;
+  const source = {
+    readConfig: async () => ({ meesterGezelId: 'vanya', roleBasedNameOnlyMode: hidden }),
+    getGezel: async () => ({ id: 'vanya', name: 'Vanya', roleBasedName: 'meester' }),
+    readMeesterStatus: async () => null,
+  } as unknown as Parameters<StartupHomeCache['refresh']>[0];
+  await cache.refresh(source);
+  expect((await cache.read())?.meester?.name).toBe('meester');
+  hidden = false;
+  await cache.refresh(source);
+  expect((await cache.read())?.meester?.name).toBe('Vanya');
+});
 it('serializes independent updates without losing a report or replacing a newer user message', async () => {
   home = await mkdtemp(join(tmpdir(), 'gezel-startup-cache-'));
   const cache = new StartupHomeCache(home);

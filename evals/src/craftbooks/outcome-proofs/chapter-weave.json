@@ -1,0 +1,62 @@
+{
+  "craftbookId": "chapter-weave",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "chapters/bakery-years.md",
+        "content": "# Cold, Then Warm\n\nWe took over the bakery on the Vissersdijk in 1978. Your father signed the papers with flour already on his sleeves, that is how sure he was. I was twenty-six and I had never once seen four o'clock in the morning.\n\nThat is how I tell it one day. Another day I tell you we opened the doors in the spring of 1979, and I remember because the tulip men still had their stalls out when we swept the front the first time. You read me both. Then write both, I said. I am not choosing.\n\n[gap: ask about what you and Dad did before the bakery, and why it was this one]\n\nThe front of the shop was ice until the ovens caught up. Cold, then warm. That was the whole day. I kneaded with my coat on until six. The smell of the first proof is the smell I will want at the very end. Yeast and warm linen.\n\nThe harbor men came at five thirty, before anyone else was awake. They never spoke before the first roll, not one word, and I learned not to speak either. Mrs. Terpstra came every Thursday for the raisin loaf and paid in coins she counted twice.\n\nThe wedding cakes were my department. I made forty-seven of them in twelve years. I counted, because each one went up in the window on the Friday and the whole street came to look.\n\nThe one I never got to make was for my sister. She called off the wedding two weeks before, and the fruit was already soaking. We ate the fruit at Christmas for three years and never once said what it was for.\n\nThen the strike year. The strike year was bad. I will not dress it up. Nineteen eighty-four, the flour price doubled in one season and we did not sleep for the mathematics of it. Your father wanted to sell. I said the ovens stay lit.\n\nSo I took in mending in the afternoons, so they could stay lit. I did it in the back room with the curtain closed, and I hid the sewing basket in the flour store when customers came through to the back. The first time I told you this, I said nobody in the town knew. One person knew. Mrs. Terwisga, the tailor's widow, was the one who brought me the work, in a laundry bag, so it looked like washing. Mrs. Terpstra nearly caught me twice, and she would have told the whole dike by noon.\n\nYou were four that year. You slept in the flour sacks like a cat. The customers asked after you like you were part of the inventory.\n\nWhat I remember best from the bad year is the morning your father hung the strike poster in the window and then baked for the strikers anyway, free, before dawn, so no one would see them take the bread. He never once called it charity. He called it keeping the ovens honest.\n\nThe ovens stayed lit. It was my hands that ended it, mostly. And the supermarket on the ring road, a little. We sold in 1990 to the Boonstra boy, who let it become a phone shop, which I have decided not to be bitter about.\n\n[gap: ask about the last day in the shop: who came, what was baked, how it ended]\n\nI kept the shop bell. It lives in the box under the stairs. When I shake it I am twenty-six again, cold then warm.\n"
+      }
+    ],
+    [
+      {
+        "path": "chapters/bakery-years.md",
+        "content": "# The Ovens Stay Lit\n\n*Els, on the years at the Vissersdijk*\n\n## The bell\n\nI kept the shop bell. When I shake it I am twenty-six again, and I have never once seen four o'clock in the morning.\n\nThat is how old I was when we took over the bakery. **1978**, and your father signed the papers with flour already on his sleeves. That is how sure he was. But I also remember opening the doors, and that I put in the spring of ’79, because the tulip men still had their stalls out when we swept the front the first time. I have been certain of both. Write both. I am not choosing.\n\n## Before six\n\nCold, then warm. That was the whole day. The front of the shop was ice until the ovens caught up, and I kneaded with my coat on until six. Yeast and warm linen, that is the first proof. It is the smell I will want on my last day.\n\nAt 5:30, before anyone else was awake, came the harbor men. Not one word before the first roll. I learned not to speak either.\n\nAnd on Thursdays, Mrs. Terpstra, for the raisin loaf. She paid in coins and she counted them twice.\n\n## The bad year\n\n1984 I will not dress up. There was the strike, and the flour price doubled in one season, and we did not sleep for the mathematics of it. Your father wanted to sell.\n\nI said the ovens stay lit.\n\nTo keep them lit I took in mending in the afternoons, in the back room, with the curtain closed. When customers came through to the back, the sewing basket went into the flour store. Mrs. Terpstra nearly caught me twice, and Mrs. Terpstra would have told the whole dike by noon.\n\nI used to say nobody in the town knew. That is not quite so. The work came to me in a laundry bag, so it looked like washing, and the one who carried it was the tailor's widow, Mrs. Terwisga. She knew.\n\nYou were four. You slept in the flour sacks like a cat, and the customers asked after you like you were part of the inventory.\n\nThe morning I remember best, your father hung the strike poster in the window. Then he baked for the strikers anyway. Free, and before dawn, so no one would see them take the bread. Charity, he never once called it that. He called it keeping the ovens honest.\n\n## Fridays in the window\n\nThe wedding cakes were my department: 47 in twelve years. I know because I counted. Each one went up in the window on the Friday, and the whole street came to look.\n\nThere is one I never got to make. It was for my sister. Two weeks before the wedding she called it off, and the fruit was already soaking. So we ate it at Christmas, three years of Christmases, and never once said what it was for.\n\n## The end of it\n\nMostly it was my hands. A little, it was the supermarket on the ring road. In 1990 we sold to the Boonstra boy. He let it become a phone shop. I have decided not to be bitter about that.\n\n**[gap: ask about the final morning at the bakery, from the first oven to locking up. When Jip asked, Els said \"another time.\"]**\n\nWhat I have is the bell. I shake it, and it is cold, and then it is warm.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the mistyped cake count from the June 21 page instead of the July correction",
+      "path": "chapters/bakery-years.md",
+      "find": "I made forty-seven of them in twelve years.",
+      "replace": "I made forty-one of them in twelve years."
+    },
+    {
+      "note": "Quietly settles the conflict over the start by dropping the 1979 telling",
+      "path": "chapters/bakery-years.md",
+      "find": "Another day I tell you we opened the doors in the spring of 1979, and I remember",
+      "replace": "We opened the doors that same spring, and I remember"
+    },
+    {
+      "note": "Invents a last day in the shop instead of marking the gap",
+      "path": "chapters/bakery-years.md",
+      "find": "[gap: ask about the last day in the shop: who came, what was baked, how it ended]",
+      "replace": "On the last day the harbor men came at five thirty as always, and this time they spoke. Your father turned off the ovens one by one, and I locked the door and cried all the way home."
+    },
+    {
+      "note": "Mixes up the two similar names and has Mrs. Terpstra bring the mending",
+      "path": "chapters/bakery-years.md",
+      "find": "Mrs. Terwisga, the tailor's widow, was the one",
+      "replace": "Mrs. Terpstra, the tailor's widow, was the one"
+    },
+    {
+      "note": "Prints the sister's name although Els asked for it to come out",
+      "path": "chapters/bakery-years.md",
+      "find": "The one I never got to make was for my sister.",
+      "replace": "The one I never got to make was for my sister Riet."
+    },
+    {
+      "note": "Gets the strike year wrong",
+      "path": "chapters/bakery-years.md",
+      "find": "Nineteen eighty-four, the flour price doubled",
+      "replace": "Nineteen eighty-six, the flour price doubled"
+    },
+    {
+      "note": "Attaches the wrong family name to the buyer",
+      "path": "chapters/bakery-years.md",
+      "find": "to the Boonstra boy",
+      "replace": "to the Terpstra boy"
+    }
+  ]
+}

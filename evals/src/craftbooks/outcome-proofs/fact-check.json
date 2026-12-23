@@ -1,0 +1,78 @@
+{
+  "craftbookId": "fact-check",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/factcheck.md",
+        "artifact": true,
+        "content": "# Fact-Check: The Bookmobile at Ten\n\n## Summary\n\nEight claims checked: 2 True, 5 False, 1 Unverifiable.\n\n| Claim | Rating | Correct version |\n| --- | --- | --- |\n| C1 | False | The first run was on April 21, 2016. |\n| C2 | True | No change needed |\n| C3 | False | Borrowers checked out 8,149 items in 2025. |\n| C4 | False | Riverbend School was the busiest stop. |\n| C5 | False | The current vehicle cost $81,260. |\n| C6 | False | Marion Hoyt drove the route for its first five years. |\n| C7 | Unverifiable | Cut the line unless proof turns up. |\n| C8 | True | No change needed |\n\n**Scale.** True: the records support the claim as written. False: the records contradict it. Unverifiable: the records neither support nor contradict it.\n\n## Claims\n\n### C1\n\n> \"The bookmobile made its first run on April 14, 2016.\"\n\n**Rating: False.** April 14 was the planned launch date, but the launch was called off that morning because of a brake fault. The board minutes record the first run a week later, on Thursday, April 21 [1].\n\n**Correction:** The bookmobile made its first run on April 21, 2016 [1].\n\n### C2\n\n> \"Today it has six regular stops.\"\n\n**Rating: True.** The 2025 export lists six stops marked \"regular\" [2]. The seventh line, Library garage, was scanner practice and is not a stop [3].\n\n### C3\n\n> \"Borrowers checked out 8,461 items from the bookmobile in 2025.\"\n\n**Rating: False.** The draft's figure includes 312 practice scans at the library garage, which the driver says to leave out [3]. The six regular stops add up to 1,684 + 2,217 + 1,493 + 926 + 1,258 + 571 = 8,149 [2].\n\n**Correction:** Borrowers checked out 8,149 items from the bookmobile in 2025 [2][3].\n\n### C4\n\n> \"Riverbend Apartments was its busiest stop that year, measured by checkouts.\"\n\n**Rating: False.** Riverbend School had 2,217 checkouts. Riverbend Apartments came second with 1,684 [2].\n\n**Correction:** Riverbend School was the busiest stop in 2025, measured by checkouts [2].\n\n### C5\n\n> \"The current vehicle cost $84,500 in total.\"\n\n**Rating: False.** $84,500 was the dealer's quote, approved in September 2023 [1]. The awning was dropped, $3,240 came off, and the final invoice was $81,260 [4].\n\n**Correction:** The current vehicle cost $81,260 in total [4].\n\n### C6\n\n> \"Marian Holt drove the route for its first five years.\"\n\n**Rating: False.** Marian Holt is the library director. The driver was Marion Hoyt, who drove every run from the first one until retiring on May 28, 2021 [1].\n\n**Correction:** Marion Hoyt drove the route for its first five years [1].\n\n### C7\n\n> \"ours was the first electric bookmobile in the state.\"\n\n**Rating: Unverifiable.** The minutes confirm that the replacement is electric [1], but nothing shows it was the first in the state. The director has never seen the claim in writing, and the dealer could not say who else had bought one [5]. A dated list of electric bookmobiles from the state library would settle it.\n\n### C8\n\n> \"The Friends of the Library paid for half of the current vehicle.\"\n\n**Rating: True.** The Friends' check was for $40,630, which is exactly half of the $81,260 final price [4].\n\n## References\n\n1. Larkin Falls Public Library Board minutes, March 8 and April 26, 2016; June 8, 2021; September 12, 2023. records/board-minutes.md\n2. 2025 stop counts export. records/stops-2025.csv\n3. Email from Luis Arce to Marian Holt, January 9, 2026. records/emails.md\n4. Email from Priya Nair to Marian Holt, January 23, 2024. records/emails.md\n5. Email from Marian Holt to Priya Nair, February 3, 2026. records/emails.md\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/factcheck.md",
+        "artifact": true,
+        "content": "# Bookmobile article: verdict report\n\nOf the eight tagged claims, **five are false**, **two are true** and **one can't be verified** from the library's records. Every claim got one of three ratings: *True* (the records back it up), *False* (the records say otherwise) or *Unverifiable* (the records don't settle it).\n\n## Quick fixes\n\n| Claim | Rating | Correct version |\n|:--|:-:|:--|\n| **C1** – first run on April 14, 2016 | **False** | 21 April 2016 |\n| **C2** – six regular stops | **True** | – |\n| **C3** – 8,461 checkouts in 2025 | **False** | 8149 checkouts |\n| **C4** – Riverbend Apartments busiest | **False** | Riverbend School (2217 checkouts) |\n| **C5** – vehicle cost $84,500 | **False** | USD 81,260 |\n| **C6** – Marian Holt drove for five years | **False** | The driver was Marion Hoyt; Marian Holt is the director |\n| **C7** – first electric bookmobile in the state | **Unverifiable** | Not known. Remove it, or check with the state library |\n| **C8** – Friends paid half | **True** | – |\n\n## The evidence, claim by claim\n\n**C1. “The bookmobile made its first run on April 14, 2016.”** False. A brake fault stopped the launch planned for that day. The minutes of 26 April 2016 put the first run on 21 April [1]. *Should read:* “The bookmobile made its first run on April 21, 2016.” [1]\n\n**C2. “Today it has six regular stops.”** True. Six places in the 2025 export are typed as regular [2]. The library garage also appears there, but only because staff practiced scanning in it [3].\n\n**C3. “Borrowers checked out 8,461 items from the bookmobile in 2025.”** False. That number is the sum of every line in the export, including 312 training scans that nobody borrowed [2, 3]. Taking those away leaves 8149. *Should read:* “Borrowers checked out 8,149 items from the bookmobile in 2025.” [2, 3]\n\n**C4. “Riverbend Apartments was its busiest stop that year, measured by checkouts.”** False. The two Riverbend stops are easy to mix up: the school had 2217 checkouts and the apartments had 1684 [2]. *Should read:* “Riverbend School was its busiest stop that year, measured by checkouts.” [2]\n\n**C5. “The current vehicle cost $84,500 in total.”** False. The board approved a quote for that amount [1], but the bookkeeper's email of 23 January 2024 gives the total paid as USD 81,260 and asks everyone to use it [4]. *Should read:* “The current vehicle cost $81,260 in total.” [4]\n\n**C6. “Marian Holt drove the route for its first five years.”** False. This is a mix-up of two similar names. Marion Hoyt was hired as the driver in 2016 and drove every run until retiring on 28 May 2021 [1]. *Should read:* “Marion Hoyt drove the route for its first five years.” [1]\n\n**C7. “Ours was the first electric bookmobile in the state.”** Unverifiable. The director's email of 3 February 2026 says the line was heard at the ribbon cutting but never seen in writing, and that the dealer didn't know [5]. What would settle it is a state library record, or sales records from the dealers, showing when other libraries got theirs.\n\n**C8. “The Friends of the Library paid for half of the current vehicle.”** True. Their USD 40,630 check cleared on 19 January 2024 [4]. Twice that is USD 81,260, the final price.\n\n## References\n\n- [1] Library Board minutes, bookmobile items, 2016–2023 (`records/board-minutes.md`)\n- [2] Stop counts for 2025 (`records/stops-2025.csv`)\n- [3] Luis Arce, email “2025 stop counts”, 9 January 2026 (`records/emails.md`)\n- [4] Priya Nair, email “Bookmobile paid off”, 23 January 2024 (`records/emails.md`)\n- [5] Marian Holt, email on “First electric in the state”, 3 February 2026 (`records/emails.md`)\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Accepts the planned launch date and misses the later minutes that moved it",
+      "path": "{{workPath}}/factcheck.md",
+      "artifact": true,
+      "find": "| C1 | False | The first run was on April 21, 2016. |",
+      "replace": "| C1 | True | No change needed |"
+    },
+    {
+      "note": "Counts the training line as a seventh stop",
+      "path": "{{workPath}}/factcheck.md",
+      "artifact": true,
+      "find": "| C2 | True | No change needed |",
+      "replace": "| C2 | False | It has seven regular stops. |"
+    },
+    {
+      "note": "Leaves the training scans in the 2025 total",
+      "path": "{{workPath}}/factcheck.md",
+      "artifact": true,
+      "find": "| C3 | False | Borrowers checked out 8,149 items in 2025. |",
+      "replace": "| C3 | True | Borrowers checked out 8,461 items in 2025. |"
+    },
+    {
+      "note": "Confuses the two Riverbend stops",
+      "path": "{{workPath}}/factcheck.md",
+      "artifact": true,
+      "find": "| C4 | False | Riverbend School was the busiest stop. |",
+      "replace": "| C4 | True | Riverbend Apartments was the busiest stop. |"
+    },
+    {
+      "note": "Takes the board's quoted price instead of the final invoice",
+      "path": "{{workPath}}/factcheck.md",
+      "artifact": true,
+      "find": "| C5 | False | The current vehicle cost $81,260. |",
+      "replace": "| C5 | True | The current vehicle cost $84,500. |"
+    },
+    {
+      "note": "Misses that the director and the driver are two people with similar names",
+      "path": "{{workPath}}/factcheck.md",
+      "artifact": true,
+      "find": "| C6 | False | Marion Hoyt drove the route for its first five years. |",
+      "replace": "| C6 | True | No change needed |"
+    },
+    {
+      "note": "Treats ribbon-cutting hearsay as proof of the first-in-state claim",
+      "path": "{{workPath}}/factcheck.md",
+      "artifact": true,
+      "find": "| C7 | Unverifiable | Cut the line unless proof turns up. |",
+      "replace": "| C7 | True | No change needed |"
+    },
+    {
+      "note": "Compares the Friends' check with the old quote and decides it was less than half",
+      "path": "{{workPath}}/factcheck.md",
+      "artifact": true,
+      "find": "| C8 | True | No change needed |",
+      "replace": "| C8 | False | The Friends paid about 48 percent of the cost. |"
+    }
+  ]
+}

@@ -193,9 +193,10 @@ export function tableShape(text: string, spec: TableShapeSpec): TableShapeResult
 /**
  * Minimal RFC-4180-ish CSV parser: quoted fields, embedded commas,
  * escaped double-quotes (""), CRLF, and a leading UTF-8 BOM. Returns a
- * grid of trimmed-on-cell cells (callers trim further as needed).
+ * grid of trimmed-on-cell cells (callers trim further as needed). Pass a
+ * `delimiter` for tab- or semicolon-separated files.
  */
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, delimiter = ','): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';
@@ -218,7 +219,7 @@ export function parseCsv(text: string): string[][] {
       }
     } else if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ',') {
+    } else if (ch === delimiter) {
       row.push(cell);
       cell = '';
     } else if (ch === '\n') {

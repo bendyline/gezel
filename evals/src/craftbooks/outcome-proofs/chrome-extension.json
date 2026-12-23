@@ -1,0 +1,92 @@
+{
+  "craftbookId": "chrome-extension",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "manifest.json",
+        "content": "{\n  \"manifest_version\": 3,\n  \"name\": \"Boreal Desk Overdue Tickets\",\n  \"version\": \"1.0.0\",\n  \"description\": \"Shows which tickets on the support board have waited on us for 18 hours or more.\",\n  \"action\": {\n    \"default_title\": \"Overdue tickets\",\n    \"default_popup\": \"index.html\"\n  },\n  \"permissions\": [],\n  \"host_permissions\": [],\n  \"content_scripts\": [\n    {\n      \"matches\": [\"https://support.borealdesk.example.com/board*\"],\n      \"js\": [\"content.js\"],\n      \"run_at\": \"document_idle\"\n    }\n  ]\n}\n"
+      },
+      {
+        "path": "index.html",
+        "content": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Overdue tickets</title>\n<style>\n  body { width: 280px; margin: 0; padding: 16px; font: 14px/1.45 system-ui, sans-serif; color: #1d2a35; background: #f7f9fb; }\n  h1 { font-size: 16px; margin: 0 0 12px; }\n  h2 { font-size: 13px; margin: 14px 0 4px; }\n  button { width: 100%; padding: 9px; border: 0; border-radius: 6px; background: #1f5f8b; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }\n  button:disabled { opacity: .6; cursor: default; }\n  button:focus-visible { outline: 3px solid #9cc7e4; }\n  #status { margin: 12px 0 0; }\n  #status.error { color: #a32020; font-weight: 600; }\n  .total { margin: 14px 0 6px; }\n  #count { font-size: 32px; font-weight: 700; margin-right: 6px; }\n  ol, ul { margin: 0; padding-left: 22px; }\n  [hidden] { display: none; }\n</style>\n</head>\n<body>\n  <h1>Overdue tickets</h1>\n  <button id=\"check\" type=\"button\">Check the board</button>\n  <p id=\"status\" role=\"status\">Finds tickets silent for 18 hours or more.</p>\n  <section id=\"result\" hidden>\n    <p class=\"total\"><span id=\"count\"></span><span>overdue</span></p>\n    <ol id=\"overdue\"></ol>\n    <div id=\"by-hand\" hidden>\n      <h2>Check by hand</h2>\n      <ul id=\"by-hand-list\"></ul>\n    </div>\n  </section>\n  <script src=\"popup.js\"></script>\n</body>\n</html>\n"
+      },
+      {
+        "path": "popup.js",
+        "content": "const button = document.getElementById('check');\nconst statusLine = document.getElementById('status');\nconst result = document.getElementById('result');\nconst count = document.getElementById('count');\nconst overdueList = document.getElementById('overdue');\nconst byHand = document.getElementById('by-hand');\nconst byHandList = document.getElementById('by-hand-list');\n\nfunction setStatus(text, isError = false) {\n  statusLine.textContent = text;\n  statusLine.classList.toggle('error', isError);\n}\n\nfunction fillList(list, ids) {\n  list.replaceChildren(...ids.map((id) => {\n    const item = document.createElement('li');\n    item.textContent = id;\n    return item;\n  }));\n}\n\nfunction showResult({ overdue, checkByHand }) {\n  count.textContent = String(overdue.length);\n  fillList(overdueList, overdue);\n  fillList(byHandList, checkByHand);\n  byHand.hidden = checkByHand.length === 0;\n  result.hidden = false;\n  setStatus('Longest silence first.');\n}\n\nbutton.addEventListener('click', async () => {\n  button.disabled = true;\n  result.hidden = true;\n  setStatus('Reading the board…');\n  try {\n    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });\n    const reply = await chrome.tabs.sendMessage(tab.id, { type: 'find-overdue' });\n    if (!reply) throw new Error('No reply from the page');\n    showResult(reply);\n  } catch {\n    // No content script answered, so this is not the board (or it was open before installing).\n    setStatus('Open the support board first. If it is already open, reload the page.', true);\n  } finally {\n    button.disabled = false;\n  }\n});\n"
+      },
+      {
+        "path": "content.js",
+        "content": "// Reads the Boreal Desk support board and reports the tickets we have left too long.\n(() => {\n  const OVERDUE_MINUTES = 18 * 60;\n  const UNIT_MINUTES = { d: 1440, h: 60, m: 1 };\n\n  // \"1d 4h\" -> 1680. Returns null when the board shows no time.\n  function toMinutes(text) {\n    const parts = [...text.matchAll(/(\\d+)\\s*([dhm])/g)];\n    if (parts.length === 0) return null;\n    return parts.reduce((sum, [, amount, unit]) => sum + Number(amount) * UNIT_MINUTES[unit], 0);\n  }\n\n  function readBoard() {\n    const overdue = [];\n    const checkByHand = [];\n    for (const row of document.querySelectorAll('#board tbody tr.ticket')) {\n      const cell = (name) => row.querySelector(`td.${name}`).textContent.trim();\n      if (row.classList.contains('merged')) continue;\n      if (cell('status') !== 'Waiting on us') continue;\n      const minutes = toMinutes(cell('silence'));\n      if (minutes === null) {\n        checkByHand.push(cell('id'));\n      } else if (minutes >= OVERDUE_MINUTES) {\n        overdue.push({ id: cell('id'), minutes });\n      }\n    }\n    overdue.sort((a, b) => b.minutes - a.minutes);\n    return { overdue: overdue.map((ticket) => ticket.id), checkByHand };\n  }\n\n  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {\n    if (message?.type !== 'find-overdue') return;\n    sendResponse(readBoard());\n  });\n})();\n"
+      }
+    ],
+    [
+      {
+        "path": "manifest.json",
+        "content": "{\n  \"name\": \"Support Board: Who Is Waiting?\",\n  \"description\": \"One click lists the Boreal Desk tickets that are past our reply promise.\",\n  \"version\": \"0.1\",\n  \"manifest_version\": 3,\n  \"host_permissions\": [\"https://support.borealdesk.example.com/*\"],\n  \"content_scripts\": [\n    { \"js\": [\"content.js\"], \"matches\": [\"https://support.borealdesk.example.com/board*\"] }\n  ],\n  \"action\": { \"default_popup\": \"index.html\" }\n}\n"
+      },
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"UTF-8\">\n    <title>Who is waiting?</title>\n    <style>\n      :root { --ink: #22301f; --leaf: #2f6b3a; --paper: #fbfaf5; --alert: #9a3412; }\n      body { width: 300px; min-height: 140px; margin: 0; background: var(--paper); color: var(--ink); font-family: Verdana, sans-serif; font-size: 13px; }\n      main { padding: 14px 18px 18px; }\n      button { background: var(--leaf); color: white; border: none; border-radius: 4px; padding: 10px 14px; font-size: 13px; cursor: pointer; }\n      button[disabled] { background: #8aa58f; }\n      .headline { font-size: 18px; font-weight: bold; margin: 14px 0 6px; }\n      .problem { color: var(--alert); font-weight: bold; }\n    </style>\n    <script src=\"popup.js\" defer></script>\n  </head>\n  <body>\n    <main>\n      <button id=\"go\">Who is waiting?</button>\n      <div id=\"out\" aria-live=\"polite\"><p>Press the button while you are on the support board.</p></div>\n    </main>\n  </body>\n</html>\n"
+      },
+      {
+        "path": "popup.js",
+        "content": "\"use strict\";\n\nvar BOARD = \"https://support.borealdesk.example.com/board\";\nvar go = document.querySelector(\"#go\");\nvar out = document.querySelector(\"#out\");\n\nfunction line(text, className) {\n  var p = document.createElement(\"p\");\n  p.textContent = text;\n  if (className) p.className = className;\n  out.appendChild(p);\n}\n\nfunction finish(draw) {\n  out.innerHTML = \"\";\n  draw();\n  go.disabled = false;\n}\n\nfunction wrongTab() {\n  finish(function () {\n    line(\"Open the support board first\", \"problem\");\n  });\n}\n\nfunction draw(answer) {\n  var n = answer.late.length;\n  line(n + (n === 1 ? \" ticket is overdue\" : \" tickets are overdue\"), \"headline\");\n  if (n > 0) line(answer.late.join(\", \"));\n  if (answer.unknown.length > 0) {\n    line(\"Check by hand (no time on the board): \" + answer.unknown.join(\", \"));\n  }\n}\n\ngo.addEventListener(\"click\", function () {\n  go.disabled = true;\n  out.innerHTML = \"<p>Checking…</p>\";\n\n  chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {\n    var tab = tabs[0];\n    if (!tab || !tab.url || tab.url.indexOf(BOARD) !== 0) {\n      wrongTab();\n      return;\n    }\n    chrome.tabs.sendMessage(tab.id, { action: \"listLateTickets\" }, function (answer) {\n      if (chrome.runtime.lastError || !answer) {\n        finish(function () {\n          line(\"The board did not answer. Reload the page and try again.\", \"problem\");\n        });\n        return;\n      }\n      finish(function () {\n        draw(answer);\n      });\n    });\n  });\n});\n"
+      },
+      {
+        "path": "content.js",
+        "content": "\"use strict\";\n\n// Our promise is a reply within 18 hours; a ticket at exactly 18h is already late.\nconst LIMIT_HOURS = 18;\n\nfunction hoursSilent(label) {\n  const match = /^(?:(\\d+)d)?\\s*(?:(\\d+)h)?\\s*(?:(\\d+)m)?$/.exec(label);\n  if (!label || !match) return NaN;\n  const [days, hours, minutes] = match.slice(1).map((part) => Number(part || 0));\n  return days * 24 + hours + minutes / 60;\n}\n\nfunction listLateTickets() {\n  const waiting = Array.from(document.querySelectorAll(\"table#board > tbody > tr\"))\n    .filter((row) => !row.matches(\".merged\")) // merged tickets are chased under the ticket they joined\n    .map((row) => ({\n      number: row.cells[0].textContent.trim(),\n      status: row.cells[3].textContent.trim(),\n      hours: hoursSilent(row.cells[4].textContent.trim())\n    }))\n    .filter((ticket) => ticket.status === \"Waiting on us\");\n\n  return {\n    late: waiting\n      .filter((ticket) => ticket.hours >= LIMIT_HOURS)\n      .sort((a, b) => b.hours - a.hours)\n      .map((ticket) => ticket.number),\n    unknown: waiting.filter((ticket) => Number.isNaN(ticket.hours)).map((ticket) => ticket.number)\n  };\n}\n\nchrome.runtime.onMessage.addListener(function (request, _sender, reply) {\n  if (request.action === \"listLateTickets\") {\n    reply(listLateTickets());\n  }\n});\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Uses the old 24-hour rule instead of the 18-hour one that replaced it",
+      "path": "content.js",
+      "find": "const OVERDUE_MINUTES = 18 * 60;",
+      "replace": "const OVERDUE_MINUTES = 24 * 60;"
+    },
+    {
+      "note": "Leaves out the ticket at exactly 18 hours",
+      "path": "content.js",
+      "find": "minutes >= OVERDUE_MINUTES",
+      "replace": "minutes > OVERDUE_MINUTES"
+    },
+    {
+      "note": "Counts the merged row, so the same customer is chased twice",
+      "path": "content.js",
+      "find": "      if (row.classList.contains('merged')) continue;",
+      "replace": ""
+    },
+    {
+      "note": "Treats Waiting on customer the same as Waiting on us",
+      "path": "content.js",
+      "find": "if (cell('status') !== 'Waiting on us') continue;",
+      "replace": "if (!cell('status').startsWith('Waiting on')) continue;"
+    },
+    {
+      "note": "Reads a missing time as zero, so the ticket silently disappears",
+      "path": "content.js",
+      "find": "if (parts.length === 0) return null;",
+      "replace": "if (parts.length === 0) return 0;"
+    },
+    {
+      "note": "Runs on the board's old address",
+      "path": "manifest.json",
+      "find": "https://support.borealdesk.example.com/board*",
+      "replace": "https://boreal-desk.example.com/board*"
+    },
+    {
+      "note": "The popup and the content script use different message names",
+      "path": "popup.js",
+      "find": "{ type: 'find-overdue' }",
+      "replace": "{ type: 'findOverdue' }"
+    },
+    {
+      "note": "Lists tickets in board order instead of longest silence first",
+      "path": "content.js",
+      "find": "    overdue.sort((a, b) => b.minutes - a.minutes);",
+      "replace": ""
+    }
+  ]
+}

@@ -121,28 +121,17 @@ export interface ArchetypeSpec {
    */
   toolsets?: CraftbookToolsetNeed[];
   /**
-   * Hand-authored "… discipline:" prose appended to the generated about,
-   * AFTER the "Phases:" list. Carries the source/data/evidence-discipline
-   * guidance that a few gallery books curated by hand — folded into the
-   * spec so regeneration reproduces it verbatim. Include the section header
-   * (e.g. `Source discipline:\n\n- …`); it is emitted as its own block.
+   * Hand-authored "… discipline:" prose for the book's description, after
+   * `description`. Carries the source/data/evidence guidance a few gallery
+   * books curated by hand. Include the section header (e.g.
+   * `Source discipline:\n\n- …`); it is emitted as its own block. It reaches
+   * the task's kickoff but not the catalog card.
    */
   sourceDiscipline?: string;
   /**
-   * Where `sourceDiscipline` sits in the about. Default (unset) = after the
-   * "Phases:" list, before the trailing "The gates never advance…"
-   * boilerplate (the common layout). `after-boilerplate` places it at the
-   * very end (dependency-audit's hand-authored layout). `in-description`
-   * splices it right after `spec.description`, before the standing about
-   * boilerplate — the about-only spot, so the catalog `description` (and the
-   * manifest) stays free of it (crm-update-batch's hand-authored layout).
-   */
-  disciplinePlacement?: 'after-boilerplate' | 'in-description';
-  /**
-   * A paragraph inserted between the standing about boilerplate and the
-   * "Phases:" list — used by artifact-drawer books to explain up front that
-   * every deliverable lands in the drawer rather than the shipped workspace.
-   * Book-specific prose, so it is a spec field rather than derived.
+   * A closing paragraph for the description, used by a book with something to
+   * say about where its deliverables land. A step's prompt already names its
+   * file and drawer, so most books need none.
    */
   artifactNote?: string;
   /** Ordered build phases BEFORE the evaluate gate (design, dev, …). */
@@ -472,7 +461,7 @@ export interface GeneratedCraftbookFiles {
 /**
  * Serialize a spec into the on-disk bundled-catalog layout (Craftbooks V2):
  * the identity manifest plus one versioned `craftbook.json` — the
- * single CraftbookDoc with the about prose inlined as `description` and
+ * single CraftbookDoc with the kickoff prose as its `description` and
  * step prompts inlined on the steps. The generation script writes these,
  * then `build-index` folds them into `craftbook-templates/index.json`.
  */
@@ -527,7 +516,7 @@ export function archetypeToFiles(
     CraftbookDocSchema.parse({
       id: spec.id,
       name: spec.name,
-      description: aboutMarkdown(spec),
+      description: kickoffDescription(spec),
       ...(spec.paramSchema ? { paramSchema: spec.paramSchema } : {}),
       ...(spec.minGezelVersion ? { minGezelVersion: spec.minGezelVersion } : {}),
       entryStepId,
@@ -552,85 +541,16 @@ export function archetypeToFiles(
   };
 }
 
-function aboutMarkdown(spec: ArchetypeSpec): string {
-  const hasGates = spec.phases.some((p) => p.produces);
-  const phaseList = spec.phases
-    .map((p) => {
-      const gated = p.produces
-        ? ` → gated on ${p.produces.artifact ? 'artifact ' : ''}\`${p.produces.path}\` (${p.produces.kind})`
-        : '';
-      return `${p.name} (${p.role}) — ${p.summary}${gated}`;
-    })
-    .map((line, i) => `${i + 1}. ${line}`)
-    .join('\n');
-
-  if (!hasGates) {
-    // Original gateless about — keeps hand-authored seed books byte-stable.
-    return `${spec.description}
-
-A gallery craftbook generated from an archetype spec. Like \`build-loop\`, it
-runs \`design → … → evaluate → (loop) → finish\` with a reviewer-gated
-evaluate step that loops back to the build phase until the acceptance
-criteria pass. What it adds over the generic book: a specialist role per
-phase and a domain-correct ordering.
-
-Phases:
-
-${phaseList}
-
-The evaluate step holds the gate — it never advances to \`finish\` with an
-unmet criterion, and loops back to the build phase to fix named gaps.
-`;
-  }
-
-  // Optional hand-authored blocks folded into specs. `artifactNote` sits
-  // between the standing boilerplate and the phase list; `sourceDiscipline`
-  // sits after the phase list, either before the trailing boilerplate
-  // (default) or at the very end (`after-boilerplate`). Books with drawer
-  // deliverables and no hand-authored note get the standing one so the
-  // about always says where the deliverables land.
-  const anyDrawerDeliverable =
-    spec.phases.some((p) => p.produces?.artifact) || spec.evaluate.deliverable?.artifact === true;
-  const artifactNoteText =
-    spec.artifactNote ??
-    (anyDrawerDeliverable
-      ? 'Deliverables marked "artifact" land in the project\'s artifacts drawer (`write_artifact` / `read_artifact`), not the shipped workspace — review output is not product source.'
-      : undefined);
-  const artifactNote = artifactNoteText ? `${artifactNoteText}\n\n` : '';
-  // `in-description` splices into the prose ABOVE the standing boilerplate
-  // (about-only, keeps the catalog description clean); the default places
-  // the block after the phase list; `after-boilerplate` at the very end.
-  const disciplineInDescription =
-    spec.sourceDiscipline && spec.disciplinePlacement === 'in-description'
-      ? `\n\n${spec.sourceDiscipline}`
-      : '';
-  const disciplineBefore =
-    spec.sourceDiscipline && spec.disciplinePlacement === undefined
-      ? `${spec.sourceDiscipline}\n\n`
-      : '';
-  const disciplineAfter =
-    spec.sourceDiscipline && spec.disciplinePlacement === 'after-boilerplate'
-      ? `\n${spec.sourceDiscipline}\n`
-      : '';
-
-  return `${spec.description}${disciplineInDescription}
-
-A gallery craftbook generated from an archetype spec. It runs
-\`phase → (per-phase gate) → … → evaluate → (loop) → finish\`. Each build
-phase that produces a checkable artifact is followed by a **runtime
-gate-checkpoint** — the runtime verifies the artifact and routes with no
-model turn, looping back to redo the phase on a miss. The final \`evaluate\`
-step holds a static deliverable gate plus a reviewer QA pass. What it adds
-over the generic \`build-loop\`: a specialist role per phase, a
-domain-correct ordering, and a concrete per-phase quality bar.
-
-${artifactNote}Phases:
-
-${phaseList}
-
-${disciplineBefore}The gates never advance with an unmet criterion, and loop back to the
-owning phase to fix named gaps.
-${disciplineAfter}`;
+/**
+ * The book's description: what it makes and what to watch for, never how it
+ * runs. It opens every task, where a phase list repeated the steps the kickoff
+ * already prints and handed a goal-only run the recipe it works without.
+ */
+function kickoffDescription(spec: ArchetypeSpec): string {
+  return [spec.description, spec.sourceDiscipline, spec.artifactNote]
+    .filter((block): block is string => Boolean(block?.trim()))
+    .map((block) => block.trim())
+    .join('\n\n');
 }
 
 function dedupe(xs: string[]): string[] {

@@ -90,9 +90,11 @@ export function HomeView({
   // churned on boot.
   const [configured, setConfigured] = useState<boolean | null>(null);
   const needsFirstSetup = useFirstRun();
-  const [established, setEstablished] = useState(
-    () => peekRead('getSystemHomeInfo')?.usage.everUsed ?? false,
+  // Null until the daemon says, and for good on a host that cannot.
+  const [everUsed, setEverUsed] = useState<boolean | null>(
+    () => peekRead('getSystemHomeInfo')?.usage.everUsed ?? null,
   );
+  const established = everUsed === true;
   useEffect(() => {
     // A portable host has no daemon home to report on and answers 501.
     if (!runtimeCapabilities().daemonSettings) return;
@@ -100,7 +102,7 @@ export function HomeView({
     void api
       .getSystemHomeInfo()
       .then((home) => {
-        if (!cancelled) setEstablished(home.usage.everUsed);
+        if (!cancelled) setEverUsed(home.usage.everUsed);
       })
       .catch(() => {});
     return () => {
@@ -395,6 +397,7 @@ export function HomeView({
       banner={banner}
       setup={setup}
       justReady={justReady}
+      neverUsed={everUsed === false}
       onNavigate={onNavigate}
     />
   );

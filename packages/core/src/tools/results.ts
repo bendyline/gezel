@@ -329,6 +329,59 @@ export function editedText(path: string, change: { addedLines: number; removedLi
   return `Edited ${path} (+${change.addedLines} −${change.removedLines}).`;
 }
 
+/**
+ * The tool that really ran, for a call answered in the other drawer: a
+ * `write_file` or `replace_in_file` whose file lives with the artifacts says
+ * so on its first line. Null when the call ran as asked.
+ */
+export function reroutedTool(resultText: string | undefined): string | null {
+  return /^\[Rerouted \w+ → (\w+)\]/.exec(resultText ?? '')?.[1] ?? null;
+}
+
+/** What a calculation or query hands back, on every host that runs one. */
+export interface ComputedResult {
+  ok: boolean;
+  output: string;
+  error?: string;
+  /** Project files the answer was worked out from. */
+  filesRead: readonly string[];
+  notes: readonly string[];
+}
+
+const COMPUTED_FROM = 'Worked out from: ';
+
+/**
+ * A computed answer as the model reads it. The files it came from are named
+ * because that is what makes a figure citable; see `computedFrom`.
+ */
+export function computedText(kind: 'calculate' | 'run_sql', result: ComputedResult): string {
+  const nothing =
+    kind === 'calculate'
+      ? 'The code ran but ended without a value. End it with the value you need, or print it with console.log.'
+      : 'The statements ran and returned no rows.';
+  const footer = [
+    ...(result.filesRead.length > 0 ? [`${COMPUTED_FROM}${result.filesRead.join(', ')}`] : []),
+    ...result.notes.map((note) => `Note: ${note}`),
+  ].join('\n');
+  const body = result.ok
+    ? result.output || nothing
+    : [
+        result.error ?? 'It stopped without saying why.',
+        result.output && `Before it stopped:\n${result.output}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+  return footer ? `${body}\n\n${footer}` : body;
+}
+
+/** The project files a computed answer names, or none when it read no file. */
+export function computedFrom(text: string): string[] {
+  const at = text.lastIndexOf(`\n${COMPUTED_FROM}`);
+  if (at < 0) return [];
+  const line = text.slice(at + 1 + COMPUTED_FROM.length).split('\n', 1)[0] ?? '';
+  return line.split(', ').filter(Boolean);
+}
+
 /** How the session's active craftbook step completes, as `write_artifact` explains it. */
 export type StepCompletionMode = 'automatic' | 'manual' | 'unknown';
 
@@ -369,16 +422,27 @@ export function stepCheckedArtifactPaths(
  * the iPhone a 2B model saved exactly that file and then rewrote it until its
  * loop guard fired, never submitting the step the generic line told it to. An
  * automatic step needs no change: its line already says to stop.
+ *
+ * `editable` says `replace_in_artifact` is wired this turn. Without the line a
+ * 27B model that had the tool still sent a whole report again to fix one
+ * paragraph (2026-12-22).
  */
 export function artifactCompletionHint(
   mode: StepCompletionMode | undefined,
-  options: { checkedByStep?: boolean } = {},
+  options: { checkedByStep?: boolean; editable?: boolean } = {},
 ): string {
   if (mode === undefined) return '';
-  if (options.checkedByStep && mode === 'manual')
+  const edit = options.editable
+    ? ' To correct part of this file, call `replace_in_artifact` with only the text that changes; do not save the whole file again.'
+    : '';
+  return `${stepCompletionLine(mode, options.checkedByStep === true)}${edit}`;
+}
+
+function stepCompletionLine(mode: StepCompletionMode, checkedByStep: boolean): string {
+  if (checkedByStep && mode === 'manual')
     return "\nThis is the file the step's completion checks read. If it is complete, call advance_task_step now to submit the step; saving it again changes nothing.";
   if (mode === 'automatic')
-    return '\nThis step uses automatic completion checks. Finish its required deliverable and stop; the runtime will run its completion gate. Saving does not approve the work. If the gate rejects it, repair the named problems and save the complete deliverable again.';
+    return '\nThis step uses automatic completion checks. Finish its required deliverable and stop; the runtime will run its completion gate. Saving does not approve the work. If the gate rejects it, fix the problems it names and leave the rest as it is.';
   if (mode === 'manual')
     return '\nSaving an artifact does not complete the task step. When its required deliverable is ready, call advance_task_step to run the completion checks. Repair specific failures if returned; do not repeatedly rewrite a finished report without submitting it.';
   return '\nFollow the active craftbook completion rule. If it uses automatic completion, finish the required deliverable and stop; otherwise call advance_task_step when ready. Saving alone is not approval. Repair any specific validation failures returned.';
@@ -552,18 +616,38 @@ export function advanceTaskStepText(
     assigneeId,
     ownerStep: isOwnerStep(active),
   });
+  const title = taskPersonName(task);
   const statusLine = advanceStatusLine({
     completedName: task.craftbook.steps.find((s) => s.id === stepId)?.name ?? stepId,
     nextName: active?.name,
     status: task.status,
-    taskTitle: taskPersonName(task),
+    taskTitle: title === undefined ? undefined : clipAtWord(title, CLOSING_TITLE_MAX_CHARS),
     ownerStep: isOwnerStep(active),
   });
-  const closing = task.status === 'complete' ? finishedTaskClosing(task, opts.closingNote) : '';
+  const closing =
+    task.status === 'complete'
+      ? finishedTaskClosing(task, opts.closingNote, TURN_CLOSING_MAX_CHARS - statusLine.length)
+      : '';
   return `${statusLine}${closing}\n\nCompleted step "${stepId}" on ${ref}. Active step is now "${active?.name ?? task.activeStepId ?? '(none)'}".${handoffNote}`;
 }
 
+/** What the runtime shows of a step's last tool result as the gezel's reply. */
+export const TURN_CLOSING_MAX_CHARS = 280;
+const CLOSING_TITLE_MAX_CHARS = 90;
 const CLOSING_HEADLINE_MAX_CHARS = 140;
+const CLOSING_HEADLINE_MIN_CHARS = 30;
+
+/**
+ * Shorten to `max` characters between words, so a figure or a file name is
+ * whole or absent: "in 1640+650+1640 = $3,930.00" cut by length read "= $…".
+ */
+export function clipAtWord(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const room = text.slice(0, Math.max(0, max));
+  const wordEnd = room.search(/\s\S*$/);
+  const cut = wordEnd > max / 2 ? room.slice(0, wordEnd) : room.slice(0, Math.max(0, max - 1));
+  return `${cut.replace(/[\s([{=:;,+*/$€£–—-]+$/, '')}…`;
+}
 
 /**
  * What a finished task's last word adds for the person. A local model's step
@@ -571,8 +655,14 @@ const CLOSING_HEADLINE_MAX_CHARS = 140;
  * its reply, so a pull-request review's whole closing was "Finished "Deliver
  * the verdict". It is complete." while its procedure asked to name the
  * verdict and the report (2026-12-05).
+ *
+ * Where the result is comes before the note and is never what gets cut: with
+ * the note first, 5 of 10 goal-only runs lost it, one ending "The result is in
+ * `tasks/1/report.md` in the artifac…" (2026-12-22).
  */
-function finishedTaskClosing(task: Task, closingNote: string | undefined): string {
+function finishedTaskClosing(task: Task, closingNote: string | undefined, room: number): string {
+  const location = taskResultLocation(task);
+  const where = location ? ` The result is in \`${location.path}\` in the ${location.drawer}.` : '';
   const firstLine =
     closingNote
       ?.split(/\r?\n/)
@@ -583,20 +673,42 @@ function finishedTaskClosing(task: Task, closingNote: string | undefined): strin
           .trim(),
       )
       .find((line) => line.length > 0) ?? '';
-  const clipped =
-    firstLine.length > CLOSING_HEADLINE_MAX_CHARS
-      ? `${firstLine.slice(0, CLOSING_HEADLINE_MAX_CHARS - 1).trimEnd()}…`
-      : firstLine;
-  const headline = clipped && !/[.!?…]$/.test(clipped) ? `${clipped}.` : clipped;
-  const where = taskResultLocation(task);
-  return [
-    headline ? ` ${headline}` : '',
-    where ? ` The result is in \`${where.path}\` in the ${where.drawer}.` : '',
-  ].join('');
+  const headlineRoom = Math.min(CLOSING_HEADLINE_MAX_CHARS, room - where.length - 2);
+  if (!firstLine || headlineRoom < CLOSING_HEADLINE_MIN_CHARS) return where;
+  const clipped = clipAtWord(firstLine, headlineRoom);
+  return `${where} ${/[.!?…]$/.test(clipped) ? clipped : `${clipped}.`}`;
+}
+
+/**
+ * The note a finished task closes on: the gezel's newest, wherever it sits in
+ * the list. One written before the deliverable last changed is about an
+ * earlier draft and says nothing, so it is left out. A month close quoted
+ * "Every figure verified twice … out $2,996.39" after its report had been
+ * corrected to $3,000.08 (2026-12-22).
+ */
+export function closingTaskNote(
+  notes: readonly TaskNote[],
+  opts: { gezelId?: string | undefined; deliverableChangedAt?: number | undefined } = {},
+): string | undefined {
+  const newest = notes
+    .filter(
+      (note) =>
+        note.author.kind === 'gezel' && (!opts.gezelId || note.author.gezelId === opts.gezelId),
+    )
+    .reduce<TaskNote | undefined>(
+      (latest, note) => (latest && latest.at >= note.at ? latest : note),
+      undefined,
+    );
+  if (!newest) return undefined;
+  if (opts.deliverableChangedAt !== undefined && Date.parse(newest.at) < opts.deliverableChangedAt)
+    return undefined;
+  return newest.text;
 }
 
 /** The deliverable of the last finished step that declared one. */
-function taskResultLocation(task: Task): { path: string; drawer: string } | null {
+export function taskResultLocation(
+  task: Task,
+): { path: string; artifact: boolean; drawer: string } | null {
   let latest: { path: string; artifact: boolean; at: string } | null = null;
   for (const step of task.craftbook.steps) {
     const file = step.advanceWhen?.file;
@@ -606,7 +718,11 @@ function taskResultLocation(task: Task): { path: string; drawer: string } | null
     }
   }
   if (!latest) return null;
-  return { path: latest.path, drawer: latest.artifact ? 'artifacts drawer' : 'project folder' };
+  return {
+    path: latest.path,
+    artifact: latest.artifact,
+    drawer: latest.artifact ? 'artifacts drawer' : 'project folder',
+  };
 }
 
 /** The gate outcome of an `advance_task_step` that did not complete the step. */

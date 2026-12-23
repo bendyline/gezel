@@ -185,6 +185,36 @@ describe('evaluateDeliverableGate', () => {
     ).toBe(false);
   });
 
+  it('counts an edit to a saved artifact, including one that arrived as a workspace edit', () => {
+    const file = 'tasks/7/report.md';
+    const spec = { file, artifact: true, requireChange: true };
+    const satisfied = (over: Partial<DeliverableWrite>) =>
+      evaluateDeliverableGate({
+        content: '# Report',
+        spec,
+        writes: [write({ path: file, ...over })],
+      }).satisfied;
+    const edited = `Edited ${file} (+1 −1).`;
+    expect(satisfied({ name: 'replace_in_artifact', resultText: `${edited}\n\n@@ -1 +1 @@` })).toBe(
+      true,
+    );
+    const rerouted = `[Rerouted replace_in_file → replace_in_artifact]\nThat file is an artifact.\n\n${edited}`;
+    expect(satisfied({ name: 'replace_in_file', resultText: rerouted })).toBe(true);
+    expect(satisfied({ name: 'replace_in_file', resultText: edited })).toBe(false);
+    expect(
+      satisfied({
+        name: 'replace_in_artifact',
+        resultText: 'Edited tasks/7/report.md.bak (+1 −1).',
+      }),
+    ).toBe(false);
+    expect(
+      deliverableWrittenThisTurn(
+        [write({ name: 'replace_in_file', path: 'report.md', resultText: rerouted })],
+        'report.md',
+      ),
+    ).toBe(false);
+  });
+
   it('does not confuse another task artifact, matching suffix, or artifact write with a workspace edit', () => {
     const call = write({
       name: 'write_artifact',

@@ -357,6 +357,7 @@ async function readServiceTelemetryActivity(
 export const FILE_MUTATION_TOOL_NAMES: ReadonlySet<string> = new Set([
   'write_file',
   'write_artifact',
+  'replace_in_artifact',
   'replace_in_file',
   'append_to_file',
   'insert_at_marker',

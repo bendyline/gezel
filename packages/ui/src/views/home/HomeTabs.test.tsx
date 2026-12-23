@@ -1,9 +1,9 @@
 import type { MeesterStatusReport } from '@bendyline/gezel';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { GreetingBand, type HomeGreetingTab } from './GreetingBand.js';
+import { type HomeTab, HomeTabs } from './HomeTabs.js';
 import { type StartupHandover, startupHandover } from './StartupReadingOverlay.js';
 import { freshStatusReport, greetingForHour } from './utils.js';
 
@@ -55,14 +55,13 @@ function startupCopy(): HTMLElement {
 function StartupHarness({ node, handover }: { node: HTMLElement; handover: StartupHandover }) {
   const [reading, setReading] = useState(true);
   return (
-    <GreetingBand
+    <HomeTabs
       chips={[{ dot: 'var(--sage)', label: '3 ready for you' }]}
       meesterName="Wren"
       meesterPoppetje={null}
       meesterIcon={null}
       meesterIconOverride={false}
-      collapsed={false}
-      onToggleCollapse={() => {}}
+      chat={<div data-testid="chat" />}
       tab="greeting"
       onTabChange={() => {}}
       startupReading={reading ? { tab: 'greeting', node, handover } : undefined}
@@ -71,18 +70,17 @@ function StartupHarness({ node, handover }: { node: HTMLElement; handover: Start
   );
 }
 
-const liveGreeting = () => screen.getByRole('tabpanel', { hidden: true });
+const liveGreeting = () => screen.getByRole('tabpanel', { name: GREETING, hidden: true });
 
-function renderBand(overrides: Partial<Parameters<typeof GreetingBand>[0]> = {}) {
+function renderTabs(overrides: Partial<Parameters<typeof HomeTabs>[0]> = {}) {
   return render(
-    <GreetingBand
+    <HomeTabs
       chips={[]}
       meesterName="Wren"
       meesterPoppetje={null}
       meesterIcon={null}
       meesterIconOverride={false}
-      collapsed={false}
-      onToggleCollapse={() => {}}
+      chat={<div data-testid="chat">the conversation</div>}
       tab="greeting"
       onTabChange={() => {}}
       {...overrides}
@@ -90,9 +88,9 @@ function renderBand(overrides: Partial<Parameters<typeof GreetingBand>[0]> = {})
   );
 }
 
-describe('GreetingBand', () => {
+describe('HomeTabs', () => {
   it('falls back to the time-of-day greeting without a status report', () => {
-    renderBand();
+    renderTabs();
     const expected = `${greetingForHour(new Date().getHours())}.`;
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(expected);
     expect(screen.getByText('Tip of the day')).toBeVisible();
@@ -104,7 +102,7 @@ describe('GreetingBand', () => {
     const openTab = vi.fn();
     window.addEventListener('gezel:open-tab', openTab);
     try {
-      renderBand({ statusReport: REPORT });
+      renderTabs({ statusReport: REPORT });
       const cta = screen.getByRole('button', {
         name: 'Your space war game is done! Click to play it!',
       });
@@ -121,7 +119,7 @@ describe('GreetingBand', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(new Date(2026, 9, 10, 18, 0));
-      renderBand();
+      renderTabs();
       expect(screen.getByRole('tab', { name: 'Good evening' })).toBeInTheDocument();
       expect(screen.queryByRole('tab', { name: 'Good morning' })).toBeNull();
     } finally {
@@ -130,7 +128,7 @@ describe('GreetingBand', () => {
   });
 
   it('shows the status report in the greeting tab instead of the tip when available', () => {
-    renderBand({ statusReport: REPORT });
+    renderTabs({ statusReport: REPORT });
     expect(screen.getByRole('tabpanel', { name: GREETING })).toHaveTextContent('All levels ship.');
     expect(screen.queryByText('Tip of the day')).not.toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Status report' })).not.toBeInTheDocument();
@@ -139,16 +137,15 @@ describe('GreetingBand', () => {
   // Appended in the thread, the folder question scrolled the first result
   // off the screen (2026-11-09). It is asked here instead, in place of the tip.
   it('asks the folder question in the greeting tab, in place of the tip', () => {
-    renderBand({ invite: <section data-testid="folder-invite">Which folders?</section> });
+    renderTabs({ invite: <section data-testid="folder-invite">Which folders?</section> });
     const panel = screen.getByRole('tabpanel', { name: GREETING });
     expect(panel).toContainElement(screen.getByTestId('folder-invite'));
     expect(screen.queryByText('Tip of the day')).not.toBeInTheDocument();
   });
 
-  it('keeps tabs and actionable chips visible when collapsed, hiding the content', () => {
-    renderBand({
-      statusReport: REPORT,
-      collapsed: true,
+  it('leads with the greeting, and lists every tab in order beside it', () => {
+    renderTabs({
+      tab: 'chat',
       nightReview: {
         windowKey: '2026-10-09',
         windowStart: '2026-10-09T22:00:00.000Z',
@@ -157,137 +154,126 @@ describe('GreetingBand', () => {
         reports: [],
         diffpacks: [],
       },
+      recentWork: <div>recent files</div>,
       makeSomething: <div>starter cards</div>,
-      chips: [{ label: '1 waiting on you', dot: 'var(--ochre)', onClick: vi.fn() }],
     });
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       greetingForHour(new Date().getHours()),
+      'Chat with Wren',
       'Night shift',
+      'Recent work',
       'Create',
       'Help',
     ]);
-    expect(screen.getByRole('button', { name: '1 waiting on you' })).toBeVisible();
-    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
+    const chat = screen.getByRole('tabpanel', { name: 'Chat with Wren' });
+    expect(chat).toContainElement(screen.getByTestId('chat'));
+    expect(chat).not.toHaveAttribute('inert');
     expect(screen.queryByText('Tip of the day')).not.toBeInTheDocument();
     expect(screen.queryByText('starter cards')).not.toBeInTheDocument();
   });
 
-  it('activates a different collapsed tab by keyboard', async () => {
-    const onTabChange = vi.fn();
-    renderBand({ collapsed: true, makeSomething: <div>starter cards</div>, onTabChange });
-    screen.getByRole('tab', { name: GREETING }).focus();
-    await userEvent.setup().keyboard('{ArrowRight}');
-    expect(screen.getByRole('tab', { name: 'Create' })).toHaveFocus();
-    expect(onTabChange).toHaveBeenCalledWith('make');
+  // "Chat with your meester" would change to a name a moment later.
+  it.each(['your meester', 'Meester', ''])('names no one while the meester is "%s"', (name) => {
+    renderTabs({ meesterName: name });
+    expect(screen.getAllByRole('tab')[1]).toHaveTextContent(/^Chat$/);
   });
 
-  // Radix selects a tab on mousedown, so by the click a newly chosen tab is
-  // already the active one; deciding "was it open?" at click time would roll
-  // every freshly chosen panel straight back up.
-  it('rolls up the open tab when it is chosen again, and only that one', async () => {
-    function StatefulBand() {
-      const [tab, setTab] = useState<HomeGreetingTab>('greeting');
-      const [collapsed, setCollapsed] = useState(false);
+  it('keeps the conversation mounted, and out of reach, behind another tab', async () => {
+    const mounted = vi.fn();
+    function Conversation() {
+      useEffect(() => {
+        mounted();
+      }, []);
+      return <textarea aria-label="Draft" />;
+    }
+    function Stateful() {
+      const [tab, setTab] = useState<HomeTab>('chat');
       return (
-        <GreetingBand
+        <HomeTabs
           chips={[]}
           meesterName="Wren"
           meesterPoppetje={null}
           meesterIcon={null}
           meesterIconOverride={false}
-          collapsed={collapsed}
-          onToggleCollapse={() => setCollapsed((c) => !c)}
+          chat={<Conversation />}
           tab={tab}
-          onTabChange={(next) => {
-            setTab(next);
-            setCollapsed(false);
-          }}
+          onTabChange={setTab}
         />
       );
     }
     const user = userEvent.setup();
-    render(<StatefulBand />);
-    const handboek = screen.getByRole('tab', { name: 'Help' });
+    render(<Stateful />);
+    await user.type(screen.getByLabelText('Draft'), 'half a thought');
 
-    await user.click(handboek);
+    const help = screen.getByRole('tab', { name: 'Help' });
+    await user.click(help);
     expect(screen.getByTestId('home-intro-article')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Collapse the greeting' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Draft').closest('[inert]')).not.toBeNull();
+    // A tab is a tab: choosing the open one again changes nothing.
+    await user.click(help);
+    expect(help).toHaveAttribute('aria-selected', 'true');
 
-    await user.click(handboek);
-    expect(screen.getByRole('button', { name: 'Expand the greeting' })).toBeInTheDocument();
-    expect(handboek).toHaveAttribute('aria-expanded', 'false');
-
-    await user.click(handboek);
-    expect(screen.getByRole('button', { name: 'Collapse the greeting' })).toBeInTheDocument();
-
-    handboek.focus();
-    await user.keyboard('{Enter}');
-    expect(screen.getByRole('button', { name: 'Expand the greeting' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Chat with Wren' }));
+    expect(screen.queryByTestId('home-intro-article')).toBeNull();
+    expect(screen.getByLabelText('Draft').closest('[inert]')).toBeNull();
+    expect(screen.getByLabelText('Draft')).toHaveValue('half a thought');
+    expect(mounted).toHaveBeenCalledTimes(1);
   });
 
-  it('rolls the sheet up from the rail at its foot, which a rolled-up sheet hides', () => {
-    const onToggleCollapse = vi.fn();
-    const { rerender } = renderBand({ onToggleCollapse });
-    fireEvent.click(screen.getByRole('button', { name: 'Roll up the greeting' }));
-    expect(onToggleCollapse).toHaveBeenCalledTimes(1);
+  it('keeps the waiting chip in the tab row on every tab', () => {
+    const chips = [{ label: '1 waiting on you', dot: 'var(--ochre)', onClick: vi.fn() }];
+    for (const tab of ['chat', 'greeting', 'tour'] as const) {
+      const { unmount } = renderTabs({ tab, chips });
+      expect(screen.getAllByRole('button', { name: '1 waiting on you' })).toHaveLength(1);
+      unmount();
+    }
+  });
 
-    rerender(
-      <GreetingBand
+  it('opens each tab at its top, wherever the last one was scrolled', () => {
+    const tabs = (tab: HomeTab) => (
+      <HomeTabs
         chips={[]}
         meesterName="Wren"
         meesterPoppetje={null}
         meesterIcon={null}
         meesterIconOverride={false}
-        collapsed
-        onToggleCollapse={onToggleCollapse}
-        tab="greeting"
+        chat={<div />}
+        makeSomething={<div />}
+        tab={tab}
         onTabChange={() => {}}
-      />,
+      />
     );
-    expect(screen.queryByRole('button', { name: 'Roll up the greeting' })).toBeNull();
+    const { rerender } = render(tabs('make'));
+    screen.getByRole('tabpanel', { name: 'Create' }).scrollTop = 240;
+    rerender(tabs('greeting'));
+    expect(screen.getByRole('tabpanel', { name: GREETING }).scrollTop).toBe(0);
   });
 
-  describe('pulling the rail', () => {
-    function pull(lift: number, end: 'pointerUp' | 'pointerCancel' = 'pointerUp') {
-      const onToggleCollapse = vi.fn();
-      renderBand({ onToggleCollapse });
-      const sheet = document.querySelector<HTMLElement>('.home-workshop-intro-sheet');
-      if (!sheet) throw new Error('no sheet');
-      sheet.getBoundingClientRect = () => ({ height: 400 }) as DOMRect;
-      const rail = screen.getByRole('button', { name: 'Roll up the greeting' });
-      fireEvent.pointerDown(rail, { button: 0, pointerId: 1, clientY: 500 });
-      fireEvent.pointerMove(rail, { pointerId: 1, clientY: 500 - lift / 2 });
-      const midway = sheet.style.height;
-      const dragging = sheet.hasAttribute('data-dragging');
-      fireEvent.pointerMove(rail, { pointerId: 1, clientY: 500 - lift });
-      fireEvent[end](rail, { pointerId: 1, clientY: 500 - lift });
-      fireEvent.click(rail);
-      return { onToggleCollapse, sheet, midway, dragging };
-    }
+  it('moves between tabs by keyboard', async () => {
+    const onTabChange = vi.fn();
+    renderTabs({ makeSomething: <div>starter cards</div>, onTabChange });
+    screen.getByRole('tab', { name: GREETING }).focus();
+    await userEvent.setup().keyboard('{ArrowRight}');
+    expect(screen.getByRole('tab', { name: 'Chat with Wren' })).toHaveFocus();
+    expect(onTabChange).toHaveBeenCalledWith('chat');
+  });
 
-    it('follows the pointer, then rolls up when let go past a quarter of the sheet', () => {
-      const { onToggleCollapse, sheet, midway, dragging } = pull(120);
-      expect(midway).toBe('340px');
-      expect(dragging).toBe(true);
-      expect(onToggleCollapse).toHaveBeenCalledTimes(1);
-      expect(sheet.style.height).toBe('');
-      expect(sheet.hasAttribute('data-dragging')).toBe(false);
-    });
+  it('falls back to the greeting when the open tab goes away', () => {
+    renderTabs({ tab: 'night' });
+    expect(screen.getByRole('tabpanel', { name: GREETING })).toBeVisible();
+  });
 
-    it('drops back open when let go short of it, without the click rolling it up', () => {
-      const { onToggleCollapse, sheet } = pull(80);
-      expect(onToggleCollapse).not.toHaveBeenCalled();
-      expect(sheet.style.height).toBe('');
-    });
-
-    it('drops back open when the pointer is taken away', () => {
-      const { onToggleCollapse } = pull(200, 'pointerCancel');
-      expect(onToggleCollapse).not.toHaveBeenCalled();
-    });
+  it('is only the conversation while the meester welcomes someone new', () => {
+    renderTabs({ showTabs: false, tab: 'greeting', lead: <div>recent results</div> });
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.getByText('recent results')).toBeVisible();
+    const chat = screen.getByRole('region', { name: 'Meester chat' });
+    expect(chat).toContainElement(screen.getByTestId('chat'));
+    expect(chat).not.toHaveAttribute('inert');
   });
 
   it('shows the Handboek article with read and watch choices in the tour', () => {
-    renderBand({ tab: 'tour' });
+    renderTabs({ tab: 'tour' });
     expect(screen.getByTestId('home-intro-article')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Open in Help/ })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: 'Read' })).toBeChecked();
@@ -328,15 +314,15 @@ describe('GreetingBand', () => {
     expect(node.isConnected).toBe(false);
   });
 
-  it('gives the Handboek reader the full sheet instead of the meester figure', () => {
+  it('gives the Help reader the full panel instead of the meester figure', () => {
     poppetjes.show = true;
     try {
-      const { unmount } = renderBand();
+      const { unmount } = renderTabs();
       expect(screen.getByText('Meester')).toBeInTheDocument();
       expect(document.querySelector('.home-workshop-greeting-cols-fill')).toBeNull();
       unmount();
 
-      renderBand({ tab: 'tour' });
+      renderTabs({ tab: 'tour' });
       expect(screen.queryByText('Meester')).not.toBeInTheDocument();
       expect(document.querySelector('.home-workshop-greeting-cols-fill')).not.toBeNull();
     } finally {
@@ -353,6 +339,7 @@ describe('startupHandover', () => {
       savedStatus: null,
       liveStatus: null,
       statusSettled: true,
+      inviting: false,
       nightSettled: true,
       ...overrides,
     });
@@ -375,6 +362,11 @@ describe('startupHandover', () => {
       'changed',
     );
     expect(verdict({ tab: 'night' })).toBe('changed');
+  });
+
+  it('fades to a greeting that has a question the copy never showed', () => {
+    expect(verdict({ savedStatus: saved, liveStatus: REPORT, inviting: true })).toBe('changed');
+    expect(verdict({ inviting: true, statusSettled: false })).toBe('wait');
   });
 });
 

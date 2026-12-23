@@ -180,46 +180,21 @@ describe('archetypeToCraftbook', () => {
     sourceDiscipline: 'Source discipline:\n\n- Only audit supplied claims.',
   };
 
-  it('folds sourceDiscipline into the about after the Phases list, before the trailing boilerplate', () => {
-    const doc = JSON.parse(
-      archetypeToFiles(disciplineSpec, '2026-06-05T00:00:00Z').files[1]!.content,
-    ) as { description: string };
-    expect(doc.description).toContain(
-      '(markdown-report)\n\nSource discipline:\n\n- Only audit supplied claims.\n\nThe gates never advance',
-    );
-  });
-
-  it('places sourceDiscipline after the boilerplate when disciplinePlacement=after-boilerplate', () => {
-    const doc = JSON.parse(
-      archetypeToFiles(
-        { ...disciplineSpec, disciplinePlacement: 'after-boilerplate' },
-        '2026-06-05T00:00:00Z',
-      ).files[1]!.content,
-    ) as { description: string };
-    expect(doc.description).toContain(
-      'owning phase to fix named gaps.\n\nSource discipline:\n\n- Only audit supplied claims.\n',
-    );
-    expect(doc.description).not.toContain('claims.\n\nThe gates never advance');
-  });
-
-  it('splices sourceDiscipline into the description prose (about-only) with placement=in-description', () => {
-    const g = archetypeToFiles(
-      { ...disciplineSpec, disciplinePlacement: 'in-description' },
+  it('describes what the book makes, never the recipe that makes it', () => {
+    const files = archetypeToFiles(
+      { ...disciplineSpec, artifactNote: 'The report lands in the drawer.' },
       '2026-06-05T00:00:00Z',
+    ).files;
+    const doc = JSON.parse(files[1]!.content) as { description: string };
+    expect(doc.description).toBe(
+      `${disciplineSpec.description}\n\nSource discipline:\n\n- Only audit supplied claims.\n\nThe report lands in the drawer.`,
     );
-    const doc = JSON.parse(g.files[1]!.content) as { description: string };
-    const manifest = JSON.parse(g.files[0]!.content) as { description: string };
-    // In the about, the block sits before the standing boilerplate…
-    expect(doc.description).toContain(
-      'Only audit supplied claims.\n\nA gallery craftbook generated from an archetype spec.',
-    );
-    // …and NOT after the phase list.
-    expect(doc.description).not.toContain('(markdown-report)\n\nSource discipline:');
-    // The catalog description / manifest stays free of the discipline block.
-    expect(manifest.description).not.toContain('Source discipline:');
+    // The catalog card stays free of the working guidance.
+    const manifest = JSON.parse(files[0]!.content) as { description: string };
+    expect(manifest.description).toBe(disciplineSpec.description);
   });
 
-  it('routes artifact-drawer deliverables through the drawer gate + advanceWhen and the artifact-note about', () => {
+  it('routes artifact-drawer deliverables through the drawer gate + advanceWhen', () => {
     const spec: ArchetypeSpec = {
       ...disciplineSpec,
       sourceDiscipline: undefined,
@@ -257,12 +232,6 @@ describe('archetypeToCraftbook', () => {
     const reportChecks = report?.gate && 'checks' in report.gate ? (report.gate.checks ?? []) : [];
     expect(reportChecks.some((c) => c.kind === 'contains')).toBe(true);
     expect(reportChecks.every((c) => (c as { artifact?: boolean }).artifact === true)).toBe(true);
-
-    const doc = JSON.parse(archetypeToFiles(spec, '2026-06-05T00:00:00Z').files[1]!.content) as {
-      description: string;
-    };
-    expect(doc.description).toContain('Every deliverable lands in the drawer.\n\nPhases:');
-    expect(doc.description).toContain('gated on artifact `reports/scope.md`');
   });
 
   it('report/notes kinds default to the artifacts drawer; product-source kinds stay in the workspace', () => {
@@ -398,18 +367,6 @@ describe('archetypeToCraftbook', () => {
     expect(review?.prompt).toContain(
       'open the artifact input `notes/scope.md` with `read_artifact`',
     );
-  });
-
-  it('drawer-defaulted books get the standing artifact note in the about when the spec has none', () => {
-    const spec: ArchetypeSpec = {
-      ...disciplineSpec,
-      sourceDiscipline: undefined,
-    };
-    const doc = JSON.parse(archetypeToFiles(spec, '2026-06-05T00:00:00Z').files[1]!.content) as {
-      description: string;
-    };
-    expect(doc.description).toContain('artifacts drawer (`write_artifact` / `read_artifact`)');
-    expect(doc.description).toContain('gated on artifact `audit.md`');
   });
 
   it('regeneration is deterministic: same spec → byte-identical files', () => {

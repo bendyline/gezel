@@ -475,6 +475,7 @@ button.danger {
 .project-about-toc a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+  box-shadow: none;
 }
 
 .project-about-anchor {
@@ -1193,6 +1194,12 @@ button.danger {
 .project-tools-page h4 {
   font-size: var(--text-lg);
   line-height: 1.3;
+}
+
+/* Add connection, Add toolset and Add a lookout stack at one right edge, so
+   they share a width instead of each fitting its own label. */
+.project-tools-page :is(.gz-settings-section-actions, .gezel-toolsets-header) > button {
+  min-width: 8rem;
 }
 
 @container (max-width: 900px) {
@@ -2362,6 +2369,7 @@ button.tree-row-trailing-select {
 .workspace-index-issue-selectable:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+  box-shadow: none;
 }
 
 .workspace-index-issue-meta {

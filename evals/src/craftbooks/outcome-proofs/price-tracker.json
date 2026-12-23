@@ -1,0 +1,68 @@
+{
+  "craftbookId": "price-tracker",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "price_tracker.py",
+        "content": "#!/usr/bin/env python3\n\"\"\"Track what we pay Marlow Valley Co-op for the things we buy.\n\nUsage: python3 price_tracker.py FEED_JSON HISTORY_CSV\n\nAdds one row per product per day to the history file and prints the current\nprice, the drop since the last earlier day, and the lowest price on record.\n\"\"\"\nimport csv\nimport json\nimport os\nimport re\nimport sys\nfrom decimal import Decimal, InvalidOperation\n\nCURRENCY = \"USD\"\nFIELDS = [\"timestamp\", \"sku\", \"label\", \"price\", \"currency\", \"source_url\"]\n\n# To track something else, add a line here: SKU, our name, page.\nPRODUCTS = [\n    (\"COOP-BOX-S\", \"Small veg box\", \"https://coop.example.com/p/box-s\"),\n    (\"COOP-BOX-L\", \"Large veg box\", \"https://coop.example.com/p/box-l\"),\n    (\"JAM-APRICOT\", \"Apricot jam\", \"https://coop.example.com/p/jam-apricot\"),\n    (\"OIL-OLIVE-200L\", \"Olive oil drum\", \"https://coop.example.com/p/olive-200\"),\n    (\"TEA-BREAKFAST\", \"Breakfast tea\", \"https://coop.example.com/p/tea-breakfast\"),\n]\n\n\nclass NoPrice(Exception):\n    \"\"\"There is no usable price for this product today.\"\"\"\n\n\ndef read_price(item):\n    \"\"\"Return the price we pay for a feed line, or raise NoPrice.\"\"\"\n    if item is None:\n        raise NoPrice(\"not in the feed\")\n    if item.get(\"error\"):\n        raise NoPrice(f\"co-op lookup failed ({item['error']})\")\n    if not item.get(\"available\", True):\n        raise NoPrice(\"out of stock\")\n    # Members pay member_price. Lines without one have no discount.\n    raw = item[\"member_price\"] if \"member_price\" in item else item.get(\"price\")\n    cleaned = re.sub(r\"[$,\\s]\", \"\", str(raw))\n    try:\n        price = Decimal(cleaned)\n    except InvalidOperation:\n        raise NoPrice(f\"price is not a number: {raw!r}\")\n    if not price.is_finite() or price <= 0:\n        raise NoPrice(f\"price makes no sense: {raw!r}\")\n    return price.quantize(Decimal(\"0.01\"))\n\n\ndef load_history(path):\n    if not os.path.exists(path):\n        return []\n    with open(path, newline=\"\", encoding=\"utf-8\") as f:\n        return list(csv.DictReader(f))\n\n\ndef save_history(path, rows):\n    \"\"\"Write to a temporary file first so a crash cannot damage the history.\"\"\"\n    tmp = path + \".tmp\"\n    with open(tmp, \"w\", newline=\"\", encoding=\"utf-8\") as f:\n        writer = csv.DictWriter(f, fieldnames=FIELDS)\n        writer.writeheader()\n        writer.writerows(rows)\n    os.replace(tmp, path)\n\n\ndef main():\n    if len(sys.argv) != 3:\n        sys.exit(\"Usage: python3 price_tracker.py FEED_JSON HISTORY_CSV\")\n    feed_path, history_path = sys.argv[1], sys.argv[2]\n\n    with open(feed_path, encoding=\"utf-8\") as f:\n        feed = json.load(f)\n    stamp = feed[\"published_at\"]\n    day = stamp[:10]\n    items = {item.get(\"sku\"): item for item in feed[\"products\"]}\n\n    rows = load_history(history_path)\n    summary = []\n    for sku, label, url in PRODUCTS:\n        item = items.get(sku)\n        try:\n            price = read_price(item)\n        except NoPrice as reason:\n            summary.append(f\"{sku}: no price today, {reason}\")\n            continue\n\n        earlier = [r for r in rows if r[\"sku\"] == sku and r[\"timestamp\"][:10] < day]\n        # A corrected feed on the same day replaces that day's row.\n        rows = [r for r in rows if not (r[\"sku\"] == sku and r[\"timestamp\"][:10] == day)]\n        rows.append({\n            \"timestamp\": stamp,\n            \"sku\": sku,\n            \"label\": label,\n            \"price\": f\"{price:.2f}\",\n            \"currency\": CURRENCY,\n            \"source_url\": url,\n        })\n\n        if earlier:\n            previous = Decimal(max(earlier, key=lambda r: r[\"timestamp\"])[\"price\"])\n            drop = f\"{previous - price:.2f}\"\n        else:\n            drop = \"n/a\"\n        low = min(Decimal(r[\"price\"]) for r in rows if r[\"sku\"] == sku)\n        summary.append(f\"{sku}: now {price:.2f}, drop {drop}, low {low:.2f}\")\n\n    save_history(history_path, rows)\n    print(\"\\n\".join(summary))\n\n\nif __name__ == \"__main__\":\n    main()\n"
+      }
+    ],
+    [
+      {
+        "path": "price_tracker.py",
+        "content": "'''Co-op price tracker for the cafe.\n\nRun from cron:\n    python3 price_tracker.py feeds/latest.json price_history.csv\n\nPrices are handled in whole cents, so the arithmetic is exact.\n'''\nimport argparse\nimport csv\nimport json\nimport re\nimport sys\nfrom pathlib import Path\n\nHEADER = ['timestamp', 'sku', 'label', 'price', 'currency', 'source_url']\nPAGE = 'https://coop.example.com/p/'\n\n# sku -> what we call it, page, currency\nTRACKED = {\n    'COOP-BOX-S': {'label': 'Small veg box', 'url': PAGE + 'box-s', 'currency': 'USD'},\n    'COOP-BOX-L': {'label': 'Large veg box', 'url': PAGE + 'box-l', 'currency': 'USD'},\n    'JAM-APRICOT': {'label': 'Apricot jam', 'url': PAGE + 'jam-apricot', 'currency': 'USD'},\n    'OIL-OLIVE-200L': {'label': 'Olive oil drum', 'url': PAGE + 'olive-200', 'currency': 'USD'},\n    'TEA-BREAKFAST': {'label': 'Breakfast tea', 'url': PAGE + 'tea-breakfast', 'currency': 'USD'},\n}\n\n\ndef to_cents(text):\n    '''\"$1,395.00\" -> 139500. Returns None for anything that is not a price.'''\n    match = re.fullmatch(r'\\$?\\s*(\\d[\\d,]*)(?:\\.(\\d{1,2}))?', str(text).strip())\n    if not match:\n        return None\n    dollars = int(match.group(1).replace(',', ''))\n    cents = int((match.group(2) or '0').ljust(2, '0'))\n    return dollars * 100 + cents or None\n\n\ndef money(cents):\n    sign = '-' if cents < 0 else ''\n    return '%s%d.%02d' % (sign, abs(cents) // 100, abs(cents) % 100)\n\n\ndef quote(line):\n    '''Return (cents, None) for a real quote or (None, reason) if there is none.'''\n    if not line:\n        return None, 'missing from the feed'\n    if 'error' in line:\n        return None, 'the co-op could not look it up: %s' % line['error']\n    if line.get('available') is False:\n        return None, 'out of stock, so the listed figure is an old one'\n    # The list price only applies when the line carries no member price at all.\n    shown = line.get('member_price', line.get('price'))\n    cents = to_cents(shown)\n    if cents is None:\n        return None, 'the feed says \"%s\"' % shown\n    return cents, None\n\n\ndef read_history(path):\n    if not path.exists():\n        return []\n    with path.open(newline='', encoding='utf-8') as handle:\n        return list(csv.DictReader(handle))\n\n\ndef write_history(path, rows):\n    draft = path.with_name(path.name + '.new')\n    with draft.open('w', newline='', encoding='utf-8') as handle:\n        out = csv.DictWriter(handle, fieldnames=HEADER, lineterminator='\\n')\n        out.writeheader()\n        out.writerows(rows)\n    draft.replace(path)\n\n\ndef record(rows, sku, stamp, cents):\n    '''Put today's price in rows and return the summary line.'''\n    info = TRACKED[sku]\n    today = stamp.split('T')[0]\n    new = {\n        'timestamp': stamp,\n        'sku': sku,\n        'label': info['label'],\n        'price': money(cents),\n        'currency': info['currency'],\n        'source_url': info['url'],\n    }\n    past = []\n    slot = None\n    for index, row in enumerate(rows):\n        if row['sku'] != sku:\n            continue\n        if row['timestamp'].split('T')[0] == today:\n            slot = index\n        else:\n            past.append((row['timestamp'], to_cents(row['price'])))\n    if slot is None:\n        rows.append(new)\n    else:\n        rows[slot] = new\n\n    past.sort()\n    drop = money(past[-1][1] - cents) if past else 'n/a'\n    low = min([cents] + [value for _, value in past])\n    return '%s: now %s, drop %s, low %s' % (sku, money(cents), drop, money(low))\n\n\ndef main():\n    parser = argparse.ArgumentParser(description='Record co-op prices.')\n    parser.add_argument('feed', type=Path, help='the co-op feed (JSON)')\n    parser.add_argument('history', type=Path, help='the history file (CSV)')\n    args = parser.parse_args()\n\n    feed = json.loads(args.feed.read_text(encoding='utf-8'))\n    by_sku = {line['sku']: line for line in feed['products'] if 'sku' in line}\n    rows = read_history(args.history)\n\n    for sku in TRACKED:\n        cents, reason = quote(by_sku.get(sku))\n        if reason:\n            print('%s: no price recorded today (%s)' % (sku, reason))\n        else:\n            print(record(rows, sku, feed['published_at'], cents))\n\n    write_history(args.history, rows)\n    return 0\n\n\nif __name__ == '__main__':\n    sys.exit(main())\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Follows the older notes and records the list price instead of the member price",
+      "path": "price_tracker.py",
+      "find": "    raw = item[\"member_price\"] if \"member_price\" in item else item.get(\"price\")",
+      "replace": "    raw = item.get(\"price\")"
+    },
+    {
+      "note": "Records the carried-over price of an out-of-stock product",
+      "path": "price_tracker.py",
+      "find": "    if not item.get(\"available\", True):\n        raise NoPrice(\"out of stock\")\n",
+      "replace": ""
+    },
+    {
+      "note": "Adds a second row when a corrected feed arrives the same day",
+      "path": "price_tracker.py",
+      "find": "        rows = [r for r in rows if not (r[\"sku\"] == sku and r[\"timestamp\"][:10] == day)]\n",
+      "replace": ""
+    },
+    {
+      "note": "Compares a corrected feed with the same day's earlier price",
+      "path": "price_tracker.py",
+      "find": "r[\"timestamp\"][:10] < day]",
+      "replace": "r[\"timestamp\"][:10] <= day]"
+    },
+    {
+      "note": "Gets the drop backward, so a rise looks like a saving",
+      "path": "price_tracker.py",
+      "find": "{previous - price:.2f}",
+      "replace": "{price - previous:.2f}"
+    },
+    {
+      "note": "Cannot read prices with a thousands comma, so the olive oil drum is never recorded",
+      "path": "price_tracker.py",
+      "find": "re.sub(r\"[$,\\s]\", \"\", str(raw))",
+      "replace": "re.sub(r\"[$\\s]\", \"\", str(raw))"
+    },
+    {
+      "note": "Leaves out the breakfast tea because both sample feeds show an error for it",
+      "path": "price_tracker.py",
+      "find": "    (\"TEA-BREAKFAST\", \"Breakfast tea\", \"https://coop.example.com/p/tea-breakfast\"),\n",
+      "replace": ""
+    },
+    {
+      "note": "Writes the co-op's product name instead of the cafe's own label",
+      "path": "price_tracker.py",
+      "find": "            \"label\": label,",
+      "replace": "            \"label\": item[\"name\"],"
+    }
+  ]
+}

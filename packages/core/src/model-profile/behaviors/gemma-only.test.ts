@@ -434,6 +434,18 @@ describe('TurnAutoAcknowledgeToolErrors', () => {
     expect(detect(ctx, undefined as never)).toBeNull();
   });
 
+  it('does not re-prompt when a failed report edit is followed by a whole save of it', () => {
+    const edit = { ...call('replace_in_artifact', false), path: 'tasks/3/report.md' };
+    const save = (path: string) => ({ ...call('write_artifact', true), path });
+    const detectFor = (path: string) =>
+      detect(
+        turnCtx({ drained: [edit, save(path)], assistantContent: 'The report is ready.' }),
+        undefined as never,
+      );
+    expect(detectFor('tasks/3/report.md')).toBeNull();
+    expect(detectFor('tasks/3/notes.md')).not.toBeNull();
+  });
+
   it('keeps unrelated failures after another tool error is superseded', () => {
     const ctx = turnCtx({
       drained: [

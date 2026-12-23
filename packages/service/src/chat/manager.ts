@@ -18954,6 +18954,7 @@ export class ChatManager extends LocalEngineRuntime {
         ?.session?.getCurrentTurnReasoningLength?.();
       const trustedDiffTool =
         info.name === 'replace_in_file' ||
+        info.name === 'replace_in_artifact' ||
         info.name === 'replace_lines' ||
         info.name === 'apply_patch' ||
         info.name === 'insert_at_marker';

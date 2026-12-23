@@ -18,16 +18,19 @@
  * that runs on every write in microseconds; see core grounding/citations.ts.
  */
 import {
+  CALCULATION_TOOLS,
   type ChatMessage,
   DOCUMENT_WRITE_TOOLS,
   type EvidenceItem,
   type FactualLookupPreference,
   type GroundingEvidence,
   type MessageGrounding,
+  PROSE_FILE_EDIT_TOOLS,
   PROSE_FILE_WRITE_TOOLS,
   type SentenceGrounding,
   type TextGrounding,
   WORKSPACE_SOURCE_READERS,
+  computedFrom,
   createLogger,
   describeGroundingProblems,
   evidenceLabel,
@@ -41,6 +44,7 @@ import {
 } from '@bendyline/gezel';
 import { sourceListReferences } from '@bendyline/gezel/checks';
 import type { ToolGroundingHooks } from '../providers/mcp-bridge.js';
+import { calculationEvidence, calculationSource } from './calculation-evidence.js';
 
 const log = createLogger('grounding');
 
@@ -79,12 +83,23 @@ interface Entry extends EvidenceItem {
   kind: 'retrieval' | 'tool';
   tool?: string;
   ref?: string;
-  /** The SQL behind a table query's result. */
+  /** The SQL or code behind a calculated result. */
   query?: string;
+  /** The files a calculated result was worked out from. */
+  files?: readonly string[];
+  /** The result as the person sees it, when `text` is only the part that counts. */
+  shown?: string;
 }
 
 /** `[3]`, `[1, 4]`, `[2-5]` with the space before them; the line structure is kept. */
 const MARKER_WITH_SPACE = /[ \t]*\[\d{1,3}(?:\s*(?:[-–]|,)\s*\d{1,3})*\](?!\()/g;
+
+/** Every number the markers in `text` carry. */
+function markerNumbers(text: string): number[] {
+  return [...text.matchAll(MARKER_WITH_SPACE)].flatMap((marker) =>
+    parseCitationNumbers(/\[([^\]]+)\]/.exec(marker[0])?.[1] ?? ''),
+  );
+}
 
 /** A file's own Sources heading: its list, not this session's, says what its numbers mean. */
 const OWN_SOURCE_LIST =
@@ -161,8 +176,20 @@ export function mentionedSourceFiles(text: string): string[] {
 function describeToolEvidence(
   tool: string,
   args: Record<string, unknown>,
-): { title?: string; ref?: string; query?: string } {
+  text = '',
+): { title?: string; ref?: string; query?: string; files?: readonly string[] } {
   switch (tool) {
+    case 'calculate':
+    case 'run_sql': {
+      const files = computedFrom(text);
+      const source = calculationSource(args) || str(args.file);
+      return {
+        title: files.length > 0 ? `Worked out from ${files.join(', ')}` : 'A calculation',
+        ...(files.length === 1 ? { ref: files[0] } : {}),
+        ...(files.length > 0 ? { files } : {}),
+        ...(source ? { query: source.slice(0, 2000) } : {}),
+      };
+    }
     case 'query_table': {
       const sql = str(args.sql);
       const tables = queriedTables(sql ?? '');
@@ -416,6 +443,8 @@ export class EvidenceLedger {
     string,
     { whole: boolean; ranges: Array<[number, number]>; totalLines?: number }
   >();
+  /** The numbers each prose file's own source list defines, from its last save here. */
+  private readonly ownNumbers = new Map<string, ReadonlySet<number>>();
   private turnStart: number;
   /** Consecutive refusals by write target, spanning task continuation turns. */
   private readonly refusals = new Map<string, number>();
@@ -445,11 +474,12 @@ export class EvidenceLedger {
     // it is meant to stop. Successful writes reset only their own target.
     for (const message of messages) {
       for (const call of message.toolCalls ?? []) {
-        const place = PROSE_FILE_WRITE_TOOLS.has(call.name)
-          ? call.path
-          : DOCUMENT_WRITE_TOOLS.has(call.name)
-            ? 'the document'
-            : undefined;
+        const place =
+          PROSE_FILE_WRITE_TOOLS.has(call.name) || PROSE_FILE_EDIT_TOOLS.has(call.name)
+            ? call.path
+            : DOCUMENT_WRITE_TOOLS.has(call.name)
+              ? 'the document'
+              : undefined;
         if (!place) continue;
         const key = writeRefusalKey(call.name, place);
         if (call.success) {
@@ -512,7 +542,7 @@ export class EvidenceLedger {
   add(
     kind: Entry['kind'],
     text: string,
-    meta: { title?: string; ref?: string; tool?: string; query?: string } = {},
+    meta: Partial<Pick<Entry, 'title' | 'ref' | 'tool' | 'query' | 'files' | 'shown'>> = {},
   ): number {
     const key = `${kind}\u0000${meta.tool ?? ''}\u0000${meta.ref ?? meta.title ?? ''}\u0000${text.length}\u0000${text.slice(0, 400)}`;
     const existing = this.byKey.get(key);
@@ -527,9 +557,9 @@ export class EvidenceLedger {
     return this.entries.size;
   }
 
-  check(text: string): TextGrounding {
+  check(text: string, alsoGiven = ''): TextGrounding {
     return groundText(text, [...this.entries.values()], {
-      given: this.sessionGiven ? `${this.sessionGiven}\n${this.given}` : this.given,
+      given: [this.sessionGiven, this.given, alsoGiven].filter(Boolean).join('\n'),
       opaque: (n) => n <= this.floor,
       names: !this.codeProject,
       quotes: !this.codeProject,
@@ -587,7 +617,21 @@ export class EvidenceLedger {
         })
         .join('\n');
     }
-    const meta = describeToolEvidence(tool, args);
+    const meta = describeToolEvidence(tool, args, text);
+    if (CALCULATION_TOOLS.has(tool)) {
+      const counts = calculationEvidence(args, text, [
+        this.sessionGiven,
+        this.given,
+        ...[...this.entries.values()].map((entry) => entry.text),
+      ]);
+      if (counts === null) return null;
+      const n = this.add('tool', counts, {
+        tool,
+        ...meta,
+        ...(counts === text ? {} : { shown: text }),
+      });
+      return evidenceLabel(n, tool, meta.title);
+    }
     // A page read opens with its address (`wikipedia_read`: "# Title\nhttps://…").
     if (!meta.ref && (tool === 'wikipedia_read' || tool === 'fetch_url')) {
       const url = /^https?:\/\/\S+$/m.exec(text.slice(0, 600))?.[0];
@@ -639,7 +683,50 @@ export class EvidenceLedger {
     });
     if (refusal) return refusal;
     const content = this.withSourceList(args.content);
+    this.ownNumbers.set(path!, new Set(sourceListReferences(content).keys()));
     return content === args.content ? null : { kind: 'allow', args: { ...args, content } };
+  }
+
+  /**
+   * Check the new text of an edit to a prose file. What the edit replaces is
+   * already in the file, so restating it needs no source. The check never sees
+   * the rest of the file, so a source goes beside the sentence that cites it
+   * rather than into a list.
+   */
+  checkProseFileEdit(
+    tool: string,
+    args: Record<string, unknown>,
+  ): { kind: 'reject'; error: string } | { kind: 'allow'; args: Record<string, unknown> } | null {
+    if (!PROSE_FILE_EDIT_TOOLS.has(tool)) return null;
+    const path = typeof args.path === 'string' ? args.path : undefined;
+    if (!isProseFile(path) || typeof args.replace !== 'string' || !args.replace.trim()) return null;
+    const before = typeof args.find === 'string' ? args.find : '';
+    const refusal = this.refuseUngrounded(
+      tool,
+      this.check(removeCitationMarkers(args.replace), removeCitationMarkers(before)),
+      { verb: 'saved', again: 'make the edit again', place: path! },
+    );
+    if (refusal) return refusal;
+    const own = this.numbersDefinedIn(path!);
+    if (!own) return null;
+    const kept = new Set([...own, ...markerNumbers(before)]);
+    const replace = this.markersWrittenOut(args.replace, (n) => kept.has(n));
+    return replace === args.replace ? null : { kind: 'allow', args: { ...args, replace } };
+  }
+
+  /**
+   * The numbers a file's own source list defines, from when this session last
+   * saved it or read it. Null when it has done neither: then a number in an
+   * edit may be the file's or this session's, and it is left alone.
+   */
+  private numbersDefinedIn(path: string): ReadonlySet<number> | null {
+    const saved = this.ownNumbers.get(path);
+    if (saved) return saved;
+    const read = [...this.entries.values()].filter(
+      (entry) => entry.ref === path && WORKSPACE_SOURCE_READERS.includes(entry.tool ?? ''),
+    );
+    if (read.length === 0) return null;
+    return new Set(read.flatMap((entry) => [...sourceListReferences(entry.text).keys()]));
   }
 
   /**
@@ -689,16 +776,22 @@ export class EvidenceLedger {
    */
   private withLedgerMarkersWrittenOut(original: string, listStart: number): string {
     const own = sourceListReferences(original);
-    const body = original.slice(0, listStart).replace(MARKER_WITH_SPACE, (marker) => {
-      const numbers = parseCitationNumbers(/\[([^\]]+)\]/.exec(marker)?.[1] ?? '');
-      const ours = (n: number) => !own.has(n) && this.entries.has(n);
+    const body = this.markersWrittenOut(original.slice(0, listStart), (n) => own.has(n));
+    return body + original.slice(listStart);
+  }
+
+  /** Text with each number this session issued, and the file does not define, written out. */
+  private markersWrittenOut(text: string, definedInFile: (n: number) => boolean): string {
+    return text.replace(MARKER_WITH_SPACE, (marker) => {
+      const numbers = markerNumbers(marker);
+      const ours = (n: number) => !definedInFile(n) && this.entries.has(n);
       if (!numbers.some(ours)) return marker;
       const kept = numbers.filter((n) => !ours(n));
       const refs = [
         ...new Set(
           numbers.flatMap((n) => {
-            const ref = ours(n) ? this.entries.get(n)?.ref : undefined;
-            return ref ? [ref] : [];
+            const entry = ours(n) ? this.entries.get(n) : undefined;
+            return entry?.files ?? (entry?.ref ? [entry.ref] : []);
           }),
         ),
       ];
@@ -709,7 +802,6 @@ export class EvidenceLedger {
       ];
       return parts.length > 0 ? `${space || ' '}${parts.join(' ')}` : '';
     });
-    return body + original.slice(listStart);
   }
 
   /**
@@ -933,7 +1025,9 @@ export class EvidenceLedger {
   hooks(): ToolGroundingHooks {
     return {
       checkWrite: (tool, args) =>
-        this.checkDocumentWrite(tool, args) ?? this.checkProseFileWrite(tool, args),
+        this.checkDocumentWrite(tool, args) ??
+        this.checkProseFileWrite(tool, args) ??
+        this.checkProseFileEdit(tool, args),
       labelEvidence: (tool, args, text, source) => this.labelToolResult(tool, args, text, source),
     };
   }
@@ -971,7 +1065,7 @@ export class EvidenceLedger {
         ...(e.ref ? { ref: e.ref.slice(0, 1000) } : {}),
         ...(e.tool ? { tool: e.tool } : {}),
         ...(e.query ? { query: e.query } : {}),
-        excerpt: e.text.slice(0, EXCERPT_CHARS),
+        excerpt: (e.shown ?? e.text).slice(0, EXCERPT_CHARS),
       }));
     const problems = [...unverifiedWrites, ...groundingProblems(result)].slice(0, 20);
     return {

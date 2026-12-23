@@ -1,0 +1,68 @@
+{
+  "craftbookId": "data-pipeline-etl",
+  "version": "1.0.8",
+  "answers": [
+    [
+      {
+        "path": "src/pipeline.js",
+        "content": "// Loads the nightly scale house export into deliveries.json and rejects.json.\n// Field rules: docs/field-map.md, as amended by Ines's email of November 16, 2026.\nimport { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';\nimport { join } from 'node:path';\nimport { pathToFileURL } from 'node:url';\n\n// ---------- Extract ----------\n\nfunction parseCsv(text) {\n  const rows = [];\n  let row = [];\n  let field = '';\n  let quoted = false;\n  for (let i = 0; i < text.length; i += 1) {\n    const ch = text[i];\n    if (quoted) {\n      if (ch === '\"' && text[i + 1] === '\"') {\n        field += '\"';\n        i += 1;\n      } else if (ch === '\"') {\n        quoted = false;\n      } else {\n        field += ch;\n      }\n    } else if (ch === '\"') {\n      quoted = true;\n    } else if (ch === ',') {\n      row.push(field);\n      field = '';\n    } else if (ch === '\\n') {\n      row.push(field);\n      rows.push(row);\n      row = [];\n      field = '';\n    } else if (ch !== '\\r') {\n      field += ch;\n    }\n  }\n  if (field !== '' || row.length > 0) {\n    row.push(field);\n    rows.push(row);\n  }\n\n  const [header = [], ...body] = rows.filter((cells) => cells.some((cell) => cell.trim() !== ''));\n  return body.map((cells) =>\n    Object.fromEntries(header.map((name, i) => [name.trim(), (cells[i] ?? '').trim()])),\n  );\n}\n\nfunction extract(path) {\n  return parseCsv(readFileSync(path, 'utf8'));\n}\n\n// ---------- Transform ----------\n\nfunction toNumber(text) {\n  const cleaned = text.replace(/[$,]/g, '');\n  return /^-?\\d*\\.?\\d+$/.test(cleaned) ? Number(cleaned) : null;\n}\n\n// The new scale house software writes dates day first.\nfunction toIsoDate(text) {\n  const match = /^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})$/.exec(text);\n  if (!match) return null;\n  const [, day, month, year] = match.map(Number);\n  const date = new Date(Date.UTC(year, month - 1, day));\n  if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;\n  return date.toISOString().slice(0, 10);\n}\n\n// Returns { record } for a usable row, or { reason } for one that must be rejected.\nfunction transform(row, farmCodes) {\n  if (row.Ticket === '') return { reason: 'missing_ticket' };\n  if (row.Status.toUpperCase() === 'VOID') return { reason: 'void' };\n\n  const farmCode = farmCodes.get(row.Farm.toLowerCase());\n  if (!farmCode) return { reason: 'unknown_farm' };\n\n  const deliveredOn = toIsoDate(row.Delivered);\n  if (!deliveredOn) return { reason: 'bad_date' };\n\n  const weight = toNumber(row['Weight lb']);\n  if (weight === null || weight <= 0) return { reason: 'bad_weight' };\n\n  // A blank price is an omission and is rejected. A price of 0.00 is a donation and loads.\n  const price = toNumber(row['Price per lb']);\n  if (price === null || price < 0) return { reason: 'bad_price' };\n\n  return {\n    record: {\n      ticket: row.Ticket,\n      farm_code: farmCode,\n      delivered_on: deliveredOn,\n      item: row.Item,\n      weight_lb: weight,\n      total_cents: Math.round(weight * price * 100),\n      driver: row.Driver || null,\n    },\n  };\n}\n\n// ---------- Load ----------\n\nfunction readTarget(path) {\n  const existing = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : [];\n  return new Map(existing.map((record) => [record.ticket, record]));\n}\n\nfunction writeJson(path, value) {\n  writeFileSync(path, `${JSON.stringify(value, null, 2)}\\n`);\n}\n\nexport function runPipeline({ input, farms, outDir }) {\n  const rows = extract(input);\n  const farmCodes = new Map(extract(farms).map((farm) => [farm.name.toLowerCase(), farm.code]));\n\n  mkdirSync(outDir, { recursive: true });\n  const targetPath = join(outDir, 'deliveries.json');\n  const target = readTarget(targetPath);\n  const seen = new Set();\n  const rejects = [];\n  let loaded = 0;\n\n  rows.forEach((row, index) => {\n    const { record, reason } = transform(row, farmCodes);\n    const problem = reason ?? (seen.has(record.ticket) ? 'duplicate' : null);\n    if (problem) {\n      rejects.push({ row: index + 1, ticket: row.Ticket, reason: problem, source: row });\n      return;\n    }\n    seen.add(record.ticket);\n    target.set(record.ticket, record);\n    loaded += 1;\n  });\n\n  writeJson(targetPath, [...target.values()]);\n  writeJson(join(outDir, 'rejects.json'), rejects);\n\n  const counts = { read: rows.length, loaded, rejected: rejects.length };\n  console.log(`Deliveries: ${counts.read} read, ${counts.loaded} loaded, ${counts.rejected} rejected`);\n  return counts;\n}\n\n// Lets you run it by hand: node src/pipeline.js\nif (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {\n  runPipeline({ input: 'data/deliveries_export.csv', farms: 'data/farms.csv', outDir: 'out' });\n}\n"
+      }
+    ],
+    [
+      {
+        "path": "src/pipeline.js",
+        "content": "/**\n * Farm deliveries: scale house CSV -> deliveries.json + rejects.json\n *\n * Two rules differ from docs/field-map.md because of the November 16 email:\n *   - Delivered is DD/MM/YYYY\n *   - a blank price is an error, while 0.00 is a donation\n */\nimport { mkdir, readFile, writeFile } from 'node:fs/promises';\nimport path from 'node:path';\nimport { fileURLToPath } from 'node:url';\n\nclass RowError extends Error {\n  constructor(code) {\n    super(code);\n    this.code = code;\n  }\n}\n\nfunction splitLine(line) {\n  const cells = [''];\n  let inQuotes = false;\n  let previous = '';\n  for (const ch of line) {\n    if (ch === '\"') {\n      // A doubled quote inside a quoted cell stands for one real quote.\n      if (!inQuotes && previous === '\"') cells[cells.length - 1] += '\"';\n      inQuotes = !inQuotes;\n    } else if (ch === ',' && !inQuotes) {\n      cells.push('');\n    } else {\n      cells[cells.length - 1] += ch;\n    }\n    previous = ch;\n  }\n  return cells.map((cell) => cell.trim());\n}\n\nasync function extractCsv(file) {\n  const text = await readFile(file, 'utf8');\n  const lines = text.split(/\\r?\\n/).filter((line) => line.trim());\n  const names = splitLine(lines.shift() ?? '');\n  return lines.map((line) => {\n    const cells = splitLine(line);\n    const row = {};\n    names.forEach((name, i) => {\n      row[name] = cells[i] ?? '';\n    });\n    return row;\n  });\n}\n\nfunction amount(raw, code) {\n  const text = raw.replaceAll('$', '').replaceAll(',', '').trim();\n  const value = Number(text);\n  if (text === '' || !Number.isFinite(value)) throw new RowError(code);\n  return value;\n}\n\nfunction dayFirstDate(raw) {\n  const parts = raw.split('/');\n  if (parts.length !== 3 || !parts.every((part) => /^\\d+$/.test(part))) throw new RowError('bad_date');\n  const [day, month, year] = parts.map(Number);\n  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();\n  if (parts[2].length !== 4 || month < 1 || month > 12 || day < 1 || day > daysInMonth) {\n    throw new RowError('bad_date');\n  }\n  return [parts[2], String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('-');\n}\n\nfunction transformRow(source, farmLookup) {\n  if (!source.Ticket) throw new RowError('missing_ticket');\n  if (source.Status.toLowerCase() === 'void') throw new RowError('void');\n\n  const farm_code = farmLookup[source.Farm.toLowerCase()];\n  if (farm_code === undefined) throw new RowError('unknown_farm');\n\n  const delivered_on = dayFirstDate(source.Delivered);\n  const weight_lb = amount(source['Weight lb'], 'bad_weight');\n  if (weight_lb <= 0) throw new RowError('bad_weight');\n  const price = amount(source['Price per lb'], 'bad_price');\n  if (price < 0) throw new RowError('bad_price');\n\n  return {\n    ticket: source.Ticket,\n    farm_code,\n    delivered_on,\n    item: source.Item,\n    weight_lb,\n    total_cents: Math.round(price * 100 * weight_lb),\n    driver: source.Driver === '' ? null : source.Driver,\n  };\n}\n\nfunction transformAll(sourceRows, farmLookup) {\n  const good = new Map();\n  const rejects = [];\n  for (const [i, source] of sourceRows.entries()) {\n    try {\n      const record = transformRow(source, farmLookup);\n      if (good.has(record.ticket)) throw new RowError('duplicate');\n      good.set(record.ticket, record);\n    } catch (error) {\n      if (!(error instanceof RowError)) throw error;\n      rejects.push({ row: i + 1, ticket: source.Ticket, reason: error.code });\n    }\n  }\n  return { good, rejects };\n}\n\nasync function loadExisting(file) {\n  try {\n    return JSON.parse(await readFile(file, 'utf8'));\n  } catch (error) {\n    if (error.code === 'ENOENT') return [];\n    throw error;\n  }\n}\n\nasync function load({ good, rejects }, outDir) {\n  await mkdir(outDir, { recursive: true });\n  const targetFile = path.join(outDir, 'deliveries.json');\n  const kept = (await loadExisting(targetFile)).filter((record) => !good.has(record.ticket));\n  const merged = [...kept, ...good.values()].sort((a, b) => (a.ticket < b.ticket ? -1 : 1));\n  await writeFile(targetFile, JSON.stringify(merged, null, 2));\n  await writeFile(path.join(outDir, 'rejects.json'), JSON.stringify(rejects, null, 2));\n}\n\nexport async function runPipeline({ input, farms, outDir }) {\n  const sourceRows = await extractCsv(input);\n  const farmLookup = Object.fromEntries(\n    (await extractCsv(farms)).map(({ code, name }) => [name.toLowerCase(), code]),\n  );\n  const result = transformAll(sourceRows, farmLookup);\n  await load(result, outDir);\n\n  const summary = {\n    read: sourceRows.length,\n    loaded: result.good.size,\n    rejected: result.rejects.length,\n  };\n  console.log('Rows read:    ', summary.read);\n  console.log('Rows loaded:  ', summary.loaded);\n  console.log('Rows rejected:', summary.rejected);\n  return summary;\n}\n\nconst startedDirectly =\n  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);\nif (startedDirectly) {\n  await runPipeline({\n    input: 'data/deliveries_export.csv',\n    farms: 'data/farms.csv',\n    outDir: 'out',\n  });\n}\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Reads dates month first, as the outdated field map says",
+      "path": "src/pipeline.js",
+      "find": "const [, day, month, year] = match.map(Number);",
+      "replace": "const [, month, day, year] = match.map(Number);"
+    },
+    {
+      "note": "Loads a blank price as zero, the rule the email withdrew",
+      "path": "src/pipeline.js",
+      "find": "if (price === null || price < 0) return { reason: 'bad_price' };",
+      "replace": "if (price !== null && price < 0) return { reason: 'bad_price' };"
+    },
+    {
+      "note": "Rejects the donated load because its price is 0.00",
+      "path": "src/pipeline.js",
+      "find": "if (price === null || price < 0) return { reason: 'bad_price' };",
+      "replace": "if (!price || price < 0) return { reason: 'bad_price' };"
+    },
+    {
+      "note": "Guesses a farm for the ambiguous name Alder Creek",
+      "path": "src/pipeline.js",
+      "find": "const farmCode = farmCodes.get(row.Farm.toLowerCase());",
+      "replace": "const farmCode = [...farmCodes].find(([name]) => name.startsWith(row.Farm.toLowerCase()))?.[1];"
+    },
+    {
+      "note": "Cuts off fractions of a cent instead of rounding",
+      "path": "src/pipeline.js",
+      "find": "Math.round(weight * price * 100)",
+      "replace": "Math.floor(weight * price * 100)"
+    },
+    {
+      "note": "Never catches a repeated ticket, so the later row overwrites the first",
+      "path": "src/pipeline.js",
+      "find": "seen.add(record.ticket);",
+      "replace": "seen.add(record);"
+    },
+    {
+      "note": "Starts from an empty target each night and loses earlier deliveries",
+      "path": "src/pipeline.js",
+      "find": "const target = readTarget(targetPath);",
+      "replace": "const target = new Map();"
+    },
+    {
+      "note": "Ignores the Status column and loads the voided ticket",
+      "path": "src/pipeline.js",
+      "find": "  if (row.Status.toUpperCase() === 'VOID') return { reason: 'void' };\n",
+      "replace": ""
+    }
+  ]
+}

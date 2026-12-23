@@ -52,10 +52,9 @@
   --home-border: var(--paper-3);
   --home-hair: var(--rule);
   --home-user: color-mix(in srgb, var(--gezel-paper-workshop) 58%, var(--gezel-paper-inset));
-  /* The intro's tab row and the sheet's hem: the shade's rails, a step
-     off the paper so the open tab and the sheet below read as one cloth. */
+  /* The tab row, a step off the paper so the open tab and the surface
+     below it read as one. */
   --home-rail: var(--home-surf2);
-  --home-sheet-rail-h: 20px;
   /* A tab's inline padding. A panel that is only a line of text indents by
      it (plus the tab's 1px border) to start under the first tab's label. */
   --home-tab-pad-inline: 14px;
@@ -92,7 +91,7 @@
    temperature. Only what cannot follow the day's formulas changes here:
    lines lift with cream over the night's gray wash tint (terracotta lines
    on charcoal read as brown structure), cards take the inset step instead of
-   white, the rails sink below the paper, and the deep terracotta text (under
+   white, the tab row sinks below the paper, and the deep terracotta text (under
    3:1 at night) takes the accent text. Keep both blocks identical. */
 [data-theme="dark"] .home-workshop {
   --home-wash-tint: var(--wash-tint);
@@ -129,32 +128,7 @@
   text-transform: uppercase;
   font-weight: 500;
 }
-/* A single symmetric chevron keeps the intro's toggle compact. */
-.home-workshop-collapse-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--home-border);
-  background: var(--home-card);
-  color: var(--ink-2);
-  cursor: pointer;
-  line-height: 1;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
-}
-.home-workshop-collapse-btn:hover {
-  border-color: var(--rule);
-  background: var(--home-surf2);
-  color: var(--ink);
-}
-.home-workshop-collapse-btn > svg {
-  display: block;
-}
-/* — Greeting band — */
+/* — The tab row, and the one surface under it — */
 .home-workshop-stage {
   flex: 1;
   min-height: 0;
@@ -163,142 +137,34 @@
   grid-template-columns: minmax(0, 1fr);
   isolation: isolate;
 }
-.home-workshop-greeting {
-  display: contents;
-}
-.home-workshop-greeting-top {
+.home-workshop-tabbar {
   grid-area: 1 / 1;
   z-index: 2;
+  container: home-tabbar / inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   /* No bottom padding: the tabs stand on the seam, and the open one erases
-     its stretch of it so the sheet hangs from that tab like a pulled shade. */
+     its stretch of it so tab and surface are one. */
   padding: 5px 54px 0;
   background: var(--home-rail);
   border-bottom: 1px solid var(--home-hair);
 }
-/* The conversation keeps its full layout behind the rolling intro sheet. */
-.home-workshop-intro-sheet {
+/* Every tab but Chat. It covers the conversation, which keeps its layout,
+   draft and reading position beneath. */
+.home-workshop-panel {
   grid-area: 2 / 1;
-  align-self: start;
-  z-index: 2;
+  z-index: 1;
+  position: relative;
   display: flex;
   flex-direction: column;
-  height: 90%;
   min-height: 0;
   overflow: hidden;
   background: var(--paper);
-  box-shadow: 0 1px 0 var(--home-hair), 0 16px 24px -8px var(--titlebar-pane-shadow);
-  visibility: visible;
-  transition: height 160ms ease-out, visibility 0s;
 }
-.home-workshop-greeting-collapsed .home-workshop-intro-sheet {
-  height: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: height 160ms ease-out, visibility 0s 160ms;
-}
-/* Pulled by its rail, the sheet follows the pointer exactly. */
-.home-workshop-intro-sheet[data-dragging] {
-  transition: none;
-}
-/* The strip under the open sheet is a plain invitation in the paper, laid
-   over the conversation: "Write to Florian". A click rolls the sheet up and
-   puts the caret in the composer. It used to be a gray shade over the
-   composer itself, whose placeholder it sliced through the letters, so the
-   front door read as disabled and broken. The sheet keeps its 90%, the
-   height the startup screen draws too, so the handover never jumps. */
-.home-workshop-chat-shade {
-  grid-area: 2 / 1;
-  z-index: 1;
-  align-self: end;
-  height: 10%;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: var(--paper);
-  box-shadow: none;
-  color: var(--ink-3);
-  cursor: text;
-}
-.home-workshop-chat-shade:hover,
-.home-workshop-chat-shade:active {
-  background: var(--paper);
-  box-shadow: none;
-  color: var(--ink);
-}
-.home-workshop-chat-shade-label {
-  font-size: var(--text-md);
-}
-.home-workshop-chat-shade:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -3px;
-}
-.home-workshop-intro-sheet > .home-workshop-greeting-cols {
+.home-workshop-panel > .home-workshop-greeting-cols {
   flex: 1 1 0;
-}
-/* The shade's bottom rail, and the whole bar is the key that rolls it up,
-   by a click or by pulling it up. It keeps its height while the sheet
-   shrinks above it, so the edge reads as cloth with weight, not a box being
-   clipped. The pull in its middle lifts on hover to say which way it goes. */
-.home-workshop-sheet-rail {
-  flex: 0 0 var(--home-sheet-rail-h);
-  display: block;
-  position: relative;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-top: 1px solid var(--home-hair);
-  border-radius: 0;
-  background: var(--home-rail);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--paper) 60%, transparent);
-  cursor: grab;
-  touch-action: none;
-  transition: background 0.12s;
-}
-.home-workshop-intro-sheet[data-dragging] .home-workshop-sheet-rail {
-  cursor: grabbing;
-}
-.home-workshop-sheet-rail::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 40px;
-  height: 4px;
-  border-radius: 1px;
-  background: var(--ink-3);
-  opacity: 0.55;
-  transform: translate(-50%, -50%);
-  transition: transform 0.12s, opacity 0.12s;
-}
-.home-workshop-sheet-rail:hover {
-  background: color-mix(in srgb, var(--home-rail) 90%, var(--ink));
-}
-.home-workshop-sheet-rail:hover::before {
-  opacity: 0.9;
-  transform: translate(-50%, calc(-50% - 2px));
-}
-.home-workshop-sheet-rail:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -3px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .home-workshop-intro-sheet,
-  .home-workshop-greeting-collapsed .home-workshop-intro-sheet {
-    transition: none;
-  }
-  .home-workshop-sheet-rail::before {
-    transition: none;
-  }
 }
 .home-workshop-greeting-cols {
   display: flex;
@@ -318,12 +184,12 @@
   flex: 1 1 340px;
   min-width: 0;
 }
-/* Reports use the sheet's single scroll area, including their actions. */
-.home-workshop-greeting .home-workshop-status-report {
+/* Reports use the panel's single scroll area, including their actions. */
+.home-workshop-panel .home-workshop-status-report {
   max-width: none;
 }
-.home-workshop-greeting .home-workshop-status-body,
-.home-workshop-greeting .pending-question-document-full .pending-question-document-preview {
+.home-workshop-panel .home-workshop-status-body,
+.home-workshop-panel .pending-question-document-full .pending-question-document-preview {
   max-height: none;
   overflow-y: visible;
 }
@@ -355,11 +221,12 @@
   text-underline-offset: 6px;
   text-decoration-thickness: 2px;
 }
+/* What waits on the person, at the end of the tab row whichever tab shows. */
 .home-workshop-chips {
   display: flex;
+  flex: 0 0 auto;
   gap: 8px;
   flex-wrap: wrap;
-  margin-top: 16px;
 }
 .home-workshop-chip {
   display: inline-flex;
@@ -380,8 +247,8 @@
   flex: 0 0 auto;
 }
 /* A chip that goes somewhere ("1 waiting on you" opens the owner's
-   questions): same small-radius face, a button's font and cursor, and the
-   hover the collapse button uses. */
+   questions): same small-radius face, with a button's font, cursor and
+   hover. */
 .home-workshop-chip-action {
   font: inherit;
   font-size: var(--text-2xs);
@@ -392,13 +259,6 @@
   border-color: var(--rule);
   background: var(--home-surf2);
   color: var(--ink);
-}
-
-/* Collapsing keeps every named destination and actionable chip available. */
-.home-workshop-collapsed-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 /* Tip of the day */
@@ -453,6 +313,12 @@
 .home-workshop-tip-action:hover {
   text-decoration: underline;
 }
+.home-workshop-tip-cycle:focus-visible,
+.home-workshop-tip-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: none;
+}
 
 /* Meester status report tab panel */
 .home-workshop-status-report {
@@ -483,6 +349,7 @@
 .home-workshop-status-foot {
   display: flex;
   align-items: center;
+  font-size: var(--text-xs);
   gap: 12px;
   margin-top: 10px;
 }
@@ -549,9 +416,9 @@
   font-size: var(--person-label-role-size);
   color: var(--ink-3);
 }
-/* Connected tabs (docs/ux.md): each tab stands on the header's bottom seam,
-   reaching 1px past it, and the open one takes the sheet's fill with no
-   bottom edge, so tab and sheet are one surface. Every tab must stay on
+/* Connected tabs (docs/ux.md): each tab stands on the row's bottom seam,
+   reaching 1px past it, and the open one takes its surface's fill with no
+   bottom edge, so tab and surface are one. Every tab must stay on
    that seam, so the row never wraps: a label breaks onto a second line
    inside its tab instead. Selectors carry the list class because the Tabs
    primitive's `.gz-tabs-trigger` rules have equal weight and may load later. */
@@ -584,7 +451,7 @@
   border-bottom: 0;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
   /* The list's margin already reaches past the seam. The primitive's own
-     -1px trigger margin would lift the sheet a pixel above the startup copy. */
+     -1px trigger margin would lift the panel a pixel above the startup copy. */
   margin: 0;
   padding: 4px var(--home-tab-pad-inline);
   min-height: 40px;
@@ -596,7 +463,7 @@
   color: var(--ink);
   background: color-mix(in srgb, var(--paper) 55%, transparent);
 }
-/* No accent stripe on the top edge: the join to the sheet carries selection. */
+/* No accent stripe on the top edge: the join to the surface carries selection. */
 .home-workshop-tabs .home-workshop-tab[data-state="active"] {
   color: var(--ink);
   background: var(--paper);
@@ -605,20 +472,28 @@
 .home-workshop-tabs .home-workshop-tab:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -3px;
+  box-shadow: none;
   border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
-/* A collapsed band shows no panel, so no tab reads as selected or joined. */
-.home-workshop-greeting-collapsed .home-workshop-tabs .home-workshop-tab[data-state="active"] {
-  color: var(--ink-2);
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
+/* The conversation sits on the app canvas, not Home's paper (see
+   `.chat-rail-main` below), so its tab joins to that. */
+.home-workshop-tabs .home-workshop-tab[data-home-tab="chat"][data-state="active"] {
+  background: var(--bg);
 }
-.home-workshop-greeting-collapsed
-  .home-workshop-tabs
-  .home-workshop-tab[data-state="active"]:hover {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--paper) 55%, transparent);
+.home-workshop-tab-with {
+  display: inline-block;
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+/* Room for all six tabs and the waiting chip beside the longest name. Under
+   it the name goes first, before any label has to break onto two lines. */
+@container home-tabbar (max-width: 850px) {
+  .home-workshop-tab-with {
+    display: none;
+  }
 }
 
 /* Tour content rendered inline in the left column (replaces the greeting
@@ -628,7 +503,8 @@
   flex-direction: column;
 }
 
-/* — Body: full-width conversation — */
+/* — Chat: the full-width conversation. Behind another tab it is hidden, not
+   removed: with `display: none` a streaming reply would lose its place. — */
 .home-workshop-body {
   grid-area: 2 / 1;
   isolation: isolate;
@@ -638,6 +514,12 @@
      reaches the bottom of the window instead of sizing to content. */
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
+  /* The Tabs primitive's 12px would show Home's paper between the open tab
+     and the canvas it joins. */
+  padding: 0;
+}
+.home-workshop-body[data-state="inactive"] {
+  visibility: hidden;
 }
 .home-workshop-main {
   padding: 0;
@@ -717,9 +599,8 @@
 
 /* Responsive spacing for narrow widths. */
 @media (max-width: 920px) {
-  .home-workshop-greeting-top,
-  .home-workshop-greeting-cols,
-  .home-workshop-main {
+  .home-workshop-tabbar,
+  .home-workshop-greeting-cols {
     padding-left: 28px;
     padding-right: 28px;
   }
@@ -767,7 +648,7 @@
 /* The intro is the "What is gezel?" Handboek article embedded as a live
    page: a right-aligned tray (Read/Watch keys, then an Open in Handboek
    key, on the toggle variant), then the page itself — a cream sheet.
-   Hosted by the workshop greeting's Handboek tab and the welcome tour; the
+   Hosted by Home's Help tab and the welcome tour; the
    old sage "brand card" band it once sat in is gone. */
 .home-intro-article-controls {
   display: flex;
@@ -777,8 +658,8 @@
   margin: 0.35rem 0 0.6rem;
 }
 
-/* On Home's Handboek tab the article is the whole sheet: the page stretches
-   to the sheet's height and scrolls itself, and the article spans the full
+/* On Home's Help tab the article is the whole panel: the page stretches
+   to the panel's height and scrolls itself, and the article spans the full
    width (Squisq keeps prose on its own reading measure inside it). */
 .home-workshop-greeting-cols-fill {
   flex-wrap: nowrap;

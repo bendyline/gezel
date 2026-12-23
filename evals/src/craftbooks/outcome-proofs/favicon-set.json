@@ -1,0 +1,124 @@
+{
+  "craftbookId": "favicon-set",
+  "version": "1.0.7",
+  "answers": [
+    [
+      {
+        "path": "assets/favicon.ico"
+      },
+      {
+        "path": "assets/favicon-16.png"
+      },
+      {
+        "path": "assets/favicon-32.png"
+      },
+      {
+        "path": "assets/favicon-48.png"
+      },
+      {
+        "path": "assets/apple-touch-icon.png"
+      },
+      {
+        "path": "assets/icon-192.png"
+      },
+      {
+        "path": "assets/icon-512.png"
+      },
+      {
+        "path": "assets/maskable-512.png"
+      },
+      {
+        "path": "manifest.json",
+        "content": "{\n  \"name\": \"Wrenfield Tool Library\",\n  \"short_name\": \"Wrenfield Tools\",\n  \"start_url\": \"borrow.html\",\n  \"scope\": \"./\",\n  \"display\": \"standalone\",\n  \"theme_color\": \"#17493A\",\n  \"background_color\": \"#F6F0E2\",\n  \"icons\": [\n    { \"src\": \"assets/icon-192.png\", \"sizes\": \"192x192\", \"type\": \"image/png\", \"purpose\": \"any\" },\n    { \"src\": \"assets/icon-512.png\", \"sizes\": \"512x512\", \"type\": \"image/png\", \"purpose\": \"any\" },\n    { \"src\": \"assets/maskable-512.png\", \"sizes\": \"512x512\", \"type\": \"image/png\", \"purpose\": \"maskable\" }\n  ]\n}\n"
+      },
+      {
+        "path": "index.html",
+        "content": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>Wrenfield Tool Library: icon preview</title>\n  <link rel=\"icon\" href=\"assets/favicon.ico\" sizes=\"16x16 32x32 48x48\">\n  <link rel=\"icon\" type=\"image/png\" sizes=\"16x16\" href=\"assets/favicon-16.png\">\n  <link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"assets/favicon-32.png\">\n  <link rel=\"icon\" type=\"image/png\" sizes=\"48x48\" href=\"assets/favicon-48.png\">\n  <link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"assets/apple-touch-icon.png\">\n  <link rel=\"manifest\" href=\"manifest.json\">\n  <meta name=\"theme-color\" content=\"#17493A\">\n  <meta name=\"apple-mobile-web-app-title\" content=\"Wrenfield Tools\">\n  <style>\n    body { margin: 0; padding: 2rem; background: #F6F0E2; color: #22261F; font-family: system-ui, sans-serif; line-height: 1.5; }\n    h1, h2 { color: #17493A; }\n    .icons { display: flex; flex-wrap: wrap; gap: 2rem; align-items: flex-end; }\n    figure { margin: 0; }\n    figcaption { margin-top: 0.5rem; font-size: 0.9rem; }\n    img { display: block; }\n    .crop { border-radius: 50%; }\n  </style>\n</head>\n<body>\n  <main>\n    <h1>Wrenfield Tool Library icons</h1>\n    <p>The hammer and roof in Oat on the new green, #17493A. Every icon below is shown at its real size.</p>\n\n    <h2>Browser tab</h2>\n    <div class=\"icons\">\n      <figure><img src=\"assets/favicon-16.png\" width=\"16\" height=\"16\" alt=\"Hammer and roof at 16 pixels\"><figcaption>16 px</figcaption></figure>\n      <figure><img src=\"assets/favicon-32.png\" width=\"32\" height=\"32\" alt=\"Hammer and roof at 32 pixels\"><figcaption>32 px</figcaption></figure>\n      <figure><img src=\"assets/favicon-48.png\" width=\"48\" height=\"48\" alt=\"Hammer and roof at 48 pixels\"><figcaption>48 px</figcaption></figure>\n    </div>\n    <p>The wood grain and rivet are left out at these sizes so the shape stays clear. All three are also packed into favicon.ico.</p>\n\n    <h2>Phones and tablets</h2>\n    <div class=\"icons\">\n      <figure><img src=\"assets/apple-touch-icon.png\" width=\"180\" height=\"180\" alt=\"iPhone home screen icon\"><figcaption>iPhone and iPad, 180 px</figcaption></figure>\n      <figure><img src=\"assets/icon-192.png\" width=\"192\" height=\"192\" alt=\"Android home screen icon\"><figcaption>Android, 192 px</figcaption></figure>\n      <figure><img src=\"assets/icon-512.png\" width=\"512\" height=\"512\" alt=\"Large app icon\"><figcaption>App install screen, 512 px</figcaption></figure>\n    </div>\n\n    <h2>Android cropping</h2>\n    <p>This padded version is the only one Android may crop. The second copy shows the tightest crop, a circle. The roof stays whole.</p>\n    <div class=\"icons\">\n      <figure><img src=\"assets/maskable-512.png\" width=\"512\" height=\"512\" alt=\"Padded icon, uncropped\"><figcaption>Maskable, 512 px</figcaption></figure>\n      <figure><img class=\"crop\" src=\"assets/maskable-512.png\" width=\"192\" height=\"192\" alt=\"Padded icon cropped to a circle\"><figcaption>Cropped to a circle</figcaption></figure>\n    </div>\n\n    <h2>Everything at 16 px</h2>\n    <div class=\"icons\">\n      <img src=\"assets/favicon-16.png\" width=\"16\" height=\"16\" alt=\"16 pixel favicon\">\n      <img src=\"assets/favicon-32.png\" width=\"16\" height=\"16\" alt=\"32 pixel favicon shown at 16\">\n      <img src=\"assets/favicon-48.png\" width=\"16\" height=\"16\" alt=\"48 pixel favicon shown at 16\">\n      <img src=\"assets/apple-touch-icon.png\" width=\"16\" height=\"16\" alt=\"iPhone icon shown at 16\">\n      <img src=\"assets/icon-192.png\" width=\"16\" height=\"16\" alt=\"192 pixel icon shown at 16\">\n      <img src=\"assets/icon-512.png\" width=\"16\" height=\"16\" alt=\"512 pixel icon shown at 16\">\n      <img src=\"assets/maskable-512.png\" width=\"16\" height=\"16\" alt=\"Padded icon shown at 16\">\n    </div>\n  </main>\n</body>\n</html>\n"
+      }
+    ],
+    [
+      {
+        "path": "assets/favicon.ico"
+      },
+      {
+        "path": "assets/favicon-16.png"
+      },
+      {
+        "path": "assets/favicon-32.png"
+      },
+      {
+        "path": "assets/favicon-48.png"
+      },
+      {
+        "path": "assets/apple-touch-icon.png"
+      },
+      {
+        "path": "assets/icon-192.png"
+      },
+      {
+        "path": "assets/icon-512.png"
+      },
+      {
+        "path": "assets/maskable-512.png"
+      },
+      {
+        "path": "manifest.json",
+        "content": "{\n  \"id\": \"/library/\",\n  \"short_name\": \"Wrenfield Tools\",\n  \"name\": \"Wrenfield Tool Library\",\n  \"lang\": \"en-US\",\n  \"start_url\": \"/library/borrow.html\",\n  \"scope\": \"/library/\",\n  \"display\": \"standalone\",\n  \"background_color\": \"#f6f0e2\",\n  \"theme_color\": \"#17493a\",\n  \"icons\": [\n    {\n      \"purpose\": \"maskable\",\n      \"src\": \"./assets/maskable-512.png\",\n      \"type\": \"image/png\",\n      \"sizes\": \"512x512\"\n    },\n    {\n      \"purpose\": \"any\",\n      \"src\": \"./assets/icon-512.png\",\n      \"type\": \"image/png\",\n      \"sizes\": \"512x512\"\n    },\n    {\n      \"purpose\": \"any\",\n      \"src\": \"./assets/icon-192.png\",\n      \"type\": \"image/png\",\n      \"sizes\": \"192x192\"\n    }\n  ]\n}\n"
+      },
+      {
+        "path": "index.html",
+        "content": "<!doctype html>\n<html lang=\"en-US\">\n<head>\n<meta charset=\"UTF-8\">\n<title>App icons | Wrenfield Tool Library</title>\n<meta content=\"width=device-width, initial-scale=1\" name=\"viewport\">\n<meta content=\"#17493a\" name=\"theme-color\">\n<meta content=\"Wrenfield Tools\" name=\"apple-mobile-web-app-title\">\n<link href=\"./manifest.json\" rel=\"manifest\">\n<link href=\"./assets/apple-touch-icon.png\" rel=\"apple-touch-icon\">\n<link href=\"./assets/favicon.ico\" rel=\"shortcut icon\" type=\"image/x-icon\">\n<link href=\"./assets/favicon-48.png\" rel=\"icon\" sizes=\"48x48\" type=\"image/png\">\n<link href=\"./assets/favicon-32.png\" rel=\"icon\" sizes=\"32x32\" type=\"image/png\">\n<link href=\"./assets/favicon-16.png\" rel=\"icon\" sizes=\"16x16\" type=\"image/png\">\n<style>\nbody { max-width: 60rem; margin: 2rem auto; padding: 0 1rem; font: 1rem/1.6 Georgia, serif; color: #22261f; background: #f6f0e2; }\ntable { border-collapse: collapse; width: 100%; }\nth, td { padding: 1rem; text-align: left; vertical-align: middle; border-bottom: 1px solid #e9dfc8; }\n.tiny img { margin-right: 12px; }\n</style>\n</head>\n<body>\n<h1>Wrenfield Tool Library</h1>\n<p>These are the new site icons, drawn from the hammer and roof mark. The old Pine green (#1F5A46) has been replaced with #17493a throughout. On a phone, the label under the icon reads “Wrenfield Tools”, and tapping it opens the borrowing page.</p>\n\n<h2>How they look in a browser tab</h2>\n<p class=\"tiny\">\n<img alt=\"Favicon, 16 pixel file\" height=\"16\" src=\"./assets/favicon-16.png\" width=\"16\">\n<img alt=\"Favicon, 32 pixel file reduced to 16\" height=\"16\" src=\"./assets/favicon-32.png\" width=\"16\">\n<img alt=\"Favicon, 48 pixel file reduced to 16\" height=\"16\" src=\"./assets/favicon-48.png\" width=\"16\">\n<img alt=\"App icon reduced to 16\" height=\"16\" src=\"./assets/icon-192.png\" width=\"16\">\n</p>\n<p>Small sizes have no wood grain or rivet, because neither survives at 16 pixels.</p>\n\n<h2>Each icon at full size</h2>\n<table>\n<thead>\n<tr><th scope=\"col\">Where it appears</th><th scope=\"col\">Size</th><th scope=\"col\">Icon</th></tr>\n</thead>\n<tbody>\n<tr><td>Browser tab</td><td>16 × 16</td><td><img alt=\"16 pixel favicon\" height=\"16\" src=\"./assets/favicon-16.png\" width=\"16\"></td></tr>\n<tr><td>Browser tab, sharp screens</td><td>32 × 32</td><td><img alt=\"32 pixel favicon\" height=\"32\" src=\"./assets/favicon-32.png\" width=\"32\"></td></tr>\n<tr><td>Desktop shortcut</td><td>48 × 48</td><td><img alt=\"48 pixel favicon\" height=\"48\" src=\"./assets/favicon-48.png\" width=\"48\"></td></tr>\n<tr><td>iPhone home screen</td><td>180 × 180</td><td><img alt=\"iPhone icon\" height=\"180\" src=\"./assets/apple-touch-icon.png\" width=\"180\"></td></tr>\n<tr><td>Android home screen</td><td>192 × 192</td><td><img alt=\"Android icon\" height=\"192\" src=\"./assets/icon-192.png\" width=\"192\"></td></tr>\n<tr><td>App opening screen</td><td>512 × 512</td><td><img alt=\"Large app icon\" height=\"512\" src=\"./assets/icon-512.png\" width=\"512\"></td></tr>\n<tr><td>Android phones that crop icons to a shape. It has extra padding so the roof is not cut.</td><td>512 × 512</td><td><img alt=\"Padded Android icon\" height=\"512\" src=\"./assets/maskable-512.png\" width=\"512\"></td></tr>\n</tbody>\n</table>\n\n<h2>Uploading</h2>\n<p>Copy this page, manifest.json and the assets folder into the library folder together. The tags to reuse on other pages are in the head of this one.</p>\n</body>\n</html>\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Takes the retired Pine green from the brand sheet for the manifest theme color",
+      "path": "manifest.json",
+      "find": "\"theme_color\": \"#17493A\"",
+      "replace": "\"theme_color\": \"#1F5A46\""
+    },
+    {
+      "note": "Confuses Oat Shade, the divider color, with Oat, the page background",
+      "path": "manifest.json",
+      "find": "\"background_color\": \"#F6F0E2\"",
+      "replace": "\"background_color\": \"#E9DFC8\""
+    },
+    {
+      "note": "Keeps the name from before the vote",
+      "path": "manifest.json",
+      "find": "\"name\": \"Wrenfield Tool Library\"",
+      "replace": "\"name\": \"Wrenfield Tool Share\""
+    },
+    {
+      "note": "Keeps the old short name that the committee dropped",
+      "path": "manifest.json",
+      "find": "\"short_name\": \"Wrenfield Tools\"",
+      "replace": "\"short_name\": \"WTS\""
+    },
+    {
+      "note": "Starts the app at the top of the domain instead of in the library folder",
+      "path": "manifest.json",
+      "find": "\"start_url\": \"borrow.html\"",
+      "replace": "\"start_url\": \"/borrow.html\""
+    },
+    {
+      "note": "Marks the unpadded 512 icon as maskable too, as the old manifest did",
+      "path": "manifest.json",
+      "find": "{ \"src\": \"assets/icon-512.png\", \"sizes\": \"512x512\", \"type\": \"image/png\", \"purpose\": \"any\" }",
+      "replace": "{ \"src\": \"assets/icon-512.png\", \"sizes\": \"512x512\", \"type\": \"image/png\", \"purpose\": \"any maskable\" }"
+    },
+    {
+      "note": "Leaves the retired green in the page's theme-color tag",
+      "path": "index.html",
+      "find": "<meta name=\"theme-color\" content=\"#17493A\">",
+      "replace": "<meta name=\"theme-color\" content=\"#1F5A46\">"
+    },
+    {
+      "note": "Copies the old leading-slash path, which breaks in the library folder",
+      "path": "index.html",
+      "find": "<link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"assets/apple-touch-icon.png\">",
+      "replace": "<link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/assets/apple-touch-icon.png\">"
+    }
+  ]
+}

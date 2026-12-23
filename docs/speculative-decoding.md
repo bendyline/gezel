@@ -55,7 +55,7 @@ download payloads on each version:
 
 1. **Speculation is per backend.** A drafter is turned on only for backends it
    was measured on: CUDA for the entries measured on the Spark, ROCm and
-   Vulkan for Muse Glimmer, and Metal for Muse Glimmer 1.5 (see
+   Vulkan for Muse Glimmer, and Metal for Muse Glimmer 1.5 and LFM3 (see
    [Entries with a drafter](#entries-with-a-drafter)). The gain differs by
    backend and by model (see [AMD results](#amd-rocm-and-vulkan)): the 27B's
    drafter is barely ahead of MTP on Vulkan, and Bolt E4B's slows Vulkan
@@ -303,17 +303,76 @@ n=4 runs varied by about 10% each way, so read the figures as averages.
   passed, one trial each. 45 to 91% of drafts were accepted over the agent
   turns, and tool calls parsed as they did without it.
 
+#### LFM3 1.7B
+
+Same engine, chip and launch, 2026-12-22, with Liquid's own drafters
+(`LiquidAI/LFM3-1.7B-DFlash2-GGUF` and `-DSpark-GGUF`, both loaded through
+`draft-dflash`) against the QAD Q4_0 target. Greedy output matched
+no speculation exactly for both drafters on every prompt tried.
+
+The machine was in use and requests without a drafter ran at anything from 58
+to 282 t/s, so both servers stayed loaded, each request went to both back to
+back in alternating order, and the figures are medians of the paired ratios
+(95% bootstrap interval in brackets).
+
+Replaying 29 requests captured from Gezel's own tictactoe run (3.7K to 17.7K
+tokens of context, the daemon's launch flags and sampling, answers capped at
+600 tokens), twice:
+
+| Context | Requests | DFlash2 n=5, decode |
+| --- | --- | --- |
+| Under 8K tokens | 16 | 1.33x |
+| 8K to 12K | 18 | 1.54x |
+| Over 12K | 24 | 1.06x |
+| All, first and second replay | 29 each | 1.30x [1.18-1.41], 1.24x |
+
+In the second replay two no-speculation arms both decoded at 152 t/s, against
+194 t/s with the drafter, and the whole replay took 101.8 and 103.7 s against
+84.4 s (1.2x). Every reply was identical in both replays.
+
+Synthetic prompts yield fewer tokens per pass (2.7 to 3.0, against 3.3 on
+Gezel's requests) and show where it loses:
+
+| Context | n=5 | n=3 |
+| --- | --- | --- |
+| None | 1.30x [1.11-1.40]: tool calls 1.52x, JSON 1.38x, code 1.15x, prose 0.83x | 1.12x |
+| 8K tokens | 1.07x [0.99-1.13] | 0.96x |
+| 25K tokens | 0.84x [0.80-0.99] | 0.92x |
+
+- **The target is fast enough that a drafter has little to save.** It decodes
+  at 250 to 280 t/s alone on an idle machine, and a pass with the drafter
+  costs two and a half to three times as much, so a pass has to yield about
+  that many tokens to pay for itself. The cost of a pass grows with the
+  context, which is why the gain is gone by about 12K tokens and turns into a
+  loss by 25K. Nothing in the runtime turns a drafter off as the context
+  grows.
+- **n=5 is the setting to keep.** n=3 was behind it at 0K and 8K, and n=8 and
+  Liquid's own 15 were slightly below no speculation on short prompts.
+- **DSpark was behind DFlash2** at every length in an earlier, noisier
+  comparison, and lost about 20% behind a 25K-token prompt.
+- **Prefill** was 9% slower with the drafter in the first replay and level with
+  the two controls in the second, which differed by 10% themselves.
+- **Through the daemon**, the installer fetched the drafter from the entry and
+  the engine loaded it. tool-routing-image passed. Two tictactoe trials ran out
+  of time still repairing broken page JavaScript, which is how the same
+  scenario failed in November without a drafter.
+- **The drafter costs 931 MB** after the long prompt, read per process with
+  `footprint`; the two no-speculation arms agreed within 1 MB. `residentBytes`
+  rounds it up to 944 MiB.
+
 ## Entries with a drafter
 
 Greedy drafting, from the Gilde versions that set `minGezelVersion: 1.26312`
 (the 74B's predates the contract; Muse Glimmer 1.5's first version sets
-1.26350):
+1.26350, and LFM3's 1.0.2 sets 1.26351, the first release with llama.cpp
+v1.2.0):
 
 | Entries | Drafter | Backends and `nMax` | `residentBytes` |
 | --- | --- | --- | --- |
 | `qwen3.8-27b-q2`, `-q3`, `-q4`, `-q6`, `-q8` | `incoai/Qwen3.8-27B-DFlash2-GGUF`, Q4_K_M (1.1 GB) | CUDA 4 | 2,720 MiB |
 | `muse-glimmer-30b-q4` | `incoai/Muse-Glimmer-30B-DFlash2-GGUF`, Q4_K_M (1.6 GB) | CUDA 4; ROCm, Vulkan 3 | 2,752 MiB |
 | `muse-glimmer-1.5-30b-q4` | `meta-models/Muse-Glimmer-1.5-30B-GGUF`, `dflash-Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf` (1.9 GB) | Metal 4 | 2,512 MiB |
+| `lfm3-1.7b-q4` (1.0.2) | `LiquidAI/LFM3-1.7B-DFlash2-GGUF`, Q4_0 (0.2 GB) | Metal 5 | 944 MiB |
 | `nemotron3.5-bolt-e4b-q4` | `nvidia/NVIDIA-Nemotron-3.5-Bolt-E4B-4GB-DFlash`, BF16 (0.7 GB) | CUDA 4 | 2,032 MiB |
 | `nemotron3.5-bolt-74b-iq2` | `nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF` (1.0 GB) | every backend 7; Vulkan 3 | 2,832 MiB |
 | `qwen4-35b-a3b-q4` (1.0.2), `qwen4-35b-a3b-q8` (1.0.0) | MTP head `ggml-org/Qwen4-35B-A3B-GGUF`, `mtp-Qwen4-35B-A3B-Q4_0.gguf` (1.1 GB), as `spec.mtp` with the sidecar | CUDA 2 | 5,440 MiB |
@@ -350,10 +409,10 @@ plus `GEZEL_EVAL_SPEC_DRAFT_N_MAX` and `GEZEL_EVAL_SPEC_DRAFT_SAMPLING`.
 
 ## Not covered
 
-- Metal was measured on one M5 Max, for Muse Glimmer 1.5 alone; no other
-  entry turns a drafter on there, and other Apple chips are untested. Muse
-  Glimmer 1.5's drafter is unmeasured on CUDA, ROCm and Vulkan, so it runs
-  without speculation there.
+- Metal was measured on one M5 Max, for Muse Glimmer 1.5 and LFM3 1.7B; no
+  other entry turns a DFlash2 drafter on there, and other Apple chips are
+  untested. Both drafters are unmeasured on CUDA, ROCm and Vulkan, so those
+  models run without speculation there.
 - ROCm and Vulkan were measured on one RDNA4 card under Windows; other AMD
   generations, Linux, and Vulkan on Intel or NVIDIA are not. There is no
   Windows ARM64 Vulkan build to test with.

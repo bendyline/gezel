@@ -114,6 +114,25 @@ describe('contractScopedSpec', () => {
     expect(scoped.dropped).toEqual(['out/scope.md', '{{task.dir}}/notes.md', 'task notes']);
   });
 
+  it('drops a working file only a step prompt names, unless the request asks for it', () => {
+    const graded = (prompt: string) =>
+      contractScopedSpec(
+        {
+          prompt,
+          success: {
+            summary: 's',
+            deliverables: [
+              { path: '{{task.dir}}/evidence.json', kind: 'json', artifact: true },
+              { path: 'out/summary.md', kind: 'markdown-report' },
+            ],
+          },
+        } as unknown as CraftbookEvalSpec,
+        task,
+      ).spec.success.deliverables?.map((d) => d.path);
+    expect(graded('Summarize the brief.')).toEqual(['out/summary.md']);
+    expect(graded('Summarize the brief and keep evidence.json.')).toHaveLength(2);
+  });
+
   it('drops checks against an outline, required tool calls and History evidence', () => {
     const spec = {
       success: {

@@ -1,0 +1,68 @@
+{
+  "craftbookId": "subtitle-generator",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "captions.srt",
+        "content": "1\n00:00:04,600 --> 00:00:09,400\nPRIYA: Hi, I'm Priya, and this is the\nreturns desk at Fernhollow Tool Library.\n\n2\n00:00:09,700 --> 00:00:13,500\nWhen a tool comes back,\nscan the orange tag first.\n\n3\n00:00:14,100 --> 00:00:15,200\n[scanner beeps twice]\n\n4\n00:00:15,800 --> 00:00:19,100\nOWEN: Two beeps like that\nmeans the tool is overdue.\n\n5\n00:00:19,500 --> 00:00:21,100\nDon't charge a fee.\n\n6\n00:00:21,300 --> 00:00:24,600\nJust put it on the blue shelf\nand tell Maren.\n\n7\n00:00:25,300 --> 00:00:28,800\nPRIYA: If anything is broken,\nfill in a yellow card.\n\n8\n00:00:29,100 --> 00:00:32,700\nThe key to the repair cage\nis on hook [inaudible].\n\n9\n00:00:33,200 --> 00:00:38,000\nOWEN: We close at six, so start\nthe last returns by five thirty.\n\n10\n00:00:38,600 --> 00:00:40,300\nPRIYA: Thanks for helping out.\n\n11\n00:00:40,500 --> 00:00:42,400\nSee you at the desk.\n"
+      }
+    ],
+    [
+      {
+        "path": "captions.srt",
+        "content": "1\n00:00:04,500 --> 00:00:05,720\nHi, I’m Priya,\n\n2\n00:00:05,800 --> 00:00:09,300\nand this is the returns desk\nat Fernhollow Tool Library.\n\n3\n00:00:09,650 --> 00:00:11,200\nWhen a tool comes back,\n\n4\n00:00:11,280 --> 00:00:13,400\nscan the orange tag first.\n\n5\n00:00:14,000 --> 00:00:15,300\n(two beeps from scanner)\n\n6\n00:00:15,700 --> 00:00:19,200\n(Owen) Two beeps like that means\nthe tool is overdue.\n\n7\n00:00:19,450 --> 00:00:24,500\nDon’t charge a fee. Just put it on\nthe blue shelf and tell Maren.\n\n8\n00:00:25,250 --> 00:00:28,700\n(Priya) If anything is broken,\nfill in a yellow card.\n\n9\n00:00:29,050 --> 00:00:32,600\nThe key to the repair cage is on hook\n[inaudible]\n\n10\n00:00:33,150 --> 00:00:34,700\n(Owen) We close at 6,\n\n11\n00:00:34,780 --> 00:00:37,900\nso start the last returns by 5:30.\n\n12\n00:00:38,550 --> 00:00:42,500\n(Priya) Thanks for helping out.\nSee you at the desk.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Keeps the software's two-word spelling of the library's name",
+      "path": "captions.srt",
+      "find": "Fernhollow Tool Library",
+      "replace": "Fern Hollow Tool Library"
+    },
+    {
+      "note": "Keeps the software's misspelling of Maren",
+      "path": "captions.srt",
+      "find": "and tell Maren.",
+      "replace": "and tell Marin."
+    },
+    {
+      "note": "Invents the hook number nobody could make out",
+      "path": "captions.srt",
+      "find": "is on hook [inaudible].",
+      "replace": "is on hook four."
+    },
+    {
+      "note": "Swaps in the new closing time instead of what was said",
+      "path": "captions.srt",
+      "find": "We close at six, so start",
+      "replace": "We close at seven, so start"
+    },
+    {
+      "note": "Captions the chatter that comes after the video ends",
+      "path": "captions.srt",
+      "find": "See you at the desk.",
+      "replace": "See you at the desk.\n\n12\n00:00:43,400 --> 00:00:45,900\nOWEN: Okay, cut.\nWas the light all right?"
+    },
+    {
+      "note": "Leaves the scanner beeps as an unexplained noise",
+      "path": "captions.srt",
+      "find": "[scanner beeps twice]",
+      "replace": "[noise]"
+    },
+    {
+      "note": "Times a cue with the old 6-second title card",
+      "path": "captions.srt",
+      "find": "00:00:40,500 --> 00:00:42,400",
+      "replace": "00:00:42,500 --> 00:00:44,400"
+    },
+    {
+      "note": "Credits Owen's line to Priya",
+      "path": "captions.srt",
+      "find": "OWEN: We close",
+      "replace": "PRIYA: We close"
+    }
+  ]
+}

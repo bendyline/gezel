@@ -229,6 +229,8 @@ export interface PortableToolRecordContext {
   desktopResultText?: boolean;
   /** The model's window, which budgets a rendered search result as on the desktop. */
   contextWindow?: number;
+  /** Whether a tool is offered this turn, so a result names only tools the model can call. */
+  hasTool?: (name: string) => boolean;
 }
 
 /**
@@ -277,7 +279,10 @@ export async function recordPortableToolCall(
         name,
         args,
         value,
-        context.contextWindow !== undefined ? { contextWindow: context.contextWindow } : {},
+        {
+          ...(context.contextWindow !== undefined ? { contextWindow: context.contextWindow } : {}),
+          ...(context.hasTool ? { hasTool: context.hasTool } : {}),
+        },
       );
       if (rendered) serialized = rendered.text;
       // A result the desktop reports as an error (a gate rejection) is one here too.

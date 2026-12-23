@@ -47,15 +47,22 @@ export function contractChecksForTask(contract: CraftbookContract): GateCheck[] 
  * activation gate and a script that runs between steps all depend on the
  * recipe's order, which an outcome render gives up. The entry step's
  * `onEnter` is kept: it runs before any work, which is where it ran before.
+ *
+ * A book with `hooks` guards the project for as long as its task is open
+ * (a write freeze, a check before anything destructive). An outcome task
+ * finishes once its deliverable is in place, which would take the guard away.
  */
 export function outcomeRenderGap(
-  craftbook: Pick<TaskCraftbook, 'steps' | 'entryStepId' | 'contract'>,
+  craftbook: Pick<TaskCraftbook, 'steps' | 'entryStepId' | 'contract' | 'hooks'>,
   spawnsCraftbook?: Pick<TaskCraftbook, 'steps'>,
 ): string | null {
   if (!craftbook.contract)
     return 'the book has no contract, so it states no outcome to hold the work to';
   if (contractGateChecks(craftbook.contract).length === 0) {
     return 'the book’s contract has no checked criteria, so nothing would gate the outcome';
+  }
+  if (craftbook.hooks?.length) {
+    return 'the book guards the project until the person ends it, so it has no outcome to finish on';
   }
   const steps: Array<{ step: TaskCraftbookStep; entry: boolean }> = [
     ...craftbook.steps.map((step) => ({ step, entry: step.id === craftbook.entryStepId })),
@@ -111,6 +118,13 @@ export function renderCraftbookAsOutcome(
     (producer.advanceWhen.artifact === true) === (primary.artifact === true)
       ? (({ goto: _goto, ...rest }) => rest)(producer.advanceWhen)
       : undefined;
+  const libraries = [
+    ...new Set(
+      [...craftbook.steps, ...(opts.spawnsCraftbook?.steps ?? [])].flatMap(
+        (step) => step.libraries ?? [],
+      ),
+    ),
+  ];
   const authoring =
     producer?.authoring ?? craftbook.steps.find((step) => step.authoring)?.authoring;
   // The same number of tries at the contract a stepwise run gets on its
@@ -139,8 +153,12 @@ export function renderCraftbookAsOutcome(
     ...(entry?.consumes ? { consumes: entry.consumes } : {}),
     ...(entry?.onEnter ? { onEnter: entry.onEnter } : {}),
     ...(authoring ? { authoring } : {}),
+    ...(libraries.length ? { libraries } : {}),
     ...(producerAdvance ? { advanceWhen: producerAdvance } : {}),
     ...(gate ? { gate } : {}),
+    ...(leavesProjectFolderAlone(craftbook, opts.spawnsCraftbook)
+      ? { toolPolicy: { disallowBuiltinToolsets: ['workspace-fs-write'] } }
+      : {}),
     terminal: true,
     createdAt: opts.now,
   };
@@ -157,6 +175,25 @@ export function renderCraftbookAsOutcome(
       updatedAt: opts.now,
     },
   };
+}
+
+/**
+ * Whether the recipe never writes to the person's project folder: every step
+ * withholds the workspace writers and every deliverable is in the artifacts
+ * drawer. The one outcome step replaces those steps, so it has to keep the
+ * limit they shared. Without it a month close, told to leave the folder as it
+ * was, left `compute_totals.js` beside the ledger (2026-12-22).
+ */
+function leavesProjectFolderAlone(
+  craftbook: TaskCraftbook,
+  spawnsCraftbook: TaskCraftbook | undefined,
+): boolean {
+  return (
+    (craftbook.contract?.deliverables ?? []).every((d) => d.artifact === true) &&
+    [...craftbook.steps, ...(spawnsCraftbook?.steps ?? [])].every((step) =>
+      step.toolPolicy?.disallowBuiltinToolsets?.includes('workspace-fs-write'),
+    )
+  );
 }
 
 function renderOutcomeStepPrompt(

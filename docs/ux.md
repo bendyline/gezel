@@ -17,11 +17,10 @@ on screen. Every new surface should nudge us toward it.
 ## Everyday work
 
 Start with what the person wants to have in hand. Home's conversation does
-not repeat what its greeting tabs hold: plans live on **Create**, results on
+not repeat what the tabs beside it hold: plans live on **Create**, results on
 **Recent work**, and a waiting question behind the "waiting on you" chip,
-which opens Activity. Respect an explicit preference to open the greeting
-sheet. There is no separate row of quick-job keys: they repeated what Create,
-New task and the conversation already offer.
+which opens Activity. There is no separate row of quick-job keys: they
+repeated what Create, New task and the conversation already offer.
 
 - A saved task must survive setup and await an explicit start. On a phone,
   distinguish a running foreground step, a step waiting on someone and one
@@ -489,6 +488,14 @@ Rules:
   select the next enabled choice and wrap within the group. Home and End select
   the first and last choices. Button-based groups use `onRadioKeyDown` from
   `primitives/radio-keyboard.ts` and set unselected keys to `tabIndex={-1}`.
+- **Focus is one rectangle.** The app-wide ring (`:focus-visible` in
+  `foundation.css`) is a shadow, so a control that draws its own `outline`,
+  such as a tab or a row whose edges would clip the ring, sets
+  `box-shadow: none` with it. Otherwise the person sees two orange boxes, one
+  inside the other, and a tab they only clicked can show them too: pressing
+  Shift is enough for the browser to call it keyboard focus.
+  The other way round, a control with a shadow of its own hides the ring, so
+  it needs an outline or an inset ring to show focus at all.
 - **Legacy aliases:** `.provider-pill`, `.gz-type-chip`,
   `.pending-question-choice`, and `.catalog-category` (plus their wrappers)
   are aliased into the recipe pending markup migration. When touching one of
@@ -1055,7 +1062,10 @@ The area keys read **New project**, **+ New task**, **+ New crew member**
 and **+ New plan**, and the dialogs they open are titled "New project" and
 "New task". "+ New Project" sat beside "+ New gezel" and "+ New craftbook".
 New project is an ordinary key on the project list's key strip, the same
-strip that heads the Documents pane, and carries no plus.
+strip that heads the Documents pane, and carries no plus. A key that adds to
+one section of a page carries no plus either: **Add connection**, **Add
+toolset** and **Add a lookout** on a project's Tools tab. Those three stack at
+one right edge, so they share a width.
 
 **Names and roles are written one way.** A crew member and their role
 always render through `PersonLabel`
@@ -1206,7 +1216,9 @@ for the rest of the app is a separate setting that the fold never writes.
 rail lists Home, Projects, Documents and Crew, then one **More** group
 holding Tasks, Plans, Scripts and History (`WORKSHOP_AREAS` in
 [Sidebar.tsx](../packages/ui/src/components/Sidebar.tsx); the label is
-`NAVIGATION_MORE_LABEL`), then Knowledge and Settings. The group has no
+`NAVIGATION_MORE_LABEL`), then Knowledge and Settings. The first row says plain
+**Home** (**Get started** during first run) and never names the Meester: the
+**Chat with …** tab inside Home does. The More group has no
 screen of its own, so its title opens and closes it the same as its caret,
 and it has no "+" key. It starts closed, opens when one of its areas becomes
 the destination, and keeps the person's own choice (`workshop` in
@@ -1335,17 +1347,12 @@ Full-bleed views cancel that gutter with the same `--app-main-pad-block` /
 `--app-main-pad-inline` tokens, never with literal negative margins. A view
 that adds its own inset on top of the gutter drops it in compact, so every
 compact view's content edge lines up. Page-level panes, such as Settings,
-span that full width without a second indent. Home's greeting band
-steps aside for the visit, without saving that, while the meester's
-introduction fills the empty conversation, just as it does once the person
-sends. During first run there is no band at all (see [The welcome](#the-welcome)). A tab the person chose, including the one already open, holds it open
-through that. The band greets once per launch: shown expanded once, it stays
-rolled up on every return to Home in that run. It also steps aside whenever
-the meester's thread holds a failed turn or a reply that arrived while the
-person was away, because the conversation, with its Retry, is what they came
-back to, not the tip of the day. Collapsed, its tab bar stays visible; selecting any tab reopens its
-content. On narrow screens a long label breaks onto a second line inside its
-tab, so every destination stays visible and every tab stays on the seam.
+span that full width without a second indent. Home's tab row keeps every
+label and every tab on the seam: the Meester's name leaves the **Chat** tab
+first, then a long label breaks onto a second line inside its tab, and only
+text enlarged past that slides the row sideways. The "waiting on you" chip
+takes a line of its own above the tabs. During first run there are no tabs at
+all (see [The welcome](#the-welcome)).
 The introduction reads from its
 top, because an empty timeline does not pin to the bottom. In compact, its
 figure sits beside the title only, so the openers get the full width. The compact title bar leads with the
@@ -1552,14 +1559,22 @@ Meester figure, greeting, and tip components and styles. **It is the running
 window's frame, waiting** ([startup/Chrome.tsx](../packages/ui/src/startup/Chrome.tsx)):
 the title bar holds Back, Forward and the trail and the search well,
 disabled; the rail holds Home and, inert, the same groups and rows the live
-rail will show; the Home tabs are the live set (Night shift only when there
-is a night to read about, Create disabled until the workshop opens). A home
-nobody has used yet (`StartupHomeSnapshot.welcome`, the service's own
-`everUsed` rule) opens on the Meester's welcome, so the screen draws the
-welcome's shape instead of the greeting sheet. The composer's frame stands
-where the composer will, and its draft area says "Opening Gezel…" with
-moving dots, the one place an open sheet never covers; placeholder lines
-breathe where text is on its way. The screen once showed a brand, a status
+rail will show; the Home tabs are the live set (Night shift by the live
+panel's own rule, `isNightWorthReading`, Recent work and Create disabled until
+Gezel is ready). It always opens on the **greeting**, as Home does, because that
+is the tab it can already fill in: the saved status report, or the tip of the
+day. **Chat** shows a conversation on its way: a placeholder in the live
+bubbles' own shapes, with lines that breathe where text will be, and the
+composer's frame where the composer will stand, its draft area saying
+"Opening Gezel…" with moving dots. Someone who chose it keeps it until the live
+conversation has drawn its messages, so the lines give way to text and never
+to a blank. Keep those shapes in step with the live chat
+(`startup.css` `.startup-bubble`, `.startup-composer`). A home nobody has used
+yet (`StartupHomeSnapshot.welcome`, the service's own `everUsed` rule) opens
+on the Meester's welcome, so the screen draws the welcome's shape there
+instead of a chat's, and no tabs, since setup has none. On the very first
+launch nobody has met the Meester yet: the plank stands empty, one key's shape
+waits under the title, and the rail reads "Get started". The screen once showed a brand, a status
 pill and one Home row, then swapped to a different page with six more keys and
 rows about ten seconds in. Breathing placeholders are an exception to "No
 shimmer and no spinner": that rule is for a pane swapped in under a second,
@@ -1613,7 +1628,7 @@ key. Rules:
 The first thing a new person meets is the meester, not a setup page. Home
 renders the workshop from the first settled frame; the meester's empty
 conversation opens on `MeesterWelcome`: the meester full-figure on the
-plank (`MeesterFigure`, the same figure the greeting band stages), a serif
+plank (`MeesterFigure`, the same figure the greeting tab stages), a serif
 time-of-day line ("Good afternoon. I'm Florian — I run things here."),
 and the meester's lines in the chat register (serif body). Rules:
 
@@ -1687,9 +1702,9 @@ and the meester's lines in the chat register (serif body). Rules:
   (`gezel:home:send-when-ready` in localStorage; the draft is already on
   disk), and the request is sent once, when the model can answer.
 - **No page swap.** When the model lands the same surface says "I'm ready.
-  What shall we make?", or sends the request it was holding. The greeting
-  band and the folder step stay away for the rest of that visit; they
-  arrive on the next.
+  What shall we make?", or sends the request it was holding. Home's tabs
+  and the folder step stay away for the rest of that visit; they arrive on
+  the next.
 - **The title bar is quiet during first run.** Back, Forward and search only;
   Activity, the engine, indexing, quota and tempo controls describe a
   running workshop and join once there is one.
@@ -1872,9 +1887,10 @@ What the meester's thread shows after the person asks for something:
   finished result from its card (Open, Show in folder or Save a copy…,
   stamped once as `onboarding.firstResultOpenedAt` by `result-opened.ts`),
   so it never competes with the first thing the crew made, and it never
-  appears during first run. The greeting is rolled up while the person is
-  talking, so the question is seen on the next visit to Home. Nothing is
-  ticked and neither overnight key is latched: the person chooses, or skips.
+  appears during first run. Home opens on the greeting, so the question is met
+  the next time Gezel starts, and it moves nobody who is working in Home.
+  Nothing is ticked and neither overnight key is latched: the person chooses,
+  or skips.
 - **A request with work behind it gets one tracker** (next section). Outside
   debug mode it stands for the cards, introductions and finished card above;
   the crew still arrives as cards once, at kickoff.
@@ -2016,42 +2032,51 @@ key as `Task.requestRef`.
 
 ### Start work from Home
 
-Home's intro starts with the greeting tab, named for the time of day like the
-headline inside it (**Good morning**, **Good afternoon**, **Good evening**),
-followed by **Night shift** when a review is available, **Create**, and
-**Help** with the "What is gezel?" article. The greeting tab shows the
-current status report when available, otherwise the tip of the day; the report
-has no separate tab. The named tabs remain visible when the intro is collapsed,
-and selecting any of them expands its content, including the already-selected
-tab. Selecting the tab whose panel is open rolls the intro up, like the chevron.
-A collapsed intro shows no tab as selected, since no panel is showing.
-The intro is a pull-down shade, so its tabs are connected tabs (see
-[Patterns](#patterns)): the tab row is a rail one step darker than the paper
-(`--home-rail`), the open tab takes the sheet's paper and erases the seam
-under it, and the sheet ends in a bottom rail of the same tone that rides up
-with it when it rolls. The rail is the shade's pull bar: the whole width is
-one key that rolls the intro up, with a small pull in its middle that lifts
-on hover. It is 20px tall, 28px on a phone. It can also be pulled: the sheet
-follows the pointer, and letting go once it has risen a quarter of the
-sheet's height (at least 48px) rolls the rest of the way up; short of that it
-drops back open. Unselected tabs carry no
-chrome until hovered. Unlike dense project tab rows, this small set never
-drops labels at narrow widths, and it never wraps onto a second row either: a
-tab on an upper row would have no seam to join. A long label breaks inside
-its own tab instead. The date belongs inside the greeting tab, not in
-a tab label. The header stays
-above the conversation. When open, its content overlays 90% of the chat area's
-height, the same height the startup screen draws, so the handover never
-jumps. The strip below it is a plain invitation in the paper ("Write to
-Florian"), laid over the conversation and its composer: as a gray shade over
-the composer itself it sliced the placeholder through its letters, and the
-front door read as disabled and broken. The conversation keeps its full
-layout and draft behind the sheet. Clicking the strip rolls the sheet up to
-the tab bar and puts the caret in the composer; that click never activates a
-chat control underneath. Escape rolls it up and returns focus to chat. The
-roll takes 160ms and skips motion when reduced motion is requested. Tab
-content scrolls inside the sheet; The Create tab uses the full content width
-without the figure.
+Home is a row of tabs over one full-height surface, and it opens on the first:
+the greeting, named for the time of day like the headline inside it (**Good
+morning**, **Good afternoon**, **Good evening**). It shows the current status
+report when available, otherwise the tip of the day; the report has no separate
+tab, and the date belongs inside the greeting, not in a tab label. It comes
+first because it is there first: the start screen can show it while Gezel is
+still opening, and a conversation it can only outline. Next is **Chat**, the
+conversation with the Meester. The tab reads "Chat with Florian" where the row
+has room and plain "Chat" where it does not, or while the Meester has no name
+of their own. Then come **Night shift** when a review is available, **Recent
+work**, **Create**, and **Help** with the "What is gezel?" article. What waits
+on the person is a chip at the row's far end, on every tab.
+
+Someone who has not used Gezel yet starts on **Chat**, where the Meester
+introduces themselves. Anything that means the conversation opens its tab too,
+not just Home: the app menu's **Chat**, and the notification that Gezel needs
+an answer (`requestHomeChat`).
+
+The tabs are peers. Nothing lies over the conversation: until 2026-12 the
+others opened as a shade pulled down over it, with a strip of chat left
+below, and the front door read as covered up. They are connected tabs (see
+[Patterns](#patterns)): the row is a rail one step off the paper
+(`--home-rail`), and the open tab takes the fill of its own surface (Home's
+paper, or the app canvas for Chat) and erases the seam under it. Unselected
+tabs carry no chrome until hovered. Unlike dense project tab rows, this small
+set never drops labels at narrow widths, and it never wraps onto a second row
+either: a tab on an upper row would have no seam to join.
+
+The conversation stays mounted and laid out behind the other tabs, inert and
+hidden (`visibility`, never `display: none`), so a draft, a streaming reply
+and the reading position survive a look at one.
+
+Home changes tab by itself in two cases only, and never within a minute of
+the person's last press or key in Home:
+
+- An unanswered morning review opens **Night shift**, once per card per launch.
+  Not over a status report the start screen was already showing: ten seconds
+  into reading it, the page would change under them. The review waits one tab
+  away.
+- Coming back to Home, the greeting it opened on, or a tab Home itself had
+  opened, gives way to **Chat** when the thread holds a failed turn or a reply
+  that arrived meanwhile: that, with its Retry, is what they came back to. A
+  tab the person chose stays.
+
+The Create tab uses the full content width without the figure.
 
 Home's **Create** tab offers six broad starting points: Research
 report, Word document, Slide deck, PDF report, Website, and Animated slideshow.
@@ -2417,7 +2442,7 @@ cannot join anything when the tab's own row and the band below share a
 background, which is how the first attempt read as a chip parked in the
 address line. Reach for this only when the tab genuinely sits on the seam of
 what it switches; a tab floating above unrelated content has nothing to
-connect to and should be an underline tab or keys instead. Home's intro tabs
+connect to and should be an underline tab or keys instead. Home's tabs
 are the larger reference: there the host row is tinted a step off the panel's
 fill, so the open tab reads as the top of the panel, and unselected tabs are
 bare labels rather than recessed keys, which suits a row of named
@@ -4537,18 +4562,16 @@ ignore the card. A newer card retires an older unanswered one only when it
 repeats it (an older quiet card, or one showing only proposals, which stay
 on every card until decided); a card with reports or finished work stays until
 dismissed, because no later card lists that night again. While the card
-is unanswered, Home opens on **Night shift** once per card per launch,
-whatever the band's saved collapse, and the tab stays until the card is
-dismissed — an unread night does not expire. The card leads (proposals, then
+is unanswered, Home opens on **Night shift** once per card per launch (unless
+the start screen already had a status report open), and the tab stays until the card is dismissed — an unread night does not expire. The card leads (proposals, then
 reports, then what finished, the held night's reason with its one fix), then
 the main report reads in place, then what is already queued for tonight. One
 desktop notification announces a night that made something, titled for what
 is on the card; a quiet card never notifies, and the renderer never raises a
 second.
 Both the unanswered review and the recent night summary use the available width beside the
-Meester's figure. The review uses the intro's 90% overlay, leaving the shadowed
-chat strip available to return to the conversation. Keep the tabs and collapse
-key above a single scroll area for the review, including its reports and actions.
+Meester's figure. Keep the tabs above a single scroll area for the review,
+including its reports and actions.
 
 **Photos are prints on a table.** A photo anywhere in the app is a
 `PhotoThumb`: a square-cropped tile with `--radius-sm`, loaded when it scrolls

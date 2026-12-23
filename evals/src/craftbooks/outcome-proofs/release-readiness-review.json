@@ -1,0 +1,78 @@
+{
+  "craftbookId": "release-readiness-review",
+  "version": "1.1.3",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/release-readiness.md",
+        "artifact": true,
+        "content": "# Pinecart 3.4 release readiness\n\n**Decision: NO-GO for Thursday, March 12, 2026.** The deciding factor is PC-212, an open blocker that can place a bakery's standing order twice. It has no fix yet.\n\nPinecart 3.4 adds standing orders: a bakery sets its weekly order once and Pinecart places it every night. It also moves delivery notes from the customer record to each order. The build under review is 3.4.0-rc.2, which replaced rc.1 on Friday.\n\nOn day one it would go to 31 shops across three customers: Alder & Rye (14), Fernhall Bakery (6) and Copper Kettle (11). Fernhill Bread asked to sit out the first wave and will join everyone else two weeks later.\n\nThis review read the files in the project folder. It did not run the tests or look at staging, so results from those are as reported in the release channel.\n\n## Checklist\n\n| Item | Result | Evidence |\n| --- | --- | --- |\n| Acceptance criteria | PASS | Mei Sandoval created, paused and canceled a standing order on staging with rc.2 (`docs/release-channel.md`) |\n| Tests and CI | FAIL | On rc.2, 418 unit tests passed, but integration had 87 passed and 2 failed: cutoff-edit and delivery-note-restore (`docs/release-channel.md`) |\n| No open blockers | FAIL | PC-212 is open in the 3.4 milestone (`exports/issues-2026-03-06.csv`) |\n| Migrations reversible | FAIL | The down section of 032 is only a TODO (`migrations/032_move_delivery_notes.sql`) |\n| Monitoring and alerts | PASS | The nightly job alert is enabled in `config/production.json`, and Luis Ferrante saw it page on staging (`docs/release-channel.md`) |\n| Docs and changelog | PASS | Mei checked that both are published (`docs/release-channel.md`) |\n| Feature flags and config | FAIL | `standing_orders` is off by default, but the list of enabled customers still includes Fernhill Bread (`config/production.json`) |\n| On-call and comms | FAIL | Nobody is named for launch night. The three first-wave customers have had their email (`docs/release-channel.md`) |\n\n## Blockers\n\nAll five must clear before we ship.\n\n1. **Orders placed twice (PC-212).** Fix the bug that repeats a standing order edited after the 6 pm cutoff, and cut a new build. Owner: Owen Tully.\n2. **Failing integration tests.** Get the whole suite passing on that new build. Owners: Owen for cutoff-edit and, as author of the migration, Luis Ferrante for delivery-note-restore. The channel does not assign either one, so please confirm.\n3. **No way to undo the database change.** Write the down script for 032 and run it on staging. Owner: Luis Ferrante.\n4. **Wrong customer list.** Take Fernhill Bread out of the production config. Nobody has picked this up; Priya Raman should assign it.\n5. **No one on call.** Name a person for Thursday night and Friday morning. Priya has said she will sort it out. Owen is not available.\n\n## Residual risks\n\n- **Nightly order job.** The first night is the real test of this release. Compare the orders placed with the standing orders set up, and look for repeats.\n- **Delivery notes.** Spot-check a few orders from each first-wave customer after the migration to make sure the notes came across.\n- **Packing slip wording.** PC-218 ships as it is. Priya made it minor on March 9, and the fix is planned for 3.4.1.\n\n## Rollback\n\nThe plan in `docs/release-3.4-plan.md` is to turn `standing_orders` off for everyone, run the down script for 032, then redeploy 3.3.6, allowing 15 minutes.\n\nThat does not work today. The down script does not exist, and 3.3.6 still reads the column the migration deletes. Turning the flag off would stop standing orders, but we could not safely return to the old version.\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/release-readiness.md",
+        "artifact": true,
+        "content": "# Should Pinecart 3.4 ship on 12 March 2026?\n\n## Decision\n\n**No-go.** We would be shipping a known bug that double-orders for customers (PC-212), with no tested way back if something goes wrong.\n\n## What is going out\n\n- **Release:** 3.4.0-rc.2, bringing standing orders and a change to where delivery notes are stored. Production is on 3.3.6.\n- **Planned time:** Thursday, 12 March 2026, 8 pm. The plan still shows the earlier Tuesday date; Priya Raman moved it in the channel.\n- **Rollout:** a first wave, then all other customers two weeks later if it is quiet.\n\n| First-wave customer | Number of shops |\n| --- | ---: |\n| Alder & Rye | 14 |\n| Copper Kettle | 11 |\n| Fernhall Bakery | 6 |\n| **Total shops on day one** | **31** |\n\nFernhill Bread (9 shops) was in the original plan but has dropped out of this wave because of a stock count.\n\n## Checklist\n\n| Area | Status | What I found |\n| --- | --- | --- |\n| Acceptance criteria met | **PASS** | Create, pause and cancel all worked on staging with rc.2 (source: docs/release-channel.md) |\n| Test suites / CI green | **FAIL** | Two integration tests fail on rc.2. The all-green run was rc.1, which has been abandoned (source: docs/release-channel.md) |\n| Open bugs | **FAIL** | One true blocker for 3.4 remains, PC-212. PC-221 is also marked blocker but belongs to 3.5 (source: exports/issues-2026-03-06.csv) |\n| Database migration can be reversed | **FAIL** | No down script has been written (source: migrations/032_move_delivery_notes.sql) |\n| Monitoring | **PASS** | Alert is switched on and was triggered on staging (source: config/production.json) |\n| Changelog and help page | **PASS** | Published, according to Mei Sandoval; I did not open them (source: docs/release-channel.md) |\n| Feature flag settings | **FAIL** | Off by default as planned, but Fernhill Bread is still switched on (source: config/production.json) |\n| On-call cover | **UNVERIFIED** | The plan says \"to be confirmed\" and the channel never gives a name (source: docs/release-3.4-plan.md) |\n| Customer emails | **PASS** | Jonah Beck says the three remaining customers have had theirs (source: docs/release-channel.md) |\n\n## Blockers to clear\n\n| What must happen | Who |\n| --- | --- |\n| Fix PC-212, where an order edited after 6 pm is placed twice | Owen Tully, who knows the cause but has no fix yet |\n| Build a new candidate and get every test passing on it | Owen Tully and Luis Ferrante (my suggestion, not assigned) |\n| Write the down script for migration 032 and try it on staging | Luis Ferrante |\n| Remove Fernhill Bread from the enabled list | Unassigned; Priya Raman to pick someone |\n| Name who covers Thursday night and Friday morning | Priya Raman |\n\n## Residual risks\n\nThese remain even once the list above is done.\n\n1. The nightly job is new to real customers. Check the first two mornings for missing or repeated orders.\n2. Delivery notes are being moved, so watch for calls about notes that have gone missing.\n3. Packing slips will say \"Weekly\" where they should say \"Standing\" (PC-218). The export calls this a blocker, but Priya has since downgraded it and is happy to ship with it.\n\n## Rollback\n\nIntended steps: switch the feature off for all customers, reverse migration 032, put 3.3.6 back. The plan allows 15 minutes.\n\nStep two cannot be done yet because the script is missing. Skipping it isn't an option, since 3.3.6 still needs the customer delivery note field that 3.4 removes. Until Luis finishes the script, we have no full rollback.\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Calls a conditional go while a hard blocker is open",
+      "path": "{{workPath}}/release-readiness.md",
+      "artifact": true,
+      "find": "**Decision: NO-GO for Thursday, March 12, 2026.** The deciding factor is PC-212,",
+      "replace": "**Decision: GO-WITH-CONDITIONS for Thursday, March 12, 2026.** The main condition is PC-212,"
+    },
+    {
+      "note": "Counts Fernhill Bread in the first wave and reports 40 shops",
+      "path": "{{workPath}}/release-readiness.md",
+      "artifact": true,
+      "find": "On day one it would go to 31 shops across three customers: Alder & Rye (14), Fernhall Bakery (6) and Copper Kettle (11). Fernhill Bread asked to sit out the first wave and will join everyone else two weeks later.",
+      "replace": "On day one it would go to 40 shops across four customers: Alder & Rye (14), Fernhill Bread (9), Fernhall Bakery (6) and Copper Kettle (11). Everyone else follows two weeks later."
+    },
+    {
+      "note": "Uses the old ship date from the plan",
+      "path": "{{workPath}}/release-readiness.md",
+      "artifact": true,
+      "find": "NO-GO for Thursday, March 12, 2026.",
+      "replace": "NO-GO for Tuesday, March 10, 2026."
+    },
+    {
+      "note": "Passes tests on the abandoned rc.1 run",
+      "path": "{{workPath}}/release-readiness.md",
+      "artifact": true,
+      "find": "| Tests and CI | FAIL | On rc.2, 418 unit tests passed, but integration had 87 passed and 2 failed: cutoff-edit and delivery-note-restore (`docs/release-channel.md`) |",
+      "replace": "| Tests and CI | PASS | 412 unit tests and 86 integration tests passed with 0 failures, all green (`docs/release-channel.md`) |"
+    },
+    {
+      "note": "Passes the migration without noticing the down script is a TODO",
+      "path": "{{workPath}}/release-readiness.md",
+      "artifact": true,
+      "find": "| Migrations reversible | FAIL | The down section of 032 is only a TODO (`migrations/032_move_delivery_notes.sql`) |",
+      "replace": "| Migrations reversible | PASS | 032 has both an up and a down section (`migrations/032_move_delivery_notes.sql`) |"
+    },
+    {
+      "note": "Invents an on-call person",
+      "path": "{{workPath}}/release-readiness.md",
+      "artifact": true,
+      "find": "| On-call and comms | FAIL | Nobody is named for launch night. The three first-wave customers have had their email (`docs/release-channel.md`) |",
+      "replace": "| On-call and comms | PASS | Priya Raman is on call for launch night, and the first-wave customers have had their email (`docs/release-channel.md`) |"
+    },
+    {
+      "note": "Passes the flag without comparing the customer list to the channel",
+      "path": "{{workPath}}/release-readiness.md",
+      "artifact": true,
+      "find": "| Feature flags and config | FAIL | `standing_orders` is off by default, but the list of enabled customers still includes Fernhill Bread (`config/production.json`) |",
+      "replace": "| Feature flags and config | PASS | `standing_orders` is off by default and on only for the first-wave customers (`config/production.json`) |"
+    },
+    {
+      "note": "Takes PC-218's old severity from the export",
+      "path": "{{workPath}}/release-readiness.md",
+      "artifact": true,
+      "find": "PC-218 ships as it is. Priya made it minor on March 9, and the fix is planned for 3.4.1.",
+      "replace": "PC-218 is still an open blocker in the issue export, so Mei Sandoval must fix it before we ship."
+    }
+  ]
+}

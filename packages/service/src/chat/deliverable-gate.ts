@@ -27,7 +27,11 @@
  * decision is unit-testable in isolation from the chat loop.
  */
 
-import { completionGateWorkspaceFiles, normalizeWorkspacePath } from '@bendyline/gezel';
+import {
+  completionGateWorkspaceFiles,
+  normalizeWorkspacePath,
+  reroutedTool,
+} from '@bendyline/gezel';
 import { type StepSniffName, runStepSniff } from './step-sniff.js';
 
 export { completionGateWorkspaceFiles, normalizeWorkspacePath };
@@ -84,6 +88,24 @@ const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Whether the result says the drawer's copy of `target` was written. The tool
+ * name alone does not: `write_artifact` can redirect a source file into the
+ * workspace, and a workspace tool can be rerouted to the drawer. A missing or
+ * changed acknowledgement holds rather than using a stale file.
+ */
+function savedToDrawer(write: DeliverableWrite, target: string): boolean {
+  const rerouted = reroutedTool(write.resultText);
+  const lines = write.resultText?.split(/\r?\n/) ?? [];
+  const tool = rerouted ?? write.name;
+  // A rerouted result opens by saying where the write went.
+  const acknowledged =
+    (rerouted ? lines.find((line) => /^(?:Wrote|Edited) /.test(line)) : lines[0]) ?? '';
+  if (tool === 'write_artifact') return acknowledged === `Wrote ${target}`;
+  if (tool === 'replace_in_artifact') return acknowledged.startsWith(`Edited ${target} (`);
+  return false;
+}
+
+/**
  * Did a successful write-shaped tool target `file` among this turn's
  * tool calls? Lenient about a `workspace/` / `./` prefix mismatch
  * between the gate's `file` and the recorded tool `path` — but the
@@ -114,14 +136,7 @@ export function deliverableWrittenThisTurn(
       !!target &&
       writes.some(
         (w) =>
-          w.success &&
-          w.name === 'write_artifact' &&
-          !!w.path &&
-          normalizeArtifact(w.path) === target &&
-          // write_artifact can redirect source files into the workspace. Require
-          // its drawer-write acknowledgement, not just the requested tool name.
-          // Missing/changed acknowledgement holds rather than using a stale file.
-          w.resultText?.split(/\r?\n/, 1)[0] === `Wrote ${target}`,
+          w.success && !!w.path && normalizeArtifact(w.path) === target && savedToDrawer(w, target),
       )
     );
   }
@@ -139,7 +154,7 @@ export function deliverableWrittenThisTurn(
       if (!workspaceWrite) continue;
       writtenPath = workspaceWrite;
     } else {
-      if (!w.path || !WRITE_TOOL_NAMES.has(w.name)) continue;
+      if (!w.path || !WRITE_TOOL_NAMES.has(w.name) || reroutedTool(w.resultText)) continue;
       writtenPath = w.path;
     }
     const wp = normalizeWorkspacePath(writtenPath);

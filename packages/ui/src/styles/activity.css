@@ -525,6 +525,7 @@
 .activity-row-open:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+  box-shadow: none;
 }
 .activity-row:has(> .activity-row-open)
   > :not(.activity-row-open, .activity-row-body, .activity-row-actions) {
@@ -725,6 +726,7 @@
 .activity-question:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+  box-shadow: none;
 }
 /* The night's summary lists its reports and finished tasks as the panel's
    flat rows, not as boxed keys inside the zone. */

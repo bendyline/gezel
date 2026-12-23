@@ -161,6 +161,16 @@ describe('PromptTerseVisibleReply', () => {
 });
 
 describe('PromptDeriveByExecution', () => {
+  it('sends a stated figure to calculate, with or without a script runner', () => {
+    const prompt = (...tools: string[]) =>
+      PromptDeriveByExecution.promptAppend!(promptCtx({ availableToolNames: new Set(tools) }));
+    expect(prompt('calculate', 'write_artifact')).toContain('get it from `calculate`');
+    expect(prompt('calculate', 'write_artifact')).not.toContain('derive_file');
+    expect(prompt('calculate', 'derive_file', 'write_file')).toContain('get it from `calculate`');
+    expect(prompt('derive_file', 'write_file')).not.toContain('calculate');
+    expect(prompt('write_artifact')).toBeNull();
+  });
+
   it('steers derived data outputs to script execution and carves out prose work', () => {
     const out = PromptDeriveByExecution.promptAppend!(promptCtx({}), undefined);
     expect(out).toContain('Derived data outputs');

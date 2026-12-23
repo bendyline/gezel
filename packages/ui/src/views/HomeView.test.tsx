@@ -1,5 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { StartupHomeView } from '@bendyline/gezel';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Activity } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockApi } from '../test-utils/mockApi.js';
 import { primitivesMock } from '../test-utils/primitivesMock.js';
@@ -164,21 +166,28 @@ vi.mock('./home/IntroHandboekArticle.js', () => ({
 
 const { HomeView } = await import('./HomeView.js');
 const { HomeWorkshop, resetHomeVisit } = await import('./home/HomeWorkshop.js');
+const { requestHomeChat } = await import('../home-nav.js');
 const { api } = await import('../api.js');
 const { resetUpdateStateForTests } = await import('../update-state.js');
 
 /** The greeting tab is named for the time of day the test happens to run. */
 const GREETING_TAB = /^Good (morning|afternoon|evening)$/;
 
+const chatTab = () => screen.findByRole('tab', { name: 'Chat with Brigitte' });
+const greetingTab = () => screen.findByRole('tab', { name: GREETING_TAB });
+const shownTab = () => screen.getByRole('tab', { selected: true }).textContent;
+async function openTab(name: string | RegExp) {
+  await userEvent.setup().click(await screen.findByRole('tab', { name }));
+}
+
 /** Configure a "warm + onboarded" state so HomeView renders the workshop. */
-function onboard(homeGreetingCollapsed: boolean | undefined = false) {
+function onboard() {
   (window as unknown as { __GEZEL__: { mode?: string } }).__GEZEL__ = {
     ...(window as unknown as { __GEZEL__: Record<string, unknown> }).__GEZEL__,
     mode: 'remote',
   };
   vi.mocked(api.getConfig).mockResolvedValue({
     provider: 'copilot',
-    homeGreetingCollapsed,
     hasGithubToken: true,
     meesterGezelId: 'gz-meester',
   } as never);
@@ -189,6 +198,7 @@ function onboard(homeGreetingCollapsed: boolean | undefined = false) {
   } as never);
   vi.mocked(api.testProvider).mockResolvedValue({ ok: true, modelCount: 5 } as never);
   vi.mocked(api.listLlamaCppModels).mockResolvedValue({ models: [] } as never);
+  vi.mocked(api.getSystemHomeInfo).mockResolvedValue({ usage: { everUsed: true } } as never);
 }
 
 describe('HomeView', () => {
@@ -400,6 +410,7 @@ describe('HomeView', () => {
 
   describe('first run', () => {
     beforeEach(() => {
+      vi.mocked(api.getSystemHomeInfo).mockResolvedValue({ usage: { everUsed: false } } as never);
       timeline.empty = true;
       vi.mocked(api.listMlxModels).mockResolvedValue({ models: [] } as never);
       vi.mocked(api.listMlxActiveInstalls).mockResolvedValue({ installs: [] } as never);
@@ -522,7 +533,7 @@ describe('HomeView', () => {
 
       await screen.findByRole('button', { name: /^Fetch my tools/ });
       // The security posture and the preferences are defaults now, changed
-      // later in Settings; the greeting band would greet a second time.
+      // later in Settings; the greeting tab would greet a second time.
       expect(
         screen.queryByRole('radiogroup', { name: 'Security posture' }),
       ).not.toBeInTheDocument();
@@ -602,6 +613,7 @@ describe('HomeView', () => {
 
   it('greets with the time of day and no Meester heading', async () => {
     render(<HomeView />);
+    await openTab(GREETING_TAB);
     await waitFor(() => {
       expect(screen.getByText(/^Good (morning|afternoon|evening)\.$/)).toBeInTheDocument();
     });
@@ -958,90 +970,70 @@ describe('HomeView', () => {
     expect(screen.queryByText('2 projects open')).not.toBeInTheDocument();
   });
 
-  it('collapses and expands the greeting band, persisting the preference', async () => {
+  it('opens on the greeting, with the conversation one tab away', async () => {
     render(<HomeView />);
-    await waitFor(() => {
-      expect(screen.getByText('Tip of the day')).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Collapse the greeting' }));
-    await waitFor(() => expect(screen.queryByText('Tip of the day')).not.toBeInTheDocument());
-    // The collapse preference is written through to server config so it
-    // survives a relaunch (localStorage strands across the port shuffle).
-    expect(api.updateConfig).toHaveBeenCalledWith({ homeGreetingCollapsed: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Expand the greeting' }));
+    expect(await greetingTab()).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('Tip of the day')).toBeInTheDocument();
-    expect(api.updateConfig).toHaveBeenCalledWith({ homeGreetingCollapsed: false });
-  });
 
-  // At full height the band squeezed the conversation to a third of the
-  // window until the owner found the collapse control.
-  it('steps the greeting aside once the owner starts talking, without saving it', async () => {
-    render(<HomeView />);
-    await waitFor(() => {
-      expect(screen.getByText('Tip of the day')).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'mock send' }));
-    await waitFor(() => {
-      expect(screen.queryByText('Tip of the day')).not.toBeInTheDocument();
-    });
-    expect(api.updateConfig).not.toHaveBeenCalledWith({ homeGreetingCollapsed: true });
-
-    // Reopened by hand, it stays open through the next message.
-    fireEvent.click(screen.getByRole('button', { name: 'Expand the greeting' }));
-    fireEvent.click(screen.getByRole('button', { name: 'mock send' }));
-    expect(screen.getByText('Tip of the day')).toBeInTheDocument();
-  });
-
-  // On a phone's first run the band pushed the introduction below the fold.
-  it('steps the greeting aside while the meester introduces themselves, without saving it', async () => {
-    timeline.empty = true;
-    try {
-      render(<HomeView />);
-      await screen.findByRole('heading', { name: /I run things here/ });
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'Expand the greeting' })).toBeInTheDocument();
-      });
-      expect(api.updateConfig).not.toHaveBeenCalledWith({ homeGreetingCollapsed: true });
-
-      // Reopened by hand, it stays open.
-      fireEvent.click(screen.getByRole('button', { name: 'Expand the greeting' }));
-      expect(screen.getByText('Tip of the day')).toBeInTheDocument();
-    } finally {
-      timeline.empty = false;
-    }
-  });
-
-  // The saved preference is applied by an effect, and on a slow runner the
-  // first message in the test above landed before that effect had run — which
-  // then reopened the band. Arriving config must not undo a conversation's
-  // collapse.
-  it('keeps the greeting stepped aside when the saved preference arrives after the first message', async () => {
-    const props = {
-      projects: [],
-      meesterGezelId: 'gz-meester',
-      meesterName: 'Brigitte',
-      meesterIcon: null,
-      meesterPoppetje: null,
-      meesterIconOverride: false,
-    };
-    const { rerender } = render(<HomeWorkshop config={null} {...props} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'mock send' }));
-    await waitFor(() => expect(screen.queryByText('Tip of the day')).not.toBeInTheDocument());
-
-    rerender(
-      <HomeWorkshop
-        config={{ provider: 'copilot', homeGreetingCollapsed: false } as never}
-        {...props}
-      />,
-    );
+    await openTab('Chat with Brigitte');
+    const chat = screen.getByRole('tabpanel', { name: 'Chat with Brigitte' });
+    expect(chat).toContainElement(screen.getByTestId('chat-composer'));
+    expect(chat).not.toHaveAttribute('inert');
     expect(screen.queryByText('Tip of the day')).not.toBeInTheDocument();
   });
 
-  // A fast boot shows the open band before the empty conversation has loaded.
-  // The introduction landing a moment later must not roll the band up — and
-  // "Return to Meester chat" with it — from under the person who just chose a
-  // tab. (Choosing the tab already open rolls the band up on purpose.)
-  it('holds the intro open when the introduction loads after a tab was chosen', async () => {
+  // The Meester introduces themselves in the conversation.
+  it('opens on the conversation for someone who has not used Gezel yet', async () => {
+    vi.mocked(api.getSystemHomeInfo).mockResolvedValue({ usage: { everUsed: false } } as never);
+    render(<HomeView />);
+    await chatTab();
+    await waitFor(() => expect(shownTab()).toBe('Chat with Brigitte'));
+    expect(screen.getAllByRole('tab')[0]).toHaveTextContent(GREETING_TAB);
+  });
+
+  // The app menu's Chat and a question's notification mean the conversation.
+  it('opens the conversation when it is asked for, on screen or away', async () => {
+    const home = (mode: 'visible' | 'hidden') => (
+      <Activity mode={mode}>
+        <HomeView />
+      </Activity>
+    );
+    const { rerender } = render(home('visible'));
+    await greetingTab();
+    act(() => requestHomeChat());
+    expect(shownTab()).toBe('Chat with Brigitte');
+
+    await openTab('Help');
+    rerender(home('hidden'));
+    requestHomeChat();
+    rerender(home('visible'));
+    await waitFor(() => expect(shownTab()).toBe('Chat with Brigitte'));
+
+    // Answered once: the next return stays where the person went.
+    await openTab('Help');
+    rerender(home('hidden'));
+    rerender(home('visible'));
+    expect(shownTab()).toBe('Help');
+  });
+
+  // The conversation under another tab is the same one, not a new copy: a
+  // draft and a streaming reply outlive a look at Create.
+  it('opens every tab, keeping the conversation mounted behind it', async () => {
+    render(<HomeView />);
+    await chatTab();
+    const composer = screen.getByTestId('chat-composer');
+    for (const name of ['Recent work', 'Create', 'Help', GREETING_TAB]) {
+      await openTab(name);
+      expect(screen.getByRole('tabpanel', { name })).toBeVisible();
+      expect(screen.getByTestId('chat-composer')).toBe(composer);
+      expect(composer.closest('[inert]')).not.toBeNull();
+    }
+    await openTab('Chat with Brigitte');
+    expect(screen.getByTestId('chat-composer')).toBe(composer);
+    expect(composer.closest('[inert]')).toBeNull();
+  });
+
+  it('keeps a tab the person chose when the introduction loads after it', async () => {
     const props = {
       projects: [],
       meesterGezelId: 'gz-meester',
@@ -1051,60 +1043,21 @@ describe('HomeView', () => {
       meesterIconOverride: false,
     };
     const config = { provider: 'copilot' } as never;
-    const { rerender } = render(<HomeWorkshop config={config} {...props} />);
-    await userEvent.setup().click(await screen.findByRole('tab', { name: 'Help' }));
-
+    render(<HomeWorkshop config={config} {...props} />);
+    await openTab('Help');
     timeline.empty = true;
     try {
-      rerender(<HomeWorkshop config={config} {...props} />);
-      await screen.findByRole('heading', { name: /I run things here/ });
+      await screen.findByRole('heading', { name: /I run things here/, hidden: true });
       expect(screen.getByTestId('home-intro-article')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Collapse the greeting' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Return to Meester chat' })).toBeInTheDocument();
+      expect(shownTab()).toBe('Help');
     } finally {
       timeline.empty = false;
     }
   });
 
-  // Coming back from Settings reopened the band over a conversation whose last
-  // turn had failed, and its Retry could not be reached (2026-10-11).
-  it('greets once per launch: coming back to Home opens on the conversation', async () => {
-    const first = render(<HomeView />);
-    await screen.findByText('Tip of the day');
-    first.unmount();
-
-    render(<HomeView />);
-    await screen.findByRole('button', { name: 'Expand the greeting' });
-    await waitFor(() => expect(screen.queryByText('Tip of the day')).not.toBeInTheDocument());
-  });
-
-  it('keeps the band out of the way of a failed turn', async () => {
-    timeline.attention = { failedTurn: true, latestReplyAt: null };
-    render(<HomeView />);
-    await screen.findByRole('button', { name: 'Expand the greeting' });
-    await waitFor(() => expect(screen.queryByText('Tip of the day')).not.toBeInTheDocument());
-    expect(api.updateConfig).not.toHaveBeenCalledWith({ homeGreetingCollapsed: true });
-  });
-
-  it('starts collapsed when the saved preference says so', async () => {
-    vi.mocked(api.getConfig).mockResolvedValue({
-      provider: 'copilot',
-      hasGithubToken: true,
-      meesterGezelId: 'gz-meester',
-      homeGreetingCollapsed: true,
-    } as never);
-    render(<HomeView />);
-    // Once config loads, the band reconciles to collapsed — the tip is
-    // hidden and the Expand affordance is shown.
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Expand the greeting' })).toBeInTheDocument();
-    });
-    expect(screen.queryByText('Tip of the day')).not.toBeInTheDocument();
-  });
-
-  it('opens rolled up when the startup sheet was rolled up while loading', async () => {
+  describe('taking over from the start screen', () => {
     const view = {
-      tab: 'chat' as const,
+      tab: 'greeting' as const,
       article: 0,
       scroll: 0,
       draft: '',
@@ -1112,100 +1065,136 @@ describe('HomeView', () => {
       selectionStart: 0,
       selectionEnd: 0,
     };
-    window.__GEZEL_STARTUP__ = {
-      state: () => view,
-      reading: () => document.createElement('section'),
-      connect: (accept) => void accept(view),
-    };
-    try {
-      render(<HomeView />);
-      await screen.findByRole('button', { name: 'Expand the greeting' });
-      await waitFor(() => expect(screen.queryByText('Tip of the day')).not.toBeInTheDocument());
-      expect(document.querySelector('.startup-reading-overlay')).toBeNull();
-      expect(api.updateConfig).not.toHaveBeenCalledWith({ homeGreetingCollapsed: true });
-    } finally {
-      delete window.__GEZEL_STARTUP__;
+    function startScreen(state: StartupHomeView) {
+      const accepted = vi.fn();
+      window.__GEZEL_STARTUP__ = {
+        state: () => state,
+        reading: () => document.createElement('section'),
+        connect: (accept) => void accept(state).then(accepted),
+      };
+      return accepted;
     }
+    afterEach(() => {
+      delete window.__GEZEL_STARTUP__;
+    });
+
+    const REPORT = {
+      headline: 'Two reports are ready',
+      report: 'The research notes are done.',
+      generatedAt: new Date().toISOString(),
+      trigger: 'auto',
+      actions: [],
+    };
+    const morningCard = {
+      id: 'night-at-launch',
+      projectId: 'default',
+      gezelId: 'gz-meester',
+      sessionId: '',
+      prompt: 'The night shift finished 1 task.',
+      createdAt: new Date().toISOString(),
+      intent: { kind: 'night-shift-review', windowKey: '2026-08-01', reports: [] },
+    };
+
+    it('leaves the report it was showing in place, whatever the night made', async () => {
+      const host = window.__GEZEL__ as unknown as Record<string, unknown>;
+      host.startupHome = {
+        snapshot: {
+          status: { headline: REPORT.headline, content: REPORT.report, at: REPORT.generatedAt },
+        },
+      };
+      vi.mocked(api.getMeesterStatus).mockResolvedValue({
+        report: REPORT,
+        running: false,
+      } as never);
+      vi.mocked(api.listQuestions).mockResolvedValue({ questions: [morningCard] } as never);
+      try {
+        const accepted = startScreen(view);
+        render(<HomeView />);
+        await waitFor(() => expect(accepted).toHaveBeenCalled());
+        expect(await screen.findByRole('tab', { name: 'Night shift' })).toBeInTheDocument();
+        expect(shownTab()).toMatch(GREETING_TAB);
+        expect(await screen.findByText(REPORT.headline)).toBeVisible();
+      } finally {
+        delete host.startupHome;
+        vi.mocked(api.getMeesterStatus).mockResolvedValue({
+          report: null,
+          running: false,
+        } as never);
+      }
+    });
+
+    it('holds a greeting with only a tip until questions are known, so a morning card opens in its place', async () => {
+      let answer!: (value: unknown) => void;
+      vi.mocked(api.listQuestions).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve;
+        }) as never,
+      );
+      const accepted = startScreen(view);
+      render(<HomeView />);
+      await greetingTab();
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(accepted).not.toHaveBeenCalled();
+      answer({ questions: [morningCard] });
+      await waitFor(() => expect(accepted).toHaveBeenCalled());
+      expect(shownTab()).toBe('Night shift');
+      expect(document.querySelector('.startup-reading-overlay')).toBeNull();
+    });
+
+    it('opens the conversation for someone who chose Chat, and keeps it', async () => {
+      vi.mocked(api.listQuestions).mockResolvedValue({ questions: [morningCard] } as never);
+      const accepted = startScreen({ ...view, tab: 'chat' });
+      render(<HomeView />);
+      await waitFor(() => expect(accepted).toHaveBeenCalled());
+      expect(await screen.findByRole('tab', { name: 'Night shift' })).toBeInTheDocument();
+      expect(shownTab()).toBe('Chat with Brigitte');
+      expect(document.querySelector('.startup-reading-overlay')).toBeNull();
+    });
+
+    it('stays on the page the person was reading', async () => {
+      startScreen({ ...view, tab: 'tour' });
+      render(<HomeView />);
+      expect(await screen.findByRole('tab', { name: 'Help' })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+    });
   });
 
   it('switches to the "what is gezel" tour tab', async () => {
     render(<HomeView />);
-    const tourName = 'Help';
-    await waitFor(() => {
-      expect(screen.getByText('Tip of the day')).toBeInTheDocument();
-    });
-    const tourTab = screen.getByRole('tab', { name: tourName });
+    const tourTab = await screen.findByRole('tab', { name: 'Help' });
     expect(tourTab).toHaveAttribute('aria-selected', 'false');
-    await userEvent.setup().click(tourTab);
-    // The tour content replaces the greeting + tip in the left column.
+    await openTab('Help');
     expect(tourTab).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByText('Tip of the day')).not.toBeInTheDocument();
     expect(screen.getByTestId('home-intro-article')).toBeInTheDocument();
   });
 
-  it('opens every intro destination directly from the collapsed tab bar', async () => {
-    const user = userEvent.setup();
-    render(<HomeView />);
-    await screen.findByText('Tip of the day');
-    expect(screen.queryByRole('region', { name: 'Create' })).not.toBeInTheDocument();
-    for (const name of ['Create', 'Help', GREETING_TAB]) {
-      await user.click(screen.getByRole('button', { name: 'Collapse the greeting' }));
-      await user.click(screen.getByRole('tab', { name }));
-      expect(screen.getByRole('tabpanel', { name })).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Collapse the greeting' })).toBeVisible();
-      expect(screen.getByTestId('chat-composer')).toBeVisible();
-      expect(screen.getByTestId('timeline').closest('[role="tabpanel"]')).toBeNull();
-    }
-    expect(api.updateConfig).toHaveBeenCalledWith({ homeGreetingCollapsed: false });
-    // Reopening the selected tab must work too, and hold through chat activity.
-    await user.click(screen.getByRole('button', { name: 'Collapse the greeting' }));
-    await user.click(screen.getByRole('tab', { name: GREETING_TAB }));
-    fireEvent.click(screen.getByRole('button', { name: 'mock send' }));
-    expect(screen.getByText('Tip of the day')).toBeVisible();
-  });
+  describe('the folder question', () => {
+    beforeEach(() => {
+      vi.mocked(api.getConfig).mockResolvedValue({
+        provider: 'copilot',
+        hasGithubToken: true,
+        meesterGezelId: 'gz-meester',
+        onboarding: { firstResultOpenedAt: '2026-12-01T10:00:00Z' },
+      } as never);
+      vi.mocked(api.listWellKnownFolders).mockResolvedValue({ folders: [] } as never);
+    });
 
-  it('rolls up the intro from the shaded chat strip, preserving the conversation', async () => {
-    const user = userEvent.setup();
-    render(<HomeView />);
-    await screen.findByText('Tip of the day');
-    const conversation = screen.getByRole('region', { name: 'Meester chat' });
-    const composer = screen.getByTestId('chat-composer');
-    expect(conversation).toHaveAttribute('inert');
+    it('is asked on the greeting Home opens on', async () => {
+      render(<HomeView />);
+      expect(await screen.findByTestId('folder-invite')).toBeVisible();
+      expect(shownTab()).toMatch(GREETING_TAB);
+    });
 
-    await user.click(screen.getByRole('button', { name: 'Return to Meester chat' }));
-    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'Return to Meester chat' }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: GREETING_TAB })).toBeVisible();
-    expect(screen.getByTestId('chat-composer')).toBe(composer);
-    expect(conversation).not.toHaveAttribute('inert');
-    expect(api.updateConfig).toHaveBeenCalledWith({ homeGreetingCollapsed: true });
-    await waitFor(() => expect(conversation).toHaveFocus());
-
-    await user.click(screen.getByRole('tab', { name: 'Create' }));
-    expect(screen.getByRole('tabpanel', { name: 'Create' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Return to Meester chat' })).toBeVisible();
-    expect(screen.getByTestId('chat-composer')).toBe(composer);
-  });
-
-  it('rolls the intro up when its open tab is chosen again', async () => {
-    render(<HomeView />);
-    await screen.findByText('Tip of the day');
-    await userEvent.setup().click(screen.getByRole('tab', { name: GREETING_TAB }));
-    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Expand the greeting' })).toBeInTheDocument();
-    expect(api.updateConfig).toHaveBeenCalledWith({ homeGreetingCollapsed: true });
-  });
-
-  it('returns to chat with Escape from the intro', async () => {
-    const user = userEvent.setup();
-    render(<HomeView />);
-    await screen.findByText('Tip of the day');
-    screen.getByRole('tab', { name: GREETING_TAB }).focus();
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Meester chat' })).toHaveFocus());
+    it('is not asked of someone who already connected a folder', async () => {
+      vi.mocked(api.listProjects).mockResolvedValue({
+        projects: [{ id: 'default' }, { id: 'photos', workingDir: '/photos' }],
+      } as never);
+      render(<HomeView />);
+      expect(await screen.findByText('Tip of the day')).toBeVisible();
+      expect(screen.queryByTestId('folder-invite')).toBeNull();
+    });
   });
 
   it('keeps an unread night review under Night shift and removes the tab after dismissal', async () => {
@@ -1231,11 +1220,10 @@ describe('HomeView', () => {
       'aria-selected',
       'true',
     );
-    await user.click(screen.getByRole('button', { name: 'Collapse the greeting' }));
-    await user.click(screen.getByRole('tab', { name: 'Night shift' }));
-    expect(screen.getByRole('tabpanel', { name: 'Night shift' })).toBeVisible();
     await user.click(screen.getByRole('tab', { name: GREETING_TAB }));
     expect(screen.getByText('Tip of the day')).toBeVisible();
+    await user.click(screen.getByRole('tab', { name: 'Night shift' }));
+    expect(screen.getByRole('tabpanel', { name: 'Night shift' })).toBeVisible();
 
     vi.mocked(api.listQuestions).mockResolvedValue({ questions: [] } as never);
     events.push({
@@ -1245,11 +1233,10 @@ describe('HomeView', () => {
       event: { type: 'question_answered', question: { ...question, answer: { at: 'now' } } },
     });
     await waitFor(() => expect(screen.queryByRole('tab', { name: 'Night shift' })).toBeNull());
-    expect(screen.getByRole('tabpanel', { name: GREETING_TAB })).toBeVisible();
+    expect(shownTab()).toMatch(GREETING_TAB);
   });
 
-  // Home unmounts on every navigation, and a per-mount latch threw the sheet
-  // open over the conversation on each return.
+  // A per-mount latch opened the review over the conversation on each return.
   it('opens on a morning card once per launch, and again for the next card', async () => {
     const card = (id: string, windowKey: string) => ({
       id,
@@ -1269,7 +1256,7 @@ describe('HomeView', () => {
 
     render(<HomeView />);
     expect(await screen.findByRole('tab', { name: 'Night shift' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Expand the greeting' })).toBeInTheDocument();
+    expect(shownTab()).toMatch(GREETING_TAB);
     expect(screen.queryByTestId('morning-panel')).toBeNull();
 
     const next = card('night-2', '2026-07-29');
@@ -1287,8 +1274,88 @@ describe('HomeView', () => {
     );
   });
 
+  // The app keeps Home alive while the person is elsewhere, so the tab stands
+  // on return. A failed turn's Retry could not be reached behind it (2026-10-11).
+  it.each([
+    ['stays on the review Home opened', null, 'Night shift'],
+    ['shows the conversation for a failed turn', { failedTurn: true, latestReplyAt: null }, 'Chat'],
+    [
+      'shows the conversation for a reply that arrived meanwhile',
+      { failedTurn: false, latestReplyAt: '2999-01-01T00:00:00Z' },
+      'Chat',
+    ],
+  ])('on coming back, %s', async (_name, attention, expected) => {
+    vi.mocked(api.listQuestions).mockResolvedValue({
+      questions: [
+        {
+          id: 'night-kept',
+          projectId: 'default',
+          gezelId: 'gz-meester',
+          sessionId: '',
+          prompt: 'The night shift finished 1 task.',
+          createdAt: new Date().toISOString(),
+          intent: { kind: 'night-shift-review', windowKey: '2026-07-31', reports: [] },
+        },
+      ],
+    } as never);
+    const home = (mode: 'visible' | 'hidden') => (
+      <Activity mode={mode}>
+        <HomeView />
+      </Activity>
+    );
+    const { rerender } = render(home('visible'));
+    expect(await screen.findByTestId('morning-panel')).toBeVisible();
+    rerender(home('hidden'));
+    timeline.attention = attention;
+    rerender(home('visible'));
+    await waitFor(() => expect(shownTab()).toMatch(new RegExp(`^${expected}`)));
+  });
+
+  // The greeting is Home's own choice too, so the same holds behind it.
+  it('on coming back, shows a reply that arrived behind the greeting', async () => {
+    const home = (mode: 'visible' | 'hidden') => (
+      <Activity mode={mode}>
+        <HomeView />
+      </Activity>
+    );
+    const { rerender } = render(home('visible'));
+    await greetingTab();
+    rerender(home('hidden'));
+    timeline.attention = { failedTurn: false, latestReplyAt: '2999-01-01T00:00:00Z' };
+    rerender(home('visible'));
+    await waitFor(() => expect(shownTab()).toBe('Chat with Brigitte'));
+  });
+
+  it('leaves someone writing where they are when a morning card arrives', async () => {
+    render(<HomeView />);
+    await openTab('Chat with Brigitte');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'mock send' }));
+    const question = {
+      id: 'night-late',
+      projectId: 'default',
+      gezelId: 'gz-meester',
+      sessionId: '',
+      prompt: 'The night shift finished 1 task.',
+      createdAt: new Date().toISOString(),
+      intent: { kind: 'night-shift-review', windowKey: '2026-07-30', reports: [] },
+    };
+    vi.mocked(api.listQuestions).mockResolvedValue({ questions: [question] } as never);
+    events.push({
+      sessionId: '',
+      gezelId: 'gz-meester',
+      projectId: 'default',
+      event: { type: 'question_asked', question },
+    });
+    expect(await screen.findByRole('tab', { name: 'Night shift' })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    );
+    expect(shownTab()).toBe('Chat with Brigitte');
+  });
+
   it('cycles the tip of the day', async () => {
     render(<HomeView />);
+    await openTab(GREETING_TAB);
     await waitFor(() => {
       expect(screen.getByText(/Give Gezel a folder to look after/)).toBeInTheDocument();
     });

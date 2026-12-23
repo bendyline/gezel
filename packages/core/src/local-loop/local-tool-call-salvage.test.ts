@@ -1676,6 +1676,26 @@ describe('appendCapTruncationHintToRejectedWrite', () => {
     expect(after).toContain('set_task_status');
   });
 
+  it('has an over-cap report saved short and then extended, when it can be edited in place', () => {
+    const roster = new Set(['write_artifact', 'read_artifact', 'replace_in_artifact']);
+    const args = { path: 'tasks/1/review.md', content: 'A'.repeat(30000) };
+    const after = appendCapTruncationHintToRejectedWrite(REJECTED, 'write_artifact', args, 6144, {
+      availableToolNames: roster,
+      taskStep: true,
+    });
+    expect(after).toContain('replace_in_artifact(path="tasks/1/review.md"');
+    expect(after).toContain('`write_artifact`');
+    expect(after).not.toContain('No incremental edit tool');
+    expect(after).not.toContain('replace_in_file');
+    const edit = appendCapTruncationHintToRejectedWrite(REJECTED, 'replace_in_artifact', {}, 6144, {
+      argsLostToCap: true,
+      pathHint: 'tasks/1/review.md',
+      availableToolNames: roster,
+      taskStep: true,
+    });
+    expect(edit).toContain('Split it into several');
+  });
+
   it('tells a craftbook step to condense an over-cap write_artifact and never to pause', () => {
     // A paused step cannot resume itself, so "pause" locked api-contract-review
     // `review` for good after one over-cap review.md (2026-09-30).

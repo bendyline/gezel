@@ -177,6 +177,7 @@ function classifyTool(name: string): RefKind | null {
   switch (name) {
     case 'read_artifact':
     case 'write_artifact':
+    case 'replace_in_artifact':
       return 'artifact';
     case 'read_document':
     case 'write_document':

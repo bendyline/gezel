@@ -23,14 +23,16 @@ import { type ActivityState, useActivitySelector } from '../../components/activi
 import { sameJson } from '../../components/chat-timeline-helpers.js';
 import { navigateToTab, openUpdates } from '../../components/nav-actions.js';
 import { useAllChatEvents } from '../../components/use-chat-events.js';
+import { onHomeChatRequest } from '../../home-nav.js';
 import { runtimeCapabilities } from '../../runtime-capabilities.js';
 import {
   connectStartupHome,
   restoreStartupFocus,
   saveStartupDraft,
+  waitForLiveHome,
 } from '../../startup/handoff.js';
 import { FolderOnboardingStep, shouldOfferFolderStep } from './FolderOnboardingStep.js';
-import { GreetingBand, type HomeGreetingTab } from './GreetingBand.js';
+import { type HomeTab, HomeTabs } from './HomeTabs.js';
 import { MakeSomething } from './MakeSomething.js';
 import { MeesterConversation } from './MeesterConversation.js';
 import type { WelcomeSetup } from './MeesterWelcome.js';
@@ -43,20 +45,23 @@ import {
   deriveLaunchProjectId,
   freshStatusReport,
   isFreshStatus,
+  isNightWorthReading,
 } from './utils.js';
 
 /**
- * Home greets once per launch. Coming back from Settings reopened the band
- * over a conversation whose last turn had failed, and its Retry could not be
- * reached (2026-10-11). Module state, so it lasts as long as the window does.
- * The morning card opens the band once per card the same way: Home unmounts
- * on every navigation, so a per-mount latch reopened it on each return.
+ * What Home remembers for as long as the window lasts. `openedFor` holds the
+ * morning cards it has already opened Night shift for, so each does that once a
+ * launch; `leftAt` is when the person last went elsewhere.
  */
-const homeVisit: { greeted: boolean; leftAt: string | null; openedMorningFor: string | null } = {
-  greeted: false,
+const homeVisit: { leftAt: string | null; openedFor: Set<string> } = {
   leftAt: null,
-  openedMorningFor: null,
+  openedFor: new Set(),
 };
+
+/** The person was just working in Home, so it changes no tab under them. */
+const RECENT_TOUCH_MS = 60_000;
+/** What was already waiting on return shows within this; later is news. */
+const RETURN_WINDOW_MS = 10_000;
 
 /**
  * The part of activity Home shows: the questions and how much waits on the
@@ -79,14 +84,14 @@ function selectHomeActivity(state: ActivityState | null) {
 
 /** Test seam: a fresh launch. */
 export function resetHomeVisit(): void {
-  homeVisit.greeted = false;
   homeVisit.leftAt = null;
-  homeVisit.openedMorningFor = null;
+  homeVisit.openedFor.clear();
 }
 
 /**
- * The onboarded "workshop" home: a full-width greeting band over the meester
- * conversation. Owns its Home data fetching and the greeting's local UI state.
+ * The onboarded "workshop" home: the greeting as its first tab, with the
+ * meester's conversation, the night, recent work, Create and Help beside it.
+ * Owns Home's data fetching and which tab shows.
  */
 export function HomeWorkshop({
   config,
@@ -99,6 +104,7 @@ export function HomeWorkshop({
   banner,
   setup = null,
   justReady = false,
+  neverUsed = false,
   onNavigate,
 }: {
   config: ConfigResponse | null;
@@ -109,7 +115,7 @@ export function HomeWorkshop({
   meesterPoppetje: PoppetjeStruct | null;
   meesterIconOverride: boolean;
   /**
-   * Service-health banner from HomeView, rendered above the greeting band.
+   * Service-health banner from HomeView, rendered above the tabs.
    * It has to be threaded through rather than left in HomeView's own JSX:
    * once the user is configured, HomeView returns this component and never
    * reaches the markup where the banner used to live, so every degraded
@@ -120,86 +126,61 @@ export function HomeWorkshop({
   setup?: WelcomeSetup | null;
   /** First run ended during this visit. */
   justReady?: boolean;
+  /** Set up, but nobody has asked for anything here yet. */
+  neverUsed?: boolean;
   onNavigate?: (view: HomeNavView) => void;
 }) {
   // While the meester is welcoming someone new, the welcome is the whole
-  // front door: the greeting band would greet them a second time, and the
+  // front door: a greeting tab would greet them a second time, and the
   // folder question waits until there is something finished to show for it.
   const welcoming = setup !== null || justReady;
-  // Collapsed state is a persisted preference (server config, so it
-  // survives Electron's per-launch port shuffle). Seed from config, then
-  // reconcile once when it first arrives; toggles write through.
-  const [collapsed, setCollapsed] = useState(
-    homeVisit.greeted || (config?.homeGreetingCollapsed ?? false),
+  // The meester introduces themselves in the conversation, so that is where
+  // someone new starts. Everyone else starts on the greeting, which the start
+  // screen could already show them.
+  const introducing = welcoming || neverUsed;
+  const [tab, setTab] = useState<HomeTab>(introducing ? 'chat' : 'greeting');
+  // Who opened the current tab. One Home opened by itself is only `earlier`
+  // once the person has left Home and come back to it.
+  const openedBy = useRef<'person' | 'home' | 'home-earlier'>(
+    homeVisit.leftAt === null ? 'home' : 'home-earlier',
   );
-  // Once this launch has greeted, the saved preference no longer reopens it.
-  const reconciledCollapse = useRef(homeVisit.greeted);
-  // A manual toggle is authoritative: if the user collapses/expands before
-  // config has loaded, the late-arriving reconcile must not clobber their
-  // choice back to the persisted value. Latch on first toggle and bail.
-  const userToggledCollapse = useRef(false);
-  useEffect(() => {
-    if (reconciledCollapse.current || userToggledCollapse.current || !config) return;
-    reconciledCollapse.current = true;
-    setCollapsed(config.homeGreetingCollapsed === true);
-  }, [config]);
-  const toggleCollapse = useCallback(() => {
-    userToggledCollapse.current = true;
-    setCollapsed((v) => {
-      const next = !v;
-      void api.updateConfig({ homeGreetingCollapsed: next }).catch(() => {});
-      return next;
-    });
-  }, []);
-  const conversationRef = useRef<HTMLElement>(null);
-  const returnToChat = (target: 'conversation' | 'composer' = 'conversation') => {
-    userToggledCollapse.current = true;
-    setCollapsed(true);
-    void api.updateConfig({ homeGreetingCollapsed: true }).catch(() => {});
-    window.requestAnimationFrame(() => {
-      const editor =
-        target === 'composer'
-          ? conversationRef.current?.querySelector<HTMLElement>(
-              '[data-testid="chat-composer"] [contenteditable="true"]',
-            )
-          : null;
-      (editor ?? conversationRef.current)?.focus({ preventScroll: true });
-    });
+  const lastTouch = useRef(0);
+  const noteTouch = () => {
+    lastTouch.current = Date.now();
   };
-  // Once the person is talking, or the meester's introduction fills the empty
-  // conversation, the greeting steps aside for this visit: at full height it
-  // squeezed the conversation to a third of the window, and on a phone's
-  // first run it pushed the introduction below the fold. Not persisted, and a
-  // manual toggle always wins. It latches the reconcile too: when the first
-  // message beats the reconcile effect, that effect would reopen the band as
-  // soon as it flushed.
-  const collapseForConversation = useCallback(() => {
-    homeVisit.greeted = true;
-    if (userToggledCollapse.current) return;
-    reconciledCollapse.current = true;
-    setCollapsed(true);
+  useEffect(() => {
+    if (!introducing || openedBy.current === 'person') return;
+    if (Date.now() - lastTouch.current < RECENT_TOUCH_MS) return;
+    setTab((current) => (current === 'greeting' ? 'chat' : current));
+  }, [introducing]);
+  const returnedAt = useRef(0);
+  useLayoutEffect(() => {
+    returnedAt.current = Date.now();
+    return () => {
+      homeVisit.leftAt = new Date().toISOString();
+      lastTouch.current = 0;
+      if (openedBy.current === 'home') openedBy.current = 'home-earlier';
+    };
   }, []);
-  // A failed turn, or a reply that arrived since the person was last here,
-  // is what Home should open on.
+  // Coming back to a failed turn, or to a reply that arrived meanwhile, shows
+  // the conversation instead of a tab Home had opened by itself last time: its
+  // Retry could not be reached behind the greeting (2026-10-11). A tab the
+  // person chose stays, and so does the one being read when a reply lands.
   const onAttentionChange = useCallback(
     ({ failedTurn, latestReplyAt }: { failedTurn: boolean; latestReplyAt: string | null }) => {
-      const unread =
-        latestReplyAt !== null && homeVisit.leftAt !== null && latestReplyAt > homeVisit.leftAt;
-      if (failedTurn || unread) collapseForConversation();
-    },
-    [collapseForConversation],
-  );
-  useEffect(() => {
-    if (!collapsed && !welcoming) homeVisit.greeted = true;
-  }, [collapsed, welcoming]);
-  useEffect(
-    () => () => {
-      homeVisit.leftAt = new Date().toISOString();
+      const { leftAt } = homeVisit;
+      if (openedBy.current !== 'home-earlier' || leftAt === null) return;
+      if (Date.now() - returnedAt.current > RETURN_WINDOW_MS) return;
+      if (failedTurn || (latestReplyAt !== null && latestReplyAt > leftAt)) {
+        openedBy.current = 'person';
+        setTab('chat');
+      }
     },
     [],
   );
+  const chatRef = useRef<HTMLDivElement>(null);
   // Which folders the crew looks after, and whether it works at night: asked
-  // on the greeting once the person has opened the first thing the crew made,
+  // on the greeting tab once the person has opened the first thing the crew made,
   // never during the welcome and never in the conversation. In the thread it
   // was appended under the first result and scrolled that result away.
   // Hidden as soon as the person answers; the config stamp keeps it hidden
@@ -207,14 +188,15 @@ export function HomeWorkshop({
   const [folderStepDone, setFolderStepDone] = useState(false);
   const offerFolderStep =
     setup === null && !folderStepDone && shouldOfferFolderStep(config, projects);
-  const [tab, setTab] = useState<HomeGreetingTab>('greeting');
   const [startupReading, setStartupReading] = useState<{
-    tab: HomeGreetingTab;
+    tab: HomeTab;
     node: HTMLElement;
     savedStatus: StartupHomeSnapshot['status'];
   }>();
   const [startupDraftId, setStartupDraftId] = useState<string>();
-  const startupTransferred = useRef(false);
+  // Whether Home knows if a morning card will take the greeting's place; a
+  // start screen nobody is reading waits for it.
+  const homeSettled = useRef(false);
   const startupDraftReady = useRef<(() => void) | undefined>(undefined);
   useEffect(
     () =>
@@ -236,32 +218,38 @@ export function HomeWorkshop({
         // so it is no reason to hold that copy in place.
         const saved = window.__GEZEL__?.startupHome?.snapshot?.status;
         const savedStatus = saved && isFreshStatus(saved.at) ? saved : null;
-        // The startup sheet was rolled up: there is no copy to hold in place.
-        const rolledUp = view.tab === 'chat';
-        const keepReading =
-          !rolledUp && (view.tab !== 'greeting' || view.scroll > 0 || savedStatus !== null);
-        if (keepReading || rolledUp || draftId || view.focused) {
-          startupTransferred.current = true;
-          userToggledCollapse.current = true;
-          reconciledCollapse.current = true;
-          homeVisit.greeted = true;
-          const nextTab = view.tab === 'chat' ? 'greeting' : view.tab;
+        const nextTab = view.focused ? 'chat' : view.tab;
+        // Everyone starts on the greeting. With a report on it, or once they
+        // have scrolled or gone elsewhere, they are reading, and nothing Home
+        // opens by itself takes the page.
+        const reading = nextTab !== 'greeting' || view.scroll > 0 || savedStatus !== null;
+        if (reading) {
+          lastTouch.current = Date.now();
+          openedBy.current = nextTab === 'greeting' ? 'home' : 'person';
           setTab(nextTab);
-          setCollapsed(rolledUp || view.focused);
-          if (keepReading) setStartupReading({ tab: nextTab, node, savedStatus });
         }
+        if (nextTab !== 'chat') setStartupReading({ tab: nextTab, node, savedStatus });
         setStartupDraftId(draftId);
         await restored;
+        if (nextTab === 'chat') {
+          // The start screen's placeholder chat stays up until the real one has
+          // drawn its messages, so the lines give way to text and not to a blank.
+          await waitForLiveHome(
+            () => !!chatRef.current && !chatRef.current.querySelector('.chat-timeline-loading'),
+          );
+        } else if (!reading) {
+          await waitForLiveHome(() => homeSettled.current);
+        }
         window.addEventListener('gezel:startup-finished', () => restoreStartupFocus(view), {
           once: true,
         });
       }),
     [meesterGezelId],
   );
-  // A rolled-up band has nowhere to hold the copy.
+  // The copy is of a tab that is no longer open.
   useEffect(() => {
-    if (collapsed && startupReading) setStartupReading(undefined);
-  }, [collapsed, startupReading]);
+    if (startupReading && startupReading.tab !== tab) setStartupReading(undefined);
+  }, [startupReading, tab]);
   // The copy's root belongs to the startup screen; release it once it is off
   // the page, after this commit (a root cannot unmount during another's).
   const startupNode = startupReading?.node;
@@ -273,15 +261,21 @@ export function HomeWorkshop({
           startupNode.dispatchEvent(new Event('startup-reading-dispose'));
       });
   }, [startupNode]);
-  const selectTab = (next: HomeGreetingTab) => {
+  const selectTab = (next: HomeTab) => {
     setStartupReading(undefined);
+    openedBy.current = 'person';
     setTab(next);
-    userToggledCollapse.current = true;
-    if (collapsed) {
-      setCollapsed(false);
-      void api.updateConfig({ homeGreetingCollapsed: false }).catch(() => {});
-    }
   };
+  // Before the effect below that opens a tab by itself, which this forestalls.
+  useEffect(
+    () =>
+      onHomeChatRequest(() => {
+        lastTouch.current = Date.now();
+        openedBy.current = 'person';
+        setTab('chat');
+      }),
+    [],
+  );
   const [status, setStatus] = useState<MeesterStatusResponse | null>(null);
   const [statusRunning, setStatusRunning] = useState(false);
   const [statusSettled, setStatusSettled] = useState(() => !runtimeCapabilities().background);
@@ -412,10 +406,8 @@ export function HomeWorkshop({
       .then((review) => {
         if (cancelled) return;
         setLatestReview(review);
-        const endedMs = Date.parse(review.windowEnd);
-        const fresh = Number.isFinite(endedMs) && Date.now() - endedMs < 12 * 60 * 60 * 1000;
-        const hasContent = review.tasksCompleted.length > 0 || review.reports.length > 0;
-        setNightReview(fresh && hasContent ? review : null);
+        const made = review.tasksCompleted.length + review.reports.length;
+        setNightReview(isNightWorthReading(review.windowEnd, made) ? review : null);
       })
       .catch(() => {})
       .finally(() => {
@@ -426,28 +418,29 @@ export function HomeWorkshop({
     };
   }, []);
 
-  // The unanswered morning card opens Home on "Night shift" once per card per
-  // launch, whatever the band's saved collapse. The card stays under its tab
-  // until the person dismisses it: a night they have not looked at does not
-  // expire. Not while the welcome holds the front door, where the band is not
-  // drawn and the opening would be spent unseen.
+  // Home opens on the greeting, unless an unanswered morning card opens Night
+  // shift: once a launch, and never under someone who is working in Home. The
+  // card stays under its tab until the person dismisses it: a night they have
+  // not looked at does not expire. Not while the welcome holds the front door,
+  // where there are no tabs and the opening would be spent unseen.
   const morningQuestion = useMemo(
     () => questions.find((q) => !q.answer && q.intent?.kind === 'night-shift-review') ?? null,
     [questions],
   );
+  const questionsSettled = activity
+    ? activity.questions !== null
+    : !runtimeCapabilities().structuredQuestions || localQuestionsLoaded;
+  const morningId = morningQuestion?.id;
   useEffect(() => {
-    if (
-      !morningQuestion ||
-      welcoming ||
-      startupTransferred.current ||
-      homeVisit.openedMorningFor === morningQuestion.id
-    )
-      return;
-    homeVisit.openedMorningFor = morningQuestion.id;
-    reconciledCollapse.current = true;
-    setCollapsed(false);
+    if (welcoming || !morningId || homeVisit.openedFor.has(morningId)) return;
+    if (Date.now() - lastTouch.current < RECENT_TOUCH_MS) return;
+    homeVisit.openedFor.add(morningId);
+    openedBy.current = 'home';
     setTab('night');
-  }, [morningQuestion, welcoming]);
+  }, [morningId, welcoming]);
+  useEffect(() => {
+    homeSettled.current = questionsSettled;
+  }, [questionsSettled]);
   useEffect(() => {
     if (!morningQuestion && !nightReview && tab === 'night' && !startupReading) setTab('greeting');
   }, [morningQuestion, nightReview, tab, startupReading]);
@@ -456,15 +449,17 @@ export function HomeWorkshop({
     latestReview?.windowKey === morningQuestion.intent.windowKey
       ? latestReview
       : null;
-  const questionsSettled = activity
-    ? activity.questions !== null
-    : !runtimeCapabilities().structuredQuestions || localQuestionsLoaded;
   const handover = startupReading
     ? startupHandover({
         tab: startupReading.tab,
         savedStatus: startupReading.savedStatus,
         liveStatus: statusReport,
-        statusSettled,
+        // The projects decide the folder question, and every home has the
+        // default one, so an empty list has not loaded yet.
+        statusSettled: statusSettled && projects.length > 0,
+        // Without the cast React Compiler cannot see a boolean here, takes the
+        // value for something the call might change, and stops memoizing Home.
+        inviting: !!offerFolderStep,
         nightSettled: reviewSettled && questionsSettled,
       })
     : 'wait';
@@ -511,141 +506,104 @@ export function HomeWorkshop({
   }
 
   const [welcomeResults, setWelcomeResults] = useState(false);
-  const showGreeting = !welcoming || startupReading !== undefined;
+  const showTabs = !welcoming || startupReading !== undefined;
   return (
-    <div className="home-workshop" data-testid="home-workshop">
+    <div
+      className="home-workshop"
+      data-testid="home-workshop"
+      onPointerDownCapture={noteTouch}
+      onKeyDownCapture={noteTouch}
+    >
       {banner}
-      <div
-        className="home-workshop-stage"
-        onKeyDown={(event) => {
-          if (
-            event.key === 'Escape' &&
-            showGreeting &&
-            !collapsed &&
-            !event.defaultPrevented &&
-            event.currentTarget.contains(event.target as Node)
-          ) {
-            event.preventDefault();
-            returnToChat();
-          }
-        }}
-      >
-        {!showGreeting && runtimeCapabilities().taskOutputs && (
-          <details
-            className="home-welcome-results"
-            onToggle={(event) => setWelcomeResults(event.currentTarget.open)}
-          >
-            <summary>Recent work</summary>
-            {welcomeResults && <RecentWork />}
-          </details>
-        )}
-        {showGreeting && (
-          <GreetingBand
-            chips={chips}
-            meesterName={meesterName}
-            meesterPoppetje={meesterPoppetje}
-            meesterIcon={meesterIcon}
-            meesterIconOverride={meesterIconOverride}
-            collapsed={collapsed}
-            onToggleCollapse={toggleCollapse}
-            tab={tab}
-            startupReading={
-              startupReading && { tab: startupReading.tab, node: startupReading.node, handover }
-            }
-            onLeaveStartupReading={() => setStartupReading(undefined)}
-            onTabChange={selectTab}
-            statusReport={statusReport}
-            statusOutOfDate={statusOutOfDate}
-            statusRunning={statusRunning}
-            onRunStatusReport={runtimeCapabilities().background ? runStatusReport : undefined}
-            nightReview={nightReview}
-            morning={
-              morningQuestion
-                ? { question: morningQuestion, review: morningReview, onAnswered: refreshQuestions }
-                : null
-            }
-            recentWork={runtimeCapabilities().taskOutputs && <RecentWork />}
-            makeSomething={
-              runtimeCapabilities().tasks ? (
-                <MakeSomething
-                  projectId={deriveLaunchProjectId(config, projects)}
-                  projects={projects}
-                />
-              ) : undefined
-            }
-            {...(offerFolderStep
-              ? {
-                  invite: (
-                    <div className="home-workshop-folder-invite" data-testid="folder-invite">
-                      <FolderOnboardingStep
-                        config={config}
-                        onDone={() => setFolderStepDone(true)}
-                      />
-                    </div>
-                  ),
-                }
-              : {})}
-            onNavigate={onNavigate}
-          />
-        )}
-        <section
-          className="home-workshop-body"
-          ref={conversationRef}
-          aria-label="Meester chat"
-          tabIndex={-1}
-          inert={showGreeting && !collapsed}
-        >
-          <div className="home-workshop-main">
-            {meesterGezelId ? (
-              <MeesterConversation
-                meesterGezelId={meesterGezelId}
-                startupDraftId={startupDraftId}
-                onStartupDraftReady={() => startupDraftReady.current?.()}
-                meesterName={meesterName}
-                meesterIcon={meesterIcon}
-                meesterPoppetje={meesterPoppetje}
-                meesterIconOverride={meesterIconOverride}
-                setup={setup}
-                justReady={justReady}
-                helperGezelIds={[config?.klerkGezelId, config?.boekwachterGezelId]}
-                onTurnStarted={collapseForConversation}
-                onIntroductionShown={collapseForConversation}
-                onAttentionChange={onAttentionChange}
-              />
-            ) : (
-              <section className="home-workshop-conversation">
-                <div className="home-workshop-eyebrow home-workshop-conversation-eyebrow">
-                  Talk to your meester
+      <HomeTabs
+        showTabs={showTabs}
+        lead={
+          runtimeCapabilities().taskOutputs && (
+            <details
+              className="home-welcome-results"
+              onToggle={(event) => setWelcomeResults(event.currentTarget.open)}
+            >
+              <summary>Recent work</summary>
+              {welcomeResults && <RecentWork />}
+            </details>
+          )
+        }
+        chips={chips}
+        meesterName={meesterName}
+        meesterPoppetje={meesterPoppetje}
+        meesterIcon={meesterIcon}
+        meesterIconOverride={meesterIconOverride}
+        tab={tab}
+        startupReading={
+          startupReading && { tab: startupReading.tab, node: startupReading.node, handover }
+        }
+        onLeaveStartupReading={() => setStartupReading(undefined)}
+        onTabChange={selectTab}
+        statusReport={statusReport}
+        statusOutOfDate={statusOutOfDate}
+        statusRunning={statusRunning}
+        onRunStatusReport={runtimeCapabilities().background ? runStatusReport : undefined}
+        nightReview={nightReview}
+        morning={
+          morningQuestion
+            ? { question: morningQuestion, review: morningReview, onAnswered: refreshQuestions }
+            : null
+        }
+        recentWork={runtimeCapabilities().taskOutputs && <RecentWork />}
+        makeSomething={
+          runtimeCapabilities().tasks ? (
+            <MakeSomething
+              projectId={deriveLaunchProjectId(config, projects)}
+              projects={projects}
+            />
+          ) : undefined
+        }
+        {...(offerFolderStep
+          ? {
+              invite: (
+                <div className="home-workshop-folder-invite" data-testid="folder-invite">
+                  <FolderOnboardingStep config={config} onDone={() => setFolderStepDone(true)} />
                 </div>
-                <p className="home-workshop-rail-empty">
-                  No meester is designated yet. Pick one in{' '}
-                  <button
-                    type="button"
-                    className="home-workshop-tip-action"
-                    onClick={() => onNavigate?.('settings')}
-                  >
-                    Settings
-                  </button>
-                  .
-                </p>
-              </section>
-            )}
-          </div>
-        </section>
-        {showGreeting && !collapsed && (
-          <button
-            type="button"
-            className="home-workshop-chat-shade"
-            aria-label="Return to Meester chat"
-            title="Return to Meester chat"
-            onClick={() => returnToChat('composer')}
-          >
-            <span className="home-workshop-chat-shade-label" aria-hidden="true">
-              {meesterName ? `Write to ${meesterName}` : 'Write to your meester'}
-            </span>
-          </button>
-        )}
-      </div>
+              ),
+            }
+          : {})}
+        onNavigate={onNavigate}
+        chatRef={chatRef}
+        chat={
+          meesterGezelId ? (
+            <MeesterConversation
+              meesterGezelId={meesterGezelId}
+              startupDraftId={startupDraftId}
+              onStartupDraftReady={() => startupDraftReady.current?.()}
+              meesterName={meesterName}
+              meesterIcon={meesterIcon}
+              meesterPoppetje={meesterPoppetje}
+              meesterIconOverride={meesterIconOverride}
+              setup={setup}
+              justReady={justReady}
+              helperGezelIds={[config?.klerkGezelId, config?.boekwachterGezelId]}
+              onAttentionChange={onAttentionChange}
+            />
+          ) : (
+            <section className="home-workshop-conversation">
+              <div className="home-workshop-eyebrow home-workshop-conversation-eyebrow">
+                Talk to your meester
+              </div>
+              <p className="home-workshop-rail-empty">
+                No meester is designated yet. Pick one in{' '}
+                <button
+                  type="button"
+                  className="home-workshop-tip-action"
+                  onClick={() => onNavigate?.('settings')}
+                >
+                  Settings
+                </button>
+                .
+              </p>
+            </section>
+          )
+        }
+      />
     </div>
   );
 }

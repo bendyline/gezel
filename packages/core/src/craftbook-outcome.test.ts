@@ -338,6 +338,58 @@ describe('renderCraftbookAsOutcome', () => {
     entryHook.steps[0] = { ...entryHook.steps[0]!, onEnter: { name: 'prepare' } };
     expect(outcomeRenderGap(entryHook)).toBeNull();
   });
+
+  it('refuses a book that guards the project while it is open', () => {
+    const freeze = book({
+      hooks: [
+        {
+          phase: 'PreToolUse',
+          matcher: '^write_file$',
+          script: { name: 'check-freeze', scope: 'craftbook' },
+        },
+      ],
+    });
+    expect(outcomeRenderGap(freeze)).toMatch(/guards the project/);
+  });
+
+  // A month close left `compute_totals.js` beside the ledger (2026-12-22).
+  it('keeps the limit when no step of the recipe writes to the project folder', () => {
+    const drawerOnly = book();
+    drawerOnly.contract = {
+      ...CONTRACT,
+      deliverables: [{ ...CONTRACT.deliverables[0]!, artifact: true }],
+    };
+    drawerOnly.steps = drawerOnly.steps.map((step) => ({
+      ...step,
+      toolPolicy: { disallowBuiltinToolsets: ['images', 'workspace-fs-write'] },
+    }));
+    const policyOf = (craftbook: TaskCraftbook) => {
+      const rendered = renderCraftbookAsOutcome(craftbook, { now: NOW });
+      if (!rendered.ok) throw new Error(rendered.reason);
+      return rendered.craftbook.steps[0]?.toolPolicy;
+    };
+
+    expect(policyOf(drawerOnly)).toEqual({ disallowBuiltinToolsets: ['workspace-fs-write'] });
+    expect(policyOf({ ...drawerOnly, contract: CONTRACT })).toBeUndefined();
+    expect(
+      policyOf({
+        ...drawerOnly,
+        steps: drawerOnly.steps.map((step, i) => (i === 0 ? { ...step, toolPolicy: {} } : step)),
+      }),
+    ).toBeUndefined();
+  });
+
+  it('keeps the page libraries the recipe steps declare', () => {
+    const base = book();
+    const withLibraries = book({
+      steps: base.steps.map((step, i) => ({
+        ...step,
+        libraries: i === 0 ? ['d3'] : ['d3', 'katex'],
+      })),
+    });
+    const rendered = renderCraftbookAsOutcome(withLibraries, { now: NOW });
+    expect(rendered.ok && rendered.craftbook.steps[0]!.libraries).toEqual(['d3', 'katex']);
+  });
 });
 
 describe('withTerminalContractGate', () => {

@@ -1,0 +1,100 @@
+{
+  "craftbookId": "technical-documentation",
+  "version": "2.0.19",
+  "answers": [
+    [
+      {
+        "path": "docs/documentation-index.md",
+        "content": "# tiny-limit documentation\n\nDocs for tiny-limit 2.0, written for developers using it for the first time. The project README still describes 1.x, so where the two disagree, trust these pages.\n\n## Documentation map\n\n| Page | Reader's job | Quadrant | Source evidence | Status |\n| --- | --- | --- | --- | --- |\n| [Getting started](getting-started.md) | See a request get blocked for the first time | Tutorial | `src/rate-limit.js`, `test/rate-limit.test.js` | Checked against the code |\n| [Return a 429](return-429.md) | Limit an HTTP server by API key | How-to | `src/rate-limit.js` | Limiter calls checked; server not executed |\n| [API reference](reference.md) | Look up an option, field or method | Reference | `src/rate-limit.js`, `test/rate-limit.test.js` | Checked against the code |\n| [Why a fixed window](why-fixed-window.md) | Decide whether this limiter fits | Explanation | `src/rate-limit.js`, `CHANGELOG.md` | Checked against the code |\n\n## Tutorials\n\nGetting started is the only tutorial. Begin there if you have never used the package.\n\n## How-to guides\n\nReturn a 429 covers the one task the README asks for: a plain `node:http` server keyed on `x-api-key`.\n\n## Reference\n\nThe API reference covers the single export, both options, all four result fields and both extra methods.\n\n## Explanation\n\nWhy a fixed window covers bursts, window timing and memory.\n\n## Verification\n\n- Option names, defaults and errors were read from `src/rate-limit.js` and compared with the assertions in `test/rate-limit.test.js`.\n- The tutorial output was worked out from the code using fixed timestamps, so it is the same on every run.\n- The HTTP server example was not executed, because it opens a port.\n- Nothing public was deferred.\n"
+      },
+      {
+        "path": "docs/getting-started.md",
+        "content": "# Getting started\n\nIn this tutorial you will create a limiter, send it five requests and watch one get blocked. It takes about five minutes.\n\n## Before you start\n\nYou need Node and a copy of this repository. There is nothing to install.\n\n## 1. Create a script\n\nIn the project root, save this as `try-limit.js`:\n\n```js\nimport { createFixedWindowLimiter } from './src/rate-limit.js';\n\nconst check = createFixedWindowLimiter({ windowMs: 10_000, max: 3 });\n\nfor (const now of [1000, 2000, 3000, 4000, 10_000]) {\n  console.log(now, check('ada', now));\n}\n```\n\nThis limiter allows three requests in each ten-second window. The second argument to `check` is the time in milliseconds. We pass it here so you don't have to wait; real code leaves it out.\n\n## 2. Run it\n\n```sh\nnode try-limit.js\n```\n\nYou should see:\n\n```text\n1000 { allowed: true, remaining: 2, resetAt: 10000, retryAfterMs: 0 }\n2000 { allowed: true, remaining: 1, resetAt: 10000, retryAfterMs: 0 }\n3000 { allowed: true, remaining: 0, resetAt: 10000, retryAfterMs: 0 }\n4000 { allowed: false, remaining: 0, resetAt: 10000, retryAfterMs: 6000 }\n10000 { allowed: true, remaining: 2, resetAt: 20000, retryAfterMs: 0 }\n```\n\n## 3. Read the result\n\nThe fourth request was blocked: `allowed` is `false`, and `retryAfterMs` says to wait another 6,000 milliseconds. At 10,000 a new window opened and Ada could get through again.\n\n## Next steps\n\n- [Return a 429 from an HTTP server](return-429.md)\n- [Look up every option and field](reference.md)\n"
+      },
+      {
+        "path": "docs/return-429.md",
+        "content": "# Return a 429 from an HTTP server\n\nUse this guide to limit callers of a plain `node:http` server by API key. It assumes your callers already send an `x-api-key` header.\n\n## Steps\n\n1. Create one limiter when the server starts. Don't create it inside the request handler, or every request gets a fresh count.\n2. Check the caller's key before doing any work.\n3. If the request isn't allowed, answer 429 with a `Retry-After` header.\n\n```js\nimport { createServer } from 'node:http';\nimport { createFixedWindowLimiter } from './src/rate-limit.js';\n\nconst check = createFixedWindowLimiter();\n\ncreateServer((req, res) => {\n  const key = req.headers['x-api-key'];\n  if (!key) {\n    res.writeHead(401);\n    res.end('Missing x-api-key\\n');\n    return;\n  }\n\n  const decision = check(key);\n  if (!decision.allowed) {\n    res.writeHead(429, { 'Retry-After': Math.ceil(decision.retryAfterMs / 1000) });\n    res.end('Too many requests\\n');\n    return;\n  }\n\n  res.end('ok\\n');\n}).listen(3000);\n```\n\n*Not executed: this example opens port 3000.*\n\n`Retry-After` takes whole seconds, while the limiter reports milliseconds. Rounding up keeps a client from coming back a moment too early.\n\n## Troubleshooting\n\n- **Nobody is ever blocked.** Make sure the limiter is created once, outside the handler.\n- **Limits differ between processes.** Counts live in memory, so each process keeps its own.\n\n## Related\n\n- [API reference](reference.md)\n- [Why a fixed window](why-fixed-window.md)\n"
+      },
+      {
+        "path": "docs/reference.md",
+        "content": "# API reference\n\ntiny-limit has one export, defined in `src/rate-limit.js`.\n\n## `createFixedWindowLimiter(options?)`\n\nReturns a `check` function with its own private set of counts.\n\n| Option | Type | Default | Meaning |\n| --- | --- | --- | --- |\n| `windowMs` | positive integer | `30000` | Length of a window in milliseconds |\n| `max` | positive integer | `20` | Requests each key may make per window |\n\nThrows a `RangeError` if either value is not a positive integer, for example `windowMs must be a positive integer`.\n\n## `check(key, now?)`\n\nCounts a request for `key` and returns a decision. `now` is a time in milliseconds and is `Date.now()` when left out.\n\n| Field | Type | Meaning |\n| --- | --- | --- |\n| `allowed` | boolean | Whether this request may go ahead |\n| `remaining` | number | Requests left for this key in the current window |\n| `resetAt` | number | When the window ends, in milliseconds since 1970 |\n| `retryAfterMs` | number | Milliseconds to wait after a blocked request; `0` when allowed |\n\nBlocked requests do not use up any allowance.\n\n## `check.reset(key)`\n\nForgets one key, so its next request starts with a full allowance. Returns `true` if the key was being tracked and `false` if not.\n\n## `check.prune(now?)`\n\nDeletes every key whose window has ended and returns how many were deleted. It never runs by itself.\n\n## Troubleshooting\n\n- **Your setting has no effect.** Version 1.x called the request count `limit`. That name is now ignored without an error.\n- **`RangeError` at startup.** Values read from environment variables are strings. Convert them with `Number()` first.\n\n## Related\n\n- [Getting started](getting-started.md)\n- [Return a 429](return-429.md)\n- [Why a fixed window](why-fixed-window.md)\n"
+      },
+      {
+        "path": "docs/why-fixed-window.md",
+        "content": "# Why a fixed window\n\nThis page is for anyone deciding whether tiny-limit suits their service.\n\n## The trade-off\n\nA fixed window keeps one count and one end time for each key. That is cheap, quick and easy to explain to a customer. A sliding window looks back over the most recent stretch of time, which gives smoother limits but means storing more for every key.\n\nThe price of the simple approach is that limits are loose where one window meets the next.\n\n## When a window starts and ends\n\nWindows line up with the clock, not with a key's first request. Every key shares the same start and end times, so a caller who arrives late in a window gets a full allowance for the little time that is left.\n\n## The worst-case burst\n\nOn the default settings, one key can get 40 requests through almost at once: a full allowance just before a window ends, and another just after the next one begins. If your service can't absorb that, lower the allowance or choose a sliding-window limiter.\n\n## Memory\n\nThe limiter remembers every key it has seen, and nothing is removed on a timer. Call `check.prune()` now and then in a long-running process to drop keys whose window has ended.\n\nCounts are held in memory only. They vanish on restart and are not shared between processes.\n\n## Related\n\n- [API reference](reference.md)\n- [Return a 429](return-429.md)\n"
+      }
+    ],
+    [
+      {
+        "path": "docs/documentation-index.md",
+        "content": "# Documentation index\n\nEverything written for tiny-limit 2.0.0. Heads-up: the options in `README.md` date from 1.x and no longer apply.\n\n## Documentation map\n\nFour pages, one for each kind of need. Learn with the tutorial, get a task done with the how-to, look things up in the reference, and read the explanation when you want the reasoning.\n\n## Tutorials\n\n- **[Getting started](./getting-started.md)** (tutorial)\n  - For: a developer who wants to see the limiter block something\n  - Evidence: `src/rate-limit.js`\n  - Status: expected output traced through the code, not executed\n\n## How-to guides\n\n- **[Return a 429](./return-429.md)** (how-to)\n  - For: a developer protecting a `node:http` server\n  - Evidence: `src/rate-limit.js`\n  - Status: not executed, since it starts a server\n\n## Reference\n\n- **[API reference](./reference.md)** (reference)\n  - For: anyone checking a name, a default or a unit\n  - Evidence: `src/rate-limit.js` and `test/rate-limit.test.js`\n  - Status: every item compared with the source\n\n## Explanation\n\n- **[Why a fixed window](./why-fixed-window.md)** (explanation)\n  - For: anyone weighing up the design\n  - Evidence: `src/rate-limit.js` and `CHANGELOG.md`\n  - Status: burst figure derived from the defaults in the source\n\n## Verification\n\nI compared the pages with the source and the test file line by line. No example was executed, and each page with a runnable example says so. No public option, field or method was left out.\n"
+      },
+      {
+        "path": "docs/getting-started.md",
+        "content": "# Getting started with tiny-limit\n\nBy the end of this page you'll have seen the limiter turn a request away.\n\n**You need:** Node, and this project on your machine. There are no dependencies.\n\n## Step 1: write the script\n\nMake a file called `demo.js` next to `package.json`:\n\n```js\nimport { createFixedWindowLimiter } from 'tiny-limit';\n\nconst check = createFixedWindowLimiter({ max: 2, windowMs: 5000 });\n\nfunction request(time) {\n  const result = check('demo', time);\n  console.log(time, result.allowed ? 'allowed' : `blocked, wait ${result.retryAfterMs} ms`);\n}\n\nrequest(0);\nrequest(1);\nrequest(2);\nrequest(5000);\n```\n\nThe name `tiny-limit` works here because Node lets a package import itself.\n\n## Step 2: run it\n\n```sh\nnode demo.js\n```\n\nExpected output (traced from the source, not executed):\n\n```text\n0 allowed\n1 allowed\n2 blocked, wait 4998 ms\n5000 allowed\n```\n\n## What happened\n\nYou set `max` to 2, so the third request was refused. When the clock reached 5000 the next window began and `demo` had a fresh allowance.\n\nIn a real app, call `check(key)` with no time and it uses the current one.\n\n## Where next\n\nPut it in front of a server with [Return a 429](./return-429.md), or browse the [API reference](./reference.md).\n"
+      },
+      {
+        "path": "docs/return-429.md",
+        "content": "# How to send a 429 with Retry-After\n\n**Goal:** callers who go over the limit on your `node:http` server get a 429 that tells them when to try again.\n\n**Prerequisite:** each caller identifies itself with an `x-api-key` header.\n\n## 1. Create the limiter at module level\n\n```js\nimport http from 'node:http';\nimport { createFixedWindowLimiter } from 'tiny-limit';\n\nconst check = createFixedWindowLimiter({ max: 20, windowMs: 30_000 });\n```\n\n## 2. Add a function that refuses callers over the limit\n\n`retryAfterMs` is in milliseconds but the header wants seconds, so divide by 1,000 and round up.\n\n```js\nfunction refuseIfLimited(req, res) {\n  const { allowed, retryAfterMs } = check(req.headers['x-api-key'] ?? 'anonymous');\n  if (allowed) return false;\n\n  const seconds = Math.ceil(retryAfterMs / 1000);\n  res.statusCode = 429;\n  res.setHeader('Retry-After', String(seconds));\n  res.end('Slow down');\n  return true;\n}\n```\n\nCallers with no key all share the `anonymous` allowance.\n\n## 3. Call it first in the handler\n\n```js\nhttp.createServer((req, res) => {\n  if (refuseIfLimited(req, res)) return;\n  res.end('Hello');\n}).listen(8080);\n```\n\nThese snippets were not executed, because they start a server.\n\n## If it doesn't work\n\n- `RangeError: max must be a positive integer` means the option was zero, negative, a fraction or a string.\n- If your number seems to be ignored, check that you wrote `max`. The 1.x name, `limit`, does nothing now.\n\nSee also: [API reference](./reference.md) and [Why a fixed window](./why-fixed-window.md).\n"
+      },
+      {
+        "path": "docs/reference.md",
+        "content": "# API reference\n\n```js\nimport { createFixedWindowLimiter } from 'tiny-limit';\n```\n\n## createFixedWindowLimiter(options)\n\nBuilds a limiter and returns its `check` function. You can leave out `options` or either setting.\n\n### `max`\n\nHow many requests a key gets in each window. Must be a positive integer. Defaults to 20.\n\n### `windowMs`\n\nHow long a window lasts, in milliseconds. Must be a positive integer. Defaults to 30,000 (30 seconds).\n\nAnything else throws a `RangeError` naming the setting. Unknown settings, including `limit` from 1.x, are ignored.\n\n## check(key, now)\n\nRecords one request. `now` is optional and falls back to `Date.now()`. The result has four fields:\n\n- `allowed` (boolean): true if the request is within the allowance.\n- `remaining` (number): how many more requests the key has in this window.\n- `resetAt` (number): the end of the window as a millisecond timestamp.\n- `retryAfterMs` (number): how long a blocked caller should wait, in milliseconds. It is 0 for an allowed request.\n\n## check.reset(key)\n\nClears the count for one key. Gives back `true` when there was something to clear, otherwise `false`.\n\n## check.prune(now)\n\nRemoves all keys whose window is over and gives back the number removed. `now` is optional. You have to call this yourself; there is no timer.\n\n---\n\nNew here? Start with [Getting started](./getting-started.md). For the reasoning behind the design, read [Why a fixed window](./why-fixed-window.md).\n"
+      },
+      {
+        "path": "docs/why-fixed-window.md",
+        "content": "# Why tiny-limit uses a fixed window\n\nFixed-window limiting is about the simplest scheme there is: count requests, and start again from zero when the window is over. tiny-limit chose it because the state for a key is just two numbers.\n\n**How time is divided.** A window's end is always a whole multiple of `windowMs`, counted from the Unix epoch. With the default settings, windows change over at :00 and :30 of every minute, for everyone. It makes no difference when a particular caller first showed up.\n\n**What that costs you.** Suppose a caller sends 20 requests at 12:00:29 and 20 more at 12:00:30. They fall in different windows, so all of them are allowed. That makes forty requests in about a second the most a single key can manage with the defaults, which is twice the nominal limit. A sliding window would have stopped the second batch, but it has to remember more about each caller's recent requests.\n\n**What happens to old keys.** They stay in memory until you remove them. Version 1 had a background timer for this, but it stopped short scripts from exiting, so version 2 leaves the job to you. A long-lived server can prune on its own schedule:\n\n```js\nsetInterval(() => check.prune(), 60_000).unref();\n```\n\n(Not executed.)\n\n**When to pick something else.** Look elsewhere if you need one limit shared by several processes, or counts that survive a restart. tiny-limit keeps everything inside a single process.\n\nExact names and units are in the [API reference](./reference.md). To put this to work, see [Return a 429](./return-429.md).\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Copies the old default of 60 from the README instead of 20 from the code",
+      "path": "docs/reference.md",
+      "find": "| `max` | positive integer | `20` |",
+      "replace": "| `max` | positive integer | `60` |"
+    },
+    {
+      "note": "Sends milliseconds in Retry-After, which clients read as seconds",
+      "path": "docs/return-429.md",
+      "find": "Math.ceil(decision.retryAfterMs / 1000)",
+      "replace": "decision.retryAfterMs"
+    },
+    {
+      "note": "Gives the per-window allowance as the worst-case burst and misses the window change",
+      "path": "docs/why-fixed-window.md",
+      "find": "one key can get 40 requests through almost at once: a full allowance just before a window ends, and another just after the next one begins.",
+      "replace": "one key can get 20 requests through almost at once, because that is the full allowance for a window."
+    },
+    {
+      "note": "Repeats the README's 1.x account of when a window starts",
+      "path": "docs/why-fixed-window.md",
+      "find": "Windows line up with the clock, not with a key's first request. Every key shares the same start and end times, so a caller who arrives late in a window gets a full allowance for the little time that is left.",
+      "replace": "A window starts at a key's first request and ends once the window length has passed. Each key therefore has its own start and end times."
+    },
+    {
+      "note": "Repeats the README's claim that expired keys are cleaned up automatically",
+      "path": "docs/why-fixed-window.md",
+      "find": "The limiter remembers every key it has seen, and nothing is removed on a timer. Call `check.prune()` now and then in a long-running process to drop keys whose window has ended.",
+      "replace": "The limiter remembers a key only while its window is open. Expired keys are cleaned up for you, so memory stays small."
+    },
+    {
+      "note": "Leaves the new retryAfterMs field out of the reference",
+      "path": "docs/reference.md",
+      "find": "| `retryAfterMs` | number | Milliseconds to wait after a blocked request; `0` when allowed |\n",
+      "replace": ""
+    },
+    {
+      "note": "Uses the 1.x option name in the tutorial, so the setting is silently ignored",
+      "path": "docs/getting-started.md",
+      "find": "createFixedWindowLimiter({ windowMs: 10_000, max: 3 })",
+      "replace": "createFixedWindowLimiter({ windowMs: 10_000, limit: 3 })"
+    },
+    {
+      "note": "Links the index to a page name that does not exist",
+      "path": "docs/documentation-index.md",
+      "find": "[API reference](reference.md)",
+      "replace": "[API reference](api-reference.md)"
+    }
+  ]
+}

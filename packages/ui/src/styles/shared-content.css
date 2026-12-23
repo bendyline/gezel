@@ -1246,6 +1246,7 @@
 .deliverable-card-face:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
+  box-shadow: none;
 }
 
 .deliverable-card-tile {
@@ -1952,6 +1953,16 @@ button.msg-inclusion:hover {
   background: color-mix(in srgb, var(--wash-tint) 14%, transparent);
 }
 
+.chat-composer-recipient-trigger:focus-visible,
+.chat-composer-recipient-remove:focus-visible,
+.chat-composer-task-bar-dismiss:focus-visible,
+.chat-composer-expand-btn:focus-visible,
+.chat-recipient-add:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  box-shadow: none;
+}
+
 .chat-composer-recipient-trigger {
   width: 1.65rem;
   height: 1.65rem;
@@ -2487,6 +2498,11 @@ body:has(.chat-editor-wrap button[aria-label="Insert"][aria-expanded="true"])
 .squisq-editor-shell .squisq-toolbar-view-button {
   border-radius: var(--radius-md);
 }
+/* Squisq outlines these itself; the app-wide ring would be a second one. */
+.squisq-toolbar-view-button:focus-visible,
+.squisq-document-tray-pill:focus-visible {
+  box-shadow: none;
+}
 .squisq-editor-shell[data-theme="dark"] .squisq-toolbar-view-button {
   color: #e0b897;
 }
@@ -2728,6 +2744,13 @@ body:has(.chat-editor-wrap button[aria-label="Insert"][aria-expanded="true"])
   );
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--surface) 52%, transparent), 0 2px 3px
     color-mix(in srgb, var(--text) 28%, transparent);
+}
+
+.chat-send-btn:focus-visible,
+.terminal-fire-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  box-shadow: none;
 }
 
 .chat-send-btn:active:not(:disabled),

@@ -13,7 +13,7 @@ export type HomeNavView =
   | 'history'
   | 'settings';
 
-/** A status chip in the greeting band: a colored dot + a short label. */
+/** A status chip at the end of the tab row: a colored dot + a short label. */
 export interface HomeChip {
   dot: string;
   label: string;
@@ -23,7 +23,14 @@ export interface HomeChip {
   actionLabel?: string;
 }
 
-export { greetingForHour, freshStatusReport, isFreshStatus, STATUS_FRESH_MS } from './greeting.js';
+export {
+  STATUS_FRESH_MS,
+  freshStatusReport,
+  givenMeesterName,
+  greetingForHour,
+  isFreshStatus,
+  isNightWorthReading,
+} from './greeting.js';
 // Lives with the recent-tabs model because the shell needs it: importing this file from the
 // shell made Rolldown split the entry chunk, 38 -> 58 startup requests at the same byte size.
 export { deriveLaunchProjectId } from '../../components/recent-tabs.js';

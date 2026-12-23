@@ -190,15 +190,29 @@ describe('the task artifact namespace keeps workspace tools out of the drawer', 
     expect(await workspaceFile('tasks/7/repro.md')).toBeNull();
   });
 
-  it('an edit tool into that folder is still refused', async () => {
+  it("replace_in_file into the task's own folder edits the drawer copy", async () => {
     const out = await text(taskScoped, 'replace_in_file', {
       path: 'tasks/7/repro.md',
-      find: 'right',
-      replace: 'wrong',
+      find: 'right surface',
+      replace: 'right surface, edited',
+    });
+    expect(out).toContain('[Rerouted replace_in_file → replace_in_artifact]');
+    expect(await svc.context.store.readProjectArtifact(projectId, 'tasks/7/repro.md')).toContain(
+      'right surface, edited',
+    );
+    expect(await workspaceFile('tasks/7/repro.md')).toBeNull();
+  });
+
+  it('an edit by line number into that folder is still refused', async () => {
+    const out = await text(taskScoped, 'replace_lines', {
+      path: 'tasks/7/repro.md',
+      startLine: 1,
+      endLine: 1,
+      content: 'wrong',
     });
     expect(out).toContain('ARTIFACTS DRAWER');
     expect(await svc.context.store.readProjectArtifact(projectId, 'tasks/7/repro.md')).toContain(
-      'right surface',
+      '## Symptom',
     );
   });
 

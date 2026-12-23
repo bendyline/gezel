@@ -124,7 +124,8 @@ function referencesFromTool(
 
 function classifyTool(name: string): CliOpenReferenceKind | null {
   const normalized = name.replaceAll('-', '_').toLowerCase();
-  if (['read_artifact', 'write_artifact'].includes(normalized)) return 'artifact';
+  if (['read_artifact', 'write_artifact', 'replace_in_artifact'].includes(normalized))
+    return 'artifact';
   if (['read_document', 'write_document'].includes(normalized)) return 'document';
   if (
     [

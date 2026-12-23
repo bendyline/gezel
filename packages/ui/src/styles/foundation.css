@@ -764,7 +764,9 @@ h6 {
   font-family: var(--font-display);
 }
 
-/* ── Global focus-visible ring ── */
+/* ── Global focus-visible ring ──
+   A control that draws its own `outline` instead sets `box-shadow: none` with
+   it, or focus shows as two rectangles, one inside the other. */
 :focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);

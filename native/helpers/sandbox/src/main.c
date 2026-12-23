@@ -15,7 +15,7 @@
  *   --read <path>       Landlock: read files and list folders below path
  *   --exec <path>       Landlock: read and execute below path
  *   --write <path>      Landlock: read, write, create and remove below path
- *   --cpu-seconds <n>   RLIMIT_CPU
+ *   --cpu-seconds <n>   RLIMIT_CPU: SIGXCPU at n seconds, SIGKILL one later
  *   --file-bytes <n>    RLIMIT_FSIZE
  *   --reap              start the command as a child, and end everything it
  *                       leaves behind when it ends
@@ -400,8 +400,8 @@ static int apply_landlock(const struct rules *rules) {
   return failed ? -1 : 0;
 }
 
-static int set_limit(int resource, rlim_t value, const char *rule) {
-  struct rlimit limit = {.rlim_cur = value, .rlim_max = value};
+static int set_limit(int resource, rlim_t soft, rlim_t hard, const char *rule) {
+  struct rlimit limit = {.rlim_cur = soft, .rlim_max = hard};
   if (setrlimit(resource, &limit) != 0) {
     fprintf(stderr, "gezel-sandbox: %s: setrlimit failed: %s\n", rule, strerror(errno));
     return -1;
@@ -409,11 +409,27 @@ static int set_limit(int resource, rlim_t value, const char *rule) {
   return 0;
 }
 
+/* The kernel checks the hard CPU limit first and answers it with SIGKILL, so
+ * equal limits would never send the SIGXCPU that tells a caller why the command
+ * ended. The hard limit sits a second above, where the inherited one has room,
+ * and ends a command that ignores SIGXCPU. */
+static int set_cpu_limit(rlim_t seconds, const char *rule) {
+  struct rlimit inherited;
+  if (getrlimit(RLIMIT_CPU, &inherited) != 0) {
+    fprintf(stderr, "gezel-sandbox: %s: getrlimit failed: %s\n", rule, strerror(errno));
+    return -1;
+  }
+  rlim_t hard = seconds < inherited.rlim_max ? seconds + 1 : seconds;
+  return set_limit(RLIMIT_CPU, seconds, hard, rule);
+}
+
 /* Everything the command is started under, in the order that lets each apply. */
 static int apply_rules(const struct rules *rules) {
   if (set_no_new_privs() != 0) return -1;
-  if (rules->has_cpu && set_limit(RLIMIT_CPU, rules->cpu_seconds, "--cpu-seconds") != 0) return -1;
-  if (rules->has_file && set_limit(RLIMIT_FSIZE, rules->file_bytes, "--file-bytes") != 0) return -1;
+  if (rules->has_cpu && set_cpu_limit(rules->cpu_seconds, "--cpu-seconds") != 0) return -1;
+  if (rules->has_file &&
+      set_limit(RLIMIT_FSIZE, rules->file_bytes, rules->file_bytes, "--file-bytes") != 0)
+    return -1;
   if ((rules->nread || rules->nexec || rules->nwrite) && apply_landlock(rules) != 0) return -1;
   if (rules->deny_net && apply_deny_net() != 0) return -1;
   if (rules->deny_sockets && apply_deny_sockets() != 0) return -1;

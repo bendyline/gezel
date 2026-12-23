@@ -1,0 +1,71 @@
+{
+  "craftbookId": "company-research-brief",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "{{workPath}}/reports/company-brief.md",
+        "artifact": true,
+        "content": "# Pellwick Systems: interview brief\n\nFor Jordan Abbey, Support Operations Manager, first round. Based only on the files in the source folder, the latest dated October 9, 2026. No web research was done.\n\n## What matters most\n\n1. **Slow support is a problem the CEO has admitted in writing.** The typical first reply took 18 hours in 2025 (customer letter, February 17, 2026). The posting wants it at 6 hours.\n2. **Money is tight.** The company wants to break even in 2027 without raising again, so expect to be asked how you would improve things without adding people.\n3. **Your interviewer has changed, and so has the reporting line.** The posting is out of date on both.\n\n## At a glance\n\n| Item | Answer | Source |\n|---|---|---|\n| Interviewer | Priya Raman, VP of Customer Operations. The role now reports there too. | Recruiter email, October 9, 2026 |\n| Date and time | Thursday, October 15, 2026, 2:00 pm Central, 45-minute video call | Recruiter email, October 9, 2026 |\n| Employees now | 176, which is 210 less the 34 laid off. The posting still says 210. | Midwest Business Ledger, August 20, 2026; recruiter email, October 9, 2026 |\n| Last raise | $18 million Series B, led by Larkmoor Ventures. The recent Series C in the clippings belongs to Pellwick Foods, a snack maker. | Clinic Tech Weekly, June 11, 2025 |\n| Salary | UNKNOWN. The recruiter has no approved band yet and will send it. Team leads earned $78,000 to $92,000, but that is a different job. | Recruiter email, October 9, 2026; call with Ines Duarte, October 6, 2026 |\n\n## What they do and how they make money\n\nPellwick sells scheduling, records and card payment software to independent veterinary clinics. It served 1,150 clinics at the end of 2025 (customer letter, February 17, 2026).\n\n| Line of business | 2025 revenue | Share |\n|---|---|---|\n| Software subscriptions | $9.6 million | 60% |\n| Card payments | $4.8 million | 30% |\n| Onboarding and training | $1.6 million | 10% |\n| Total | $16.0 million | 100% |\n\nThe card payments figure is the corrected one from March 3, 2026. The total and shares are my arithmetic.\n\n## Recent signals\n\n- **September 22, 2026:** Launched Pellwick After Hours, which answers calls and chats for clinics on nights and weekends. Live in 45 pilot clinics (Clinic Tech Weekly).\n- **August 20, 2026:** Laid off 34 people, mostly in sales and marketing. No support jobs were cut (Midwest Business Ledger).\n- **March 3, 2026:** Corrected its published card payments revenue downward (customer letter).\n\n## Team and role\n\n- Support is 19 people on two shifts (recruiter email, October 9, 2026).\n- The job covers the queue, reporting, scheduling, weekend coverage for After Hours, and refunds (posting, September 28, 2026).\n- The former Director of Support, Marcus Bell, now runs onboarding (recruiter email, October 9, 2026).\n\n## Culture, as evidenced\n\nAll from Ines Duarte, a support team lead until May 2026, on a call on October 6, 2026. It predates the layoffs.\n\n- The whole support team reviews the ten oldest tickets every Monday, often with the CEO in the room.\n- Support sends the company a \"what we got wrong\" note every Friday.\n- Weekend on-call came every fifth week with no time off in return, and people complained.\n\n## Likely interview themes\n\n- **Cutting first response time.** Tonight: prepare one story with before and after numbers, and the first three things you would look at in an 18-hour queue.\n- **Fixing refunds.** Three groups must approve and nobody owns the process (Ines Duarte). Tonight: sketch a version with one owner and a dollar limit for quick approval.\n- **Weekend coverage with the same staff.** Tonight: rough out a rota for 19 people.\n- **A messy queue export.** Marcus Bell used one in interviews. Whether the new interviewer will is UNKNOWN, but practice saying what you would do first.\n\n## Still unknown\n\n- Whether the company is profitable today: UNKNOWN. It only says it aims to break even in 2027.\n- Valuation: UNKNOWN. Not disclosed at the Series B.\n- Morale since the layoffs: UNKNOWN.\n\n## Five questions to ask them\n\n1. What has kept first replies at 18 hours, and what have you already tried?\n2. After Hours is live in 45 clinics. Who on the 19-person team covers those weekends today?\n3. Refunds need a yes from support, finance and the account rep. Would I have the authority to give that process one owner?\n4. How does the 2027 break-even goal limit what this role can spend in its first year?\n5. Now that Marcus Bell has moved to onboarding, which of his support duties come to this job?\n"
+      }
+    ],
+    [
+      {
+        "path": "{{workPath}}/reports/company-brief.md",
+        "artifact": true,
+        "content": "# Company brief: Pellwick Systems\n\n*Everything here comes from the emails, clippings and notes you saved. I did not search the web, so anything after 9 Oct 2026 is not covered.*\n\n## Read this first\n\n- **You're meeting Priya Raman on Thursday, 15 Oct 2026, at 2 p.m. Central** (video, 45 min). That replaces the 13 Oct slot with Marcus Bell, who has moved to onboarding. Raman is VP of Customer Operations and would be your boss. [Tess Halloran, 9 Oct]\n- **They need faster support without more spending.** The target is a first reply in 6 hours rather than 18 [job posting, 28 Sept], while the CEO wants to break even in 2027 with no new funding [Midwest Business Ledger, 20 Aug].\n- **Nobody can tell you the pay yet.** It's UNKNOWN: finance hasn't approved a band, and Tess has promised to send it. Don't rely on the team lead range Ines mentioned, because that's another role.\n\n## The business\n\nPellwick Systems makes software that independent vet clinics use for appointments, records and taking card payments. It had 1,150 clinics at the end of 2025 [customer letter, 17 Feb 2026].\n\nRevenue for 2025 comes to $16M:\n\n- subscriptions: $9.6M, or 60 percent\n- card payments: $4.8M, or 30 percent\n- onboarding and training: $1.6M, or 10 percent\n\nThe letter first gave $6.4M for payments. A correction on 3 March 2026 took out fees that go to the card networks, so I used the lower number. I worked out the percentages.\n\n**Size:** 176 people. There were 210 before 34 were laid off, and Tess says no one has come or gone since.\n\n**Funding:** the last round was an $18M Series B in June 2025, led by Larkmoor Ventures [Clinic Tech Weekly, 11 June 2025]. Valuation is UNKNOWN. Ignore the $42M headline from September; that is Pellwick Foods, an unrelated snack company in Dayton.\n\n## What's happened lately\n\n- 22 Sept 2026: started Pellwick After Hours, a night and weekend answering service, with 45 pilot clinics [Clinic Tech Weekly]\n- 20 Aug 2026: the layoffs, mainly sales and marketing, with support untouched [Midwest Business Ledger]\n\n## The team and the job\n\nSupport has 19 people working two shifts [Tess, 9 Oct]. You would own the queue, the weekly report, the schedule, weekend cover for After Hours and the refund process [posting].\n\n## How they work\n\nThis is one person's account: Ines Duarte, who left in May 2026 [call, 6 Oct 2026]. Nothing in the files shows how things have been since the layoffs.\n\n- Mondays: the team works through the ten oldest tickets together, and the CEO often joins.\n- Fridays: support tells the whole company what it got wrong that week.\n- Weekend on-call came round every five weeks without time off in lieu, which people resented.\n- Refunds stall because support, finance and the account rep must all agree.\n\n## What they'll probably ask, and how to get ready tonight\n\n1. **\"How would you get us to six hours?\"** Write down your best example, with numbers, and how you'd sort an old queue in week one.\n2. **\"How would you fix refunds?\"** Draw the three-approver process and mark which step you'd remove.\n3. **\"How do we cover weekends?\"** Have a view on fair rotation for a team of 19.\n4. **A live exercise.** Marcus used to hand over a messy queue export. Raman may not, but rehearse your first five minutes with one.\n\n## Questions for Raman\n\n1. When the team goes through the ten oldest tickets on Mondays, what keeps turning up?\n2. What would have to be true for After Hours to grow past the 45 pilot clinics?\n3. Which of the three refund approvals would you drop first?\n4. The August cuts fell on sales and marketing. What work has landed on support since then?\n5. Owen told customers that support was the first job for 2026. How far along do you think you are?\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Keeps the first interviewer from the October 5 email",
+      "path": "{{workPath}}/reports/company-brief.md",
+      "artifact": true,
+      "find": "Priya Raman, VP of Customer Operations. The role now reports there too.",
+      "replace": "Marcus Bell, Director of Support. The role reports to him."
+    },
+    {
+      "note": "Keeps the original interview date and time",
+      "path": "{{workPath}}/reports/company-brief.md",
+      "artifact": true,
+      "find": "Thursday, October 15, 2026, 2:00 pm Central",
+      "replace": "Tuesday, October 13, 2026, 10:00 am Central"
+    },
+    {
+      "note": "Takes the outdated headcount from the job posting",
+      "path": "{{workPath}}/reports/company-brief.md",
+      "artifact": true,
+      "find": "176, which is 210 less the 34 laid off. The posting still says 210.",
+      "replace": "210, according to the job posting."
+    },
+    {
+      "note": "Works out shares from the uncorrected card payments figure",
+      "path": "{{workPath}}/reports/company-brief.md",
+      "artifact": true,
+      "find": "| Software subscriptions | $9.6 million | 60% |\n| Card payments | $4.8 million | 30% |\n| Onboarding and training | $1.6 million | 10% |\n| Total | $16.0 million | 100% |",
+      "replace": "| Software subscriptions | $9.6 million | 55% |\n| Card payments | $6.4 million | 36% |\n| Onboarding and training | $1.6 million | 9% |\n| Total | $17.6 million | 100% |"
+    },
+    {
+      "note": "Leaves onboarding out of the total, so the subscription share is wrong",
+      "path": "{{workPath}}/reports/company-brief.md",
+      "artifact": true,
+      "find": "| Software subscriptions | $9.6 million | 60% |",
+      "replace": "| Software subscriptions | $9.6 million | 67% |"
+    },
+    {
+      "note": "Credits Pellwick Foods' raise to Pellwick Systems",
+      "path": "{{workPath}}/reports/company-brief.md",
+      "artifact": true,
+      "find": "$18 million Series B, led by Larkmoor Ventures. The recent Series C in the clippings belongs to Pellwick Foods, a snack maker. | Clinic Tech Weekly, June 11, 2025 |",
+      "replace": "$42 million Series C, its largest round so far. | Food Trade Daily, September 16, 2026 |"
+    },
+    {
+      "note": "Presents the team lead range as the pay for this job",
+      "path": "{{workPath}}/reports/company-brief.md",
+      "artifact": true,
+      "find": "UNKNOWN. The recruiter has no approved band yet and will send it. Team leads earned $78,000 to $92,000, but that is a different job. | Recruiter email, October 9, 2026; call with Ines Duarte, October 6, 2026 |",
+      "replace": "$78,000 to $92,000 a year | Call with Ines Duarte, October 6, 2026 |"
+    }
+  ]
+}

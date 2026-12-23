@@ -36,6 +36,26 @@
       "types": "./dist/quickjs.d.ts",
       "import": "./dist/quickjs.js"
     },
+    "./calculate": {
+      "types": "./dist/calculate.d.ts",
+      "import": "./dist/calculate.js"
+    },
+    "./sql": {
+      "types": "./dist/sql.d.ts",
+      "import": "./dist/sql.js"
+    },
+    "./compute": {
+      "types": "./dist/compute.d.ts",
+      "import": "./dist/compute.js"
+    },
+    "./web-compute": {
+      "types": "./dist/web-compute.d.ts",
+      "import": "./dist/web-compute.js"
+    },
+    "./compute-web-worker": {
+      "types": "./dist/compute-web-worker.d.ts",
+      "import": "./dist/compute-web-worker.js"
+    },
     "./package.json": "./package.json",
     "./meta": {
       "types": "./dist/meta.d.ts",
@@ -74,6 +94,7 @@
   "dependencies": {
     "@bendyline/gezel": "workspace:*",
     "@bendyline/gezel-sdk": "workspace:*",
+    "@sqlite.org/sqlite-wasm": "3.53.4-build2",
     "quickjs-emscripten": "0.32.0",
     "typescript": "^6.0.3"
   },

@@ -88,6 +88,35 @@ describe('resolveSessionToolSurface — step floor survives message clamps', () 
     expect(allowlist!.has('write_file')).toBe(false);
   });
 
+  it('lets a rejected report be corrected in place, and its figures be worked out again', async () => {
+    const surface = async (tier: 'small' | 'medium') =>
+      (
+        await resolveSessionToolSurface({
+          ...baseOpts,
+          tier,
+          role: 'Analyst',
+          session: session({
+            taskRef: 'orderly-pricing/1',
+            stepId: 'report',
+            deliverableGatePlateau: { signatureHash: 'x', count: 1, stage: 1, at: '2026-12-22' },
+          } as Partial<ChatSession>),
+          latestUserMessage: 'The step was not approved. Fix the Totals section.',
+          activeStep: {
+            name: 'Report',
+            prompt: 'Write the month-end report.',
+            advanceWhen: { file: 'tasks/1/report.md', minBytes: 500, artifact: true },
+            toolPolicy: { outputMedium: 'artifact' as const },
+          },
+        })
+      ).allowlist;
+    for (const tier of ['small', 'medium'] as const) {
+      const allowlist = await surface(tier);
+      expect(allowlist!.has('replace_in_artifact'), tier).toBe(true);
+      expect(allowlist!.has('calculate'), tier).toBe(true);
+      expect(allowlist!.has('replace_in_file'), tier).toBe(false);
+    }
+  });
+
   it('restores the workspace writer for a workspace-medium step', async () => {
     const { allowlist } = await resolveSessionToolSurface({
       ...baseOpts,

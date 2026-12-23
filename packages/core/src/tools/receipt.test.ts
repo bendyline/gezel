@@ -50,6 +50,11 @@ describe('humanizeToolCall — non-nerdy summaries', () => {
     expect(humanizeToolCall('invoke_craftbook', { craftbookId: 'powerpoint-deck' })).toBe(
       'Started powerpoint-deck',
     );
+    expect(humanizeToolCall('replace_in_artifact', { path: 'tasks/3/report.md' })).toBe(
+      'Edited a note (tasks/3/report.md)',
+    );
+    expect(humanizeToolCall('calculate', { code: '6 * 7' })).toBe('Ran a calculation');
+    expect(humanizeToolCall('run_sql', { file: 'query.sql' })).toBe('Ran the query in query.sql');
   });
 
   it('leads an image with what was drawn, then its shape', () => {

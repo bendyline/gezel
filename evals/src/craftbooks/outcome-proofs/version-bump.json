@@ -1,0 +1,108 @@
+{
+  "craftbookId": "version-bump",
+  "version": "1.1.3",
+  "answers": [
+    [
+      {
+        "path": "package.json",
+        "content": "{\n  \"name\": \"mooring-rates\",\n  \"version\": \"2.5.0\",\n  \"description\": \"Berth fees for the Pell Harbor kiosk and office\",\n  \"type\": \"module\",\n  \"exports\": \"./src/index.js\",\n  \"engines\": {\n    \"node\": \">=20\"\n  },\n  \"devDependencies\": {\n    \"harbor-fixtures\": \"2.4.1\"\n  }\n}\n"
+      },
+      {
+        "path": "package-lock.json",
+        "content": "{\n  \"name\": \"mooring-rates\",\n  \"version\": \"2.5.0\",\n  \"lockfileVersion\": 3,\n  \"requires\": true,\n  \"packages\": {\n    \"\": {\n      \"name\": \"mooring-rates\",\n      \"version\": \"2.5.0\",\n      \"devDependencies\": {\n        \"harbor-fixtures\": \"2.4.1\"\n      },\n      \"engines\": {\n        \"node\": \">=20\"\n      }\n    },\n    \"node_modules/harbor-fixtures\": {\n      \"version\": \"2.4.1\",\n      \"resolved\": \"https://registry.example.com/harbor-fixtures/-/harbor-fixtures-2.4.1.tgz\",\n      \"dev\": true\n    }\n  }\n}\n"
+      },
+      {
+        "path": "src/index.js",
+        "content": "export const VERSION = \"2.5.0\";\n\n// Cents per night.\nconst NIGHTLY = { small: 3200, medium: 4800, large: 7500 };\nconst POWER = 650;\n\nexport function quoteStay({ size, nights, powerHookup = false }) {\n  const rate = NIGHTLY[size];\n  if (!rate) throw new RangeError(`Unknown berth size: ${size}`);\n  const freeNights = Math.floor(nights / 7);\n  const berth = (nights - freeNights) * rate;\n  return berth + (powerHookup ? nights * POWER : 0);\n}\n\n// The kiosk still calls this one.\nexport function quoteNights(size, nights) {\n  return quoteStay({ size, nights });\n}\n\nexport function userAgent() {\n  return `mooring-rates/${VERSION}`;\n}\n"
+      },
+      {
+        "path": "README.md",
+        "content": "# mooring-rates\n\n![version](https://img.example.com/badge/version-2.5.0-blue) ![node](https://img.example.com/badge/node-20+-green)\n\nWorks out berth fees for the Pell Harbor kiosk and the harbor office. All amounts are in cents.\n\n## Install\n\nRelease tarballs are on the office shared drive:\n\n```sh\nnpm install ./mooring-rates-2.5.0.tgz\n```\n\n## Use\n\n```js\nimport { quoteStay, userAgent } from \"mooring-rates\";\n\nquoteStay({ size: \"medium\", nights: 3, powerHookup: true }); // 16350\nuserAgent(); // \"mooring-rates/2.5.0\"\n```\n\n`VERSION` and `userAgent()` report the version of the package you have installed.\n\n## Releases\n\nVersions follow semver, judged by what someone upgrading from the last published release would see.\n\nOur sample stays come from `harbor-fixtures`. Dov Lindqvist's team releases that on its own schedule, so leave the pin alone until they tell us a new one is ready.\n"
+      },
+      {
+        "path": "CHANGELOG.md",
+        "content": "# Changelog\n\n## [2.5.0] - 2026-03-12\n\n### Removed\n\n- `quoteNights()` is gone. Call `quoteStay()` instead. (February 9)\n\n### Added\n\n- `quoteStay()` takes an optional `powerHookup` flag that adds $6.50 a night. Leave it out and nothing is added. (February 17)\n\n### Fixed\n\n- Stays of 14 nights or more now get every seventh night free, not just the first one. (February 20)\n\n### Changed\n\n- `quoteNights()` is back, because the kiosk still calls it. It takes the same arguments and returns a total in cents, as it did in the last release. Removing it will wait for a later major version. (February 26)\n\n## [2.4.1] - 2026-01-14\n\n### Fixed\n\n- An unknown berth size throws a `RangeError` instead of quoting $0.\n\n## [2.4.0] - 2025-11-03\n\n### Added\n\n- `userAgent()`, so the kiosk can say which release it is running.\n\n## [2.3.0] - 2025-08-19\n\n### Added\n\n- Large berths.\n"
+      },
+      {
+        "path": "version-bump.json",
+        "content": "{\n  \"package\": \"mooring-rates\",\n  \"oldVersion\": \"2.4.1\",\n  \"newVersion\": \"2.5.0\",\n  \"level\": \"minor\",\n  \"reason\": \"quoteStay() gains an optional powerHookup flag, which is new and compatible. quoteNights() was removed and then restored before release, so nothing breaks for anyone upgrading.\",\n  \"releaseDate\": \"2026-03-12\",\n  \"changes\": [\n    {\n      \"path\": \"package.json\",\n      \"oldVersion\": \"2.4.1\",\n      \"newVersion\": \"2.5.0\"\n    },\n    {\n      \"path\": \"package-lock.json\",\n      \"oldVersion\": \"2.4.1\",\n      \"newVersion\": \"2.5.0\",\n      \"note\": \"Top-level version and root package version\"\n    },\n    {\n      \"path\": \"src/index.js\",\n      \"oldVersion\": \"2.4.0\",\n      \"newVersion\": \"2.5.0\",\n      \"note\": \"VERSION was missed in the last release, so it was one version behind\"\n    },\n    {\n      \"path\": \"README.md\",\n      \"oldVersion\": \"2.4.1\",\n      \"newVersion\": \"2.5.0\",\n      \"note\": \"Badge, install command and userAgent() example\"\n    },\n    {\n      \"path\": \"CHANGELOG.md\",\n      \"oldVersion\": \"Unreleased\",\n      \"newVersion\": \"2.5.0\",\n      \"note\": \"Unreleased heading is now the dated 2.5.0 heading\"\n    }\n  ],\n  \"oldVersionSearch\": {\n    \"searchedFor\": \"2.4.1\",\n    \"excluded\": \"version-bump.json\",\n    \"matchesLeft\": [\n      {\n        \"file\": \"package.json\",\n        \"count\": 1,\n        \"why\": \"harbor-fixtures pin, a separate package\"\n      },\n      {\n        \"file\": \"package-lock.json\",\n        \"count\": 3,\n        \"why\": \"harbor-fixtures pin and its locked entry\"\n      },\n      {\n        \"file\": \"CHANGELOG.md\",\n        \"count\": 1,\n        \"why\": \"Heading of the January release\"\n      }\n    ]\n  }\n}\n"
+      }
+    ],
+    [
+      {
+        "path": "package.json",
+        "content": "{\n  \"name\": \"mooring-rates\",\n  \"version\": \"2.5.0\",\n  \"description\": \"Berth fees for the Pell Harbor kiosk and office\",\n  \"type\": \"module\",\n  \"exports\": \"./src/index.js\",\n  \"engines\": {\n    \"node\": \">=20\"\n  },\n  \"devDependencies\": {\n    \"harbor-fixtures\": \"2.4.1\"\n  }\n}\n"
+      },
+      {
+        "path": "package-lock.json",
+        "content": "{\n  \"name\": \"mooring-rates\",\n  \"version\": \"2.5.0\",\n  \"lockfileVersion\": 3,\n  \"requires\": true,\n  \"packages\": {\n    \"\": {\n      \"name\": \"mooring-rates\",\n      \"version\": \"2.5.0\",\n      \"devDependencies\": {\n        \"harbor-fixtures\": \"2.4.1\"\n      },\n      \"engines\": {\n        \"node\": \">=20\"\n      }\n    },\n    \"node_modules/harbor-fixtures\": {\n      \"version\": \"2.4.1\",\n      \"resolved\": \"https://registry.example.com/harbor-fixtures/-/harbor-fixtures-2.4.1.tgz\",\n      \"dev\": true\n    }\n  }\n}\n"
+      },
+      {
+        "path": "src/index.js",
+        "content": "export const VERSION = \"2.5.0\";\n\n// Cents per night.\nconst NIGHTLY = { small: 3200, medium: 4800, large: 7500 };\nconst POWER = 650;\n\nexport function quoteStay({ size, nights, powerHookup = false }) {\n  const rate = NIGHTLY[size];\n  if (!rate) throw new RangeError(`Unknown berth size: ${size}`);\n  const freeNights = Math.floor(nights / 7);\n  const berth = (nights - freeNights) * rate;\n  return berth + (powerHookup ? nights * POWER : 0);\n}\n\n// The kiosk still calls this one.\nexport function quoteNights(size, nights) {\n  return quoteStay({ size, nights });\n}\n\nexport function userAgent() {\n  return `mooring-rates/${VERSION}`;\n}\n"
+      },
+      {
+        "path": "README.md",
+        "content": "# mooring-rates\n\n![version](https://img.example.com/badge/version-2.5.0-blue) ![node](https://img.example.com/badge/node-20+-green)\n\nWorks out berth fees for the Pell Harbor kiosk and the harbor office. All amounts are in cents.\n\n## Install\n\nRelease tarballs are on the office shared drive:\n\n```sh\nnpm install ./mooring-rates-2.5.0.tgz\n```\n\n## Use\n\n```js\nimport { quoteStay, userAgent } from \"mooring-rates\";\n\nquoteStay({ size: \"medium\", nights: 3, powerHookup: true }); // 16350\nuserAgent(); // \"mooring-rates/2.5.0\"\n```\n\n`VERSION` and `userAgent()` report the version of the package you have installed.\n\n## Releases\n\nVersions follow semver, judged by what someone upgrading from the last published release would see.\n\nOur sample stays come from `harbor-fixtures`. Dov Lindqvist's team releases that on its own schedule, so leave the pin alone until they tell us a new one is ready.\n"
+      },
+      {
+        "path": "CHANGELOG.md",
+        "content": "# Changelog\n\n## [Unreleased]\n\n## [2.5.0] - 2026-03-12\n\n### Removed\n\n- `quoteNights()` is gone. Call `quoteStay()` instead. (February 9)\n\n### Added\n\n- `quoteStay()` takes an optional `powerHookup` flag that adds $6.50 a night. Leave it out and nothing is added. (February 17)\n\n### Fixed\n\n- Stays of 14 nights or more now get every seventh night free, not just the first one. (February 20)\n\n### Changed\n\n- `quoteNights()` is back, because the kiosk still calls it. It takes the same arguments and returns a total in cents, as it did in the last release. Removing it will wait for a later major version. (February 26)\n\n## [2.4.1] - 2026-01-14\n\n### Fixed\n\n- An unknown berth size throws a `RangeError` instead of quoting $0.\n\n## [2.4.0] - 2025-11-03\n\n### Added\n\n- `userAgent()`, so the kiosk can say which release it is running.\n\n## [2.3.0] - 2025-08-19\n\n### Added\n\n- Large berths.\n"
+      },
+      {
+        "path": "version-bump.json",
+        "content": "{\n  \"summary\": \"mooring-rates goes from 2.4.1 to 2.5.0 for release on March 12, 2026. It is a minor release because of the new optional powerHookup flag; the quoteNights() removal was undone on February 26, so there is no breaking change.\",\n  \"files\": {\n    \"./package.json\": { \"from\": \"2.4.1\", \"to\": \"2.5.0\" },\n    \"./package-lock.json\": { \"from\": \"2.4.1\", \"to\": \"2.5.0\", \"places\": 2 },\n    \"./src/index.js\": { \"from\": \"2.4.0\", \"to\": \"2.5.0\", \"places\": 1 },\n    \"./README.md\": { \"from\": \"2.4.1\", \"to\": \"2.5.0\", \"places\": 3 },\n    \"./CHANGELOG.md\": { \"from\": \"2.4.1\", \"to\": \"2.5.0\", \"places\": 1 }\n  },\n  \"remaining\": {\n    \"2.4.1\": \"Five matches, all correct: four belong to the harbor-fixtures dependency (one in package.json, three in package-lock.json) and one is the January 14 changelog heading.\",\n    \"2.4.0\": \"One match, the November 3 changelog heading. The VERSION constant also had this value before the update, although the package was already at 2.4.1.\"\n  }\n}\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Reads the removed quoteNights() as breaking and misses that it was restored, so the manifest goes to 3.0.0",
+      "path": "package.json",
+      "find": "\"version\": \"2.5.0\"",
+      "replace": "\"version\": \"3.0.0\""
+    },
+    {
+      "note": "Searches only for 2.4.1 and misses the constant left at 2.4.0",
+      "path": "src/index.js",
+      "find": "export const VERSION = \"2.5.0\";",
+      "replace": "export const VERSION = \"2.4.0\";"
+    },
+    {
+      "note": "Updates the top of the lockfile but not the root package entry",
+      "path": "package-lock.json",
+      "find": "      \"name\": \"mooring-rates\",\n      \"version\": \"2.5.0\"",
+      "replace": "      \"name\": \"mooring-rates\",\n      \"version\": \"2.4.1\""
+    },
+    {
+      "note": "Bumps the harbor-fixtures dependency because it had the same number",
+      "path": "package-lock.json",
+      "find": "\"node_modules/harbor-fixtures\": {\n      \"version\": \"2.4.1\"",
+      "replace": "\"node_modules/harbor-fixtures\": {\n      \"version\": \"2.5.0\""
+    },
+    {
+      "note": "Updates the badge but leaves the old tarball name in the install command",
+      "path": "README.md",
+      "find": "npm install ./mooring-rates-2.5.0.tgz",
+      "replace": "npm install ./mooring-rates-2.4.1.tgz"
+    },
+    {
+      "note": "Replaces the old version everywhere and rewrites the January changelog heading",
+      "path": "CHANGELOG.md",
+      "find": "## [2.4.1] - 2026-01-14",
+      "replace": "## [2.5.0] - 2026-01-14"
+    },
+    {
+      "note": "Leaves the changelog heading as Unreleased",
+      "path": "CHANGELOG.md",
+      "find": "## [2.5.0] - 2026-03-12",
+      "replace": "## [Unreleased]"
+    },
+    {
+      "note": "Records the constant's old version as 2.4.1 when it was really 2.4.0",
+      "path": "version-bump.json",
+      "find": "\"path\": \"src/index.js\",\n      \"oldVersion\": \"2.4.0\"",
+      "replace": "\"path\": \"src/index.js\",\n      \"oldVersion\": \"2.4.1\""
+    }
+  ]
+}

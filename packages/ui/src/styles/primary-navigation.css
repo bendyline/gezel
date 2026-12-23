@@ -58,13 +58,6 @@
   transform: translateX(-2px);
 }
 
-/* The meester's name rides along the Home label, muted so "Home" keeps
-   the weight and a long name truncates as prose, not punctuation. */
-.app-sidebar-home-meester {
-  color: var(--text-muted);
-  font-weight: 400;
-}
-
 .app-sidebar-item-label {
   flex: 1;
   min-width: 0;
@@ -298,4 +291,5 @@
 .primary-navigation-touch .app-sidebar-add:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+  box-shadow: none;
 }

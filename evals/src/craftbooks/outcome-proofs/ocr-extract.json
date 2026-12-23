@@ -1,0 +1,68 @@
+{
+  "craftbookId": "ocr-extract",
+  "version": "1.0.6",
+  "answers": [
+    [
+      {
+        "path": "out/extracted-text.md",
+        "content": "# Alder Creek Community Garden: scanned papers\n\n## scan-001.svg\n\n**Fennimore Feed & Supply**\n\nReceipt No. 4471\n04/12/1998\n\nSold to: Alder Creek Garden\n\n| Item | Qty | Each | Amount |\n|---|---|---|---|\n| Cedar stakes | 24 | 1.15 | 27.60 |\n| Cattle panel | 3 | 18.50 | 55.50 |\n| Garden lime, 40 lb | 6 | 3.85 | 23.10 |\n| Hose washers | 10 | 0.12 | 1.20 |\n| Seed catalog | 1 | | N/C |\n| Subtotal | | | 107.40 |\n| Sales tax 5% | | | 5.37 |\n| Total | | | 112.77 |\n\nPaid cash\n\nReturns within 30 days with this receipt.\n\n## scan-002.svg\n\n**The Alder Creek Trowel**\n\nSpring 1999\n\n### Water Days\n\nWater is on from April 10. Odd-numbered plots water on Tuesday and Friday. Even-numbered plots water on Wednesday and Saturday. Coil the hose when done.\n\n### New Faces\n\nMarian Holt has taken plot 7 and will grow dahlias. Marion Hault, in plot 17, is our new tool shed keeper. Ask Marion for a shed key. The shed closes at dusk.\n\n## scan-003.svg\n\nCommittee meeting, Oct. 6, 1998\n\nPresent: R. Quill, T. Osei, Dorothy Penn\n\nPlot fee for 1999 set at $22 [crossed out: $18] a plot, due March 1.\n\nFence repair: call Lew Tandy, 555-01[illegible] by Friday.\n\nShed key returned by [illegible] on Oct. 2.\n\nNext meeting Nov. 3 at the library.\n\n## scan-004.svg\n\nThis page has no text. It is lined paper with two faint stains.\n"
+      }
+    ],
+    [
+      {
+        "path": "out/extracted-text.md",
+        "content": "# Garden box transcriptions\n\nFour scans, in file name order. Stained spots are marked [illegible].\n\n---\n\n## 1. source/scans/scan-001.svg\n\nFennimore Feed & Supply  \nReceipt No. 4471  \n04/12/1998  \nSold to: Alder Creek Garden\n\nItems:\n\n- Cedar stakes: Qty 24, Each 1.15, Amount 27.60\n- Cattle panel: Qty 3, Each 18.50, Amount 55.50\n- Garden lime, 40 lb: Qty 6, Each 3.85, Amount 23.10\n- Hose washers: Qty 10, Each 0.12, Amount 1.20\n- Seed catalog: Qty 1, Each (left empty on the receipt), Amount N/C\n\nSubtotal: 107.40  \nSales tax 5%: 5.37  \nTotal: 112.77\n\nPaid cash\n\nReturns within 30 days with this receipt.\n\n---\n\n## 2. source/scans/scan-002.svg\n\nThe Alder Creek Trowel  \nSpring 1999\n\n**Water Days** (left column)\n\nWater is on from April 10.  \nOdd-numbered plots water  \non Tuesday and Friday.  \nEven-numbered plots water  \non Wednesday and Saturday.  \nCoil the hose when done.\n\n**New Faces** (right column)\n\nMarian Holt has taken plot 7  \nand will grow dahlias.  \nMarion Hault, in plot 17, is  \nour new tool shed keeper.  \nAsk Marion for a shed key.  \nThe shed closes at dusk.\n\n---\n\n## 3. source/scans/scan-003.svg\n\n*Handwritten*\n\nCommittee meeting, Oct. 6, 1998  \nPresent: R. Quill, T. Osei, Dorothy Penn  \nPlot fee for 1999 set at **$22** [crossed out: $18]  \na plot, due March 1.  \nFence repair: call Lew Tandy, 555-01 [illegible] by Friday.  \nShed key returned by **[illegible]** on Oct. 2.  \nNext meeting Nov. 3 at the library.\n\n---\n\n## 4. source/scans/scan-004.svg\n\n(Blank sheet, nothing written on it.)\n"
+      }
+    ]
+  ],
+  "mistakes": [
+    {
+      "note": "Puts the next row's amount against the garden lime",
+      "path": "out/extracted-text.md",
+      "find": "| 6 | 3.85 | 23.10 |",
+      "replace": "| 6 | 3.85 | 1.20 |"
+    },
+    {
+      "note": "Misses the blank Each cell and shifts N/C one column left",
+      "path": "out/extracted-text.md",
+      "find": "| Seed catalog | 1 | | N/C |",
+      "replace": "| Seed catalog | 1 | N/C | |"
+    },
+    {
+      "note": "Reads the newsletter across both columns",
+      "path": "out/extracted-text.md",
+      "find": "Even-numbered plots water on Wednesday and Saturday.",
+      "replace": "Even-numbered plots water our new tool shed keeper. on Wednesday and Saturday."
+    },
+    {
+      "note": "Merges two similar names into one person",
+      "path": "out/extracted-text.md",
+      "find": "Marion Hault, in plot 17",
+      "replace": "Marian Holt, in plot 17"
+    },
+    {
+      "note": "Gives the crossed-out fee and misses the correction",
+      "path": "out/extracted-text.md",
+      "find": "$22 [crossed out: $18]",
+      "replace": "$18"
+    },
+    {
+      "note": "Invents the stained phone digits",
+      "path": "out/extracted-text.md",
+      "find": "555-01[illegible]",
+      "replace": "555-0142"
+    },
+    {
+      "note": "Guesses the name hidden by the stain",
+      "path": "out/extracted-text.md",
+      "find": "returned by [illegible] on Oct. 2.",
+      "replace": "returned by T. Osei on Oct. 2."
+    },
+    {
+      "note": "Skips the blank page without saying so",
+      "path": "out/extracted-text.md",
+      "find": "## scan-004.svg\n\nThis page has no text. It is lined paper with two faint stains.\n",
+      "replace": ""
+    }
+  ]
+}

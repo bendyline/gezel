@@ -16,6 +16,7 @@ const CHAT_CODED_WRITE_TOOLS: ReadonlySet<string> = new Set([
   'apply_patch',
   'insert_at_marker',
   'write_artifact',
+  'replace_in_artifact',
 ]);
 
 /**

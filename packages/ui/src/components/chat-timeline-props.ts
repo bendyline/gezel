@@ -96,8 +96,8 @@ export interface ChatTimelineViewProps {
   hideScheduledRuns?: boolean;
   /**
    * What in this conversation is waiting on the person: a failed turn whose
-   * card is showing, and when the latest reply arrived. Home keeps its
-   * greeting band out of the way while either needs them.
+   * card is showing, and when the latest reply arrived. Home comes back to
+   * its Chat tab when either needs them.
    */
   onAttentionChange?: (attention: { failedTurn: boolean; latestReplyAt: string | null }) => void;
   /**

@@ -669,6 +669,9 @@ importers:
       '@bendyline/gezel-client':
         specifier: workspace:*
         version: link:../client
+      '@bendyline/gezel-script-runtime':
+        specifier: workspace:*
+        version: link:../script-runtime
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(supports-color@8.1.1)(zod@4.6.7(patch_hash=ef5de5bf46fa98636fcccbe6d16124792588ae4facb62a1974692340403b2b9b))
@@ -837,6 +840,9 @@ importers:
       '@bendyline/gezel-sdk':
         specifier: workspace:*
         version: link:../sdk
+      '@sqlite.org/sqlite-wasm':
+        specifier: 3.53.4-build2
+        version: 3.53.4-build2
       quickjs-emscripten:
         specifier: 0.32.0
         version: 0.32.0

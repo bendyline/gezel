@@ -266,7 +266,7 @@ const CLAIM_RULES: ReadonlyArray<ClaimRule> = [
         String.raw`)`,
       'i',
     ),
-    requiredTools: ['write_file', 'write_artifact', 'append_to_file'],
+    requiredTools: ['write_file', 'write_artifact', 'append_to_file', 'replace_in_artifact'],
     claim: 'wrote a file',
     nudge:
       'You told the user you wrote a file, but you did not call `write_file`, `write_artifact`, or `append_to_file` this turn. ' +

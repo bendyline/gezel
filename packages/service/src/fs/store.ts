@@ -479,7 +479,15 @@ export class Store {
   }
   writeConfig(config: Partial<Record<keyof GezelConfig, unknown>>): Promise<GezelConfig> {
     return this.config.writeConfig(config).then(async (saved) => {
-      if (['meesterGezelId', 'themePref', 'sidebarSide'].some((key) => key in config)) {
+      // Everything `StartupHomeCache.refresh` reads from the config.
+      const shown = [
+        'meesterGezelId',
+        'themePref',
+        'sidebarSide',
+        'showPoppetjes',
+        'roleBasedNameOnlyMode',
+      ];
+      if (shown.some((key) => key in config)) {
         await this.refreshStartupHome().catch(() => {});
       }
       return saved;
