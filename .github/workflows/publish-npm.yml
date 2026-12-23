@@ -12,7 +12,7 @@
 # Each published package must have a trusted publisher registered pointing at:
 #
 #     repository: bendyline/gezel
-#     workflow:   .github/workflows/publish-npm.yml
+#     workflow:   publish-npm.yml   (npm wants the bare filename, not the path)
 #
 # with NO GitHub Environment (this job configures none, so the trusted
 # publisher must not require one either).
@@ -299,9 +299,6 @@ jobs:
       # and cut git tags named literally `sharp@x.y.z` / `phonemizer@x.y.z` —
       # they occupy those dependency slots for Transformers.js and kokoro-js
       # and are not gezel release lines.
-      #
-      # packages/sandbox (ADR 0048) is ignored until its first npm release:
-      # trusted publishing needs the package bootstrapped on npm by hand first.
       - name: Version and tag
         id: release
         env:
@@ -309,7 +306,7 @@ jobs:
           GEZEL_RELEASE_DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
         run: |
           set -euo pipefail
-          args=(--ignore-packages=packages/ui,packages/mobile,packages/eval-viewer,packages/sharp-compat,packages/phonemizer-compat,packages/ml-runtime,packages/libreoffice-extension,packages/sandbox,evals)
+          args=(--ignore-packages=packages/ui,packages/mobile,packages/eval-viewer,packages/sharp-compat,packages/phonemizer-compat,packages/ml-runtime,packages/libreoffice-extension,evals)
           if [[ "$GEZEL_RELEASE_DRY_RUN" == "1" ]]; then
             args+=(--dry-run)
           fi
