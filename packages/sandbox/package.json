@@ -1,6 +1,6 @@
 {
   "name": "@bendyline/gezel-sandbox",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Run any program in the operating system's sandbox: it reads only what it is given, writes to one folder, reaches no network and starts no other program, within limits of time, memory and output.",
   "license": "MIT",
   "keywords": ["sandbox", "seatbelt", "landlock", "security", "scanner"],
