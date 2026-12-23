@@ -1591,6 +1591,83 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     expect(toolCalls).toEqual(['write_file', 'append_to_file']);
   });
 
+  describe('a reply that writes several files, one of them refused', () => {
+    const REFUSED = 'ERROR: src/store.ts: syntax error at line 10. THE FILE WAS NOT WRITTEN.';
+
+    /** Each entry is one model reply: the paths it writes, or its text. */
+    async function run(
+      replies: Array<string[] | string>,
+      refuse: (path: string, nth: number) => boolean,
+    ) {
+      const requests: Array<{ messages: unknown[] }> = [];
+      const writes: string[] = [];
+      globalThis.fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        requests.push(JSON.parse(String(init?.body)));
+        const reply = replies[requests.length - 1] ?? 'Nothing left to do.';
+        const delta =
+          typeof reply === 'string'
+            ? { content: reply }
+            : {
+                tool_calls: reply.map((path, index) => ({
+                  index,
+                  id: `call_${requests.length}_${index}`,
+                  type: 'function',
+                  function: {
+                    name: 'write_file',
+                    arguments: JSON.stringify({ path, content: 'export const a = 1;' }),
+                  },
+                })),
+              };
+        return sseResponse([
+          { choices: [{ index: 0, delta }] },
+          {
+            choices: [
+              { index: 0, finish_reason: typeof reply === 'string' ? 'stop' : 'tool_calls' },
+            ],
+          },
+          '[DONE]',
+        ]);
+      }) as typeof fetch;
+      const provider = new ExternalLlamaServer({ baseUrl: 'http://llama.test' });
+      const session = await provider.createSession({ systemMessage: 'sys', model: 'm' });
+      (session as unknown as { deps: { bridges: unknown } }).deps.bridges = {
+        isEmpty: () => false,
+        getOpenAITools: () => [
+          { name: 'write_file', description: 'Write a file.', parameters: { type: 'object' } },
+        ],
+        hasTool: (name: string) => name === 'write_file',
+        callTool: async (_name: string, args: { path: string }) => {
+          writes.push(args.path);
+          const nth = writes.filter((path) => path === args.path).length;
+          return refuse(args.path, nth) ? REFUSED : `Wrote ${args.path}`;
+        },
+      };
+      const answer = await session.sendAndWait(
+        'First step: create the types and store modules from scratch using write_file.',
+      );
+      return { answer, requests, writes };
+    }
+
+    it('shows the model the refusal and waits for the file', async () => {
+      const { answer, requests, writes } = await run(
+        [['src/types.ts', 'src/store.ts'], ['src/store.ts']],
+        (path, nth) => path === 'src/store.ts' && nth === 1,
+      );
+      expect(JSON.stringify(requests[1]?.messages)).toContain('THE FILE WAS NOT WRITTEN');
+      expect(writes).toEqual(['src/types.ts', 'src/store.ts', 'src/store.ts']);
+      expect(answer).toBe('I wrote `src/types.ts`, `src/store.ts` to the workspace.');
+    });
+
+    it('says which file is missing when the model answers instead of retrying', async () => {
+      const { answer, requests } = await run(
+        [['src/types.ts', 'src/store.ts'], 'I could not get src/store.ts to parse.'],
+        (path) => path === 'src/store.ts',
+      );
+      expect(requests).toHaveLength(2);
+      expect(answer).toContain('I could not get src/store.ts to parse.');
+    });
+  });
+
   it('steers a cap-truncated rejected write to incremental edits (ds4 repaired-call shape)', async () => {
     // The Rambo re-skin incident: ds4-server salvages a write_file cut off
     // at the generation cap ("repaired unterminated tool call"), the MCP

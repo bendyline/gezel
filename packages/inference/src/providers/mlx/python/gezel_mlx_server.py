@@ -319,19 +319,8 @@ def omlx_messages(messages: List[ChatMessageReq], accepts_images: bool) -> list:
 
 # ───────── Prompt ─────────
 
-class Prepared:
-    def __init__(self, messages: list, prompt: str, ids: list, is_partial: bool,
-                 tools: Optional[list], template_kwargs: Optional[dict]) -> None:
-        self.messages = messages
-        self.prompt = prompt
-        self.ids = ids
-        self.is_partial = is_partial
-        self.tools = tools
-        self.template_kwargs = template_kwargs
-
-
 def prepare(engine: Any, messages: List[ChatMessageReq], tools: Optional[list],
-            template_kwargs: Optional[dict]) -> Prepared:
+            template_kwargs: Optional[dict]) -> protocol.Prepared:
     """Render and tokenize the prompt the way oMLX's own handler does."""
     from omlx.api.utils import (
         detect_and_strip_partial,
@@ -363,7 +352,7 @@ def prepare(engine: Any, messages: List[ChatMessageReq], tools: Optional[list],
     tried: set = set()
     while True:
         try:
-            prompt, ids = engine.prepare_chat_prompt(extracted, tools, template_kwargs, is_partial)
+            rendered = engine.prepare_chat_prompt(extracted, tools, template_kwargs, is_partial)
             break
         except Exception as exc:
             # Templates disagree on shapes oMLX normalizes one way. Each repair
@@ -374,7 +363,7 @@ def prepare(engine: Any, messages: List[ChatMessageReq], tools: Optional[list],
             tried.add(repair)
             log.info("template refused the prompt (%s); retrying with %s", exc, repair)
             extracted = retry
-    return Prepared(extracted, prompt, list(ids), is_partial, tools, template_kwargs)
+    return protocol.Prepared(extracted, rendered, is_partial, tools, template_kwargs)
 
 
 # ───────── Structured output ─────────
@@ -384,7 +373,7 @@ class ResponseFormatError(ValueError):
     pass
 
 
-def compile_response_format(engine: Any, response_format: dict, prepared: Prepared) -> Any:
+def compile_response_format(engine: Any, response_format: dict, prepared: protocol.Prepared) -> Any:
     """An xgrammar grammar for `response_format`, deferred past reasoning.
 
     Borrowed from oMLX's handler, which wraps the schema in xgrammar's
@@ -562,7 +551,7 @@ def with_format_note(messages: List[ChatMessageReq], response_format: Optional[d
     return out
 
 
-async def _admit(req: ChatRequest) -> tuple[Any, Prepared, Dict[str, Any]]:
+async def _admit(req: ChatRequest) -> tuple[Any, protocol.Prepared, Dict[str, Any]]:
     if HOST is None or HOST.engine is None:
         raise HTTPException(status_code=503, detail="Model is still loading")
     engine = HOST.engine
@@ -595,18 +584,6 @@ async def _admit(req: ChatRequest) -> tuple[Any, Prepared, Dict[str, Any]]:
     return engine, prepared, kwargs
 
 
-def _stream_kwargs(prepared: Prepared, kwargs: Dict[str, Any], request_id: str) -> Dict[str, Any]:
-    out = dict(kwargs)
-    out["_request_id"] = request_id
-    out["_prepared_prompt"] = (prepared.prompt, prepared.ids)
-    out["is_partial"] = prepared.is_partial
-    if prepared.tools:
-        out["tools"] = prepared.tools
-    if prepared.template_kwargs:
-        out["chat_template_kwargs"] = prepared.template_kwargs
-    return out
-
-
 def _log_reuse(cache_id: str, usage: protocol.Usage) -> None:
     prefilled = max(0, usage.prompt_tokens - usage.cached_tokens)
     print(f"[cache] reuse cache_id={cache_id} cached_tokens={usage.cached_tokens} "
@@ -622,7 +599,7 @@ def _prefill_progress(request_id: str) -> Optional[dict]:
 FLIGHTS = flights.FlightBook(progress=_prefill_progress)
 
 
-async def run_generation(engine: Any, prepared: Prepared, kwargs: Dict[str, Any],
+async def run_generation(engine: Any, prepared: protocol.Prepared, kwargs: Dict[str, Any],
                          request_id: str, cache_id: str, background: bool,
                          usage: protocol.Usage) -> AsyncIterator[Any]:
     """oMLX outputs for one request, with queue lines while it waits.
@@ -646,7 +623,7 @@ async def run_generation(engine: Any, prepared: Prepared, kwargs: Dict[str, Any]
         omlx_runtime.forget_request(engine_id)
 
     def submit(engine_id: str) -> AsyncIterator[Any]:
-        return engine.stream_chat(prepared.messages, **_stream_kwargs(prepared, kwargs, engine_id))
+        return engine.stream_chat(prepared.messages, **prepared.stream_kwargs(kwargs, engine_id))
 
     async for output in FLIGHTS.run(engine, request_id, cache_id, background, submit,
                                     on_submit=on_submit, on_settle=on_settle):

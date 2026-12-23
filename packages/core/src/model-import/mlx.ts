@@ -10,7 +10,11 @@
  * for code is reported so the review refuses it.
  */
 
-import { MLX_MODEL_TYPES, MLX_MODEL_TYPE_ALIASES } from '../native/mlx-model-support.js';
+import {
+  MLX_MODEL_TYPES,
+  MLX_MODEL_TYPE_ALIASES,
+  OMLX_MODEL_TYPES,
+} from '../native/mlx-model-support.js';
 import type { HubRepoFile } from './gguf-files.js';
 
 /** The data files an MLX model directory holds, by basename. */
@@ -153,7 +157,7 @@ export function mlxConfigFacts(input: {
   };
 }
 
-const SUPPORTED_MLX_TYPES = new Set(MLX_MODEL_TYPES);
+const SUPPORTED_MLX_TYPES = new Set([...MLX_MODEL_TYPES, ...OMLX_MODEL_TYPES]);
 
 export function isSupportedMlxModelType(modelType: string): boolean {
   return SUPPORTED_MLX_TYPES.has(MLX_MODEL_TYPE_ALIASES[modelType] ?? modelType);

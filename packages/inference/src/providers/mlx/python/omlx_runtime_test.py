@@ -9,7 +9,7 @@ import sys
 import tempfile
 from collections import deque
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -68,6 +68,32 @@ def test_background_marks_are_forgotten():
     assert not omlx_runtime._is_background("r1")
     omlx_runtime.mark_background("r2", False)
     assert not omlx_runtime._is_background("r2")
+
+
+def test_omlx_code_pins_are_closed():
+    table = {"5c39": "someone/model/tokenization.py"}
+    patches = ModuleType("omlx.patches")
+    patches.trusted_remote_code = SimpleNamespace(TRUSTED_REMOTE_CODE=table)
+    fakes = {"omlx": ModuleType("omlx"), "omlx.patches": patches}
+    saved = {name: sys.modules.get(name) for name in fakes}
+    sys.modules.update(fakes)
+    try:
+        # Emptied in place: oMLX's loader reads this same dict.
+        omlx_runtime.close_omlx_code_pins()
+        assert table == {}
+        del patches.trusted_remote_code
+        try:
+            omlx_runtime.close_omlx_code_pins()
+        except ImportError:
+            pass
+        else:
+            raise AssertionError("a missing table must stop the engine")
+    finally:
+        for name, module in saved.items():
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
 
 
 def test_view_stamp_tracks_both_folders():

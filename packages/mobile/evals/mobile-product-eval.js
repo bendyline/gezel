@@ -15,6 +15,8 @@
     'gated-task',
     'interruption',
   ];
+  /** Run only when named with `--scenarios`, so the standard set stays comparable. */
+  const optInScenarios = ['figures-total', 'figures-query', 'figures-report'];
   const canonicalCoreCoverage = [
     ['tictactoe', 'HTML game runtime and browser gameplay grader'],
     ['petshop', 'Real native image generation engine and generate_image tool'],
@@ -279,6 +281,67 @@
     await idle(trial);
     return api(`/api/sessions/${session.id}`);
   }
+  const octoberExpenses =
+    'date,category,item,amount\n2026-10-01,parts,Lamp sockets,48.35\n2026-10-02,room,Maple Hall evening,65.00\n2026-10-03,parts,Fuses,12.79\n2026-10-05,coffee,Beans and milk,23.46\n2026-10-07,parts,Toaster element,31.18\n2026-10-08,room,Maple Hall evening,65.00\n2026-10-09,tools,Soldering tips,27.95\n2026-10-10,coffee,Biscuits,9.88\n2026-10-12,parts,Bike cables,54.27\n2026-10-14,room,Maple Hall evening,65.00\n2026-10-15,parts,Zips and thread,18.64\n2026-10-17,coffee,Beans and milk,24.13\n2026-10-19,tools,Multimeter leads,16.49\n2026-10-21,room,Maple Hall evening,65.00\n2026-10-22,parts,Radio valves,77.36\n2026-10-24,coffee,Soup for volunteers,41.72\n2026-10-26,parts,Kettle switch,14.85\n2026-10-28,tools,Screwdriver set,38.90\n';
+  const replyText = (session) =>
+    [...session.messages].reverse().find((m) => m.role === 'assistant')?.content || '';
+  const saysAmount = (text, amount) =>
+    new RegExp(`(?<![\\d.])${amount.replace(/0$/, '0?').replace('.', '\\.')}(?!\\d)`).test(
+      text.replace(/(\d),(?=\d{3}\b)/g, '$1'),
+    );
+  const workedOut = (t) => used(t, 'calculate') || used(t, 'run_sql');
+  /** Start the app's own compute worker as `calculate` and `run_sql` do, with no model. */
+  async function computeEngineCheck() {
+    const text = async (path) => (await fetch(path)).text();
+    const page = await text('./index.html');
+    const scripts = [...page.matchAll(/(?:src|href)="\.?\/?(assets\/[^"]+\.js)"/g)].map(
+      (m) => m[1],
+    );
+    let file;
+    for (const script of scripts) {
+      file = /compute-worker-[\w-]+\.js/.exec(await text(`./${script}`))?.[0];
+      if (file) break;
+    }
+    if (!file) return { passed: false, error: 'No compute worker in this build', scripts };
+    const csv = 'amount\n1200.10\n1156.89\n';
+    const job = (value) =>
+      new Promise((resolve) => {
+        const started = performance.now();
+        const worker = new Worker(`./assets/${file}`, { type: 'module' });
+        const finish = (result) => {
+          clearTimeout(timer);
+          worker.terminate();
+          resolve({ ms: Math.round(performance.now() - started), ...result });
+        };
+        const timer = setTimeout(() => finish({ error: 'No answer in 20 s' }), 20000);
+        worker.onerror = (event) => finish({ error: event.message || 'The worker did not start' });
+        worker.onmessage = ({ data }) => {
+          if (data.type === 'read') worker.postMessage({ type: 'answer', text: csv });
+          else if (data.type === 'done' || data.type === 'failed') finish(data);
+        };
+        worker.postMessage({ type: 'job', job: value });
+      });
+    const calculation = await job({
+      kind: 'calculate',
+      code: "readCsv('a.csv').reduce((sum, row) => sum + row.amount, 0)",
+      limits: { timeoutMs: 15000, memoryBytes: 32 * 1024 * 1024 },
+    });
+    const query = await job({
+      kind: 'sql',
+      request: {
+        load: [{ path: 'a.csv', text: csv }],
+        run: [{ text: 'SELECT sum(amount) FROM a' }],
+      },
+      limits: { memoryBytes: 64 * 1024 * 1024 },
+    });
+    return {
+      passed: [calculation, query].every(
+        (r) => r.result?.ok && r.result.output.includes('2356.99'),
+      ),
+      calculation,
+      query,
+    };
+  }
   const cases = {
     async 'text-artifact'(t) {
       await seed(
@@ -441,6 +504,56 @@
           t.scriptRuns.every((run) => run.status === 'ok' && run.calls?.length),
         t.scriptRuns,
       );
+    },
+    async 'figures-total'(t) {
+      t.computeEngine = await computeEngineCheck();
+      assertion(t, 'engines-run-on-this-device', t.computeEngine.passed, t.computeEngine);
+      await seed(t, 'expenses.csv', octoberExpenses);
+      const session = await send(
+        t,
+        'expenses.csv lists what the repair cafe spent in October. How much did we spend in total, and how much of that was on parts?',
+      );
+      const text = replyText(session);
+      assertion(t, 'right-total', saysAmount(text, '699.97'), text);
+      assertion(t, 'right-parts-total', saysAmount(text, '257.44'), text);
+      assertion(t, 'worked-out-not-guessed', workedOut(t), toolsIn(t.sessions));
+    },
+    async 'figures-query'(t) {
+      await seed(
+        t,
+        'sales.csv',
+        'shop,amount\n1,38.20\n2,51.75\n3,44.10\n1,29.95\n4,63.40\n2,18.35\n3,57.80\n1,72.15\n4,22.60\n2,49.90\n3,31.25\n4,40.05\n',
+      );
+      await seed(t, 'shops.csv', 'shop,city\n1,Utrecht\n2,Leiden\n3,Utrecht\n4,Leiden\n');
+      const session = await send(
+        t,
+        'sales.csv has a shop number and an amount on each line, and shops.csv says which city each shop is in. Use SQL to work out the total sales for each city, and tell me both totals.',
+      );
+      const text = replyText(session);
+      assertion(
+        t,
+        'right-city-totals',
+        saysAmount(text, '273.45') && saysAmount(text, '246.05'),
+        text,
+      );
+      assertion(t, 'query-ran', used(t, 'run_sql'), toolsIn(t.sessions));
+    },
+    async 'figures-report'(t) {
+      await seed(t, 'expenses.csv', octoberExpenses);
+      await send(
+        t,
+        'Read expenses.csv and write october.md in the project artifacts: the total for each category (parts, room, tools, coffee) and the total for the month.',
+      );
+      const text = (await read(t, 'artifacts', 'october.md')) || '';
+      const wrong = Object.entries({
+        parts: '257.44',
+        room: '260.00',
+        tools: '83.34',
+        coffee: '99.19',
+        month: '699.97',
+      }).filter(([, amount]) => !saysAmount(text, amount));
+      assertion(t, 'every-total-right', wrong.length === 0, { wrong, text });
+      assertion(t, 'worked-out-not-guessed', workedOut(t), toolsIn(t.sessions));
     },
     async 'crew-project-handoff'(t) {
       const teammate = await api('/api/gezels', 'POST', {
@@ -1626,6 +1739,8 @@
     run,
     verifyReopen,
     scenarios,
+    optInScenarios,
+    computeEngineCheck,
     prepareContracts,
     productMechanicsContracts,
     finishContracts,

@@ -185,10 +185,44 @@ def template_kwargs(request_kwargs: Optional[dict], override: Optional[str]) -> 
     return kwargs or None
 
 
+class Prepared:
+    """One request's rendered prompt, and what generation needs to reuse it.
+
+    `rendered` is whatever oMLX's `prepare_chat_prompt` returned, handed back
+    to it unchanged. Since 0.8.6 a vision engine returns its own types: two
+    fields for a text prompt it can generate from as is, three for one whose
+    images it still has to place. It tells them apart by type, so rebuilding
+    or unpacking the value breaks image requests. Only the first two fields,
+    the prompt text and its token ids, are read here.
+    """
+
+    def __init__(self, messages: List[dict], rendered: Any, is_partial: bool,
+                 tools: Optional[list], template_kwargs: Optional[dict]) -> None:
+        self.messages = messages
+        self.rendered = rendered
+        self.prompt: str = rendered[0]
+        self.ids: List[int] = list(rendered[1])
+        self.is_partial = is_partial
+        self.tools = tools
+        self.template_kwargs = template_kwargs
+
+    def stream_kwargs(self, kwargs: Dict[str, Any], request_id: str) -> Dict[str, Any]:
+        """`kwargs` for one `stream_chat` call that generates from this prompt."""
+        out = dict(kwargs)
+        out["_request_id"] = request_id
+        out["_prepared_prompt"] = self.rendered
+        out["is_partial"] = self.is_partial
+        if self.tools:
+            out["tools"] = self.tools
+        if self.template_kwargs:
+            out["chat_template_kwargs"] = self.template_kwargs
+        return out
+
+
 def restore_tool_call_types(messages: List[dict]) -> None:
     """Put back the `"type": "function"` oMLX's extractor drops from tool calls.
 
-    oMLX (0.8.4 and 0.8.5) reshapes an assistant turn's calls to `{id, function}`. Templates
+    oMLX (0.8.4 through 0.8.9) reshapes an assistant turn's calls to `{id, function}`. Templates
     that read `tool.type` (DeepSeek R1 distills) then fail to render any turn
     after a tool call: "'dict object' has no attribute 'type'".
     """

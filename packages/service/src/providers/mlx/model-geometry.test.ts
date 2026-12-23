@@ -136,6 +136,57 @@ describe('readMlxModelGeometry', () => {
     expect(perSlot).toBe(qsa + linear);
   });
 
+  it("prices Mistral 5's sparse attention layers and their indexer keys (real Nano shape)", () => {
+    const pattern = 'M-M-M*EMEMEM*EMEMEMEM*EMEMEMEM*EMEMEMEM*EMEMEMEM*EMEMEMEM*EMEMEM*EMEM-M-';
+    const layerTypes = [...pattern]
+      .filter((symbol) => symbol === 'M' || symbol === '*')
+      .map((symbol) => (symbol === '*' ? 'full_attention' : 'linear_attention'));
+    const geometry = readMlxModelGeometry(
+      writeConfig({
+        model_type: 'mistral_large5',
+        text_config: {
+          model_type: 'mistral_large5',
+          num_hidden_layers: 40,
+          num_key_value_heads: 1,
+          head_dim: 256,
+          index_head_dim: 128,
+          layer_types: layerTypes,
+        },
+      }),
+    );
+    expect(geometry).toMatchObject({ blockCount: 40, keyLength: 384, valueLength: 256 });
+    expect(geometry?.slidingWindowPattern?.filter((bounded) => !bounded)).toHaveLength(8);
+  });
+
+  describe('Nemotron-H 30B', () => {
+    const PATTERN = 'MEMEM*EMEMEM*EMEMEM*EMEMEM*EMEMEM*EMEMEMEM*EMEMEMEME';
+    const names: Record<string, string> = { M: 'mamba', E: 'moe', '*': 'attention' };
+    const base = {
+      model_type: 'nemotron_h',
+      num_hidden_layers: 52,
+      num_key_value_heads: 2,
+      head_dim: 128,
+    };
+
+    it.each([
+      ['Cascade 3: a pattern string', { ...base, hybrid_override_pattern: PATTERN }],
+      [
+        '3.5 Lightning: block names',
+        { ...base, layers_block_type: [...PATTERN].map((block) => names[block]) },
+      ],
+      [
+        '3 Nano Omni: nested under llm_config',
+        { llm_config: { ...base, hybrid_override_pattern: PATTERN } },
+      ],
+    ])('charges context to its six attention layers (%s)', (_name, config) => {
+      const geometry = readMlxModelGeometry(writeConfig(config))!;
+      expect(geometry.slidingWindowPattern?.filter((bounded) => !bounded)).toHaveLength(6);
+      const at = (ctx: number) => estimateExactPerSlotKvBytesF16(geometry, ctx)!;
+      expect((at(65_536) - at(8_192)) / (65_536 - 8_192)).toBe(6_144);
+      expect(at(0)).toBeLessThan(150 * 2 ** 20);
+    });
+  });
+
   it('prices the released Qwen4 MoE config like Flash Next (real Qwen4-35B-A3B shape)', () => {
     const layerTypes = Array.from({ length: 40 }, (_, i) =>
       (i + 1) % 4 === 0 ? 'full_attention' : 'linear_attention',

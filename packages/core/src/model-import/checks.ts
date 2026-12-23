@@ -11,7 +11,7 @@
 
 import type { ModelFitResult } from '../model-fit.js';
 import { LLAMA_CPP_GGUF_SUPPORT_TAG } from '../native/llama-cpp-gguf-support.js';
-import { MLX_VLM_SUPPORT_VERSION } from '../native/mlx-model-support.js';
+import { OMLX_SUPPORT_VERSION } from '../native/mlx-model-support.js';
 import type { ModelImportCheck, ModelImportCheckStatus } from '../schemas/model-import.js';
 import {
   type GgufHeaderFacts,
@@ -452,13 +452,13 @@ export function buildMlxImportChecks(evidence: MlxImportEvidence): ModelImportCh
               'architecture',
               'pass',
               'Engine support',
-              `mlx-vlm ${MLX_VLM_SUPPORT_VERSION} supports the "${type}" design.`,
+              `oMLX ${OMLX_SUPPORT_VERSION} supports the "${type}" design.`,
             )
           : check(
               'architecture',
               'fail',
               'Engine support',
-              `This model uses the "${type}" design, which the MLX engine in this version of Gezel (mlx-vlm ${MLX_VLM_SUPPORT_VERSION}) can't load. A later version of Gezel may.`,
+              `This model uses the "${type}" design, which the MLX engine in this version of Gezel (oMLX ${OMLX_SUPPORT_VERSION}) can't load. A later version of Gezel may.`,
             ),
     );
     const template = {

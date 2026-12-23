@@ -1892,6 +1892,8 @@ export const schemaMigrationScenario: EvalScenario = {
           );
         }
       }
+    } else {
+      failures.push('src/migrate.ts not present yet');
     }
 
     const testDiagnostics = evaluateSchemaMigrationTests(testFile);

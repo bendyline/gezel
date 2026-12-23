@@ -137,6 +137,7 @@ import {
 } from './local-tool-call-salvage.js';
 import {
   ConstrainedWriteRecovery,
+  FileWriteOutcomes,
   LOCAL_TURN_LIMITS,
   LocalTurnPolicy,
   compactLocalTurn,
@@ -194,8 +195,8 @@ import {
 import {
   type RequiredInput,
   opensOnlyRequiredInputs,
-  promptReadInputs,
   requiredInputsRead,
+  turnRequiredInputs,
   unreadRequiredInputs,
 } from './required-input-reads.js';
 import { appendRoundText } from './round-text.js';
@@ -1550,13 +1551,6 @@ export function hasSalvageableImmediateStructuredWriteArgs(rawArguments: string)
   return /<\/html>\s*$/i.test(args.content) && looksLikeLooseSingleFileHtml(args.content);
 }
 
-function immediateFileWriteClosing(paths: string[]): string {
-  const unique = [...new Set(paths.filter((path) => path.trim().length > 0))];
-  if (unique.length === 0) return 'I wrote the requested file to the workspace.';
-  if (unique.length === 1) return `I wrote \`${unique[0]}\` to the workspace.`;
-  return `I wrote ${unique.map((path) => `\`${path}\``).join(', ')} to the workspace.`;
-}
-
 export function isRecoverableImmediateFileWriteError(output: string): boolean {
   return (
     output.startsWith('ERROR:') &&
@@ -2710,14 +2704,16 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     let scenarioRepairNoMutationNudges = 0;
     let scenarioRepairReadOnlyCalls = 0;
     const requiredInputReads: RequiredInput[] = [];
-    const requiredInputs = [
-      ...(this.deps.activeCraftbookStep?.requiredInputs ?? []),
-      ...promptReadInputs(prompt),
-    ];
+    const requiredInputs = turnRequiredInputs(
+      this.deps.activeCraftbookStep?.requiredInputs,
+      prompt,
+      opts?.fileTurnIntent,
+    );
     let requiredInputHoldLogged = false;
     // A grounding refusal takes precedence over file-only recovery. Otherwise
     // the next request cannot call the research tool the write guard requires.
     const writeRecovery = new ConstrainedWriteRecovery();
+    const fileWrites = new FileWriteOutcomes();
     const prerequisiteRepairReadPaths =
       opts?.fileTurnIntent?.kind === 'repair-file' && opts.fileTurnIntent.readPaths
         ? opts.fileTurnIntent.readPaths.map(normalizeWorkspacePathForCompare)
@@ -4205,6 +4201,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               immediateFileWriteTurn &&
               !askedQuestionThisTurn
             ) {
+              if (fileWrites.anyLanded) {
+                const closingText = fileWrites.closing();
+                this.pushMessage({ role: 'assistant', content: closingText });
+                return closingText;
+              }
               pushImmediateFileWriteNoMutationCorrective();
               continue;
             }
@@ -5978,7 +5979,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           this.pushMessage({ role: 'user', content: nudge });
           continue;
         }
-        if (toolCalls.length === 0 && immediateFileWriteTurn && !askedQuestionThisTurn) {
+        if (
+          toolCalls.length === 0 &&
+          immediateFileWriteTurn &&
+          !fileWrites.anyLanded &&
+          !askedQuestionThisTurn
+        ) {
           pushImmediateFileWriteNoMutationCorrective();
           continue;
         }
@@ -6339,6 +6345,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           const truncatedWriteCall = truncatedCallIds.has(call.id) || failedWriteHitOutputLimit;
           if ((immediateFileWriteTurn || writeContinuationActive) && writeShapedCall) {
             const path = typeof args.path === 'string' ? args.path : '';
+            // A turn held to one file refuses every other path on purpose.
+            if (
+              immediateFileWriteTarget === null ||
+              normalizeWorkspacePathForCompare(path) ===
+                normalizeWorkspacePathForCompare(immediateFileWriteTarget)
+            )
+              fileWrites.record(path, !output.startsWith('ERROR:'));
             if (!output.startsWith('ERROR:')) {
               immediateFileWritePaths.push(path);
             } else if (recoverableImmediateWriteError || failedWriteHitOutputLimit) {
@@ -6825,7 +6838,17 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           immediateFileWritePaths.length > 0 &&
           !writeRecovery.active
         ) {
-          const closingText = immediateFileWriteClosing(immediateFileWritePaths);
+          if (
+            fileWrites.missing.length > 0 &&
+            !abortDueToFailureLoop &&
+            this.turnPolicy.retry('refusedWrites')
+          ) {
+            log.info(
+              `[llama-cpp] immediate-write: keeping the turn open for refused files paths=${fileWrites.missing.join(',')}`,
+            );
+            continue;
+          }
+          const closingText = fileWrites.closing();
           this.pushMessage({ role: 'assistant', content: closingText });
           this.lastTurnBail = 'immediate-write';
           fullText = fullText ? `${fullText}\n${closingText}` : closingText;

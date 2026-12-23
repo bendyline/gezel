@@ -316,6 +316,15 @@ function lastMisclosedStringBoundary(rest: string): { start: number; end: number
   return null;
 }
 
+/** What a one-letter JSON escape stands for, where it isn't the letter itself. */
+const JSON_ESCAPES: Readonly<Record<string, string>> = {
+  n: '\n',
+  t: '\t',
+  r: '\r',
+  b: '\b',
+  f: '\f',
+};
+
 /**
  * Char-by-char parser for Gemma 4's native tool-call argument format.
  * Public types this file already imports.
@@ -441,7 +450,13 @@ class GemmaNativeBodyParser {
       const ch = this.text[this.pos]!;
       if (ch === '\\' && this.pos + 1 < this.text.length) {
         const next = this.text[this.pos + 1]!;
-        out += next === 'n' ? '\n' : next === 't' ? '\t' : next === 'r' ? '\r' : next;
+        const code = next === 'u' ? this.text.slice(this.pos + 2, this.pos + 6) : '';
+        if (/^[0-9a-fA-F]{4}$/.test(code)) {
+          out += String.fromCharCode(Number.parseInt(code, 16));
+          this.pos += 6;
+          continue;
+        }
+        out += JSON_ESCAPES[next] ?? next;
         this.pos += 2;
         continue;
       }
@@ -548,6 +563,12 @@ export function parseGemmaToolCall(
   body: string,
   knownToolNames: ReadonlySet<string>,
 ): ParsedGemmaToolCall | null {
+  const asSent = body.match(/^\s*(?:call\s*:\s*)?([a-zA-Z_][a-zA-Z0-9_-]*)\s*(\{[\s\S]*\})\s*$/);
+  if (asSent) {
+    const args = parseJsonObject(asSent[2]!);
+    const name = args && resolveToolNameAlias(asSent[1]!, knownToolNames);
+    if (args) return name ? { name, arguments: args } : null;
+  }
   const cleaned = stripGemmaSpecialTokens(body);
   // Envelope: optional whitespace, optional `call:` prefix, name, then
   // an optionally parens-wrapped `{...}` args block. The `call:` prefix
@@ -785,6 +806,8 @@ function parseProseArgs(inside: string): Record<string, unknown> | null {
   const trimmed = inside.trim();
   if (trimmed.length === 0) return {};
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    const asSent = parseJsonObject(trimmed);
+    if (asSent) return asSent;
     // Stage 1: standard fixups.
     const base = quoteBareKeys(singleToDoubleQuotes(stripGemmaSpecialTokens(trimmed)));
     try {
@@ -2382,19 +2405,11 @@ export function parseJsonEnvelopeToolCall(
     const name = resolveToolNameAlias(rawName, knownToolNames);
     if (!name) continue;
     if (!ARGS_KEY.test(slice)) continue;
-    const cleaned = quoteBareKeys(singleToDoubleQuotes(stripGemmaSpecialTokens(slice)));
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(cleaned);
-    } catch {
-      continue;
-    }
-    if (!isPlainObject(parsed)) continue;
-    const args =
-      (parsed as Record<string, unknown>).args ??
-      (parsed as Record<string, unknown>).arguments ??
-      (parsed as Record<string, unknown>).parameters ??
-      (parsed as Record<string, unknown>).input;
+    const parsed =
+      parseJsonObject(slice) ??
+      parseJsonObject(quoteBareKeys(singleToDoubleQuotes(stripGemmaSpecialTokens(slice))));
+    if (!parsed) continue;
+    const args = parsed.args ?? parsed.arguments ?? parsed.parameters ?? parsed.input;
     if (!isPlainObject(args)) continue;
     return { name, arguments: args, matchStart: i, matchEnd: closeIdx + 1 };
   }
@@ -2949,6 +2964,22 @@ export function foldPreToolPreamble(opts: {
 export { extractReasoning, stripReasoningTags } from '../transform/reasoning.js';
 
 /**
+ * The object `text` spells when it is already valid JSON, otherwise null.
+ * Every reader tries this before its repairs, which are only safe on a body
+ * that isn't: {@link stripGemmaSpecialTokens} turns the end of a code comment
+ * into a quote, so a file with a doc comment failed to parse and fell to a
+ * looser reader (Mistral 5 Nano, 2026-12-23).
+ */
+function parseJsonObject(text: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Convert JS-style single-quoted strings to JSON-compatible
  * double-quoted strings, leaving content inside double-quoted
  * strings alone. Small models often emit `{ name: 'X' }` instead of
@@ -3128,9 +3159,8 @@ function escapeControlCharsInStrings(json: string): string {
 function stripGemmaSpecialTokens(body: string): string {
   // `<|"|>` → `"` (literal Gemma special token for the quote glyph).
   // `*/`    → `"` (Gemma's close-quote-end-of-string special token).
-  // The substitutions are unambiguous in tool-call body context:
-  // both sequences only appear in the leaked-marker space, not in
-  // legitimate JSON arg values that the model would write.
+  // `*/` also ends every block comment in the code a call may carry, so this
+  // runs only on a body that did not parse as it was sent.
   return body.replace(/<\|"\|>/g, '"').replace(/\*\//g, '"');
 }
 

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { salvageImmediateFileWriteArgs } from './immediate-write-salvage.js';
 import {
   ConstrainedWriteRecovery,
+  FileWriteOutcomes,
   LOCAL_TURN_LIMITS,
   LocalTurnPolicy,
   UNATTENDED_TOOL_ROUNDS,
@@ -305,5 +306,26 @@ describe('toolRoundLimit', () => {
     expect(toolRoundLimit(Number.POSITIVE_INFINITY)).toBe(LOCAL_TURN_LIMITS.iterations);
     expect(toolRoundLimit(1_000_000)).toBe(UNATTENDED_TOOL_ROUNDS);
     expect(toolRoundLimit(0)).toBe(1);
+  });
+});
+
+describe('FileWriteOutcomes', () => {
+  it('names what landed, and what never did', () => {
+    const writes = new FileWriteOutcomes();
+    writes.record('a.ts', true);
+    writes.record('b.ts', false);
+    writes.record('c.ts', false);
+    expect(writes.missing).toEqual(['b.ts', 'c.ts']);
+    writes.record('b.ts', true);
+    expect(writes.closing()).toBe(
+      'I wrote `a.ts`, `b.ts` to the workspace. I could not write `c.ts`.',
+    );
+  });
+
+  it('does not count a refused rewrite of a file that already landed as missing', () => {
+    const writes = new FileWriteOutcomes();
+    writes.record('a.ts', true);
+    writes.record('a.ts', false);
+    expect(writes.missing).toEqual([]);
   });
 });

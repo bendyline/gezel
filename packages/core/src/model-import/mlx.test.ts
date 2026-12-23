@@ -63,6 +63,7 @@ describe('mlxConfigFacts', () => {
     });
     expect(mlxQuantizationLabel(facts)).toBe('4bit');
     expect(isSupportedMlxModelType('llama')).toBe(true);
+    expect(isSupportedMlxModelType('mistral_large5')).toBe(true);
     expect(isSupportedMlxModelType('not-a-design')).toBe(false);
   });
 

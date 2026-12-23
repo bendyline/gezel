@@ -232,10 +232,17 @@ public final class GezelNativeRuntime: @unchecked Sendable {
     /// 16K window that left the whole system short, and every warning then
     /// ended the reply (MiniCPM5 1B, 2026-11-10); the Increased Memory Limit
     /// entitlement raises that allowance further, but not the phone's memory.
-    /// Above the 4K floor a window must fit this share as well. The product's
+    /// Above the 4K floor a window must fit this share as well, unless it adds
+    /// no more than `modestGrowthBytes`. The product's
     /// download fit uses the same share (`COMFORTABLE_MEMORY_SHARE` in
     /// packages/capacitor/src/model-manager.ts).
     private static let comfortableShare = 0.3
+    /// What a larger window may add for a model already past the comfortable
+    /// share at the floor. Holding such a model to 4K saves almost nothing and
+    /// makes it useless: on a 6 GB iPhone, Qwen 3.5 2B takes 2.0 GB at 4K and
+    /// 150 MB more at 16K, and a chat's prompt alone is about 6,400 tokens
+    /// (2026-12-22).
+    private static let modestGrowthBytes: Int64 = 192 * 1024 * 1024
     /// A running reply rides out a memory warning while this much of the
     /// process allowance is left. Below it iOS is about to end the app, and a
     /// stopped reply is better than a crash.
@@ -403,8 +410,8 @@ public final class GezelNativeRuntime: @unchecked Sendable {
     }
 
     /// 16K or 8K when the process allowance holds that window with room to
-    /// spare and it stays within the device's comfortable share, else the 4K
-    /// floor, which admission still checks. A loaded model keeps its window, so
+    /// spare and it stays within the device's comfortable share or adds little
+    /// to the floor's own cost, else the 4K floor, which admission still checks. A loaded model keeps its window, so
     /// a listing never makes the next turn reload it; memory another loaded
     /// model holds counts as free, since loading this one releases it.
     /// Logs a model's window only when it changes; the listing is polled.
@@ -429,14 +436,16 @@ public final class GezelNativeRuntime: @unchecked Sendable {
         var available = Int64(os_proc_available_memory())
         if let heldPath { available += max(0, allocation(path: heldPath, contextSize: heldContext)) }
         let comfortable = Int64(Double(ProcessInfo.processInfo.physicalMemory) * Self.comfortableShare)
+        let floorBytes = allocation(path: path, contextSize: Self.floorContext)
         for context in Self.contextLadder {
             let bytes = allocation(path: path, contextSize: context)
-            if bytes >= 0, bytes + Self.ladderSpareBytes <= available, bytes <= comfortable {
+            let modest = floorBytes >= 0 && bytes - floorBytes <= Self.modestGrowthBytes
+            if bytes >= 0, bytes + Self.ladderSpareBytes <= available, bytes <= comfortable || modest {
                 noteFittedWindow(id: id, context: context, bytes: bytes, available: available, comfortable: comfortable)
                 return context
             }
         }
-        noteFittedWindow(id: id, context: Self.floorContext, bytes: allocation(path: path, contextSize: Self.floorContext),
+        noteFittedWindow(id: id, context: Self.floorContext, bytes: floorBytes,
                          available: available, comfortable: comfortable)
         return Self.floorContext
         #endif

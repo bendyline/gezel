@@ -104,8 +104,8 @@ import {
 import {
   type RequiredInput,
   opensOnlyRequiredInputs,
-  promptReadInputs,
   requiredInputsRead,
+  turnRequiredInputs,
   unreadRequiredInputs,
 } from '../required-input-reads.js';
 import {
@@ -138,7 +138,6 @@ import type {
 import {
   asyncHandoffClosing,
   asyncHandoffRecipient,
-  immediateFileWriteClosing,
   isSuccessfulAsyncHandoff,
 } from './async-file-handoff.js';
 export { isSuccessfulAsyncHandoff };
@@ -151,7 +150,11 @@ import { type EngineRequestPriority, MlxEngineGate } from './engine-gate.js';
 import { EngineHold, type EngineQueueMarker, engineHoldLabelFor } from './engine-hold.js';
 import { EngineLogRouter } from './engine-log-router.js';
 import { MlxEngineStatsSampler } from './engine-stats-sampler.js';
-import { InklingMessageStream } from './inkling-messages.js';
+import {
+  MESSAGE_FORMAT_NAMES,
+  type MlxMessageFormat,
+  createMessageStream,
+} from './message-format.js';
 import {
   REASONING_OPEN_HEADER,
   type ReasoningSplitChunk,
@@ -221,10 +224,12 @@ import {
   completeWorkspaceReadPaths,
   extractPrerequisiteRepairReadPaths,
   normalizeWorkspacePathForCompare,
+  otherPathRefusedOutput,
   remainingPrerequisiteRepairReadPaths,
 } from '../file-repair-policy.js';
 import {
   ConstrainedWriteRecovery,
+  FileWriteOutcomes,
   LOCAL_TURN_LIMITS,
   LocalTurnPolicy,
   compactLocalTurn,
@@ -332,7 +337,7 @@ export class MlxProvider implements LLMProvider {
   /** See the constructor option of the same name. */
   private readonly templateOpensReasoning?: TemplateReasoningOpen;
   /** See the constructor option of the same name. */
-  private readonly inklingMessages: boolean = false;
+  private readonly messageFormat?: MlxMessageFormat;
   private readonly activeSessions = new Set<MlxSession>();
   /**
    * Engine stdout → per-session phase events, plus the "is this line fatal?"
@@ -429,11 +434,11 @@ export class MlxProvider implements LLMProvider {
      */
     templateOpensReasoning?: TemplateReasoningOpen;
     /**
-     * Whether the model writes Inkling's message format, which the engine
-     * streams as text. Detected once from the chat template at build time —
-     * see `modelUsesInklingMessages`.
+     * The model's own reply format, when the engine streams one as text.
+     * Detected once from the chat template at build time — see
+     * `readModelMessageFormat`.
      */
-    inklingMessages?: boolean;
+    messageFormat?: MlxMessageFormat;
   }) {
     if (!opts.supervisor && !opts.baseUrl) {
       throw new Error('[mlx] need either a supervisor or baseUrl');
@@ -451,7 +456,7 @@ export class MlxProvider implements LLMProvider {
     if (opts.modelDisplayName) this.modelDisplayName = opts.modelDisplayName;
     if (opts.catalogModelId) this.catalogModelId = opts.catalogModelId;
     if (opts.templateOpensReasoning) this.templateOpensReasoning = opts.templateOpensReasoning;
-    if (opts.inklingMessages) this.inklingMessages = true;
+    if (opts.messageFormat) this.messageFormat = opts.messageFormat;
     const batchMax = Math.max(1, opts.batchMaxConcurrency ?? 1);
     this.batchMaxConcurrency = batchMax;
     this.engineGate = new MlxEngineGate(batchMax);
@@ -681,7 +686,7 @@ export class MlxProvider implements LLMProvider {
       ...(this.templateOpensReasoning
         ? { templateOpensReasoning: this.templateOpensReasoning }
         : {}),
-      ...(this.inklingMessages ? { inklingMessages: true } : {}),
+      ...(this.messageFormat ? { messageFormat: this.messageFormat } : {}),
       ...(opts.activeCraftbookStep ? { activeCraftbookStep: opts.activeCraftbookStep } : {}),
       ...(opts.tuning ? { tuning: opts.tuning } : {}),
       ...(opts.forceDirectFileWork ? { forceDirectFileWork: true } : {}),
@@ -816,8 +821,8 @@ interface MlxSessionDeps {
    * opens nothing when the request turns thinking off.
    */
   templateOpensReasoning?: TemplateReasoningOpen;
-  /** The model writes Inkling's message format; see {@link InklingMessageStream}. */
-  inklingMessages?: boolean;
+  /** The model's own reply format, rewritten as it streams; see message-format.ts. */
+  messageFormat?: MlxMessageFormat;
   /** Active craftbook step — passed to anti-spin abort messages. */
   activeCraftbookStep?: NonNullable<SessionOpts['activeCraftbookStep']>;
   /**
@@ -1410,10 +1415,11 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     let repairReadCalls = 0;
     const repairReadPaths: string[] = [];
     const requiredInputReads: RequiredInput[] = [];
-    const requiredInputs = [
-      ...(this.deps.activeCraftbookStep?.requiredInputs ?? []),
-      ...promptReadInputs(prompt),
-    ];
+    const requiredInputs = turnRequiredInputs(
+      this.deps.activeCraftbookStep?.requiredInputs,
+      prompt,
+      opts?.fileTurnIntent,
+    );
     let requiredInputHoldLogged = false;
     let repairFailedMutations = 0;
     let repairMutationSucceeded = false;
@@ -1429,6 +1435,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     // chat, and re-trying the same wrong shape forever. See the
     // tracker's docstring for the threshold rationale.
     const writeRecovery = new ConstrainedWriteRecovery();
+    const fileWrites = new FileWriteOutcomes();
     const failureTracker = new ToolFailureTracker({
       surgicalEditsAvailable,
       delegationAvailable,
@@ -2234,9 +2241,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // version is just noise). Streaming-safe: holds back fragments
         // that could be a partial marker prefix until disambiguated.
         const stripper = new LeakyToolCallStripper();
-        // Inkling's message format, rewritten ahead of the stripper into the
+        // The model's own message format, rewritten ahead of the stripper into the
         // `<think>` and `<|tool_call|>` shapes everything below already reads.
-        const inkling = this.deps.inklingMessages ? new InklingMessageStream() : undefined;
+        const messageFormat = this.deps.messageFormat;
+        const translator = messageFormat ? createMessageStream(messageFormat) : undefined;
         // MLX inlines chain-of-thought in the same content deltas as the
         // reply; only the end-of-turn `extractReasoningWithProfile` pass below
         // separates them. Everything reading live deltas — the chat bubble and
@@ -2247,7 +2255,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           opensInReasoning,
           // The translated thinking must never stream as the reply, whatever
           // the catalog says about the model's reasoning format.
-          enabled: inkling !== undefined || this.deps.profile?.style.reasoningFormat !== 'none',
+          enabled: translator !== undefined || this.deps.profile?.style.reasoningFormat !== 'none',
         });
         // Throttle live phase emissions during generation so we don't
         // saturate the SSE fanout with one phase event per token —
@@ -2367,7 +2375,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               // still tick the engine pill correctly even when the
               // visible output is empty.
               const safeContent = stripper.push(
-                inkling ? inkling.push(delta!.content!) : delta!.content!,
+                translator ? translator.push(delta!.content!) : delta!.content!,
               );
               if (safeContent.length > 0) turnContent += safeContent;
               {
@@ -2660,7 +2668,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // a half-marker into the saved transcript.
         // The translator drains first: a tool call it emits without a closer
         // is what the stripper records as cut off at end of stream.
-        const tail = (inkling ? stripper.push(inkling.flush()) : '') + stripper.flush();
+        const tail = (translator ? stripper.push(translator.flush()) : '') + stripper.flush();
         if (tail.length > 0) {
           turnContent += tail;
           this.emitSplit(reasoningSplit.push(tail));
@@ -3035,10 +3043,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // Annotating every Qwen/etc. turn with a warning trained users
         // to ignore them. Keep the console log for ops; drop the toast.
         if (repairedCalls.length > 0) {
-          // Inkling's calls always arrive this way; for it this is not a repair.
+          // A translated format's calls always arrive this way; for it this is not a repair.
           log.info(
-            `turn#${seq}.${turn} ${inkling ? 'read' : 'repaired'} ${repairedCalls.length} ` +
-              `${inkling ? 'Inkling' : 'malformed'} tool call(s): ${repairedCalls.map((c) => c.function.name).join(', ')}`,
+            `turn#${seq}.${turn} ${messageFormat ? 'read' : 'repaired'} ${repairedCalls.length} ` +
+              `${messageFormat ? MESSAGE_FORMAT_NAMES[messageFormat] : 'malformed'} tool call(s): ${repairedCalls.map((c) => c.function.name).join(', ')}`,
           );
         }
         if (proseRepaired.length > 0) {
@@ -3250,6 +3258,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           toolCalls.length === 0 &&
           fileTurnPlan.kind !== 'ordinary' &&
           !repairMutationSucceeded &&
+          !fileWrites.anyLanded &&
           !askedQuestionThisTurn
         ) {
           const noMutationNudges = this.turnPolicy.requireProgressRetry();
@@ -3258,7 +3267,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
                 remainingPaths: remainingReadPaths,
                 noProgressNudges: noMutationNudges,
               })
-            : immediateFileWriteTurn
+            : fileTurnPlan.kind === 'create-file'
               ? buildImmediateFileWriteNoMutationNudge({
                   targetPath: opts?.fileTurnIntent?.path ?? fileRepairTargetPath(prompt),
                   noMutationNudges,
@@ -3440,7 +3449,13 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
                     : opts.fileTurnIntent.path,
                 ))
           ) {
-            output = 'ERROR: This mutation must use the requested output path.';
+            output = otherPathRefusedOutput(
+              opts.fileTurnIntent.kind === 'repair-file'
+                ? (opts.fileTurnIntent.mutationPath ?? opts.fileTurnIntent.path)
+                : opts.fileTurnIntent.path,
+              args.path,
+              fileWrites.anyLanded || repairMutationSucceeded,
+            );
           } else if (
             fileRepairTurn &&
             remainingReadPaths.length &&
@@ -3527,16 +3542,29 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             if (isSuccessfulAsyncHandoff(call.function.name, output)) {
               asyncHandoffRecipients.push(asyncHandoffRecipient(output));
             }
+            const landed = !output.startsWith('ERROR:');
+            // A turn still held for its inputs may write first. That write
+            // counts, or the turn is told nothing changed.
+            if (
+              landed &&
+              fileTurnPlan.kind === 'create-file' &&
+              FILE_REPAIR_MUTATION_TOOLS.has(call.function.name) &&
+              typeof args.path === 'string'
+            ) {
+              fileWrites.record(args.path, true);
+            }
             if (
               (immediateFileWriteTurn || writeContinuationActive) &&
-              (call.function.name === 'write_file' || call.function.name === 'append_to_file') &&
-              !output.startsWith('ERROR:')
+              (call.function.name === 'write_file' || call.function.name === 'append_to_file')
             ) {
-              if (typeof args.path === 'string') immediateFileWritePaths.push(args.path);
+              if (typeof args.path === 'string') {
+                fileWrites.record(args.path, landed);
+                if (landed) immediateFileWritePaths.push(args.path);
+              }
               // If this write was itself truncated, the file still isn't
               // complete — flag it so the bail block loops a continuation
               // instead of declaring the file done.
-              if (truncatedCallIds.has(call.id)) immediateWriteTruncated = true;
+              if (landed && truncatedCallIds.has(call.id)) immediateWriteTruncated = true;
             }
             // Successful start_project / start_job → arm the
             // per-turn macro guard so subsequent variants get
@@ -3729,7 +3757,13 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             );
             continue;
           }
-          const closingText = immediateFileWriteClosing(immediateFileWritePaths);
+          if (fileWrites.missing.length > 0 && this.turnPolicy.retry('refusedWrites')) {
+            log.info(
+              `turn#${seq} immediate-write: keeping the turn open for refused files paths=${fileWrites.missing.join(',')}`,
+            );
+            continue;
+          }
+          const closingText = fileWrites.closing();
           this.messages.push({ role: 'assistant', content: closingText });
           this.lastTurnBail = 'immediate-write';
           fullText = closingText;

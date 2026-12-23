@@ -238,6 +238,67 @@ describe('salvage → coercion (the wild failure)', () => {
   });
 });
 
+// llama.cpp's tool grammar fixes the order of optional arguments, so a model
+// that writes a later one first can only add the earlier one inside its string.
+// Values are Mistral 5's own `suggest_work` calls, 2026-12-23.
+describe('arguments swallowed by the one before them', () => {
+  const schema = {
+    type: 'object',
+    properties: {
+      request: { type: 'string' },
+      project: { type: 'string' },
+      limit: { type: 'number' },
+    },
+  };
+
+  it.each([
+    [
+      'escaped double quotes',
+      'default", "request": "Build a site. Write <img src=\\"assets/logo.png\\"> first."}',
+      { project: 'default', request: 'Build a site. Write <img src="assets/logo.png"> first.' },
+    ],
+    [
+      'single quotes, then double',
+      'Default\', \'request\': "Build a site with `generate_image({ saveAs: \\"a.png\\" })`."}',
+      { project: 'Default', request: 'Build a site with `generate_image({ saveAs: "a.png" })`.' },
+    ],
+    [
+      'a last value the call itself closed',
+      'default", "request": "Pet shop website',
+      { project: 'default', request: 'Pet shop website' },
+    ],
+    [
+      'several, one of them a number',
+      "default', 'request': 'Don't stop', 'limit': 5}",
+      { project: 'default', request: "Don't stop", limit: 5 },
+    ],
+  ])('releases %s', (_label, project, expected) => {
+    const { args, repaired } = coerceArgsToSchema({ project }, schema);
+    expect(args).toEqual(expected);
+    expect(repaired).toEqual(['project']);
+  });
+
+  it.each([
+    ['the named argument was sent', { project: 'a", "request": "b', request: 'mine' }],
+    ['the name is not an argument of this tool', { project: 'a", "owner": "b' }],
+    ['the text does not parse to its end', { project: 'a", "request": {"b": ' }],
+    ['it is ordinary prose', { request: 'Say "hello", "goodbye" and stop' }],
+  ])('leaves a value alone when %s', (_label, args) => {
+    const result = coerceArgsToSchema(args, schema);
+    expect(result.repaired).toEqual([]);
+    expect(result.args).toBe(args);
+  });
+
+  it('never opens up file content', () => {
+    const file = {
+      type: 'object',
+      properties: { path: { type: 'string' }, content: { type: 'string' } },
+    };
+    const args = { path: 'a.json', content: 'x", "path": "b.json"}' };
+    expect(coerceArgsToSchema(args, file).args).toBe(args);
+  });
+});
+
 describe('looksLikeFlattenedStructuralArg', () => {
   it('recognizes the transport-flattening signature', () => {
     const args = { source: '{"kind":"file"}', targets: '[{"format":"pptx"}]' };

@@ -4,6 +4,56 @@ import WebKit
 import GezelModelStorage
 @testable import App
 
+/// Keeps the phone awake for a whole run and counts the times it locked anyway.
+/// Turning Auto-Lock off once, before the app had settled on screen, was not
+/// enough: a phone unlocked just before launch locked itself two minutes in and
+/// ended the run (2026-12-22). So it is turned off again whenever the app comes
+/// to the front, and on a timer.
+@MainActor
+private final class ScreenHold {
+    private(set) var locks = 0
+    private let original = UIApplication.shared.isIdleTimerDisabled
+    private var observers: [NSObjectProtocol] = []
+    private var timer: Timer?
+
+    init(stage: @escaping (String) -> Void) {
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.renew() }
+        })
+        observers.append(center.addObserver(forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.locks += 1
+                stage("phone-locked autoLockOff=\(UIApplication.shared.isIdleTimerDisabled) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled)")
+            }
+        })
+        timer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.renew() }
+        }
+        renew()
+    }
+
+    /// Setting a value it already holds may never reach the system, so it is
+    /// cleared first and set on the next pass of the run loop.
+    private func renew() {
+        guard timer != nil else { return }
+        UIApplication.shared.isIdleTimerDisabled = false
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                if self?.timer != nil { UIApplication.shared.isIdleTimerDisabled = true }
+            }
+        }
+    }
+
+    func release() {
+        timer?.invalidate()
+        timer = nil
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
+        UIApplication.shared.isIdleTimerDisabled = original
+    }
+}
+
 /// Runs only when explicitly selected. The suite is a test-bundle resource, not an app hook.
 final class MobileProductEvalTests: XCTestCase {
     /// Runs one script (base64 in GEZEL_DEVICE_PROBE) in the installed product
@@ -16,9 +66,8 @@ final class MobileProductEvalTests: XCTestCase {
               let source = String(data: data, encoding: .utf8) else {
             throw XCTSkip("Device probes are opt-in")
         }
-        let idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
-        addTeardownBlock { @MainActor in UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled }
+        let screen = ScreenHold { print("MOBILE_EVAL_STAGE \($0)") }
+        addTeardownBlock { @MainActor in screen.release() }
         var candidate: WKWebView?
         for _ in 0..<100 {
             candidate = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -60,9 +109,8 @@ final class MobileProductEvalTests: XCTestCase {
         }
         // On a physical device Auto-Lock would background the app mid-run,
         // which suspends inference; the eval owns the screen until it ends.
-        let idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
-        addTeardownBlock { @MainActor in UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled }
+        let screen = ScreenHold { print("MOBILE_EVAL_STAGE \($0)") }
+        addTeardownBlock { @MainActor in screen.release() }
         var candidate: WKWebView?
         var host: MainViewController?
         for _ in 0..<100 {
@@ -92,6 +140,9 @@ final class MobileProductEvalTests: XCTestCase {
             throw NSError(domain: "MobileEval", code: 5, userInfo: [NSLocalizedDescriptionKey: "Native JavaScript phase exceeded \(seconds) seconds"])
         }
         func waitForApp() async throws {
+            // A locked phone refuses the files the app opens at launch, so time
+            // spent locked is not counted against the app.
+            try await awaitUnlocked("load the app", seconds: 1800)
             let deadline = Date().addingTimeInterval(120)
             while Date() < deadline {
                 if (try? await view.evaluateJavaScript("Boolean(!window.__gezelEvalReloading && window.__GEZEL__?.fetch && document.querySelector('[data-testid=\"app-sidebar\"]') && window.Capacitor?.Plugins?.GezelMobile)")) as? Bool == true { return }
@@ -370,13 +421,29 @@ final class MobileProductEvalTests: XCTestCase {
             let defaults = (try await view.evaluateJavaScript("window.__gezelMobileEval.scenarios") as? [String] ?? []) + fixtures.compactMap { $0["id"] as? String }
             let cooldownMs = Int(env["GEZEL_EVAL_COOLDOWN_MS"] ?? "0") ?? 0
             for scenario in options["scenarios"] as? [String] ?? defaults {
-                try await Self.coolDown(maxMs: cooldownMs, stage: stage)
-                try await awaitForeground("run \(scenario)", seconds: 1800)
-                stage("isolated-trial \(scenario) appState=\(UIApplication.shared.applicationState.rawValue)")
-                try await resetProduct()
-                var phaseOptions = options
-                phaseOptions["scenarios"] = [scenario]
-                try await runPhase(phaseOptions)
+                // A phone that locks mid-reply cancels the reply, which says
+                // nothing about the model, so that trial runs again.
+                let attempts = 3
+                for attempt in 1...attempts {
+                    try await Self.coolDown(maxMs: cooldownMs, stage: stage)
+                    try await awaitForeground("run \(scenario)", seconds: 1800)
+                    stage("isolated-trial \(scenario) appState=\(UIApplication.shared.applicationState.rawValue)")
+                    let locksBefore = screen.locks
+                    let reportsBefore = reports.count
+                    do {
+                        try await resetProduct()
+                        var phaseOptions = options
+                        phaseOptions["scenarios"] = [scenario]
+                        try await runPhase(phaseOptions)
+                    } catch {
+                        guard screen.locks > locksBefore, attempt < attempts else { throw error }
+                    }
+                    let trials = reports.dropFirst(reportsBefore).flatMap { $0["trials"] as? [[String: Any]] ?? [] }
+                    let finished = !trials.isEmpty && trials.allSatisfy { ["pass", "ungraded"].contains($0["status"] as? String ?? "") }
+                    if finished || screen.locks == locksBefore || attempt == attempts { break }
+                    reports.removeSubrange(reportsBefore...)
+                    stage("interrupted-by-lock \(scenario) attempt=\(attempt); running it again")
+                }
             }
         }
         let report = try await persist(reports, complete: true)

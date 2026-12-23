@@ -90,6 +90,20 @@ def install_priority_queue() -> None:
     Scheduler.add_request = add_request
 
 
+def close_omlx_code_pins() -> None:
+    """Keep trust_remote_code off for every model, whatever oMLX has pinned.
+
+    From 0.8.6, oMLX turns trust_remote_code on by itself for a model folder
+    holding a file whose SHA-256 is in its own table (Qwen4, ERNIE 5.5). Gezel
+    runs only the code it reviewed in gezel_vetted/, so the table is emptied
+    before a model loads. The import is strict on purpose: if a later oMLX
+    moves the table, the engine must fail to start, not trust it.
+    """
+    from omlx.patches import trusted_remote_code
+
+    trusted_remote_code.TRUSTED_REMOTE_CODE.clear()
+
+
 def queue_ahead_of_background(waiting: Any, request: Any, is_background) -> None:
     """Move a just-queued interactive request ahead of queued background ones.
 
@@ -339,6 +353,7 @@ class EngineHost:
 
         import gezel_mlx_vetted_code as vetted
 
+        close_omlx_code_pins()
         # Before anything reads the configs: a model that names reviewed
         # tokenizer/processor code gets Gezel's copy, or is refused.
         bundles = vetted.check_model_dir(self.model_dir)

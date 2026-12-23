@@ -16,8 +16,8 @@ const QWEN4_MODEL_TYPE = /^qwen4(?:_exp|_moe)?(?:_text)?$/;
  * only use the weights-scaled heuristic, which under-prices small dense
  * models ~3× and knows nothing about sliding-window layers.
  *
- * Shapes handled (fields live under `text_config` on multimodal configs,
- * top-level otherwise):
+ * Shapes handled (fields live under `text_config` or `llm_config` on
+ * multimodal configs, top-level otherwise):
  * - Dense full-attention (qwen3.5): `num_hidden_layers`,
  *   `num_key_value_heads`, `head_dim` (or hidden/heads).
  * - Sliding-window (gemma4): `layer_types` of
@@ -37,6 +37,12 @@ const QWEN4_MODEL_TYPE = /^qwen4(?:_exp|_moe)?(?:_text)?$/;
  *   ordinary K/V plus raw sparse-indexer keys, compressed block keys, and
  *   MRoPE positions. The latter are folded into the global key width so
  *   context admission doesn't under-price the checkpoint's auxiliary cache.
+ * - Nemotron-H (`nemotron_h`): 6 attention layers among 52 on the 30B, listed
+ *   in fields of its own; the rest hold a fixed state or none. Priced as full
+ *   attention, the 30B cost 52 KB a token instead of 6.
+ * - Mistral 5 (`mistral_large5`): one shared K/V head on the `full_attention`
+ *   layers, each with a sparse indexer that keeps `index_head_dim` more key
+ *   elements per token. Its `linear_attention` layers hold a fixed state.
  *
  * Returns undefined (never guesses) when the layer count or head dims
  * are unreadable — callers fall back to the heuristic.
@@ -61,9 +67,10 @@ export function readMlxModelGeometry(
 export function mlxModelGeometryFromConfig(
   raw: Record<string, unknown>,
 ): Omit<WindowedKvInput, 'kvCacheType'> | undefined {
-  const cfg = (
-    typeof raw.text_config === 'object' && raw.text_config !== null ? raw.text_config : raw
-  ) as Record<string, unknown>;
+  const nested = [raw.text_config, raw.llm_config].find(
+    (config) => typeof config === 'object' && config !== null,
+  );
+  const cfg = (nested ?? raw) as Record<string, unknown>;
   const num = (key: string): number | undefined => {
     const v = cfg[key];
     return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
@@ -87,7 +94,9 @@ export function mlxModelGeometryFromConfig(
     return inklingGeometry(cfg, blockCount, headCountKv, headDim, new Set(localLayerIds), num);
   }
 
-  const layerTypes = Array.isArray(cfg.layer_types) ? (cfg.layer_types as unknown[]) : undefined;
+  const layerTypes = Array.isArray(cfg.layer_types)
+    ? (cfg.layer_types as unknown[])
+    : nemotronLayerTypes(cfg);
   if (!layerTypes || layerTypes.length !== blockCount) {
     // Uniform full attention: every layer scales with context.
     return {
@@ -134,6 +143,9 @@ export function mlxModelGeometryFromConfig(
       indexerKvHeads * indexerHeadDim * (1 + 1 / indexerCompressRatio) + 12;
     globalKeyLength += Math.ceil(auxiliaryF16ElementsPerToken / globalKvHeads);
   }
+  if (modelType === 'mistral_large5') {
+    globalKeyLength += Math.ceil((num('index_head_dim') ?? 0) / globalKvHeads);
+  }
   const LINEAR_STATE_WINDOW_TOKENS = 1024;
   const slidingWindow = num('sliding_window') ?? LINEAR_STATE_WINDOW_TOKENS;
   const sharedKvLayers = num('num_kv_shared_layers');
@@ -149,6 +161,24 @@ export function mlxModelGeometryFromConfig(
     keyLengthSwa: headDim,
     valueLengthSwa: headDim,
   };
+}
+
+/**
+ * Nemotron-H lists its layers as `hybrid_override_pattern` ("MEMEM*…") or as
+ * `layers_block_type` names. Only the attention layers grow with context: the
+ * Mamba layers keep a fixed state, about 50 MB on the 30B, and the MoE layers
+ * keep none. Both take the bounded price, which allows 138 MB for them.
+ */
+function nemotronLayerTypes(cfg: Record<string, unknown>): string[] | undefined {
+  const blocks =
+    typeof cfg.hybrid_override_pattern === 'string'
+      ? [...cfg.hybrid_override_pattern]
+      : Array.isArray(cfg.layers_block_type)
+        ? cfg.layers_block_type
+        : undefined;
+  return blocks?.map((block) =>
+    block === '*' || block === 'attention' ? 'full_attention' : 'linear_attention',
+  );
 }
 
 /**

@@ -7,7 +7,12 @@ import {
   LLAMA_CPP_GGUF_SUPPORT_TAG,
   LLAMA_CPP_UNLOADABLE_REVISIONS,
 } from './llama-cpp-gguf-support.js';
-import { MLX_MODEL_TYPES, MLX_VLM_SUPPORT_VERSION } from './mlx-model-support.js';
+import {
+  MLX_MODEL_TYPES,
+  MLX_VLM_SUPPORT_VERSION,
+  OMLX_MODEL_TYPES,
+  OMLX_SUPPORT_VERSION,
+} from './mlx-model-support.js';
 
 const repo = resolve(import.meta.dirname, '..', '..', '..', '..');
 
@@ -20,12 +25,13 @@ describe('engine model support tables', () => {
     expect(LLAMA_CPP_GGUF_SUPPORT_TAG).toBe(/^tag=(.+)$/m.exec(pin)?.[1]?.trim());
   });
 
-  it('were generated from the pinned mlx-vlm', () => {
+  it('were generated from the pinned mlx-vlm and oMLX', () => {
     const venv = readFileSync(
       resolve(repo, 'packages', 'inference', 'src', 'providers', 'mlx', 'venv.ts'),
       'utf8',
     );
     expect(MLX_VLM_SUPPORT_VERSION).toBe(/'mlx-vlm==([^']+)'/.exec(venv)?.[1]);
+    expect(OMLX_SUPPORT_VERSION).toBe(/OMLX_VERSION = '([^']+)'/.exec(venv)?.[1]);
   });
 
   it('name unloadable revisions by a listed design and their own marker', () => {
@@ -44,6 +50,9 @@ describe('engine model support tables', () => {
     }
     for (const type of ['llama', 'qwen3', 'gemma3', 'gemma4', 'qwen3_5']) {
       expect(MLX_MODEL_TYPES).toContain(type);
+    }
+    for (const type of ['mistral_large5', 'minicpm5_moe']) {
+      expect(OMLX_MODEL_TYPES).toContain(type);
     }
   });
 });

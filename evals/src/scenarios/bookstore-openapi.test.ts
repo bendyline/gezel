@@ -1105,6 +1105,27 @@ if (!Array.isArray(body)) throw new Error('Expected body to be an array');
     expect(reason).toContain('Array.isArray(body.data)');
   });
 
+  // Mistral 5 Nano's passing test was refused four times for its own
+  // "not a bare array" assertion (2026-12-23).
+  it.each([
+    'assert.ok(body && typeof body === "object" && !Array.isArray(body));',
+    'if (!body || Array.isArray(body)) throw new Error("expected the envelope");',
+  ])('accepts a test that rejects a bare array: %s', (check) => {
+    const reason = detectContractStaticIssue(
+      'server.listen(process.env.PORT || 0, () => console.log(`listening on PORT=${server.address().port}`));',
+      `
+const server = spawn('node', ['server.mjs'], { stdio: ['ignore', 'pipe', 'pipe'] });
+function checkPage(body) {
+  ${check}
+  assert.ok(Array.isArray(body.data));
+}
+checkPage(await getJson(baseUrl, \`/authors/\${authorId}/books\`));
+`,
+    );
+
+    expect(reason ?? '').not.toContain('bare array');
+  });
+
   it('detects author-list bare-array checks as the author endpoint', () => {
     const reason = detectContractStaticIssue(
       'server.listen(process.env.PORT || 0, () => console.log(`listening on PORT=${server.address().port}`));',
@@ -1304,6 +1325,29 @@ await runTests(port);
     expect(reason).toContain('same Pagination envelope as GET /books');
     expect(reason).toContain('Patch contract-test.mjs');
     expect(reason).toContain('do not change server.mjs back to a bare array');
+  });
+
+  it('blames a server crash on server.mjs, not on the test that lost its connection', () => {
+    const reason = `contract-test-passes: ${formatContractFailure(
+      1,
+      '',
+      [
+        'Could not connect to http://127.0.0.1:57875/books: fetch failed',
+        'Server stderr:',
+        'file:///tmp/run/server.mjs:65',
+        '  page.data = sourceBooks.slice(start, end);',
+        '            ^',
+        '',
+        "TypeError: Cannot set properties of undefined (setting 'data')",
+        '    at sendBookList (file:///tmp/run/server.mjs:65:13)',
+      ].join('\n'),
+    )}`;
+    expect(reason).toContain('server.mjs crashed with an uncaught exception at line 65');
+    expect(reason).toContain('`page.data = sourceBooks.slice(start, end);`');
+    expect(reason).toContain("TypeError: Cannot set properties of undefined (setting 'data')");
+    expect(
+      bookstoreFeedbackPath(reason, { server: 'server.mjs', contract: 'contract-test.mjs' }),
+    ).toBe('server.mjs');
   });
 
   it('routes contract-test lifecycle failures back to contract-test.mjs', () => {

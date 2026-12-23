@@ -221,8 +221,9 @@ function coerceValue(
     const addl = isPlainObject(resolved.additionalProperties)
       ? (resolved.additionalProperties as JsonSchema)
       : undefined;
+    const whole = props ? releaseSwallowedArguments(value, props, path, repaired) : value;
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value)) {
+    for (const [k, v] of Object.entries(whole)) {
       const declared = props && isPlainObject(props[k]) ? (props[k] as JsonSchema) : undefined;
       out[k] = coerceValue(
         v,
@@ -237,6 +238,97 @@ function coerceValue(
   }
 
   return value;
+}
+
+/** A short plain value, its closing quote, then the next argument's name. */
+const SWALLOWED_ARGUMENT = /^([^'"{}[\]\r\n]{0,200})(['"])\s*,\s*(?=(['"])[A-Za-z_][\w-]*\3\s*:)/;
+const NEXT_ARGUMENT_NAME = /^(['"])([A-Za-z_][\w-]*)\1\s*:\s*/;
+
+/**
+ * Arguments that arrived inside the one before them: `project` holding
+ * `default", "request": "Build me a site"`.
+ *
+ * llama.cpp turns a tool's schema into a grammar that fixes the order of its
+ * optional arguments. A model that writes a later one first can no longer
+ * write the earlier one, because the comma after the closing quote is masked,
+ * so it carries on inside the string. Mistral 5 did this with `suggest_work`
+ * on every try, and the tool refused the whole text as a project name
+ * (2026-12-23).
+ *
+ * Released only when every name is a declared argument the call lacks and the
+ * text parses to its end. Anything else is left for the tool to judge.
+ */
+function releaseSwallowedArguments(
+  value: Record<string, unknown>,
+  props: Record<string, unknown>,
+  path: string,
+  repaired: string[],
+): Record<string, unknown> {
+  for (const [key, held] of Object.entries(value)) {
+    if (typeof held !== 'string') continue;
+    const start = SWALLOWED_ARGUMENT.exec(held);
+    if (!start) continue;
+    const released = readSwallowedArguments(held.slice(start[0].length), (name) => {
+      return Object.hasOwn(props, name) && !Object.hasOwn(value, name);
+    });
+    if (!released) continue;
+    repaired.push(path ? `${path}.${key}` : key);
+    return { ...value, [key]: start[1], ...released };
+  }
+  return value;
+}
+
+function readSwallowedArguments(
+  text: string,
+  isMissing: (name: string) => boolean,
+): Record<string, unknown> | undefined {
+  const out: Record<string, unknown> = {};
+  let rest = text;
+  for (;;) {
+    const name = NEXT_ARGUMENT_NAME.exec(rest);
+    const key = name?.[2];
+    if (!name || !key || !isMissing(key) || Object.hasOwn(out, key)) return undefined;
+    const read = readSwallowedValue(rest.slice(name[0].length));
+    if (!read) return undefined;
+    out[key] = read.value;
+    if (/^\s*\}?\s*$/.test(read.rest)) return out;
+    const comma = /^\s*,\s*/.exec(read.rest);
+    if (!comma) return undefined;
+    rest = read.rest.slice(comma[0].length);
+  }
+}
+
+function readSwallowedValue(text: string): { value: unknown; rest: string } | undefined {
+  const quote = text[0];
+  if (quote !== '"' && quote !== "'") {
+    const bare = /^(?:-?\d+(?:\.\d+)?|true|false|null)(?=\s*(?:[,}]|$))/i.exec(text)?.[0];
+    if (bare === undefined) return undefined;
+    return { value: JSON.parse(bare.toLowerCase()), rest: text.slice(bare.length) };
+  }
+  for (let i = 1; i < text.length; i++) {
+    if (text[i] === '\\') i++;
+    else if (
+      text[i] === quote &&
+      /^\s*(?:$|\}\s*$|,\s*['"][A-Za-z_][\w-]*['"]\s*:)/.test(text.slice(i + 1))
+    )
+      return { value: unescapeSwallowed(text.slice(1, i)), rest: text.slice(i + 1) };
+  }
+  // The call's own closing quote ended this value, so none is left in the text.
+  return { value: unescapeSwallowed(text.slice(1)), rest: '' };
+}
+
+function unescapeSwallowed(text: string): string {
+  try {
+    const quoted = text
+      .replace(/\\'/g, "'")
+      .replace(/\\.|"/gs, (m) => (m === '"' ? '\\"' : m))
+      .replace(/\n/g, '\\n')
+      .replace(/\r/g, '\\r')
+      .replace(/\t/g, '\\t');
+    return JSON.parse(`"${quoted}"`) as string;
+  } catch {
+    return text;
+  }
 }
 
 /**

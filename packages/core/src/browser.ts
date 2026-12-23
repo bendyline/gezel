@@ -69,6 +69,8 @@ export {
   MLX_MODEL_TYPES,
   MLX_MODEL_TYPE_ALIASES,
   MLX_VLM_SUPPORT_VERSION,
+  OMLX_MODEL_TYPES,
+  OMLX_SUPPORT_VERSION,
 } from './native/mlx-model-support.js';
 export * from './llama-cpp-launch.js';
 export * from './llama-cpp-backend-exclusion.js';
