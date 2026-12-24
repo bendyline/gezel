@@ -1,5 +1,6 @@
 import { parseExactToolEnvelope } from '../tools/envelope.js';
 import { parseXmlFunctionParams } from '../tools/xml-function-call.js';
+import { RESEND_WHOLE_FILE } from './wrappers/source-write-guard.js';
 /**
  * Tool-call salvage helpers shared across local providers (MLX,
  * llama.cpp, Ollama). Two failure modes covered:
@@ -3535,7 +3536,7 @@ export function appendCapTruncationHintToRejectedWrite(
   const capLabel = maxTokens !== null ? ` (max_tokens=${maxTokens})` : '';
   const target = path ? ` for \`${path}\`` : '';
   const what = path ? 'the file body' : 'the payload';
-  const head = `${toolResult}\n\n[runtime] Your \`${toolName}\` call${target} hit the per-turn output token cap${capLabel} mid-content — ${what} never finished, the write was rejected, and the file on disk is unchanged.`;
+  const head = `${toolResult.replace(RESEND_WHOLE_FILE, '')}\n\n[runtime] Your \`${toolName}\` call${target} hit the per-turn output token cap${capLabel} mid-content — ${what} never finished, the write was rejected, and the file on disk is unchanged.`;
   const diagnosis = `${head} Re-emitting the whole file WILL hit the same cap again; do not retry a full rewrite.`;
   const roster = opts?.availableToolNames;
   if (ARTIFACT_PAYLOAD_TOOL_NAMES.has(toolName) && roster?.has('replace_in_artifact')) {
@@ -3554,6 +3555,16 @@ export function appendCapTruncationHintToRejectedWrite(
     // sections rather than drop them: the step's gate checks their headings.
     return `${head} Sending the same content again WILL hit the same cap. No incremental edit tool is wired this turn, so write a condensed version that fits under the cap: keep every section the step requires, shorten each one, and drop repeated material. Send it as one \`${toolName}\` call. ${capBlockerEscalation(roster, { taskStep: true, afterCondensed: true })}`;
   }
+  if (
+    remedies.length === 0 &&
+    !opts?.taskStep &&
+    toolName === 'write_file' &&
+    roster?.has(toolName)
+  ) {
+    // A chat or handoff turn narrowed to `write_file`. A step keeps the
+    // blocker exit below: its gate, not the model, says what may be cut.
+    return `${head} Sending the same content again WILL be cut again. Write a shorter complete version with one \`write_file\` call: keep everything the request names, cut decoration and repeated markup, and move long styles or scripts into files of their own. Do not narrate the failure — emit the call directly.`;
+  }
   if (remedies.length === 0) {
     // No incremental path exists for this drawer. Retrying is the one thing
     // guaranteed not to work, so name the ceiling and route to the honest
@@ -3567,7 +3578,12 @@ export function appendCapTruncationHintToRejectedWrite(
   const how = path
     ? remedies.map((remedy) => remedy.example(path)).join(' or ')
     : `(${remedies.map((remedy) => `\`${remedy.tool}\``).join(' or ')}), naming the target file explicitly,`;
-  return `${diagnosis} Apply the change as a sequence of smaller targeted edits instead: ${how} using several calls if needed, each well under the cap. Do not narrate the failure — emit the first corrective edit call directly.`;
+  // Edits need a file to edit, and the refused write may have been the first.
+  const firstVersion =
+    toolName === 'write_file' && path && (!roster || roster.has(toolName))
+      ? ` If \`${path}\` does not exist yet, first save a shorter complete version of it with one \`write_file\` call, then extend that.`
+      : '';
+  return `${diagnosis} Apply the change as a sequence of smaller targeted edits instead: ${how} using several calls if needed, each well under the cap.${firstVersion} Do not narrate the failure — emit the first corrective edit call directly.`;
 }
 
 /**

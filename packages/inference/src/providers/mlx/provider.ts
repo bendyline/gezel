@@ -46,10 +46,13 @@ import {
   applyReducedThinkingBudget,
   applyThinkingOutsideReplyCap,
   foldTurnSteps,
+  keepFileTurnThinking,
   leadingSystemMessages,
   makeRoomInLongTurn,
+  replaysReasoning,
   standaloneTurnMessages,
   toolSurfaceSize,
+  wireTranscriptOf,
 } from '@bendyline/gezel/local-loop';
 import { computeToolBudgetChars } from '@bendyline/gezel/local-loop';
 import type { TurnRambleDetectionConfig } from '../../model-profile/behaviors/turn-ramble-detection.js';
@@ -197,7 +200,6 @@ import { LeakyToolCallStripper } from './tool-call-stripper.js';
 import { TOOL_IMAGES_MESSAGE, retireInspectedToolImages } from './tool-image-retention.js';
 import { type MlxTurnUsageSnapshot, buildMlxTerminalTelemetry } from './turn-telemetry.js';
 import { MlxVisionMode, unseenToolImagesNote } from './vision-mode.js';
-import { mlxWireTranscript } from './wire-transcript.js';
 
 export {
   buildMidStreamDropMessage,
@@ -262,6 +264,12 @@ const FILE_WRITE_MIN_TOKENS = 4_096;
 // "make targeted edits"; beyond that the model is not reading the
 // steer and more attempts only burn engine time at full context.
 const MAX_CAP_TRUNCATION_STEERS = LOCAL_TURN_LIMITS.capTruncation;
+
+/** The tools this one request offered, which a narrowed turn makes fewer than the session's. */
+function requestToolNames(body: Record<string, unknown>): ReadonlySet<string> {
+  const tools = Array.isArray(body.tools) ? (body.tools as ChatCompletionTool[]) : [];
+  return new Set(tools.flatMap((tool) => chatCompletionToolName(tool) ?? []));
+}
 // Max automatic append_to_file continuations after an immediate-write
 // truncation before we bail with the partial. Each continuation is one
 // bounded turn that writes the next chunk — comfortably above any
@@ -786,8 +794,8 @@ interface MlxSessionDeps {
   /** Volatile band seeded as a frozen system message after messages[0] (flag ON only). */
   volatileContext?: string;
   priorMessages: Array<
-    | { role: 'user' | 'assistant'; content: string; images?: string[] }
-    | { role: 'assistant'; content: string; toolCalls: ExternalToolCall[] }
+    | { role: 'user' | 'assistant'; content: string; images?: string[]; reasoning?: string }
+    | { role: 'assistant'; content: string; toolCalls: ExternalToolCall[]; reasoning?: string }
     | { role: 'tool'; content: string; toolCallId: string }
   >;
   bridges: ToolExecutor;
@@ -949,6 +957,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
       this.messages.push({ role: 'system', content: deps.volatileContext });
     }
     for (const m of deps.priorMessages) {
+      const replayedReasoning =
+        m.role === 'assistant' && m.reasoning && replaysReasoning(deps.tuning)
+          ? { reasoning_content: m.reasoning }
+          : {};
       if (m.role === 'tool') {
         this.messages.push({
           role: 'tool',
@@ -966,6 +978,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             type: 'function' as const,
             function: { name: tc.name, arguments: tc.arguments },
           })),
+          ...replayedReasoning,
         });
         continue;
       }
@@ -978,6 +991,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         role: m.role,
         content: m.content,
         ...(m.role === 'user' && m.images?.length ? { images: m.images } : {}),
+        ...replayedReasoning,
       });
     }
   }
@@ -987,7 +1001,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
   }
 
   getWireTranscript(): WireTranscriptEntry[] | undefined {
-    return mlxWireTranscript(this.messages);
+    return wireTranscriptOf(this.messages);
   }
 
   getToolSurface(): ToolSurfaceSize | undefined {
@@ -1002,6 +1016,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
     let total = 0;
     for (const m of this.messages) {
       if (typeof m.content === 'string') total += m.content.length;
+      total += m.reasoning_content?.length ?? 0;
       // The sidecar bounds images to 1024px. Reserve patch tokens without
       // counting base64 bytes as language tokens or treating pixels as free.
       total += (m.images?.length ?? 0) * MLX_IMAGE_RESERVED_CHARS;
@@ -1696,7 +1711,12 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               rewrite || repairFailedMutations >= 2 || this.turnPolicy.count('noProgress') >= 2,
             prerequisiteReadsPending: remainingReadPaths.length > 0,
           });
-          applyConstrainedTurnShape(body);
+          applyConstrainedTurnShape(
+            body,
+            remainingReadPaths.length > 0
+              ? null
+              : keepFileTurnThinking(body, this.deps.tuning, 'max_thinking_tokens'),
+          );
         }
         if (immediateFileWriteTurn) {
           if (
@@ -1705,7 +1725,8 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           ) {
             userMsg.content += IMMEDIATE_FILE_WRITE_PROMPT_SUFFIX;
           }
-          const shaped = applyConstrainedTurnShape(body);
+          const keptThinking = keepFileTurnThinking(body, this.deps.tuning, 'max_thinking_tokens');
+          const shaped = applyConstrainedTurnShape(body, keptThinking);
           // Narrow to write_file alone, matching llama-cpp. Without this the
           // model keeps the full roster on a turn whose only acceptable move
           // is the write, and wanders back into reads and delegation.
@@ -1718,7 +1739,9 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           // for. llama-cpp has downgraded depth here for a while; MLX did not,
           // which is the whole of the measured engine divergence.
           log.debug(
-            `turn#${seq}.${turn} immediate-write mode: write_file-only surface (${narrowed.length} tool), thinking disabled${
+            `turn#${seq}.${turn} immediate-write mode: write_file-only surface (${narrowed.length} tool), ${
+              keptThinking === null ? 'thinking disabled' : `thinking budget ${keptThinking}`
+            }${
               shaped.reasoningDepthDowngraded.length > 0
                 ? `, reasoning depth -> low (${shaped.reasoningDepthDowngraded.join(', ')})`
                 : ''
@@ -2059,7 +2082,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         // here, after every in-iteration edit — the immediate-write suffix
         // lands on the user message late.
         if (this.deps.onWireTranscript) {
-          const transcript = mlxWireTranscript(messages);
+          const transcript = wireTranscriptOf(messages);
           if (transcript) this.deps.onWireTranscript(transcript);
         }
         if (debugOn) {
@@ -2813,6 +2836,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           bareInvokeRepaired,
         } = salvaged;
         const rawTurnContentBeforeReasoning = turnContent;
+        let replayedReasoning: { reasoning_content?: string } = {};
 
         // Reasoning-tag extraction applies regardless of which (if any)
         // salvage path fired. Qwen 3.5/3.6 leak `<think>…</think>`
@@ -2827,6 +2851,9 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             this.deps.profile,
           );
           turnContent = split.visible;
+          if (split.reasoning && replaysReasoning(this.deps.tuning)) {
+            replayedReasoning = { reasoning_content: split.reasoning };
+          }
           if (split.reasoning) {
             this.lastTurnReasoning =
               this.lastTurnReasoning.length > 0
@@ -2964,11 +2991,6 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         ) {
           capTruncationSteers++;
           const dropped = droppedTruncatedPayloadCalls[0]!;
-          const liveToolNames = new Set(
-            (Array.isArray(body.tools) ? (body.tools as ChatCompletionTool[]) : [])
-              .map((tool) => chatCompletionToolName(tool))
-              .filter((name): name is string => typeof name === 'string'),
-          );
           const requestMaxTokens = typeof body.max_tokens === 'number' ? body.max_tokens : null;
           const steer = appendCapTruncationHintToRejectedWrite(
             `ERROR: \`${dropped.name}\` was not executed because the call was cut off at the per-turn output token cap before its payload finished.`,
@@ -2976,7 +2998,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             dropped.args,
             requestMaxTokens,
             {
-              availableToolNames: liveToolNames,
+              availableToolNames: requestToolNames(body),
               taskStep: this.deps.activeCraftbookStep !== undefined,
             },
           );
@@ -3032,6 +3054,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             role: 'assistant',
             content: turnContent || null,
             tool_calls: toolCalls,
+            ...replayedReasoning,
           });
           return fullText;
         }
@@ -3142,7 +3165,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               // an internal recovery, the next loop iteration produces
               // the real tool call, the user sees a clean tool widget. The
               // nudge now names valid tools + flags param-as-function slips.
-              this.messages.push({ role: 'assistant', content: turnContent });
+              this.messages.push({ role: 'assistant', content: turnContent, ...replayedReasoning });
               this.messages.push({
                 role: 'user',
                 content: buildUnknownToolNudge(
@@ -3205,7 +3228,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
                 `Model attempted a tool call with malformed syntax — asking it to retry (${malformedRetries}/${MAX_MALFORMED_RETRIES}).`,
               );
             }
-            this.messages.push({ role: 'assistant', content: turnContent });
+            this.messages.push({ role: 'assistant', content: turnContent, ...replayedReasoning });
             this.messages.push({
               role: 'user',
               content: `[system] Your previous response contained a malformed tool-call marker — the syntax didn't match the structured tool-call format the runtime can parse. ${detail} Please retry the tool invocation using the standard structured tool-call format (do not write the literal <|tool_call|> tokens as text — emit a real function call via the tools mechanism). Your available tools are: ${formatToolMenu(knownToolNames)}.`,
@@ -3293,7 +3316,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
             // being corrected, but do not leak it into the eventual visible
             // reply when the retry succeeds.
             if (turnContent.length > 0) {
-              this.messages.push({ role: 'assistant', content: turnContent });
+              this.messages.push({ role: 'assistant', content: turnContent, ...replayedReasoning });
               fullText = fullText.slice(0, -turnContent.length);
             }
             this.messages.push({
@@ -3307,7 +3330,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           );
         }
         if (toolCalls.length === 0) {
-          this.messages.push({ role: 'assistant', content: turnContent });
+          this.messages.push({ role: 'assistant', content: turnContent, ...replayedReasoning });
           if (finishReason === 'length') {
             this.lastTurnCutOff = true;
             this.emitWarning(
@@ -3351,6 +3374,7 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
           role: 'assistant',
           content: turnContent || null,
           tool_calls: toolCalls,
+          ...replayedReasoning,
         });
         let abortDueToFailureLoop: ToolFailureLoop | null = null;
         const asyncHandoffRecipients: (string | undefined)[] = [];
@@ -3593,6 +3617,29 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
               const bytes = typeof args.content === 'string' ? args.content.length : 0;
               log.info(
                 `turn#${seq} auto-continuation hint appended to tool=${call.function.name} id=${call.id} path=${path} bytes=${bytes}`,
+              );
+            } else if (output.startsWith('ERROR:')) {
+              // Refused because it was cut off, by the token cap or the length
+              // guard. Without this the refusal only said "send the complete
+              // file", so the model wrote the same long page again: Nemotron
+              // Cascade 3 spent 12 minutes on four identical 32,000-character
+              // tries (2026-12-23). llama.cpp steers the same case.
+              const cutAt =
+                finishReason === 'length' && typeof body.max_tokens === 'number'
+                  ? body.max_tokens
+                  : null;
+              output = appendCapTruncationHintToRejectedWrite(
+                output,
+                call.function.name,
+                args,
+                cutAt,
+                {
+                  availableToolNames: requestToolNames(body),
+                  taskStep: this.deps.activeCraftbookStep !== undefined,
+                },
+              );
+              log.info(
+                `turn#${seq}.${turn} cut-off ${call.function.name} refused — incremental-edit steer appended id=${call.id} max_tokens=${cutAt ?? 'length guard'}`,
               );
             }
           }

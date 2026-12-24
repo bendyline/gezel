@@ -20,8 +20,13 @@ export const WireTranscriptEntrySchema = z.union([
     role: z.literal('assistant'),
     content: z.string(),
     toolCalls: z.array(z.object({ id: z.string(), name: z.string(), arguments: z.string() })),
+    reasoning: z.string().optional(),
   }),
-  z.object({ role: z.enum(['user', 'assistant']), content: z.string() }),
+  z.object({
+    role: z.enum(['user', 'assistant']),
+    content: z.string(),
+    reasoning: z.string().optional(),
+  }),
 ]);
 
 export const SessionWireTranscriptSchema = z.object({

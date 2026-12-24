@@ -2442,6 +2442,7 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
   it.each([
     { model: 'lfm2.5-24b-a2b-q4', expected: 1024 },
     { model: 'inkling2-mini-26b-nvfp4', expected: 1024 },
+    { model: 'mistral-5-nano-95b-a7b-mxfp4', expected: 1024 },
     // Its template always opens <think> too (docbench 0.5.1, 2026-12-10).
     { model: 'lfm2.5-2.6b-q4', expected: 1024 },
     { model: 'lfm3-1.7b-q4', expected: 4096 },
@@ -2502,6 +2503,80 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
       expect(bodies[0]?.reasoning_budget_tokens).toBe(expected);
     },
   );
+
+  it.each([
+    { name: 'keeps a long thought on a file turn', enableThinking: true, budget: 4096 },
+    { name: 'leaves a profile without thinking alone', enableThinking: false, budget: undefined },
+  ])('$name when the tuning asks for thinking on file turns', async (row) => {
+    const bodies: Array<Record<string, unknown>> = [];
+    // Past every reasoning limit the constrained turn has for other models.
+    const thought = Array.from({ length: 900 }, (_, i) => `step ${i} checks case ${i * 7}. `);
+    globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>);
+      return abortableSseResponse(init?.signal, [
+        ...thought.map((reasoning_content) => ({
+          choices: [{ index: 0, delta: { reasoning_content } }],
+        })),
+        {
+          choices: [
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_write',
+                    type: 'function',
+                    function: {
+                      name: 'write_file',
+                      arguments: '{"path":"index.html","content":"<!doctype html>"}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://cascade.test' });
+    const session = await provider.createSession({
+      systemMessage: 'sys',
+      model: 'nemotron-cascade3-30b-q4',
+      tuning: resolveTuning({
+        catalog: {
+          sampling: { maxTokens: 8192 },
+          reasoning: {
+            enableThinking: row.enableThinking,
+            thinkOnFileTurns: true,
+            ...(row.budget ? { thinkingBudget: row.budget } : {}),
+          },
+        },
+      }),
+      externalTools: [
+        {
+          name: 'write_file',
+          description: 'Write a file.',
+          parameters: { type: 'object', additionalProperties: true },
+        },
+      ],
+    });
+
+    const turn = session.sendAndWait(
+      'First move: create the workspace deliverable at workspace/index.html',
+    );
+    // The ordinary limit still cuts a model that was told not to think.
+    if (row.enableThinking) await turn;
+    else await expect(turn).rejects.toThrow('without a successful workspace mutation');
+
+    expect(bodies[0]?.chat_template_kwargs).toMatchObject({ enable_thinking: row.enableThinking });
+    expect(bodies[0]?.max_tokens).toBe(8192 + (row.budget ?? 0));
+    expect(bodies[0]?.reasoning_budget_tokens).toBe(row.budget);
+    expect(bodies.length === 1).toBe(row.enableThinking);
+  });
 
   it('downgrades a manifest-declared reasoning depth dial on constrained turns, for templates that have no enable_thinking to honor', async () => {
     const bodies: Array<Record<string, unknown>> = [];
@@ -9071,6 +9146,44 @@ describe('reasoning_content replay (ds4 live-KV alignment)', () => {
     ).toBeDefined();
   });
 
+  it('sends reasoning back for the whole conversation when the tuning asks for it', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = scriptedToolTurnFetch(bodies);
+    const provider = new ExternalLlamaServer({ baseUrl: 'http://nemotron.test' });
+    const opts = {
+      systemMessage: 'sys',
+      model: 'nemotron-cascade3-30b-q4',
+      tuning: {
+        sampling: {},
+        reasoning: { replayHistory: true },
+        output: {},
+        promptTags: {},
+        wasThinking: true,
+      },
+    };
+    const session = await provider.createSession(opts);
+    injectReadFileBridge(session);
+    const assistant = (request: Record<string, unknown> | undefined) =>
+      (request?.messages as Array<Record<string, unknown>>).filter((m) => m.role === 'assistant');
+
+    await session.sendAndWait('What is in notes.txt?');
+    expect(assistant(bodies[1])[0]?.reasoning_content).toBe('Need to read the file.');
+    // llama-server runs with --no-reasoning-preserve, which would drop it again.
+    expect(bodies[1]?.chat_template_kwargs).toMatchObject({ preserve_reasoning: true });
+
+    await session.sendAndWait('thanks');
+    const sent = assistant(bodies[2]).map((m) => m.reasoning_content);
+    expect(sent).toEqual(['Need to read the file.', 'Looks fine.']);
+
+    // A session rebuilt from the checkpoint sends the same messages.
+    const restored = await provider.createSession({
+      ...opts,
+      priorMessages: session.getWireTranscript?.() ?? [],
+    });
+    await restored.sendAndWait('and again');
+    expect(assistant(bodies[3]).slice(0, 2)).toEqual(assistant(bodies[2]));
+  });
+
   it('aggregates separate-channel reasoning into the captured turn trace', async () => {
     const bodies: Array<Record<string, unknown>> = [];
     globalThis.fetch = scriptedToolTurnFetch(bodies);
@@ -10649,6 +10762,11 @@ describe('constrained-turn reasoning allowance', () => {
   it('gives Inkling the engine-budgeted allowance: even reasoning_effort=none writes analysis before a hard repair', () => {
     expect(constrainedToolReasoningCharLimitForModel('inkling2-mini-26b-nvfp4')).toBe(6_144);
     expect(constrainedToolNoSignalMsForModel('inkling2-mini-26b-nvfp4')).toBe(90_000);
+  });
+
+  it('gives Mistral 5 the engine-budgeted allowance: it always thinks, and repairs ran past the strict limit', () => {
+    expect(constrainedToolReasoningCharLimitForModel('mistral-5-nano-95b-a7b-mxfp4')).toBe(6_144);
+    expect(constrainedToolNoSignalMsForModel('mistral-5-nano-95b-a7b-mxfp4')).toBe(90_000);
   });
 
   it('gives Muse Glimmer the expanded allowance — its template has no no-think mode, so even reasoning_strength=low overruns the strict budget on whole-file deliverables', () => {

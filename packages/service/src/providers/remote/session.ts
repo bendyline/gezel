@@ -59,6 +59,7 @@ import { buildTurnUsage } from '@bendyline/gezel-inference/internal/providers/us
 import {
   type TurnStepFoldState,
   makeRoomInLongTurn,
+  replaysReasoning,
   toolRoundLimit,
   withRuntimeNote,
 } from '@bendyline/gezel/local-loop';
@@ -293,6 +294,19 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
     }
   }
 
+  /**
+   * Whether B renders the reasoning in the transcript it is sent: ds4 always
+   * does, another engine only when the model's tuning asks for it. Counting it
+   * for the rest compacted a thinking model's conversation long before its
+   * window was full.
+   */
+  private get replaysReasoning(): boolean {
+    return (
+      nativeProviderFromModel(this.deps.model) === 'ds4' ||
+      replaysReasoning(this.deps.tuning as Parameters<typeof replaysReasoning>[0])
+    );
+  }
+
   private estimatePromptCharsFor(priorMessages: PriorMessageWire[], prompt: string): number {
     let total =
       this.systemMessage.length + (this.deps.volatileContext?.length ?? 0) + prompt.length;
@@ -301,7 +315,7 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
       if (message.role === 'user') total += (message.images?.length ?? 0) * 8192;
       if ('toolCalls' in message) total += JSON.stringify(message.toolCalls).length;
       if ('toolCallId' in message) total += message.toolCallId.length;
-      if ('reasoning' in message && message.reasoning) total += message.reasoning.length;
+      if (this.replaysReasoning && 'reasoning' in message) total += message.reasoning?.length ?? 0;
     }
     if (!this.deps.bridges.isEmpty()) {
       for (const tool of this.deps.bridges.getOpenAITools()) total += JSON.stringify(tool).length;
@@ -409,7 +423,11 @@ export class RemoteSession extends StreamingSessionBase implements LLMSession {
 
         if (toolCalls.length === 0) {
           this.lastTurnCutOff = cutOff;
-          priorMessages.push({ role: 'assistant', content: text });
+          priorMessages.push({
+            role: 'assistant',
+            content: text,
+            ...(reasoning && this.replaysReasoning ? { reasoning } : {}),
+          });
           this.transcript = [...priorMessages];
           return fullText;
         }

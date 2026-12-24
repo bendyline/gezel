@@ -1,7 +1,7 @@
 import type { ChatMessage } from '@bendyline/gezel';
 import { MlxProvider } from '@bendyline/gezel-inference/internal/providers/mlx/provider';
-import { mlxWireTranscript } from '@bendyline/gezel-inference/internal/providers/mlx/wire-transcript';
 import type { WireTranscriptEntry } from '@bendyline/gezel-inference/internal/providers/types';
+import { wireTranscriptOf } from '@bendyline/gezel/local-loop';
 import { describe, expect, it } from 'vitest';
 import {
   buildWireTranscriptCheckpoint,
@@ -185,13 +185,13 @@ describe('the MLX transcript round trip', () => {
 
   it('declines what cannot round-trip', () => {
     expect(
-      mlxWireTranscript([
+      wireTranscriptOf([
         { role: 'system', content: 'system' },
         { role: 'user', content: 'look', images: ['iVBOR…'] },
       ]),
     ).toBeUndefined();
     expect(
-      mlxWireTranscript([
+      wireTranscriptOf([
         { role: 'system', content: 'system' },
         { role: 'user', content: 'hi' },
         { role: 'system', content: 'late band' },
@@ -199,7 +199,7 @@ describe('the MLX transcript round trip', () => {
     ).toBeUndefined();
     // Leading system bands (stable + volatile) are not transcript.
     expect(
-      mlxWireTranscript([
+      wireTranscriptOf([
         { role: 'system', content: 'stable' },
         { role: 'system', content: 'volatile' },
         { role: 'user', content: 'hi' },

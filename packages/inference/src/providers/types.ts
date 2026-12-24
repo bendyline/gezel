@@ -253,7 +253,7 @@ export interface SessionOpts {
    * stateful sessions.
    */
   priorMessages?: Array<
-    | { role: 'user' | 'assistant'; content: string; images?: string[] }
+    | { role: 'user' | 'assistant'; content: string; images?: string[]; reasoning?: string }
     | {
         role: 'assistant';
         content: string;

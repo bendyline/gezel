@@ -92,6 +92,8 @@ const MessageSchema = z.discriminatedUnion('role', [
     // Assistant messages carrying only tool_calls may have null content.
     content: ContentSchema.nullable().default(''),
     tool_calls: z.array(ToolCallSchema).optional(),
+    /** The reasoning `/v1` streamed for this message, from a client that sends it back. */
+    reasoning_content: z.string().nullish(),
     name: z.string().optional(),
   }),
   z.object({
@@ -274,11 +276,12 @@ export interface TranslatedSessionInput {
   systemMessage: string;
   prompt: string;
   priorMessages: Array<
-    | { role: 'user' | 'assistant'; content: string }
+    | { role: 'user' | 'assistant'; content: string; reasoning?: string }
     | {
         role: 'assistant';
         content: string;
         toolCalls: Array<{ id: string; name: string; arguments: string }>;
+        reasoning?: string;
       }
     | { role: 'tool'; content: string; toolCallId: string }
   >;
@@ -344,6 +347,7 @@ export function translateMessages(
         kind: 'assistant';
         content: string;
         toolCalls?: Array<{ id: string; name: string; arguments: string }>;
+        reasoning?: string;
       }
     | { kind: 'tool'; content: string; toolCallId: string };
   const conversation: ConversationEntry[] = [];
@@ -377,6 +381,7 @@ export function translateMessages(
         kind: 'assistant',
         content: split.text,
         ...(toolCalls && toolCalls.length > 0 ? { toolCalls } : {}),
+        ...(msg.reasoning_content ? { reasoning: msg.reasoning_content } : {}),
       });
       continue;
     }
@@ -429,16 +434,20 @@ export function translateMessages(
         toolCallId: entry.toolCallId,
       };
     }
+    const reasoning =
+      entry.kind === 'assistant' && entry.reasoning ? { reasoning: entry.reasoning } : {};
     if (entry.kind === 'assistant' && entry.toolCalls) {
       return {
         role: 'assistant' as const,
         content: entry.content,
         toolCalls: entry.toolCalls,
+        ...reasoning,
       };
     }
     return {
       role: entry.kind as 'user' | 'assistant',
       content: entry.content,
+      ...reasoning,
     };
   });
 

@@ -123,4 +123,38 @@ describe('MLX file-writing turn', () => {
     );
     expect(bodies[1]).toContain('The required output file is `src/server.ts`');
   });
+
+  it('tells the model how to finish a file that was cut off before it closed', async () => {
+    const provider = new MlxProvider({
+      baseUrl: 'http://engine.test',
+      fetchImpl: vi.fn(async (_url: unknown, init?: RequestInit) => {
+        bodies.push(String(init?.body));
+        const content =
+          bodies.length === 1
+            ? '<tool_call>\n<function=write_file>\n<parameter=path>\nindex.html\n</parameter>\n<parameter=content>\n<!DOCTYPE html><html><body><p>Half a pa'
+            : 'Done.';
+        const finish_reason = bodies.length === 1 ? 'length' : 'stop';
+        const event = { choices: [{ index: 0, delta: { content }, finish_reason }] };
+        return new Response(`data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`, {
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }) as typeof fetch,
+    });
+    const bodies: string[] = [];
+    const session = await provider.createSession({ systemMessage: 'system' });
+    sessions.push(session);
+    (session as unknown as { deps: { bridges: unknown } }).deps.bridges = {
+      isEmpty: () => false,
+      getOpenAITools: () => [
+        { name: 'write_file', description: 'Write a file.', parameters: { type: 'object' } },
+      ],
+      hasTool: (name: string) => name === 'write_file',
+      hasCallableRestriction: () => false,
+      isRestrictedFromCalling: () => false,
+      callTool: async () => 'ERROR: index.html looks truncated.',
+      stop: async () => {},
+    };
+    await session.sendAndWait('Tell me about the page.');
+    expect(bodies[1]).toContain('Write a shorter complete version');
+  });
 });

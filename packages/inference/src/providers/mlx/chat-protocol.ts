@@ -9,6 +9,8 @@ export interface ChatMessage {
     function: { name: string; arguments: string };
   }>;
   tool_call_id?: string;
+  /** The model's own reasoning, sent back when its tuning sets `reasoning.replayHistory`. */
+  reasoning_content?: string;
   images?: string[];
 }
 

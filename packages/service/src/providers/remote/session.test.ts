@@ -859,6 +859,49 @@ describe('RemoteSession', () => {
     expect(session.estimatePromptChars()).toBeGreaterThan('hello'.length + 'ok'.length);
   });
 
+  it('keeps and counts reasoning only where the engine renders it', async () => {
+    const reasoningChars = 'Thinking it over.'.length;
+    const afterOneReply = async (model: string, tuning?: Record<string, unknown>) => {
+      const sent: Array<{ priorMessages: Array<Record<string, unknown>> }> = [];
+      const session = new RemoteSession({
+        baseUrl: 'https://b',
+        token: 't',
+        fetch: (async (_url: string, init: { body: string }) => {
+          sent.push(JSON.parse(init.body));
+          return sseResponse([
+            { type: 'reasoning', text: 'Thinking it over.' },
+            { type: 'delta', text: 'ok' },
+            { type: 'done' },
+          ]);
+        }) as unknown as typeof fetch,
+        queue: new ProviderQueue({ concurrency: 1 }),
+        bridges: fakeBridge({}),
+        systemMessage: 's',
+        model,
+        ...(tuning ? { tuning } : {}),
+        priorMessages: [
+          { role: 'assistant', content: '', toolCalls: [], reasoning: 'Thinking it over.' },
+        ],
+        numCtx: 65_536,
+        timeoutMs: 60_000,
+      });
+      await session.sendAndWait('hi');
+      const chars = session.estimatePromptChars();
+      await session.sendAndWait('hi');
+      return { chars, reply: sent[1]!.priorMessages.at(-1) };
+    };
+
+    const plain = await afterOneReply('mlx:qwen');
+    expect(plain.reply).toEqual({ role: 'assistant', content: 'ok' });
+    for (const replayed of [
+      await afterOneReply('mlx:nemo', { reasoning: { replayHistory: true } }),
+      await afterOneReply('ds4:deep'),
+    ]) {
+      expect(replayed.reply).toMatchObject({ content: 'ok', reasoning: 'Thinking it over.' });
+      expect(replayed.chars - plain.chars).toBeGreaterThanOrEqual(2 * reasoningChars);
+    }
+  });
+
   it('counts overlapping prefix-cache layers as metadata, not extra prompt text', () => {
     const stable = 's'.repeat(40_000);
     const gezelPrefix = stable.slice(0, 30_000);

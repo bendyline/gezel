@@ -1,6 +1,6 @@
 {
   "package": "@bendyline/gilde",
-  "version": "0.3.23",
+  "version": "0.3.26",
   "models": [
     {
       "name": "Qwen 3.5 (0.8B, Q4)",
@@ -243,7 +243,7 @@
       "contextWindow": 262144,
       "source": {
         "catalogId": "lfm3-1.7b-q4",
-        "catalogVersion": "1.0.1",
+        "catalogVersion": "1.0.2",
         "sourceId": "bundled",
         "huggingfaceRepo": "LiquidAI/LFM3-1.7B-GGUF",
         "revision": "cd0c74c575b5c416f3011b5b4c298077f26ca8c2",
@@ -251,19 +251,6 @@
         "sha256": "43a7d09a0e9cba91b63eb7052488b9564569bddfd65754d2e426465e572a7452"
       },
       "licenseClass": "custom-restricted",
-      "docbench": {
-        "score": 62.7,
-        "band": 6,
-        "version": "0.5.1",
-        "families": {
-          "review": 36.7,
-          "writing": 78.4,
-          "visuals": 69.6,
-          "presentations": 73.4,
-          "study": 67.2,
-          "narration": 51.5
-        }
-      },
       "tuning": {
         "sampling": {
           "temperature": 0.1,
@@ -273,6 +260,18 @@
         "reasoning": {
           "thinkingBudget": 2048,
           "enableThinking": true
+        },
+        "engine": {
+          "llamaCpp": {
+            "spec": {
+              "byBackend": {
+                "metal": {
+                  "type": "draft-dflash",
+                  "nMax": 5
+                }
+              }
+            }
+          }
         },
         "profiles": {
           "thinking-general": {

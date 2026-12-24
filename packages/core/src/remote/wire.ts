@@ -66,6 +66,7 @@ export const PriorMessageWireSchema = z.union([
       role: z.enum(['user', 'assistant']),
       content: z.string(),
       images: z.array(z.string()).max(32).optional(),
+      reasoning: z.string().optional(),
     })
     .refine((m) => !m.images?.length || m.role === 'user', 'Images belong to user messages'),
 ]);

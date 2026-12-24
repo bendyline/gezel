@@ -95,6 +95,7 @@ import {
   normalizeWorkspacePathForCompare,
   remainingPrerequisiteRepairReadPaths,
 } from './file-repair-policy.js';
+import { keepFileTurnThinking } from './file-turn-thinking.js';
 import { sniffImageMime } from './image-mime.js';
 import {
   findLoosePathArg,
@@ -185,6 +186,7 @@ import {
   clientThinkingBudgetForRequest,
   estimateReasoningTokens,
   reopenedThinkingLimitForRequest,
+  thinkingDisabledOnRequest,
 } from './reasoning-budget.js';
 import {
   alignReasoningDepthWithThinkingSwitch,
@@ -192,6 +194,7 @@ import {
   downgradeReasoningDepthKwargs,
   matchReasoningEffortLevel,
 } from './reasoning-depth.js';
+import { replaysReasoning } from './reasoning-replay.js';
 import {
   type RequiredInput,
   opensOnlyRequiredInputs,
@@ -499,9 +502,16 @@ function isInklingModel(model: string | undefined): boolean {
   return model?.startsWith('inkling') === true;
 }
 
+// Mistral 5 always thinks; its lowest level is `low`. At `low` its repair turns
+// wrote about 1,025 chars before the call and were aborted six times in a row,
+// which ended ops-runbook-anomaly (llama.cpp b13665, 2026-12-23).
+function isMistral5Model(model: string | undefined): boolean {
+  return model?.startsWith('mistral-5-') === true;
+}
+
 /** Templates that cannot stop reasoning, so llama-server ends it at a token budget instead. */
 function usesEngineBudgetedConstrainedReasoning(model: string | undefined): boolean {
-  return isAlwaysThinkingLfmModel(model) || isInklingModel(model);
+  return isAlwaysThinkingLfmModel(model) || isInklingModel(model) || isMistral5Model(model);
 }
 
 function needsExpandedConstrainedToolReasoning(model: string | undefined): boolean {
@@ -621,8 +631,9 @@ export interface ChatMessage {
   tool_call_id?: string;
   /**
    * Verbatim private reasoning captured from this assistant turn's SSE
-   * `reasoning_content` channel. Only attached when the provider was
-   * built with `replayReasoningContent` (ds4): ds4-server re-renders
+   * `reasoning_content` channel. Attached for a model whose tuning sets
+   * `reasoning.replayHistory` (see `replaysReasoning`), and when the provider
+   * was built with `replayReasoningContent` (ds4): ds4-server re-renders
    * replayed assistant turns as `<think>{reasoning_content}</think>` and
    * compares the result token-by-token against its live KV cache, so
    * echoing the exact bytes back is what keeps agentic continuations on
@@ -1515,6 +1526,12 @@ function disableThinkingForConstrainedTurn(
   }
 }
 
+function describeRequestThinking(body: Record<string, unknown>): string {
+  return thinkingDisabledOnRequest(body)
+    ? 'thinking disabled'
+    : `thinking budget ${String(body.reasoning_budget_tokens ?? 'engine default')}`;
+}
+
 export function hasInProgressFileRewritePayload(content: string): boolean {
   const fences = content.match(/```/g)?.length ?? 0;
   if (fences % 2 === 1) return true;
@@ -1668,7 +1685,7 @@ export interface LlamaCppSessionDeps {
   /** Volatile band seeded as a frozen system message after messages[0] (flag ON only). */
   volatileContext?: string;
   priorMessages: Array<
-    | { role: 'user' | 'assistant'; content: string; images?: string[] }
+    | { role: 'user' | 'assistant'; content: string; images?: string[]; reasoning?: string }
     | {
         role: 'assistant';
         content: string;
@@ -1897,6 +1914,43 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     return this.deps.wire ?? LLAMA_SERVER_WIRE_PROFILE;
   }
 
+  /** Whether past reasoning goes back to the engine: its own choice (ds4) or the model's. */
+  private get replaysReasoning(): boolean {
+    return this.deps.replayReasoningContent === true || replaysReasoning(this.deps.tuning);
+  }
+
+  /**
+   * llama-server is started with `--no-reasoning-preserve`, under which the
+   * template drops the reasoning a request carries. This turns it back on for
+   * the one request.
+   */
+  private keepReplayedReasoning(body: Record<string, unknown>): void {
+    if (this.deps.disableThinkingRequestShape !== 'chat-template') return;
+    if (replaysReasoning(this.deps.tuning)) setChatTemplateKwarg(body, 'preserve_reasoning', true);
+  }
+
+  /**
+   * Thinking for a turn that writes or repairs one file: off, or left at the
+   * model's budget when its tuning asks for that. Call it after the turn's own
+   * `max_tokens`, which llama-server counts thinking against. A request that
+   * may only read (`readsOnly`) has nothing to think about yet.
+   */
+  private shapeFileTurnThinking(body: Record<string, unknown>, readsOnly = false): void {
+    const budget =
+      !readsOnly && this.deps.disableThinkingRequestShape === 'chat-template'
+        ? keepFileTurnThinking(body, this.deps.tuning, 'reasoning_budget_tokens')
+        : null;
+    if (budget === null) {
+      disableThinkingForConstrainedTurn(
+        body,
+        this.deps.disableThinkingRequestShape,
+        this.deps.model,
+      );
+      return;
+    }
+    if (typeof body.max_tokens === 'number') body.max_tokens += budget;
+  }
+
   constructor(private readonly deps: LlamaCppSessionDeps) {
     super();
     this.externalToolNames = new Set((deps.externalTools ?? []).map((t) => t.name));
@@ -1956,7 +2010,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             type: 'function' as const,
             function: { name: tc.name, arguments: tc.arguments },
           })),
-          ...(deps.replayReasoningContent && m.reasoning ? { reasoning_content: m.reasoning } : {}),
+          ...(this.replaysReasoning && m.reasoning ? { reasoning_content: m.reasoning } : {}),
         });
         continue;
       }
@@ -1972,7 +2026,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         });
         continue;
       }
-      this.messages.push({ role: m.role, content: m.content });
+      this.messages.push({
+        role: m.role,
+        content: m.content,
+        ...(m.role === 'assistant' && this.replaysReasoning && m.reasoning
+          ? { reasoning_content: m.reasoning }
+          : {}),
+      });
     }
   }
 
@@ -2023,6 +2083,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
     let total = 0;
     for (const m of this.messages) {
       if (typeof m.content === 'string') total += m.content.length;
+      total += m.reasoning_content?.length ?? 0;
       total += (m.attachments?.length ?? 0) * 8192;
       if (m.tool_calls) {
         for (const tc of m.tool_calls)
@@ -2129,6 +2190,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         stream: false,
       };
       if (this.deps.tuning) applyTuning(body, this.deps.tuning, this.wire.tuningMap);
+      this.keepReplayedReasoning(body);
       applySessionReasoningEffort(
         body,
         this.deps.reasoningEffortRequestShape,
@@ -2880,6 +2942,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         if (this.deps.tuning) {
           applyTuning(body, this.deps.tuning, this.wire.tuningMap);
         }
+        this.keepReplayedReasoning(body);
         if (this.structuredOutputUnsupported) {
           // A raw GBNF `grammar` still works on these models; only the
           // template-built grammars behind these two fields fail.
@@ -3209,13 +3272,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           body.top_p = 0.8;
           this.forceToolChoice(body);
           requestTools = writeFileOnlyTools(tools);
-          disableThinkingForConstrainedTurn(
-            body,
-            this.deps.disableThinkingRequestShape,
-            this.deps.model,
-          );
+          this.shapeFileTurnThinking(body);
           log.debug(
-            `[llama-cpp] immediate-write mode: write_file-only surface, thinking disabled, max_tokens=${body.max_tokens}`,
+            `[llama-cpp] immediate-write mode: write_file-only surface, ${describeRequestThinking(body)}, max_tokens=${body.max_tokens}`,
           );
         }
         if (directFileWorkTurn) {
@@ -3297,13 +3356,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           body.temperature = 0.2;
           body.top_p = 0.8;
           this.forceToolChoice(body);
-          disableThinkingForConstrainedTurn(
-            body,
-            this.deps.disableThinkingRequestShape,
-            this.deps.model,
-          );
+          this.shapeFileTurnThinking(body, directFileWorkPrerequisiteReadsPending);
           log.debug(
-            `[llama-cpp] direct-file-work mode: compact file surface, thinking disabled, max_tokens=${body.max_tokens}`,
+            `[llama-cpp] direct-file-work mode: compact file surface, ${describeRequestThinking(body)}, max_tokens=${body.max_tokens}`,
           );
         }
         if (scenarioFileRepairTurn) {
@@ -3329,17 +3384,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             delete body.tool_choice;
           } else {
             this.forceToolChoice(body);
-            disableThinkingForConstrainedTurn(
-              body,
-              this.deps.disableThinkingRequestShape,
-              this.deps.model,
-            );
+            this.shapeFileTurnThinking(body);
           }
           log.debug(
             `[llama-cpp] scenario-repair mode: direct file repair surface, ${
               useGemmaScenarioRepairToolGrammarFallback
                 ? 'Gemma grammar fallback active'
-                : 'thinking disabled'
+                : describeRequestThinking(body)
             }, max_tokens=${body.max_tokens}`,
           );
           if (prerequisiteRepairReadsPending) {
@@ -3549,17 +3600,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             delete body.tool_choice;
           } else {
             this.forceToolChoice(body);
-            disableThinkingForConstrainedTurn(
-              body,
-              this.deps.disableThinkingRequestShape,
-              this.deps.model,
-            );
+            this.shapeFileTurnThinking(body);
           }
           log.debug(
             `[llama-cpp] existing-source-edit mode: direct edit surface, ${
               useGemmaExistingSourceEditToolGrammarFallback
                 ? 'Gemma grammar fallback active'
-                : 'thinking disabled'
+                : describeRequestThinking(body)
             }, max_tokens=${body.max_tokens}`,
           );
         }
@@ -3586,11 +3633,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             delete body.tool_choice;
           } else {
             this.forceToolChoice(body);
-            disableThinkingForConstrainedTurn(
-              body,
-              this.deps.disableThinkingRequestShape,
-              this.deps.model,
-            );
+            this.shapeFileTurnThinking(body);
           }
           log.debug(
             `[llama-cpp] gate-surgical-edit mode: patch-only surface ${
@@ -3601,7 +3644,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             }, ${
               useGemmaRepairToolGrammarFallback
                 ? 'Gemma grammar fallback active'
-                : 'thinking disabled'
+                : describeRequestThinking(body)
             }, max_tokens=${body.max_tokens}`,
           );
         }
@@ -3628,11 +3671,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           }
           requestTools = writeFileOnlyTools(tools);
           this.forceToolChoice(body);
-          disableThinkingForConstrainedTurn(
-            body,
-            this.deps.disableThinkingRequestShape,
-            this.deps.model,
-          );
+          this.shapeFileTurnThinking(body);
           log.debug(
             `[llama-cpp] missing-file recovery: write_file-only path=${missingFileCreatePath}`,
           );
@@ -4062,9 +4101,14 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         let constrainedToolSignalAborted = false;
         let constrainedToolNoSignalChunks = 0;
         let constrainedToolReasoningChars = 0;
-        const constrainedToolReasoningCharLimit = constrainedToolReasoningCharLimitForModel(
-          this.deps.model,
-        );
+        // A file turn that kept its thinking is bounded by its engine budget
+        // and by `reopenedThinkingLimit`, so these guards wait for its reply.
+        const fileTurnThinks =
+          this.deps.tuning?.reasoning?.thinkOnFileTurns === true &&
+          !thinkingDisabledOnRequest(body);
+        const constrainedToolReasoningCharLimit = fileTurnThinks
+          ? Number.POSITIVE_INFINITY
+          : constrainedToolReasoningCharLimitForModel(this.deps.model);
         let sawStructuredToolSignal = false;
         const abortConstrainedToolNoSignal = (trigger: string) => {
           if (
@@ -4657,7 +4701,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
               sawVisibleContent = true;
               resetIdle();
             }
-            if (!hasToolCalls && (hasContent || hasReasoning)) {
+            if (!hasToolCalls && (hasContent || (hasReasoning && !fileTurnThinks))) {
               armConstrainedToolSignalTimer();
             }
             // Private-reasoning tokens arrive on a separate SSE field
@@ -5851,9 +5895,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // Always pull `<think>…</think>` reasoning out of the visible
         // commit and stash the captured trace so the chat bubble can
         // render it behind a collapsed expander instead of dropping it.
+        let stepReasoning = turnReasoning;
         {
           const split = extractReasoningWithProfile(turnContent, this.deps.profile);
           turnContent = split.visible;
+          stepReasoning ||= split.reasoning ?? '';
           if (split.reasoning) {
             this.lastTurnReasoning =
               this.lastTurnReasoning.length > 0
@@ -5870,6 +5916,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 : turnReasoning;
           }
         }
+
+        const replayedReasoning =
+          this.replaysReasoning && stepReasoning ? { reasoning_content: stepReasoning } : {};
 
         // Preserve the exact visible bytes DS4 sampled before a tool call.
         // `foldPreToolPreamble` intentionally removes that narration from the
@@ -6023,11 +6072,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           // a coherent transcript even though we're halting here.
           this.pushMessage({
             role: 'assistant',
-            content: (this.deps.replayReasoningContent ? replayTurnContent : turnContent) || null,
+            content: (this.replaysReasoning ? replayTurnContent : turnContent) || null,
             tool_calls: toolCalls,
-            ...(this.deps.replayReasoningContent && turnReasoning.length > 0
-              ? { reasoning_content: turnReasoning }
-              : {}),
+            ...replayedReasoning,
           });
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             this.emitUsage(
@@ -6053,9 +6100,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           this.pushMessage({
             role: 'assistant',
             content: turnContent,
-            ...(this.deps.replayReasoningContent && turnReasoning.length > 0
-              ? { reasoning_content: turnReasoning }
-              : {}),
+            ...replayedReasoning,
           });
           if (lastUsage && (lastUsage.prompt_tokens > 0 || lastUsage.completion_tokens > 0)) {
             const durationMs = Date.now() - start;
@@ -6115,11 +6160,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // append tool-output messages, iterate.
         this.pushMessage({
           role: 'assistant',
-          content: (this.deps.replayReasoningContent ? replayTurnContent : turnContent) || null,
+          content: (this.replaysReasoning ? replayTurnContent : turnContent) || null,
           tool_calls: toolCalls,
-          ...(this.deps.replayReasoningContent && turnReasoning.length > 0
-            ? { reasoning_content: turnReasoning }
-            : {}),
+          ...replayedReasoning,
         });
         let abortDueToFailureLoop: ToolFailureLoop | null = null;
         let terminalActionClosing: string | null = null;

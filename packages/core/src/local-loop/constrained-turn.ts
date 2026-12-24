@@ -316,12 +316,19 @@ export interface ConstrainedTurnShape {
  * Deliberately does NOT touch the tool surface or `tool_choice`: those differ
  * per engine (llama-cpp forces via `tool_choice: 'required'`, MLX constrains
  * via its llguidance grammar), so each provider keeps that part.
+ *
+ * `keptThinkingTokens` is the budget from `keepFileTurnThinking`: thinking
+ * then stays on, with that much room above the file's own.
  */
-export function applyConstrainedTurnShape(body: Record<string, unknown>): ConstrainedTurnShape {
+export function applyConstrainedTurnShape(
+  body: Record<string, unknown>,
+  keptThinkingTokens: number | null = null,
+): ConstrainedTurnShape {
   const currentMax = typeof body.max_tokens === 'number' ? body.max_tokens : 0;
-  body.max_tokens = Math.max(currentMax, CONSTRAINED_WRITE_MIN_TOKENS);
+  body.max_tokens = Math.max(currentMax, CONSTRAINED_WRITE_MIN_TOKENS + (keptThinkingTokens ?? 0));
   body.temperature = 0.2;
   body.top_p = 0.8;
+  if (keptThinkingTokens !== null) return { reasoningDepthDowngraded: [] };
   return disableTemplateThinking(body);
 }
 

@@ -23,6 +23,13 @@ describe('projectNameFromRequest', () => {
     ],
     ['Can you build me a small website for my bakery?', 'Build me a small website for my'],
     ['hey, please make a tic-tac-toe game I can play', 'Make a tic-tac-toe game I can play'],
+    [
+      'Create a new project for this work (e.g. `Tic-Tac-Toe Game`) and build a tic-tac-toe game.',
+      'Tic-Tac-Toe Game',
+    ],
+    ['Start a project called "Garden Plan" for my allotment.', 'Garden Plan'],
+    ['Make a planner (it should print) for our choir', 'Make a planner'],
+    ['Build a Node.js dashboard. It shows my sensors.', 'Build a Node.js dashboard'],
   ])('names %j as %j', (text, name) => {
     expect(projectNameFromRequest(text)).toBe(name);
   });

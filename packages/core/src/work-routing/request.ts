@@ -28,15 +28,23 @@ const POLITE_LEAD_RE =
 const PROJECT_LEAD_RE =
   /^(?:start|create|make|set\s+up|spin\s+up|open)\s+(?:a\s+|an\s+|the\s+)?(?:new\s+)?project\s+(?:to|for|about|where)\s+/i;
 const MAX_NAME_WORDS = 7;
+/** The name the person gives the project: "a project called `X`", "a project for this (e.g. `X`)". */
+const GIVEN_PROJECT_NAME_RE =
+  /\bproject\b[^\n.!?;(]{0,60}?(?:\(\s*e\.g\.,?\s*|\b(?:called|named)\s+)[`"“]([^`"”\n]{2,60})[`"”]/i;
+/** Punctuation inside a word ("Node.js", "3:30") does not end the clause. */
+const CLAUSE_END_RE = /\n|\s*\(|\s+(?:e\.g|i\.e)\.|[.!?;:,](?=\s|$)/i;
 
 /**
- * A project name from the person's sentence: its first clause, without the
- * polite lead-in or the "start a project to" frame, capped at seven words.
- * Deterministic, so a repeat of the same request finds the project it made.
+ * A project name from the person's sentence: the name they gave it, else its
+ * first clause, without the polite lead-in or the "start a project to" frame,
+ * capped at seven words. Deterministic, so a repeat of the same request finds
+ * the project it made.
  */
 export function projectNameFromRequest(text: string, fallback = 'New project'): string {
+  const given = GIVEN_PROJECT_NAME_RE.exec(text)?.[1]?.trim();
+  if (given) return given;
   const unframed = text.replace(POLITE_LEAD_RE, '').replace(PROJECT_LEAD_RE, '');
-  const clause = unframed.split(/[\n.!?;:,]/)[0] ?? '';
+  const clause = unframed.split(CLAUSE_END_RE)[0] ?? '';
   const words = clause.trim().split(/\s+/).filter(Boolean).slice(0, MAX_NAME_WORDS);
   if (words.length === 0) return fallback;
   const name = words.join(' ');

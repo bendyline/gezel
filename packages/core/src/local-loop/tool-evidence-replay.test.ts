@@ -344,6 +344,34 @@ describe('buildToolEvidenceReplay', () => {
   });
 });
 
+describe('replayed reasoning', () => {
+  it('goes back with the turn it belongs to', () => {
+    const { entries } = buildToolEvidenceReplay([
+      { role: 'assistant', content: 'read', toolCalls: [read('a.md', 'A')], reasoning: 'why a' },
+      { role: 'assistant', content: 'done', reasoning: 'why done' },
+    ]);
+    expect(entries.map((e) => ('reasoning' in e ? e.reasoning : undefined))).toEqual([
+      'why a',
+      undefined,
+      'why done',
+    ]);
+  });
+
+  it('takes only the room the tool results leave, newest first', () => {
+    const { entries, replayed } = buildToolEvidenceReplay(
+      [
+        { role: 'assistant', content: 'old', reasoning: 'o'.repeat(60) },
+        { role: 'assistant', content: 'read', toolCalls: [read('a.md', 'r'.repeat(80))] },
+        { role: 'assistant', content: 'new', reasoning: 'n'.repeat(60) },
+      ],
+      150,
+    );
+    expect(replayed).toBe(1);
+    expect(entries[0]).toEqual({ role: 'assistant', content: 'old' });
+    expect(entries.at(-1)).toMatchObject({ content: 'new', reasoning: 'n'.repeat(60) });
+  });
+});
+
 describe('toolEvidenceBudgetChars', () => {
   it('keeps the legacy floor when the window is unknown', () => {
     // Cloud/CLI providers that do not report a window must not regress.

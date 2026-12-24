@@ -3,6 +3,10 @@ import { isGezelMcp } from '../gezel-mcp.js';
 import type { McpServerSpec } from '../mcp-spec.js';
 import type { McpToolWrapper } from '../mcp-wrapper-types.js';
 
+/** The refusal's advice for a short file; the cut-off steer takes it back out. */
+export const RESEND_WHOLE_FILE =
+  ' Call `write_file` again with the complete file contents in one tool call.';
+
 const SOURCE_EXT_RE = /\.(?:html?|css|mjs|cjs|js|jsx|ts|tsx|json|md)$/i;
 
 /**
@@ -112,7 +116,7 @@ export const SourceWriteGuard: McpToolWrapper = {
     if (truncatedHtml) {
       return {
         kind: 'reject',
-        error: `ERROR: Refusing to write \`${path}\` because the content looks truncated (${truncatedHtml}). Call \`write_file\` again with the complete file contents in one tool call.`,
+        error: `ERROR: Refusing to write \`${path}\` because the content looks truncated (${truncatedHtml}).${RESEND_WHOLE_FILE}`,
       };
     }
 

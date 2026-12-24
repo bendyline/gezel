@@ -15,7 +15,11 @@ import type { EngineStatsEvent as InferenceEngineStatsEvent } from '@bendyline/g
 import { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
 import type { MlxRuntimeStatusBus as InferenceMlxRuntimeStatusBus } from '@bendyline/gezel-inference/internal/python/mlx-runtime-status-bus';
 import type { UvRuntime as InferenceUvRuntime } from '@bendyline/gezel-inference/internal/python/uv-runtime';
-import { UNATTENDED_TOOL_ROUNDS, timeBudgetNotes } from '@bendyline/gezel/local-loop';
+import {
+  UNATTENDED_TOOL_ROUNDS,
+  replaysReasoning,
+  timeBudgetNotes,
+} from '@bendyline/gezel/local-loop';
 export { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -18808,6 +18812,9 @@ export class ChatManager extends LocalEngineRuntime {
           role: m.role as 'user' | 'assistant',
           ...(m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0
             ? { toolCalls: m.toolCalls }
+            : {}),
+          ...(m.role === 'assistant' && m.reasoning && replaysReasoning(opts.tuning)
+            ? { reasoning: m.reasoning }
             : {}),
           // Strip leftover `<think>` / `<|channel>` markup from
           // assistant turns before feeding history back to the model.

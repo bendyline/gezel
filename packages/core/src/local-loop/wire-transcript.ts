@@ -6,6 +6,7 @@ export interface TranscriptSourceMessage {
   content: string | null;
   tool_calls?: ReadonlyArray<{ id: string; function: { name: string; arguments: string } }>;
   tool_call_id?: string;
+  reasoning_content?: string;
   images?: readonly unknown[];
   attachments?: readonly unknown[];
 }
@@ -35,6 +36,7 @@ export function wireTranscriptOf(
       out.push({ role: 'tool', content: message.content ?? '', toolCallId: message.tool_call_id });
       continue;
     }
+    const reasoning = message.reasoning_content ? { reasoning: message.reasoning_content } : {};
     if (message.role === 'assistant' && message.tool_calls && message.tool_calls.length > 0) {
       out.push({
         role: 'assistant',
@@ -44,10 +46,11 @@ export function wireTranscriptOf(
           name: call.function.name,
           arguments: call.function.arguments,
         })),
+        ...reasoning,
       });
       continue;
     }
-    out.push({ role: message.role, content: message.content ?? '' });
+    out.push({ role: message.role, content: message.content ?? '', ...reasoning });
   }
   return out;
 }

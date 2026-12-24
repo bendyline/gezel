@@ -178,6 +178,18 @@ export const ReasoningBlockSchema = z
       .describe(
         "Every value this model's reasoning-depth template variable (the `reasoning_effort` or `reasoning_strength` in `templateKwargs`) accepts, in any order. A person's reasoning effort is written onto that variable as the nearest of these on the usual scale (none, minimal, low, medium, high, xhigh, max; `off` counts as none), so the template is never sent a value it refuses. A level that means no thinking also turns `enableThinking` off, and any other level turns it on. A value outside the scale is used only when asked for by name. Unset: the values the base tuning and its profiles already send.",
       ),
+    replayHistory: z
+      .boolean()
+      .optional()
+      .describe(
+        "Local engines: send the model's own earlier reasoning back with every request, for the whole conversation. Set it when the chat template reads `reasoning_content` and shows a past reply without it as an empty thought (Nemotron 3): the model copies the empty thoughts, stops reasoning, and repeats its tool calls. It costs context, so measure before setting it. Unset: earlier reasoning is dropped.",
+      ),
+    thinkOnFileTurns: z
+      .boolean()
+      .optional()
+      .describe(
+        'Local engines: keep thinking on, at the normal budget, for turns that write or repair one named file. Those turns otherwise run without thinking, which is faster and enough for most models. Set it for a model that gets them wrong that way. It has no effect in a profile that turns thinking off.',
+      ),
   })
   .describe('Reasoning controls.');
 export type ReasoningBlock = z.infer<typeof ReasoningBlockSchema>;

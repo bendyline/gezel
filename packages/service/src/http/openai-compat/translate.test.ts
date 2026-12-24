@@ -160,6 +160,34 @@ describe('flattenTranscriptIntoPrompt', () => {
   });
 });
 
+describe('reasoning a client sends back', () => {
+  it('travels with the assistant message it belongs to', () => {
+    const { messages } = ChatCompletionRequestSchema.parse({
+      model: 'mlx:nemotron',
+      messages: [
+        { role: 'user', content: 'read it' },
+        {
+          role: 'assistant',
+          content: null,
+          reasoning_content: 'I need the file.',
+          tool_calls: [
+            { id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{}' } },
+          ],
+        },
+        { role: 'tool', content: 'text', tool_call_id: 'c1' },
+        { role: 'assistant', content: 'Done.', reasoning_content: 'That is all.' },
+        { role: 'user', content: 'thanks' },
+      ],
+    });
+    expect(translateMessages(messages).priorMessages).toMatchObject([
+      { role: 'user' },
+      { role: 'assistant', reasoning: 'I need the file.' },
+      { role: 'tool' },
+      { role: 'assistant', reasoning: 'That is all.' },
+    ]);
+  });
+});
+
 describe('resolveModelTarget', () => {
   it('parses a qualified provider:model id', () => {
     expect(resolveModelTarget('llama-cpp:qwen3-4b-instruct')).toEqual({

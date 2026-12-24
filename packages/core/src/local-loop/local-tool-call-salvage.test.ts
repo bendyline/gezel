@@ -48,6 +48,7 @@ import {
   stripXmlTagToolCallsFromText,
   uniqueWantedToolNames,
 } from './local-tool-call-salvage.js';
+import { RESEND_WHOLE_FILE } from './wrappers/source-write-guard.js';
 
 const KNOWN = new Set([
   'browser_navigate',
@@ -1467,6 +1468,31 @@ describe('appendCapTruncationHintToRejectedWrite', () => {
     expect(after).toContain('replace_in_file(path="index.html"');
     expect(after).toContain('replace_lines(path="index.html"');
     expect(after).toContain('do not retry a full rewrite');
+  });
+
+  it('drops the advice to resend the whole file and covers a file that is not there yet', () => {
+    const after = appendCapTruncationHintToRejectedWrite(
+      `ERROR: Refusing to write \`index.html\` because the content looks truncated (the final HTML tag is incomplete).${RESEND_WHOLE_FILE}`,
+      'write_file',
+      { path: 'index.html', content: 'A'.repeat(30000) },
+      null,
+      { availableToolNames: new Set(['write_file', 'append_to_file']) },
+    );
+    expect(after).not.toContain('with the complete file contents');
+    expect(after).toContain('first save a shorter complete version of it');
+    expect(after).toContain('append_to_file(path="index.html"');
+  });
+
+  it('asks for a shorter file when writing is all the turn can do', () => {
+    const after = appendCapTruncationHintToRejectedWrite(
+      REJECTED,
+      'write_file',
+      { path: 'index.html', content: 'A'.repeat(30000) },
+      null,
+      { availableToolNames: new Set(['write_file']) },
+    );
+    expect(after).toContain('Write a shorter complete version');
+    expect(after).not.toContain('Stop retrying');
   });
 
   it('omits the cap label when maxTokens is unknown', () => {

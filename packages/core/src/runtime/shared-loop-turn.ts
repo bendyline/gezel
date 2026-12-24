@@ -5,6 +5,7 @@ import {
   constrainedToolNoSignalMsForModel,
 } from '../local-loop/llama-cpp-session.js';
 import type { ActiveCraftbookStep, TerminalToolPolicy } from '../local-loop/provider-contract.js';
+import { replaysReasoning } from '../local-loop/reasoning-replay.js';
 import {
   buildToolEvidenceReplay,
   toolEvidenceBudgetChars,
@@ -175,6 +176,9 @@ export async function runSharedLoopTurn(
         role: m.role as 'user' | 'assistant',
         ...(m.role === 'assistant' && m.toolCalls && m.toolCalls.length > 0
           ? { toolCalls: m.toolCalls }
+          : {}),
+        ...(m.role === 'assistant' && m.reasoning && replaysReasoning(options.structuredChat.tuning)
+          ? { reasoning: m.reasoning }
           : {}),
         content:
           m.role === 'assistant'
