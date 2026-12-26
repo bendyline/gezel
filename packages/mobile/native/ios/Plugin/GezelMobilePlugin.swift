@@ -87,9 +87,6 @@ public final class GezelMobilePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPic
     deinit { if let listener { runtime?.removeListener(listener) } }
     private func reserveModelMutation() -> Bool { runtime?.reserveModelMutation() == true }
     private func releaseModelMutation() { runtime?.releaseModelMutation() }
-    private func modelJSON(_ model: MobileModel) -> [String: Any] {
-        (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(model))) as? [String: Any] ?? [:]
-    }
     public override func shouldOverrideLoad(_ navigationAction: WKNavigationAction) -> NSNumber? {
         guard let url = navigationAction.request.url else { return true }
         if PreviewSnapshots.reserved(url) {
@@ -115,13 +112,12 @@ public final class GezelMobilePlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPic
         }
     }
 
-    private func withStore(_ call: CAPPluginCall, completion: (() -> Void)? = nil, _ action: @escaping (MobileStore) throws -> [String: Any]) {
+    private func withStore(_ call: CAPPluginCall, _ action: @escaping (MobileStore) throws -> [String: Any]) {
         storageQueue.async {
             let result = Result {
                 guard let store = self.store else { throw self.storeError ?? MobileStoreError.invalidState }
                 return try action(store)
             }
-            completion?()
             DispatchQueue.main.async {
                 switch result {
                 case .success(let data): call.resolve(data)

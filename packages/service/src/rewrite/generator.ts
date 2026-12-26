@@ -8,7 +8,6 @@ import {
   createThinkSplitter,
 } from '@bendyline/gezel';
 import type { ChatManager } from '../chat/manager.js';
-export { buildTransformPrompt, type TransformOpts, type TransformHooks } from '@bendyline/gezel';
 
 /**
  * Streaming transform runner behind `POST /api/ai/transform`. Routes

@@ -26,20 +26,11 @@ import {
   DiamondBatcher,
   type PrismScreen,
   drawPrism,
-  fillQuad,
   pathQuad,
   pathSilhouette,
   prismScreen,
 } from './prism.js';
-import {
-  HZ,
-  LEVEL_H,
-  PODIUM_HISO,
-  isoCorners,
-  miniHIso,
-  toIso,
-  townRoofRiseIso,
-} from './projection.js';
+import { HZ, LEVEL_H, PODIUM_HISO, isoCorners, miniHIso, toIso } from './projection.js';
 import { drawChimneySmoke } from './smoke.js';
 import { type IsoRenderState, type ScreenPt, sp } from './state.js';
 import { drawParkFeature, drawTownBuilding } from './town-buildings.js';

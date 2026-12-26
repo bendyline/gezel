@@ -9,7 +9,6 @@ vi.mock('./ModelBundleControls.js', () => ({
   useExportModelBundle: () => ({ run: async () => {}, busy: false, error: null }),
 }));
 vi.mock('./ModelContextControls.js', () => ({
-  contextSliderMax: () => undefined,
   ModelContextSliderPanel: () => null,
   // Flattened stand-in for the overflow menu: the real one is Radix, and these
   // tests are about what the row offers, not how the menu opens.

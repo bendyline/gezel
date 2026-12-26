@@ -54,9 +54,7 @@ describe('DocBlocks catalog contract', () => {
     expect(docblocks, 'the bundled DocBlocks toolset should exist').toBeDefined();
     if (!docblocks) return;
 
-    // Cover published Gilde and the authored update until its catalog release ships.
     const verifiedReleases = new Map([
-      ['2.6.2', 'd5e700fef1fe3e6a42a06c69a80c5403e6c1a733fe50e8635186b22e114fe800'],
       ['2.7.0', '51b3568929b305f60b52e6d407d5e9e05742e886e2301d6c5589dde5479b5f40'],
     ]);
     const version = docblocks.version ?? '';

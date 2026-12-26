@@ -253,17 +253,16 @@ function commonNameOf(cert: NodeX509): string {
  * - CA files missing, unreadable, mismatched, or expired → a new CA and leaf
  *   (`caRotated`); the desktop app must install the new root.
  * - Leaf missing, not issued by this CA, expired, or within
- *   `renewBeforeDays` of expiry → a new leaf only (`leafRotated`); the root
+ *   `OFFICE_LEAF_RENEW_BEFORE_DAYS` of expiry → a new leaf only (`leafRotated`); the root
  *   the user trusted keeps working.
  */
 export async function loadOrCreateOfficeIdentity(opts: {
   dir: string;
   label: string;
   now?: Date;
-  renewBeforeDays?: number;
 }): Promise<OfficeIdentity> {
   const now = opts.now ?? new Date();
-  const renewBefore = (opts.renewBeforeDays ?? OFFICE_LEAF_RENEW_BEFORE_DAYS) * DAY_MS;
+  const renewBefore = OFFICE_LEAF_RENEW_BEFORE_DAYS * DAY_MS;
   await ensurePrivateDir(opts.dir);
   const path = (name: keyof typeof OFFICE_IDENTITY_FILES) =>
     join(opts.dir, OFFICE_IDENTITY_FILES[name]);

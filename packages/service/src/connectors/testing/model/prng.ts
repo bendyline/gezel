@@ -9,8 +9,6 @@ export interface Rng {
   next(): number;
   /** An integer in [lo, hi]. */
   int(lo: number, hi: number): number;
-  pick<T>(items: readonly T[]): T;
-  chance(p: number): boolean;
 }
 
 export function createRng(seed: number): Rng {
@@ -25,7 +23,5 @@ export function createRng(seed: number): Rng {
   return {
     next,
     int: (lo, hi) => lo + Math.floor(next() * (hi - lo + 1)),
-    pick: (items) => items[Math.floor(next() * items.length)]!,
-    chance: (p) => next() < p,
   };
 }

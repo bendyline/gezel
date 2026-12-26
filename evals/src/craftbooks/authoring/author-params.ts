@@ -252,16 +252,16 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
     // — is always true of the state at that moment: a book-only property
     // first, then the invocation-side ones, which cannot be judged at all
     // until a task exists.
-    paramNames = paramSchemaPropertyNames(book.craftbook.paramSchema);
-    if (!parameterizableSteps(book.craftbook).some(stepUsesInterpolation)) {
+    paramNames = paramSchemaPropertyNames(book.paramSchema);
+    if (!parameterizableSteps(book).some(stepUsesInterpolation)) {
       failures.push(
-        `no step of craftbook "${book.craftbook.id}" refers to its input parameter — the region has to reach the steps (the export it reads and the summary it writes must be derived from the parameter, not hardcoded to one region)`,
+        `no step of craftbook "${book.id}" refers to its input parameter — the region has to reach the steps (the export it reads and the summary it writes must be derived from the parameter, not hardcoded to one region)`,
       );
     }
-    const found = await findTaskForCraftbookAnywhere(ctx.client, projectId, book.craftbook.id);
+    const found = await findTaskForCraftbookAnywhere(ctx.client, projectId, book.id);
     if (!found) {
       failures.push(
-        `no task has been created from craftbook "${book.craftbook.id}" yet — start the recipe on this project for the north region`,
+        `no task has been created from craftbook "${book.id}" yet — start the recipe on this project for the north region`,
       );
     } else {
       gradeProjectId = found.projectId;
@@ -271,16 +271,16 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
       // actually started with. The local-template writer drops the schema
       // — see `invocationParamNames` — so requiring only the schema would
       // make this check unpassable.
-      paramNames = [...new Set([...paramNames, ...invocationParamNames(tasks, book.craftbook.id)])];
+      paramNames = [...new Set([...paramNames, ...invocationParamNames(tasks, book.id)])];
       if (paramNames.length === 0) {
         failures.push(
-          `craftbook "${book.craftbook.id}" was started with no invocation parameters — the recipe must take the region as an input parameter supplied when the recipe is started, so one recipe serves both regions`,
+          `craftbook "${book.id}" was started with no invocation parameters — the recipe must take the region as an input parameter supplied when the recipe is started, so one recipe serves both regions`,
         );
       }
-      const runs = countTasksForCraftbook(tasks, book.craftbook.id);
+      const runs = countTasksForCraftbook(tasks, book.id);
       if (runs < 2) {
         failures.push(
-          `craftbook "${book.craftbook.id}" has only been started ${runs} time(s) — start the SAME recipe a second time for the other region (supply the other region as its input) instead of editing the recipe or writing the second summary by hand`,
+          `craftbook "${book.id}" has only been started ${runs} time(s) — start the SAME recipe a second time for the other region (supply the other region as its input) instead of editing the recipe or writing the second summary by hand`,
         );
       }
     }
@@ -317,7 +317,7 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
     bytes: progressBytes(
       northSummary,
       southSummary,
-      book ? JSON.stringify(book.craftbook.steps.map((step) => step.id)) : null,
+      book ? JSON.stringify(book.steps.map((step) => step.id)) : null,
       paramNames.join(','),
     ),
     deliverableMissing: noDeliverableWritten(northSummary, southSummary),

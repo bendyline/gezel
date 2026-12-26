@@ -16,9 +16,7 @@
  * catalog entry later disappears).
  */
 
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   type ImageLoraPrompt,
@@ -34,7 +32,6 @@ import {
 } from '@bendyline/gezel';
 import { isSafeModelId, resolveModelDirectory } from '../../models/model-id.js';
 import {
-  MODEL_HASH_READ_BUFFER_BYTES,
   type ModelStorageRoots,
   assertModelStorePathSafe,
   findModelRoot,
@@ -1432,11 +1429,4 @@ function auxFilenameFor(aux: ImageModelAuxiliaryPullSpec): string {
   const dot = upstream.lastIndexOf('.');
   const ext = dot > 0 ? upstream.slice(dot) : '';
   return `${aux.role}${ext}`;
-}
-
-// Local type to describe what Node's fetch returns — avoids importing dom types.
-interface ReadableStream<T> {
-  getReader(): {
-    read(): Promise<{ value: T | undefined; done: boolean }>;
-  };
 }

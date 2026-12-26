@@ -92,22 +92,6 @@ export interface CronTickResult {
   holdReason?: 'engagement-off' | 'engagement-paused';
 }
 
-/** Hard-coded global defaults applied when nothing's set in config. */
-const NUDGE_DEFAULTS = {
-  enabled: true,
-  rapidIntervalMs: 20 * 60_000,
-  slowIntervalMs: 6 * 60 * 60_000,
-  recentActivityWindowMs: 60 * 60_000,
-  rapidAttemptsBeforeBackoff: 3,
-  // Lowered from 30 min — evals capped at 20 min were timing out
-  // before the scheduler ever got a chance to nudge a stalled
-  // Voorman that wrote a plan-only artifact and then sat. 10 min is
-  // still a polite grace for fresh projects (the user is likely
-  // still setting things up) while giving the scheduler at least one
-  // nudge cycle within a typical eval / short-lived chat session.
-  firstNudgeGraceMs: 10 * 60_000,
-} as const;
-
 /**
  * How long a poisoned voorman session (lastTurnError set) must sit idle
  * before the ambient nudger attempts a revival turn instead of skipping.
@@ -1338,7 +1322,7 @@ function mergeNudgeConfig(
 ): ResolvedNudgeConfig {
   const tempoBaseline = workshopTempoDefaults(tempo);
   return {
-    enabled: projectOverrides?.enabled ?? globalDefaults.enabled ?? NUDGE_DEFAULTS.enabled,
+    enabled: projectOverrides?.enabled ?? globalDefaults.enabled ?? true,
     rapidIntervalMs:
       projectOverrides?.rapidIntervalMs ??
       globalDefaults.rapidIntervalMs ??

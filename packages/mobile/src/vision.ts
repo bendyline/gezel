@@ -53,7 +53,7 @@ export interface FallbackDescriber {
   }): Promise<{ description: string; model: string }>;
 }
 
-const nativePlugin = registerPlugin<NativeVisionPlugin>('GezelVision');
+export const nativeVision = registerPlugin<NativeVisionPlugin>('GezelVision');
 
 const MAX_LABELS = 8;
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
@@ -68,7 +68,7 @@ function base64(bytes: Uint8Array): string {
 }
 
 export function createNativeVision(
-  native: NativeVisionPlugin = nativePlugin,
+  native: NativeVisionPlugin,
   fallback?: FallbackDescriber,
 ): PortableVision {
   return {
@@ -142,5 +142,3 @@ export function createNativeVision(
     },
   };
 }
-
-export const nativeVision = nativePlugin;

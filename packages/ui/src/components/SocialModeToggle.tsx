@@ -4,11 +4,11 @@ import { SettingCheck } from './SettingsSection.js';
 import { useSocialMode } from './useSocialMode.js';
 
 /**
- * The one social-mode switch, shared by Settings on both hosts and the
- * first-run Preferences. Off is the plain register: no character in how
- * gezels talk, growth out of sight, no greeting card.
+ * The one social-mode switch, shared by Settings on both hosts. Off is the
+ * plain register: no character in how gezels talk, growth out of sight, no
+ * greeting card.
  */
-export function SocialModeToggle({ describe = true }: { describe?: boolean }) {
+export function SocialModeToggle() {
   const social = useSocialMode();
   const [error, setError] = useState('');
   const save = async (on: boolean) => {
@@ -24,11 +24,7 @@ export function SocialModeToggle({ describe = true }: { describe?: boolean }) {
     <>
       <SettingCheck
         label="Social mode"
-        hint={
-          describe
-            ? 'Crew members show their own character in how they talk, their growth is on display, and opening a chat shows what is waiting for you.'
-            : undefined
-        }
+        hint="Crew members show their own character in how they talk, their growth is on display, and opening a chat shows what is waiting for you."
         checked={social}
         onChange={(checked) => void save(checked)}
       />

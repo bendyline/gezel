@@ -23,9 +23,7 @@ import { type TownStyle, townStyleForSymbol } from './town-style.js';
 export interface BlockGeom {
   campus?: Array<{ building: MapBuilding; roofFactor: number }>;
   block: MapBlock;
-  /** World height of the prism (0 = flat: tombstones and city-tier lots). */
-  hWorld: number;
-  /** Iso height (world height × HZ). */
+  /** Iso height (world height × HZ); 0 = flat: tombstones and city-tier lots. */
   hIso: number;
   /** Iso-plane AABB including height (culling + fit). */
   aabb: { u0: number; u1: number; v0: number; v1: number };
@@ -64,8 +62,7 @@ function buildGeometry(model: FileMapResponse): GeometryCache {
     // headroom their archetype declares, so hit-testing still covers them.
     const flat =
       block.state === 'tombstoned' || style?.archetype === 'field' || style?.archetype === 'park';
-    const hWorld = flat ? 0 : heightOf(levelsFor(block));
-    const hIso = hWorld * HZ;
+    const hIso = flat ? 0 : heightOf(levelsFor(block)) * HZ;
     const campus =
       block.state === 'live' && !block.phantom && hasSymbolCampus(block)
         ? buildingsForBlock(model, block.id).map((building) => ({
@@ -76,7 +73,6 @@ function buildGeometry(model: FileMapResponse): GeometryCache {
     return {
       ...(campus.length ? { campus } : {}),
       block,
-      hWorld,
       hIso,
       aabb: isoAabb(block.rect, hIso),
       ...(style ? { style } : {}),

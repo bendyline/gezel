@@ -140,8 +140,9 @@ export async function writeFile(
   projectId: string | undefined,
   path: string,
   content: string,
+  options: { createOnly?: boolean } = {},
 ): Promise<void> {
-  await writeFileBytes(repo, area, projectId, path, boundedText(content));
+  await writeFileBytes(repo, area, projectId, path, boundedText(content), options);
 }
 export async function makeFolder(
   repo: PortableRepository,

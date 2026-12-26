@@ -7,8 +7,6 @@ import {
   sizeCeiling,
 } from './urbanity.js';
 
-const NOW = '2026-07-25T00:00:00.000Z';
-
 function block(path: string, x: number, y: number, importance = 0, side = 24): UrbanityInput {
   return {
     path,

@@ -264,14 +264,13 @@ export async function projectCraftbookSummaries(
   opts: {
     git?: ProjectGitStatusReader;
     requirementContext?: CraftbookRequirementContext;
-    connectorDataAllowed?: boolean;
   } = {},
 ): Promise<CatalogItemSummary[]> {
   const summaries = await store.listProjectCraftbooks(projectId).catch(() => []);
   if (summaries.length === 0) return [];
   const ctx =
     opts.requirementContext ?? (await craftbookContextForProject(store, projectId, opts.git));
-  const connectorsOk = opts.connectorDataAllowed ?? (await connectorDataAllowed(store));
+  const connectorsOk = await connectorDataAllowed(store);
   const out: CatalogItemSummary[] = [];
   for (const s of summaries) {
     const book = await store.getProjectCraftbook(projectId, s.id).catch(() => null);

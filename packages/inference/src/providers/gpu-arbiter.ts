@@ -340,11 +340,7 @@ export class GpuArbiter {
  * engine startup. The slot arbiter retains explicit `swap` as an operator
  * preference; platform/RAM heuristics must not serialize models that fit.
  */
-export function detectGpuPolicy(_opts?: {
-  platform?: NodeJS.Platform;
-  arch?: string;
-  totalMemBytes?: number;
-}): GpuPolicy {
+export function detectGpuPolicy(): GpuPolicy {
   return 'coexist';
 }
 

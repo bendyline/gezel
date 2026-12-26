@@ -242,19 +242,6 @@
   font-family: inherit;
 }
 
-.dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  margin-top: 1.25rem;
-}
-
-.dialog-actions button:first-child {
-  background: transparent;
-  color: var(--text);
-  border: 1px solid var(--border);
-}
-
 .gz-dialog-actions {
   display: flex;
   justify-content: flex-end;
@@ -592,13 +579,6 @@
   flex: 0 0 auto;
 }
 
-.gz-tabs-list::-webkit-scrollbar {
-  height: 4px;
-}
-.gz-tabs-list::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
-  border-radius: 2px;
-}
 .gz-tabs-list::-webkit-scrollbar-track {
   background: transparent;
 }

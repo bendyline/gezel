@@ -346,7 +346,6 @@ struct chat_task {
     common_params_sampling sampling;
     int32_t n_predict = -1;
     std::vector<std::string> antiprompt;
-    bool stream = false;
     bool include_usage = false;
     bool timings_per_token = false;
     std::string prompt;
@@ -398,7 +397,6 @@ chat_task task_from_params(const json & data, const llama_vocab * vocab, const c
     task.prompt = data.at("prompt").get<std::string>();
 
     bool_field(data, "timings_per_token", task.timings_per_token);
-    bool_field(data, "stream", task.stream);
     if (data.contains("stream_options") && data.at("stream_options").is_object())
         bool_field(data.at("stream_options"), "include_usage", task.include_usage);
     hard_num_field(data, {"n_predict", "max_completion_tokens", "max_tokens"}, task.n_predict, -1, INT32_MAX);
@@ -751,7 +749,6 @@ int32_t chat_impl(gezel_llama_engine & engine, const std::string & request, cons
     int32_t n_decoded = 0;
     bool stopped_by_word = false;
     bool stopped_by_eos = false;
-    bool stopped_by_limit = false;
     int32_t n_past = static_cast<int32_t>(tokens.size());
     for (;;) {
         if (const auto stop = engine.stopped()) return stop_error(engine, error);
@@ -819,11 +816,9 @@ int32_t chat_impl(gezel_llama_engine & engine, const std::string & request, cons
         }
         // context shift is off in llama-server by default: stop at the edge
         if (n_past + 1 >= n_ctx) {
-            stopped_by_limit = true;
             has_next_token = false;
         }
         if (has_next_token && task.n_predict != -1 && n_decoded >= task.n_predict) {
-            stopped_by_limit = true;
             has_next_token = false;
         }
         if (is_eog) {
@@ -844,7 +839,6 @@ int32_t chat_impl(gezel_llama_engine & engine, const std::string & request, cons
     emit_diffs(diffs);
     std::string finish_reason = "length";
     if (stopped_by_word || stopped_by_eos) finish_reason = msg.tool_calls.empty() ? "stop" : "tool_calls";
-    (void) stopped_by_limit;
     result.finish_reason = finish_reason == "tool_calls" ? GEZEL_LLAMA_FINISH_TOOL_CALLS
         : finish_reason == "stop"                          ? GEZEL_LLAMA_FINISH_STOP
                                                            : GEZEL_LLAMA_FINISH_LENGTH;

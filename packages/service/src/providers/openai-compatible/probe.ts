@@ -143,7 +143,7 @@ export async function testModelServer(args: {
         },
         args.apiKey,
       )
-      .listModels(undefined, { fresh: true });
+      .listModels();
 
   let listed: ModelServerListedModel[];
   try {
@@ -294,7 +294,6 @@ function seconds(ms: number): string {
 export async function tryShortReply(args: {
   connection: ModelServerConnection;
   modelId: string;
-  timeoutMs?: number;
 }): Promise<ShortReplyResult> {
   const started = Date.now();
   const fail = (detail: string): ShortReplyResult => ({
@@ -311,7 +310,7 @@ export async function tryShortReply(args: {
         messages: [{ role: 'user', content: 'Call the get_time tool now. Do not reply in words.' }],
         tools: [SHORT_REPLY_TOOL],
       },
-      AbortSignal.timeout(args.timeoutMs ?? 300_000),
+      AbortSignal.timeout(300_000),
     );
   } catch (err) {
     return fail(
@@ -438,7 +437,6 @@ const REFUSAL_WAIT_MS = 15_000;
 export async function findContextSize(args: {
   connection: ModelServerConnection;
   modelId: string;
-  refusalWaitMs?: number;
 }): Promise<ContextSizeResult> {
   const fail = (detail: string): ContextSizeResult => ({
     stage: { id: 'context-size', ok: false, detail },
@@ -449,7 +447,7 @@ export async function findContextSize(args: {
     );
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), args.refusalWaitMs ?? REFUSAL_WAIT_MS);
+  const timer = setTimeout(() => controller.abort(), REFUSAL_WAIT_MS);
   try {
     let res: Response;
     try {
@@ -465,7 +463,7 @@ export async function findContextSize(args: {
     } catch (err) {
       if (controller.signal.aborted) {
         return fail(
-          `The server neither refused nor answered within ${seconds(args.refusalWaitMs ?? REFUSAL_WAIT_MS)}, so Gezel stopped. Set the size by hand.`,
+          `The server neither refused nor answered within ${seconds(REFUSAL_WAIT_MS)}, so Gezel stopped. Set the size by hand.`,
         );
       }
       return fail(err instanceof Error ? err.message : String(err));

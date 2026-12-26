@@ -8,10 +8,7 @@ const log = createLogger('digest');
 const DAY_MS = 24 * 60 * 60_000;
 
 export interface WeeklyRecapDeps {
-  store: Pick<
-    Store,
-    'listProjects' | 'readProjectArtifact' | 'writeProjectArtifact' | 'getProject'
-  >;
+  store: Pick<Store, 'listProjects' | 'readProjectArtifact' | 'writeProjectArtifact'>;
   history: {
     listEvents(filter: {
       kinds?: Array<HistoryEvent['kind']>;

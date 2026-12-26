@@ -9,7 +9,6 @@ export interface ReconnectingStreamOptions {
   /** Reports a failure before the next attempt. */
   onError?: (error: unknown, retryInMs: number) => void;
   minDelayMs?: number;
-  maxDelayMs?: number;
 }
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
@@ -39,7 +38,7 @@ export async function* reconnectingStream<T>(
   opts: ReconnectingStreamOptions,
 ): AsyncGenerator<T> {
   const minDelayMs = opts.minDelayMs ?? 250;
-  const maxDelayMs = opts.maxDelayMs ?? 5_000;
+  const maxDelayMs = 5_000;
   let delayMs = minDelayMs;
   let opened = false;
   while (!opts.signal.aborted) {

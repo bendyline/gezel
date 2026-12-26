@@ -35,7 +35,7 @@
  */
 
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import {
   type ObservationColumn,
@@ -473,17 +473,4 @@ export async function removeWorkspaceTable(
   if (!abs || !existsSync(abs)) return false;
   await rm(abs, { recursive: true, force: true });
   return true;
-}
-
-/** Bytes on disk for a materialized table, for stats and budgeting. */
-export async function materializedBytes(
-  storageDir: string,
-  corpusDir: string,
-  table: string,
-): Promise<number> {
-  const abs = safeJoin(storageDir, `${tableRelDir(corpusDir, table)}`);
-  if (!abs || !existsSync(abs)) return 0;
-  return stat(abs)
-    .then((s) => s.size)
-    .catch(() => 0);
 }

@@ -96,7 +96,6 @@ export interface GlobalSearchResponse {
 export interface KnowledgeCatalogHost {
   mount(spec: MountSpec): Promise<void>;
   unmount(key: string): Promise<void>;
-  mounted(): Promise<string[]>;
   /** Load a mounted catalog's vector bits ahead of its first search; resolves to the shards loaded. */
   prewarm(key: string): Promise<number>;
   /** Deep or shallow validation of an extracted catalog dir (quarantine gate). */
@@ -324,7 +323,6 @@ export async function createInProcessCatalogHost(): Promise<KnowledgeCatalogHost
       handles.delete(key);
       lastUsed.delete(key);
     },
-    mounted: async () => [...handles.keys()],
     prewarm: async (key) => {
       const handle = mustGet(handles, key);
       markUsed(key);

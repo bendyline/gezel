@@ -81,17 +81,6 @@ async function compileNsis({ makensis, script, defines, output }) {
   );
 }
 
-function isMissingRosettaSpawnError(error) {
-  return (
-    process.platform === 'darwin' &&
-    process.arch === 'arm64' &&
-    typeof error === 'object' &&
-    error !== null &&
-    error.errno === -86 &&
-    error.syscall === 'spawn'
-  );
-}
-
 /**
  * Whether this host can actually execute the makensis electron-builder ships.
  *
@@ -258,24 +247,16 @@ async function compileHooksFor(t, arch) {
       COMPRESS: 'auto',
     };
 
-    try {
-      await compileNsis({
-        makensis,
-        script,
-        defines: {
-          ...defines,
-          BUILD_UNINSTALLER: null,
-          UNINSTALLER_OUT_FILE: uninstaller,
-        },
-        output: intermediate,
-      });
-    } catch (error) {
-      if (isMissingRosettaSpawnError(error)) {
-        t.skip("electron-builder's macOS makensis is x86_64 and Rosetta is unavailable");
-        return;
-      }
-      throw error;
-    }
+    await compileNsis({
+      makensis,
+      script,
+      defines: {
+        ...defines,
+        BUILD_UNINSTALLER: null,
+        UNINSTALLER_OUT_FILE: uninstaller,
+      },
+      output: intermediate,
+    });
     await UninstallerReader.exec(intermediate, uninstaller);
     await compileNsis({
       makensis,

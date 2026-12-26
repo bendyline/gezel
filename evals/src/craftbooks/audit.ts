@@ -128,9 +128,7 @@ function jsCheckOnNonJsFile(
 export function auditCraftbookTemplate(
   template: CraftbookTemplateSummary,
   evalStatus: CraftbookEvalCoverageStatus = 'missing',
-  validationScope: CraftbookEvalValidationScope = evalStatus === 'validated'
-    ? 'artifact-only'
-    : 'none',
+  validationScope: CraftbookEvalValidationScope = 'none',
   evalMode: CraftbookEvalMode | 'none' = 'none',
 ): CraftbookAuditResult {
   const issues: CraftbookAuditIssue[] = [];

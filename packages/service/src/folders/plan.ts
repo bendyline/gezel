@@ -1,5 +1,6 @@
-import { readdir, stat } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import type { Stats } from 'node:fs';
+import { lstat, readdir, stat } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import type { ExternalFolders } from '@bendyline/gezel/paths';
 import { type FolderScope, makeScopeFilter, sourceRootForScope } from './scope.js';
 import { type ValidationResult, validateExternalPath } from './validation.js';
@@ -61,9 +62,8 @@ export async function planMove(opts: {
   let files = 0;
   let bytes = 0;
   let conflicts = 0;
-  await walk(sourcePath, async (abs) => {
+  await walkScope(sourcePath, async (abs, st) => {
     if (!filter(abs)) return false; // skip whole subtree
-    const st = await stat(abs);
     if (st.isDirectory()) return true; // descend
     files += 1;
     bytes += st.size;
@@ -108,16 +108,23 @@ async function dirNonEmpty(p: string): Promise<boolean> {
 }
 
 /**
- * Recursive walker. Calls `visit(abs)` for every directory and file
+ * Recursive walker. Calls `visit(abs, stats)` for every directory and file
  * (DFS, files first within a directory). When `visit` returns false
  * for a directory, its subtree is skipped — that's how the scope
  * filter prunes whole branches like `toolsets/`.
+ *
+ * A link is an entry of its own and is never followed. The copy keeps links
+ * as links, so what is behind one was not copied, and a cleanup that walked
+ * through it deleted the only copy.
  *
  * Re-implemented inline (rather than reusing `Store.walkDir`) because
  * Store's walker returns ProjectFileEntry summaries; we want raw
  * absolute paths plus the early-prune contract.
  */
-async function walk(root: string, visit: (abs: string) => Promise<boolean>): Promise<void> {
+export async function walkScope(
+  root: string,
+  visit: (abs: string, stats: Stats) => Promise<boolean>,
+): Promise<void> {
   let entries: string[];
   try {
     entries = await readdir(root);
@@ -126,19 +133,17 @@ async function walk(root: string, visit: (abs: string) => Promise<boolean>): Pro
   }
   for (const name of entries) {
     const abs = join(root, name);
-    let st: import('node:fs').Stats;
+    let st: Stats;
     try {
-      st = await stat(abs);
+      st = await lstat(abs);
     } catch {
       continue;
     }
     if (st.isDirectory()) {
-      const descend = await visit(abs);
-      if (descend) await walk(abs, visit);
+      const descend = await visit(abs, st);
+      if (descend) await walkScope(abs, visit);
     } else {
-      await visit(abs);
+      await visit(abs, st);
     }
   }
 }
-
-export { sep };

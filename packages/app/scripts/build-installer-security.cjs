@@ -76,7 +76,7 @@ function findCompiler(env = process.env) {
   return null;
 }
 
-function compileInstallerSecurity(outFile = DEFAULT_OUT_FILE, options = {}) {
+function compileInstallerSecurity(outFile = DEFAULT_OUT_FILE) {
   if (process.platform !== 'win32') {
     throw new Error(
       `[installer-security] ${HELPER_NAME} is compiled with the Windows .NET Framework compiler; package Windows targets on Windows`,
@@ -88,10 +88,7 @@ function compileInstallerSecurity(outFile = DEFAULT_OUT_FILE, options = {}) {
       '[installer-security] the .NET Framework 4 C# compiler (csc.exe) was not found',
     );
   }
-  const attributes = versionAttributesSource(
-    options.version ?? appVersion(),
-    options.copyright ?? appCopyright(),
-  );
+  const attributes = versionAttributesSource(appVersion(), appCopyright());
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.rmSync(outFile, { force: true });
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'gezel-acl-version-'));

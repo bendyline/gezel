@@ -86,9 +86,6 @@ export interface IndexEnrichmentManagerOptions {
   chat: ChatManager;
   contentIndex: ContentIndex;
   idle: SystemIdleState;
-  intervalMs?: number;
-  startupDelayMs?: number;
-  osIdleThresholdMs?: number;
   /**
    * Synchronous read of Night Shift active state. While ON, the OS-idle
    * threshold is skipped — night shift is the explicit "do background work
@@ -206,9 +203,6 @@ export class IndexEnrichmentManager {
   private readonly chat: ChatManager;
   private readonly contentIndex: ContentIndex;
   private readonly idle: SystemIdleState;
-  private readonly intervalMs: number;
-  private readonly startupDelayMs: number;
-  private readonly osIdleThresholdMs: number;
   private readonly isNightShiftActive: () => boolean;
   private readonly isPaused: () => Promise<boolean> | boolean;
   private readonly isBackgroundHeld: () => Promise<boolean> | boolean;
@@ -273,9 +267,6 @@ export class IndexEnrichmentManager {
     this.chat = opts.chat;
     this.contentIndex = opts.contentIndex;
     this.idle = opts.idle;
-    this.intervalMs = opts.intervalMs ?? TICK_INTERVAL_MS;
-    this.startupDelayMs = opts.startupDelayMs ?? STARTUP_DELAY_MS;
-    this.osIdleThresholdMs = opts.osIdleThresholdMs ?? OS_IDLE_THRESHOLD_MS;
     this.isNightShiftActive = opts.isNightShiftActive ?? (() => false);
     this.isPaused = opts.isPaused ?? (() => false);
     this.isBackgroundHeld = opts.isBackgroundHeld ?? (() => false);
@@ -296,11 +287,11 @@ export class IndexEnrichmentManager {
     this.startupTimer = setTimeout(() => {
       this.startupTimer = null;
       this.launchBackgroundTick('startup');
-    }, this.startupDelayMs);
+    }, STARTUP_DELAY_MS);
     unref(this.startupTimer);
     this.tickTimer = setInterval(() => {
       this.launchBackgroundTick('periodic');
-    }, this.intervalMs);
+    }, TICK_INTERVAL_MS);
     unref(this.tickTimer);
   }
 
@@ -1314,7 +1305,7 @@ export class IndexEnrichmentManager {
     // still gets its enrichment once the grace lapses.
     if (this.idle.unreportedBootGraceActive()) return false;
     const os = this.idle.osIdleSeconds();
-    if (os !== null && os * 1000 < this.osIdleThresholdMs) return false;
+    if (os !== null && os * 1000 < OS_IDLE_THRESHOLD_MS) return false;
     return true;
   }
 

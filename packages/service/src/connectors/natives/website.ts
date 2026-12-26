@@ -22,7 +22,6 @@ import {
   linkRefusal,
   normalizePageUrl,
   redactPageUrl,
-  sameSite,
   scopeOfUrl,
   siteScopeFor,
 } from '@bendyline/gezel';
@@ -582,12 +581,12 @@ export class WebsiteAdapter implements ConnectorAdapter<NormalizedRecord, Websit
     }
     if (ref.id.startsWith('changes:')) return this.changeLog(scope);
     const page = this.run.state.pages[ref.id];
-    if (!page) throw new RecordSkippedError('no longer listed', 'unknown');
-    if (this.run.signedOut) throw new RecordSkippedError('signed out', 'signed-out');
+    if (!page) throw new RecordSkippedError('no longer listed');
+    if (this.run.signedOut) throw new RecordSkippedError('signed out');
     if (this.run.passStartedAt === null) this.run.passStartedAt = awakeNow();
     if (this.outOfTime()) {
       this.markDeferred(scope);
-      throw new RecordSkippedError('pass budget reached', 'budget');
+      throw new RecordSkippedError('pass budget reached');
     }
     const now = this.now();
     const nowIso = new Date(now).toISOString();
@@ -599,7 +598,7 @@ export class WebsiteAdapter implements ConnectorAdapter<NormalizedRecord, Websit
       const u = new URL(page.url);
       if (!robotsAllows(rules, `${u.pathname}${u.search}`)) {
         this.settle(page, 'skipped', 'The site asks crawlers not to visit this page (robots.txt).');
-        throw new RecordSkippedError('robots', 'robots');
+        throw new RecordSkippedError('robots');
       }
     }
     await this.politeWait(page);
@@ -623,7 +622,7 @@ export class WebsiteAdapter implements ConnectorAdapter<NormalizedRecord, Websit
         page.capturedAt = nowIso;
         this.settle(page, page.path ? 'saved' : page.state);
         this.run.captured++;
-        throw new RecordSkippedError('not modified', 'unchanged');
+        throw new RecordSkippedError('not modified');
       }
     }
 
@@ -689,7 +688,7 @@ export class WebsiteAdapter implements ConnectorAdapter<NormalizedRecord, Websit
           this.backoff(page, 'failed', outcome.message);
       }
       this.persistSoon();
-      throw new RecordSkippedError(outcome.message, outcome.kind);
+      throw new RecordSkippedError(outcome.message);
     }
 
     if (
@@ -722,7 +721,7 @@ export class WebsiteAdapter implements ConnectorAdapter<NormalizedRecord, Websit
           'The address redirected outside the part of the site this connection follows.',
         );
         this.persistSoon();
-        throw new RecordSkippedError('redirected out of scope', 'left-scope');
+        throw new RecordSkippedError('redirected out of scope');
       }
     }
     if (finalUrl !== page.url) this.claimLanding(scope, page, finalUrl);
@@ -743,7 +742,7 @@ export class WebsiteAdapter implements ConnectorAdapter<NormalizedRecord, Websit
         'The page came back nearly empty, so the earlier copy was kept.',
         6 * 3_600_000,
       );
-      throw new RecordSkippedError('thin', 'thin');
+      throw new RecordSkippedError('thin');
     }
 
     const hash = textHash(outcome.markdown);
@@ -752,7 +751,7 @@ export class WebsiteAdapter implements ConnectorAdapter<NormalizedRecord, Websit
       if (outcome.metadata.title) page.title = outcome.metadata.title;
       this.settle(page, 'saved');
       this.persistSoon();
-      throw new RecordSkippedError('unchanged', 'unchanged');
+      throw new RecordSkippedError('unchanged');
     }
 
     if (!page.folder || !page.stem) {
@@ -859,8 +858,7 @@ export class WebsiteAdapter implements ConnectorAdapter<NormalizedRecord, Websit
       entries.push({ at: this.run.passIso, changes: pass.map(changeForLog) });
     }
     if (entries.length > MONTH_ENTRIES_KEPT) entries.splice(0, entries.length - MONTH_ENTRIES_KEPT);
-    if (entries.length === 0)
-      throw new RecordSkippedError('nothing logged this month', 'unchanged');
+    if (entries.length === 0) throw new RecordSkippedError('nothing logged this month');
     const months = siteState.loggedMonths ?? [];
     if (!months.includes(month)) siteState.loggedMonths = [...months, month];
     return changeLogRecord({ site, month, entries });
@@ -890,7 +888,7 @@ export class WebsiteAdapter implements ConnectorAdapter<NormalizedRecord, Websit
       delete page.screenshots;
       this.settle(page, 'skipped', 'Redirects to a page this connection already saves.');
       this.persistSoon();
-      throw new RecordSkippedError('redirects to a saved page', 'duplicate');
+      throw new RecordSkippedError('redirects to a saved page');
     }
     if (landed) delete state.pages[finalUrl];
     state.aliases = { ...(state.aliases ?? {}), [finalUrl]: page.url };
@@ -1082,7 +1080,6 @@ export class WebsiteAdapter implements ConnectorAdapter<NormalizedRecord, Websit
       await saveChangeBatch(this.run.stateDir, this.run.passIso, changes).catch(() => {});
     }
     if (this.run.state && this.run.stateDir) {
-      this.run.state.lastPassAt = new Date(this.now()).toISOString();
       await writeCrawlState(this.run.stateDir, this.run.state).catch((err) =>
         log.warn(`website ${this.binding.id}: could not save the crawl list: ${err}`),
       );
@@ -1122,17 +1119,5 @@ export function registerWebsiteAdapters(): void {
       // Letting gezels act on the signed-in site is the person's to decide (ADR 0037).
       personOnlyKeys: ['allowActing'],
     },
-  );
-}
-
-/** True when an address sits inside one of the binding's sites. */
-export function websiteBindingCovers(
-  config: Record<string, unknown> | undefined,
-  url: string,
-): boolean {
-  const { config: parsed } = parseWebsiteConfig(config);
-  return (
-    parsed.scopes.some((s) => sameSite(new URL(url).hostname, s)) &&
-    Boolean(scopeOfUrl(url, parsed.scopes))
   );
 }

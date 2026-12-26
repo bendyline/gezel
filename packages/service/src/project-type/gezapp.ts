@@ -221,7 +221,6 @@ export {
   KIND_DIR as GEZAPP_KIND_DIR,
   hashItemFiles as hashGezappItemFiles,
   isSafeArchivePath as isSafeGezappArchivePath,
-  itemPath as gezappItemPath,
 };
 
 export interface GezappDependencyLockInputs {

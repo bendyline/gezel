@@ -21,7 +21,6 @@ import type {
 } from './types.js';
 
 export interface RemoteImageProviderOpts {
-  remoteId: string;
   label: string;
   baseUrl: string;
   token: string;

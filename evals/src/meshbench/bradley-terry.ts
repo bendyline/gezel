@@ -38,7 +38,6 @@ export interface BradleyTerryFit {
   readonly ratings: ReadonlyMap<string, number>;
   /** The judge's first-position preference in logits. */
   readonly order: number;
-  readonly iterations: number;
   readonly converged: boolean;
 }
 
@@ -75,9 +74,8 @@ export function fitBradleyTerry(
   const index = new Map(contestants.map((c, i) => [c, i]));
   const k = contestants.length;
   const theta = new Array<number>(k + 1).fill(0);
-  let iterations = 0;
   let converged = false;
-  for (; iterations < (options.maxIterations ?? 100); iterations += 1) {
+  for (let iterations = 0; iterations < (options.maxIterations ?? 100); iterations += 1) {
     const gradient = new Array<number>(k + 1).fill(0);
     const hessian = Array.from({ length: k + 1 }, () => new Array<number>(k + 1).fill(0));
     for (const comparison of comparisons) {
@@ -117,7 +115,6 @@ export function fitBradleyTerry(
     }
     if (largest < 1e-9) {
       converged = true;
-      iterations += 1;
       break;
     }
   }
@@ -127,7 +124,6 @@ export function fitBradleyTerry(
     lambda,
     ratings: new Map([...lambda].map(([c, l]) => [c, 1000 + ELO_PER_LOGIT * l])),
     order: theta[k]!,
-    iterations,
     converged,
   };
 }

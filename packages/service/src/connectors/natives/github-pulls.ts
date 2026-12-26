@@ -146,12 +146,10 @@ interface GitHubPullsConfig {
  * fixtures instead of the network.
  */
 export interface GitHubPullsRuntime {
-  prs: Pick<GitHubPrs, 'listPullRequests' | 'getPullRequest' | 'listFiles' | 'listComments'> & {
-    getPullRequestDiff(
-      project: ProjectDetail,
-      num: number,
-      opts?: { limit?: number },
-    ): Promise<string>;
+  prs: Pick<
+    GitHubPrs,
+    'listPullRequests' | 'getPullRequest' | 'listFiles' | 'listComments' | 'getPullRequestDiff'
+  > & {
     /** The same service over another transport (tests, the provider simulator). */
     withFetch?(fetchImpl: typeof fetch): GitHubPullsRuntime['prs'];
   };
@@ -384,20 +382,18 @@ export class GitHubPullsAdapter implements ConnectorAdapter {
         : Promise.resolve([] as GitHubPullComment[]),
       diffRefused.has(`${project.id}#${num}`)
         ? Promise.resolve('')
-        : this.runtime.prs
-            .getPullRequestDiff(project, num, { limit: Number.POSITIVE_INFINITY })
-            .catch((err) => {
-              // A missing diff degrades the corpus (per-file patches survive);
-              // it should not fail the whole scope. GitHub refuses a diff past
-              // its file limit every time, and every sync pass asked again and
-              // warned again: 10-23 identical warnings an hour (2026-10-09).
-              // Ask once per pull request per run.
-              if (/exceeded the maximum number of files/i.test(String(err))) {
-                diffRefused.add(`${project.id}#${num}`);
-              }
-              log.warn(`github-pulls: could not fetch the unified diff for #${num}: ${err}`);
-              return '';
-            }),
+        : this.runtime.prs.getPullRequestDiff(project, num).catch((err) => {
+            // A missing diff degrades the corpus (per-file patches survive);
+            // it should not fail the whole scope. GitHub refuses a diff past
+            // its file limit every time, and every sync pass asked again and
+            // warned again: 10-23 identical warnings an hour (2026-10-09).
+            // Ask once per pull request per run.
+            if (/exceeded the maximum number of files/i.test(String(err))) {
+              diffRefused.add(`${project.id}#${num}`);
+            }
+            log.warn(`github-pulls: could not fetch the unified diff for #${num}: ${err}`);
+            return '';
+          }),
     ]);
     // GitHub's list-files endpoint may itself clip or omit `patch` for a
     // large file. Prefer the exact segment from the full diff whenever it is

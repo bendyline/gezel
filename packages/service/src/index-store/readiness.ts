@@ -210,27 +210,6 @@ async function aiTierHold(
   return { paused: jobPaused || !allowed, pausedByEngagement: !jobPaused && !allowed };
 }
 
-/** Read-only readiness snapshot — no refresh, no drive, no wait. */
-export async function indexReadinessSnapshot(
-  deps: IndexReadinessDeps,
-  projectId: string,
-): Promise<IndexReadinessReport> {
-  const status = await deps.workspaceIndex.statusForUi(projectId);
-  const staffed =
-    status.state === 'disabled' ? false : (await deps.resolveBoekwachter(projectId)) !== null;
-  return buildReport({
-    projectId,
-    status,
-    staffed,
-    ...(await aiTierHold(deps)),
-    wantReviews: true,
-    budgetMs: 0,
-    waitedMs: 0,
-    driveStillRunning: deps.enrichment.driveMode(projectId) !== null,
-    now: deps.now ?? (() => new Date()),
-  });
-}
-
 /**
  * Make the project index as fresh as it can get within an awake-time
  * budget: awaited static re-scan, then a full-intensity AI drive raced

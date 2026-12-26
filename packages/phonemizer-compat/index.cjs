@@ -10,6 +10,5 @@ function unsupported() {
   throw error;
 }
 
-exports.gezelPhonemizerCompatibilityStub = true;
 exports.phonemize = unsupported;
 module.exports.default = { phonemize: unsupported };

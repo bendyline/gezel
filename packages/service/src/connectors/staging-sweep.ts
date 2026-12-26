@@ -33,12 +33,9 @@ export const CONNECTOR_STAGING_PREFIXES = [
  */
 const STALE_AFTER_MS = 6 * 60 * 60_000;
 
-export async function sweepConnectorStaging(
-  opts: { dir?: string; now?: number; staleAfterMs?: number } = {},
-): Promise<number> {
+export async function sweepConnectorStaging(opts: { dir?: string } = {}): Promise<number> {
   const dir = opts.dir ?? tmpdir();
-  const now = opts.now ?? Date.now();
-  const staleAfter = opts.staleAfterMs ?? STALE_AFTER_MS;
+  const now = Date.now();
   let entries: Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
@@ -52,7 +49,7 @@ export async function sweepConnectorStaging(
     const path = join(dir, entry.name);
     try {
       const info = await stat(path);
-      if (now - info.mtimeMs < staleAfter) continue;
+      if (now - info.mtimeMs < STALE_AFTER_MS) continue;
       await rm(path, { recursive: true, force: true });
       removed++;
     } catch {

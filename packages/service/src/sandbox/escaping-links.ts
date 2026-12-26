@@ -16,6 +16,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 /** Past this many entries the folder is too large to check before every run. */
 export const MAX_LINK_SCAN_ENTRIES = 500_000;
 const SCAN_CONCURRENCY = 16;
+/** Enough to act on; one link is already a refusal. */
+const MAX_REPORTED_LINKS = 3;
 
 export interface EscapingLink {
   path: string;
@@ -92,17 +94,14 @@ export async function findEscapingLinks(
   allowedRoots: readonly string[],
   opts: {
     maxEntries?: number;
-    platform?: NodeJS.Platform;
-    maxReported?: number;
     /** Test seam: whether a target outside every root is a protected system file. */
     systemTarget?: (target: string) => Promise<boolean>;
   } = {},
 ): Promise<LinkScanResult> {
   const systemTarget = opts.systemTarget ?? isProtectedSystemTarget;
   // Both sides are realpaths, which carry the canonical case on macOS too.
-  const caseInsensitive = (opts.platform ?? process.platform) === 'win32';
+  const caseInsensitive = process.platform === 'win32';
   const maxEntries = opts.maxEntries ?? MAX_LINK_SCAN_ENTRIES;
-  const maxReported = opts.maxReported ?? 3;
   const allowed = await Promise.all(allowedRoots.map((root) => realpath(root).catch(() => root)));
   const links: EscapingLink[] = [];
   const queue = [...scanRoots];
@@ -139,7 +138,7 @@ export async function findEscapingLinks(
           const target = await linkTarget(full);
           if (!insideAny(target, allowed, caseInsensitive) && !(await systemTarget(target))) {
             links.push({ path: full, target });
-            if (links.length >= maxReported) stopped = true;
+            if (links.length >= MAX_REPORTED_LINKS) stopped = true;
           }
         } else if (entry.isDirectory()) {
           queue.push(full);

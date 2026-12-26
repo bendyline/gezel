@@ -1240,9 +1240,7 @@ console.log('\npacked-consumer checks passed');
  * result without node-pty. The explicit opt-in pass runs a real PTY command on
  * macOS. Uses the mock provider so no credentials and no network are involved.
  */
-async function daemonSmoke(consumerDir, opts = {}) {
-  const pty = opts.pty ?? 'available';
-  const expectedVersion = opts.expectedVersion;
+async function daemonSmoke(consumerDir, { pty, expectedVersion }) {
   const home = mkdtempSync(join(tmpdir(), 'gezel-consumer-home-'));
   const entry = join(
     consumerDir,

@@ -13,16 +13,14 @@ export function EmptyPlace({
   purpose,
   action,
   note,
-  className,
 }: {
   purpose: string;
   action?: { label: string; onClick: () => void; disabled?: boolean } | undefined;
   /** A quieter line under the key, such as the other way in. */
   note?: ReactNode;
-  className?: string;
 }) {
   return (
-    <div className={`empty-place${className ? ` ${className}` : ''}`}>
+    <div className="empty-place">
       <p className="empty-place-purpose">{purpose}</p>
       {action && (
         <button

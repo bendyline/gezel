@@ -106,67 +106,7 @@
   opacity: 0.7;
   font-size: var(--text-sm);
 }
-.filemap-inspector {
-  position: relative;
-  flex: 0 0 40%;
-  max-width: 40%;
-  height: 100%;
-  overflow: auto;
-  padding: 16px 18px;
-  background: var(--panel);
-  border-left: 1px solid var(--border, rgba(127, 127, 127, 0.25));
-  box-shadow: -6px 0 18px rgba(0, 0, 0, 0.08);
-  font-size: var(--text-xs);
-}
-.filemap-inspector h4 {
-  margin: 0 0 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.filemap-inspector dl {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 3px 10px;
-  margin: 0;
-}
-.filemap-inspector dt {
-  opacity: 0.6;
-  font-size: var(--text-2xs);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-  align-self: center;
-}
-.filemap-inspector dd {
-  margin: 0;
-  word-break: break-word;
-}
-.filemap-mono {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: var(--text-2xs);
-  opacity: 0.85;
-}
-.filemap-inspector-close {
-  position: absolute;
-  top: 10px;
-  right: 12px;
-  border: none;
-  background: none;
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0.6;
-}
-
 /* File viewer: an 80px metadata header over a squisq editor filling the rest. */
-.filemap-fileview {
-  flex: 0 0 54%;
-  max-width: 720px;
-  min-width: 360px;
-  padding: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
 .filemap-fileview-head {
   position: relative;
   flex: 0 0 auto;
@@ -558,34 +498,6 @@ button.filemap-review-issue:hover {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.1);
   pointer-events: none;
 }
-.filemap-roads {
-  margin-top: 10px;
-}
-.filemap-roads ul {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-  max-height: 220px;
-  overflow: auto;
-}
-.filemap-roads li button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  border: none;
-  background: none;
-  padding: 3px 4px;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-size: var(--text-2xs);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.filemap-roads li button:hover {
-  background: var(--hover, rgba(0, 0, 0, 0.06));
-}
-
 .filemap-actions {
   display: flex;
   flex-wrap: wrap;

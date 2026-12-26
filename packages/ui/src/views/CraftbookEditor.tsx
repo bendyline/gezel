@@ -315,7 +315,6 @@ export function CraftbookEditor({ craftbookId, source, onChanged }: CraftbookEdi
               entryStepId={book.entryStepId}
               busy={busy}
               ariaLabel="Plan steps"
-              addLabel="Add step"
               variant="bench"
               {...(readOnly ? {} : { onAddStep, onReorder })}
             />

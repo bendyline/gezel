@@ -96,7 +96,6 @@ export interface ProcessIdentityCacheOptions {
   read?: (pids: readonly number[]) => Promise<ReadonlyMap<number, string>>;
   alive?: (pid: number) => boolean;
   now?: () => number;
-  ttlMs?: number;
 }
 
 /**
@@ -125,10 +124,9 @@ export class ProcessIdentityCache {
     confirm: ReadonlyMap<number, readonly string[]>,
   ): Promise<ReadonlyMap<number, string>> {
     const alive = this.options.alive ?? processAlive;
-    const ttl = this.options.ttlMs ?? VERIFIED_IDENTITY_TTL_MS;
     const now = (this.options.now ?? (() => performance.now()))();
     for (const [pid, entry] of this.verified) {
-      if (now - entry.at >= ttl) this.verified.delete(pid);
+      if (now - entry.at >= VERIFIED_IDENTITY_TTL_MS) this.verified.delete(pid);
     }
     const live = (pid: number) => {
       if (alive(pid)) return true;

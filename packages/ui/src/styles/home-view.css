@@ -28,30 +28,21 @@
      beside the rail. The darker paper steps remain available for inset
      controls and rules. */
   --paper: var(--home-workshop-paper);
-  --paper-2: color-mix(in srgb, var(--gezel-paper-workshop) 72%, var(--gezel-paper-inset));
   --paper-3: color-mix(in srgb, var(--gezel-paper-workshop) 42%, var(--gezel-paper-inset));
   --ink: var(--gezel-ink-warm);
   --ink-2: var(--gezel-ink-warm-muted);
   --ink-3: var(--gezel-ink-warm-quiet);
   --rule: color-mix(in srgb, var(--gezel-paper-inset) 82%, var(--gezel-terra));
   /* Terracotta (action / heat) */
-  --terra: var(--gezel-terra-bright);
   --terra-deep: var(--gezel-terra-deep);
-  --terra-soft: var(--gezel-terra-soft);
   /* Craft hues */
   --ochre: #c89248;
-  --indigo: #4d6b9a;
-  --plum: #8a5677;
-  --moss: #6b8a5a;
-  --slate: #6b7480;
-  --live: #9ed084;
   /* Derived home surfaces stay on the foundation paper ramp. White lifts
      cards without adding yellow; the inset tone supplies the brown depth. */
   --home-card: color-mix(in srgb, var(--gezel-paper-workshop) 52%, white);
   --home-surf2: color-mix(in srgb, var(--gezel-paper-workshop) 76%, var(--gezel-paper-inset));
   --home-border: var(--paper-3);
   --home-hair: var(--rule);
-  --home-user: color-mix(in srgb, var(--gezel-paper-workshop) 58%, var(--gezel-paper-inset));
   /* The tab row, a step off the paper so the open tab and the surface
      below it read as one. */
   --home-rail: var(--home-surf2);
@@ -59,10 +50,8 @@
      it (plus the tab's 1px border) to start under the first tab's label. */
   --home-tab-pad-inline: 14px;
   /* Home's own wash tint: the bright terracotta by day, foundation's gray
-     `--wash-tint` at dusk (below), for the amber zones and the corner glow. */
+     `--wash-tint` at dusk (below), for the corner glow. */
   --home-wash-tint: var(--gezel-terra-bright);
-  --home-amber: color-mix(in srgb, var(--home-wash-tint) 7%, transparent);
-  --home-amber-bd: color-mix(in srgb, var(--home-wash-tint) 30%, transparent);
   /* Provenance mono — JetBrains isn't bundled; system mono is fine at 11px. */
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
@@ -808,17 +797,6 @@
   flex-wrap: wrap;
   width: 100%;
 }
-/* The single plan entry point stays desaturated — a muted link, not a
-   control with fill. gz-link-button supplies the link shape; this only
-   swaps the accent ink for the muted one. */
-.home-media-plan-link {
-  color: var(--text-muted);
-  font-size: var(--text-md);
-}
-.home-media-plan-link:hover {
-  color: var(--text);
-}
-
 /* Per-modality install progress — the shared download bar
    (`.first-run-banner-bar*`), constrained so it doesn't span full width. */
 .home-media-progress {

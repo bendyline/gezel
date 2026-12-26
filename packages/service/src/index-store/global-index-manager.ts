@@ -56,8 +56,6 @@ export interface GlobalIndexManagerOptions {
   store: Store;
   history: HistoryManager;
   debounceMs?: number;
-  startupDelayMs?: number;
-  reconcileIntervalMs?: number;
 }
 
 interface CollectionGates {
@@ -69,8 +67,6 @@ export class GlobalIndexManager {
   private readonly store: Store;
   private readonly history: HistoryManager;
   private readonly debounceMs: number;
-  private readonly startupDelayMs: number;
-  private readonly reconcileIntervalMs: number;
 
   private readonly dirtySessions = new Map<string, SessionChangeEvent>();
   /** When each dirty session first and last changed (ms), for the quiet period. */
@@ -99,19 +95,17 @@ export class GlobalIndexManager {
     this.store = opts.store;
     this.history = opts.history;
     this.debounceMs = opts.debounceMs ?? DEBOUNCE_MS;
-    this.startupDelayMs = opts.startupDelayMs ?? STARTUP_DELAY_MS;
-    this.reconcileIntervalMs = opts.reconcileIntervalMs ?? RECONCILE_INTERVAL_MS;
   }
 
   start(): void {
     this.startupTimer = setTimeout(() => {
       this.startupTimer = null;
       void this.reconcile().catch((err) => log.warn(`startup reconcile failed: ${describe(err)}`));
-    }, this.startupDelayMs);
+    }, STARTUP_DELAY_MS);
     unref(this.startupTimer);
     this.reconcileTimer = setInterval(() => {
       void this.reconcile().catch((err) => log.warn(`reconcile failed: ${describe(err)}`));
-    }, this.reconcileIntervalMs);
+    }, RECONCILE_INTERVAL_MS);
     unref(this.reconcileTimer);
   }
 
@@ -547,20 +541,6 @@ export function chunkTranscript(messages: ChatMessage[]): ChunkInput[] {
   }
   push();
   return chunks;
-}
-
-function singleTextChunk(content: string): ChunkInput[] {
-  const text = content.trim();
-  if (!text) return [];
-  const lineCount = content.split(/\r?\n/).length;
-  return [
-    {
-      kind: 'doc',
-      lineStart: 1,
-      lineEnd: lineCount,
-      text: text.slice(0, MAX_TRANSCRIPT_CHUNK_CHARS),
-    },
-  ];
 }
 
 function unref(timer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>): void {

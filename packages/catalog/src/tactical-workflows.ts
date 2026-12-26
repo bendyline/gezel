@@ -72,7 +72,6 @@ export const TacticalWaveConfigSchema = z
       seen.add(book.id);
     });
   });
-export type TacticalWaveConfig = z.infer<typeof TacticalWaveConfigSchema>;
 
 /**
  * Doc-level fields the workflow expansion does not produce. A subset of
@@ -95,7 +94,6 @@ export const TacticalDocBlockSchema = CraftbookDocSchema.pick({
   basedOn: true,
   defaultAssignee: true,
 }).strict();
-export type TacticalDocBlock = z.infer<typeof TacticalDocBlockSchema>;
 
 export const TacticalBookSchema = z
   .object({

@@ -1,5 +1,3 @@
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { type HostMessage, type WebviewMessage, parseWebviewMessage } from './bridge.js';
 import type { Logger } from './log.js';
@@ -163,9 +161,4 @@ function generateNonce(): string {
     out += chars[Math.floor(Math.random() * chars.length)];
   }
   return out;
-}
-
-/** Test seam — load the static webview HTML for snapshot tests. */
-export function loadStaticAsset(extensionRoot: string, relativePath: string): string {
-  return fs.readFileSync(path.join(extensionRoot, relativePath), 'utf8');
 }

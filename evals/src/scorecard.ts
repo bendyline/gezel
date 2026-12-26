@@ -185,8 +185,6 @@ export interface ModelIngestInput {
   matrix: MatrixSummary;
   matrixRoot: string;
   parameterSize?: string;
-  quantization?: string;
-  grantedContextTokens?: number;
 }
 
 export function modelResultFromMatrix(
@@ -241,8 +239,6 @@ export function modelResultFromMatrix(
     suiteId: input.suiteId,
     cells,
     ...(input.parameterSize ? { parameterSize: input.parameterSize } : {}),
-    ...(input.quantization ? { quantization: input.quantization } : {}),
-    ...(input.grantedContextTokens ? { grantedContextTokens: input.grantedContextTokens } : {}),
     ...(input.performance ? { performance: input.performance } : {}),
     ...(input.judge ? { judge: input.judge } : {}),
     // Context is the mode (the engine relaunches with the same grant);

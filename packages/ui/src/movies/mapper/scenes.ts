@@ -1554,7 +1554,6 @@ function text(
     x: string;
     y: string;
     width?: string;
-    height?: string;
     anchor?: 'center' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
     fontSize: number;
     color: string;
@@ -1584,7 +1583,6 @@ function text(
       x: opts.x,
       y: opts.y,
       ...(opts.width ? { width: opts.width } : {}),
-      ...(opts.height ? { height: opts.height } : {}),
       anchor: opts.anchor ?? 'top-left',
     },
     ...(opts.animation ? { animation: opts.animation } : {}),

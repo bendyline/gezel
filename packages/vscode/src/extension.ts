@@ -242,19 +242,9 @@ async function connect(
         const message = err instanceof Error ? err.message : String(err);
         state.lastError = { stage: 'lm-provider', message };
         logger.warn(`Language Model Chat Provider not registered: ${message}`);
-        // `already_connected` means the daemon has a token for the
-        // `vscode` appId but VS Code's secrets store doesn't have the
-        // matching string. A third-party client cannot revoke an unknown
-        // token; the user must remove it in Gezel's Integrations settings.
-        const alreadyConnected = /already_connected/i.test(message);
         const actions = ['Show Logs', 'Show Status'] as const;
         void vscode.window
-          .showWarningMessage(
-            alreadyConnected
-              ? 'Gezel: Visual Studio Code is already authorized, but its local token is missing. Revoke Visual Studio Code in Gezel Settings → Integrations, then reconnect.'
-              : `Gezel: language models not registered — ${message}`,
-            ...actions,
-          )
+          .showWarningMessage(`Gezel: language models not registered — ${message}`, ...actions)
           .then((pick) => {
             if (pick === 'Show Logs') void vscode.commands.executeCommand('gezel.showLogs');
             else if (pick === 'Show Status')

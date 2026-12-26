@@ -35,16 +35,6 @@ export interface KokoroJsModule {
       opts?: { dtype?: string; device?: string },
     ): Promise<KokoroTTSInstance>;
   };
-  /**
-   * Sentence splitter for {@link KokoroTTSInstance.stream}. Unused: the
-   * engine splits and phonemizes text itself.
-   */
-  TextSplitterStream?: new () => KokoroTextSplitterStream;
-}
-
-export interface KokoroTextSplitterStream {
-  push(...text: string[]): void;
-  close(): void;
 }
 
 /**
@@ -73,10 +63,6 @@ export interface KokoroTTSInstance {
     inputIds: KokoroInputIds,
     opts?: { voice?: string; speed?: number },
   ): Promise<KokoroAudioOutput>;
-  stream?(
-    text: string | KokoroTextSplitterStream,
-    opts?: { voice?: string; speed?: number; split_pattern?: RegExp | null },
-  ): AsyncIterable<{ text: string; phonemes: string; audio: KokoroAudioOutput }>;
   // kokoro-js exposes voices as a getter on the prototype; `list_voices()`
   // exists but only `console.table()`s and returns undefined, so we never
   // call it.
@@ -86,15 +72,6 @@ export interface KokoroTTSInstance {
 export interface KokoroAudioOutput {
   audio: Float32Array;
   sampling_rate: number;
-  /**
-   * kokoro-js v1.2+ inherits `toWav()` from @huggingface/transformers's
-   * `RawAudio`. It returns an `ArrayBuffer` (not a `Uint8Array`) — the
-   * earlier shape was wrong and crashed `audioToWav` at runtime with
-   * "first argument must be ... Received undefined" when we tried to
-   * read `.buffer` / `.byteOffset` off an ArrayBuffer.
-   */
-  toWav?: () => ArrayBuffer;
-  save?: (path: string) => Promise<void>;
 }
 
 /** The voices a loaded model carries, as plain data that survives a worker hop. */
@@ -162,7 +139,6 @@ export interface KokoroEngineLoaders {
  * 500, but the message is what reaches the user.
  */
 export class KokoroTimeoutError extends Error {
-  readonly isTimeout = true;
   constructor(message: string) {
     super(message);
     this.name = 'KokoroTimeoutError';

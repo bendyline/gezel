@@ -184,7 +184,6 @@ export function TaskStepTracker({
       onAddStep={onAddStep}
       busy={busy}
       ariaLabel="Task steps"
-      addLabel="Add step"
       {...(terminal
         ? {
             terminal: {

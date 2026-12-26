@@ -9,10 +9,8 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { readFile, readdir, rm, stat } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import type {
   GezelConfig,
   IncompleteKnowledgeDownload,
@@ -68,7 +66,6 @@ import { HANDBOEK_KNOWLEDGE_CATALOG, HANDBOEK_KNOWLEDGE_PUBLISHER } from './bund
 type HistoryManager = {
   log(event: Omit<HistoryEvent, 'id' | 'at'> & { at?: string; id?: string }): Promise<void>;
 };
-import { scoreResult } from '@bendyline/gezel';
 import {
   sharedKnowledgeRoot,
   sharedKnowledgeVersionDir,
@@ -77,12 +74,7 @@ import { embedKnowledgeQuery, sharesDaemonEmbedder } from '../memory/embeddings.
 import { ChatModelInstallRegistry } from '../models/install-registry.js';
 import { beginPerfWork } from '../perf/responsiveness.js';
 import { HF_CACHE_DIR_ENV, transformersCacheDir } from '../transformers-cache.js';
-import type {
-  GlobalSearchHit,
-  GlobalSearchResponse,
-  KnowledgeCatalogHost,
-  KnowledgeChunk,
-} from './catalog-host.js';
+import type { GlobalSearchResponse, KnowledgeCatalogHost, KnowledgeChunk } from './catalog-host.js';
 import { resolveKnowledgeCatalogSource } from './catalog-source.js';
 import {
   KNOWLEDGE_DOWNLOAD_KEY_PATTERN,
@@ -102,8 +94,6 @@ import {
 } from './spatial-query.js';
 import { type UnifiedSearchOptions, searchUnifiedCatalogs } from './unified-search.js';
 import { type KnowledgeVectorFloors, resolveKnowledgeVectorFloors } from './vector-floors.js';
-
-type GlobalSearchDocumentHit = GlobalSearchResponse['documents'][number];
 
 export type { KnowledgeCatalogStatus, KnowledgeInstallJob, KnowledgeSemanticSearchMode };
 
@@ -156,7 +146,6 @@ interface MountedInfo {
   embedding: KnowledgeEmbeddingProfile;
   /** topic id → display name, from the shipped TOC. */
   topicNames: Map<string, string>;
-  sourceUrlByDoc: Map<string, string>;
 }
 
 interface InstallStart {
@@ -392,7 +381,6 @@ export class KnowledgeManager {
       semanticSearch,
       embedding: manifest.embedding,
       topicNames: new Map(topics.map((t) => [t.id, t.name])),
-      sourceUrlByDoc: new Map(),
     });
     log.info(
       `mounted ${ref.catalogId}@${ref.version} (${manifest.counts.documents} documents, semantic search: ${semanticSearch})`,

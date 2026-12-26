@@ -10,11 +10,9 @@ export {
   geometryForModel,
   hitTestIso,
   hitTestIsoBuilding,
-  levelsFor,
 } from './geometry.js';
 export { fitToBoundsIso, groundRectInView, HZ, LEVEL_H } from './projection.js';
 export { type LabelEngineState, createLabelEngineState } from './labels.js';
-export type { IsoRenderState } from './state.js';
 
 /**
  * One iso frame, back-to-front: ground (grass, paving, plazas, streets),

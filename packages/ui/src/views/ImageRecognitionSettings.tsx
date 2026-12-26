@@ -3,7 +3,7 @@ import type {
   RecognitionCatalogEntry,
   RecognitionHealth,
 } from '@bendyline/gezel';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 import { onRadioKeyDown } from '../primitives/radio-keyboard.js';
@@ -28,7 +28,6 @@ function formatSize(bytes: number): string {
 }
 
 interface ActivePull {
-  id: string;
   bytesWritten: number;
   totalBytes: number;
   error?: string;
@@ -51,8 +50,6 @@ export function ImageRecognitionSettings() {
   const [pulls, setPulls] = useState<Map<string, ActivePull>>(new Map());
   const [toDelete, setToDelete] = useState<string | null>(null);
   const [cacheCleared, setCacheCleared] = useState(false);
-  const pullsRef = useRef(pulls);
-  pullsRef.current = pulls;
 
   const refresh = useCallback(async () => {
     try {
@@ -99,7 +96,6 @@ export function ImageRecognitionSettings() {
       const controller = new AbortController();
       setPulls((prev) =>
         new Map(prev).set(entry.id, {
-          id: entry.id,
           bytesWritten: 0,
           totalBytes: entry.approxSizeBytes,
           controller,

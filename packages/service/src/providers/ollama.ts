@@ -827,7 +827,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
     let lastEvalDurationNs = 0;
     // Sequence of tool calls made during this turn — used for repeat
     // detection + the diagnostic summary appended to the bail error.
-    const callLog: Array<{ name: string; argsKey: string; argsRaw: unknown }> = [];
+    const callLog: Array<{ name: string; argsKey: string }> = [];
     // Per-tool consecutive-failure tracker. Layers on top of
     // `detectRepeatCall` (which fires on same-args loops); this one
     // catches the broader pattern of "same tool keeps erroring with
@@ -1644,7 +1644,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
       for (const call of toolCalls) {
         const fn = call.function;
         const argsKey = stableArgsKey(fn.arguments);
-        callLog.push({ name: fn.name, argsKey, argsRaw: fn.arguments });
+        callLog.push({ name: fn.name, argsKey });
         if (terminalActionClosing) {
           this.messages.push({ role: 'tool', content: TERMINAL_ACTION_SKIPPED_OUTPUT });
           continue;
@@ -1861,13 +1861,10 @@ interface OllamaChatChunk {
 export interface ToolCallEntry {
   name: string;
   argsKey: string;
-  argsRaw: unknown;
 }
 
 export interface RepeatHit {
   name: string;
-  argsKey: string;
-  argsRaw: unknown;
   count: number;
 }
 
@@ -1910,8 +1907,6 @@ export function detectRepeatCall(log: ToolCallEntry[]): RepeatHit | null {
   }
   return {
     name: first.name,
-    argsKey: first.argsKey,
-    argsRaw: first.argsRaw,
     count: REPEAT_CALL_BAIL_THRESHOLD,
   };
 }

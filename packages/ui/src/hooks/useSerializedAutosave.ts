@@ -283,7 +283,6 @@ export interface UseSerializedAutosaveOptions<Result> {
   resourceKey: string;
   initialValue: string;
   save: (value: string) => Promise<Result>;
-  debounceMs?: number;
   onLatestSaved?: (result: Result, value: string) => void;
   /**
    * Values that mean the same thing as the last saved one — an editor's
@@ -301,7 +300,6 @@ export interface SerializedAutosave<Result> extends AutosaveSnapshot {
   retry(): Promise<Result | undefined>;
   saveNow(value: string): Promise<Result | undefined>;
   desiredValue(): string;
-  acknowledgedValue(): string;
 }
 
 /** React adapter that joins the single save lane identified by `resourceKey`. */
@@ -317,7 +315,6 @@ export function useSerializedAutosave<Result>(
         resourceKey: options.resourceKey,
         initialValue: options.initialValue,
         save: options.save,
-        debounceMs: options.debounceMs,
         isEquivalent: options.isEquivalent,
       }) as unknown as SerializedAutosaveController<unknown>,
       users: 0,
@@ -371,7 +368,6 @@ export function useSerializedAutosave<Result>(
   const retry = useCallback(() => controller.retry(), [controller]);
   const saveNow = useCallback((value: string) => controller.saveNow(value), [controller]);
   const desiredValue = useCallback(() => controller.getDesiredValue(), [controller]);
-  const acknowledgedValue = useCallback(() => controller.getAcknowledgedValue(), [controller]);
 
   return useMemo(
     () => ({
@@ -383,8 +379,7 @@ export function useSerializedAutosave<Result>(
       retry,
       saveNow,
       desiredValue,
-      acknowledgedValue,
     }),
-    [snapshot, update, adopt, hydrate, flush, retry, saveNow, desiredValue, acknowledgedValue],
+    [snapshot, update, adopt, hydrate, flush, retry, saveNow, desiredValue],
   );
 }

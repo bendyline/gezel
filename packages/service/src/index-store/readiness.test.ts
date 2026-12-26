@@ -1,11 +1,6 @@
 import type { WorkspaceIndexStatus } from '@bendyline/gezel';
 import { describe, expect, it } from 'vitest';
-import {
-  type IndexReadinessDeps,
-  MAX_WAIT_BUDGET_MS,
-  ensureIndexFresh,
-  indexReadinessSnapshot,
-} from './readiness.js';
+import { type IndexReadinessDeps, MAX_WAIT_BUDGET_MS, ensureIndexFresh } from './readiness.js';
 
 interface Harness {
   deps: IndexReadinessDeps;
@@ -184,16 +179,5 @@ describe('ensureIndexFresh', () => {
     const h = harness({ statuses: [DRAINED_FRESH] });
     const report = await ensureIndexFresh(h.deps, 'p1', { waitBudgetMs: 99_999_999 });
     expect(report.wait.budgetMs).toBe(MAX_WAIT_BUDGET_MS);
-  });
-});
-
-describe('indexReadinessSnapshot', () => {
-  it('reports without refreshing or driving', async () => {
-    const h = harness({ statuses: [PENDING_FRESH] });
-    const report = await indexReadinessSnapshot(h.deps, 'p1');
-    expect(h.calls.refreshAndWait).toBe(0);
-    expect(h.calls.driveStarted).toBe(0);
-    expect(report.aiTier.summariesPending).toBe(8);
-    expect(report.wait.budgetMs).toBe(0);
   });
 });

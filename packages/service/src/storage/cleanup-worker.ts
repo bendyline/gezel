@@ -4,7 +4,7 @@ import { createLogger } from '@bendyline/gezel';
 import type { Store } from '../fs/store.js';
 import type { StorageJobManager } from './job-manager.js';
 import { STORAGE_CATEGORIES, type StoragePathEntry, categoryById } from './registry.js';
-import { UndeletablePathError, removeEntry } from './safe-remove.js';
+import { removeEntry } from './safe-remove.js';
 import { measureTree } from './sizes.js';
 import { invalidateStorageSummary } from './summary.js';
 
@@ -26,7 +26,6 @@ export interface CleanupDeps {
   home: string;
   store: Store;
   jobs: StorageJobManager;
-  env?: NodeJS.ProcessEnv;
   /** Live chat turns. Cleanup refuses to pull files out from under one. */
   listInflight?: () => Array<{ sessionId: string }>;
   /** Drop the cached model inventory for a provider after its files go. */
@@ -53,7 +52,6 @@ export async function runCleanup(
   job: StorageJob,
 ): Promise<CleanupOutcome> {
   const { jobs } = deps;
-  const env = deps.env ?? process.env;
   const outcome: CleanupOutcome = {
     bytesFreed: 0,
     itemsRemoved: 0,
@@ -88,7 +86,7 @@ export async function runCleanup(
       // and the freed total is the number the whole feature exists to move.
       const size = await measureTree(entry.path);
       try {
-        await deleteOne(deps, category, entry, env);
+        await deleteOne(deps, category, entry);
         outcome.bytesFreed += size.bytes;
         outcome.itemsRemoved += 1;
         if (category === 'models') {
@@ -163,7 +161,6 @@ async function deleteOne(
   deps: CleanupDeps,
   category: StorageCategoryId,
   entry: StoragePathEntry,
-  env: NodeJS.ProcessEnv,
 ): Promise<void> {
   if (category === 'gezels' && entry.itemId) {
     await deps.store.deleteGezel(entry.itemId);
@@ -175,11 +172,11 @@ async function deleteOne(
     await deps.store.deleteProject(entry.itemId, { removeWorkspace: true });
     return;
   }
-  await removeEntry(entry, { home: deps.home, env });
+  await removeEntry(entry, { home: deps.home });
 }
 
 async function planEntries(deps: CleanupDeps, request: CleanupRequest): Promise<PlannedEntry[]> {
-  const ctx = { home: deps.home, store: deps.store, env: deps.env ?? process.env };
+  const ctx = { home: deps.home, store: deps.store, env: process.env };
   const requested = new Set(request.categories);
   const planned: PlannedEntry[] = [];
   const seenPaths = new Set<string>();
@@ -251,5 +248,3 @@ export function undeletableCategories(ids: StorageCategoryId[]): StorageCategory
 export function userContentCategories(ids: StorageCategoryId[]): StorageCategoryId[] {
   return ids.filter((id) => categoryById(id)?.class === 'user-content');
 }
-
-export { UndeletablePathError };

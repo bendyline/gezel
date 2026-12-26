@@ -8,12 +8,7 @@
 export {
   LlamaCppProvider,
   NativeEngineCrashedError,
-  ToolCallAccumulator,
 } from './provider.js';
-// Re-exported for backwards compatibility — actual implementation lives
-// in providers/openai-compatible/sse.ts, shared with MLX and any future
-// OpenAI-compatible provider.
-export { readSseEvents } from '../openai-compatible/sse.js';
 export { readGgufSummary, type GgufSummary } from './gguf-metadata.js';
 export {
   LlamaCppModelManager,

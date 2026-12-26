@@ -11,38 +11,32 @@ export function PromptDialog({
   title,
   message,
   placeholder,
-  defaultValue = '',
   submitLabel = 'OK',
-  cancelLabel = 'Cancel',
   onSubmit,
   onCancel,
-  required = false,
 }: {
   open: boolean;
   title: string;
   message?: string;
   placeholder?: string;
-  defaultValue?: string;
   submitLabel?: string;
-  cancelLabel?: string;
   onSubmit: (value: string) => void | Promise<void>;
   onCancel: () => void;
-  required?: boolean;
 }) {
-  const [value, setValue] = useState(defaultValue);
+  const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (open) {
-      setValue(defaultValue);
+      setValue('');
       setBusy(false);
     }
-  }, [open, defaultValue]);
+  }, [open]);
 
   const submit = async () => {
     if (busy) return;
-    if (required && !value.trim()) return;
+    if (!value.trim()) return;
     setBusy(true);
     try {
       await onSubmit(value);
@@ -86,13 +80,9 @@ export function PromptDialog({
             />
             <Dialog.Actions>
               <button type="button" onClick={onCancel} disabled={busy}>
-                {cancelLabel}
+                Cancel
               </button>
-              <button
-                type="submit"
-                className="primary"
-                disabled={busy || (required && !value.trim())}
-              >
+              <button type="submit" className="primary" disabled={busy || !value.trim()}>
                 {busy ? 'Working…' : submitLabel}
               </button>
             </Dialog.Actions>

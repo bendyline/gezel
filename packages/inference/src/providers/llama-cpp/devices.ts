@@ -203,8 +203,7 @@ export function llamaBinaryFingerprint(binaryPath: string): string {
  * Probe device memory by running `<binaryPath> --list-devices`, caching
  * the result. Reads the cache when present (VRAM capacity is stable per
  * machine), the OS still reports the RAM it was probed with, and the same
- * build answered it; an empty listing is re-asked hourly. Pass `force` to
- * re-probe. Any failure (spawn error, no
+ * build answered it; an empty listing is re-asked hourly. Any failure (spawn error, no
  * cache, unparseable output) resolves to an empty device list — the
  * planner then simply does nothing and the engine's own `--fit`/`-ngl
  * auto` takes over. `nowIso` and `systemRamBytes` are injectable for
@@ -213,17 +212,16 @@ export function llamaBinaryFingerprint(binaryPath: string): string {
 export async function probeLlamaDevices(opts: {
   binaryPath: string;
   home: string;
-  force?: boolean;
   nowIso?: () => string;
   systemRamBytes?: number;
 }): Promise<LlamaDeviceProbe> {
-  const { binaryPath, home, force } = opts;
+  const { binaryPath, home } = opts;
   const now = opts.nowIso ?? (() => new Date().toISOString());
   const systemRamBytes = opts.systemRamBytes ?? totalMemoryBytes();
   const path = cachePath(home);
   const binary = llamaBinaryFingerprint(binaryPath);
 
-  if (!force && existsSync(path)) {
+  if (existsSync(path)) {
     try {
       const cached = JSON.parse(readFileSync(path, 'utf8')) as LlamaDeviceProbe;
       // A cache without the RAM figure or the binary predates that check and
@@ -361,7 +359,7 @@ export function gpuMemoryKindFromName(name: string): LlamaGpuMemoryKind {
   return 'unknown';
 }
 
-export async function detectLlamaGpuVram(homeOverride?: string): Promise<{
+export async function detectLlamaGpuVram(): Promise<{
   vramBytes: number;
   name: string;
   vendor?: GpuVendor;
@@ -370,8 +368,7 @@ export async function detectLlamaGpuVram(homeOverride?: string): Promise<{
   const binaryPath = process.env.GEZEL_LLAMA_SERVER_BIN;
   if (!binaryPath) return null;
   try {
-    const home = homeOverride ?? gezelHome();
-    const probe = await probeLlamaDevices({ binaryPath, home });
+    const probe = await probeLlamaDevices({ binaryPath, home: gezelHome() });
     const best = pickBestGpuDevice(probe.devices);
     if (!best) return null;
     const vendor = gpuVendorFromName(best.name);

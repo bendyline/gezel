@@ -25,8 +25,6 @@
  * Subdirectory layout is honored via each file's repo-relative `name`.
  */
 
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { createLogger, videoManifestHasAudio } from '@bendyline/gezel';
@@ -42,7 +40,6 @@ import type {
 import type { CatalogService } from '@bendyline/gezel-catalog';
 import { safeJoin } from '@bendyline/gezel-inference/internal/fs/safe-paths';
 import {
-  MODEL_HASH_READ_BUFFER_BYTES,
   type ModelStorageRoots,
   assertModelStorePathSafe,
   findModelRoot,
@@ -294,11 +291,6 @@ export class VideoModelManager {
     };
     this.catalog = opts.catalog;
     this.fetchImpl = opts.fetchImpl ?? fetch;
-  }
-
-  /** The diffusers store, where every model installed before sd.cpp video lives. */
-  get rootDir(): string {
-    return this.roots.diffusers.writableRoot;
   }
 
   /** Installed models, both engines unless one is named, sorted by name. */

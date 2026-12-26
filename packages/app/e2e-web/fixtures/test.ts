@@ -36,7 +36,7 @@ export interface DaemonInfo {
   baseURL: string;
   token: string;
   home: string;
-  world: SeedWorld | null;
+  world: SeedWorld;
   unexpectedHttpErrors: UnexpectedHttpErrorEvent[];
 }
 
@@ -45,7 +45,7 @@ interface WorkerFixtures {
   daemon: DaemonInfo;
 }
 interface TestFixtures {
-  world: SeedWorld | null;
+  world: SeedWorld;
   browserDiagnostics: undefined;
   daemonErrors: undefined;
 }
@@ -122,10 +122,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         const client = new GezelClient({ baseUrl: baseURL, token });
         await client.updateConfig({ provider: 'openai', openaiApiKey: 'sk-e2e-openai' });
 
-        let world: SeedWorld | null = null;
-        if (process.env.GEZEL_SEED !== '0') {
-          world = await seed(client, svc.context.store);
-        }
+        const world = await seed(client, svc.context.store);
         if (unexpectedHttpErrors.length > 0) {
           throw new Error(formatUnexpectedHttpErrors('while seeding', unexpectedHttpErrors));
         }

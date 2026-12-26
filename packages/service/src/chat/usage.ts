@@ -10,12 +10,6 @@ import type { QuotaBucket } from '@bendyline/gezel/local-loop';
 
 export type { QuotaBucket } from '@bendyline/gezel/local-loop';
 
-/**
- * @deprecated Use QuotaBucket. Kept as an alias for compatibility with
- * existing type imports; will be removed in a future change.
- */
-export type QuotaSnapshot = QuotaBucket;
-
 export interface UsageTurn {
   model: string;
   inputTokens: number;

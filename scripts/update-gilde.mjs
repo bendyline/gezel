@@ -261,7 +261,6 @@ async function main() {
   // catalog.json). A bump that skipped it left phones on an old Gilde, without
   // the docbench scores they rank downloads by (2026-11-14).
   run(
-    process.execPath,
     [
       join(catalogDir, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
       join(repoRoot, 'packages', 'capacitor', 'scripts', 'refresh-catalog.ts'),
@@ -272,7 +271,6 @@ async function main() {
     },
   );
   run(
-    process.execPath,
     [
       join(catalogDir, 'node_modules', 'typescript', 'bin', 'tsc'),
       '--noEmit',
@@ -285,7 +283,6 @@ async function main() {
     },
   );
   run(
-    process.execPath,
     [
       join(catalogDir, 'node_modules', 'typescript', 'bin', 'tsc'),
       '--noEmit',
@@ -297,15 +294,11 @@ async function main() {
       label: 'typechecking catalog authoring scripts',
     },
   );
-  run(
-    process.execPath,
-    [join(catalogDir, 'node_modules', 'vitest', 'vitest.mjs'), 'run', '--passWithNoTests'],
-    {
-      cwd: catalogDir,
-      label: 'running catalog tests',
-    },
-  );
-  run(process.execPath, ['--test', join(scriptsDir, 'update-gilde.test.mjs')], {
+  run([join(catalogDir, 'node_modules', 'vitest', 'vitest.mjs'), 'run', '--passWithNoTests'], {
+    cwd: catalogDir,
+    label: 'running catalog tests',
+  });
+  run(['--test', join(scriptsDir, 'update-gilde.test.mjs')], {
     cwd: repoRoot,
     label: 'testing the updater',
   });
@@ -353,11 +346,10 @@ export async function verifyInstalledVersion(expected, root = repoRoot) {
   }
 }
 
-function run(command, args, { cwd, label }) {
+function run(args, { cwd, label }) {
   console.log(`[gilde:update] ${label}`);
-  const result = spawnSync(command, args, {
+  const result = spawnSync(process.execPath, args, {
     cwd,
-    shell: process.platform === 'win32' && command !== process.execPath,
     stdio: 'inherit',
   });
   if (result.error) throw result.error;

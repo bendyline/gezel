@@ -17,7 +17,6 @@ export interface ReapOrphanedGezelEngineProcessesOptions {
   psRunner?: () => Promise<ProcessListEntry[]>;
   killProcess?: (pid: number, signal: NodeJS.Signals) => void;
   sleep?: (ms: number) => Promise<void>;
-  waitTimeoutMs?: number;
 }
 
 /**
@@ -69,7 +68,7 @@ export async function reapOrphanedGezelEngineProcesses(
   }
 
   let remainingPids = await findRemaining(targetedPids, psRunner);
-  const deadline = Date.now() + (opts.waitTimeoutMs ?? ORPHAN_REAP_WAIT_MS);
+  const deadline = Date.now() + ORPHAN_REAP_WAIT_MS;
   while (remainingPids.length > 0 && Date.now() < deadline) {
     await sleep(ORPHAN_REAP_POLL_MS);
     remainingPids = await findRemaining(remainingPids, psRunner);

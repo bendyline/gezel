@@ -1791,7 +1791,7 @@ function stringsContainingAnySecret(haystacks: string[], needles: string[]): boo
   return false;
 }
 
-function globToRegExp(glob: string, caseInsensitive?: boolean): RegExp {
+function globToRegExp(glob: string): RegExp {
   let src = '^';
   for (let i = 0; i < glob.length; i += 1) {
     const c = glob[i]!;
@@ -1811,7 +1811,7 @@ function globToRegExp(glob: string, caseInsensitive?: boolean): RegExp {
     }
   }
   src += '$';
-  return new RegExp(src, caseInsensitive ? 'i' : '');
+  return new RegExp(src);
 }
 
 function globMatch(pattern: string, value: string): boolean {

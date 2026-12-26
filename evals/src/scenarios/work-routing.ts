@@ -31,7 +31,6 @@ const PROBE_TIMEOUT_MS = 8 * 60_000;
 /** A Meester that has made this many calls without routing has not routed. */
 const MAX_CALLS_WITHOUT_ROUTE = 8;
 const SEEDED_PROJECTS_KEY = 'work-routing:seeded-projects';
-const PROBE_PROJECT_KEY = 'work-routing:project';
 
 async function meesterCalls(
   client: GezelClient,
@@ -145,7 +144,6 @@ async function seedProbe(ctx: EvalContext, probe: RouteProbe): Promise<string> {
     log(`[scenario:setup] seeded running deck task ${task.ref}`);
   }
   ctx.state?.set(SEEDED_PROJECTS_KEY, seeded);
-  ctx.state?.set(PROBE_PROJECT_KEY, projectId);
   return projectId;
 }
 

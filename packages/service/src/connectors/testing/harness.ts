@@ -213,8 +213,6 @@ export async function listFiles(dirAbs: string): Promise<string[]> {
 export interface CorpusInvariantOptions {
   /** Frontmatter keys every record of this type must carry (beyond trust/scan). */
   requiredKeys?: string[];
-  /** Expected `direction` value (default `inbound`). */
-  direction?: string;
   /**
    * Other bindings' corpora share this artifacts tree (a multi-binding
    * project), so files under other `data/<corpus>/` roots are expected.
@@ -248,7 +246,7 @@ export async function assertCorpusInvariants(
     const fm = r.frontmatter;
     if (fm.trust !== 'untrusted-external') problems.push(`${r.path}: trust is '${fm.trust}'`);
     if (!fm.scan_action) problems.push(`${r.path}: no scan_action`);
-    if ((fm.direction ?? '') !== (opts.direction ?? 'inbound')) {
+    if ((fm.direction ?? '') !== 'inbound') {
       problems.push(`${r.path}: direction is '${fm.direction}'`);
     }
     for (const key of opts.requiredKeys ?? []) {
@@ -288,9 +286,4 @@ export async function assertCorpusInvariants(
     throw new Error(`corpus invariants violated:\n  ${problems.join('\n  ')}`);
   }
   return records;
-}
-
-/** An ISO timestamp `days` before a fixed or given instant. */
-export function daysAgo(days: number, from = new Date()): string {
-  return new Date(from.getTime() - days * 86_400_000).toISOString();
 }

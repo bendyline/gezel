@@ -4460,19 +4460,16 @@ export class PoisonedSessionRecoveryTracker {
   }
 
   /**
-   * Recoveries dispatched at least `graceMs` ago with no observed response.
-   * The caller must exclude sessions with a turn in flight — a slow turn is
-   * working, not silent.
+   * Recoveries dispatched at least POISONED_RECOVERY_RESPONSE_GRACE_MS ago
+   * with no observed response. The caller must exclude sessions with a turn in
+   * flight — a slow turn is working, not silent.
    */
-  unconfirmedRecoveries(
-    nowMs: number = Date.now(),
-    graceMs: number = POISONED_RECOVERY_RESPONSE_GRACE_MS,
-  ): UnconfirmedRecovery[] {
+  unconfirmedRecoveries(nowMs: number = Date.now()): UnconfirmedRecovery[] {
     const out: UnconfirmedRecovery[] = [];
     for (const [sessionId, attempt] of this.attempts) {
       if (attempt.confirmed) continue;
       const ageMs = nowMs - attempt.attemptedAtMs;
-      if (ageMs < graceMs) continue;
+      if (ageMs < POISONED_RECOVERY_RESPONSE_GRACE_MS) continue;
       out.push({ sessionId, gezelId: attempt.gezelId, ageMs });
     }
     return out;
@@ -4547,11 +4544,8 @@ export function repeatedPoisonedSessionFailure(session: PoisonedSessionSnapshot)
  * means the engine is issuing nothing — an idle or dead session rather than a
  * working one. Naming the wrong shape sends triage after a slow model.
  */
-export function hardStallShape(
-  softStuckMs: number,
-  idleThresholdMs: number = HARD_FAIL_IDLE_SOFT_THRESHOLD_MS,
-): string {
-  return softStuckMs >= idleThresholdMs
+export function hardStallShape(softStuckMs: number): string {
+  return softStuckMs >= HARD_FAIL_IDLE_SOFT_THRESHOLD_MS
     ? `engine idle — no token stream or slot update for ${Math.round(softStuckMs / 1000)}s`
     : 'model busy but not delivering';
 }
@@ -4620,14 +4614,12 @@ export function shouldDeferHardWatchdogForReEngage(args: {
   targetGezelId: string | null;
   inflightTurns: InflightTurnSnapshot[];
   now?: number;
-  graceMs?: number;
 }): boolean {
   if (args.deliveredAt === null || args.targetGezelId === null) return false;
   const now = args.now ?? Date.now();
-  const graceMs = args.graceMs ?? STALL_INFLIGHT_DEFER_MS;
-  if (now - args.deliveredAt >= graceMs) return false;
+  if (now - args.deliveredAt >= STALL_INFLIGHT_DEFER_MS) return false;
   return args.inflightTurns.some(
-    (turn) => turn.gezelId === args.targetGezelId && turn.elapsedMs < graceMs,
+    (turn) => turn.gezelId === args.targetGezelId && turn.elapsedMs < STALL_INFLIGHT_DEFER_MS,
   );
 }
 
@@ -4666,12 +4658,10 @@ export function shouldDeferRetryLoopForRecentEscalation(args: {
   lastNudge: { at: number; stage: number } | null;
   grantedStages: ReadonlySet<number>;
   now: number;
-  graceMs?: number;
 }): boolean {
   if (!args.lastNudge) return false;
   if (args.grantedStages.has(args.lastNudge.stage)) return false;
-  const grace = args.graceMs ?? RETRY_LOOP_ESCALATION_GRACE_MS;
-  return args.now - args.lastNudge.at < grace;
+  return args.now - args.lastNudge.at < RETRY_LOOP_ESCALATION_GRACE_MS;
 }
 
 const RETRY_LOOP_ESCALATION_GRACE_MS = 4 * 60_000;
@@ -5187,13 +5177,6 @@ export function incompleteTranscripts(
     }
   }
   return gaps;
-}
-
-export function totalWorkspaceFileCount(
-  workspace: Record<string, { fileCount?: number }> | undefined,
-): number {
-  if (!workspace) return 0;
-  return Object.values(workspace).reduce((sum, entry) => sum + (entry?.fileCount ?? 0), 0);
 }
 
 /**

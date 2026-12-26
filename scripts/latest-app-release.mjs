@@ -26,6 +26,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export const DEFAULT_REPO = 'bendyline/gezel';
 export const SCHEMA_VERSION = 1;
+const MAX_PAGES = 5;
 
 const APP_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
@@ -178,16 +179,15 @@ export function buildReleaseListing(selected, options = {}) {
 export async function fetchLatestAppRelease(options = {}) {
   const repo = options.repo ?? DEFAULT_REPO;
   const fetchImpl = options.fetch ?? globalThis.fetch;
-  const maxPages = options.maxPages ?? 5;
 
   const headers = { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
   // Unauthenticated works against a public repo and keeps this runnable by
   // anyone with a checkout; a token only lifts the shared-IP rate limit.
-  const token = options.token ?? process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
+  const token = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN;
   if (token) headers.Authorization = `Bearer ${token}`;
 
   let url = `https://api.github.com/repos/${repo}/releases?per_page=100`;
-  for (let page = 0; page < maxPages && url; page += 1) {
+  for (let page = 0; page < MAX_PAGES && url; page += 1) {
     const response = await fetchImpl(url, { headers });
     if (!response.ok) {
       const exhausted = response.headers?.get?.('x-ratelimit-remaining') === '0';
@@ -212,9 +212,7 @@ export async function writeReleaseListing(outPath, options = {}) {
   const listingDir = dirname(resolve(outPath));
   const listing = buildReleaseListing(selected, {
     ...options,
-    notesPath:
-      options.notesPath ??
-      handboekNotesPath(selected.version, { listingDir, docsDir: options.docsDir }),
+    notesPath: handboekNotesPath(selected.version, { listingDir, docsDir: options.docsDir }),
   });
   if (!listing.builds.length) {
     throw new Error(`${listing.tag} publishes no downloadable desktop build`);

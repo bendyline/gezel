@@ -628,7 +628,6 @@ export async function buildPromptContractMatrix(): Promise<PromptContractMatrixR
               ...(scenario.craftbookRef ? { craftbookRef: scenario.craftbookRef } : {}),
             };
             const surface = await resolveSessionToolSurface({
-              surface: 'prompt',
               session,
               role: roleManifest.role,
               mode: 'always',

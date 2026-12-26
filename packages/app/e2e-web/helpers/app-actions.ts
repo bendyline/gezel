@@ -107,14 +107,13 @@ export async function exerciseAppActions(
     /** Leave a form unsaved when its choice is still empty, for a fresh project whose records moved on. */
     allowEmptyChoices?: boolean;
   } = {},
-): Promise<{ saved: number; rowDialogs: number; unsaved: string[] }> {
+): Promise<{ saved: number; unsaved: string[] }> {
   const timeout = options.timeout ?? 5_000;
   const tabs = root.locator('gezel-tabs [role="tab"]');
   const tabCount = await tabs.count();
   const forms = root.locator('gezel-action-form');
   const waiting: Array<{ tab: number; form: number }> = [];
   let saved = 0;
-  let rowDialogs = 0;
   for (let t = 0; t < Math.max(tabCount, 1); t++) {
     if (tabCount) await tabs.nth(t).click();
     for (let i = 0; i < (await forms.count()); i++) {
@@ -129,7 +128,6 @@ export async function exerciseAppActions(
       await expect(open).toHaveCount(1);
       await open.locator('.buttons button').first().click();
       await expect(open).toHaveCount(0);
-      rowDialogs++;
     }
   }
   // One waiting form can create the records another waits for, so retry until a pass saves nothing,
@@ -165,5 +163,5 @@ export async function exerciseAppActions(
       saved++;
   }
   if (tabCount) await tabs.first().click();
-  return { saved, rowDialogs, unsaved };
+  return { saved, unsaved };
 }

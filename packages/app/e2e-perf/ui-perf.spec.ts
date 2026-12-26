@@ -57,7 +57,6 @@ const results: Record<string, unknown> = {};
 
 test.beforeAll(async ({ daemon }) => {
   test.setTimeout(240_000);
-  if (!daemon.world) throw new Error('the perf suite needs the seeded world');
   const client = new GezelClient({ baseUrl: daemon.baseURL, token: daemon.token });
   scale = await seedScale(client, daemon.home, daemon.world);
   results.world = {

@@ -61,7 +61,6 @@ interface WorkspaceEntry {
 export function CraftbookInputField({
   projectId,
   craftbookId,
-  craftbookVersion,
   input,
   allowUpload,
   value,
@@ -70,7 +69,6 @@ export function CraftbookInputField({
 }: {
   projectId: string;
   craftbookId: string;
-  craftbookVersion?: string;
   input: CraftbookInputParam;
   /** False for a recurring schedule: one-off picked files cannot recur. */
   allowUpload: boolean;
@@ -127,7 +125,6 @@ export function CraftbookInputField({
     try {
       const preview = await api.taskInputs.previewTaskInput(projectId, {
         craftbookId,
-        ...(craftbookVersion ? { craftbookVersion } : {}),
         param: input.key,
         source,
       });
@@ -158,7 +155,6 @@ export function CraftbookInputField({
       const next = await stageInputUpload({
         projectId,
         craftbookId,
-        ...(craftbookVersion ? { craftbookVersion } : {}),
         input,
         pick,
         signal: abort.signal,

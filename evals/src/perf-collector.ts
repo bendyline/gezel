@@ -28,7 +28,7 @@
  *     reduced fields and the score-trial output marks them `n/a`.
  */
 
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { cpus, freemem, hostname, platform, release, totalmem } from 'node:os';
@@ -909,8 +909,8 @@ export function parseEngineTimings(logText: string): EngineTimingParse | null {
 }
 
 /**
- * Decide the final token totals from the HTTP usage tracker and the parsed
- * engine log, and report honestly which one won via `source`.
+ * Take the final token totals from the parsed engine log rather than the HTTP
+ * usage tracker.
  *
  * llama-server and ds4-server print EXACT per-request token counts, so their
  * logs replace the tracker's totals outright. The tracker undercounts them
@@ -923,9 +923,11 @@ export function parseEngineTimings(logText: string): EngineTimingParse | null {
  * to be empty (`symptom-debug`) fell through to the correct numbers, which is
  * exactly why the defect stayed invisible.
  *
- * MLX is the deliberate exception: it prints no per-request block, so its
- * figures are reconstructed from heartbeat + cache lines and are the weaker
- * signal. There the tracker wins and the parse only fills gaps.
+ * MLX prints no per-request block, so its figures are reconstructed from
+ * heartbeat + cache lines, and they are still the ones to use: the tracker
+ * undercounts MLX ~27× (wild-caught 2026-08-05: `tokens from http (mlx): 429
+ * out` vs 11,887 in the same trial's engine log) because it misses in-turn
+ * iterations and reasoning.
  *
  * Exported pure for tests.
  */
@@ -933,21 +935,12 @@ export function resolveUsageTotals(
   httpUsage: TrialMetrics['usage'],
   parsed: EngineTimingParse,
 ): TrialMetrics['usage'] {
-  // Engine logs are authoritative for EVERY local engine, MLX included.
-  // The MLX exception here dated from when its stream-pulse parse was new;
-  // in practice the HTTP tracker undercounts MLX ~27× (wild-caught
-  // 2026-08-05: `tokens from http (mlx): 429 out` vs 11,887 in the same
-  // trial's engine log — the tracker misses in-turn iterations and
-  // reasoning), which silently poisoned every long-trial MLX token stat.
-  const engineIsAuthoritative = true;
-  const inputFromEngine = engineIsAuthoritative || httpUsage.totalInputTokens === undefined;
-  const outputFromEngine = engineIsAuthoritative || httpUsage.totalOutputTokens === undefined;
   return {
     ...httpUsage,
     available: true,
-    source: inputFromEngine || outputFromEngine ? 'engine-log' : 'http',
-    totalInputTokens: inputFromEngine ? parsed.timings.promptTokens : httpUsage.totalInputTokens,
-    totalOutputTokens: outputFromEngine ? parsed.timings.genTokens : httpUsage.totalOutputTokens,
+    source: 'engine-log',
+    totalInputTokens: parsed.timings.promptTokens,
+    totalOutputTokens: parsed.timings.genTokens,
   };
 }
 
@@ -1471,9 +1464,3 @@ export async function writeMetrics(runDir: string, metrics: TrialMetrics): Promi
   const { join } = await import('node:path');
   await writeFile(join(runDir, 'metrics.json'), `${JSON.stringify(metrics, null, 2)}\n`);
 }
-
-// Keep `spawn` imported so we don't break tree-shaking later when we
-// upgrade samplers to streaming variants (a long-running nvidia-smi -l
-// pipeline avoids the per-poll fork cost). Today's spawnSync usage is
-// fine at 5s cadence.
-void spawn;

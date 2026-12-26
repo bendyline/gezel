@@ -124,17 +124,17 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
       'no reusable authored craftbook with at least 2 steps exists yet — author the inventory-report craftbook as a reusable template',
     );
   } else {
-    const gatedStep = book.craftbook.steps.find((step) => craftbookGateScriptRefs(step).length > 0);
+    const gatedStep = book.steps.find((step) => craftbookGateScriptRefs(step).length > 0);
     if (!gatedStep) {
       failures.push(
-        `craftbook "${book.craftbook.id}" has no step gated by a scope:"craftbook" script — attach the custom check script to the build step's gate`,
+        `craftbook "${book.id}" has no step gated by a scope:"craftbook" script — attach the custom check script to the build step's gate`,
       );
     } else {
       const ref = craftbookGateScriptRefs(gatedStep)[0];
-      scriptSource = ref ? book.craftbook.scripts?.[ref.name] : undefined;
+      scriptSource = ref ? book.scripts?.[ref.name] : undefined;
       if (!scriptSource) {
         failures.push(
-          `craftbook "${book.craftbook.id}" step "${gatedStep.id}" references gate script "${ref?.name}" but the book does not carry that script source — embed the script in the craftbook itself`,
+          `craftbook "${book.id}" step "${gatedStep.id}" references gate script "${ref?.name}" but the book does not carry that script source — embed the script in the craftbook itself`,
         );
       } else {
         const substance = checkGateScriptSubstance(scriptSource);
@@ -143,10 +143,10 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
     }
     // Any failure so far is the recipe's, for its author rather than a step.
     const recipeSound = failures.length === 0;
-    const found = await findTaskForCraftbookAnywhere(ctx.client, projectId, book.craftbook.id);
+    const found = await findTaskForCraftbookAnywhere(ctx.client, projectId, book.id);
     if (!found) {
       failures.push(
-        `no task has been created from craftbook "${book.craftbook.id}" yet — invoke the craftbook on this project`,
+        `no task has been created from craftbook "${book.id}" yet — invoke the craftbook on this project`,
       );
     } else {
       gradeProjectId = found.projectId;
@@ -159,7 +159,7 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
             ref: found.task.ref,
             status: found.task.status,
             unownedStep: activeStepWithoutOwner(found.task),
-            source: `from craftbook "${book.craftbook.id}"`,
+            source: `from craftbook "${book.id}"`,
           }),
         );
       }
@@ -176,7 +176,7 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
     projectId,
     totalChecks: TOTAL_CHECKS,
     failures,
-    bytes: progressBytes(reportText, scriptSource, book ? book.craftbook.id : null),
+    bytes: progressBytes(reportText, scriptSource, book ? book.id : null),
     milestones: taskSteps,
     taskProgress,
     executingTask,

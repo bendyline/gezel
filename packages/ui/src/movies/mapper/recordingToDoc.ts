@@ -59,8 +59,6 @@ export interface RecordingToDocOptions {
    * present (they ship inside the recording dir by contract).
    */
   availableMedia?: ReadonlySet<string>;
-  articleId?: string;
-  themeId?: string;
   /** Cover title in plain words ("Build a pet shop website"); else the scenario id. */
   title?: string;
   /** The model's display name for the cover ("Gemma 4 12B"); else its catalog id. */
@@ -177,7 +175,7 @@ export function recordingToDoc(
   const endCard = profile === 'marketing' ? opts?.endCard : undefined;
   // An end card carries the result and its numbers, so it holds longer.
   const outroDuration = endCard ? (endCard.screenshotRef ? 7 : 5.5) : OUTRO_SECONDS[profile];
-  const themeId = opts?.themeId ?? DEFAULT_THEME_ID;
+  const themeId = DEFAULT_THEME_ID;
   const fonts = themeFonts(themeId);
   // The marketing cut draws the whole crew on every block and opens with
   // them; a run of one gezel has no crew to show.
@@ -250,11 +248,7 @@ export function recordingToDoc(
   }
 
   const doc: Doc = {
-    articleId:
-      opts?.articleId ??
-      recording.trial?.trialId ??
-      recording.provenance?.craftbookId ??
-      'gezel-run',
+    articleId: recording.trial?.trialId ?? recording.provenance?.craftbookId ?? 'gezel-run',
     duration: outroStart + outroDuration,
     blocks,
     audio: { segments: [] },

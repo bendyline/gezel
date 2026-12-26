@@ -41,9 +41,8 @@ interface Props {
   refreshKey?: number;
   /** When set, scopes the session list + the "+ New" action to this task.
    *  Lookup uses `api.listTaskSessions` instead of the per-(gezel, project)
-   *  list, and new sessions carry `taskRef` + `phaseId`. */
+   *  list, and new sessions carry `taskRef`. */
   taskRef?: string;
-  stepId?: string;
   /**
    * When set, lists only the threads about these app items
    * (`ChatSession.subject.key`) — the Office pane's document chat.
@@ -194,7 +193,6 @@ export function SessionSwitcher({
   onFreshThread,
   refreshKey,
   taskRef,
-  stepId,
   subjectKeys,
   autoPickNewest = true,
   engineLabel,

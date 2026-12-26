@@ -485,13 +485,11 @@ function ServerRow({
     new Set([...(server.probe?.modelIds ?? []), ...Object.keys(server.models ?? {})]),
   );
 
-  const test = async (confirmCertificate?: string) => {
+  const test = async () => {
     setBusy(true);
     setError(null);
     try {
-      setResult(
-        await api.testModelServer(server.id, confirmCertificate ? { confirmCertificate } : {}),
-      );
+      setResult(await api.testModelServer(server.id));
       onChanged();
     } catch (err) {
       setError((err as Error).message);

@@ -42,7 +42,6 @@ const CONFIG_BASENAME = new Set([
   'gemfile',
   'makefile',
   'justfile',
-  'dockerfile',
   'procfile',
   'lefthook.yml',
   'codecov.yml',
@@ -55,9 +54,6 @@ const CONFIG_BASENAME = new Set([
   'wrangler.toml',
   'fly.toml',
   'mkdocs.yml',
-  'docusaurus.config.js',
-  'babel.config.js',
-  'jest.config.js',
 ]);
 
 const CONFIG_PATTERN = [

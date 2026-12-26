@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, open, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { mkdir, open, readFile, realpath, rename, rm, stat } from 'node:fs/promises';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import {
   HttpStatusError,
   PNPM_MANAGED_TREE_INSTALL_CONFIG,
@@ -556,19 +556,4 @@ function killProcessTree(child: import('node:child_process').ChildProcess): void
     }
   }
   child.kill('SIGKILL');
-}
-
-/** Convenience for callers that want to persist the manifest alongside the install. */
-export async function writeInstallMarker(
-  installPath: string,
-  manifest: ToolsetManifest,
-): Promise<void> {
-  const marker = join(dirname(installPath), '.gezel-install.json');
-  const temp = `${marker}.tmp-${process.pid}-${randomUUID()}`;
-  await writeFile(
-    temp,
-    JSON.stringify({ manifest, installedAt: new Date().toISOString() }, null, 2),
-    { encoding: 'utf8', mode: 0o600 },
-  );
-  await rename(temp, marker);
 }

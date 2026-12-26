@@ -360,7 +360,7 @@ export class ImapMailProvider implements MailProvider {
     }
     const sender = from?.trim() || (this.cred.user.includes('@') ? this.cred.user : '');
     if (!sender) throw new Error('this mail binding has no address to write the draft from');
-    const date = new Date((this.opts.now ?? Date.now)());
+    const date = new Date();
     const { raw, messageId } = composeMime(sender, mail, { date });
     const res = await client.append(drafts.path, raw, ['\\Draft', '\\Seen'], date);
     if (!res) throw new Error(`the mail server refused to save the draft in ${drafts.path}`);

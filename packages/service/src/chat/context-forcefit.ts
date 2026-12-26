@@ -14,8 +14,6 @@ import type { ChatMessage } from '@bendyline/gezel';
  * cannot trip the engine's context limit. Owned here so `ChatManager` and
  * its tests share one implementation.
  */
-export const CONTEXT_FORCEFIT_RATIO = 0.8; // leave 20% of numCtx for generation + slack
-export const FORCEFIT_CHARS_PER_TOKEN = 4; // matches the chars/4 token estimate in ChatManager
 export const FORCEFIT_MIN_KEEP_CHARS = 2_000; // never shrink a message below this
 export const FORCEFIT_MARKER = '\n\n[… truncated to fit the model context window …]\n\n';
 

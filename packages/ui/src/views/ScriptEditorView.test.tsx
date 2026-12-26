@@ -30,7 +30,6 @@ vi.mock('../components/script-editor/ScriptEditorTabs.js', async () => {
         setValue(text);
       },
       revealLine: () => {},
-      focus: () => {},
       setServerDiagnostics: () => {},
     }));
     React.useEffect(() => {

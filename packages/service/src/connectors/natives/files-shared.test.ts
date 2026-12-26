@@ -606,8 +606,6 @@ class MemoryTree implements TreeSource {
   private log: { seq: number; id: string; removed: boolean }[] = [];
   private seq = 0;
   epoch = 1;
-  /** Max events per change page (models a provider's fixed page size). */
-  changePage = 1000;
   calls: string[] = [];
   throttleNext = false;
 
@@ -694,15 +692,12 @@ class MemoryTree implements TreeSource {
     const [epoch, from] = token.split(':').map(Number);
     if (epoch !== this.epoch) throw new CursorExpiredError('stale');
     const pending = this.log.filter((l) => l.seq >= from!);
-    const page = pending.slice(0, this.changePage);
-    const events: TreeEvent[] = page.map((l) =>
+    const events: TreeEvent[] = pending.map((l) =>
       l.removed || !this.items.has(l.id)
         ? { id: l.id, removed: true }
         : { id: l.id, item: this.items.get(l.id)! },
     );
-    return pending.length > page.length
-      ? { events, nextToken: `${this.epoch}:${pending[page.length]!.seq}` }
-      : { events, newStartToken: `${this.epoch}:${this.seq + 1}` };
+    return { events, newStartToken: `${this.epoch}:${this.seq + 1}` };
   }
 }
 

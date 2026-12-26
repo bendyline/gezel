@@ -33,9 +33,6 @@ import { execSync } from 'node:child_process';
  *   pin upstream commits, not the Gezel-bundle release line. Keeping
  *   that distinction clean.
  */
-import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
-
-setDefaultAutoSelectFamilyAttemptTimeout(5000);
 
 const args = process.argv.slice(2);
 const positional = args.filter((a) => !a.startsWith('--'));

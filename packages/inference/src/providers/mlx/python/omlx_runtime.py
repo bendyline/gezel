@@ -282,7 +282,6 @@ def build_scheduler_config(
     ssd_cache_dir: Optional[Path],
     ssd_cache_max_bytes: int,
     hot_cache_bytes: int,
-    chunked_prefill: Optional[bool] = None,
 ) -> Any:
     """oMLX's `omlx serve` defaults, sized by what the daemon planned."""
     from omlx.scheduler import SchedulerConfig
@@ -299,7 +298,7 @@ def build_scheduler_config(
         completion_batch_size=rows,
         # On by default (oMLX's default is off): a long prefill must span
         # engine steps for a background request to be paused for a chat.
-        chunked_prefill=True if chunked_prefill is None else chunked_prefill,
+        chunked_prefill=True,
         prefill_speed_priority=(scheduler.prefill_priority == "speed"),
         decode_fairness=scheduler.decode_fairness,
         adaptive_decode_share=scheduler.concurrent_priority == "balanced",

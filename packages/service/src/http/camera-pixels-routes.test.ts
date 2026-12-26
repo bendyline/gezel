@@ -196,7 +196,6 @@ describe('camera keyframes in the image tools', () => {
       throw new Error('reached the engine');
     });
     const provider = new RemoteImageProvider({
-      remoteId: onThisComputer ? 'machine' : 'office-pc',
       label: onThisComputer ? 'This computer' : 'Office PC',
       baseUrl: 'https://192.168.1.20:6229',
       token: 't',

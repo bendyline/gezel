@@ -256,7 +256,6 @@ static struct sock_filter deny_processes_filter[] = {
 
 struct rules {
   int deny_net, deny_sockets, deny_processes, deny_signals, reap;
-  int limits;
   const char *read[MAX_PATHS], *exec[MAX_PATHS], *write[MAX_PATHS];
   size_t nread, nexec, nwrite;
   rlim_t cpu_seconds, file_bytes;

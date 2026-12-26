@@ -83,7 +83,6 @@ export interface ObservationNightlyDeps {
   nightShiftWindow: () => NightShiftWindow;
   now?: () => Date;
   maxParts?: number;
-  maxRollupPartitions?: number;
 }
 
 export interface ObservationNightlyResult {
@@ -113,35 +112,6 @@ function emptyResult(projectId: string): ObservationNightlyResult {
     deferred: 0,
     errors: [],
   };
-}
-
-/** Maintain every project's observation corpora. */
-export async function runObservationNightly(
-  deps: ObservationNightlyDeps,
-): Promise<ObservationNightlyResult[]> {
-  const projects = await deps.store.listProjects().catch(() => []);
-  const out: ObservationNightlyResult[] = [];
-  for (const project of projects) {
-    out.push(await runProjectObservationNightly(deps, project.id));
-  }
-  const worked = out.filter(
-    (r) =>
-      r.compactedParts > 0 ||
-      r.rollupPartitions > 0 ||
-      r.prunedPartitions > 0 ||
-      r.workspaceTables > 0,
-  );
-  if (worked.length > 0) {
-    log.info(
-      `nightly maintenance: ${worked
-        .map(
-          (r) =>
-            `${r.projectId} (${r.compactedParts} part(s), ${r.rollupPartitions} rollup partition(s), ${r.prunedPartitions} pruned, ${r.workspaceTables} file table(s))`,
-        )
-        .join(', ')}`,
-    );
-  }
-  return out;
 }
 
 export async function runProjectObservationNightly(
@@ -209,7 +179,7 @@ export async function runProjectObservationNightly(
   result.workspaceRows = workspaceRows;
   const storageDir = deps.store.projectArtifactsDir(projectId);
   let partBudget = deps.maxParts ?? MAX_PARTS_PER_NIGHT;
-  let rollupBudget = deps.maxRollupPartitions ?? MAX_ROLLUP_PARTITIONS_PER_NIGHT;
+  let rollupBudget = MAX_ROLLUP_PARTITIONS_PER_NIGHT;
 
   for (const ref of pending) {
     if (partBudget <= 0 && rollupBudget <= 0) {

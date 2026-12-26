@@ -27,7 +27,6 @@ export function indexArmFromEnv(): IndexArm {
 export async function maybeWarmProject(
   ctx: { client: GezelClient; log: (line: string) => void },
   projectId: string,
-  opts: { deadlineMs?: number } = {},
 ): Promise<void> {
   if (indexArmFromEnv() === 'cold') {
     ctx.log(`[index-arm] cold — skipping enrichment for ${projectId}`);
@@ -43,7 +42,7 @@ export async function maybeWarmProject(
     await new Promise((r) => setTimeout(r, 3_000));
   }
   const totals = await driveEnrichmentToCompletion(ctx.client, projectId, {
-    deadlineMs: opts.deadlineMs ?? 90 * 60_000,
+    deadlineMs: 90 * 60_000,
     areas: true,
     log: ctx.log,
   });

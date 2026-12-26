@@ -40,7 +40,6 @@ interface FeedState {
   items: FakeFeedItem[];
   version: number;
   etag: boolean;
-  lastModified: boolean;
 }
 
 type Served =
@@ -95,8 +94,6 @@ export class FakeFeedServer {
       items?: FakeFeedItem[];
       /** Send an ETag (default true). */
       etag?: boolean;
-      /** Send Last-Modified (default true). */
-      lastModified?: boolean;
     },
   ): this {
     this.serve(url, {
@@ -109,7 +106,6 @@ export class FakeFeedServer {
         items: [...(init.items ?? [])],
         version: 1,
         etag: init.etag ?? true,
-        lastModified: init.lastModified ?? true,
       },
     });
     return this;
@@ -161,15 +157,6 @@ export class FakeFeedServer {
   redirect(from: string, location: string, code = 301): this {
     this.serve(from, { kind: 'redirect', location, status: code });
     return this;
-  }
-
-  items(url: string): FakeFeedItem[] {
-    return this.state(url).items;
-  }
-
-  /** The document as currently served. */
-  render(url: string): string {
-    return renderFeed(this.state(url));
   }
 
   private state(url: string): FeedState {
@@ -229,13 +216,10 @@ export class FakeFeedServer {
     const ims = req.headers.get('if-modified-since');
     const notModified =
       (state.etag && inm !== null && inm === etag) ||
-      (state.lastModified &&
-        inm === null &&
-        ims !== null &&
-        Date.parse(ims) >= Date.parse(modified));
+      (inm === null && ims !== null && Date.parse(ims) >= Date.parse(modified));
     const headers: Record<string, string> = {
       ...(state.etag ? { etag } : {}),
-      ...(state.lastModified ? { 'last-modified': modified } : {}),
+      'last-modified': modified,
     };
     if (notModified) {
       record(304);

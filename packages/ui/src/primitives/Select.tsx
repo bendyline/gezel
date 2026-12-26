@@ -5,7 +5,6 @@ import { appCollisionBoundary } from './appCollisionBoundary.js';
 
 export const Root = RadixSelect.Root;
 export const Value = RadixSelect.Value;
-export const Portal = RadixSelect.Portal;
 export const Group = RadixSelect.Group;
 
 export function Label(props: RadixSelect.SelectLabelProps) {

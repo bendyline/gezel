@@ -1,12 +1,11 @@
 const RELOAD_MARKER = 'gezel:stale-bundle-reload-at';
-const DEFAULT_RELOAD_COOLDOWN_MS = 15_000;
+const RELOAD_COOLDOWN_MS = 15_000;
 
 interface StaleBundleRecoveryOptions {
   target?: EventTarget;
   storage?: Pick<Storage, 'getItem' | 'setItem'>;
   reload?: () => void;
   now?: () => number;
-  cooldownMs?: number;
 }
 
 /**
@@ -24,7 +23,6 @@ export function installStaleBundleRecovery(options: StaleBundleRecoveryOptions =
   const storage = options.storage ?? window.sessionStorage;
   const reload = options.reload ?? (() => window.location.reload());
   const now = options.now ?? Date.now;
-  const cooldownMs = options.cooldownMs ?? DEFAULT_RELOAD_COOLDOWN_MS;
   let reloadRequested = false;
 
   const handlePreloadError = (event: Event) => {
@@ -44,7 +42,7 @@ export function installStaleBundleRecovery(options: StaleBundleRecoveryOptions =
     }
 
     const elapsed = now() - lastReloadAt;
-    if (Number.isFinite(lastReloadAt) && elapsed >= 0 && elapsed < cooldownMs) return;
+    if (Number.isFinite(lastReloadAt) && elapsed >= 0 && elapsed < RELOAD_COOLDOWN_MS) return;
 
     event.preventDefault();
     reloadRequested = true;

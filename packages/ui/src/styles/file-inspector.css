@@ -30,7 +30,7 @@
   background: var(--panel);
 }
 
-/* The Village pane's own sizing assumed it sat inside the map's body row. */
+/* Fills the side column of whichever view it sits beside. */
 .inspector-layout-side > .file-inspector {
   flex: 1 1 auto;
   width: auto;

@@ -1121,17 +1121,12 @@ async function loadAppUrl(win: Electron.BrowserWindow, url: string): Promise<voi
  * restart, and offering a button that cannot work would be worse than
  * offering none. Relaunching is the only real remedy, so the copy says that.
  */
-interface StartupErrorOptions {
-  kind?: 'service-startup' | 'main-process';
-  source?: FatalProcessErrorSource;
-}
-
 async function showStartupError(
   win: Electron.BrowserWindow | null,
   err: Error,
-  options: StartupErrorOptions = {},
+  source?: FatalProcessErrorSource,
 ): Promise<void> {
-  if (options.kind === 'main-process') {
+  if (source) {
     const messageBoxOptions: Electron.MessageBoxOptions = {
       type: 'error',
       title: 'Gezel hit a problem',
@@ -1151,7 +1146,7 @@ async function showStartupError(
     if (result.response === 1) {
       const issueUrl = mainProcessIssueUrl({
         error: err,
-        source: options.source ?? 'uncaughtException',
+        source,
         version: app.getVersion(),
         electronVersion: process.versions.electron ?? 'unknown',
         nodeVersion: process.versions.node,
@@ -1225,7 +1220,7 @@ async function handleFatalMainProcessError(
   try {
     if (!app.isReady()) await app.whenReady();
     const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
-    await showStartupError(parent, err, { kind: 'main-process', source });
+    await showStartupError(parent, err, source);
   } catch {
     /* Dialog or browser launch failed; exiting is still the safe recovery. */
   } finally {
@@ -2301,14 +2296,6 @@ appIpc.on(
   },
 );
 
-// Raise an OS notification on the renderer's behalf (e.g. "Gezel needs
-// your input" when the window is backgrounded). Returns whether the
-// platform could show it.
-appIpc.handle(
-  'gezel:notify',
-  (_event, opts: { title: string; body?: string; view?: string }): boolean => notify(opts),
-);
-
 // Capture a region of the calling renderer's page as a PNG and hand it
 // back as a data URL. Used by the output pane's "debug frame" button to
 // screenshot the sandboxed preview iframe: the iframe runs null-origin
@@ -3048,7 +3035,6 @@ function handleMacUpdateInstalled(version: string, fromHandoff: boolean): void {
 }
 
 function relaunchIntoInstalledUpdate(): void {
-  macInstallWatch?.stop();
   isQuitting = true;
   // A clean start: the original argv can carry a gezel:// link or a .gezmodel
   // path, which the new process would act on a second time, and the

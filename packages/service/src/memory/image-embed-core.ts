@@ -51,11 +51,6 @@ export function imageEmbedModelId(budget = imageTokenBudget()): string {
   return `${MEDIA_SEARCH_PROFILE.id}#image@${budget}`;
 }
 
-/** Stored width: the profile's truncated dimension. */
-export function imageEmbedDim(): number {
-  return MEDIA_SEARCH_PROFILE.dimensions;
-}
-
 /** One image handed to the embedder: absolute path + its content hash. */
 export interface ImageEmbedJob {
   path: string;
@@ -113,13 +108,6 @@ export async function loadWorkspaceMediaEncoder(
     encoders.set(key, pending);
   }
   return pending;
-}
-
-/** Drop loaded encoders (the model was removed or reinstalled). */
-export async function disposeWorkspaceMediaEncoders(): Promise<void> {
-  const loaded = [...encoders.values()];
-  encoders.clear();
-  for (const pending of loaded) await pending.then((e) => e.dispose()).catch(() => {});
 }
 
 /**

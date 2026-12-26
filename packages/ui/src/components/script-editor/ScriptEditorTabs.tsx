@@ -38,13 +38,10 @@ import { ScriptMetaForm } from './ScriptMetaForm.js';
  * in with only a ref-type change.
  */
 
-export type { EditorProblem };
-
 export interface ScriptEditorTabsHandle {
   getValue(): string | null;
   setValue(text: string): void;
   revealLine(line: number): void;
-  focus(): void;
   setServerDiagnostics(diagnostics: ScriptDiagnostic[]): void;
 }
 
@@ -198,7 +195,6 @@ export const ScriptEditorTabs = forwardRef<ScriptEditorTabsHandle, ScriptEditorT
           if (tab !== 'script') switchTab('script');
           scriptRef.current?.revealLine(line);
         },
-        focus: () => scriptRef.current?.focus(),
         setServerDiagnostics: (d) => scriptRef.current?.setServerDiagnostics(d),
       }),
       // revealLine reads `tab` to switch into Script first; refs are stable.
@@ -223,7 +219,6 @@ export const ScriptEditorTabs = forwardRef<ScriptEditorTabsHandle, ScriptEditorT
               projectId={projectId}
               scriptName={scriptName}
               initialSource={initialSource}
-              collapsePreambleOnMount
               readOnly={readOnly}
               onChangeContent={onScriptChange}
               onSave={onSave}

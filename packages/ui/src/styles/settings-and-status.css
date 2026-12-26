@@ -1543,7 +1543,6 @@ label.gz-setting-inline {
 }
 
 .folders-move-dialog-copy,
-.folders-conflict-block,
 .folders-conflict-policy {
   display: flex;
   flex-direction: column;
@@ -1553,7 +1552,6 @@ label.gz-setting-inline {
   gap: var(--space-md);
 }
 
-.folders-conflict-block,
 .folders-conflict-policy {
   gap: var(--space-sm);
 }
@@ -1906,38 +1904,6 @@ label.gz-setting-inline {
   margin: 0;
 }
 
-.chat-resume-banner {
-  padding: 0.5rem 0.75rem;
-  margin: 0.25rem 0;
-  background: rgba(230, 126, 34, 0.15);
-  border: 1px solid rgba(230, 126, 34, 0.5);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  color: var(--text);
-}
-
-.chat-recall-chip {
-  display: inline-block;
-  padding: 0.3rem 0.6rem;
-  margin: 0.25rem 0;
-  background: rgba(100, 200, 150, 0.15);
-  border: 1px solid rgba(100, 200, 150, 0.4);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  color: var(--text);
-  cursor: help;
-}
-
-.chat-context-warning {
-  padding: 0.5rem 0.75rem;
-  margin: 0.25rem 0;
-  background: rgba(240, 200, 50, 0.15);
-  border: 1px solid rgba(240, 200, 50, 0.5);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  color: var(--text);
-}
-
 .about-generating-banner {
   padding: 0.5rem 0.75rem;
   background: color-mix(in srgb, var(--wash-tint) 12%, transparent);
@@ -2081,10 +2047,6 @@ label.gz-setting-inline {
 .project-git-new-branch-form input {
   flex: 1;
   font-size: var(--text-xs);
-}
-
-.project-git-branch-loading {
-  padding: 0.4rem 0.7rem;
 }
 
 /* Plain-language replacement for the old ↑/↓/● counters: one clickable
@@ -2542,18 +2504,6 @@ label.gz-setting-inline {
   opacity: 0.7;
 }
 
-/* Always-visible project status dropdown — moved out of the project Settings tab into
-   the status bar so the active/paused state is visible from every tab. Sized
-   to sit flush with the index chip and tab row to its sides. */
-.project-status-select.gz-select-trigger {
-  flex: 0 0 auto;
-  padding: 0.2rem 0.5rem;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  background: transparent;
-  white-space: nowrap;
-}
-
 .project-status-select-dot {
   width: 0.5rem;
   height: 0.5rem;
@@ -2806,14 +2756,6 @@ label.gz-setting-inline {
 .project-git-toast-err {
   background: rgba(180, 60, 60, 0.95);
   color: #fff;
-}
-
-.git-commit-also-share {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin-top: 0.5rem;
-  font-size: var(--text-sm);
 }
 
 /* Settings → Accounts (ADR 0029). People and browsers are ruled lists, not

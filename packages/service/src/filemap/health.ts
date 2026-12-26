@@ -7,13 +7,7 @@ import type { MapBlockHealth } from '@bendyline/gezel';
  * LoC, symbol counts, and the resolved in-repo import graph.
  */
 
-const SEVERITY_RANK: Record<string, number> = {
-  critical: 5,
-  high: 4,
-  medium: 3,
-  low: 2,
-  info: 1,
-};
+const SEVERITIES: ReadonlySet<string> = new Set(['critical', 'high', 'medium', 'low', 'info']);
 
 export type Severity = NonNullable<MapBlockHealth['maxSeverity']>;
 
@@ -21,11 +15,7 @@ export type Severity = NonNullable<MapBlockHealth['maxSeverity']>;
 export function normalizeSeverity(sev: string | null | undefined): Severity | null {
   if (!sev) return null;
   const s = sev.toLowerCase();
-  return s in SEVERITY_RANK ? (s as Severity) : null;
-}
-
-export function severityRank(sev: string | null | undefined): number {
-  return sev ? (SEVERITY_RANK[sev.toLowerCase()] ?? 0) : 0;
+  return SEVERITIES.has(s) ? (s as Severity) : null;
 }
 
 export interface HealthSignals {

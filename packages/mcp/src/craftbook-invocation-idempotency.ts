@@ -22,8 +22,6 @@ export function rootTurnIdFromMessages(
   return null;
 }
 
-export { invocationSignature };
-
 /** Durable, opaque key passed to task creation for cross-process dedupe. */
 export function rootTurnInvocationKey(
   rootTurnId: string,

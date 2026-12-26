@@ -237,7 +237,6 @@ export function summarizeContinuity(input: ContinuityInputs): ContinuityFacts {
     return entry;
   };
   let activated = 0;
-  let completed = 0;
   let gateApprovals = 0;
   let gateRejections = 0;
   let redrives = 0;
@@ -258,7 +257,6 @@ export function summarizeContinuity(input: ContinuityInputs): ContinuityFacts {
         break;
       }
       case 'task.step.completed': {
-        completed += 1;
         if (ref && stepId) stepFor(ref, stepId).completedAt = event.at ?? null;
         break;
       }
@@ -300,8 +298,6 @@ export function summarizeContinuity(input: ContinuityInputs): ContinuityFacts {
         }
         break;
       }
-      default:
-        break;
     }
   }
   // The captured task records are the authoritative walk: a completed step
@@ -328,7 +324,7 @@ export function summarizeContinuity(input: ContinuityInputs): ContinuityFacts {
     }
   }
   activated = perStep.size;
-  completed = [...perStep.values()].filter((entry) => entry.completedAt !== null).length;
+  const completed = [...perStep.values()].filter((entry) => entry.completedAt !== null).length;
   for (const entry of perStep.values()) {
     if (entry.activatedAt && entry.completedAt) {
       const ms = Date.parse(entry.completedAt) - Date.parse(entry.activatedAt);

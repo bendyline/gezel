@@ -16,11 +16,6 @@ import {
 import { isAccessoryArtifactPath } from './artifact-surface.js';
 import { applyDefaultCraftbookStepPolicies } from './craftbook-step-policy.js';
 
-// `DeliverableKind`, the gate-class helpers, and `deliverableStep` now live in
-// core (`@bendyline/gezel`) so the MCP server and the plan craftbook reuse the
-// exact same gate generation without depending on this catalog package.
-export type { DeliverableKind };
-
 /**
  * ─ Craftbook archetypes ──────────────────────────────────────────────
  *

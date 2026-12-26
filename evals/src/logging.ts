@@ -18,14 +18,12 @@ export class TrialLogger {
   private historySrc: string;
   private offset = 0;
   private stopped = false;
-  private readonly tickMs: number;
   private tailLoop?: Promise<void>;
 
-  constructor(opts: { runDir: string; gezelHome: string; tickMs?: number }) {
+  constructor(opts: { runDir: string; gezelHome: string }) {
     this.logPath = join(opts.runDir, 'log.txt');
     this.historyMirrorPath = join(opts.runDir, 'history.jsonl');
     this.historySrc = join(opts.gezelHome, 'history.jsonl');
-    this.tickMs = opts.tickMs ?? 1000;
   }
 
   async init(): Promise<void> {
@@ -61,7 +59,7 @@ export class TrialLogger {
       } catch (err) {
         this.log(`[history-tail] error: ${err instanceof Error ? err.message : String(err)}`);
       }
-      await wait(this.tickMs);
+      await wait(1000);
     }
     // Final drain after stop, in case events landed between the last tick
     // and shutdown.

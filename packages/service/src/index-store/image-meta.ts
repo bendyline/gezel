@@ -22,7 +22,6 @@ import { inflateSync } from 'node:zlib';
 import type { ImageExif, ImageStaticMeta } from '@bendyline/gezel';
 import { readImageMeta } from '@bendyline/gezel-inference/internal/utils/image-meta';
 
-export type { ImageMeta } from '@bendyline/gezel-inference/internal/utils/image-meta';
 export { readImageMeta };
 
 /** Bounds on PNG text extraction — this content is attacker-authored. */

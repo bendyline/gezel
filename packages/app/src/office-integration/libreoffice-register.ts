@@ -21,20 +21,18 @@ export function buildUnopkgAddArgs(oxtPath: string): string[] {
   return ['add', '-f', '-s', oxtPath];
 }
 
-export function buildUnopkgRemoveArgs(extensionId: string = LIBREOFFICE_EXTENSION_ID): string[] {
-  return ['remove', extensionId];
+export function buildUnopkgRemoveArgs(): string[] {
+  return ['remove', LIBREOFFICE_EXTENSION_ID];
 }
 
-export function buildUnopkgListArgs(extensionId: string = LIBREOFFICE_EXTENSION_ID): string[] {
-  return ['list', extensionId];
+export function buildUnopkgListArgs(): string[] {
+  return ['list', LIBREOFFICE_EXTENSION_ID];
 }
 
 /** Whether `unopkg list` output names the extension. */
-export function parseUnopkgListed(
-  stdout: string,
-  extensionId: string = LIBREOFFICE_EXTENSION_ID,
-): boolean {
-  return new RegExp(`Identifier:\\s*${extensionId.replace(/\./g, '\\.')}\\b`).test(stdout);
+export function parseUnopkgListed(stdout: string): boolean {
+  const id = LIBREOFFICE_EXTENSION_ID.replace(/\./g, '\\.');
+  return new RegExp(`Identifier:\\s*${id}\\b`).test(stdout);
 }
 
 function sofficeImageNames(platform: NodeJS.Platform): string[] {

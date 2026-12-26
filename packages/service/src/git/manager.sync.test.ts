@@ -267,6 +267,44 @@ describe('GitManager — changes listing + diffs + discard', () => {
   });
 });
 
+describe('GitManager.checkoutBranch', () => {
+  const tip = async (dir: string, ref: string) =>
+    (await runGit(['rev-parse', ref], { cwd: dir })).stdout.trim();
+
+  it('keeps unpushed commits when unsaved changes block the switch', async () => {
+    if (!gitAvailable) return;
+    const fix = await setupFixture();
+    await runGit(['push', '-q', 'origin', 'main:feature'], { cwd: fix.colleague });
+    await configureRepo(fix.workdir, 'person');
+    await manager.checkoutBranch(fix.project, 'feature');
+    await writeFile(join(fix.workdir, 'README.md'), 'unpushed work\n', 'utf8');
+    await commitAll(fix.workdir, 'unpushed work');
+    const unpushed = await tip(fix.workdir, 'refs/heads/feature');
+    await manager.checkoutBranch(fix.project, 'main');
+    await writeFile(join(fix.workdir, 'README.md'), 'unsaved edit\n', 'utf8');
+
+    await expect(manager.checkoutBranch(fix.project, 'feature')).rejects.toThrow(/overwritten/i);
+
+    expect(await tip(fix.workdir, 'refs/heads/feature')).toBe(unpushed);
+    expect(await tip(fix.workdir, 'HEAD')).toBe(await tip(fix.workdir, 'refs/heads/main'));
+    expect(lf(await readFile(join(fix.workdir, 'README.md'), 'utf8'))).toBe('unsaved edit\n');
+  });
+
+  it('still opens a branch that exists only on origin, even when two remotes have it', async () => {
+    if (!gitAvailable) return;
+    const fix = await setupFixture();
+    await runGit(['push', '-q', 'origin', 'main:theirs'], { cwd: fix.colleague });
+    // With two remotes a plain `git checkout theirs` is ambiguous and fails.
+    await runGit(['remote', 'add', 'backup', fix.upstream], { cwd: fix.workdir });
+    await runGit(['fetch', '-q', 'backup'], { cwd: fix.workdir });
+
+    expect(await manager.checkoutBranch(fix.project, 'theirs')).toEqual({ branch: 'theirs' });
+    expect(await tip(fix.workdir, 'refs/heads/theirs')).toBe(
+      await tip(fix.workdir, 'refs/remotes/origin/theirs'),
+    );
+  });
+});
+
 describe('GitManager.sync — state machine', () => {
   it('marks the checkout fresh only after a completed sync', async () => {
     if (!gitAvailable) return;

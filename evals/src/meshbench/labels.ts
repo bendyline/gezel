@@ -183,7 +183,6 @@ export function cohensKappa(pairs: readonly (readonly [string, string])[]): numb
 export interface Agreement extends CalibrationSummary {
   readonly direction: number | null;
   readonly selfConsistency: number | null;
-  readonly byStratum: Readonly<Record<string, { pairs: number; agreement: number | null }>>;
 }
 
 /**
@@ -193,16 +192,15 @@ export interface Agreement extends CalibrationSummary {
 export function agreement(
   labels: readonly LabelRecord[],
   judged: ReadonlyMap<string, number>,
-  strata?: ReadonlyMap<string, string>,
 ): Agreement {
   const firsts = labels.filter((l) => !l.repeatOf);
-  const rows: { caseId: string; human: string; judge: string; stratum: string }[] = [];
+  const rows: { caseId: string; human: string; judge: string }[] = [];
   for (const label of firsts) {
     const y = judged.get(label.pairId);
     if (y === undefined) continue;
     const human = label.verdict === 'both-bad' ? 'tie' : label.verdict;
     const judge = y === 1 ? 'x' : y === 0 ? 'y' : 'tie';
-    rows.push({ caseId: label.caseId, human, judge, stratum: strata?.get(label.pairId) ?? 'all' });
+    rows.push({ caseId: label.caseId, human, judge });
   }
   const kappa = cohensKappa(rows.map((r) => [r.human, r.judge] as const));
   const random = mulberry32(0x6a6);
@@ -228,14 +226,6 @@ export function agreement(
     const first = labels.find((l) => l.pairId === r.pairId && !l.repeatOf && l.rater === r.rater);
     return first !== undefined && first.verdict === r.verdict;
   }).length;
-  const byStratum: Record<string, { pairs: number; agreement: number | null }> = {};
-  for (const stratum of [...new Set(rows.map((r) => r.stratum))]) {
-    const of = rows.filter((r) => r.stratum === stratum);
-    byStratum[stratum] = {
-      pairs: of.length,
-      agreement: of.length ? of.filter((r) => r.human === r.judge).length / of.length : null,
-    };
-  }
   const pass =
     kappa !== null &&
     kappa >= CALIBRATION_GATE.kappa &&
@@ -248,7 +238,6 @@ export function agreement(
     kappaCi,
     direction,
     selfConsistency: repeats.length ? consistent / repeats.length : null,
-    byStratum,
     pass,
   };
 }

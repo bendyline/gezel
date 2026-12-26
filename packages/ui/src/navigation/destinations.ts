@@ -261,8 +261,3 @@ export function prepareDestination(target: Destination): Promise<void> {
 export function preloadTabContent(tab: RecentTab): void {
   void prepareDestination(destinationFor(tab));
 }
-
-/** Start the reads a destination paints from, without its code. */
-export function preloadTabData(tab: RecentTab | null): void {
-  void Promise.allSettled(destinationFor(tab).reads.map(startRead));
-}

@@ -137,7 +137,6 @@ export async function runSharedLoopTurn(
         {
           store: options.store,
           session,
-          providerId,
           actions: options.actions,
           desktopResultText: true,
           contextWindow: options.contextSize,

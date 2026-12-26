@@ -177,11 +177,6 @@ export class MacInstallWatch {
     await this.runProbe(this.startedAtSeconds, false);
   }
 
-  stop(): void {
-    this.handoffSince = null;
-    this.clearTimer();
-  }
-
   private scheduleTick(): void {
     this.timer = this.schedule(() => {
       this.timer = null;

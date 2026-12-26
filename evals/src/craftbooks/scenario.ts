@@ -1542,8 +1542,6 @@ async function taskGraphTextForSpec(
   text: string;
   progress: string;
   failures: string[];
-  taskCount: number;
-  matchingCraftbookTaskCount: number;
   authoringGezelId?: string;
   workflowRunning: boolean;
   /** Set for workflow / terminal-step specs; see `craftbookStepMilestones`. */
@@ -1672,8 +1670,6 @@ async function taskGraphTextForSpec(
       ...(draftTask && !matching.includes(draftTask) ? [draftTask] : []),
     ]),
     failures,
-    taskCount: listed.tasks.length,
-    matchingCraftbookTaskCount: matching.length,
     ...(stopped ? { stoppedAs: stopped.status as 'paused' | 'canceled' } : {}),
     // An ACTIVE task is a running workflow, full stop — terminal-ness of the
     // active step says where the workflow is, not whether it is still working.
@@ -2792,8 +2788,6 @@ export function craftbookScenarioFromSpec(bookSpec: CraftbookEvalSpec): EvalScen
             text: string;
             progress: string;
             failures: string[];
-            taskCount: number;
-            matchingCraftbookTaskCount: number;
             authoringGezelId?: string;
             workflowRunning: boolean;
             stepMilestones?: number;

@@ -57,19 +57,3 @@ export async function waitForLiveHome(ready: () => boolean, maxMs = 3_000): Prom
     await new Promise((resolve) => setTimeout(resolve, 40));
   }
 }
-
-export function restoreStartupFocus(state: StartupHomeView): void {
-  if (!state.focused) return;
-  const editor = document.querySelector<HTMLElement>(
-    '[data-testid="meester-chat"] [contenteditable="true"]',
-  );
-  editor?.focus({ preventScroll: true });
-  if (editor) {
-    const selection = window.getSelection();
-    const range = document.createRange();
-    range.selectNodeContents(editor);
-    range.collapse(false);
-    selection?.removeAllRanges();
-    selection?.addRange(range);
-  }
-}

@@ -82,13 +82,12 @@ jobs:
           APPLE_MAS_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_MAS_CERTIFICATE_P12_BASE64 }}
           APPLE_MAS_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_MAS_CERTIFICATE_PASSWORD }}
           APPLE_MAS_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_MAS_PROVISIONING_PROFILE_BASE64 }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
           # Deliberately NOT the notarization secrets — a MAS package is never
           # notarized, so requiring APPLE_ID here would gate the lane on a
           # credential it has no use for.
-          for name in APPLE_MAS_CERTIFICATE_P12_BASE64 APPLE_MAS_CERTIFICATE_PASSWORD APPLE_MAS_PROVISIONING_PROFILE_BASE64 APPLE_TEAM_ID; do
+          for name in APPLE_MAS_CERTIFICATE_P12_BASE64 APPLE_MAS_CERTIFICATE_PASSWORD APPLE_MAS_PROVISIONING_PROFILE_BASE64; do
             if [ -z "${!name}" ]; then
               echo "::error::Missing required Mac App Store secret: $name"
               exit 1

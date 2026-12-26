@@ -43,5 +43,3 @@ export function aiChannels(prefix: string = DEFAULT_CHANNEL_PREFIX) {
     turnToolResult: `${prefix}:turn:tool-result`,
   } as const;
 }
-
-export type AiChannels = ReturnType<typeof aiChannels>;

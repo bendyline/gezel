@@ -3,8 +3,6 @@ import type { UpdateState } from './api.js';
 import { RELEASES_URL, releaseUrl } from './github-urls.js';
 import { localEngineSettingsLabel } from './views/local-engine-label.js';
 
-export { releaseUrl };
-
 /**
  * Install-health notices plus the whole-app updater lifecycle.
  *

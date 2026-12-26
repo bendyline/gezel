@@ -34,7 +34,6 @@ export interface ViewEntry {
   parts: Record<string, ViewPart>;
   /** The view's own name for what it shows: a project's name, a task's title. */
   title?: string;
-  at: number;
 }
 
 export interface ViewHistory {
@@ -48,8 +47,8 @@ export function selectionKey(selection: RecentTab | null): string {
   return selection ? tabKey(selection) : 'home';
 }
 
-export function createHistory(selection: RecentTab | null, at = Date.now()): ViewHistory {
-  return { entries: [{ id: 1, selection, parts: {}, at }], index: 0, nextId: 2 };
+export function createHistory(selection: RecentTab | null): ViewHistory {
+  return { entries: [{ id: 1, selection, parts: {} }], index: 0, nextId: 2 };
 }
 
 export function currentEntry(history: ViewHistory): ViewEntry {
@@ -79,24 +78,16 @@ function append(history: ViewHistory, entry: Omit<ViewEntry, 'id'>): ViewHistory
 }
 
 /** A new top-level place. Re-selecting where you already are adds nothing. */
-export function pushSelection(
-  history: ViewHistory,
-  selection: RecentTab | null,
-  at = Date.now(),
-): ViewHistory {
+export function pushSelection(history: ViewHistory, selection: RecentTab | null): ViewHistory {
   if (selectionKey(currentEntry(history).selection) === selectionKey(selection)) return history;
-  return append(history, { selection, parts: {}, at });
+  return append(history, { selection, parts: {} });
 }
 
 /** Swap the current place without adding a step (first run's forced Home). */
-export function replaceSelection(
-  history: ViewHistory,
-  selection: RecentTab | null,
-  at = Date.now(),
-): ViewHistory {
+export function replaceSelection(history: ViewHistory, selection: RecentTab | null): ViewHistory {
   const current = currentEntry(history);
   if (selectionKey(current.selection) === selectionKey(selection)) return history;
-  return withCurrent(history, { id: current.id, selection, parts: {}, at });
+  return withCurrent(history, { id: current.id, selection, parts: {} });
 }
 
 function withoutNested(parts: Record<string, ViewPart>, scope: string): Record<string, ViewPart> {
@@ -112,7 +103,6 @@ export interface SetPartOptions {
   selectionKey: string;
   /** Record the move without adding a step: a view correcting itself, not a person moving. */
   annotate?: boolean;
-  at?: number;
 }
 
 /**
@@ -144,7 +134,6 @@ export function setPart(
     selection: current.selection,
     parts,
     ...(current.title ? { title: current.title } : {}),
-    at: options.at ?? Date.now(),
   });
 }
 
@@ -191,7 +180,7 @@ export function purge(
   });
   if (entries.length === 0) {
     return {
-      entries: [{ id: history.nextId, selection: null, parts: {}, at: Date.now() }],
+      entries: [{ id: history.nextId, selection: null, parts: {} }],
       index: 0,
       nextId: history.nextId + 1,
     };
@@ -221,7 +210,7 @@ export function serializeHistory(history: ViewHistory): string {
 function parseEntry(raw: unknown): ViewEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const entry = raw as Record<string, unknown>;
-  if (typeof entry.id !== 'number' || typeof entry.at !== 'number') return null;
+  if (typeof entry.id !== 'number') return null;
   let selection: RecentTab | null = null;
   if (entry.selection !== null) {
     const parsed = RecentTabSchema.safeParse(entry.selection);
@@ -245,7 +234,6 @@ function parseEntry(raw: unknown): ViewEntry | null {
     selection,
     parts,
     ...(typeof entry.title === 'string' ? { title: entry.title } : {}),
-    at: entry.at,
   };
 }
 

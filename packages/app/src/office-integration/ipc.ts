@@ -73,16 +73,15 @@ export function registerOfficeIntegrationIpc(
   ipcMain.handle('gezel:libreoffice:disable', () => run((client) => disableLibreOffice(client)));
 }
 
+const VERIFY_DELAY_MS = 15_000;
+
 /**
  * After each connection: observe the Office and LibreOffice integrations and
  * report drift (a removed certificate, a manifest copy an upgrade changed, a
  * newer bundled extension). Delayed so it never competes with startup, and
  * never installs a certificate — that only happens from a click.
  */
-export function createOfficeVerifyScheduler(
-  clientSource: OfficeClientSource,
-  delayMs = 15_000,
-): () => void {
+export function createOfficeVerifyScheduler(clientSource: OfficeClientSource): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   return () => {
     if (timer) clearTimeout(timer);
@@ -97,7 +96,7 @@ export function createOfficeVerifyScheduler(
       void verifyLibreOffice(client).catch((err) => {
         console.warn('[libreoffice] verify failed:', errorText(err));
       });
-    }, delayMs);
+    }, VERIFY_DELAY_MS);
     timer.unref?.();
   };
 }

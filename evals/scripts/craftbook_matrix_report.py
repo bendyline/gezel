@@ -38,7 +38,7 @@ craftbook works. Derived from the trial's own state.json + recording/task-histor
 (see evals/src/craftbook-drove.ts, which also stamps it into facts.json).
 """
 import os, sys, json, glob
-from collections import defaultdict, Counter
+from collections import Counter
 
 # Gate detail strings carry ≥ / → and other non-latin1 glyphs; Windows consoles
 # default to cp1252 and would crash on them. Force UTF-8 for our own output.
@@ -161,7 +161,6 @@ def load(d):
             "failureClass": r.get("failureClass") or ("pass" if r.get("success") else "model"),
             "failureClassRule": r.get("failureClassRule") or "",
             "failReason": (sniff.get("failReason") or "").replace("\n", " ")[:120],
-            "sec": round((r.get("durationMs") or 0) / 1000),
             "trialdir": os.path.basename(os.path.dirname(p)),
             "runDir": os.path.dirname(p),
             "drive": drive_through(r.get("scenarioId"), os.path.dirname(p)),

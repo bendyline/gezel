@@ -261,13 +261,8 @@ export type AutoAnswerOptions = {
   /** Meester id — needed to watch the front-door chat for inline questions. */
   meesterId: string;
   log: (line: string) => void;
-  pollIntervalMs?: number;
-  /** Idle window before treating a meester `?`-ending message as a stuck question. */
-  inlineIdleMs?: number;
   /** Clock for the transcript host; packaged device timestamps may differ from this process. */
   now?: () => number;
-  /** Override the canned generic answer. */
-  defaultAnswer?: string;
   /** Abort signal — stops the loop without needing the returned fn. */
   signal?: AbortSignal;
   /** Overrides `evalPauseRetries()`: how many times a paused task gets "Try again". */
@@ -276,9 +271,9 @@ export type AutoAnswerOptions = {
 
 /** One stateful poll, shared by daemon and packaged-native eval transports. */
 export function createAutoAnswerPoller(opts: AutoAnswerOptions): () => Promise<void> {
-  const inlineIdleMs = opts.inlineIdleMs ?? 30_000;
+  // How long a meester message ending in `?` sits before it counts as a stuck question.
+  const inlineIdleMs = 30_000;
   const defaultAnswer =
-    opts.defaultAnswer ??
     'Use your best judgment — make the call you think fits this project best, document it in your reply, and proceed. Treat any open question as your call. No need to wait for further input.';
   const seenStructured = new Set<string>();
   const pauseRetries = new Map<string, number>();
@@ -469,7 +464,7 @@ export function createAutoAnswerPoller(opts: AutoAnswerOptions): () => Promise<v
 }
 
 export function startAutoAnswerer(opts: AutoAnswerOptions): () => Promise<void> {
-  const interval = opts.pollIntervalMs ?? 5_000;
+  const interval = 5_000;
   const poll = createAutoAnswerPoller(opts);
   let stopped = false;
   async function run() {

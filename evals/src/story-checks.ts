@@ -31,22 +31,14 @@ export interface StoryAnchor {
   pattern: RegExp;
 }
 
-export interface StoryFormThresholds {
-  minBytes: number;
-  maxBytes: number;
-  /** Minimum count of prose paragraphs (blank-line blocks ≥ 120 chars that aren't headings/bullets/tables). */
-  minParagraphs: number;
-  /** Minimum count of quoted dialogue passages. */
-  minDialogueLines: number;
-  /** Maximum fraction of non-empty lines that are bullet/numbered items. */
-  maxBulletRatio: number;
-}
-
-export const DEFAULT_STORY_FORM: StoryFormThresholds = {
+export const DEFAULT_STORY_FORM = {
   minBytes: 5 * 1024,
   maxBytes: 24 * 1024,
+  /** Minimum count of prose paragraphs (blank-line blocks ≥ 120 chars that aren't headings/bullets/tables). */
   minParagraphs: 10,
+  /** Minimum count of quoted dialogue passages. */
   minDialogueLines: 3,
+  /** Maximum fraction of non-empty lines that are bullet/numbered items. */
   maxBulletRatio: 0.1,
 };
 
@@ -81,13 +73,13 @@ function bodyAfterTitle(markdown: string): string {
   return markdown.trim();
 }
 
-export function countProseParagraphs(markdown: string, minChars = 120): number {
+export function countProseParagraphs(markdown: string): number {
   return bodyAfterTitle(markdown)
     .split(/\n\s*\n/)
     .map((block) => block.trim())
     .filter(
       (block) =>
-        block.length >= minChars &&
+        block.length >= 120 &&
         !HEADING_LINE.test(block) &&
         !BULLET_LINE.test(block) &&
         !TABLE_ROW.test(block.split('\n')[0] ?? '') &&
@@ -112,10 +104,8 @@ export interface StoryFormCheck {
  * verbatim into team chat by the sniff-feedback layer, so they name the
  * concrete fix.
  */
-export function checkStoryForm(
-  markdown: string,
-  t: StoryFormThresholds = DEFAULT_STORY_FORM,
-): StoryFormCheck {
+export function checkStoryForm(markdown: string): StoryFormCheck {
+  const t = DEFAULT_STORY_FORM;
   const signals: string[] = [];
   const failures: string[] = [];
 

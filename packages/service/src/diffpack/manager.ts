@@ -126,7 +126,6 @@ export class DiffpackManager {
       taskRef: string;
       gezelId?: string;
       gezelName?: string;
-      windowKey?: string;
     },
   ): Promise<DiffpackRecord> {
     return this.mutate(projectId, async (packs) => {
@@ -142,7 +141,6 @@ export class DiffpackManager {
         taskRef: init.taskRef,
         ...(init.gezelId ? { gezelId: init.gezelId } : {}),
         ...(init.gezelName ? { gezelName: init.gezelName } : {}),
-        ...(init.windowKey ? { windowKey: init.windowKey } : {}),
         files: [],
         notesPath: `diffpacks/${packId}/notes.md`,
         manifestPath: `diffpacks/${packId}/manifest.json`,
@@ -871,5 +869,3 @@ export function slugify(path: string): string {
       .slice(0, 48) || 'file'
   );
 }
-
-export type { DiffpackStatus };

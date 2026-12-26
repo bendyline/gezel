@@ -181,13 +181,12 @@ export class HarnessToolsManager {
 
   async clientStatus(
     client: HarnessClientId,
-    launcher?: HarnessLauncher,
+    launcher: HarnessLauncher,
   ): Promise<HarnessToolsClientStatus> {
     const record = await readSetupRecord(this.opts.home, client);
-    const resolved = launcher ?? (await this.launcher());
     const status = await this.adapters[client].inspect({
       ctx: this.ctx,
-      expected: this.expected(resolved, client, record?.projectId),
+      expected: this.expected(launcher, client, record?.projectId),
       record,
     });
     return { ...status, ...(record?.projectId ? { projectId: record.projectId } : {}) };

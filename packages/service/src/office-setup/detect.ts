@@ -27,10 +27,8 @@ const WINDOWS_EXES: Record<OfficeApp, string> = {
   powerpoint: 'POWERPNT.EXE',
 };
 
-export type RegKeyExists = (key: string) => Promise<boolean>;
-
 /** `reg.exe query <key> /ve`: exit 0 when the key exists. */
-export const regKeyExists: RegKeyExists = (key) =>
+const regKeyExists = (key: string): Promise<boolean> =>
   new Promise((resolve) => {
     execFile('reg.exe', ['query', key, '/ve'], { windowsHide: true, timeout: 5_000 }, (err) =>
       resolve(!err),
@@ -45,41 +43,32 @@ async function pathExists(p: string): Promise<boolean> {
 }
 
 export async function detectOffice(
-  opts: {
-    platform?: NodeJS.Platform;
-    env?: NodeJS.ProcessEnv;
-    home?: string;
-    exists?: (path: string) => Promise<boolean>;
-    regKeyExists?: RegKeyExists;
-  } = {},
+  opts: { platform?: NodeJS.Platform } = {},
 ): Promise<OfficeDetection> {
   const platform = opts.platform ?? process.platform;
-  const env = opts.env ?? process.env;
-  const exists = opts.exists ?? pathExists;
   const apps: Record<OfficeApp, boolean> = { word: false, excel: false, powerpoint: false };
   if (platform === 'darwin') {
-    const home = opts.home ?? homedir();
     for (const app of Object.keys(MAC_BUNDLES) as OfficeApp[]) {
       apps[app] =
-        (await exists(join('/Applications', MAC_BUNDLES[app]))) ||
-        (await exists(join(home, 'Applications', MAC_BUNDLES[app])));
+        (await pathExists(join('/Applications', MAC_BUNDLES[app]))) ||
+        (await pathExists(join(homedir(), 'Applications', MAC_BUNDLES[app])));
     }
     return { hostSupported: true, apps };
   }
   if (platform === 'win32') {
-    const reg = opts.regKeyExists ?? regKeyExists;
-    const roots = [env.ProgramFiles, env['ProgramFiles(x86)']].filter(
+    const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(
       (r): r is string => typeof r === 'string' && r.length > 0,
     );
     for (const app of Object.keys(WINDOWS_EXES) as OfficeApp[]) {
       const exe = WINDOWS_EXES[app];
       const appPath = `SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\${exe}`;
-      let found = (await reg(`HKLM\\${appPath}`)) || (await reg(`HKCU\\${appPath}`));
+      let found =
+        (await regKeyExists(`HKLM\\${appPath}`)) || (await regKeyExists(`HKCU\\${appPath}`));
       for (const root of roots) {
         if (found) break;
         found =
-          (await exists(join(root, 'Microsoft Office', 'root', 'Office16', exe))) ||
-          (await exists(join(root, 'Microsoft Office', 'Office16', exe)));
+          (await pathExists(join(root, 'Microsoft Office', 'root', 'Office16', exe))) ||
+          (await pathExists(join(root, 'Microsoft Office', 'Office16', exe)));
       }
       apps[app] = found;
     }

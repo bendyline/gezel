@@ -17,7 +17,6 @@ const HOSTS: Record<OfficeApp, { hostName: string; requirementSet: string }> = {
   powerpoint: { hostName: 'Presentation', requirementSet: 'PowerPointApi' },
 };
 
-export const OFFICE_ICON_SIZES = [16, 32, 64, 80] as const;
 export const OFFICE_SUPPORT_URL = 'https://github.com/bendyline/gezel';
 
 export function escapeXml(value: string): string {

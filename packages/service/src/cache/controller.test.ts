@@ -1,10 +1,9 @@
 import type {
-  CacheWarmMessage,
   EngineCacheAdapter,
   EngineCacheUsage,
 } from '@bendyline/gezel-inference/internal/cache/adapter';
 import { SessionCacheController } from '@bendyline/gezel-inference/internal/cache/controller';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Mock adapter recording every interaction, with hooks for controlled
@@ -15,8 +14,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 class MockAdapter implements EngineCacheAdapter {
   readonly providerName: string;
   readonly evictCalls: string[][] = [];
-  readonly buildCalls: string[] = [];
-  readonly warmCalls: Array<{ sessionId: string; messages: readonly CacheWarmMessage[] }> = [];
   reportUsageImpl: () => Promise<readonly EngineCacheUsage[]> = async () => [];
 
   constructor(name = 'mlx') {
@@ -24,7 +21,6 @@ class MockAdapter implements EngineCacheAdapter {
   }
 
   buildRequestExtras(sessionId: string): Record<string, unknown> {
-    this.buildCalls.push(sessionId);
     return { cache_id: sessionId };
   }
 
@@ -35,10 +31,6 @@ class MockAdapter implements EngineCacheAdapter {
   async reportUsage(): Promise<readonly EngineCacheUsage[]> {
     return this.reportUsageImpl();
   }
-
-  async warm(sessionId: string, messages: readonly CacheWarmMessage[]): Promise<void> {
-    this.warmCalls.push({ sessionId, messages });
-  }
 }
 
 let now = 1_700_000_000_000;
@@ -46,10 +38,6 @@ const fakeNow = () => now;
 
 beforeEach(() => {
   now = 1_700_000_000_000;
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
 });
 
 describe('SessionCacheController — registration + recording', () => {

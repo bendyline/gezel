@@ -40,16 +40,12 @@ export interface ActivityTrackerOptions {
   store: Store;
   history: HistoryManager;
   chatEvents: ChatEventBus;
-  now?: () => number;
-  persistThresholdMs?: number;
 }
 
 export class ActivityTracker {
   private readonly store: Store;
   private readonly history: HistoryManager;
   private readonly chatEvents: ChatEventBus;
-  private readonly now: () => number;
-  private readonly persistThresholdMs: number;
 
   /** Newest observed stamp per project (ms epoch). */
   private readonly latest = new Map<string, number>();
@@ -64,8 +60,6 @@ export class ActivityTracker {
     this.store = opts.store;
     this.history = opts.history;
     this.chatEvents = opts.chatEvents;
-    this.now = opts.now ?? (() => Date.now());
-    this.persistThresholdMs = opts.persistThresholdMs ?? PERSIST_THRESHOLD_MS;
   }
 
   start(): void {
@@ -73,13 +67,13 @@ export class ActivityTracker {
       this.history.subscribe((event) => {
         if (!event.projectId || SELF_KINDS.has(event.kind)) return;
         const at = Date.parse(event.at);
-        this.stamp(event.projectId, Number.isFinite(at) ? at : this.now());
+        this.stamp(event.projectId, Number.isFinite(at) ? at : Date.now());
       }),
     );
     this.unsubs.push(
       this.chatEvents.subscribeAll((envelope) => {
         if (!envelope.projectId) return;
-        this.stamp(envelope.projectId, this.now());
+        this.stamp(envelope.projectId, Date.now());
       }),
     );
   }
@@ -127,7 +121,7 @@ export class ActivityTracker {
       // after the final flush and move the on-disk activity backward.
       const latest = this.latest.get(projectId) ?? 0;
       const persisted = this.persisted.get(projectId) ?? 0;
-      if (latest <= persisted || (!force && latest - persisted < this.persistThresholdMs)) return;
+      if (latest <= persisted || (!force && latest - persisted < PERSIST_THRESHOLD_MS)) return;
       await this.write(projectId, latest);
     });
   }

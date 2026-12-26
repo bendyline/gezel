@@ -222,14 +222,12 @@ export async function retryTransient<T>(
 ): Promise<T> {
   const maxAttempts = Math.max(1, opts.attempts ?? DEFAULT_TRANSIENT_ATTEMPTS);
   const isRetryable = opts.isRetryable ?? isTransientNetworkError;
-  let lastError: unknown;
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  for (let attempt = 1; ; attempt++) {
     if (opts.signal?.aborted) throw new Error('request was cancelled');
     try {
       return await fn(attempt);
     } catch (err) {
-      lastError = err;
       if (attempt >= maxAttempts || opts.signal?.aborted || !isRetryable(err)) throw err;
       const delayMs = backoffDelayMs(attempt - 1, opts.schedule);
       opts.onRetry?.({
@@ -241,7 +239,6 @@ export async function retryTransient<T>(
       if (await sleepWithAbort(delayMs, opts.signal)) throw err;
     }
   }
-  throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
 /**

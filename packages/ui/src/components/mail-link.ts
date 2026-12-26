@@ -27,7 +27,6 @@ export interface ImapLinkInput {
   port?: number;
   secure?: boolean;
   pass: string;
-  syncFolders?: string[];
 }
 
 /**
@@ -42,7 +41,7 @@ export async function linkImapMailbox(projectId: string, input: ImapLinkInput): 
     config: {
       provider: 'imap',
       address: input.address,
-      syncFolders: input.syncFolders ?? ['INBOX'],
+      syncFolders: ['INBOX'],
     },
     credential: {
       host: input.host,

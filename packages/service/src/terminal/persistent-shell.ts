@@ -844,15 +844,11 @@ export class PersistentShell {
     const sentinelStart = m.index;
 
     const rawBefore = text.slice(0, sentinelStart);
-    // Strip the echo of the input we wrote. With `stty -echo`
-    // applied (suppressing slave-side echo at shell init), the
-    // echo path is usually empty and stripWriteEcho is a no-op;
-    // we still call it as a defense against the rare edge case
-    // where stty -echo didn't take effect.
+    // `stty -echo` keeps a POSIX shell from echoing the command. ConPTY echoes it.
     const echoCleaned =
       this.platform === 'win32'
         ? stripWindowsWriteEcho(rawBefore, this.currentRun.command)
-        : stripWriteEcho(rawBefore, this.currentRun.sentinel);
+        : rawBefore;
     const output = this.cleanOutput(echoCleaned);
     const { truncated } = this.currentRun.ring.value();
     const durationMs = Date.now() - this.currentRun.started;
@@ -1002,31 +998,6 @@ export class PersistentShell {
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Remove the bash-echoed `printf …<sentinel>… ` line that precedes
- * the actual printf output in the PTY stream. Bash echoes input
- * before executing it, and our marker `printf` line contains the
- * sentinel verbatim — so the data buffer up to the sentinel
- * regex match looks like:
- *
- *   [optional command output]
- *   printf '\n%s|%s|%s\n' "<sentinel>" "$?" "$PWD"\r\n
- *
- * We need to drop everything from that `printf` line backward
- * through the closing newline. Finding it: look for the sentinel
- * substring in `rawBefore`; if found, slice past the next `\n`.
- * (The trailing sentinel match in `rawBefore` is the ECHO of our
- * write — the real output occurrence sits AFTER `sentinelStart`,
- * which we already excluded.)
- */
-function stripWriteEcho(rawBefore: string, sentinel: string): string {
-  const idx = rawBefore.lastIndexOf(sentinel);
-  if (idx === -1) return rawBefore;
-  const eol = rawBefore.indexOf('\n', idx);
-  if (eol === -1) return ''; // echo line never closed — drop everything
-  return rawBefore.slice(eol + 1);
 }
 
 /**

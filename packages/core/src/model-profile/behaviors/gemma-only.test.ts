@@ -6,7 +6,6 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { OpenAIFunctionTool } from '../../local-loop/mcp-wrapper-types.js';
 import type { McpToolWrapper, McpToolWrapperContext } from '../../local-loop/mcp-wrapper-types.js';
 import type { ChatMessageToolCall } from '../../schemas/gezel.js';
 import type { TurnCtx } from '../types.js';

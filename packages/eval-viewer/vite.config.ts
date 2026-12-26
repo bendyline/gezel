@@ -83,7 +83,7 @@ function evalIndexApi(): Plugin {
     configureServer(server) {
       server.middlewares.use('/api/index', (_req, res) => {
         try {
-          const index = buildIndex({ runsRoot: runsDir, repoRoot, cache });
+          const index = buildIndex({ runsRoot: runsDir, cache });
           const body = JSON.stringify(index);
           res.statusCode = 200;
           res.setHeader('Content-Type', 'application/json; charset=utf-8');

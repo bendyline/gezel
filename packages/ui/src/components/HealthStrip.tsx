@@ -7,14 +7,12 @@ import { api } from '../api.js';
 /**
  * One-line strip of "is the local setup healthy?" pills — service
  * version, Node version, OS platform, and (when applicable) the
- * system-toolset bootstrap phase. Rendered during onboarding on Home
- * and again on Settings → About so the same signals stay reachable
- * after the Home strip has been collapsed.
+ * system-toolset bootstrap phase. Shown on Settings → About.
  *
  * Each mount pulls health + system status once on its own. Cheap;
  * tolerates both being offline.
  */
-export function HealthStrip({ label }: { label?: string } = {}) {
+export function HealthStrip() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [systemStatus, setSystemStatus] = useState<SystemBootstrapStatus | null>(null);
   const [mlxStatus, setMlxStatus] = useState<MlxRuntimeStatus | null>(null);
@@ -88,7 +86,6 @@ export function HealthStrip({ label }: { label?: string } = {}) {
 
   return (
     <div className="home-env-checks">
-      {label && <span className="home-env-label">{label}</span>}
       <StatusPill
         ok={daemonOk}
         label={

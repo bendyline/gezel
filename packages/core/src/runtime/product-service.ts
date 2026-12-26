@@ -175,7 +175,6 @@ type Turn = {
   state: 'waiting' | 'running';
   lane: Lane;
   job?: string;
-  providerId: TurnProviderId;
   taskOwned: boolean;
   pausedByApp?: boolean;
   /** Carries a question answer, whose seed must survive a turn that never ran. */
@@ -201,7 +200,6 @@ type Admission = {
   settle: () => void;
 };
 type PendingHandoff = {
-  sessionId: string;
   message: string;
   messageId: string;
   ancestors: string[];
@@ -1498,7 +1496,6 @@ export class PortableProductService {
         state: 'waiting',
         lane: placement.lane ?? 'interactive',
         ...(placement.job ? { job: placement.job } : {}),
-        providerId,
         taskOwned,
         answered: !!answer,
         userDirected: origin === 'direct-user' || origin === 'question-answer',
@@ -2545,7 +2542,6 @@ export class PortableProductService {
     // behind the handoff instead of racing it. It starts once the sender
     // settles, and stopping the sender does not recall it — as on desktop.
     this.pendingHandoffs.set(session.id, {
-      sessionId: session.id,
       message,
       messageId: user.id!,
       ancestors: [...turn.ancestors, gezelId],
@@ -2750,11 +2746,6 @@ export class PortableProductService {
     await this.pendingRecovery;
     if (dataResponse) return dataResponse;
     if (this.scripts) {
-      if (method === 'POST' && /\/scripts\/run$/.test(url.pathname)) {
-        this.assertNoConflict();
-        if (this.manualScript || this.scripts.isBusy())
-          throw new ProductError('Wait for the script to finish, or stop it first.', 409);
-      }
       const scriptResponse = await handlePortableScriptRoute(
         this.store,
         this.scripts,

@@ -904,21 +904,6 @@
   vertical-align: middle;
 }
 
-.engagement-mode-panel {
-  margin-bottom: 2rem;
-  padding: 1.25rem 1.5rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: rgba(255, 255, 255, 0.02);
-  /* Keep the card aligned with the settings prose measure rather than spanning
-     the full window width. */
-  max-width: 640px;
-}
-
-.engagement-mode-switch {
-  margin: 0.75rem 0;
-}
-
 /* The mode buttons are gz-keys (see the keys-in-trays block at the end of
    this file). "Off" is the hard stop — its latched key goes danger-red. */
 .engagement-mode-off .gz-key-active {
@@ -945,15 +930,6 @@
   color: #2b2007;
 }
 
-/* Blank lines in a posture/mode description are paragraph breaks — the copy
-   lives in one string (security-levels.ts) shared by first-run and Settings. */
-.engagement-mode-description {
-  margin: 0.5rem 0 0;
-  color: var(--muted, #888);
-  font-size: var(--text-md);
-  white-space: pre-line;
-}
-
 .engagement-mode-banner {
   margin-top: 0.75rem;
   padding: 0.6rem 0.9rem;
@@ -963,32 +939,6 @@
   border-radius: var(--radius-lg);
   font-weight: 500;
   font-size: var(--text-md);
-}
-
-.workshop-tempo {
-  margin-top: 1rem;
-  padding-top: 0.9rem;
-  border-top: 1px dashed var(--border);
-}
-
-.workshop-tempo-heading {
-  margin: 0 0 0.1rem;
-  font-size: var(--text-md);
-  font-weight: 600;
-}
-
-.workshop-tempo-switch {
-  margin: 0.5rem 0 0.5rem;
-}
-
-.workshop-tempo-pill-label {
-  font-weight: 600;
-}
-
-.workshop-tempo-pill-hint {
-  font-size: var(--text-2xs);
-  opacity: 0.72;
-  font-style: italic;
 }
 
 /* Header AI-engagement and maximized-output controls: icon keys in the
@@ -2255,7 +2205,7 @@
    blocks above — the canonical gallery-dialog layout). This block only
    adds what tasks need: the recommended-card accent, the recipe steps
    preview, the toolset-setup box, and the pane footnote. The ember
-   accent is `--terra` — the same color the draft badge and fire button
+   accent is `--accent` — the same color the draft badge and fire button
    carry, so "recommended → create → fire" reads as one thread. */
 
 .gz-ntd-card-suggested .gz-npd-card-mark {
@@ -2353,24 +2303,6 @@
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-}
-
-.gz-ntd-brief-text {
-  max-height: 9rem;
-  margin: 0;
-  padding: 0.55rem 0.7rem;
-  overflow: auto;
-  background: var(--surface-2, rgba(0, 0, 0, 0.04));
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  line-height: 1.45;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.gz-ntd-brief-empty {
-  margin: 0;
-  font-size: var(--text-sm);
 }
 
 /* Missing-toolset setup, inlined into the pane before Create unlocks. */
@@ -2917,18 +2849,6 @@
   color: var(--text-muted);
   font-size: var(--text-sm);
 }
-/* Type pickers + chips are keys-in-trays aliases (see the block at the end
-   of this file). */
-.gz-type-chip-soon {
-  font-size: var(--text-2xs);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-muted);
-  border: 1px solid var(--border, #3a3a3a);
-  border-radius: var(--radius-sm);
-  padding: 0 0.25rem;
-}
-
 /* New Project dialog: Folder picker row + IMAP config rows. */
 .gz-folder-row {
   display: flex;

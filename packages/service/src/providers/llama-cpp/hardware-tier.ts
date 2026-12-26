@@ -48,9 +48,6 @@ import { detectMemoryProfile } from '@bendyline/gezel-inference/internal/system/
 /** Safe universal default if the catalog somehow ships no recommended model. */
 const FALLBACK_TIER = 'gemma4-e2b-q4';
 
-/** A catalog chat-model id (the pinned first-run model). */
-export type ModelTier = string;
-
 export interface TierDecision {
   /** The chosen catalog chat-model id. */
   tier: string;

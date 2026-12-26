@@ -151,11 +151,7 @@ interface ModelDownloadProgress {
   totalBytes: number | null;
   pct: number | null;
   phase?: string;
-  companion?: {
-    kind: 'image-recognition';
-    id: string;
-    name: string;
-  };
+  companion?: { name: string };
 }
 
 const HELP = [
@@ -2036,11 +2032,7 @@ function readModelDownloadProgress(
         event.totalBytes > 0
           ? Math.min(100, Math.floor((event.bytesWritten / event.totalBytes) * 100))
           : null,
-      companion: {
-        kind: event.kind,
-        id: event.id,
-        name: event.name,
-      },
+      companion: { name: event.name },
     };
   }
   return null;

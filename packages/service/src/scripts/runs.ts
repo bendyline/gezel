@@ -85,6 +85,9 @@ export async function readProjectScriptRun(
   projectId: string,
   runId: string,
 ): Promise<ScriptRun | null> {
+  // The id comes from a URL and becomes a file name, so `../` in it would
+  // read any `.json` under the home, the config with its keys included.
+  if (!isSafeEntityId(runId)) return null;
   const file = await findProjectScriptRunFile(home, projectId, runId);
   if (!file) return null;
   try {

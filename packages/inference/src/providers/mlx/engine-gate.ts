@@ -9,7 +9,6 @@ export type EngineRequestPriority = 'interactive' | 'background';
 interface EngineGateWaiter {
   priority: EngineRequestPriority;
   resolve: (slot: 'normal' | 'overflow') => void;
-  reject: (reason?: unknown) => void;
   signal?: AbortSignal;
   onAbort?: () => void;
 }
@@ -123,7 +122,6 @@ export class MlxEngineGate {
           const waiter: EngineGateWaiter = {
             priority,
             resolve,
-            reject,
             ...(signal ? { signal } : {}),
           };
           if (signal) {

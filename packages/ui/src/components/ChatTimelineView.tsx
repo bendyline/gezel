@@ -1,14 +1,12 @@
 import { parseTaskRef } from '@bendyline/gezel';
 import type {
   ChatEventEnvelope,
-  ChatSessionSource,
   ChatTurnErrorDetail,
   GezelSummary,
   Project,
   ProviderName,
   Question,
   ReferencedFile,
-  SessionGpuTask,
   TerminalTimelineEntry,
   TimelineMessage,
 } from '@bendyline/gezel';
@@ -34,7 +32,7 @@ import { api } from '../api.js';
 import { useStableCallback } from '../hooks/useStableCallback.js';
 import { speaksAsMainCrewMember } from '../labels.js';
 import { markContentPainted } from '../nav-timing.js';
-import { formatAbsoluteTime, formatRelativeTime } from '../relative-time.js';
+import { formatRelativeTime } from '../relative-time.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
 import { streamSharedProjectChatEvents } from '../shared-chat-events.js';
 import { ChatStickyHeader } from './ChatStickyHeader.js';
@@ -55,18 +53,16 @@ import { WorkingNotes } from './WorkingNotes.js';
 import { newestActivityMs, pinActiveThreadLast } from './active-thread-pin.js';
 import {
   GhostQueuedBubble,
-  type InlineWarning,
   MessageBubble,
   StreamingBubble,
   type ToolActivity,
 } from './chat-bubbles.js';
 import { humanizeChatError } from './chat-error-copy.js';
 import { type FailedTurnActionState, renderFailedTurnActions } from './chat-failed-turn-actions.js';
-import type { LiveSegment, LiveSlot, TerminalLiveSlot } from './chat-live-slot.js';
+import type { LiveSlot, TerminalLiveSlot } from './chat-live-slot.js';
 import {
   erroredSlotsWithPersistedTwin,
   liveStatusLabel,
-  queueNoticeIsFresh,
   staleLiveSessionIds,
 } from './chat-live-slot.js';
 import { ChatNarrationTracker, chatNarrationQueue } from './chat-narration.js';
@@ -768,7 +764,6 @@ export function ChatTimelineView({
           hasProgress: entry.lastProgressAgoMs != null,
           ...(lastForSession
             ? {
-                sessionTitle: lastForSession.sessionTitle,
                 sessionCreatedAt: lastForSession.sessionCreatedAt,
                 sessionProviderName: lastForSession.sessionProviderName,
                 ...(lastForSession.sessionModel
@@ -1329,8 +1324,6 @@ export function ChatTimelineView({
             if (env.kind === 'runStarted') {
               terminalLiveRef.current.set(env.runId, {
                 projectId: env.projectId,
-                threadId: env.threadId,
-                commandMessageId: env.commandMessageId,
                 startedAt: env.at,
                 cwd: env.cwd,
                 content: '',
@@ -1589,9 +1582,6 @@ export function ChatTimelineView({
           lastActivityAt: slotStart,
           hasProgress: false,
           ...(lastForSession
-            ? { sessionTitle: lastForSession.sessionTitle }
-            : { sessionTitle: deriveThreadTitle(message.content) }),
-          ...(lastForSession
             ? { sessionCreatedAt: lastForSession.sessionCreatedAt }
             : { sessionCreatedAt: message.at }),
           ...(lastForSession
@@ -1603,7 +1593,6 @@ export function ChatTimelineView({
               }
             : {}),
           ...(lastForSession?.taskRef ? { taskRef: lastForSession.taskRef } : {}),
-          ...(lastForSession?.stepId ? { stepId: lastForSession.stepId } : {}),
         });
         liveStore.markStructureChanged();
       }
@@ -1794,9 +1783,6 @@ export function ChatTimelineView({
             startedAt: slotStart,
             lastActivityAt: slotStart,
             hasProgress: false,
-            ...(lastForSession
-              ? { sessionTitle: lastForSession.sessionTitle }
-              : { sessionTitle: synthesized.sessionTitle }),
             ...(lastForSession
               ? { sessionCreatedAt: lastForSession.sessionCreatedAt }
               : { sessionCreatedAt: synthesized.sessionCreatedAt }),
@@ -2228,23 +2214,6 @@ export function ChatTimelineView({
         // Only retire the slot if it completed cleanly. An errored slot
         // stays visible until the next user_message replaces it.
         const slot = liveRef.current.get(sessionId);
-        const indexedPath = indexedPathFromActivity(slot?.activity);
-        if (slot && !slot.error && indexedPath) {
-          const completedAt = new Date().toISOString();
-          setIndexingReceipts((current) => {
-            const next = recordIndexedFile(current, {
-              sessionId: wireSessionId,
-              gezelId: slot.gezelId,
-              projectId: slot.projectId,
-              path: indexedPath,
-              startedAt: new Date(slot.startedAt).toISOString(),
-              completedAt,
-            });
-            if (next === current) return current;
-            writeIndexingReceipts(scopeKey, next);
-            return next;
-          });
-        }
         if (sessionId !== wireSessionId) {
           // The sweep's slot waits briefly for the next file.
           indexingSweeps.finish(wireSessionId);
@@ -2312,8 +2281,7 @@ export function ChatTimelineView({
         // Count the file when its visible indexing work starts instead of
         // waiting for a later `done` envelope. Besides making the receipt
         // advance in lockstep with the card, this survives a reconnect that
-        // loses the terminal envelope. The `done` branch above remains a
-        // fallback, and recordIndexedFile de-duplicates the two observations.
+        // loses the terminal envelope.
         const indexedPath = indexedPathFromActivity(event.activity);
         if (indexedPath) {
           const observedAt = new Date().toISOString();
@@ -2425,7 +2393,6 @@ export function ChatTimelineView({
           startedAt: now,
           lastActivityAt: now,
           hasProgress: false,
-          ...(lastForSession ? { sessionTitle: lastForSession.sessionTitle } : {}),
           ...(lastForSession ? { sessionCreatedAt: lastForSession.sessionCreatedAt } : {}),
           ...(lastForSession?.taskRef ? { taskRef: lastForSession.taskRef } : {}),
           ...(lastForSession?.parentSession
@@ -3328,21 +3295,13 @@ export function ChatTimelineView({
     }
   }, [hasMore, loading, oldestAt, loadTimeline, scheduleStickyRecompute, conversationHeight]);
 
-  // Explicit toggle from the floating pin button. When the user turns
-  // pinning back on, snap to the bottom right away — otherwise they'd
-  // have to scroll there themselves and the next auto-scroll would
-  // feel random. Turning pinning off is a no-op; we just stop
-  // following.
-  const togglePinned = useCallback(() => {
-    setPinnedToBottom((prev) => {
-      const next = !prev;
-      pinnedToBottomRef.current = next;
-      if (next) {
-        const el = scrollRef.current;
-        if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'instant' as ScrollBehavior });
-      }
-      return next;
-    });
+  // The jump key: go to the newest message and follow from there. The scroll
+  // is explicit because the layout effect only scrolls when a row grew.
+  const jumpToNewest = useCallback(() => {
+    pinnedToBottomRef.current = true;
+    setPinnedToBottom(true);
+    const el = scrollRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'instant' as ScrollBehavior });
   }, []);
 
   // Resolve the sticky-header payload BEFORE the early returns
@@ -3833,13 +3792,11 @@ export function ChatTimelineView({
         {...(providerForGezel(slot.gezelId) === 'ollama'
           ? { onProbeOllama: () => api.ollamaProbe() }
           : {})}
-        {...(providerForGezel(slot.gezelId) === 'ollama'
-          ? { localEngine: 'ollama' as const }
-          : providerForGezel(slot.gezelId) === 'llama-cpp'
-            ? { localEngine: 'llama-cpp' as const }
-            : providerForGezel(slot.gezelId) === 'ds4'
-              ? { localEngine: 'ds4' as const }
-              : {})}
+        {...(providerForGezel(slot.gezelId) === 'llama-cpp'
+          ? { localEngine: 'llama-cpp' as const }
+          : providerForGezel(slot.gezelId) === 'ds4'
+            ? { localEngine: 'ds4' as const }
+            : {})}
         {...(slot.sessionSource || sessionId.startsWith('one-shot:')
           ? {}
           : {
@@ -3939,8 +3896,6 @@ export function ChatTimelineView({
         nodes.push(
           <GhostQueuedBubble
             key={`ghost:${entry.id}`}
-            sessionId={sessionId}
-            queueId={entry.id}
             preview={entry.preview}
             enqueuedAt={entry.enqueuedAt}
             mediaProvider={getReadonlyGezelMediaProvider(slot.projectId, sessionId)}
@@ -4376,7 +4331,7 @@ export function ChatTimelineView({
         <button
           type="button"
           className="chat-timeline-pin-toggle"
-          onClick={togglePinned}
+          onClick={jumpToNewest}
           title="Jump to newest and follow"
           aria-label="Jump to newest and follow"
         >

@@ -705,14 +705,6 @@ function withWireMessages(body: Record<string, unknown>): Record<string, unknown
   return { ...body, messages: toWireMessages(messages) };
 }
 
-export {
-  isLlamaCppForcedToolChoiceError,
-  isLlamaCppGrammarParseError,
-  normalizeJsonSchemaForLlamaCpp,
-  simplifyJsonSchemaForLlamaCpp,
-  stripJsonSchemaPatternsForLlamaCpp,
-} from './tool-grammar.js';
-
 interface ChatCompletionTool {
   type: 'function';
   function: { name: string; description: string; parameters: unknown };
@@ -1064,7 +1056,6 @@ function directFileWorkAfterReadTools(
   tools: ChatCompletionTool[] | undefined,
   context: {
     prompt: string;
-    targetPath: string | null;
     forceWriteFile?: boolean;
     preferScriptHelper?: boolean;
     scriptHelperWritten?: boolean;
@@ -3315,7 +3306,6 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           } else if (directFileWorkReadOnlyCalls > 0 || directFileWorkScriptHelperMode) {
             requestTools = directFileWorkAfterReadTools(tools, {
               prompt,
-              targetPath: directFileWorkTarget,
               forceWriteFile: directFileWorkNoMutationNudges > 0,
               preferScriptHelper: directFileWorkScriptHelperMode,
               scriptHelperWritten: directFileWorkScriptHelperWritten,
@@ -4229,50 +4219,13 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             if (abortKind === 'external' || externalSignal?.aborted) {
               throw new Error(turnCancelledMessage());
             }
-            if (
-              constrainedToolSignalAborted &&
-              constrainedToolSignalMode === 'direct-file-work' &&
-              directFileWorkTurn &&
-              !directFileWorkMutationSucceeded &&
-              !askedQuestionThisTurn
-            ) {
-              pushDirectFileWorkNoMutationCorrective();
-              continue;
-            }
-            if (
-              constrainedToolSignalAborted &&
-              constrainedToolSignalMode === 'immediate-write' &&
-              immediateFileWriteTurn &&
-              !askedQuestionThisTurn
-            ) {
-              if (fileWrites.anyLanded) {
-                const closingText = fileWrites.closing();
-                this.pushMessage({ role: 'assistant', content: closingText });
-                return closingText;
-              }
-              pushImmediateFileWriteNoMutationCorrective();
-              continue;
-            }
             if (abortKind === 'idle') {
               // Pre-first-byte vs streaming-idle messages mirror Ollama
               // so the user sees consistent diagnostics across local
               // engines. Bracketed in `[llama-cpp]` so log search
               // narrows fast when triaging hung turns.
-              if (idlePhase === 'pre-first-byte') {
-                throw new Error(
-                  `[llama-cpp] no generated tokens after ${Math.round(preFirstByteIdleMs / 1000)}s; aborting (model likely still loading, or prompt prefill never finished${firstByteAt !== null ? ' — the wire was alive, but only framing pulses arrived' : ''}). Try retrying with a shorter prompt; if it persists, the engine may need a restart.`,
-                );
-              }
-              const sinceFirstByte =
-                firstByteAt !== null ? Math.round((Date.now() - firstByteAt) / 1000) : null;
-              const sinceLastChunk =
-                lastChunkAt !== null ? Math.round((Date.now() - lastChunkAt) / 1000) : null;
-              const stats =
-                sinceFirstByte !== null && sinceLastChunk !== null
-                  ? `received ${fullText.length} chars in ${sinceFirstByte}s before going silent for ${sinceLastChunk}s`
-                  : `received ${fullText.length} chars before stalling`;
               throw new Error(
-                `[llama-cpp] no output for ${Math.round(streamingIdleMs / 1000)}s mid-stream; aborting (${stats}).`,
+                `[llama-cpp] no generated tokens after ${Math.round(preFirstByteIdleMs / 1000)}s; aborting (model likely still loading, or prompt prefill never finished${firstByteAt !== null ? ' — the wire was alive, but only framing pulses arrived' : ''}). Try retrying with a shorter prompt; if it persists, the engine may need a restart.`,
               );
             }
             throw turnTimeoutError();
@@ -4591,9 +4544,6 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // Tool name for the live tool-args channel — only the first
         // fragment of a streamed tool call carries `function.name`.
         let liveToolArgsName = '';
-        let immediateWriteTextAborted = false;
-        let scenarioRepairTextAborted = false;
-        let existingSourceEditTextAborted = false;
         let immediateWriteStructuredAborted = false;
         // Forced-prose trap (FORCED_TOOL_CHOICE_PROSE_LIMIT_CHARS). Prose on
         // a rescue-forced request is held back from the chat until a call
@@ -4831,11 +4781,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 immediateFileWriteTurn &&
                 !sawStructuredToolSignal &&
                 !rambleAborted &&
-                !immediateWriteTextAborted &&
                 (hasSalvageableImmediateFileWriteContent(turnContent, prompt) ||
                   turnContent.length >= IMMEDIATE_FILE_WRITE_TEXT_ABORT_CHARS)
               ) {
-                immediateWriteTextAborted = true;
                 rambleAborted = true;
                 log.error(
                   `[llama-cpp] ABORT-FIRED reason=immediate-write-text (${turnContent.length} chars without structured write_file) afterMs=${Date.now() - start}`,
@@ -4846,14 +4794,12 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 scenarioFileRepairTurn &&
                 !sawStructuredToolSignal &&
                 !rambleAborted &&
-                !scenarioRepairTextAborted &&
                 turnContent.length >=
                   scenarioRepairTextAbortThreshold(
                     turnContent,
                     explicitFullRewriteScenarioRepairTurn || sourceRewriteFallback,
                   )
               ) {
-                scenarioRepairTextAborted = true;
                 rambleAborted = true;
                 log.error(
                   `[llama-cpp] ABORT-FIRED reason=scenario-repair-text (${turnContent.length} chars without structured repair tool) afterMs=${Date.now() - start}`,
@@ -4864,11 +4810,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
                 existingSourceEditTurn &&
                 !sawStructuredToolSignal &&
                 !rambleAborted &&
-                !existingSourceEditTextAborted &&
                 turnContent.length >=
                   scenarioRepairTextAbortThreshold(turnContent, existingSourceRewriteFallback)
               ) {
-                existingSourceEditTextAborted = true;
                 rambleAborted = true;
                 log.error(
                   `[llama-cpp] ABORT-FIRED reason=existing-source-edit-text (${turnContent.length} chars without structured edit tool) afterMs=${Date.now() - start}`,

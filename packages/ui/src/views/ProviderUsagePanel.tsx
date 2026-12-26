@@ -1,21 +1,9 @@
 import type { ProviderUsage, QuotaBucket } from '@bendyline/gezel-client';
 
-/**
- * Quota buckets and turn counts for one cloud provider. Placed in a settings
- * section that already names it, it drops its own eyebrow (`showTitle`).
- */
-export function ProviderUsagePanel({
-  label,
-  data,
-  showTitle = true,
-}: {
-  label: string;
-  data: ProviderUsage;
-  showTitle?: boolean;
-}) {
+/** Quota buckets and turn counts for one cloud provider, in a settings section that names it. */
+export function ProviderUsagePanel({ data }: { data: ProviderUsage }) {
   return (
     <div className="provider-usage-panel">
-      {showTitle && <h4 className="provider-usage-heading">{label}</h4>}
       <div className="usage-grid">
         {data.quotaBuckets.map((b) => (
           <QuotaBucketCard key={b.name} bucket={b} />
@@ -40,18 +28,6 @@ export function ProviderUsagePanel({
             </span>
           </div>
         </div>
-        {/* Decode speed. Only the on-device engines report throughput, so this
-            card is omitted entirely for cloud providers rather than showing a
-            zero that reads as a measurement. */}
-        {typeof data.medianOutputTokensPerSec === 'number' && (
-          <div className="usage-card">
-            <div className="usage-label">Decode speed</div>
-            <div className="usage-value">{data.medianOutputTokensPerSec} tok/s</div>
-            <div className="usage-detail">
-              <span>median across turns, generation only</span>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

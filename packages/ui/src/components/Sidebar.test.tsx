@@ -4,6 +4,7 @@ import {
   type Project,
   type RecentTab,
 } from '@bendyline/gezel';
+import { GezelApiError } from '@bendyline/gezel-client';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -813,7 +814,7 @@ describe('Sidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() => {
-      expect(api.writeDocument).toHaveBeenCalledWith('notes.md', '');
+      expect(api.writeDocument).toHaveBeenCalledWith('notes.md', '', { createOnly: true });
     });
     await waitFor(() => {
       expect(onSelect).toHaveBeenCalledWith(
@@ -822,6 +823,30 @@ describe('Sidebar', () => {
     });
     expect(created).toHaveBeenCalled();
     window.removeEventListener('gezel:document-created', created);
+  });
+
+  it('says so when a new document would replace one that exists', async () => {
+    const onSelect = vi.fn();
+    const message = 'A document or folder already exists at notes.md';
+    vi.mocked(api.writeDocument).mockRejectedValue(
+      new GezelApiError('Gezel API error 409', 409, { error: message }),
+    );
+    render(<Sidebar selection={null} onSelect={onSelect} onOpenArea={vi.fn()} />);
+    await screen.findByText('Alpha');
+    fireEvent.click(screen.getByLabelText('New document'));
+    fireEvent.change(await screen.findByPlaceholderText('e.g. guidelines/coding'), {
+      target: { value: 'notes' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // The message belongs to that attempt, not to the next one.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByLabelText('New document'));
+    await screen.findByPlaceholderText('e.g. guidelines/coding');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('renames a document from the sidebar row menu and broadcasts the new path', async () => {

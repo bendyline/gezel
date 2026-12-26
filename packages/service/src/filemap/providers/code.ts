@@ -20,7 +20,6 @@ export interface CollectedSymbol {
 }
 
 export interface CollectedMap {
-  domain: 'code';
   files: LayoutFileInput[];
   meta: Map<string, { lang: string | null; kind: string | null }>;
   symbolsByFile: Map<string, CollectedSymbol[]>;
@@ -83,7 +82,7 @@ export function collectCodeMap(
     else symbolsByFile.set(s.filePath, [sym]);
   }
 
-  return { domain: 'code', files, meta, symbolsByFile, edges, edgesForPolicy };
+  return { files, meta, symbolsByFile, edges, edgesForPolicy };
 }
 
 /** Imports and includes between two files on this map, one edge per pair. */

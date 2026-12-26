@@ -1364,7 +1364,6 @@ function checkPages(analysis: SourceAnalysis): void {
 interface ValidatedSource {
   analysis: SourceAnalysis;
   manifest: GezappManifest | null;
-  dependencies: GezappDependency[];
 }
 
 async function validateAnalyzedSource(
@@ -1373,7 +1372,7 @@ async function validateAnalyzedSource(
 ): Promise<ValidatedSource> {
   const analysis = await analyzeGezappSource(dir, opts);
   if (!analysis.entry || !analysis.entryItem?.identity || !analysis.entryVersionManifest) {
-    return { analysis, manifest: null, dependencies: [] };
+    return { analysis, manifest: null };
   }
 
   const catalog =
@@ -1436,7 +1435,7 @@ async function validateAnalyzedSource(
     }
   }
 
-  return { analysis, manifest, dependencies: lock.dependencies };
+  return { analysis, manifest };
 }
 
 /** Walk an app source folder into its package view without judging it. */

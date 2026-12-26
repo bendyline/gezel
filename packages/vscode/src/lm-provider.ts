@@ -100,7 +100,7 @@ export class GezelLanguageModelProvider implements vscode.LanguageModelChatProvi
      * + re-registers a fresh provider in the background and the
      * user retries their request.
      */
-    private readonly onConnectionLost?: () => void | Promise<void>,
+    private readonly onConnectionLost: () => void | Promise<void>,
   ) {
     this.disposables.push(this._onDidChange);
     this.startBackgroundRefresh();
@@ -262,16 +262,10 @@ export class GezelLanguageModelProvider implements vscode.LanguageModelChatProvi
       );
       return;
     }
-    if (!this.onConnectionLost) {
-      this.logger.warn(
-        `lm-provider: connection-lost detected (${message}); no reconnect callback wired`,
-      );
-      return;
-    }
     this.reconnectInFlight = true;
     this.logger.warn(`lm-provider: connection-lost detected (${message}); firing host reconnect`);
     void Promise.resolve()
-      .then(() => this.onConnectionLost?.())
+      .then(() => this.onConnectionLost())
       .catch((reErr) => {
         const m = reErr instanceof Error ? reErr.message : String(reErr);
         this.logger.warn(`lm-provider: host reconnect rejected — ${m}`);

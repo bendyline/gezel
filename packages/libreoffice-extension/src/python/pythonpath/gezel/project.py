@@ -31,7 +31,6 @@ def infer_project(http, token, path):
         "readOnly": bool(res.get("readOnly")),
         "voormanGezelId": project.get("voormanGezelId"),
         "gezelIds": project.get("gezelIds") or [],
-        "matchedBy": res.get("matchedBy"),
     }
 
 
@@ -76,8 +75,6 @@ def list_projects(http, token, inferred):
                 "id": pid,
                 "name": project.get("name") or pid,
                 "readOnly": not project_writable(project),
-                "voormanGezelId": project.get("voormanGezelId"),
-                "gezelIds": project.get("gezelIds") or [],
             }
         )
     others.sort(key=lambda p: p["name"].lower())

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   BraveSearchProvider,
-  _resetBraveThrottleForTests,
   mapFreshness,
   mapLanguage,
   stripBraveSnippetMarkup,
@@ -28,7 +27,6 @@ describe('BraveSearchProvider', () => {
   });
 
   it('sends X-Subscription-Token and maps freshness/country/language', async () => {
-    _resetBraveThrottleForTests();
     const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse({
         web: {

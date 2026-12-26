@@ -210,12 +210,6 @@
   margin-bottom: 1rem;
 }
 
-.home-env-label {
-  font-size: var(--text-xs);
-  color: var(--muted);
-  margin-right: 0.25rem;
-}
-
 /* Debug-mode toggle in Settings → General. */
 .debug-toggle {
   display: inline-flex;
@@ -373,13 +367,6 @@
 
 .gezel-chat-session-btn-new svg {
   flex-shrink: 0;
-}
-
-/* Count of open drafts on the active thread, appended to the Drafts key.
-   Tabular so the key does not shift width as the count changes. */
-.gezel-chat-session-btn-count {
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
 }
 
 /* A draft filed under the thread above it. The indent is the whole signal:
@@ -687,43 +674,6 @@
   flex-shrink: 0;
   color: var(--accent-text);
   font-weight: 600;
-}
-
-/* ── Meester new-gezel form ── */
-
-.meester-new-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  margin-top: 0.5rem;
-  padding: 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  max-width: 32rem;
-}
-
-.meester-new-form input {
-  padding: 0.4rem 0.55rem;
-  background: var(--bg, #141414);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.meester-new-form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-
-.meester-new-form .primary {
-  background: var(--action-bg);
-  color: var(--action-ink);
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: 0.35rem 0.85rem;
-  cursor: pointer;
 }
 
 .home-recent-work {

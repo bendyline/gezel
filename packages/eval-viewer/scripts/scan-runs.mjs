@@ -17,7 +17,7 @@ const repoRoot = resolve(__dirname, '..', '..', '..');
 const runsRoot = resolve(repoRoot, 'evals', 'runs');
 const outPath = resolve(__dirname, '..', 'src', 'data', 'runs-index.json');
 
-const index = buildIndex({ runsRoot, repoRoot });
+const index = buildIndex({ runsRoot });
 
 mkdirSync(dirname(outPath), { recursive: true });
 writeFileSync(outPath, JSON.stringify(index, null, 2));

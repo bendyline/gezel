@@ -8,7 +8,6 @@ import {
   __resetLiveEnginePidsForTest,
   classifyNativeEnginePanic,
   normalizeNativeEngineLaunch,
-  parseNativeProcessSnapshot,
 } from '@bendyline/gezel-inference/internal/providers/native/supervisor';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -401,27 +400,6 @@ describe('NativeEngineSupervisor', () => {
     // A stale grant for a dead engine would misdirect the exact triage
     // this snapshot feeds (Settings → About, /api/system/diagnostics).
     expect(sup.launchSnapshot()).toBeUndefined();
-  });
-
-  it('parses PPID from the production ps snapshot shape', () => {
-    expect(
-      parseNativeProcessSnapshot(`
-  68057   66049 /usr/bin/node packages/service/dist/bin/gezeld.js
-  68188   68057 /opt/gezel/gezel-llama-server --model /tmp/model.gguf --port 33221
-not a process row
-`),
-    ).toEqual([
-      {
-        pid: 68057,
-        ppid: 66049,
-        command: '/usr/bin/node packages/service/dist/bin/gezeld.js',
-      },
-      {
-        pid: 68188,
-        ppid: 68057,
-        command: '/opt/gezel/gezel-llama-server --model /tmp/model.gguf --port 33221',
-      },
-    ]);
   });
 
   it('lazy-starts on ensureRunning and caches the running state', async () => {
@@ -1960,7 +1938,6 @@ describe('NativeEngineSupervisor — pressure it cannot act on', () => {
       ).toBe(true);
       // Reported, not acted on: a busy engine is never torn down under it.
       expect(sup.currentBaseUrl()).toBe('http://127.0.0.1:9996');
-      expect(sup.memoryPressureHeld()).not.toBeNull();
     } finally {
       await sup.stop('stop');
     }
@@ -1993,7 +1970,6 @@ describe('NativeEngineSupervisor — pressure it cannot act on', () => {
     await new Promise((resolve) => setTimeout(resolve, 120));
     try {
       expect(lines.some((l) => /memory pressure/.test(l))).toBe(false);
-      expect(sup.memoryPressureHeld()).toBeNull();
     } finally {
       await sup.stop('stop');
     }

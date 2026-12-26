@@ -14,17 +14,10 @@ export interface ProcessRow {
 const PS = '/bin/ps';
 const PS_COLUMNS = 'pid=,ppid=,pgid=,rss=,time=';
 
-/**
- * Processor time as `ps` prints it: `m:ss.cc` on macOS, where minutes go past
- * 59, and `[dd-]hh:mm:ss` on Linux.
- */
+/** Processor time as macOS `ps` prints it: `m:ss.cc`, where minutes go past 59. */
 export function parseCpuTime(text: string): number | null {
-  const match = /^(?:(\d+)-)?(\d+(?::\d+){0,2}(?:\.\d+)?)$/.exec(text.trim());
-  if (!match) return null;
-  const days = Number(match[1] ?? 0);
-  const parts = (match[2] as string).split(':').map(Number).reverse();
-  const [seconds = 0, minutes = 0, hours = 0] = parts;
-  return Math.round((((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1000);
+  const match = /^(\d+):(\d+(?:\.\d+)?)$/.exec(text.trim());
+  return match ? Math.round((Number(match[1]) * 60 + Number(match[2])) * 1000) : null;
 }
 
 export function parsePs(text: string): ProcessRow[] {

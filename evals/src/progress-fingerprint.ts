@@ -25,15 +25,6 @@
  *      successCheck pass. Catches "the deliverable got closer to the
  *      success bar" — the highest-signal axis when the team is
  *      iterating on the target artifact (5 KB → 12 KB → 15 KB → pass).
- *   4. **Recent tool-call signature** — the last N (tool, argsHash)
- *      tuples across all sessions. Used by the rathole detector to
- *      flag "team has called X with the same args 8 times in a row" —
- *      tool-call count went up, but the model isn't actually making
- *      forward progress.
- *
- * `fingerprintEquals(a, b)` is the cheap stale check the poll loop
- * uses every cycle. `detectRathole(history)` is the deeper check that
- * looks for repetition.
  */
 
 import { createHash } from 'node:crypto';
@@ -190,23 +181,6 @@ export interface ScenarioSniffState {
   score: number;
   /** Bytes in the latest sniffed artifact. 0 when not present yet. */
   bytes: number;
-}
-
-/**
- * Tool-call observation, captured at the chat session level. Each
- * assistant message that emits a tool call surfaces here once. The
- * `argsHash` is short — enough to detect "same call repeated" without
- * pulling the full argument JSON into memory across the trial.
- */
-export interface ToolCallObservation {
-  /** Session id the call fired on. */
-  sessionId: string;
-  /** Tool name (e.g. `write_file`, `list_dir`, `fetch_repo`). */
-  tool: string;
-  /** SHA-1 of the canonicalized arguments JSON, first 12 chars. */
-  argsHash: string;
-  /** Position within the session's tool-call sequence (0-indexed). */
-  index: number;
 }
 
 /**
@@ -785,58 +759,4 @@ export function digestFingerprint(fp: ProgressFingerprint): {
     soft: createHash('sha1').update(softPayload).digest('hex').slice(0, 16),
     deliverable: createHash('sha1').update(deliverablePayload).digest('hex').slice(0, 16),
   };
-}
-
-/**
- * Rathole detector: did the last N tool calls all share the same
- * (tool, argsHash) signature? Returns the matched (tool, argsHash)
- * when so, null otherwise. Caller decides what to do with the signal
- * — typically log it and downgrade the "tool-call count went up"
- * progress signal so the rathole counts against forward progress
- * instead of for it.
- *
- * `threshold` is the suspicion bar (default 5): five identical calls
- * in a row is a strong "stuck in a loop" signal across every scenario
- * we've measured. Lower → too sensitive (legitimate retry storms
- * trigger); higher → too forgiving (model burns 10+ tool budget
- * before we notice).
- */
-export function detectRathole(
-  history: ToolCallObservation[],
-  threshold = 5,
-): { tool: string; argsHash: string; consecutive: number } | null {
-  if (history.length < threshold) return null;
-  const tail = history.slice(-threshold);
-  const first = tail[0];
-  if (!first) return null;
-  const allSame = tail.every((o) => o.tool === first.tool && o.argsHash === first.argsHash);
-  if (!allSame) return null;
-  // Walk backwards from the end to count the actual streak (may be
-  // longer than `threshold` if the loop has been running for a while).
-  let consecutive = 0;
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    const o = history[i];
-    if (!o) break;
-    if (o.tool === first.tool && o.argsHash === first.argsHash) consecutive += 1;
-    else break;
-  }
-  return { tool: first.tool, argsHash: first.argsHash, consecutive };
-}
-
-/**
- * Hash a tool-call arguments object to a 12-char digest. Stable
- * across object key ordering. Used by the tool-call observer to
- * compute `argsHash` for rathole detection.
- */
-export function hashToolCallArgs(args: unknown): string {
-  const canonical = canonicalize(args);
-  return createHash('sha1').update(canonical).digest('hex').slice(0, 12);
-}
-
-function canonicalize(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
-  const obj = value as Record<string, unknown>;
-  const keys = Object.keys(obj).sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalize(obj[k])}`).join(',')}}`;
 }

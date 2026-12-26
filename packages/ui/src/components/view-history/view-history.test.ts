@@ -204,7 +204,6 @@ describe('history titles', () => {
         project: { key: 'tasks', value: 'tasks', label: 'Tasks' },
       },
       title: 'Invoices',
-      at: 0,
     };
     expect(entryTitle(entry)).toBe('Invoices');
     expect(entryDetail(entry)).toBe('Tasks · Draft the invoices');

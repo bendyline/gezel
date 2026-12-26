@@ -89,7 +89,6 @@ export function OpenCodeSetupCard({
       repairable={Boolean(card.repairable)}
       notice={card.notice}
       error={card.error}
-      reasonsIntro="The managed setup needs an update:"
       emptyModelsNote="No crew members or inference models compatible with the OpenCode tool loop are available yet."
       intro={
         <>

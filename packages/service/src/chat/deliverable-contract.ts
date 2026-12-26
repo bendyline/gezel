@@ -47,7 +47,6 @@ export async function evaluateDeliverableContract(opts: {
   contract: DeliverableContract;
   ws: GateWorkspaceReader;
   runScript: GateScriptExecutor;
-  maxAttempts?: number;
 }): Promise<DeliverableContractVerdict> {
   const checks = opts.contract.checks ?? [];
   const scripts = opts.contract.scripts ?? [];
@@ -57,7 +56,7 @@ export async function evaluateDeliverableContract(opts: {
     at: 'completion',
     checks,
     scripts,
-    maxAttempts: opts.maxAttempts ?? GATE_DEFAULT_MAX_ATTEMPTS,
+    maxAttempts: GATE_DEFAULT_MAX_ATTEMPTS,
     legacy: false,
   };
   const outcome = await evaluateStepGate({ gate, ws: opts.ws, runScript: opts.runScript });

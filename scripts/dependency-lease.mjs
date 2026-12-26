@@ -18,7 +18,6 @@ const BUILD_OUTPUT_LEASE = {
   path: buildOutputLeasePath,
   label: 'build output',
   envPrefix: 'GEZEL_BUILD_OUTPUT_LEASE',
-  readWait: '[build] waiting for another workspace build or validation to finish',
   writeWait: '[build] waiting for another workspace build or validation to finish',
 };
 

@@ -11,7 +11,6 @@ test.use({ daemonGroup: 'gezels-social' });
 
 test.describe('gezels', () => {
   test('list + detail (profile, growth, memories)', async ({ page, world, daemon }) => {
-    test.skip(!world, 'requires the seeded world');
     const client = new GezelClient({ baseUrl: daemon.baseURL, token: daemon.token });
     await client.updateConfig({ social: true });
     await gotoHome(page);
@@ -35,7 +34,7 @@ test.describe('gezels', () => {
       description: 'Gezels roster — seeded gezels with deterministic poppetje avatars',
     });
 
-    await openGezel(page, world!.gezelIds.ada);
+    await openGezel(page, world.gezelIds.ada);
     const detail = page.getByTestId('gezel-detail');
     await expect(detail).toBeVisible();
     await shot(page, 'detail', {

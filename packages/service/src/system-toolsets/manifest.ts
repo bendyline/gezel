@@ -55,8 +55,6 @@ export interface PinnedSystemToolset {
    *   callers often import the package's main via `package.json`.
    */
   entry?: string;
-  /** Extra args passed to the `mcp-toolset` entry script. Ignored for libraries. */
-  args?: string[];
   /**
    * If set, a service-managed post-install step runs after pnpm finishes.
    * Today only `'playwright-chromium'` is recognized — it shells out to

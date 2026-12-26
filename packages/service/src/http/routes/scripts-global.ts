@@ -1,7 +1,6 @@
 import {
   CreateScriptRequestSchema,
   SaveScriptSourceRequestSchema,
-  type SaveScriptSourceResponse,
   type ScriptMeta,
   ScriptNameSchema,
 } from '@bendyline/gezel';
@@ -13,7 +12,6 @@ import {
   saveConflicts,
   savedSourceResponse,
   scriptCreatedResponse,
-  scriptRunResponse,
 } from '@bendyline/gezel/runtime';
 import { Hono } from 'hono';
 import { parseScriptMeta } from '../../scripts/meta.js';

@@ -974,9 +974,6 @@ const FIT_NOW_DRIFT_BYTES = GIB;
  */
 export const MIN_VIABLE_LOCAL_CONTEXT_TOKENS = LOCAL_CONTEXT_FLOOR_TOKENS;
 
-/** The same minimum on a host that has to trade context for memory. */
-export const MIN_VIABLE_CONSTRAINED_CONTEXT_TOKENS = CONSTRAINED_LOCAL_CONTEXT_FLOOR_TOKENS;
-
 function envMinContextTokens(): number | null {
   const raw = process.env.GEZEL_MIN_CONTEXT_TOKENS;
   if (!raw) return null;
@@ -1034,7 +1031,7 @@ export const ADAPTIVE_GROWTH_SHARED_FREE_SHARE = 0.5;
  * The context floor THIS host is held to. A 16 GB Mac or an 8 GB card cannot
  * back a 64K window next to the weights, and the admission ladder's only
  * remaining move there is to deny the launch — so those hosts run at
- * {@link MIN_VIABLE_CONSTRAINED_CONTEXT_TOKENS} instead, and sessions compact
+ * {@link CONSTRAINED_LOCAL_CONTEXT_FLOOR_TOKENS} instead, and sessions compact
  * sooner rather than the model being unusable.
  *
  * Reads the same host shape the budget does, so the two cannot disagree:

@@ -115,7 +115,6 @@ export function removeDocumentQuickListPath(path: string): void {
 export function documentQuickListEntries(
   entries: readonly FileEntry[],
   state: DocumentQuickListState,
-  recentLimit = RECENT_DOCUMENT_LIMIT,
 ): FileEntry[] {
   const files = entries.filter((entry) => !entry.isDirectory);
   const byPath = new Map(files.map((entry) => [entry.path, entry]));
@@ -128,7 +127,7 @@ export function documentQuickListEntries(
       const rightAt = Math.max(right.mtimeMs ?? 0, state.lastUsedAt[right.path] ?? 0);
       return rightAt - leftAt || alphabetic.compare(left.name, right.name);
     })
-    .slice(0, recentLimit);
+    .slice(0, RECENT_DOCUMENT_LIMIT);
 
   return [...files.filter((entry) => pinned.has(entry.path)), ...recent].sort(
     (left, right) =>

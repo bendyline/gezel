@@ -1,5 +1,5 @@
 import { ALL_PARITY_CASES } from './scenarios/app-parity.ts';
-import { ANCHORED_SCENARIOS, getScenario } from './scenarios/index.ts';
+import { getScenario } from './scenarios/index.ts';
 import { WORK_ROUTING_SCENARIO_IDS } from './scenarios/work-routing.ts';
 import type { EvalScenario } from './types.ts';
 
@@ -611,5 +611,3 @@ export function listSuites(): EvalSuite[] {
 export function suiteScenarios(id: string): EvalScenario[] {
   return getSuite(id).scenarios.map((sid) => getScenario(sid));
 }
-
-export { ANCHORED_SCENARIOS };

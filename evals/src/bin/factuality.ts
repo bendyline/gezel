@@ -156,10 +156,8 @@ async function main() {
     id: string;
     score: ReplyScore | null;
     judgement: Judgement | null;
-    reply: string;
     elapsedMs: number;
     tools: string[];
-    grounding?: unknown;
   }> = [];
   for (const item of prompts) {
     process.stdout.write(`${item.id} … `);
@@ -199,10 +197,8 @@ async function main() {
       id: item.id,
       score,
       judgement,
-      reply: text,
       elapsedMs,
       tools,
-      ...(grounding ? { grounding } : {}),
     });
     await appendFile(
       jsonl,

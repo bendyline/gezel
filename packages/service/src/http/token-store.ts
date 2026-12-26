@@ -54,7 +54,6 @@ export const KNOWN_SCOPES = [
   'machine-models',
   'machine-knowledge-assets',
 ] as const;
-export type GezelScope = (typeof KNOWN_SCOPES)[number];
 
 /**
  * Scopes an app may REQUEST via `/v1/apps/register`. `openai` and
@@ -262,8 +261,6 @@ export interface IssueHarnessTokenInput {
   projectId: string | null;
   appName: string;
   folder?: string;
-  /** Override the generated token. Tests only. */
-  token?: string;
 }
 
 export interface TokenStore {
@@ -665,19 +662,12 @@ export async function createTokenStore(opts: CreateTokenStoreOptions): Promise<T
       if (prior && !prior.scopes.includes('harness')) {
         throw new Error(`token-store: harness appId collides with another token: ${appId}`);
       }
-      if (prior && (!input.token || input.token === prior.token)) {
+      if (prior) {
         prior.appName = input.appName;
         if (input.folder) prior.folder = input.folder;
         return prior;
       }
-      if (prior) {
-        byToken.delete(prior.token);
-        byAppId.delete(appId);
-      }
-      const token = input.token ?? randomBytes(32).toString('base64url');
-      if (byToken.has(token)) {
-        throw new Error('token-store: token collision (caller-supplied token already in use)');
-      }
+      const token = randomBytes(32).toString('base64url');
       const now = Date.now();
       const record: TokenRecord = {
         appId,

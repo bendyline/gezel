@@ -76,13 +76,6 @@ const VISION_NATIVE: Record<ProviderName, 'always' | 'never' | 'per-model'> = {
   'openai-compatible': 'per-model',
 };
 
-/**
- * MLX vision uses the complete installed vision tower and a separate uncached
- * serial path. The bound session, rather than a catalog tag, must confirm it;
- * the engine may still be text-only until the first image arrives.
- */
-export const MLX_VISION_SUPPORTED = true;
-
 export interface VisionCapabilityInput {
   provider: ProviderName;
   modelId?: string;

@@ -185,8 +185,6 @@ export interface ClaudeWorkerOpts {
   onCrash?: (err: Error) => void;
   /** Test seam — defaults to `node:child_process.spawn`. */
   spawnImpl?: typeof nodeSpawn;
-  /** Test seam — defaults to `Date.now`. */
-  now?: () => number;
 }
 
 export interface SendTurnOpts {
@@ -319,15 +317,13 @@ export class ClaudeWorker {
   private stderrSize = 0;
   private lastUsedAtMs: number;
   private readonly idleTimeoutMs: number;
-  private readonly nowFn: () => number;
   private readonly spawn: typeof nodeSpawn;
 
   constructor(private readonly opts: ClaudeWorkerOpts) {
     this.capturedSessionId = opts.initialResumeId ?? null;
     this.idleTimeoutMs = opts.idleTimeoutMs ?? 600_000;
-    this.nowFn = opts.now ?? Date.now;
     this.spawn = opts.spawnImpl ?? nodeSpawn;
-    this.lastUsedAtMs = this.nowFn();
+    this.lastUsedAtMs = Date.now();
   }
 
   // ── Accessors used by the pool ────────────────────────────────────────
@@ -450,7 +446,7 @@ export class ClaudeWorker {
 
     return new Promise<string>((resolve, reject) => {
       const timeoutMs = opts?.timeoutMs ?? TURN_TIMEOUT_DEFAULT_MS;
-      const startedAt = this.nowFn();
+      const startedAt = Date.now();
       const turn: PendingTurn = {
         startedAt,
         hooks,
@@ -490,7 +486,7 @@ export class ClaudeWorker {
       hooks.emitHeartbeat(turn.currentPhase);
       turn.heartbeatTimer = setInterval(() => {
         if (this.pending !== turn) return;
-        const silentMs = this.nowFn() - turn.lastEventAt;
+        const silentMs = Date.now() - turn.lastEventAt;
         if (silentMs >= SILENCE_THRESHOLD_MS) {
           const silentSec = Math.round(silentMs / 1000);
           hooks.emitHeartbeat(`${turn.currentPhase} · silent ${silentSec}s`);
@@ -508,10 +504,10 @@ export class ClaudeWorker {
       // but the first post-wake tick compares `Date.now()` to the
       // precomputed wallclock `turnDeadline` and aborts within the
       // poll period.
-      const turnDeadline = this.nowFn() + timeoutMs;
+      const turnDeadline = Date.now() + timeoutMs;
       turn.timer = setInterval(() => {
         if (this.pending !== turn) return;
-        if (this.nowFn() < turnDeadline) return;
+        if (Date.now() < turnDeadline) return;
         this.failPendingTurn(
           new Error(`[anthropic-cli/worker] turn timed out after ${Math.round(timeoutMs / 1000)}s`),
           { kill: true, reason: 'turn timeout' },
@@ -637,7 +633,7 @@ export class ClaudeWorker {
   // ── Internals ────────────────────────────────────────────────────────
 
   private markUsed(): void {
-    this.lastUsedAtMs = this.nowFn();
+    this.lastUsedAtMs = Date.now();
   }
 
   private resetIdleTimer(): void {
@@ -1013,7 +1009,7 @@ export class ClaudeWorker {
     // watchdog — incl. tool-use, tool-result, partial-thinking-delta,
     // etc. The heartbeat tick reads `lastEventAt` to decide whether
     // to annotate its label with "silent Ns".
-    turn.lastEventAt = this.nowFn();
+    turn.lastEventAt = Date.now();
     switch (event.kind) {
       case 'partial-text-delta':
         state.usingPartialStream = true;
@@ -1067,7 +1063,7 @@ export class ClaudeWorker {
         // The same reasoning applies once the posture *is* worth saying:
         // the CLI repeats it every turn until the window rolls, so only
         // a change in posture earns a second banner.
-        const notice = formatRateLimitNotice(event, this.nowFn());
+        const notice = formatRateLimitNotice(event, Date.now());
         if (!notice) {
           this.lastRateLimitKey = null;
           return;
@@ -1117,7 +1113,7 @@ export class ClaudeWorker {
           id: event.id,
           name: event.name,
           input: event.input,
-          startedAt: this.nowFn(),
+          startedAt: Date.now(),
         });
         // Strip Claude CLI's `mcp__<server>__` wire prefix and humanize
         // underscores so the heartbeat names the actual operation (for
@@ -1138,7 +1134,7 @@ export class ClaudeWorker {
       }
       case 'tool-result': {
         const pending = state.pendingTools.get(event.toolUseId);
-        const durationMs = pending ? this.nowFn() - pending.startedAt : 0;
+        const durationMs = pending ? Date.now() - pending.startedAt : 0;
         const toolName = pending?.name ?? 'unknown';
         const args = pending?.input ?? {};
         const errorMessage = event.isError
@@ -1211,13 +1207,13 @@ export class ClaudeWorker {
       // Every recorded window, not just the one this turn happened to
       // report: `TurnUsage.quotaBuckets` replaces the tracker's array
       // wholesale, so sending one window would blank out the other.
-      const quotaBuckets = claudeRateLimitBuckets(this.nowFn());
+      const quotaBuckets = claudeRateLimitBuckets(Date.now());
       turn.hooks.emitUsage(
         buildTurnUsage({
           model: this.opts.model,
           inputTokens: turn.state.usage.inputTokens,
           outputTokens: turn.state.usage.outputTokens,
-          durationMs: this.nowFn() - turn.startedAt,
+          durationMs: Date.now() - turn.startedAt,
           ...(turn.state.usage.cachedInputTokens !== undefined
             ? { cachedInputTokens: turn.state.usage.cachedInputTokens }
             : {}),

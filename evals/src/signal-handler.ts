@@ -6,7 +6,6 @@ export interface TwoStageSignalHandlerOptions {
   log: (message: string) => void;
   now?: () => number;
   subject?: string;
-  duplicateWindowMs?: number;
 }
 
 /**
@@ -21,7 +20,6 @@ export function createTwoStageSignalHandler(
   opts: TwoStageSignalHandlerOptions,
 ): (signal: NodeJS.Signals) => void {
   const now = opts.now ?? Date.now;
-  const duplicateWindowMs = opts.duplicateWindowMs ?? DUPLICATE_SIGNAL_WINDOW_MS;
   const subject = opts.subject ?? 'current trial';
   let firstHitAt: number | null = null;
 
@@ -35,7 +33,7 @@ export function createTwoStageSignalHandler(
       opts.abort();
       return;
     }
-    if (hitAt - firstHitAt < duplicateWindowMs) {
+    if (hitAt - firstHitAt < DUPLICATE_SIGNAL_WINDOW_MS) {
       opts.log(`[evals] duplicate ${signal} during stop propagation ignored; cleanup continues`);
       return;
     }

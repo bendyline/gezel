@@ -257,7 +257,8 @@ function fileNonEmptyCheck(content: FileContent): ValidateCheck {
  * compilers print so models pattern-match the shape and produce a
  * patch.
  */
-function buildExcerpt(text: string, targetLine: number, context = 2): string {
+function buildExcerpt(text: string, targetLine: number): string {
+  const context = 2;
   const lines = text.split('\n');
   if (lines.length === 0) return '';
   const start = Math.max(0, targetLine - 1 - context);
@@ -339,7 +340,7 @@ function validateHtml(_path: string, content: FileContent): ValidateCheck[] {
         name: 'script-tag-present',
         message: `page has a ${inert.what} but no <script> at all — this markup is inert, so nothing on the page can run`,
         location: { line: inert.line },
-        excerpt: buildExcerpt(html, inert.line, 2),
+        excerpt: buildExcerpt(html, inert.line),
         fixHint:
           'the page is missing its JavaScript entirely — a syntax pass on markup alone is not evidence it works. Add the <script> block that drives it, then re-validate.',
       });
@@ -386,9 +387,7 @@ function validateHtml(_path: string, content: FileContent): ValidateCheck[] {
     const openIdx = m.index ?? 0;
     const openLine = (html.slice(0, openIdx).match(/\n/g)?.length ?? 0) + 1;
     scripts.push({ body, attrs, openLine });
-    const parseError = isModuleScript(attrs)
-      ? tryParseSource(body, typescript().ScriptKind.JS)
-      : tryParseFunctionBody(body);
+    const parseError = isModuleScript(attrs) ? tryParseSource(body) : tryParseFunctionBody(body);
     if (parseError) {
       // An unclosed comment/brace/template consumes the remainder of the
       // script, so every parser can only report end-of-input — which for
@@ -405,7 +404,7 @@ function validateHtml(_path: string, content: FileContent): ValidateCheck[] {
           name: scriptIdx === 1 ? 'script-body-parses' : `script-body-parses[${scriptIdx}]`,
           message: `unterminated ${unterminated.label} — it swallows the rest of the script, so nothing on the page runs`,
           location: { line: fileLine, ...(col ? { col } : {}) },
-          excerpt: buildExcerpt(html, fileLine, 2),
+          excerpt: buildExcerpt(html, fileLine),
           fixHint: `add the missing \`${unterminated.closer}\` where that construct should end. The defect is at line ${fileLine}, not at the end of the script — do not edit or remove the </script> tag.`,
         });
         return checks;
@@ -422,7 +421,7 @@ function validateHtml(_path: string, content: FileContent): ValidateCheck[] {
         name: scriptIdx === 1 ? 'script-body-parses' : `script-body-parses[${scriptIdx}]`,
         message: parseError.replace(/\s+at <anonymous>.*$/s, '').trim(),
         location: { line: fileLine, ...(col ? { col } : {}) },
-        excerpt: buildExcerpt(html, fileLine, 2),
+        excerpt: buildExcerpt(html, fileLine),
         fixHint:
           'fix the syntax error in the inline <script> body. If the script got cut off mid-statement, use `append_to_file` to send only the missing tail.',
       });
@@ -480,7 +479,7 @@ function validateUniqueHtmlIds(html: string): ValidateCheck {
         name: 'dom-ids-unique',
         message: `duplicate id="${id}" (first declared at line ${firstLine})`,
         location: { line },
-        excerpt: buildExcerpt(html, line, 2),
+        excerpt: buildExcerpt(html, line),
         fixHint:
           'give each static DOM element a unique id and update matching JavaScript/CSS references.',
       };
@@ -532,10 +531,9 @@ function validateUniqueTopLevelFunctions(scripts: InlineScriptForLint[]): Valida
   };
 }
 
-function tryParseSource(source: string, scriptKind: ts.ScriptKind): string | null {
-  const fileName = scriptKind === typescript().ScriptKind.TSX ? 'source.tsx' : 'source.js';
+function tryParseSource(source: string): string | null {
   const output = typescript().transpileModule(source, {
-    fileName,
+    fileName: 'source.js',
     reportDiagnostics: true,
     compilerOptions: {
       target: typescript().ScriptTarget.ES2022,
@@ -597,7 +595,7 @@ function validateJsTs(path: string, content: FileContent): ValidateCheck[] {
         name: 'module-syntax',
         message: 'static import/export declarations are only valid at the top level of a module',
         location: { line: line + 1, col: character + 1 },
-        excerpt: buildExcerpt(content.text, line + 1, 2),
+        excerpt: buildExcerpt(content.text, line + 1),
         fixHint:
           'move this import/export to the top of the file, or use dynamic import(...) inside functions.',
       });
@@ -618,7 +616,7 @@ function validateJsTs(path: string, content: FileContent): ValidateCheck[] {
     name: 'parses',
     message: msg,
     location: { line: line + 1, col: character + 1 },
-    excerpt: buildExcerpt(content.text, line + 1, 2),
+    excerpt: buildExcerpt(content.text, line + 1),
     fixHint:
       'fix the syntax error and re-emit. If the file was cut off mid-statement, use `append_to_file` to send only the missing tail.',
   });
@@ -670,7 +668,7 @@ function validateJson(_path: string, content: FileContent): ValidateCheck[] {
         name: 'parses',
         message: msg.replace(/\s+at position \d+/, ''),
         location: { line, col },
-        excerpt: buildExcerpt(content.text, line, 2),
+        excerpt: buildExcerpt(content.text, line),
       });
     } else {
       checks.push({ ok: false, name: 'parses', message: msg });

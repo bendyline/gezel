@@ -1,10 +1,4 @@
-import type {
-  ChatEventEnvelope,
-  ReferencedFile,
-  Task,
-  TaskDeliverable,
-  TaskOutputsResponse,
-} from '@bendyline/gezel';
+import type { ChatEventEnvelope, Task, TaskOutputsResponse } from '@bendyline/gezel';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { runtimeCapabilities } from '../runtime-capabilities.js';
@@ -133,9 +127,4 @@ export function useTaskResult(
     };
   }, [projectId, num, version, active]);
   return result && result.projectId === projectId && result.num === num ? result.data : null;
-}
-
-/** The deliverable's plain file reference, for the open handlers. */
-export function deliverableFile(deliverable: TaskDeliverable): ReferencedFile {
-  return { kind: deliverable.kind, path: deliverable.path };
 }

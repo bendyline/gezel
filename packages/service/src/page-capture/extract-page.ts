@@ -24,12 +24,10 @@ export const PREPARE_SCRIPT = `(async () => {
 
 /**
  * Hide what covers the page: consent and cookie banners, sign-up modals and
- * full-screen overlays, and re-enable scrolling a modal turned off. Returns
- * how many were hidden.
+ * full-screen overlays, and re-enable scrolling a modal turned off.
  */
 export const HIDE_OVERLAYS_SCRIPT = `(() => {
   const vw = innerWidth, vh = innerHeight;
-  let hidden = 0;
   for (const el of document.querySelectorAll('body *')) {
     const cs = getComputedStyle(el);
     if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
@@ -44,13 +42,11 @@ export const HIDE_OVERLAYS_SCRIPT = `(() => {
     const covering = cs.position === 'fixed' && area > 0.5 * vw * vh;
     if ((consent && area > 0.04 * vw * vh) || (modal && area > 0.2 * vw * vh) || covering) {
       el.style.setProperty('display', 'none', 'important');
-      hidden++;
     }
   }
   for (const el of [document.documentElement, document.body]) {
     if (el && getComputedStyle(el).overflow === 'hidden') el.style.setProperty('overflow', 'auto', 'important');
   }
-  return hidden;
 })()`;
 
 /**
@@ -83,7 +79,6 @@ export const EXTRACT_SCRIPT = `((opts) => {
   // children pair by index). Hidden text is the usual carrier of injection.
   const clone = document.cloneNode(true);
   const drop = [];
-  let hiddenCount = 0;
   const stack = document.body && clone.body ? [[document.body, clone.body]] : [];
   let visited = 0;
   while (stack.length > 0 && visited < 60000) {
@@ -92,7 +87,7 @@ export const EXTRACT_SCRIPT = `((opts) => {
     const copyKids = pair[1].children;
     for (let i = 0; i < liveKids.length && i < copyKids.length; i++) {
       visited++;
-      if (invisible(liveKids[i])) { drop.push(copyKids[i]); hiddenCount++; }
+      if (invisible(liveKids[i])) drop.push(copyKids[i]);
       else stack.push([liveKids[i], copyKids[i]]);
     }
   }
@@ -120,17 +115,13 @@ export const EXTRACT_SCRIPT = `((opts) => {
     for (const v of flat) if (v && typeof v[k] === 'string') return v[k].slice(0, 300);
     return undefined;
   };
-  const canonicalEl = document.querySelector('link[rel="canonical"]');
   const metadata = {
     title: (meta('meta[property="og:title"]') || document.title || '').trim().slice(0, 300),
     description: meta('meta[name="description"]') || meta('meta[property="og:description"]'),
-    siteName: meta('meta[property="og:site_name"]'),
     lang: document.documentElement.lang || undefined,
-    canonical: canonicalEl ? canonicalEl.href : undefined,
     published: meta('meta[property="article:published_time"]') || ld('datePublished'),
     modified: meta('meta[property="article:modified_time"]') || ld('dateModified'),
     author: meta('meta[name="author"]'),
-    type: ld('@type') || meta('meta[property="og:type"]'),
   };
 
   const textOf = (node) => ((node && node.textContent) || '').replace(/\\s+/g, ' ').trim();
@@ -201,7 +192,7 @@ export const EXTRACT_SCRIPT = `((opts) => {
       img.setAttribute('data-gezel-key', key);
       img.setAttribute('src', src);
       img.removeAttribute('srcset');
-      if (images.length < 40) images.push({ key, src, alt: (img.getAttribute('alt') || '').slice(0, 300) });
+      if (images.length < 40) images.push({ key, src });
     }
   }
   globalThis.__gezelMain = main;
@@ -228,14 +219,11 @@ export const EXTRACT_SCRIPT = `((opts) => {
   const words = mainText.split(' ').filter(Boolean);
   const mid = Math.floor(words.length / 2);
   return {
-    url: location.href,
     metadata,
     method,
-    hiddenElements: hiddenCount,
     images,
     links,
     mainChars: mainText.length,
-    visibleChars: visibleText.length,
     passwordField,
     textSample: words.slice(mid, mid + 6).join(' '),
   };

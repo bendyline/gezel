@@ -648,9 +648,6 @@ function nodeExecRepairHint(detail: string): string | null {
   if (/Should be 401 Unauthorized|expected 401|200 !== 401|200 !== 403/i.test(detail)) {
     return 'The unauthorized POST test is probably being sent as a GET because the request helper ignores fetch options. Update the helper to accept `options = {}` and call `globalThis.fetch(url, options)` so `method: "POST"`, headers, and body reach the server; then assert missing or wrong bearer tokens return 401.';
   }
-  if (/signal=SIGTERM/.test(detail)) {
-    return 'The node script timed out. Ensure all server/timer promises can resolve and close servers in `finally`. For `server.listen(0)`, resolve the assigned port inside the listen callback with `server.address().port`; do not wait for a `listening` event after `listen()` has already fired.';
-  }
   if (
     /SyntaxError:\s+Unexpected reserved word/.test(detail) &&
     /await import\(['"]node:http['"]\)/i.test(detail)

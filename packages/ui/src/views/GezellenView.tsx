@@ -524,8 +524,6 @@ function TemplateTab({
     defaultName: string;
     /** Name suggestions from the template manifest, when present. */
     nameSuggestions: string[];
-    /** True when the template carries a `frontmatter.fixedFunction` block. */
-    isFixedFunction: boolean;
   } | null>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -582,7 +580,6 @@ function TemplateTab({
                     id: m.id,
                     defaultName,
                     nameSuggestions: suggestions,
-                    isFixedFunction: fixedFunction,
                   });
                   // Templates with curated name suggestions (the
                   // image-generator's "Picasso", "Vermeer", …) seed

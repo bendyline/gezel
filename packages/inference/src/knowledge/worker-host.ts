@@ -143,7 +143,6 @@ export function createWorkerCatalogHost(): KnowledgeCatalogHost {
       mounts.delete(key);
       await call('unmount', [key]);
     },
-    mounted: async () => (await call('mounted', [])) as string[],
     prewarm: async (key) => (await call('prewarm', [key])) as number,
     validate: async (rootDir, deep) =>
       // biome-ignore lint/suspicious/noExplicitAny: worker returns the structured report verbatim

@@ -1260,7 +1260,6 @@ export function TaskDetail({
         message={`New step for "${task.title}". Steps advance in order, and you can jump back to an earlier one from the complete flow.`}
         placeholder="e.g. Review & iterate"
         submitLabel="Add step"
-        required
         onCancel={() => setAddStepOpen(false)}
         onSubmit={async (name) => {
           await addStep(name);

@@ -8,17 +8,19 @@
 
 /** A folder holding more than this share of the files is split into its subfolders. */
 const SPLIT_SHARE = 0.4;
+/** Splitting stops once there are this many groups. */
+const MAX_GROUPS = 16;
 
 export const TOP_LEVEL = '';
 
 /** path → its group's folder (`''` for top-level files). */
-export function folderGroups(paths: readonly string[], maxGroups = 16): Map<string, string> {
+export function folderGroups(paths: readonly string[]): Map<string, string> {
   const keyOf = new Map<string, string>(paths.map((p) => [p, topFolder(p)]));
   const total = paths.length;
   for (;;) {
     const sizes = new Map<string, number>();
     for (const key of keyOf.values()) sizes.set(key, (sizes.get(key) ?? 0) + 1);
-    if (sizes.size >= maxGroups) break;
+    if (sizes.size >= MAX_GROUPS) break;
     const [largest, size] = [...sizes.entries()]
       .filter(([key]) => key !== TOP_LEVEL)
       .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0] ?? [TOP_LEVEL, 0];

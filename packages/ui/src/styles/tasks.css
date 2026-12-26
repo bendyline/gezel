@@ -173,11 +173,6 @@
 /* Tasks selection states use the gezel titlebar green instead of a generic
    blue accent so the list reads as part of the same crew/workshop palette
    as the header. */
-.task-row-active {
-  --muted: var(--text);
-  background: var(--selected-bg);
-}
-
 .task-row-selected {
   --muted: var(--text);
   background: var(--selected-bg);
@@ -357,10 +352,9 @@
 }
 
 /* Kind badges join the status-badge family (`.gz-status-pill`): a quiet
-   capsule at the badge size, sentence case, neutral unless the kind is the
-   "yours, editable" one. The old purple, cyan and amber tints carried
-   near-white ink that vanished on parchment, and three badge shapes sat
-   side by side in the craftbook header. */
+   capsule at the badge size, sentence case, neutral. The old purple, cyan
+   and amber tints carried near-white ink that vanished on parchment, and
+   three badge shapes sat side by side in the craftbook header. */
 .task-badge {
   display: inline-block;
   white-space: nowrap;
@@ -375,11 +369,6 @@
 }
 .task-badge::first-letter {
   text-transform: uppercase;
-}
-.task-badge-local {
-  color: var(--sage-ink);
-  border-color: color-mix(in srgb, var(--gezel-sage) 70%, transparent);
-  background: color-mix(in srgb, var(--gezel-sage) 20%, transparent);
 }
 
 .task-child-count {
@@ -419,14 +408,6 @@
   margin-top: 0.5rem;
   font-size: var(--text-sm);
   color: var(--muted);
-}
-
-.template-toggle {
-  display: flex;
-  gap: 0.5rem;
-  align-items: center;
-  font-size: var(--text-sm);
-  margin-top: 0.5rem;
 }
 
 .task-assignee {
@@ -741,14 +722,6 @@
   flex-wrap: wrap;
 }
 
-.task-state-tray {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  min-width: 0;
-  max-width: 100%;
-}
-
 /* Whose task it is, where that cannot be changed here: a service-run job, or
    a host that cannot reassign. Flat, because it cannot be pressed; drawn with
    a key's face it invited a click that did nothing. */
@@ -957,10 +930,6 @@
   color: var(--text);
 }
 
-.step-dot:disabled {
-  cursor: default;
-}
-
 .step-dot:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -998,10 +967,6 @@
 .step-dot.selected:not(.status-active) .step-dot-label,
 .step-dot:hover:not(:disabled) .step-dot-label {
   color: var(--text);
-}
-
-.step-dot.entry .step-dot-label {
-  font-weight: 600;
 }
 
 /* ── Full bench: assignees above, step captions docked below ─────── */
@@ -1713,16 +1678,6 @@ button.bench-step-foot:disabled {
   gap: 0.25rem;
 }
 
-.step-script-row {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.6rem;
-}
-
-.step-script-moment {
-  min-width: 4.5rem;
-}
-
 .step-script-name {
   font-size: var(--text-sm);
 }
@@ -1860,54 +1815,6 @@ button.bench-step-foot:disabled {
   padding: 0.3rem 0;
   font-size: var(--text-sm);
   border-bottom: 1px solid var(--border);
-}
-
-.task-new-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  max-width: 42rem;
-}
-
-.task-new-form label,
-.task-new-form fieldset {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  border: none;
-  padding: 0;
-  margin: 0;
-}
-
-.task-new-form fieldset > legend {
-  padding: 0 0 0.25rem 0;
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.task-new-form input,
-.task-new-form textarea,
-.task-new-form select {
-  padding: 0.4rem 0.55rem;
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.task-form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-
-.task-form-actions .primary {
-  background: var(--action-bg);
-  color: var(--action-ink);
-  border: none;
-  border-radius: var(--radius-sm);
-  padding: 0.4rem 1rem;
-  cursor: pointer;
 }
 
 /* ── Plan / draft task UI ─────────────────────────────────────────── */

@@ -311,7 +311,6 @@ export interface SdCppVideoProviderOptions {
   supervisor?: NativeEngineSupervisor;
   /** False when no sd-server binary or URL is wired up. */
   configured?: boolean;
-  timeoutMs?: number;
   fetchImpl?: typeof fetch;
   arbiter?: GpuArbiter;
   /** The ggml backend the sd-server build computes on, for the Settings readout. */
@@ -327,7 +326,6 @@ export class SdCppVideoProvider implements VideoProvider {
   private readonly selector: VideoModelSelector;
   private readonly supervisor?: NativeEngineSupervisor;
   private readonly configured: boolean;
-  private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly arbiter?: GpuArbiter;
   private readonly backend?: MediaBackend;
@@ -343,7 +341,6 @@ export class SdCppVideoProvider implements VideoProvider {
     this.selector = opts.selector;
     if (opts.supervisor) this.supervisor = opts.supervisor;
     this.configured = opts.configured ?? true;
-    this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = opts.fetchImpl ?? fetch;
     if (opts.backend) this.backend = opts.backend;
     if (opts.claim) this.claim = opts.claim;
@@ -490,7 +487,7 @@ export class SdCppVideoProvider implements VideoProvider {
       const out = await runSdVideoJob(body, {
         baseUrl,
         fetchImpl: this.fetchImpl,
-        budget: new AwakeBudget(this.timeoutMs),
+        budget: new AwakeBudget(DEFAULT_TIMEOUT_MS),
         ...(input.signal ? { signal: input.signal } : {}),
         cancelGraceMs: () => Math.max(60_000, 2_000 * secondsPerStep),
         onQueued: (position) => emitStatus(`Waiting for ${position} render(s) ahead…`),
@@ -544,7 +541,7 @@ export class SdCppVideoProvider implements VideoProvider {
     if (err instanceof SdVideoJobCancelledError) {
       if (!err.stopped) await this.supervisor?.stop();
       if (err.timedOut) {
-        const hours = Math.round(this.timeoutMs / 3_600_000);
+        const hours = Math.round(DEFAULT_TIMEOUT_MS / 3_600_000);
         return new VideoRenderTimedOutError(
           `The clip was not finished after ${hours} hour${hours === 1 ? '' : 's'}, so the render was stopped. Try a shorter or smaller clip.`,
         );

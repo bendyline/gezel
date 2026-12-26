@@ -92,7 +92,6 @@ test('fails closed after exhausting transient retries', async () => {
     requestAdvisories(
       { example: ['1.2.3'] },
       {
-        maxAttempts: 3,
         fetchImpl: async () => {
           attempts += 1;
           throw new TypeError('socket closed');

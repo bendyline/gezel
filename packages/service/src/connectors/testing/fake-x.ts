@@ -41,8 +41,6 @@ interface FakePost {
 
 export interface FakeXOptions {
   now?: Date;
-  userId?: string;
-  username?: string;
   /** A confidential app: the token endpoint then accepts only HTTP Basic client auth. */
   clientSecret?: string;
 }
@@ -52,8 +50,8 @@ export class FakeX {
   readonly tokens: FakeTokenEndpoint;
   now: Date;
   private readonly clientSecret: string | undefined;
-  readonly userId: string;
-  readonly username: string;
+  readonly userId = '9001';
+  readonly username = 'gezelfake';
   followers = 120;
   following = 80;
   /** When set, every bearer is refused (a revoked grant). */
@@ -73,8 +71,6 @@ export class FakeX {
         : {}),
     });
     this.now = opts.now ?? new Date('2026-08-31T22:00:00.000Z');
-    this.userId = opts.userId ?? '9001';
-    this.username = opts.username ?? 'gezelfake';
     this.users.set(this.userId, this.username);
     this.tokens.install(this.http);
     this.install();

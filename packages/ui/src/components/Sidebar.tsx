@@ -289,6 +289,7 @@ export function Sidebar({
   const [gezels, setGezels] = useState<GezelSummary[]>([]);
   const [docs, setDocs] = useState<FileEntry[]>([]);
   const [showNewDoc, setShowNewDoc] = useState(false);
+  const [newDocError, setNewDocError] = useState<string | null>(null);
   const [renameDocTarget, setRenameDocTarget] = useState<FileEntry | null>(null);
   const [renameDocError, setRenameDocError] = useState<string | null>(null);
   const [deleteDocTarget, setDeleteDocTarget] = useState<FileEntry | null>(null);
@@ -722,6 +723,7 @@ export function Sidebar({
   // new doc directly and broadcast so every documents list refreshes.
   const openNewDoc = useCallback((e: ReactMouseEvent) => {
     e.stopPropagation();
+    setNewDocError(null);
     setShowNewDoc(true);
   }, []);
 
@@ -730,7 +732,9 @@ export function Sidebar({
       const clean = path.trim();
       if (!clean) return;
       // A failure leaves the dialog open so the person can retry or cancel.
-      if (!(await createDocument(clean))) return;
+      const error = await createDocument(clean);
+      setNewDocError(error);
+      if (error) return;
       setShowNewDoc(false);
       onSelect(toRecentTab({ kind: 'document', path: clean }));
     },
@@ -1242,6 +1246,7 @@ export function Sidebar({
         placeholder="e.g. guidelines/coding"
         submitLabel="Create"
         suffix=".md"
+        error={newDocError}
         onSubmit={handleCreateDocument}
         onCancel={() => setShowNewDoc(false)}
       />

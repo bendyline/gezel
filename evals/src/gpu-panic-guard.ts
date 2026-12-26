@@ -27,13 +27,10 @@ export type { GpuPanicRecord };
 export { findRecentGpuPanics };
 
 /** Human-readable operator warning for a set of recent GPU panics. */
-export function formatGpuPanicWarning(
-  panics: GpuPanicRecord[],
-  cooldownMs = DEFAULT_COOLDOWN_MS,
-): string {
+export function formatGpuPanicWarning(panics: GpuPanicRecord[]): string {
   const top = panics[0]!;
   const when = top.when.toISOString();
-  const hours = Math.max(1, Math.round(cooldownMs / (60 * 60 * 1000)));
+  const hours = Math.max(1, Math.round(DEFAULT_COOLDOWN_MS / (60 * 60 * 1000)));
   const lines = [
     '',
     '  ⚠️  RECENT GPU KERNEL PANIC DETECTED — MLX eval launch blocked.',
@@ -62,21 +59,17 @@ export function formatGpuPanicWarning(
 export function checkGpuPanicGate(input: {
   engine: string;
   ignore?: boolean;
-  withinMs?: number;
   dirs?: string[];
-  now?: number;
 }): { block: boolean; message?: string; panics: GpuPanicRecord[] } {
   const override = input.ignore || process.env.GEZEL_EVAL_IGNORE_GPU_PANIC === '1';
   // Only MLX drives the Metal churn that trips this. (llama.cpp Metal is
   // lower-churn; extend here if it starts panicking too.)
   if (input.engine !== 'mlx') return { block: false, panics: [] };
-  const withinMs = input.withinMs ?? DEFAULT_COOLDOWN_MS;
   const panics = findRecentGpuPanics({
-    withinMs,
+    withinMs: DEFAULT_COOLDOWN_MS,
     ...(input.dirs !== undefined ? { dirs: input.dirs } : {}),
-    ...(input.now !== undefined ? { now: input.now } : {}),
   });
   if (panics.length === 0) return { block: false, panics: [] };
   if (override) return { block: false, panics };
-  return { block: true, message: formatGpuPanicWarning(panics, withinMs), panics };
+  return { block: true, message: formatGpuPanicWarning(panics), panics };
 }

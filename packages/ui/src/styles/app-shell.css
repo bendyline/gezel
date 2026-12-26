@@ -296,12 +296,6 @@
   margin-right: 12px;
 }
 
-.app-header h1 {
-  margin: 0;
-  font-size: var(--text-xl);
-  letter-spacing: 0.02em;
-}
-
 /* The empty middle of the header is the OS drag target — it inherits
    `-webkit-app-region: drag` from `.app-header`, so no dedicated grip
    element is needed for the affordance. */
@@ -1824,7 +1818,6 @@ button.machine-memory-unload-button {
 .machine-memory-swatch-free {
   background: color-mix(in srgb, var(--surface) 75%, var(--panel));
 }
-.machine-memory-legend-muted,
 .machine-memory-note,
 .machine-memory-unavailable {
   color: var(--text-muted);
@@ -1946,10 +1939,6 @@ button.machine-memory-unload-button {
 .engine-pill-emergency-error {
   color: var(--danger-text);
 }
-.engine-pill-empty {
-  margin: 0.5rem 0 0 0;
-}
-
 /* Queue meter: renders nothing when all providers are idle. When any
    provider has running or queued turns, a small chip per busy
    provider ("Copilot 2+3") appears. Click to expand the popover. */
@@ -2396,47 +2385,14 @@ button.machine-memory-unload-button {
   opacity: 0.65;
 }
 
-.nav {
-  /* Padding shifts the label upward within the chip while keeping the
-     overall tab height the same (top -4px / bottom +4px vs. the baseline-
-     aligned version). */
-  padding: 7px 0.9rem 9px;
-  background: transparent;
-  border: none;
-  border-top-left-radius: 6px;
-  border-top-right-radius: 6px;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  opacity: 0.82;
-  margin-bottom: -1px;
-}
-
-.nav:hover {
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.nav.active {
-  background: var(--bg);
-  color: var(--text);
-  opacity: 1;
-  /* Lift the tab so it visually joins the main content canvas under it. */
-  box-shadow: 0 1px 0 0 var(--bg);
-}
-
 /* When mounted in detail-only mode (e.g. as project-tab content), there
    is no sidebar — collapse the grid to a single full-width column so the
    detail pane doesn't get squeezed into the 240px sidebar track. */
 .two-col.detail-only {
   grid-template-columns: minmax(0, 1fr);
 }
-.gezels-listing {
-  padding: 1rem;
-  max-width: 720px;
-}
 /* Documents area uses a split layout (tree + selected document) and
-   needs the full width available — no max-width clamp like Gezels.
+   needs the full width available, with no max-width clamp.
    The view escapes `.app-main`'s padding to a flush full-bleed look:
    the tree's toolbar lines up vertically with the squisq editor's
    toolbar on the right, no gap or border between the two panes. */
@@ -2452,30 +2408,6 @@ button.machine-memory-unload-button {
      against the app frame. The two panes carry their own internal padding
      where it makes sense. */
   margin: calc(-1 * var(--app-main-pad-block, 1rem)) calc(-1 * var(--app-main-pad-inline, 1.25rem));
-}
-.gezels-listing .listing-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.6rem;
-}
-.documents-split {
-  display: grid;
-  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
-  gap: 0;
-  flex: 1;
-  min-height: 0;
-}
-.documents-tree {
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  min-height: 0;
-  border-right: 1px solid var(--border, rgba(255, 255, 255, 0.12));
-  /* Match the Projects / Gezels list panes (.side inherits --bg) so the
-     list area and the semi-transparent toolbar tint read consistently. */
-  background: var(--bg, transparent);
 }
 /* ── Area CRUD toolbar ─────────────────────────────────────────────
    The strip across the top of the Crew list pane: a faint sage wash, a
@@ -2530,47 +2462,6 @@ button.machine-memory-unload-button {
   justify-content: center;
 }
 
-.documents-tree-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0.4rem 0.25rem;
-}
-
-/* Document names use the action column while it is dormant. Revealing the
-   menu covers the trailing characters in place, so the row never shifts. */
-.documents-tree-list .tree-row {
-  position: relative;
-  --tree-action-overlay-bg: var(--bg);
-}
-.documents-tree-list .tree-row:hover {
-  --tree-action-overlay-bg: color-mix(in srgb, var(--bg) 92%, var(--text));
-}
-.documents-tree-list .tree-row-selected {
-  --tree-action-overlay-bg: color-mix(in srgb, var(--bg) 85%, var(--accent));
-}
-.documents-tree-list .tree-actions-trigger {
-  position: absolute;
-  z-index: 2;
-  right: 4px;
-  pointer-events: none;
-}
-.documents-tree-list .tree-row:hover .tree-actions-trigger,
-.documents-tree-list .tree-row:focus-within .tree-actions-trigger,
-.documents-tree-list .tree-actions-trigger[data-state="open"] {
-  background: var(--tree-action-overlay-bg);
-  box-shadow: -0.45rem 0 0 var(--tree-action-overlay-bg);
-  pointer-events: auto;
-}
-
-.documents-detail {
-  position: relative;
-  overflow: auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
 /* OS file-drop affordance shared by both halves of Documents. The overlay is
    intentionally quiet until a real Files drag crosses the pane, then rests on
    the parchment like a marked receiving sheet rather than a modal wall. */
@@ -2608,17 +2499,11 @@ button.machine-memory-unload-button {
     transition: none;
   }
 }
-.documents-detail .placeholder {
-  color: var(--text-muted);
-  padding: 1rem;
-  font-size: var(--text-md);
-}
 /* Base single-document surface. A standalone document tab mounts this
    directly inside `.app-main`, so fill the host pane's height — flex
    column down to the editor-wrap — and let EditorShell's `height: 100%`
    reach the bottom of the window instead of stopping at a fixed
-   viewport-derived height (which left a gap below the status bar). The
-   split view below layers its own grid sizing on top of these rules. */
+   viewport-derived height (which left a gap below the status bar). */
 .document-detail {
   height: 100%;
   min-height: 0;
@@ -2679,47 +2564,18 @@ button.machine-memory-unload-button {
     align-self: flex-start;
   }
 }
-/* Standalone document tab: TabContent mounts `.document-detail` directly
-   inside `.app-main`, so its `1rem 1.25rem` padding shows as a margin
+/* Standalone document tab: TabContent mounts `.document-detail` in its own
+   keep-alive view, so `.app-main`'s `1rem 1.25rem` padding shows as a margin
    around the editor. Cancel it with a matching negative margin (and grow
    the height back over it) for a full-bleed editor flush to the app
-   frame. Scoped to the direct child so the split view below — where
-   `.document-detail` is nested under `.documents-detail` — is untouched. */
-.app-main > .document-detail,
+   frame. */
 .app-main > .keep-alive-view > .document-detail {
   margin: calc(-1 * var(--app-main-pad-block, 1rem)) calc(-1 * var(--app-main-pad-inline, 1.25rem));
   height: calc(100% + 2 * var(--app-main-pad-block, 1rem));
 }
-.app-main > .document-detail .editor-wrap,
 .app-main > .keep-alive-view > .document-detail .editor-wrap {
   border: none;
   border-radius: 0;
-}
-/* DocumentDetail's editor fills its host pane; inside the split the
-   right pane has its own flex height so override the inner height to
-   fill the pane instead. Also drop the editor-wrap's border — the
-   tree's right border already separates the two columns visually. */
-.documents-detail .document-detail {
-  height: 100%;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-.documents-detail .editor-wrap {
-  height: 100%;
-  flex: 1;
-  min-height: 0;
-  border: none;
-  border-radius: 0;
-}
-.documents-detail .editor-wrap > * {
-  height: 100% !important;
-}
-/* Folder-detail surface (squisq FolderView) fills the right pane the same
-   way the editor does when a folder — rather than a document — is selected. */
-.documents-detail .squisq-folder-view {
-  flex: 1;
-  min-height: 0;
 }
 
 /* Squisq editor chrome is themed in styles/squisq-theme.css — squisq now
@@ -2981,10 +2837,6 @@ button.machine-memory-unload-button {
 /* Split workspaces and pane-based browsers go edge-to-edge with no surrounding
    margin. Each pane owns the breathing room its contents need. Other views
    keep the app-level inset. */
-.app-main:has(> .two-col),
-.app-main:has(> .craftbooks-view),
-.app-main:has(> .handboek-view),
-.app-main:has(> .knowledge-view),
 .app-main:has(> .keep-alive-view[data-shown] > .two-col),
 .app-main:has(> .keep-alive-view[data-shown] > .craftbooks-view),
 .app-main:has(> .keep-alive-view[data-shown] > .handboek-view),
@@ -2995,7 +2847,6 @@ button.machine-memory-unload-button {
 /* Settings owns two independent scroll viewports. Let them reach the frame
    edges so wheel input over the space between them cannot scroll `.app-main`,
    and keep their breathing room inside their own scrollbar gutters. */
-.app-main:has(> .settings-layout),
 .app-main:has(> .keep-alive-view[data-shown] > .settings-layout) {
   overflow: hidden;
   padding: 0;

@@ -8,7 +8,6 @@ const parts = (path: string) => {
   }
   return out;
 };
-export const sep = '/';
 export const isAbsolute = (path: string) => path.startsWith('/');
 export const normalize = (path: string) => (isAbsolute(path) ? '/' : '') + parts(path).join('/');
 export const join = (...segments: string[]) => normalize(segments.filter(Boolean).join('/'));
@@ -24,6 +23,3 @@ export function relative(from: string, to: string): string {
   while (i < a.length && i < b.length && a[i] === b[i]) i++;
   return [...a.slice(i).map(() => '..'), ...b.slice(i)].join('/');
 }
-export const dirname = (path: string) => normalize(path).replace(/\/[^/]*$/, '') || '/';
-export const basename = (path: string) => parts(path).pop() ?? '';
-export default { sep, isAbsolute, normalize, join, resolve, relative, dirname, basename };

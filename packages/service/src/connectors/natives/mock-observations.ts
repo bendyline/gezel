@@ -35,9 +35,6 @@ export interface MockObservationsConfig {
   totalPages?: number;
   /** Days the generated rows span, which is how many partitions appear. */
   days?: number;
-  /** Table slug to write into. */
-  table?: string;
-  seed?: number;
   /** Page index (0-based) that reports a rate limit instead of data. */
   rateLimitAtPage?: number;
   /** Page index that throws on fetch, to exercise cursor discipline. */
@@ -57,9 +54,7 @@ function asCursor(raw: unknown): MockCursor {
 
 class MockObservationsAdapter implements ConnectorAdapter<ConnectorRecord, MockCursor> {
   readonly typeId = MOCK_OBSERVATIONS_ADAPTER_ID;
-  private readonly cfg: Required<
-    Pick<MockObservationsConfig, 'pageRows' | 'totalPages' | 'days' | 'table' | 'seed'>
-  > &
+  private readonly cfg: Required<Pick<MockObservationsConfig, 'pageRows' | 'totalPages' | 'days'>> &
     MockObservationsConfig;
 
   constructor(binding: ConnectorBindingRef) {
@@ -68,8 +63,6 @@ class MockObservationsAdapter implements ConnectorAdapter<ConnectorRecord, MockC
       pageRows: cfg.pageRows ?? 100,
       totalPages: cfg.totalPages ?? 3,
       days: cfg.days ?? 3,
-      table: cfg.table ?? 'requests',
-      seed: cfg.seed ?? 1,
       ...cfg,
     };
   }
@@ -122,14 +115,14 @@ class MockObservationsAdapter implements ConnectorAdapter<ConnectorRecord, MockC
     const rows = synthRequests({
       rows: this.cfg.pageRows,
       // Per-page seed so pages differ but the corpus as a whole is reproducible.
-      seed: this.cfg.seed + page,
+      seed: 1 + page,
       days: this.cfg.days,
     });
     return {
       kind: 'observations',
       batches: [
         {
-          table: this.cfg.table,
+          table: 'requests',
           rows,
           ...(this.cfg.miscountAtPage === page ? { expectedRows: rows.length + 1 } : {}),
         },

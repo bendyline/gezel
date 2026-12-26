@@ -26,13 +26,8 @@ export class MobileQuickJSExecutor extends WebWorkerScriptExecutor {
   }
 }
 
-/** No user source or edited metadata can acquire the immutable standard scope. */
-export async function resolveMobileScript(
-  name: string,
-  scope: string,
-): Promise<PortableScriptDefinition> {
-  if (scope !== 'standard')
-    throw new Error('This device currently runs bundled standard scripts only');
+/** A script bundled with the app; nothing written on the device can replace one. */
+async function resolveMobileScript(name: string): Promise<PortableScriptDefinition> {
   if (!Object.hasOwn(scripts, name)) throw new ScriptNotFoundError(name, 'standard');
   return structuredClone(scripts[name]!);
 }
@@ -49,7 +44,7 @@ export function createMobileScripts(store: PortableStore): PortableScripts {
       // A craftbook step's source is read from the task snapshot here, never supplied by the caller.
       if (context.inlineSource !== undefined)
         throw new Error('This device resolves craftbook scripts from the task snapshot');
-      if (scope === 'standard') return resolveMobileScript(name, scope);
+      if (scope === 'standard') return resolveMobileScript(name);
       let record: Awaited<ReturnType<typeof store.readScriptSource>> = null;
       let sourceCraftbook: PortableScriptDefinition['sourceCraftbook'];
       if (scope === 'craftbook' && context.trigger.kind === 'step') {
@@ -112,7 +107,7 @@ export function createMobileScripts(store: PortableStore): PortableScripts {
     },
     list: listMobileScripts,
     async source(name) {
-      const definition = await resolveMobileScript(name, 'standard');
+      const definition = await resolveMobileScript(name);
       return {
         name,
         source: definition.originalSource ?? definition.source,

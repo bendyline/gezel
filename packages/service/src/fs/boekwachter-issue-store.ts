@@ -213,11 +213,6 @@ export class BoekwachterIssueStore {
             systemEntries.push(entry);
             changed = true;
           }
-          if (record.lastCheckedContentHash !== observation.contentHash) {
-            record.lastCheckedContentHash = observation.contentHash;
-            record.lastCheckedAt = at;
-            changed = true;
-          }
         }
 
         // Earlier leads this review did not repeat word for word, and that

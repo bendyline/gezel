@@ -399,14 +399,11 @@ async function htmlToMarkdown(html: string): Promise<string> {
 }
 
 interface ExtractResult {
-  url: string;
   metadata: PageMetadata;
   method: 'readability' | 'landmark' | 'body' | 'none';
-  hiddenElements: number;
-  images: { key: string; src: string; alt: string }[];
+  images: { key: string; src: string }[];
   links: { href: string; text: string }[];
   mainChars: number;
-  visibleChars: number;
   passwordField: boolean;
   textSample: string;
 }
@@ -534,7 +531,7 @@ async function capture(
       }
 
       // Content images the browser already received.
-      const images: (CapturedFile & { alt: string; src: string })[] = [];
+      const images: CapturedFile[] = [];
       const saved: Record<string, string> = {};
       for (const img of ex.images) {
         if (images.length >= req.maxImages) break;
@@ -552,8 +549,6 @@ async function capture(
           name,
           sha256: sha256(body),
           size: body.length,
-          alt: img.alt,
-          src: img.src,
         });
         saved[img.key] = name;
       }
@@ -620,7 +615,6 @@ async function capture(
         links: ex.links,
         screenshots,
         images,
-        hiddenElements: ex.hiddenElements,
         ...(ex.passwordField ? { passwordField: true } : {}),
         ...(headers.etag ? { etag: headers.etag } : {}),
         ...(headers['last-modified'] ? { lastModified: headers['last-modified'] } : {}),

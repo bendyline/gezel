@@ -203,24 +203,16 @@ type ResponsesStreamEventWithoutSequence = ResponsesStreamEvent extends infer Ev
  */
 export type ResponsesSourceEvent =
   | { type: 'text_delta'; delta: string }
-  | { type: 'tool_arguments_delta'; name: string; delta: string }
-  | { type: 'usage'; usage: Pick<TurnUsage, 'inputTokens' | 'outputTokens' | 'cachedInputTokens'> }
-  | { type: 'complete'; text: string; toolCalls?: ExternalToolCall[]; incomplete?: boolean }
-  | { type: 'error'; message: string; code?: string }
-  | { type: 'cancelled' };
+  | { type: 'tool_arguments_delta'; name: string; delta: string };
 
 export interface ResponsesRequestEcho {
   instructions?: string | null;
-  metadata?: Record<string, string> | null;
   parallelToolCalls?: boolean;
-  previousResponseId?: string | null;
   reasoning?: { effort?: string | null; summary?: string | null } | null;
-  store?: boolean;
   temperature?: number | null;
   toolChoice?: unknown;
   tools?: unknown[];
   topP?: number | null;
-  truncation?: 'auto' | 'disabled';
   maxOutputTokens?: number | null;
 }
 
@@ -386,10 +378,6 @@ export class ResponsesStreamSerializer {
     this.toolCallScreen = options.toolCallScreen;
   }
 
-  get isTerminal(): boolean {
-    return this.terminal;
-  }
-
   /** Emit the canonical opening pair exactly once. */
   start(): ResponsesStreamEvent[] {
     if (this.started) return [];
@@ -411,26 +399,9 @@ export class ResponsesStreamSerializer {
         case 'tool_arguments_delta':
           events.push(...this.pushToolArgumentsDelta(source.name, source.delta));
           break;
-        case 'usage':
-          this.usage = usageFromTurn(source.usage);
-          break;
-        case 'complete':
-          events.push(
-            ...this.complete(source.text, source.toolCalls ?? [], {
-              incomplete: source.incomplete ?? false,
-              includeStart: false,
-            }),
-          );
-          break;
-        case 'error':
-          events.push(...this.fail(source.message, source.code ?? 'server_error', false));
-          break;
-        case 'cancelled':
-          events.push(...this.cancel(false));
-          break;
       }
     } catch (error) {
-      events.push(...this.fail(errorMessage(error), 'server_error', false));
+      events.push(...this.fail(errorMessage(error)));
     }
     return events;
   }
@@ -458,10 +429,10 @@ export class ResponsesStreamSerializer {
   complete(
     text: string,
     toolCalls: ExternalToolCall[] = [],
-    options: { incomplete?: boolean; includeStart?: boolean } = {},
+    options: { incomplete?: boolean } = {},
   ): ResponsesStreamEvent[] {
     if (this.terminal) return [];
-    const events = options.includeStart === false ? [] : this.start();
+    const events = this.start();
     try {
       const calls = this.echo.parallelToolCalls === false ? toolCalls.slice(0, 1) : toolCalls;
       events.push(...this.reconcileToolCalls(calls));
@@ -480,14 +451,14 @@ export class ResponsesStreamSerializer {
         events.push(this.event({ type: 'response.completed', response: this.response() }));
       }
     } catch (error) {
-      events.push(...this.fail(errorMessage(error), 'server_error', false));
+      events.push(...this.fail(errorMessage(error)));
     }
     return events;
   }
 
-  fail(message: string, code = 'server_error', includeStart = true): ResponsesStreamEvent[] {
+  fail(message: string, code = 'server_error'): ResponsesStreamEvent[] {
     if (this.terminal) return [];
-    const events = includeStart ? this.start() : [];
+    const events = this.start();
     this.markActiveIncomplete();
     this.terminal = true;
     this.status = 'failed';
@@ -495,20 +466,6 @@ export class ResponsesStreamSerializer {
     this.responseError = { code, message };
     events.push(
       this.event({ type: 'error', code, message, param: null }),
-      this.event({ type: 'response.failed', response: this.response() }),
-    );
-    return events;
-  }
-
-  cancel(includeStart = true): ResponsesStreamEvent[] {
-    if (this.terminal) return [];
-    const events = includeStart ? this.start() : [];
-    this.markActiveIncomplete();
-    this.terminal = true;
-    this.status = 'cancelled';
-    this.completedAt = this.nowSeconds();
-    events.push(
-      this.event({ type: 'error', code: 'cancelled', message: 'Response cancelled', param: null }),
       this.event({ type: 'response.failed', response: this.response() }),
     );
     return events;
@@ -525,7 +482,7 @@ export class ResponsesStreamSerializer {
       error: this.responseError ? { ...this.responseError } : null,
       incomplete_details: this.incompleteDetails ? { ...this.incompleteDetails } : null,
       instructions: this.echo.instructions ?? null,
-      metadata: this.echo.metadata ? { ...this.echo.metadata } : null,
+      metadata: null,
       model: this.model,
       output: this.output.map(cloneOutputItem),
       output_text: this.output
@@ -534,16 +491,16 @@ export class ResponsesStreamSerializer {
         .map((part) => part.text)
         .join(''),
       parallel_tool_calls: this.echo.parallelToolCalls ?? true,
-      previous_response_id: this.echo.previousResponseId ?? null,
+      previous_response_id: null,
       reasoning: this.echo.reasoning ? { ...this.echo.reasoning } : null,
-      store: this.echo.store ?? false,
+      store: false,
       temperature: this.echo.temperature ?? null,
       text: { format: { type: 'text' } },
       tool_choice: this.echo.toolChoice ?? 'auto',
       tools: this.echo.tools ? [...this.echo.tools] : [],
       top_logprobs: 0,
       top_p: this.echo.topP ?? null,
-      truncation: this.echo.truncation ?? 'disabled',
+      truncation: 'disabled',
       max_output_tokens: this.echo.maxOutputTokens ?? null,
       usage: this.usage
         ? {
@@ -795,15 +752,6 @@ export class ResponsesStreamSerializer {
             }),
           );
         }
-      } else if (!state.rawArguments && finalRaw) {
-        events.push(
-          this.event({
-            type: 'response.function_call_arguments.delta',
-            item_id: state.id,
-            output_index: state.outputIndex,
-            delta: finalRaw,
-          }),
-        );
       }
       if (state.item.type !== 'function_call') return events;
       state.item.arguments = finalRaw;
@@ -1124,16 +1072,5 @@ export async function runResponsesNonStreaming(
   } finally {
     unsubscribeUsage();
   }
-  return serializer.response();
-}
-
-/** Serialize an already-materialized source-event sequence for tests/embedders. */
-export function serializeNonStreamingResponse(
-  sourceEvents: Iterable<ResponsesSourceEvent>,
-  options: ResponsesSerializerOptions,
-): ResponsesResponse {
-  const serializer = new ResponsesStreamSerializer(options);
-  for (const event of sourceEvents) serializer.push(event);
-  if (!serializer.isTerminal) serializer.complete('');
   return serializer.response();
 }

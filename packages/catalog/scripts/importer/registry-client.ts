@@ -6,12 +6,8 @@ import type {
 } from './types.js';
 
 const REGISTRY_BASE = 'https://registry.modelcontextprotocol.io';
-
-export interface RegistryClientOptions {
-  baseUrl?: string;
-  /** Page size; upstream caps at 100. */
-  pageSize?: number;
-}
+/** The most the registry returns per page. */
+const PAGE_SIZE = 100;
 
 export interface ListPageOptions {
   cursor?: string;
@@ -34,14 +30,6 @@ export interface ListPageOptions {
 }
 
 export class RegistryClient {
-  private readonly baseUrl: string;
-  private readonly pageSize: number;
-
-  constructor(options: RegistryClientOptions = {}) {
-    this.baseUrl = (options.baseUrl ?? REGISTRY_BASE).replace(/\/+$/, '');
-    this.pageSize = Math.min(100, Math.max(1, options.pageSize ?? 100));
-  }
-
   /**
    * Async iterator over every server entry. Stops when the upstream
    * stops returning a `nextCursor`. Yields entries with their
@@ -66,8 +54,8 @@ export class RegistryClient {
   }
 
   async listPage(opts: ListPageOptions = {}): Promise<RegistryListResponse> {
-    const url = new URL('/v0/servers', this.baseUrl);
-    url.searchParams.set('limit', String(this.pageSize));
+    const url = new URL('/v0/servers', REGISTRY_BASE);
+    url.searchParams.set('limit', String(PAGE_SIZE));
     if (opts.cursor) url.searchParams.set('cursor', opts.cursor);
     if (opts.updatedSince) url.searchParams.set('updated_since', opts.updatedSince);
     if (opts.version) url.searchParams.set('version', opts.version);
@@ -93,7 +81,7 @@ export class RegistryClient {
    * `isLatest: true` (or the first when no flag is set).
    */
   async getByName(name: string): Promise<NormalizedRegistryServer | null> {
-    const url = new URL(`/v0/servers/${encodeURIComponent(name)}/versions`, this.baseUrl);
+    const url = new URL(`/v0/servers/${encodeURIComponent(name)}/versions`, REGISTRY_BASE);
     const res = await fetchWithRetry(url.toString());
     if (res.status === 404) return null;
     if (!res.ok) {

@@ -2386,30 +2386,26 @@ export class ConnectorManager {
   }
 
   /**
-   * Sync every binding the background loop may sync on a project (drives the
-   * sync manager). Without a policy, every enabled binding — the historical
-   * behavior callers outside the loop rely on.
+   * Sync the bindings the background loop may sync on a project (drives the
+   * sync manager).
    */
   async syncProject(
     project: ProjectDetail,
-    opts?: {
-      policy?: Pick<ResolvedSecurityPolicy, 'allowConnectorData' | 'allowExternalServices'>;
+    opts: {
+      policy: Pick<ResolvedSecurityPolicy, 'allowConnectorData' | 'allowExternalServices'>;
       /** Sync only these bindings (the loop names the ones that are due). */
       bindingIds?: readonly string[];
     },
   ): Promise<BindingSyncResult[]> {
     return this.withLock(project.id, async () => {
       let current = await this.reread(project);
-      const eligible = opts?.policy
-        ? new Set((await this.backgroundBindings(current, opts.policy)).map((b) => b.id))
-        : null;
-      const named = opts?.bindingIds ? new Set(opts.bindingIds) : null;
+      const eligible = new Set(
+        (await this.backgroundBindings(current, opts.policy)).map((b) => b.id),
+      );
+      const named = opts.bindingIds ? new Set(opts.bindingIds) : null;
       const results: BindingSyncResult[] = [];
       for (const binding of current.connectors ?? []) {
-        if (binding.disabled) continue;
-        // Device bindings are kept running by the live host, never synced.
-        if (binding.driver === 'device') continue;
-        if (eligible && !eligible.has(binding.id)) continue;
+        if (!eligible.has(binding.id)) continue;
         if (named && !named.has(binding.id)) continue;
         // Rate-limit backoff applies to the autonomous loop; a user-initiated
         // syncBinding deliberately bypasses it.

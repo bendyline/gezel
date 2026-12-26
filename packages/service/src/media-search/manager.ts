@@ -32,7 +32,6 @@ function disabledByEnv(): boolean {
  */
 export class MediaSearchManager {
   private job: {
-    parts: MediaModelPart[];
     bytesDone: number;
     bytesTotal: number;
     error?: string;
@@ -111,7 +110,7 @@ export class MediaSearchManager {
       return { started: false, reason: 'app network access is off in Security settings' };
     }
     const missing = wanted.filter((p) => !have.has(p));
-    this.job = { parts: missing, bytesDone: 0, bytesTotal: mediaModelBytes(missing) };
+    this.job = { bytesDone: 0, bytesTotal: mediaModelBytes(missing) };
     void (async () => {
       const opts = this.opts.fetchImpl ? { fetchImpl: this.opts.fetchImpl } : {};
       for await (const event of installMediaModel(this.cacheDir(), wanted, opts)) {

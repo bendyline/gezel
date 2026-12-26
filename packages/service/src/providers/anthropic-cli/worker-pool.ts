@@ -15,7 +15,7 @@ const log = createLogger('anthropic-cli');
  */
 export type ClaudeWorkerSpec = Omit<
   ClaudeWorkerOpts,
-  'idleTimeoutMs' | 'onIdleEvict' | 'onCrash' | 'spawnImpl' | 'now'
+  'idleTimeoutMs' | 'onIdleEvict' | 'onCrash' | 'spawnImpl'
 >;
 
 export type WorkerFactory = (opts: ClaudeWorkerOpts) => ClaudeWorker;

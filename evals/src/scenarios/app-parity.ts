@@ -46,7 +46,6 @@ export interface ParityCase {
   check: (docs: Docs, before: Docs) => ParityVerdict;
   /** For a question: grade the crew lead's reply once the files pass. */
   reply?: (text: string) => ParityVerdict;
-  timeoutMs?: number;
 }
 
 const PANTRY_SAMPLE = [
@@ -286,7 +285,7 @@ function parityScenario(c: ParityCase): EvalScenario {
     id: `app-parity-${c.id}`,
     description: `Demo parity for ${c.typeId}: ${c.message ? `"${c.message}"` : 'a page action whose reaction must answer'}`,
     prompt: `The "${name}" project is being exercised; no action needed.`,
-    timeoutMs: c.timeoutMs ?? 8 * 60_000,
+    timeoutMs: 8 * 60_000,
     skipInitialPrompt: true,
     // The harness's generic write_file kick misdirects a typed app's lead,
     // whose deliverable is a tool call, not a file (as for first projects).

@@ -76,23 +76,6 @@ const ALLOWED = new Set([
  * what the license is, we accepted it.
  */
 const KNOWN_UNKNOWN = {
-  '@github/copilot':
-    'PROPRIETARY — "GitHub Copilot CLI License" (see LICENSE.md in the package). ' +
-    'Permitted for redistribution only as part of an application or service with ' +
-    'material functionality beyond the Software itself (Gezel qualifies); modification ' +
-    'and standalone distribution are not permitted. NOTICE.md carries the attribution ' +
-    'notice the license requires. Ship-time checklist: do NOT vendor this package into ' +
-    'a standalone distribution, and do NOT modify its binaries.',
-  '@github/copilot-darwin-arm64':
-    'macOS/arm64 prebuilt binary for @github/copilot — same proprietary license as the parent package.',
-  '@github/copilot-darwin-x64':
-    'macOS/x64 prebuilt binary for @github/copilot — same proprietary license as the parent package.',
-  '@github/copilot-linux-arm64':
-    'Linux/arm64 prebuilt binary for @github/copilot — same proprietary license as the parent package.',
-  '@github/copilot-linux-x64':
-    'Linux/x64 prebuilt binary for @github/copilot — same proprietary license as the parent package.',
-  '@github/copilot-win32-x64':
-    'Windows/x64 prebuilt binary for @github/copilot — same proprietary license as the parent package.',
   flatbuffers:
     'Apache-2.0 per https://github.com/google/flatbuffers/blob/master/LICENSE. ' +
     'The npm package uses a non-SPDX `licenses: [{type: "Apache-2.0", ...}]` shape which ' +

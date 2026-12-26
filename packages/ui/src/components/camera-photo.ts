@@ -85,14 +85,10 @@ export function photoFileName(at: Date = new Date()): string {
   )}${pad(at.getMinutes())}${pad(at.getSeconds())}.jpg`;
 }
 
-export function fitWithin(
-  width: number,
-  height: number,
-  maxEdge: number = CAMERA_PHOTO_MAX_EDGE,
-): { width: number; height: number } {
+export function fitWithin(width: number, height: number): { width: number; height: number } {
   const longest = Math.max(width, height);
-  if (longest <= maxEdge) return { width, height };
-  const scale = maxEdge / longest;
+  if (longest <= CAMERA_PHOTO_MAX_EDGE) return { width, height };
+  const scale = CAMERA_PHOTO_MAX_EDGE / longest;
   return {
     width: Math.max(1, Math.round(width * scale)),
     height: Math.max(1, Math.round(height * scale)),

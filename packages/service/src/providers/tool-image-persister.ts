@@ -123,6 +123,3 @@ function extensionForMime(mime: string): string {
       return '.bin';
   }
 }
-
-// Internals exported for tests.
-export const __testables = { sessionSubfolder, slugifyTitle, formatTimestampForFolder };

@@ -1,8 +1,4 @@
 import { createLogger } from '@bendyline/gezel';
-import {
-  EXTERNAL_PROJECT_HEADER,
-  EXTERNAL_WORKING_DIRECTORY_HEADER,
-} from '@bendyline/gezel-inference/internal/http/external-conversation-headers';
 import { v1ChatRoutes } from '@bendyline/gezel-inference/internal/http/routes/v1-chat';
 import { v1ModelsRoutes } from '@bendyline/gezel-inference/internal/http/routes/v1-models';
 import { Hono } from 'hono';
@@ -16,7 +12,6 @@ import {
   localBridgeHardening,
   mountAuthenticatedRoute,
 } from './local-bridge.js';
-import { openAiErrorEnvelope } from './openai-compat/error-envelope.js';
 import { opaqueServerErrors } from './server.js';
 
 /** Header used to identify an existing bridge during a port-conflict probe. */
@@ -73,8 +68,6 @@ export function buildPiBridgeApp(ctx: ServiceContext, opts: PiBridgeAppOptions =
           'session_id',
           'x-session-id',
         ],
-        workingDirectoryHeader: EXTERNAL_WORKING_DIRECTORY_HEADER,
-        projectHeader: EXTERNAL_PROJECT_HEADER,
       },
     }),
   );

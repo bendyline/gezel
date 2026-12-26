@@ -26,7 +26,6 @@ import {
   MANAGED_WORKSPACE_WRITE_SETTING_LABEL,
   folderKindOf,
   getProjectType,
-  isConnectorBookkeepingPath,
   isConnectorCorpusPath,
   isSharedLibraryProject,
   listProjectTypes,
@@ -55,21 +54,13 @@ import {
   useState,
 } from 'react';
 import { api } from '../api.js';
-import { AreaIcon } from '../components/AreaIcon.js';
 import { AutosaveStatus } from '../components/AutosaveStatus.js';
 import { ConfirmDialog } from '../components/ConfirmDialog.js';
 import { ExportToolbarControls } from '../components/DocumentExport/index.js';
 import { DocumentNarration } from '../components/DocumentNarration.js';
 import { EmptyPlace } from '../components/EmptyPlace.js';
 import { FileAboutLine } from '../components/FileAboutLine.js';
-import { FileFlatList } from '../components/FileFlatList.js';
-import {
-  type FileEntry,
-  FileTree,
-  type FileTreeAction,
-  defaultIconFor,
-} from '../components/FileTree.js';
-import { FileHiddenKey, FileViewModeKeys } from '../components/FileViewModeKeys.js';
+import type { FileEntry } from '../components/FileTree.js';
 import { FindSimilarImages } from '../components/FindSimilarImages.js';
 import { GezelPicker } from '../components/GezelPicker.js';
 import { HtmlPreviewFrame, type HtmlPreviewLogEntry } from '../components/HtmlPreviewFrame.js';
@@ -85,7 +76,6 @@ import { ProjectOutputPane } from '../components/ProjectOutputPane.js';
 import { ProjectPanePlaceholder } from '../components/ProjectPanePlaceholder.js';
 import { ProjectPropertiesEditor } from '../components/ProjectPropertiesEditor.js';
 import { type ProjectSectionTab, ProjectSectionTabs } from '../components/ProjectSectionTabs.js';
-import { SectionIcon } from '../components/SectionIcon.js';
 import {
   SettingCheck,
   SettingField,
@@ -104,7 +94,6 @@ import {
   createVersionCompatibleContentContainer,
   deriveContainerScope,
   documentVersionBasename,
-  isOutsideInInternalPath,
   relativePath,
   renderOutsideInDocument,
   resolveOutsideInLayout,
@@ -124,42 +113,23 @@ import {
 import { WorkspaceIssueFixDialog } from '../components/WorkspaceIssueFixDialog.js';
 import { queueComposerPrefill } from '../components/composer-prefill.js';
 import { useDiffpackCount } from '../components/diffpacks/useDiffpacks.js';
-import { documentLabel } from '../components/document-label.js';
 import {
-  type FileBrowserCustomList,
   FileBrowserPane,
-  type FileRoot,
   MEDIA_IMAGE,
   NON_TEXT_CONTENT,
   NonTextFilePreview,
-  combinedFileSource,
-  documentsFileSource,
   mediaSentinel,
-  projectFileSource,
-  resolveRootedPath,
-  rootedEntries,
-  rootedPath,
-  useFileMutations,
 } from '../components/file-browser/index.js';
 import {
   type BoekwachterIssuePatch,
   announceBoekwachterIssuesChanged,
   sendIssuePatch,
 } from '../components/file-inspector/tracked-issues.js';
-import { openInFileManagerLabel } from '../components/file-manager-label.js';
 import {
-  ARTIFACT_VIEW_MODES,
   type FileViewMode,
-  WORKSPACE_VIEW_MODES,
-  aggregateIssuesByFile,
   coerceFileViewMode,
-  compareFilesByMtimeDesc,
-  describeSeverities,
-  fileEntryFromPath,
   fileHiddenStorageKey,
   fileViewStorageKey,
-  formatRelativeFileTime,
-  sortAggregates,
 } from '../components/file-view-modes.js';
 import { markdownEquivalent } from '../components/markdown-baseline.js';
 import { navigateToTab, openUpdates } from '../components/nav-actions.js';
@@ -266,11 +236,6 @@ function isHtml(name: string): boolean {
 
 function isMarkdown(name: string): boolean {
   return /\.(md|markdown|mdx)$/i.test(name);
-}
-
-function parentDir(path: string): string {
-  const slash = path.lastIndexOf('/');
-  return slash === -1 ? '' : path.slice(0, slash);
 }
 
 function basenameOf(path: string): string {
@@ -3834,7 +3799,6 @@ function ProjectFileEditor({
         ? createDocumentLinkProvider({
             client: api,
             currentDocumentPath: file.path,
-            source: 'project-artifacts',
             projectId,
           })
         : null,

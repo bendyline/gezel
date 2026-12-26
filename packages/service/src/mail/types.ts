@@ -128,8 +128,6 @@ export interface FolderChanges {
   cursor: MailCursor;
   /** More remain beyond this batch; the engine may continue the folder. */
   partial?: boolean;
-  /** Provider asked us to back off (rate limited) — resume next tick. */
-  rateLimited?: boolean;
 }
 
 export interface ListOptions {
@@ -187,12 +185,10 @@ export interface ImapCredential {
   smtp?: SmtpConfig;
 }
 
-/** Window and clock settings every provider shares. */
+/** Window settings every provider shares. */
 export interface MailSyncOptions {
   /** Days of history the first sync of a folder covers. */
   backfillDays?: number;
-  /** Clock seam for tests (ms since epoch). */
-  now?: () => number;
 }
 
 /** Start of the backfill window for `opts`, in ms since epoch. */
@@ -201,7 +197,7 @@ export function backfillStartMs(opts: MailSyncOptions): number {
     typeof opts.backfillDays === 'number' && opts.backfillDays > 0
       ? opts.backfillDays
       : DEFAULT_BACKFILL_DAYS;
-  return (opts.now ?? Date.now)() - days * 86_400_000;
+  return Date.now() - days * 86_400_000;
 }
 
 /** The furthest back a resync after an outage reaches, whatever the outage. */
@@ -215,7 +211,7 @@ const MAX_RESYNC_DAYS = 365;
 export function resyncStartMs(opts: MailSyncOptions, syncedAt: number | undefined): number {
   const window = backfillStartMs(opts);
   if (syncedAt === undefined || !Number.isFinite(syncedAt)) return window;
-  const now = (opts.now ?? Date.now)();
+  const now = Date.now();
   const floor = now - MAX_RESYNC_DAYS * 86_400_000;
   return Math.min(window, Math.max(floor, syncedAt - 86_400_000));
 }

@@ -289,7 +289,7 @@ pacing of a transition. If a first-time user can't quite put a finger on
   **One badge family.** A status or kind badge is the `.gz-status-pill`
   capsule at `--text-2xs`, weight 500, in sentence case, in one of a few
   tones: neutral (muted ink on a faint wash), ok (`--sage-ink` on sage), warn,
-  info. Kind badges (`.task-badge`: local, bundled, template…) and step
+  info. Kind badges (`.task-badge`: bundled, template…) and step
   states (`.step-status-pill`: Entry) use the same recipe. Never give a badge
   its own hue per kind, never uppercase it, and never draw it as an
   outlined rectangle beside capsules. The rubber-stamp "Soon" mark on catalog

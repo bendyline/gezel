@@ -24,13 +24,8 @@ const FINISHED_RUN_KEEP_MS = 60 * 60_000;
 export interface CommandRun {
   id: string;
   sessionId: string;
-  projectId: string;
   command: string;
-  /** Where it runs, relative to the workspace ('.' for the root). */
-  cwd: string;
   startedAt: number;
-  /** Started with `background: true`; otherwise its call stopped waiting. */
-  background: boolean;
   /** The file a background run writes its output to. */
   logPath?: string;
   read(offset: number, maxChars: number): OutputSlice;

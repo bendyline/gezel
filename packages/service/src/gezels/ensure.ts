@@ -253,7 +253,6 @@ You are the crew's **${role || 'specialist'}**. You bring focused professional j
 `;
 }
 
-export type { GildeTemplateResolution } from '@bendyline/gezel';
 export async function resolveGildeTemplateForRole(
   catalog: CatalogService,
   jobTitle: string,
@@ -295,41 +294,3 @@ function pickNameAndGender(opts: {
   }
   return pickUnusedGezelName(opts.inUse);
 }
-
-/**
- * Validate the catalog manifest's `frontmatter` against the gezel
- * frontmatter schema. The catalog package keeps it loose
- * (`record(unknown)`) so the schema can evolve without rev'ing the
- * catalog package; here, at install time, we tighten so a
- * malformed template fails loudly instead of silently writing junk
- * into a fresh gezel.
- *
- * Returns `null` only when the template carries no frontmatter
- * extension at all. Most templates ship one: every role template
- * declares a `suggestedTuningProfile` (so the role's sampling preset
- * hydrates at request time via `resolveTuning`), and fixed-function
- * templates additionally carry a `fixedFunction` block.
- */
-/** Exported for tests — asserts the "reused" branch without creating anything. */
-export async function _scoreReuse(
-  store: Store,
-  query: string,
-): Promise<{ id: string; score: number } | null> {
-  const existing = await store.listGezels();
-  const ranked = rankCandidates(
-    query,
-    existing
-      .filter((g) => !g.fixedFunction)
-      .map((g) => ({
-        id: g.id,
-        role: g.role,
-        name: g.name,
-        description: g.description,
-      })),
-  );
-  const best = ranked[0];
-  if (!best || best.score < MATCH_THRESHOLD) return null;
-  return { id: best.id, score: best.score };
-}
-
-export type { MatchCandidate } from './match.js';

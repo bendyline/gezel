@@ -752,14 +752,13 @@ describe('llama.cpp JSON Schema compatibility', () => {
         function: { parameters?: { properties?: { uri?: { pattern?: string } } } };
       }>;
     }> = [];
-    let rejectNext = true;
     globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       bodies.push(JSON.parse(String(init?.body ?? '{}')) as (typeof bodies)[number]);
       // Reject only a payload that still carries pattern constraints —
       // exactly what the engine's converter chokes on.
       const carriesPattern =
         bodies.at(-1)?.tools?.[0]?.function.parameters?.properties?.uri?.pattern !== undefined;
-      if (rejectNext && carriesPattern) {
+      if (carriesPattern) {
         return new Response(
           JSON.stringify({
             error: {
@@ -798,7 +797,6 @@ describe('llama.cpp JSON Schema compatibility', () => {
 
     // A brand-new session on the same provider must not re-pay that.
     bodies.length = 0;
-    rejectNext = true;
     const second = await provider.createSession({
       systemMessage: 'sys',
       model: 'qwen',
@@ -4197,38 +4195,31 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
           '[DONE]',
         ]);
       }
-      if (requestCount === 3) {
-        expect(body.messages.at(-1)?.role).toBe('user');
-        expect(body.messages.at(-1)?.content).toContain('no workspace file changed');
-        expect(body.messages.at(-1)?.content).toContain('one more targeted read');
-        return sseResponse([
-          {
-            choices: [
-              {
-                index: 0,
-                delta: {
-                  tool_calls: [
-                    {
-                      index: 0,
-                      id: 'call_write',
-                      type: 'function',
-                      function: {
-                        name: 'write_file',
-                        arguments: '{"path":"src/app.js","content":"renderBoard();"}',
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-          { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-          '[DONE]',
-        ]);
-      }
+      expect(body.messages.at(-1)?.role).toBe('user');
+      expect(body.messages.at(-1)?.content).toContain('no workspace file changed');
+      expect(body.messages.at(-1)?.content).toContain('one more targeted read');
       return sseResponse([
-        { choices: [{ index: 0, delta: { content: 'patched src/app.js' } }] },
-        { choices: [{ index: 0, finish_reason: 'stop' }] },
+        {
+          choices: [
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_write',
+                    type: 'function',
+                    function: {
+                      name: 'write_file',
+                      arguments: '{"path":"src/app.js","content":"renderBoard();"}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
         '[DONE]',
       ]);
     }) as typeof fetch;
@@ -4350,37 +4341,30 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
           '[DONE]',
         ]);
       }
-      if (requestCount === 4) {
-        expect(body.messages.at(-1)?.role).toBe('tool');
-        return sseResponse([
-          {
-            choices: [
-              {
-                index: 0,
-                delta: {
-                  tool_calls: [
-                    {
-                      index: 0,
-                      id: 'call_write',
-                      type: 'function',
-                      function: {
-                        name: 'write_file',
-                        arguments:
-                          '{"path":"src/state.js","content":"export function loadState(){ return seedTasks(); }"}',
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-          { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-          '[DONE]',
-        ]);
-      }
+      expect(body.messages.at(-1)?.role).toBe('tool');
       return sseResponse([
-        { choices: [{ index: 0, delta: { content: 'patched src/state.js' } }] },
-        { choices: [{ index: 0, finish_reason: 'stop' }] },
+        {
+          choices: [
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_write',
+                    type: 'function',
+                    function: {
+                      name: 'write_file',
+                      arguments:
+                        '{"path":"src/state.js","content":"export function loadState(){ return seedTasks(); }"}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
         '[DONE]',
       ]);
     }) as typeof fetch;
@@ -6698,47 +6682,18 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
           '[DONE]',
         ]);
       }
-      if (requestCount === 2) {
-        expect(body.tools?.map((entry) => entry.function.name)).toEqual(['write_file']);
-        return await new Promise<Response>((_resolve, reject) => {
-          const signal = init?.signal as AbortSignal | undefined;
-          signal?.addEventListener(
-            'abort',
-            () => {
-              fetchAborted = true;
-              reject(new DOMException('aborted', 'AbortError'));
-            },
-            { once: true },
-          );
-        });
-      }
-      expect(JSON.stringify(body.messages)).toContain('no output file was written');
       expect(body.tools?.map((entry) => entry.function.name)).toEqual(['write_file']);
-      expect(body.tool_choice).toBe('required');
-      return sseResponse([
-        {
-          choices: [
-            {
-              index: 0,
-              delta: {
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: 'call_write',
-                    type: 'function',
-                    function: {
-                      name: 'write_file',
-                      arguments: '{"path":"out/summary.md","content":"# Summary\\n"}',
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-        '[DONE]',
-      ]);
+      return await new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal as AbortSignal | undefined;
+        signal?.addEventListener(
+          'abort',
+          () => {
+            fetchAborted = true;
+            reject(new DOMException('aborted', 'AbortError'));
+          },
+          { once: true },
+        );
+      });
     }) as typeof fetch;
 
     const provider = new ExternalLlamaServer({
@@ -6900,7 +6855,6 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
       tools?: Array<{ function: { name: string } }>;
       tool_choice?: unknown;
     }> = [];
-    let requestCount = 0;
     let fetchAborted = false;
     let wroteFile = false;
     globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -6910,47 +6864,19 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
         tool_choice?: unknown;
       };
       bodies.push(body);
-      requestCount += 1;
       expect(body.tools?.map((entry) => entry.function.name)).toEqual(['write_file']);
       expect(body.tool_choice).toBe('required');
-      if (requestCount === 1) {
-        return await new Promise<Response>((_resolve, reject) => {
-          const signal = init?.signal as AbortSignal | undefined;
-          signal?.addEventListener(
-            'abort',
-            () => {
-              fetchAborted = true;
-              reject(new DOMException('aborted', 'AbortError'));
-            },
-            { once: true },
-          );
-        });
-      }
-      expect(JSON.stringify(body.messages)).toContain('produced no `write_file` tool call');
-      return sseResponse([
-        {
-          choices: [
-            {
-              index: 0,
-              delta: {
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: 'call_write',
-                    type: 'function',
-                    function: {
-                      name: 'write_file',
-                      arguments: '{"path":"out/customers.json","content":"[]\\n"}',
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-        '[DONE]',
-      ]);
+      return await new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal as AbortSignal | undefined;
+        signal?.addEventListener(
+          'abort',
+          () => {
+            fetchAborted = true;
+            reject(new DOMException('aborted', 'AbortError'));
+          },
+          { once: true },
+        );
+      });
     }) as typeof fetch;
 
     const provider = new ExternalLlamaServer({
@@ -7083,7 +7009,6 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
       tools?: Array<{ function: { name: string } }>;
       tool_choice?: unknown;
     }> = [];
-    let requestCount = 0;
     let fetchAborted = false;
     let wroteFile = false;
     globalThis.fetch = (async (_input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -7093,78 +7018,50 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
         tool_choice?: unknown;
       };
       bodies.push(body);
-      requestCount += 1;
       expect(body.tools?.map((entry) => entry.function.name)).toEqual(['write_file']);
       expect(body.tool_choice).toBe('required');
-      if (requestCount === 1) {
-        return await new Promise<Response>((resolve, reject) => {
-          const signal = init?.signal as AbortSignal | undefined;
-          const timer = setTimeout(
-            () =>
-              resolve(
-                sseResponse([
-                  {
-                    choices: [
-                      {
-                        index: 0,
-                        delta: {
-                          tool_calls: [
-                            {
-                              index: 0,
-                              id: 'call_write_after_prefill',
-                              type: 'function',
-                              function: {
-                                name: 'write_file',
-                                arguments: '{"path":"out/customers.json","content":"[]\\n"}',
-                              },
+      return await new Promise<Response>((resolve, reject) => {
+        const signal = init?.signal as AbortSignal | undefined;
+        const timer = setTimeout(
+          () =>
+            resolve(
+              sseResponse([
+                {
+                  choices: [
+                    {
+                      index: 0,
+                      delta: {
+                        tool_calls: [
+                          {
+                            index: 0,
+                            id: 'call_write_after_prefill',
+                            type: 'function',
+                            function: {
+                              name: 'write_file',
+                              arguments: '{"path":"out/customers.json","content":"[]\\n"}',
                             },
-                          ],
-                        },
+                          },
+                        ],
                       },
-                    ],
-                  },
-                  { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-                  '[DONE]',
-                ]),
-              ),
-            50,
-          );
-          signal?.addEventListener(
-            'abort',
-            () => {
-              clearTimeout(timer);
-              fetchAborted = true;
-              reject(new DOMException('aborted', 'AbortError'));
-            },
-            { once: true },
-          );
-        });
-      }
-      expect(JSON.stringify(body.messages)).toContain('produced no `write_file` tool call');
-      return sseResponse([
-        {
-          choices: [
-            {
-              index: 0,
-              delta: {
-                tool_calls: [
-                  {
-                    index: 0,
-                    id: 'call_write',
-                    type: 'function',
-                    function: {
-                      name: 'write_file',
-                      arguments: '{"path":"out/customers.json","content":"[]\\n"}',
                     },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-        '[DONE]',
-      ]);
+                  ],
+                },
+                { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
+                '[DONE]',
+              ]),
+            ),
+          50,
+        );
+        signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            fetchAborted = true;
+            reject(new DOMException('aborted', 'AbortError'));
+          },
+          { once: true },
+        );
+      });
     }) as typeof fetch;
 
     const provider = new ExternalLlamaServer({
@@ -8846,39 +8743,32 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
           headers: { 'Content-Type': 'text/event-stream' },
         });
       }
-      if (requestCount === 2) {
-        expect(body.messages.at(-1)?.role).toBe('user');
-        expect(body.messages.at(-1)?.content).toContain(
-          'repair turn ended without changing any workspace file',
-        );
-        return sseResponse([
-          {
-            choices: [
-              {
-                index: 0,
-                delta: {
-                  tool_calls: [
-                    {
-                      index: 0,
-                      id: 'call_write',
-                      type: 'function',
-                      function: {
-                        name: 'write_file',
-                        arguments: '{"path":"index.html","content":"<!doctype html>"}',
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-          { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
-          '[DONE]',
-        ]);
-      }
+      expect(body.messages.at(-1)?.role).toBe('user');
+      expect(body.messages.at(-1)?.content).toContain(
+        'repair turn ended without changing any workspace file',
+      );
       return sseResponse([
-        { choices: [{ index: 0, delta: { content: 'patched index.html' } }] },
-        { choices: [{ index: 0, finish_reason: 'stop' }] },
+        {
+          choices: [
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_write',
+                    type: 'function',
+                    function: {
+                      name: 'write_file',
+                      arguments: '{"path":"index.html","content":"<!doctype html>"}',
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        { choices: [{ index: 0, finish_reason: 'tool_calls' }] },
         '[DONE]',
       ]);
     }) as typeof fetch;

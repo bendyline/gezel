@@ -70,20 +70,6 @@ import type { QuotaReserveHold } from './night-quota-gate.js';
 
 const log = createLogger('tasks');
 
-/**
- * Why a queued handoff didn't move on the last pass.
- *
- * `'night-shift'` is the one that is NOT a backlog: the work is parked
- * until tonight's window by design, so the UI files it under scheduled
- * work rather than counting it as something the user is waiting on.
- *
- * `'engagement-paused'` is the milder sibling of `'engagement-off'`:
- * the AI is still answering the user, it just isn't allowed to start
- * turns on its own. Split from `'engagement-off'` so the UI can name
- * the setting the user actually chose.
- */
-export type { TaskHandoffHoldReason };
-
 export interface PendingHandoff {
   /** `{projectId}/{num}` ref of the task. */
   taskRef: string;
@@ -195,9 +181,10 @@ export interface TaskRunnerDispatcher {
      * marks its turns ambient so they wait for the configured quiet window.
      */
     lane?: 'interactive' | 'background';
-    /** Ambient handoff (night shift) — see `EnqueueRequest.ambient`. */
-    ambient?: boolean;
-    /** Apply the install's Night Shift provider/model defaults. */
+    /**
+     * Apply the install's Night Shift provider/model defaults, and hold the
+     * turn for the quiet window (see `EnqueueRequest.ambient`).
+     */
     nightShift?: boolean;
     /**
      * Effective capability floor of a light step (see
@@ -1278,7 +1265,6 @@ export class TaskRunner {
             ? { roleBasedNameOnlyMode: task.roleBasedNameOnlyMode }
             : {}),
           lane,
-          ...(isNight ? { ambient: true } : {}),
           ...(isNight ? { nightShift: true } : {}),
           ...(lightWork ? { lightWork: true, bookCatalogId: mainBookSource(task).catalogId } : {}),
           ...(floor ? { capabilityFloor: floor } : {}),

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createWriteStream } from 'node:fs';
 import { mkdir, open, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { type Readable, Transform } from 'node:stream';
@@ -27,7 +27,6 @@ import type { MlxModelManager } from '../providers/mlx/models.js';
 import { reviewedModelCodeHashes } from '../providers/mlx/vetted-code.js';
 import { sha256File } from '../utils/sha256-file.js';
 import { type ModelBundleSource, safeBundleModelPath } from './bundle-storage.js';
-import { MODEL_HASH_READ_BUFFER_BYTES } from './storage-roots.js';
 
 const MAX_ARCHIVE_BYTES = 2 * 1024 ** 4; // 2 TiB compressed upload ceiling.
 const MAX_ENTRIES = 16_384;
@@ -70,11 +69,6 @@ interface BundleOwner {
   }): Promise<void>;
   /** llama.cpp only: restore the catalog entry of a model added from Hugging Face. */
   prepareImportedModel?(manifest: ChatModelManifest): Promise<void>;
-}
-
-interface ScannedEntry {
-  entry: yauzl.Entry;
-  name: string;
 }
 
 interface StoredReview extends GezmodelImportReview {
@@ -289,14 +283,12 @@ export class GezmodelManager {
       const entries = await inspectArchive(archivePath, opts.signal);
       const root = entries.get('manifest.json');
       if (!root) throw new Error('not a .gezmodel bundle: root manifest.json is missing');
-      if (root.entry.uncompressedSize > MAX_MANIFEST_BYTES) {
+      if (root.uncompressedSize > MAX_MANIFEST_BYTES) {
         throw new Error('bundle manifest is too large');
       }
       const manifest = GezmodelBundleManifestSchema.parse(
         JSON.parse(
-          (await readZipEntry(archivePath, root.entry, MAX_MANIFEST_BYTES, opts.signal)).toString(
-            'utf8',
-          ),
+          (await readZipEntry(archivePath, root, MAX_MANIFEST_BYTES, opts.signal)).toString('utf8'),
         ),
       );
       validateEntryTable(manifest, entries);
@@ -455,7 +447,7 @@ function portableFilename(id: string): string {
   return id.replace(/[^a-z0-9._-]+/gi, '-').replace(/^[.-]+/, '') || 'model';
 }
 
-function inspectArchive(path: string, signal?: AbortSignal): Promise<Map<string, ScannedEntry>> {
+function inspectArchive(path: string, signal?: AbortSignal): Promise<Map<string, yauzl.Entry>> {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted();
     yauzl.open(
@@ -466,7 +458,7 @@ function inspectArchive(path: string, signal?: AbortSignal): Promise<Map<string,
           reject(new Error(`not a readable ZIP archive: ${err?.message ?? 'unknown error'}`));
           return;
         }
-        const entries = new Map<string, ScannedEntry>();
+        const entries = new Map<string, yauzl.Entry>();
         const portableNames = new Set<string>();
         let totalCompressed = 0;
         let totalUncompressed = 0;
@@ -511,7 +503,7 @@ function inspectArchive(path: string, signal?: AbortSignal): Promise<Map<string,
             if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES) {
               throw new Error('archive expands beyond the 2 TiB total limit');
             }
-            entries.set(name, { entry, name });
+            entries.set(name, entry);
             zip.readEntry();
           } catch (error) {
             fail(error instanceof Error ? error : new Error(String(error)));
@@ -599,7 +591,7 @@ function readZipEntry(
 
 function validateEntryTable(
   manifest: GezmodelBundleManifest,
-  entries: Map<string, ScannedEntry>,
+  entries: Map<string, yauzl.Entry>,
 ): void {
   const declared = new Map(manifest.files.map((file) => [file.path, file]));
   if (declared.size !== manifest.files.length)
@@ -629,7 +621,7 @@ function validateEntryTable(
     ) {
       throw new Error(`executable or script content is not allowed: ${file.path}`);
     }
-    const actual = entries.get(file.path)?.entry;
+    const actual = entries.get(file.path);
     if (!actual) throw new Error(`bundle is missing declared file: ${file.path}`);
     if (actual.uncompressedSize !== file.sizeBytes) {
       throw new Error(`size mismatch for ${file.path}`);
@@ -665,7 +657,7 @@ function pathMatchesRole(file: GezmodelFile): boolean {
 
 async function extractVerified(
   archivePath: string,
-  entries: Map<string, ScannedEntry>,
+  entries: Map<string, yauzl.Entry>,
   manifest: GezmodelBundleManifest,
   extractedRoot: string,
   signal?: AbortSignal,
@@ -678,7 +670,7 @@ async function extractVerified(
     const dest = safeJoin(extractedRoot, file.path);
     if (!dest) throw new Error(`unsafe extraction path: ${file.path}`);
     await mkdir(dirname(dest), { recursive: true });
-    await extractOne(archivePath, scanned.entry, dest, file, signal, onBytes);
+    await extractOne(archivePath, scanned, dest, file, signal, onBytes);
   }
 }
 

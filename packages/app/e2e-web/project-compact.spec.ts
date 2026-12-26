@@ -9,9 +9,8 @@ import { shot } from './helpers/shot.js';
 
 test.describe('projects IDE (compact)', () => {
   test('compact layout', async ({ page, world }) => {
-    test.skip(!world, 'requires the seeded world');
     await gotoHome(page);
-    await openProject(page, world!.projectId);
+    await openProject(page, world.projectId);
     await expect(page.getByTestId('project-tab-chat')).toBeVisible({ timeout: 15_000 });
     await shot(page, 'ide-compact', {
       area: 'projects',

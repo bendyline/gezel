@@ -7,4 +7,3 @@ toolspec. UNO modules: dispatch, panel, tools_*, handler.
 
 APP_ID = "libreoffice"
 APP_NAME = "LibreOffice"
-EXTENSION_ID = "com.bendyline.gezel"

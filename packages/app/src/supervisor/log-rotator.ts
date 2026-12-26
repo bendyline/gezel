@@ -19,10 +19,6 @@ export function redactLogLine(line: string): string {
 
 export interface LogRotatorOptions {
   dir: string;
-  /** Max bytes per file before rolling. Defaults to 10 MB. */
-  maxBytes?: number;
-  /** Retention in days — files older than this are deleted. Defaults to 7. */
-  retentionDays?: number;
 }
 
 /**
@@ -39,17 +35,16 @@ export interface LogRotatorOptions {
  */
 export class LogRotator {
   private stream: WriteStream | null = null;
-  private currentPath: string | null = null;
   private currentDay: string | null = null;
   private rollIndex = 0;
   private bytesWritten = 0;
-  private readonly maxBytes: number;
-  private readonly retentionDays: number;
+  /** Bytes per file before rolling. */
+  private readonly maxBytes = 10 * 1024 * 1024;
+  /** Files older than this are deleted. */
+  private readonly retentionDays = 7;
   private readyPromise: Promise<void>;
 
   constructor(private opts: LogRotatorOptions) {
-    this.maxBytes = opts.maxBytes ?? 10 * 1024 * 1024;
-    this.retentionDays = opts.retentionDays ?? 7;
     this.readyPromise = this.init();
   }
 
@@ -76,7 +71,6 @@ export class LogRotator {
     } catch {
       /* not present yet */
     }
-    this.currentPath = base;
     this.bytesWritten = existingSize;
     this.stream = createWriteStream(base, { flags: 'a' });
   }
@@ -92,7 +86,6 @@ export class LogRotator {
     await this.close();
     this.rollIndex += 1;
     const rolled = join(this.opts.dir, `service-${this.currentDay}-${this.rollIndex}.log`);
-    this.currentPath = rolled;
     this.bytesWritten = 0;
     this.stream = createWriteStream(rolled, { flags: 'a' });
   }

@@ -1,5 +1,5 @@
 import type { CodeReview, CodeReviewKind } from '@bendyline/gezel';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api.js';
 import { GIT_COPY } from './gitCopy.js';
 import { GIT_CHANGED_EVENT } from './useGitSync.js';
@@ -27,8 +27,6 @@ export function useCodeReviews(
 ) {
   const [reviews, setReviews] = useState<CodeReview[]>([]);
   const [busy, setBusy] = useState<'' | 'start-commit' | 'start-pr' | 'cancel'>('');
-  const reviewsRef = useRef(reviews);
-  reviewsRef.current = reviews;
 
   const refresh = useCallback(async () => {
     try {
@@ -106,6 +104,5 @@ export function useCodeReviews(
     start,
     cancel,
     busy,
-    refresh,
   };
 }

@@ -302,7 +302,6 @@ async function main() {
             ...(text(flags['source-home']) ? { sourceHome: text(flags['source-home'])! } : {}),
             allowDownload: flags['allow-download'] === true,
             keepHome: flags['keep-homes'] === true,
-            resume: true,
             log,
           });
           for (const r of results) record.generation[r.contestant] = r;

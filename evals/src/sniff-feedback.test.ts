@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import type { GezelClient } from '@bendyline/gezel-client/node';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  _resetSniffNudgeMemoryForTests,
   lastDeliveredHarnessIntervention,
   postMissingDeliverableFeedback,
   postSniffFeedback,
@@ -1246,27 +1245,6 @@ describe('postSniffFeedback', () => {
     expect(client.messageGezel).toHaveBeenCalledTimes(1);
     const body = client.messageGezel.mock.calls[0]![1];
     expect(body.expectedDeliverable).toBeUndefined();
-  });
-
-  it('_resetSniffNudgeMemoryForTests clears the per-context dedup state', async () => {
-    const client = makeClient({
-      sessions: [{ id: 's', gezelId: 'builder-1', lastActivityAt: '2026-05-21T05:00:00Z' }],
-    });
-    const ctx = makeCtx(client);
-    const sniff: SniffResult = {
-      ok: false,
-      signals: [],
-      score: 0,
-      missingRequiredSignals: ['x'],
-    };
-
-    await postSniffFeedback(ctx, 'workspace/x.html', sniff);
-    expect(client.messageGezel).toHaveBeenCalledTimes(1);
-
-    _resetSniffNudgeMemoryForTests(ctx);
-
-    await postSniffFeedback(ctx, 'workspace/x.html', sniff);
-    expect(client.messageGezel).toHaveBeenCalledTimes(2);
   });
 });
 

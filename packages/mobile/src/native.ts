@@ -35,7 +35,6 @@ import {
 } from './vision-model.js';
 import { type NativeVisionStatus, createNativeVision, nativeVision } from './vision.js';
 
-export type { MobileModel } from '@bendyline/gezel/schemas';
 export type ModelInventory = MobileModelInventory;
 
 export interface GezelMobilePlugin

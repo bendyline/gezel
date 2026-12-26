@@ -19,7 +19,6 @@ export interface OfficeHostListenerStatus {
 }
 
 export interface OfficeHostListener {
-  desiredPort(): number;
   status(): OfficeHostListenerStatus;
   /** The live origin, or `null` when not listening. */
   origin(): string | null;
@@ -63,7 +62,6 @@ export function createOfficeHostListener(opts: {
   }
 
   const listener: OfficeHostListener = {
-    desiredPort: () => opts.port,
     status: () => {
       const port = state === 'listening' ? boundPort : opts.port;
       return { state, port, origin: originFor(port), ...(message ? { message } : {}) };

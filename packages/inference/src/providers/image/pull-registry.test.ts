@@ -82,10 +82,6 @@ class ScriptedProvider implements ImageProvider {
     this.enqueue({ event: { type: 'done', id }, close: true });
   }
 
-  closeWithoutTerminal(): void {
-    this.enqueue({ close: true });
-  }
-
   private enqueue(entry: { event?: ImageModelPullEvent; close?: boolean }): void {
     this.queue.push(entry);
     this.resolver?.();
@@ -186,7 +182,6 @@ class FakeCatalogSource implements CatalogSource {
 function buildRegistry(): {
   registry: ImageModelPullRegistry;
   provider: ScriptedProvider;
-  source: FakeCatalogSource;
 } {
   const provider = new ScriptedProvider();
   const source = new FakeCatalogSource();
@@ -199,7 +194,7 @@ function buildRegistry(): {
     imageProvider: providerManager as ImageProviderSource,
     catalog,
   });
-  return { registry, provider, source };
+  return { registry, provider };
 }
 
 async function flush(): Promise<void> {

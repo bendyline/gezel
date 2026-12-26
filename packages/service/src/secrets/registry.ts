@@ -93,16 +93,14 @@ export class CredentialMissingError extends Error {
 }
 
 /**
- * Context that travels with a `resolve()` call so the audit log can
- * record *who* asked. Shape is permissive on purpose — script runs
- * pass `{ kind: 'script', scriptName, runId }`; MCP tool paths would
- * pass `{ kind: 'tool', toolName, sessionId }`. Omitting the context
- * skips the audit log; the resolution still happens.
+ * Which script run asked for a credential, for the audit log. Omitting it
+ * skips the log entry; the resolution still happens.
  */
-export type CredentialUseContext =
-  | { kind: 'script'; scriptName: string; runId: string; gezelId?: string }
-  | { kind: 'tool'; toolName: string; sessionId: string; gezelId?: string }
-  | { kind: 'manual'; note?: string };
+export interface CredentialUseContext {
+  kind: 'script';
+  scriptName: string;
+  runId: string;
+}
 
 export interface CredentialRegistry {
   /**
@@ -227,16 +225,10 @@ export class DefaultCredentialRegistry implements CredentialRegistry {
     ctx: CredentialUseContext,
   ): Promise<void> {
     if (!this.history) return;
-    const summary =
-      ctx.kind === 'script'
-        ? `Credential "${credentialName}" used by script ${ctx.scriptName} (run ${ctx.runId})`
-        : ctx.kind === 'tool'
-          ? `Credential "${credentialName}" used by tool ${ctx.toolName} (session ${ctx.sessionId})`
-          : `Credential "${credentialName}" resolved manually${ctx.note ? ` — ${ctx.note}` : ''}`;
+    const summary = `Credential "${credentialName}" used by script ${ctx.scriptName} (run ${ctx.runId})`;
     await this.history.log({
       kind: 'credential.used',
       projectId,
-      ...(ctx.kind !== 'manual' && ctx.gezelId ? { gezelId: ctx.gezelId } : {}),
       summary,
       details: { credentialName, context: ctx },
     });

@@ -32,7 +32,7 @@ export async function refreshFileEdges(
   store: IndexStore,
   workspaceDir: string,
   opts: { partial?: boolean } = {},
-): Promise<{ refreshed: boolean; edges: number }> {
+): Promise<void> {
   try {
     const files = store.allFiles();
     const imports = store.fileEdges.importRows();
@@ -47,7 +47,7 @@ export async function refreshFileEdges(
       store.getMeta(EDGES_RESOLVER_META) === String(EDGE_RESOLVER_VERSION) &&
       store.getMeta(EDGES_FINGERPRINT_META) === digest
     ) {
-      return { refreshed: false, edges: -1 };
+      return;
     }
     const configs = await readProjectConfigs(
       workspaceDir,
@@ -63,12 +63,10 @@ export async function refreshFileEdges(
     store.setMeta(EDGES_PARTIAL_META, opts.partial ? '1' : '0');
     store.setMeta(EDGES_RESOLVER_META, String(EDGE_RESOLVER_VERSION));
     store.setMeta(EDGES_FINGERPRINT_META, digest);
-    return { refreshed: true, edges: graph.edges.length };
   } catch (err) {
     log.warn(
       `resolving the dependency graph failed: ${err instanceof Error ? err.message : String(err)}`,
     );
-    return { refreshed: false, edges: -1 };
   }
 }
 

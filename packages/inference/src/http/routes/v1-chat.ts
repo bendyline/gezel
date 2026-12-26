@@ -86,8 +86,6 @@ function callerOwnedTurnTimeoutMs(provider: ProviderName): number {
 
 export type ExternalConversationRouteOptions = {
   sessionIdHeaders?: string[];
-  workingDirectoryHeader?: string;
-  projectHeader?: string;
 } & (
   | {
       sourceId: string;
@@ -529,13 +527,10 @@ export function v1ChatRoutes(ctx: ServiceContext, opts: V1ChatRoutesOptions = {}
       }
       if (externalOptions && externalSource && externalConversationId && target.gezelId) {
         const workingDirectory = c.req
-          .header(externalOptions.workingDirectoryHeader ?? EXTERNAL_WORKING_DIRECTORY_HEADER)
+          .header(EXTERNAL_WORKING_DIRECTORY_HEADER)
           ?.trim()
           .slice(0, 4096);
-        const projectHint = c.req
-          .header(externalOptions.projectHeader ?? EXTERNAL_PROJECT_HEADER)
-          ?.trim()
-          .slice(0, 256);
+        const projectHint = c.req.header(EXTERNAL_PROJECT_HEADER)?.trim().slice(0, 256);
         try {
           externalTurn = await ctx.chat.beginExternalConversation?.({
             sourceId: externalSource.sourceId,

@@ -26,10 +26,8 @@ export interface TuiRuntimeDiagnostics {
 export interface TuiRuntimeDiagnosticsOptions {
   home?: string;
   intervalMs?: number;
-  performanceMeasureLimit?: number;
   pressureHeapBytes?: number;
   growthLogBytes?: number;
-  alwaysLog?: boolean;
   timeline?: PerformanceTimeline;
 }
 
@@ -62,10 +60,9 @@ export function startTuiRuntimeDiagnostics(
   const home = options.home ?? gezelHome();
   const logsDir = gezelPaths(home).logs;
   const timeline = options.timeline ?? performance;
-  const measureLimit = options.performanceMeasureLimit ?? DEFAULT_MEASURE_LIMIT;
   const pressureHeapBytes = options.pressureHeapBytes ?? DEFAULT_PRESSURE_HEAP_BYTES;
   const growthLogBytes = options.growthLogBytes ?? DEFAULT_GROWTH_LOG_BYTES;
-  const alwaysLog = options.alwaysLog ?? process.env.GEZEL_TUI_MEMORY_DIAGNOSTICS?.trim() === '1';
+  const alwaysLog = process.env.GEZEL_TUI_MEMORY_DIAGNOSTICS?.trim() === '1';
   const eventTypes: Record<string, number> = {};
   const counters = {
     chatEvents: 0,
@@ -93,7 +90,8 @@ export function startTuiRuntimeDiagnostics(
     peakRss = Math.max(peakRss, memory.rss);
 
     const performanceMeasures = timeline.getEntriesByType('measure').length;
-    const cleared = measuresCleared || clearRetainedPerformanceMeasures(timeline, measureLimit);
+    const cleared =
+      measuresCleared || clearRetainedPerformanceMeasures(timeline, DEFAULT_MEASURE_LIMIT);
     const shouldWrite =
       force ||
       alwaysLog ||
@@ -174,7 +172,7 @@ export function startTuiRuntimeDiagnostics(
     recordReactCommit() {
       counters.reactCommits += 1;
       if (counters.reactCommits % COMMIT_CLEANUP_INTERVAL !== 0) return;
-      const cleared = clearRetainedPerformanceMeasures(timeline, measureLimit);
+      const cleared = clearRetainedPerformanceMeasures(timeline, DEFAULT_MEASURE_LIMIT);
       if (cleared > 0) sample('performance_cleanup', true, cleared);
     },
     async stop() {

@@ -10,10 +10,6 @@ import { registerHarnessIssueTools, registerHarnessPrompts } from './issues.js';
 import { type HarnessOptions, HarnessSession } from './session.js';
 import { registerHarnessTools } from './tools.js';
 
-export { HarnessSession, HarnessUnavailableError } from './session.js';
-export type { HarnessBinding, HarnessOptions } from './session.js';
-export { registerHarnessTools } from './tools.js';
-
 const ROOTS_TIMEOUT_MS = 5_000;
 
 function packageVersion(): string {

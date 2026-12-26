@@ -23,7 +23,7 @@
  */
 
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, join } from 'node:path';
 import {
   type ObservationColumn,
   type ObservationColumnType,
@@ -317,9 +317,4 @@ async function writeTableParquet(args: {
     await rm(ndjsonPath, { force: true }).catch(() => {});
     await rm(tmp, { force: true }).catch(() => {});
   }
-}
-
-/** Where the shadow markdown for a workbook lives, for the drain's card. */
-export function workbookShadowDir(relPath: string): string {
-  return dirname(relPath);
 }

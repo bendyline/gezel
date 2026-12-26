@@ -17,7 +17,6 @@ vi.mock('./terminal-editor/TerminalCodeEditor.js', async () => {
   const TerminalCodeEditor = React.forwardRef(function MockTerminalCodeEditor(
     props: {
       initialValue: string;
-      onChange?(value: string): void;
     },
     ref: React.Ref<unknown>,
   ) {
@@ -43,7 +42,6 @@ vi.mock('./terminal-editor/TerminalCodeEditor.js', async () => {
         onChange={(event) => {
           valueRef.current = event.target.value;
           setValue(event.target.value);
-          props.onChange?.(event.target.value);
         }}
       />
     );

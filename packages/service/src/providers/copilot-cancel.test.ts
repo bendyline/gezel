@@ -10,7 +10,6 @@ import { CopilotProvider } from './copilot.js';
 function stallingSdk(): {
   mod: Record<string, unknown>;
   aborted: () => number;
-  settleSend: () => void;
 } {
   let abortCount = 0;
   let resolveSend = (): void => {};
@@ -32,7 +31,6 @@ function stallingSdk(): {
   };
   return {
     aborted: () => abortCount,
-    settleSend: () => resolveSend(),
     mod: {
       approveAll: () => ({ kind: 'approve-once' }),
       CopilotClient: class {

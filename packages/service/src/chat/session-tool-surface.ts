@@ -118,7 +118,6 @@ export function taskStepContextualBuiltinTools(
   return mandated.has('craftbook_update_step') ? ['craftbook_update_step'] : [];
 }
 
-export type SessionToolSurface = 'prompt' | 'bridge';
 export type SessionToolClampKind =
   | 'app-item-focus'
   | 'shell-focus'
@@ -136,7 +135,6 @@ export type SessionToolClampKind =
   | 'step-policy';
 
 export interface ResolveSessionToolSurfaceOptions {
-  surface: SessionToolSurface;
   session: ChatSession;
   role: string | undefined;
   mode: GezelConfig['toolFilterMode'];
@@ -427,14 +425,6 @@ export function availableBuiltinToolsForAllowlist(
   }
   return predicted;
 }
-
-/**
- * The only builtin tools a lean-profile gezel keeps. Its project-type
- * script tools (checkers' `make_move` / `get_board`) are NOT builtins, so
- * they pass the bridge's allowlist filter regardless and don't need listing
- * here — this is purely the essential builtin escape hatch.
- */
-export { LEAN_PROFILE_BUILTIN_TOOLS };
 
 /**
  * The roster `tools.shell-focus` gives an unattended run with a shell: run
@@ -1963,7 +1953,6 @@ export function projectOrchestrationConstraintActive(opts: {
   provider: ProviderName;
   latestUserMessage: string | undefined;
 }): boolean {
-  const normalizedRole = roleForMatching(opts.role)?.toLowerCase().trim() ?? '';
   if (
     resolveRoleId(opts.role) === 'meester' &&
     isLocalProvider(opts.provider) &&

@@ -3,18 +3,9 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { AmbientCapability, SavedWallpaper } from './index.js';
 
-const defaultExec = promisify(execFile);
+const exec = promisify(execFile);
 
 const EXEC_TIMEOUT_MS = 15_000;
-
-/** Test seam: inject exec; production uses the real one. */
-export interface Win32AmbientDeps {
-  exec?: (
-    command: string,
-    args: readonly string[],
-    opts?: { timeout?: number },
-  ) => Promise<{ stdout: string; stderr: string }>;
-}
 
 /**
  * Same quoting rule as the service's local-harness `powershellLiteral`
@@ -55,8 +46,7 @@ export function buildGetWallpaperPs(): string {
   return `(Get-ItemProperty -Path 'HKCU:\\Control Panel\\Desktop' -Name WallPaper).WallPaper`;
 }
 
-async function runPs(script: string, deps?: Win32AmbientDeps): Promise<string> {
-  const exec = deps?.exec ?? defaultExec;
+async function runPs(script: string): Promise<string> {
   const { stdout } = await exec(
     windowsPowerShellPath(),
     ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
@@ -65,29 +55,24 @@ async function runPs(script: string, deps?: Win32AmbientDeps): Promise<string> {
   return stdout;
 }
 
-export async function capability(_deps?: Win32AmbientDeps): Promise<AmbientCapability> {
+export async function capability(): Promise<AmbientCapability> {
   return { supported: true, canRestore: true };
 }
 
-export async function getCurrentWallpaper(
-  deps?: Win32AmbientDeps,
-): Promise<SavedWallpaper['value'] | null> {
+export async function getCurrentWallpaper(): Promise<SavedWallpaper['value'] | null> {
   try {
-    const value = (await runPs(buildGetWallpaperPs(), deps)).trim();
+    const value = (await runPs(buildGetWallpaperPs())).trim();
     return value || null;
   } catch {
     return null;
   }
 }
 
-export async function setWallpaper(imagePath: string, deps?: Win32AmbientDeps): Promise<void> {
-  await runPs(buildSetWallpaperPs(imagePath), deps);
+export async function setWallpaper(imagePath: string): Promise<void> {
+  await runPs(buildSetWallpaperPs(imagePath));
 }
 
-export async function restoreWallpaper(
-  saved: SavedWallpaper,
-  deps?: Win32AmbientDeps,
-): Promise<void> {
+export async function restoreWallpaper(saved: SavedWallpaper): Promise<void> {
   if (typeof saved.value !== 'string') return;
-  await setWallpaper(saved.value, deps);
+  await setWallpaper(saved.value);
 }

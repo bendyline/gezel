@@ -58,10 +58,6 @@ export const OFFICE_APP_NAMES: Record<OfficeApp, string> = {
   powerpoint: 'PowerPoint',
 };
 
-export function officeRegisterSupported(platform: NodeJS.Platform = process.platform): boolean {
-  return platform === 'darwin' || platform === 'win32';
-}
-
 export function macContainerDataDir(app: OfficeApp, home: string): string {
   return join(home, 'Library', 'Containers', MAC_CONTAINERS[app], 'Data');
 }

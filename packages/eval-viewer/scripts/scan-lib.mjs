@@ -70,16 +70,13 @@ function walk(root, maxDepth, depth = 0, out = []) {
 
 // Extract "**Composite: 5.5 / 10** (band: capability-bound)" from a postmortem.
 const COMPOSITE_RE = /\*\*Composite:\s*([\d.]+)\s*\/\s*10\*\*\s*\(band:\s*([^)]+)\)/i;
-const OUTCOME_RE = /\*\*Outcome:\s*(success|timeout|crash|interrupted)/i;
 
 function parsePostmortem(text) {
   if (!text) return null;
   const compMatch = text.match(COMPOSITE_RE);
-  const outcomeMatch = text.match(OUTCOME_RE);
   return {
     composite: compMatch ? Number(compMatch[1]) : null,
     band: compMatch ? compMatch[2].trim() : null,
-    outcome: outcomeMatch ? outcomeMatch[1].toLowerCase() : null,
   };
 }
 
@@ -179,7 +176,6 @@ function summarize(trialDir, runsRoot) {
 
   const running = !result;
   const startedAt = (result ?? status)?.startedAt ?? null;
-  const finishedAt = result?.finishedAt ?? null;
   const dayKey = startedAt ? startedAt.slice(0, 10) : null;
 
   // A running trial that started long ago and never finalized is stale.
@@ -189,12 +185,10 @@ function summarize(trialDir, runsRoot) {
     trialId: (result ?? status)?.trialId ?? rel.split('/').pop(),
     scenarioId: (result ?? status)?.scenarioId ?? group.scenarioDir ?? null,
     modelId: (result ?? status)?.modelId ?? null,
-    runDir: rel,
     runUrl: `/runs/${rel}`,
     group: group.group,
     groupKind: group.kind,
     startedAt,
-    finishedAt,
     dayKey,
     durationMs: result?.durationMs ?? null,
     running,
@@ -213,15 +207,12 @@ function summarize(trialDir, runsRoot) {
       ? {
           cpuModel: host.cpuModel ?? null,
           totalRamGb: host.totalRamGb ?? null,
-          gpuModel: host.gpuModel ?? null,
           framework: host.framework ?? null,
-          hostname: host.hostname ?? null,
         }
       : null,
     perf: metrics?.process
       ? {
           peakRssMb: metrics.process.peakRssMb ?? null,
-          peakCpuPercent: metrics.process.peakCpuPercent ?? null,
         }
       : null,
     artifacts: collectArtifacts(trialDir, runsRoot),
@@ -234,21 +225,17 @@ function summarize(trialDir, runsRoot) {
  *
  * @param {object} opts
  * @param {string} opts.runsRoot   Absolute path to evals/runs.
- * @param {string} opts.repoRoot   Absolute repo root (for the relative runsRoot label).
  * @param {Map<string, {mtimeMs: number, record: object}>} [opts.cache]
- *   Optional cache of finished-trial records keyed by runDir. Finished
+ *   Optional cache of finished-trial records keyed by trial directory. Finished
  *   trials are immutable, so a cache hit (matching result.json mtime)
  *   skips all file reads for that trial. Running trials are never cached.
  */
-export function buildIndex({ runsRoot, repoRoot, cache }) {
+export function buildIndex({ runsRoot, cache }) {
   if (!existsSync(runsRoot)) {
     return {
-      generatedAt: new Date().toISOString(),
-      runsRoot: relative(repoRoot, runsRoot),
       counts: { trials: 0, running: 0, scored: 0, passed: 0 },
       scenarios: [],
       models: [],
-      days: [],
       trials: [],
     };
   }
@@ -292,11 +279,8 @@ export function buildIndex({ runsRoot, repoRoot, cache }) {
 
   const scenarios = [...new Set(trials.map((t) => t.scenarioId).filter(Boolean))].sort();
   const models = [...new Set(trials.map((t) => t.modelId).filter(Boolean))].sort();
-  const days = [...new Set(trials.map((t) => t.dayKey).filter(Boolean))].sort();
 
   return {
-    generatedAt: new Date().toISOString(),
-    runsRoot: relative(repoRoot, runsRoot),
     counts: {
       trials: trials.length,
       running: trials.filter((t) => t.running).length,
@@ -305,7 +289,6 @@ export function buildIndex({ runsRoot, repoRoot, cache }) {
     },
     scenarios,
     models,
-    days,
     trials,
   };
 }

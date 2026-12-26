@@ -24,7 +24,6 @@ export interface KnowledgeWorkerRequest {
   op:
     | 'mount'
     | 'unmount'
-    | 'mounted'
     | 'prewarm'
     | 'validate'
     | 'topics'

@@ -296,9 +296,6 @@ export function renderReviewComment(input: {
   ].join('\n');
 }
 
-/** Marks the comment-only review that carries the line comments. */
-export const REVIEW_LINES_MARKER = '<!-- gezel:pull-request-review:lines -->';
-
 /** What the connection needs from the rest of the daemon. */
 export interface GitHubReviewRuntime {
   prs: Pick<
@@ -458,7 +455,7 @@ export function registerGitHubReviewAdapters(runtime: GitHubReviewRuntime): void
       if (placed.comments.length > 0) {
         inline = {
           commitId: reviewedSha,
-          body: `${REVIEW_LINES_MARKER}\nComments from Gezel's review of \`${reviewedSha.slice(0, 7)}\`. The summary is in the conversation.`,
+          body: `Comments from Gezel's review of \`${reviewedSha.slice(0, 7)}\`. The summary is in the conversation.`,
           comments: placed.comments,
         };
         report = withoutPlacedSuggestions(file.text, placed.placedSuggestions);

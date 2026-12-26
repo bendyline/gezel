@@ -60,7 +60,6 @@ interface StepTrackerProps<T extends StepTrackerStep> {
   onReorder?: (orderedIds: string[]) => void;
   busy?: boolean;
   ariaLabel?: string;
-  addLabel?: string;
   /**
    * `compact` (default) is the original chain-of-circles tracker. `bench`
    * is the workshop rail used by tasks and craftbook design: numbered steps
@@ -72,23 +71,17 @@ interface StepTrackerProps<T extends StepTrackerStep> {
   /** Bench-variant decoration per step. Ignored in `compact`. */
   stepOf?: (step: T, idx: number) => StepMeta;
   /**
-   * How a step reads to assistive tech. `tab` (default) is right where the
-   * tracker switches a docked step panel. `button` is for a read-only
-   * progress display whose steps merely lead somewhere else — it keeps the
-   * tracker out of any surrounding tablist and marks the current step with
-   * `aria-current`. On the bench, arrow keys then leave focus alone, since
-   * selecting a stop navigates away.
+   * `bench` only: how a step reads to assistive tech. `tab` (default) is right
+   * where the tracker switches a docked step panel. `button` is for a
+   * read-only progress display whose steps merely lead somewhere else — it
+   * keeps the tracker out of any surrounding tablist, and arrow keys then
+   * leave focus alone, since selecting a stop navigates away. `compact` is
+   * always such a display.
    */
   stepRole?: 'tab' | 'button';
   /**
-   * `compact` only: wrap the chain in the horizontal-scroll scaffold the
-   * bench always uses, instead of letting it wrap onto more rows. Pair with
-   * a container that constrains the width (`min-width: 0`).
-   */
-  scroll?: boolean;
-  /**
    * Keep this step scrolled to the middle of the viewport — "where am I"
-   * stays readable without dragging. Only meaningful when scrolling.
+   * stays readable without dragging.
    */
   centerStepId?: string | null;
   /**
@@ -340,11 +333,9 @@ export function StepTracker<T extends StepTrackerStep>({
   onReorder,
   busy = false,
   ariaLabel = 'Steps',
-  addLabel = 'Add',
   variant = 'compact',
   stepOf,
   stepRole = 'tab',
-  scroll = false,
   centerStepId,
   terminal,
 }: StepTrackerProps<T>) {
@@ -373,8 +364,8 @@ export function StepTracker<T extends StepTrackerStep>({
     if (next) onSelect(next.id);
   };
 
-  // Drag-to-reorder wiring, shared by both variants' step buttons. Drop on
-  // the left half of a target places before it, the right half after.
+  // Drag-to-reorder wiring on the bench's step buttons. Drop on the
+  // left half of a target places before it, the right half after.
   const dndProps = (stepId: string) => ({
     draggable: onReorder != null && !busy,
     onDragStart: () => {
@@ -518,7 +509,7 @@ export function StepTracker<T extends StepTrackerStep>({
               </span>
               <span className="bench-step-foot">
                 <span className="bench-step-num" aria-hidden="true" />
-                <span className="bench-step-name muted">{addLabel}</span>
+                <span className="bench-step-name muted">Add step</span>
               </span>
             </div>
           )}
@@ -546,24 +537,13 @@ export function StepTracker<T extends StepTrackerStep>({
 
   // A tracker whose steps merely lead elsewhere is not a tablist, and must
   // not join the tablist of whatever surrounds it (the chat rail has one).
-  const asTabs = stepRole === 'tab';
   const chain = (
-    <nav
-      className="step-tracker"
-      aria-label={ariaLabel}
-      {...(asTabs ? { role: 'tablist' } : { role: 'group' })}
-    >
-      {steps.length === 0 && <span className="step-tracker-empty muted small">No steps yet —</span>}
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, and these steps only lead somewhere.
+    <nav className="step-tracker" role="group" aria-label={ariaLabel}>
       {steps.map((step, idx) => {
         const status = statusOf ? statusOf(step, idx) : 'pending';
         const selected = step.id === selectedStepId;
-        const isEntry = entryStepId != null && step.id === entryStepId;
-        const stepCls = [
-          'step-dot',
-          `status-${status}`,
-          selected ? 'selected' : '',
-          isEntry ? 'entry' : '',
-        ]
+        const stepCls = ['step-dot', `status-${status}`, selected ? 'selected' : '']
           .filter(Boolean)
           .join(' ');
         return (
@@ -573,15 +553,12 @@ export function StepTracker<T extends StepTrackerStep>({
               className={stepCls}
               onClick={() => onSelect(step.id)}
               onKeyDown={(e) => handleKey(e, idx)}
-              disabled={busy}
-              {...(asTabs ? { role: 'tab' as const, 'aria-selected': selected } : {})}
               aria-current={status === 'active' ? 'step' : undefined}
-              {...dndProps(step.id)}
-              title={stepTitle(step, status, isEntry)}
+              title={stepTitle(step, status, false)}
             >
               <span className="step-stop-stage" {...connectors(idx)}>
                 <span className="step-dot-badge step-stop" aria-hidden="true">
-                  {isEntry && status === 'pending' ? '▸' : statusGlyph(status)}
+                  {statusGlyph(status)}
                 </span>
               </span>
               <span className="step-dot-label">{step.name}</span>
@@ -590,29 +567,9 @@ export function StepTracker<T extends StepTrackerStep>({
           </span>
         );
       })}
-      {onAddStep && (
-        <span className="step-dot-wrap">
-          <button
-            type="button"
-            className="step-dot step-dot-add"
-            onClick={onAddStep}
-            disabled={busy}
-            title="Add a step"
-            aria-label="Add a step"
-          >
-            <span className="step-stop-stage" data-incoming={lastStatus}>
-              <span className="step-dot-badge step-stop is-add" aria-hidden="true">
-                +
-              </span>
-            </span>
-            <span className="step-dot-label muted small">{addLabel}</span>
-          </button>
-        </span>
-      )}
     </nav>
   );
 
-  if (!scroll) return chain;
   return (
     <TrackerScroll remeasureKey={steps.length} centerStepId={centerStepId}>
       {chain}

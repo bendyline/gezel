@@ -10,9 +10,8 @@ test('the desktop app becomes the mobile workshop at phone width', async ({
   world,
   daemon,
 }) => {
-  test.skip(!world, 'requires the seeded world');
   const client = new GezelClient({ baseUrl: daemon.baseURL, token: daemon.token });
-  await client.writeProjectWorkspaceFile(world!.projectId, {
+  await client.writeProjectWorkspaceFile(world.projectId, {
     path: 'Mobile notes.md',
     content: '# Mobile notes\n\nPhone workspace verification.\n',
   });
@@ -140,8 +139,8 @@ test('the desktop app becomes the mobile workshop at phone width', async ({
   await expect(editor).toHaveText('');
   await expect
     .poll(async () => {
-      const { drafts } = await client.listPromptDrafts(world!.projectId, {
-        gezelId: world!.gezelIds.ada,
+      const { drafts } = await client.listPromptDrafts(world.projectId, {
+        gezelId: world.gezelIds.ada,
         status: 'draft',
       });
       return drafts.some((draft) => draft.title.startsWith('Keep this draft while resizing'));

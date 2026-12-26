@@ -65,7 +65,6 @@ interface Cell {
   scenarioId: string;
   passed: number;
   trials: number;
-  meanDurationMs: number;
 }
 
 function cellsFromMatrix(summary: MatrixSummary, arm: Arm, model: string): Cell[] {
@@ -75,7 +74,6 @@ function cellsFromMatrix(summary: MatrixSummary, arm: Arm, model: string): Cell[
     scenarioId: s.scenarioId,
     passed: s.successes,
     trials: s.trials,
-    meanDurationMs: 0,
   }));
 }
 

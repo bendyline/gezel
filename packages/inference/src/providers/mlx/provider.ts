@@ -100,10 +100,7 @@ import { ProviderDisposedError, runOnLiveProvider } from '../provider-disposal.j
 import { ProviderQueue, backgroundLaneCap, defaultAmbientQuietMs } from '../queue.js';
 import { buildRambleAbortMessage } from '../ramble-abort-message.js';
 import { RambleDetector, inertRambleDetector, outputIsConstrained } from '../ramble-detector.js';
-import {
-  alignReasoningDepthWithThinkingSwitch,
-  downgradeReasoningDepthKwargs,
-} from '../reasoning-depth.js';
+import { alignReasoningDepthWithThinkingSwitch } from '../reasoning-depth.js';
 import {
   type RequiredInput,
   opensOnlyRequiredInputs,
@@ -144,11 +141,7 @@ import {
   isSuccessfulAsyncHandoff,
 } from './async-file-handoff.js';
 export { isSuccessfulAsyncHandoff };
-import {
-  type ChatCompletionChunk,
-  type ChatMessage,
-  setChatTemplateKwarg,
-} from './chat-protocol.js';
+import type { ChatCompletionChunk, ChatMessage } from './chat-protocol.js';
 import { type EngineRequestPriority, MlxEngineGate } from './engine-gate.js';
 import { EngineHold, type EngineQueueMarker, engineHoldLabelFor } from './engine-hold.js';
 import { EngineLogRouter } from './engine-log-router.js';
@@ -179,11 +172,7 @@ import {
   isMidStreamConnectionDrop,
   mlxHttpError,
 } from './runtime-diagnostics.js';
-import {
-  type MlxFatalError,
-  classifyMlxFatalErrorLine,
-  classifyMlxStartupLine,
-} from './stdout-parser.js';
+import type { MlxFatalError } from './stdout-parser.js';
 import { salvageTextualToolCalls } from './textual-tool-call-salvage.js';
 import {
   APPEND_TO_FILE_CONTINUATION_TOOL,

@@ -17,17 +17,15 @@ export function ReportErrorLink({
   report,
   label = 'Report error on GitHub…',
   className = 'timeline-session-error-link',
-  title,
 }: {
   report: ErrorReportInput;
   label?: string;
   className?: string;
-  title?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className={className} title={title} onClick={() => setOpen(true)}>
+      <button type="button" className={className} onClick={() => setOpen(true)}>
         {label}
       </button>
       {/* Mounted only once asked: the chat hosts re-render per streamed

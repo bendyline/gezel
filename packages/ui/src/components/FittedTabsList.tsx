@@ -37,7 +37,6 @@ export interface FittedTab {
   value: string;
   label: string;
   icon: SectionIconName;
-  disabled?: boolean;
   testId?: string;
   menu?: FittedTabMenu;
 }
@@ -264,7 +263,6 @@ export function FittedTabsList({
               else triggerRefs.current.delete(item.value);
             }}
             value={item.value}
-            disabled={item.disabled}
             className={menu ? `${triggerClass} fitted-tab--menu` : triggerClass}
             data-face={face}
             data-testid={item.testId}
@@ -431,7 +429,6 @@ export function FittedTabsList({
                     <DropdownMenu.Item
                       key={item.value}
                       className="app-nav-menu-item"
-                      disabled={item.disabled}
                       data-testid={item.testId}
                       onSelect={() => overflowMenu.onSelect(item.value)}
                       onPointerEnter={onPreload ? () => onPreload(item.value) : undefined}

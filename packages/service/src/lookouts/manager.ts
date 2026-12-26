@@ -289,19 +289,13 @@ export class LookoutManager implements CameraLookoutSink {
       const change = decision.change;
       const what =
         change.kind === 'added' ? 'New page' : change.kind === 'removed' ? 'Gone' : 'Changed';
-      // Shaped as the camera path expects; `review` stays empty, and the
-      // summary below is the only page-derived text, sanitized like a
-      // camera's line.
-      const asEvent: CameraEvent = {
+      // `review` stays empty, and the summary below is the only page-derived
+      // text, sanitized like a camera's line.
+      const asEvent: FiringEvent = {
         projectId: event.projectId,
         bindingId: event.bindingId,
         cameraLabel: event.siteLabel,
         episodeId: event.passId,
-        phase: 'reviewed',
-        at: event.at,
-        startedAt: event.at,
-        motionPeak: 0,
-        presence: false,
         keyframePaths: [],
         ...(change.path ? { recordPath: change.path } : {}),
       };
@@ -630,16 +624,11 @@ export class LookoutManager implements CameraLookoutSink {
       const label =
         project?.connectors?.find((b) => b.id === lookout.source.bindingId)?.displayName ??
         (lookout.source.kind === 'repo' ? 'Pull requests' : 'Camera');
-      const event: CameraEvent = {
+      const event: FiringEvent = {
         projectId,
         bindingId: lookout.source.bindingId,
         cameraLabel: label,
         episodeId: `test-${randomUUID().slice(0, 8)}`,
-        phase: 'reviewed',
-        at: this.now().toISOString(),
-        startedAt: this.now().toISOString(),
-        motionPeak: 0,
-        presence: false,
         keyframePaths: [],
       };
       const state = await this.opts.store.readLookoutState(projectId);

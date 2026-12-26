@@ -75,7 +75,7 @@ function resolveRef(root: JsonSchema, ref: string): JsonSchema | undefined {
 
 /**
  * Follow `$ref` chains to the concrete schema node. Exported because the
- * error-message shape describer in `mcp-wrappers/schema-shape-hint.ts`
+ * error-message shape describer in `wrappers/schema-shape-hint.ts`
  * walks the same schemas and must resolve refs identically — two
  * resolvers over one schema dialect drift, and the drift shows up as a
  * hint that contradicts the coercion.

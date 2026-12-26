@@ -96,10 +96,6 @@ export class CameraSourcePool {
     return this.entries.get(cameraSourceKey(spec))?.latest ?? null;
   }
 
-  isRunning(spec: CameraSourceSpec): boolean {
-    return this.entries.has(cameraSourceKey(spec));
-  }
-
   async stopAll(): Promise<void> {
     const all = [...this.entries.values()];
     this.entries.clear();

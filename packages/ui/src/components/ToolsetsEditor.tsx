@@ -22,8 +22,6 @@ interface ToolsetsEditorProps {
   scope: ToolsetsScope;
   /** Subject displayed in the header — a gezel name, or "everyone" for shared. */
   subject: string;
-  /** Optional helper sentence shown under the header. */
-  hint?: string;
 }
 
 interface InstallTarget {
@@ -173,7 +171,7 @@ function ToolsetTile({
   );
 }
 
-export function ToolsetsEditor({ scope: incomingScope, subject, hint }: ToolsetsEditorProps) {
+export function ToolsetsEditor({ scope: incomingScope, subject }: ToolsetsEditorProps) {
   // Callers pass inline objects. Roster/status updates in the parent must not
   // reload thousands of catalog entries unless the scope actually changes.
   const kind = incomingScope.kind;
@@ -484,11 +482,6 @@ export function ToolsetsEditor({ scope: incomingScope, subject, hint }: Toolsets
           Add toolset
         </button>
       </div>
-      {hint && (
-        <p className="muted small" style={{ marginTop: '0.25rem' }}>
-          {hint}
-        </p>
-      )}
       {inheritsRoleDefault && roleDefault && (
         <div className="toolsets-inherit-banner">
           <p className="muted small" style={{ margin: 0 }}>

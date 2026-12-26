@@ -2,7 +2,7 @@
  * An in-memory IMAP server for mail-adapter tests, exposed through the slice
  * of imapflow's `ImapFlow` surface the IMAP provider uses
  * (`mail/providers/imap.ts` `ImapClient`): connect / usable / on / list /
- * getMailboxLock + `mailbox` {uidValidity, uidNext, exists} / search / fetch /
+ * getMailboxLock + `mailbox` {uidValidity, uidNext, exists} / search /
  * fetchOne / append / logout / close. Plus a capturing SMTP transport.
  *
  * Behaviors modeled because the provider depends on them:
@@ -63,12 +63,10 @@ export class FakeImapServer {
   readonly commands: string[] = [];
   /** Locks taken and released (a leaked lock wedges a real connection). */
   locksHeld = 0;
-  user: string;
-  pass: string;
+  readonly user = 'me@example.com';
+  pass = 'app-password-1234';
   /** Refuse connections outright (a down server). */
   unreachable = false;
-  /** Advertise UIDPLUS (APPEND returns the new UID). */
-  uidPlus = true;
   /** Answer the next N SEARCH commands with `false`, as imapflow does on failure. */
   failSearches = 0;
   /**
@@ -81,13 +79,9 @@ export class FakeImapServer {
 
   constructor(
     opts: {
-      user?: string;
-      pass?: string;
       mailboxes?: { path: string; specialUse?: string }[];
     } = {},
   ) {
-    this.user = opts.user ?? 'me@example.com';
-    this.pass = opts.pass ?? 'app-password-1234';
     for (const mb of opts.mailboxes ?? [
       { path: 'INBOX', specialUse: '\\Inbox' },
       { path: 'Drafts', specialUse: '\\Drafts' },
@@ -280,27 +274,6 @@ export class FakeImapClient {
     return hits.map((m) => m.uid).sort((a, b) => a - b);
   }
 
-  async *fetch(
-    range: string | number[],
-    _query: Record<string, unknown>,
-    options: { uid?: boolean } = {},
-  ): AsyncIterableIterator<{
-    uid: number;
-    source: Buffer;
-    flags: Set<string>;
-    internalDate: Date;
-  }> {
-    this.live();
-    const mb = this.requireSelected();
-    if (!options.uid) throw new Error('FakeImapClient models UID FETCH only');
-    const max = mb.messages.reduce((n, m) => Math.max(n, m.uid), 0);
-    for (const m of mb.messages) {
-      const hit = Array.isArray(range) ? range.includes(m.uid) : inSequenceSet(range, m.uid, max);
-      if (hit)
-        yield { uid: m.uid, source: m.raw, flags: new Set(m.flags), internalDate: m.internalDate };
-    }
-  }
-
   async fetchOne(
     range: string,
     _query: Record<string, unknown>,
@@ -337,7 +310,8 @@ export class FakeImapClient {
     });
     return {
       destination: path,
-      ...(this.server.uidPlus ? { uid, uidValidity: mb.uidValidity } : {}),
+      uid,
+      uidValidity: mb.uidValidity,
     };
   }
 

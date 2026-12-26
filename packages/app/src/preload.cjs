@@ -268,8 +268,6 @@ if (appDocument) {
     onEngagementModeChanged: (callback) => {
       ipcRenderer.on('gezel:tray:mode-set', (_event, mode) => callback(mode));
     },
-    // Raise an OS notification on the renderer's behalf.
-    notify: (opts) => ipcRenderer.invoke('gezel:notify', opts),
     // Screenshot a region of this page (CSS/DIP pixels) as a PNG data URL.
     // The output pane uses this to grab its sandboxed preview iframe, which
     // can't be rasterized from the renderer because it runs null-origin.

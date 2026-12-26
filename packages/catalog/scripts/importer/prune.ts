@@ -31,7 +31,7 @@
  *      deletion.
  */
 
-import { readdir, rm, stat } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { NormalizedRegistryServer } from './types.js';
 
@@ -104,14 +104,6 @@ export interface PruneOptions {
    * truncated sweep than real churn.
    */
   maxRemovalRatio?: number;
-  /**
-   * Always allow up to this many removals regardless of the ratio.
-   * Without it the ratio alone makes a small catalog unprunable — one
-   * genuine deletion out of five entries reads as 20% and aborts. A
-   * handful of directories is not the failure mode the guard exists
-   * to catch.
-   */
-  minRemovalFloor?: number;
 }
 
 export interface PruneResult {
@@ -159,7 +151,9 @@ export async function pruneCommunityToolsets(opts: PruneOptions): Promise<PruneR
   }
 
   const maxRatio = opts.maxRemovalRatio ?? 0.1;
-  const floor = opts.minRemovalFloor ?? 5;
+  // Without a floor the ratio alone makes a small catalog unprunable: one
+  // genuine deletion out of five entries reads as 20% and aborts.
+  const floor = 5;
   const overRatio = ownedOnDisk > 0 && candidates.length / ownedOnDisk > maxRatio;
   if (overRatio && candidates.length > floor) {
     const pct = ((candidates.length / ownedOnDisk) * 100).toFixed(1);
@@ -225,14 +219,5 @@ async function removeEmptyShards(toolsetsRoot: string): Promise<void> {
     const shardDir = join(toolsetsRoot, shard);
     const entries = await readdir(shardDir);
     if (entries.length === 0) await rm(shardDir, { recursive: true, force: true });
-  }
-}
-
-/** True when `path` exists and is a directory. */
-export async function isDirectory(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isDirectory();
-  } catch {
-    return false;
   }
 }

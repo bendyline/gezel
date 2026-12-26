@@ -26,10 +26,7 @@ const CATALOG_TIMEOUT_MS = 3 * 60_000;
 export class EvalCatalogCache {
   private pending: Promise<EvalCatalog> | null = null;
 
-  constructor(
-    private readonly harness: () => EvalHarness | null,
-    private readonly env: () => NodeJS.ProcessEnv = () => harnessBaseEnv(),
-  ) {}
+  constructor(private readonly harness: () => EvalHarness | null) {}
 
   get(opts: { refresh?: boolean } = {}): Promise<EvalCatalog> {
     if (opts.refresh || !this.pending) {
@@ -50,7 +47,7 @@ export class EvalCatalogCache {
     const stderr: string[] = [];
     try {
       const proc = spawnHarness(harness.launch('catalog', ['--out', out]), {
-        env: this.env(),
+        env: harnessBaseEnv(),
         onLine: (line, stream) => {
           if (stream === 'stderr') stderr.push(line);
         },

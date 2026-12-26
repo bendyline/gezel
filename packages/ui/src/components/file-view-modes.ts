@@ -20,8 +20,6 @@ export type FileViewMode =
   | 'flat-issues'
   | 'flat-criticality';
 
-export type TreeSortMode = 'none' | 'alpha' | 'modified';
-
 export const WORKSPACE_VIEW_MODES: readonly FileViewMode[] = [
   'tree-alpha',
   'tree-modified',

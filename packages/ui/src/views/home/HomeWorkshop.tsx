@@ -25,12 +25,7 @@ import { navigateToTab, openUpdates } from '../../components/nav-actions.js';
 import { useAllChatEvents } from '../../components/use-chat-events.js';
 import { onHomeChatRequest } from '../../home-nav.js';
 import { runtimeCapabilities } from '../../runtime-capabilities.js';
-import {
-  connectStartupHome,
-  restoreStartupFocus,
-  saveStartupDraft,
-  waitForLiveHome,
-} from '../../startup/handoff.js';
+import { connectStartupHome, saveStartupDraft, waitForLiveHome } from '../../startup/handoff.js';
 import { FolderOnboardingStep, shouldOfferFolderStep } from './FolderOnboardingStep.js';
 import { type HomeTab, HomeTabs } from './HomeTabs.js';
 import { MakeSomething } from './MakeSomething.js';
@@ -218,7 +213,7 @@ export function HomeWorkshop({
         // so it is no reason to hold that copy in place.
         const saved = window.__GEZEL__?.startupHome?.snapshot?.status;
         const savedStatus = saved && isFreshStatus(saved.at) ? saved : null;
-        const nextTab = view.focused ? 'chat' : view.tab;
+        const nextTab = view.tab;
         // Everyone starts on the greeting. With a report on it, or once they
         // have scrolled or gone elsewhere, they are reading, and nothing Home
         // opens by itself takes the page.
@@ -240,9 +235,6 @@ export function HomeWorkshop({
         } else if (!reading) {
           await waitForLiveHome(() => homeSettled.current);
         }
-        window.addEventListener('gezel:startup-finished', () => restoreStartupFocus(view), {
-          once: true,
-        });
       }),
     [meesterGezelId],
   );

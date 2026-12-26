@@ -32,7 +32,6 @@
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -141,37 +140,6 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const publishedDatasetDir = join(repoRoot, 'packages/core/src/scorecard/data/runs');
 const EMPTY_DATASET = ScorecardDatasetSchema.parse({ schemaVersion: 1, runs: [], results: [] });
 
-function formatWithBiome(paths: string[]): void {
-  if (paths.length === 0) return;
-  // Committed data must land in the shape `pnpm lint` enforces:
-  // JSON.stringify expands every array, while Biome keeps short ones such as
-  // `suites` on a single line. Scratch verify datasets live under ignored run
-  // output and need no pass.
-  const biomeCli = createRequire(import.meta.url).resolve('@biomejs/biome/bin/biome');
-  const formatted = spawnSync(
-    process.execPath,
-    [biomeCli, 'format', '--write', '--config-path', repoRoot, ...paths],
-    { cwd: repoRoot, encoding: 'utf8' },
-  );
-  if (formatted.error) {
-    throw new Error(`[scorecard] failed to run Biome: ${formatted.error.message}`);
-  }
-  if (formatted.status !== 0) {
-    const detail = formatted.stderr.trim() || formatted.stdout.trim();
-    // Biome exits non-zero with this message when every path it was handed is
-    // covered by an `ignore` entry. That is the case here: biome.json ignores
-    // `runs/**`, an UNANCHORED pattern that matches any directory named `runs`
-    // at any depth — including this published dataset dir. So `pnpm lint` never
-    // inspects these shards, the formatting pass has nothing to enforce, and
-    // treating it as fatal throws away a completed sweep AFTER its data is
-    // already on disk. Wild-caught 2026-09-08: a 3h20m core cell finished
-    // 33/33, wrote its shard, then aborted the whole sweep here before the
-    // remaining cells ran.
-    if (/No files were processed/i.test(detail)) return;
-    throw new Error(`[scorecard] Biome could not format${detail ? `:\n${detail}` : ''}`);
-  }
-}
-
 function writeDataset(target: string, dataset: ScorecardDataset, runId: string): void {
   if (target !== publishedDatasetDir) {
     mkdirSync(dirname(target), { recursive: true });
@@ -181,7 +149,7 @@ function writeDataset(target: string, dataset: ScorecardDataset, runId: string):
 
   // One file per sweep, and only this sweep's: the other shards are read
   // back in a normalized form that differs from their published bytes.
-  formatWithBiome(writeRunShards(target, dataset, new Set([runId])));
+  writeRunShards(target, dataset, new Set([runId]));
 
   // The barrel is what core actually imports (ESM cannot glob), so a new
   // shard that never reaches it is a sweep silently missing from the

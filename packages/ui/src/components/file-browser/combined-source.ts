@@ -90,9 +90,9 @@ export function combinedFileSource(
       const { root, path: inner } = inside(path, 'read');
       return root.source.fetchBlob(inner);
     },
-    write: async (path, content) => {
+    write: async (path, ...rest) => {
       const { root, path: inner } = writable(path, 'written');
-      return root.source.write(inner, content);
+      return root.source.write(inner, ...rest);
     },
     writeBinary: async (path, data, contentType) => {
       const { root, path: inner } = writable(path, 'written');

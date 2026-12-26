@@ -545,13 +545,11 @@ function FullApp() {
 
   // The unified open-tab event: listing views, chat surfaces, and the
   // task panel dispatch this to navigate. We treat it as "select this
-  // entity / area". The legacy `activate: false` variant
-  // (record-in-MRU-without-focus) is a no-op now that there's no MRU.
+  // entity / area".
   useEffect(() => {
     const onOpenTab = (e: Event) => {
-      const detail = (e as CustomEvent<RecentTabInput & { activate?: boolean }>).detail;
+      const detail = (e as CustomEvent<RecentTabInput>).detail;
       if (!detail?.kind) return;
-      if (detail.activate === false) return;
       commitSelection(toRecentTab(detail));
     };
     window.addEventListener('gezel:open-tab', onOpenTab);
@@ -1093,7 +1091,7 @@ function NavigationMenuIcon() {
 
 type NightShiftState = { active: boolean; source: 'scheduled' | 'manual' | null };
 
-function NightShiftGlyph({ active }: { active: boolean }) {
+function NightShiftGlyph() {
   return (
     <svg
       className="app-nightshift-glyph"
@@ -1103,23 +1101,19 @@ function NightShiftGlyph({ active }: { active: boolean }) {
       fill="currentColor"
       aria-hidden="true"
     >
-      {active && (
-        <g className="app-nightshift-cloud app-nightshift-cloud-far">
-          <g transform="translate(0 -4) scale(.74)">
-            <path d="M1 17h10.4a2 2 0 0 0 .1-4 3.2 3.2 0 0 0-6.15-1.1A2.5 2.5 0 0 0 1 13.4 1.8 1.8 0 0 0 1 17Z" />
-          </g>
+      <g className="app-nightshift-cloud app-nightshift-cloud-far">
+        <g transform="translate(0 -4) scale(.74)">
+          <path d="M1 17h10.4a2 2 0 0 0 .1-4 3.2 3.2 0 0 0-6.15-1.1A2.5 2.5 0 0 0 1 13.4 1.8 1.8 0 0 0 1 17Z" />
         </g>
-      )}
+      </g>
       <path
-        className={`app-nightshift-moon${active ? ' is-active' : ''}`}
+        className="app-nightshift-moon is-active"
         transform="translate(4 0)"
         d={NIGHT_SHIFT_MOON_PATH}
       />
-      {active && (
-        <g className="app-nightshift-cloud app-nightshift-cloud-near">
-          <path d="M1 17h10.4a2 2 0 0 0 .1-4 3.2 3.2 0 0 0-6.15-1.1A2.5 2.5 0 0 0 1 13.4 1.8 1.8 0 0 0 1 17Z" />
-        </g>
-      )}
+      <g className="app-nightshift-cloud app-nightshift-cloud-near">
+        <path d="M1 17h10.4a2 2 0 0 0 .1-4 3.2 3.2 0 0 0-6.15-1.1A2.5 2.5 0 0 0 1 13.4 1.8 1.8 0 0 0 1 17Z" />
+      </g>
     </svg>
   );
 }
@@ -1304,7 +1298,7 @@ function TaskSpeedMenu({
           aria-label={title}
           title={title}
         >
-          {state.active ? <NightShiftGlyph active /> : <EngagementModeIcon mode={mode} />}
+          {state.active ? <NightShiftGlyph /> : <EngagementModeIcon mode={mode} />}
         </button>
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>

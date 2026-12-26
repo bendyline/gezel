@@ -64,7 +64,6 @@ export {
   type KokoroInputIds,
   type KokoroJsModule,
   type KokoroTensorConstructor,
-  type KokoroTextSplitterStream,
   KokoroTimeoutError,
   type KokoroTTSInstance,
 } from './kokoro-engine.js';

@@ -1074,24 +1074,6 @@ export class ContentIndex {
     }
   }
 
-  /**
-   * Run one batch of enrichment for a project (summaries + embeddings for files
-   * whose hash isn't enriched yet). Driven by IndexEnrichmentManager when idle.
-   */
-  /** Whether the background AI scan (boekwachter enrichment — summaries +
-   *  embeddings) still has files to process for this project. Cheap COUNT;
-   *  opens + closes like the other façade reads. Returns false when there's
-   *  no content index on disk yet (we can't tell, so don't flag it). */
-  async needsEnrichment(projectId: string): Promise<boolean> {
-    const opened = await this.open(projectId);
-    if (!opened) return false;
-    try {
-      return opened.index.countNeedingEnrichment() > 0;
-    } finally {
-      opened.index.close();
-    }
-  }
-
   /** Files still awaiting enrichment (0 when no index exists yet). */
   async countNeedingEnrichment(projectId: string): Promise<number> {
     const opened = await this.open(projectId);
@@ -1129,6 +1111,10 @@ export class ContentIndex {
     }
   }
 
+  /**
+   * Run one batch of enrichment for a project (summaries + embeddings for files
+   * whose hash isn't enriched yet). Driven by IndexEnrichmentManager when idle.
+   */
   async enrich(
     projectId: string,
     deps: EnrichDeps,
@@ -2730,17 +2716,6 @@ export class ContentIndex {
         extensions: opened.index.extensionCounts(),
         modalities: opened.index.modalityCounts(),
       };
-    } finally {
-      opened.index.close();
-    }
-  }
-
-  /** Rebuild entities on demand (also runs automatically during refresh). */
-  async buildEntities(projectId: string): Promise<{ entities: number; mentions: number } | null> {
-    const opened = await this.open(projectId);
-    if (!opened) return null;
-    try {
-      return buildEntitiesFromMetadata(opened.index);
     } finally {
       opened.index.close();
     }

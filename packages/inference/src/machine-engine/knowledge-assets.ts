@@ -15,8 +15,7 @@
  * failure degrades the one catalog, never the service.
  */
 
-import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import {
   chmod,
   lstat,

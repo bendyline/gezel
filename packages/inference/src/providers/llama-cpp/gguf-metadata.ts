@@ -428,14 +428,8 @@ class Reader {
   u8(): number {
     return this.bytes(1).readUInt8(0);
   }
-  i8(): number {
-    return this.bytes(1).readInt8(0);
-  }
   u16(): number {
     return this.bytes(2).readUInt16LE(0);
-  }
-  i16(): number {
-    return this.bytes(2).readInt16LE(0);
   }
   u32(): number {
     return this.bytes(4).readUInt32LE(0);
@@ -443,20 +437,11 @@ class Reader {
   i32(): number {
     return this.bytes(4).readInt32LE(0);
   }
-  f32(): number {
-    return this.bytes(4).readFloatLE(0);
-  }
   u64(): bigint {
     return this.bytes(8).readBigUInt64LE(0);
   }
   i64(): bigint {
     return this.bytes(8).readBigInt64LE(0);
-  }
-  f64(): number {
-    return this.bytes(8).readDoubleLE(0);
-  }
-  bool(): boolean {
-    return this.u8() !== 0;
   }
 
   string(): string {
@@ -534,10 +519,6 @@ class Reader {
 
   currentPos(): number {
     return this.pos;
-  }
-
-  size(): number {
-    return this.fileSize;
   }
 }
 

@@ -1,6 +1,5 @@
 import { GEZEL_VERSION } from '@bendyline/gezel';
 import { Hono } from 'hono';
-import type { ServiceContext } from '../context.js';
 import { buildOpenApiDoc } from '../openai-compat/openapi.js';
 
 /**
@@ -15,7 +14,7 @@ import { buildOpenApiDoc } from '../openai-compat/openapi.js';
  * Unauthenticated so app authors browsing the surface don't need a
  * token in hand. The document doesn't carry any secret material.
  */
-export function v1OpenApiRoutes(_ctx: ServiceContext): Hono {
+export function v1OpenApiRoutes(): Hono {
   const app = new Hono();
   // Cache the doc per-process — the version is a constant, so building
   // once and serving the cached value avoids per-request allocation.

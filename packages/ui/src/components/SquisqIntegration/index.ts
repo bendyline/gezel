@@ -3,7 +3,6 @@ export {
   createDocumentsContentContainer,
   deriveContainerScope,
 } from './documents-container.js';
-export type { DocumentsContentContainerOptions } from './documents-container.js';
 
 export {
   documentVersionBasename,
@@ -20,7 +19,6 @@ export {
   createArtifactsContentContainer,
   createProjectContentContainer,
 } from './artifacts-container.js';
-export type { ArtifactsContentContainerOptions } from './artifacts-container.js';
 
 export {
   chooseOutsideInSource,
@@ -38,24 +36,9 @@ export {
 export type { OutsideInFormat, OutsideInLayout } from './outside-in.js';
 export { isOutsideInInternalPath } from '@bendyline/gezel';
 
-export {
-  canDropDocumentFile,
-  DROPPABLE_DOCUMENT_EXTENSIONS,
-  importDroppedFiles,
-} from './document-import.js';
-export type { DroppedDocumentImportResult, DroppedFileTarget } from './document-import.js';
+export { importDroppedFiles } from './document-import.js';
 
 export { createDocumentLinkProvider } from './document-link-provider.js';
-export type { DocumentLinkProviderOptions } from './document-link-provider.js';
 
-export {
-  DEFAULT_PROOFING_PREFERENCES,
-  gezelProofingIgnoreStore,
-  gezelProofingProvider,
-  getProofingPreferences,
-  setProofingPreferences,
-} from './proofing.js';
-export type { ProofingPreferences } from './proofing.js';
+export { gezelProofingIgnoreStore } from './proofing.js';
 export { useProofingCapability } from './useProofingCapability.js';
-
-export { ironCalcEngineFactory } from './calculation.js';

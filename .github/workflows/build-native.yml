@@ -1152,10 +1152,8 @@ jobs:
         run: |
           if [[ -n "${{ matrix.variant }}" ]]; then
             echo "dir=native/build/${{ matrix.platform }}-${{ matrix.variant }}" >> "$GITHUB_OUTPUT"
-            echo "tag=${{ matrix.platform }}-${{ matrix.variant }}" >> "$GITHUB_OUTPUT"
           else
             echo "dir=native/build/${{ matrix.platform }}" >> "$GITHUB_OUTPUT"
-            echo "tag=${{ matrix.platform }}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Assert llama executable version identity

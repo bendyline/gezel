@@ -598,11 +598,6 @@ html[data-large-reading-size] .app.app-compact .meester-welcome {
   display: none;
 }
 
-.app.app-compact .settings-nav-item,
-.app.app-compact .settings-nav-group-toggle {
-  min-height: 44px;
-}
-
 .app.app-compact .settings-panel {
   padding: 0.75rem;
 }
@@ -688,10 +683,6 @@ html[data-large-reading-size] .app.app-compact .meester-welcome {
 .titlebar-search-trigger-icon {
   width: 19px;
   height: 19px;
-}
-
-.app.app-compact .app-header:has(> .titlebar-search[data-compact-search="active"]) {
-  flex-wrap: nowrap;
 }
 
 .app.app-compact
@@ -822,11 +813,10 @@ html[data-layout="mobile"] {
 }
 
 /* Finger-sized hit areas (docs/ux.md: 44px on touch) for the controls a phone
-   user reaches for most — the composer's keys, the Settings group chevrons,
-   and the row action menus — which otherwise sit at 15–30px. */
+   user reaches for most — the composer's keys and the row action menus —
+   which otherwise sit at 15–30px. */
 @media (any-pointer: coarse) {
-  .app.app-compact
-    :is(.settings-nav-group-toggle, .gezel-actions-trigger, .project-actions-trigger) {
+  .app.app-compact :is(.gezel-actions-trigger, .project-actions-trigger) {
     min-width: 44px;
     min-height: 44px;
   }

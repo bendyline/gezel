@@ -15,8 +15,6 @@
     'gated-task',
     'interruption',
   ];
-  /** Run only when named with `--scenarios`, so the standard set stays comparable. */
-  const optInScenarios = ['figures-total', 'figures-query', 'figures-report'];
   const canonicalCoreCoverage = [
     ['tictactoe', 'HTML game runtime and browser gameplay grader'],
     ['petshop', 'Real native image generation engine and generate_image tool'],
@@ -585,7 +583,6 @@
           toolsIn(delegate).some((call) => call.name === 'write_artifact' && call.success),
         text,
       );
-      t.expectedGezelIds = [t.gezelId, teammate.id];
     },
     async 'gated-task'(t) {
       const task = await api(`${projectPath(t.projectId)}/tasks`, 'POST', {
@@ -1739,8 +1736,6 @@
     run,
     verifyReopen,
     scenarios,
-    optInScenarios,
-    computeEngineCheck,
     prepareContracts,
     productMechanicsContracts,
     finishContracts,

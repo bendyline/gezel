@@ -1,7 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import {
-  FOLDER_SCOPES,
   type FolderScope,
   type MoveJob,
   defaultRootForScope,
@@ -197,6 +196,3 @@ function serializeJob(job: MoveJob) {
     endedAt: job.endedAt,
   };
 }
-
-// Re-export FOLDER_SCOPES so the routes file is self-contained.
-export { FOLDER_SCOPES };

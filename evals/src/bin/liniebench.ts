@@ -154,7 +154,6 @@ async function main() {
           ...(sourceHome ? { sourceHome } : {}),
           allowDownload: flags['allow-download'] === true,
           keepHome: flags['keep-homes'] === true,
-          resume: true,
         });
       } catch (error) {
         log(`[liniebench] ${modelId} failed: ${error instanceof Error ? error.message : error}`);

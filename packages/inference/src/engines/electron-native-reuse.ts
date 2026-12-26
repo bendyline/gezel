@@ -521,8 +521,7 @@ function enclosingMacApp(path: string): string | null {
 
 // Big read buffer so hashing a native binary doesn't starve inside the busy
 // daemon event loop (a 64 KB stream yields ~100k times and queues behind other
-// work). Engines is a lower layer than models, so this mirrors models'
-// MODEL_HASH_READ_BUFFER_BYTES rather than importing it.
+// work). The same reasoning as `utils/sha256-file.ts`.
 //
 // The buffer is reused, never one per chunk. A 16 MB `highWaterMark` stream
 // allocates a fresh 16 MB buffer for every read, and in Electron's main process

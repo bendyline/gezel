@@ -104,7 +104,6 @@ import {
   DeliverableKindSchema,
   ExpectedDeliverableSchema,
   GEZEL_VERSION,
-  GateSpecSchema,
   IMAGE_ASPECT_RATIOS,
   IMAGE_QUALITIES,
   ModelTierSchema,
@@ -790,6 +789,15 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       },
     };
   }
+
+  /**
+   * Where a write that another tool turned into a project file goes: the pack
+   * while drafting, like every other edit, else the project itself.
+   */
+  const redirectedWriteApi: Pick<WorkspaceEditApi, 'writeProjectWorkspaceFile'> = isDrafting
+    ? draftEditApi(api, diffpackId)
+    : api;
+  const redirectedWritePlace = isDrafting ? 'this change proposal' : 'the project workspace';
 
   /**
    * The active task's artifact folder (`task.artifactDir`, forwarded by
@@ -3933,7 +3941,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       return { content: [{ type: 'text' as const, text: htmlQualityRejection }], isError: true };
     }
     try {
-      await api.writeProjectWorkspaceFile(projectId, {
+      await redirectedWriteApi.writeProjectWorkspaceFile(projectId, {
         path: redirectPath,
         content: normalizedContent,
         ...(gezelId ? { gezelId } : {}),
@@ -3943,7 +3951,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
         content: [
           {
             type: 'text' as const,
-            text: `Wrote ${redirectPath} to the project workspace because this session's expected deliverable is a workspace file. Use write_file directly next time; ${sourceTool} is for side-drawer material.`,
+            text: `Wrote ${redirectPath} to ${redirectedWritePlace} because this session's expected deliverable is a workspace file. Use write_file directly next time; ${sourceTool} is for side-drawer material.`,
           },
         ],
       };
@@ -4004,19 +4012,13 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
    */
   const ARTIFACT_SCRIPT_PREFIXES = ['scripts/', 'tests/', 'mocks/', 'drafts/', 'tasks/'];
 
-  function classifyArtifactPath(
-    cleanPath: string,
-  ): { ok: true } | { ok: false; extension: string } {
+  function belongsInWorkspace(cleanPath: string): boolean {
     const lower = cleanPath.toLowerCase();
-    if (ARTIFACT_SCRIPT_PREFIXES.some((p) => lower.startsWith(p))) return { ok: true };
-    const dot = cleanPath.lastIndexOf('.');
-    if (dot < 0) return { ok: true };
-    const ext = cleanPath.slice(dot + 1).toLowerCase();
-    // .ts and .js are allowed at the top level too — scratch automations
-    // land there often enough that blocking is more noise than signal.
-    if (ext === 'ts' || ext === 'js' || ext === 'mjs' || ext === 'cjs') return { ok: true };
-    if (WORKSPACE_LIKELY_EXTENSIONS.has(ext)) return { ok: false, extension: ext };
-    return { ok: true };
+    if (ARTIFACT_SCRIPT_PREFIXES.some((p) => lower.startsWith(p))) return false;
+    // .ts and .js are left out of the set: scratch automations land at the top
+    // level often enough that blocking them is more noise than signal.
+    const dot = lower.lastIndexOf('.');
+    return dot >= 0 && WORKSPACE_LIKELY_EXTENSIONS.has(lower.slice(dot + 1));
   }
 
   /** Whether this session's task reads `cleanPath` from the artifacts drawer ({@link taskReadsArtifactAt}). */
@@ -4519,8 +4521,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       );
       if (redirected) return redirected;
     }
-    const verdict = !force ? classifyArtifactPath(clean) : { ok: true as const };
-    if (!verdict.ok) {
+    if (!force && belongsInWorkspace(clean)) {
       const normalizedContent = normalizeWorkspaceWriteContent(clean, content);
       const syntax = await validateSource(clean, normalizedContent);
       if (syntax && !syntax.ok) {
@@ -4530,7 +4531,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
         };
       }
       try {
-        await api.writeProjectWorkspaceFile(projectId, {
+        await redirectedWriteApi.writeProjectWorkspaceFile(projectId, {
           path: clean,
           content: normalizedContent,
           ...(gezelId ? { gezelId } : {}),
@@ -4540,7 +4541,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
           content: [
             {
               type: 'text' as const,
-              text: `Wrote ${clean} to the project workspace. Note: write_artifact is for scratch artifacts; use write_file directly for app/source deliverables.`,
+              text: `Wrote ${clean} to ${redirectedWritePlace}. Note: write_artifact is for scratch artifacts; use write_file directly for app/source deliverables.`,
             },
           ],
         };
@@ -5156,11 +5157,9 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     },
     async ({ name, typeId, params, kickoffMessage }) => {
       let manifestName = typeId;
-      let manifestDesc = '';
       try {
         const detail = await api.getCatalogItem('project-type', typeId);
         manifestName = detail.manifest.name;
-        manifestDesc = detail.manifest.description;
       } catch {
         return {
           content: [
@@ -5179,7 +5178,6 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
           name,
           projectType: { typeId, ...(params ? { params } : {}) },
         });
-        void manifestDesc;
         const voorman = applied.gezelsCreated.find((g) => g.voorman) ?? applied.gezelsCreated[0];
         let voormanNote = '';
         if (voorman) {

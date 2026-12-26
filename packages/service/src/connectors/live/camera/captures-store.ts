@@ -36,30 +36,11 @@ export class CapturesStore {
   private scanned = false;
   private lastDiskCheck = 0;
   private diskOk = true;
-  private keepDays: number;
-  private maxBytes: number;
 
-  constructor(private readonly opts: CapturesStoreOptions) {
-    this.keepDays = opts.keepDays;
-    this.maxBytes = opts.maxBytes;
-  }
-
-  get root(): string {
-    return this.opts.root;
-  }
+  constructor(private readonly opts: CapturesStoreOptions) {}
 
   get bytes(): number {
     return this.totalBytes;
-  }
-
-  /** False while saving is paused for a nearly full disk. */
-  get saving(): boolean {
-    return this.diskOk;
-  }
-
-  configure(keepDays: number, maxBytes: number): void {
-    this.keepDays = keepDays;
-    this.maxBytes = maxBytes;
   }
 
   private now(): number {
@@ -92,7 +73,7 @@ export class CapturesStore {
     await mkdir(join(this.opts.root, day, hour), { recursive: true });
     await writeFileAtomic(await resolveInside(this.opts.root, rel), jpeg);
     this.totalBytes += jpeg.length;
-    if (this.totalBytes > this.maxBytes) await this.sweep();
+    if (this.totalBytes > this.opts.maxBytes) await this.sweep();
     return { path: rel, at: new Date(at).toISOString(), bytes: jpeg.length };
   }
 
@@ -103,7 +84,7 @@ export class CapturesStore {
    */
   async sweep(): Promise<{ removed: number }> {
     const files = await this.walk();
-    const cutoff = localDayHour(this.now() - this.keepDays * 24 * 60 * 60_000).day;
+    const cutoff = localDayHour(this.now() - this.opts.keepDays * 24 * 60 * 60_000).day;
     let removed = 0;
     let total = files.reduce((sum, f) => sum + f.bytes, 0);
     const keep: typeof files = [];
@@ -116,8 +97,8 @@ export class CapturesStore {
         keep.push(f);
       }
     }
-    if (total > this.maxBytes) {
-      const target = this.maxBytes * 0.9;
+    if (total > this.opts.maxBytes) {
+      const target = this.opts.maxBytes * 0.9;
       for (const f of keep) {
         if (total <= target) break;
         await rm(join(this.opts.root, f.path), { force: true });

@@ -138,10 +138,6 @@ export class GmailMailProvider implements MailProvider {
     }
   }
 
-  private now(): number {
-    return (this.opts.now ?? Date.now)();
-  }
-
   async listFolders(): Promise<MailFolder[]> {
     const data = await this.api<{ labels?: { id: string; name: string }[] }>('/labels');
     return (data.labels ?? []).map((l) => ({ path: l.id, name: l.name }));
@@ -223,7 +219,7 @@ export class GmailMailProvider implements MailProvider {
     if (pageToken) {
       return { envelopes, cursor: { gmailBackfill: { anchor, after, pageToken } }, partial: true };
     }
-    return { envelopes, cursor: { gmailHistoryId: anchor, syncedAt: this.now() } };
+    return { envelopes, cursor: { gmailHistoryId: anchor, syncedAt: Date.now() } };
   }
 
   /**
@@ -265,7 +261,7 @@ export class GmailMailProvider implements MailProvider {
       if (!data.nextPageToken) {
         return {
           envelopes,
-          cursor: { gmailHistoryId: data.historyId ?? start, syncedAt: this.now() },
+          cursor: { gmailHistoryId: data.historyId ?? start, syncedAt: Date.now() },
         };
       }
       token = data.nextPageToken;
@@ -315,7 +311,7 @@ export class GmailMailProvider implements MailProvider {
   }
 
   async send(from: string, mail: OutgoingMail): Promise<{ messageId: string }> {
-    const { raw } = composeMime(from, mail, { date: new Date((this.opts.now ?? Date.now)()) });
+    const { raw } = composeMime(from, mail, { date: new Date() });
     const threadId = await this.threadIdFor(mail.inReplyTo);
     const data = await this.api<{ id?: string }>('/messages/send', {
       method: 'POST',
@@ -327,7 +323,7 @@ export class GmailMailProvider implements MailProvider {
   }
 
   async saveDraft(from: string | undefined, mail: OutgoingMail): Promise<SavedDraft> {
-    const { raw } = composeMime(from, mail, { date: new Date((this.opts.now ?? Date.now)()) });
+    const { raw } = composeMime(from, mail, { date: new Date() });
     const threadId = await this.threadIdFor(mail.inReplyTo);
     const data = await this.api<{ id?: string }>('/drafts', {
       method: 'POST',

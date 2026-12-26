@@ -3,11 +3,7 @@ import type {
   HookRunner,
   ToolGroundingHooks,
 } from '@bendyline/gezel-inference/internal/providers/session-hooks';
-export type {
-  ActiveHook,
-  HookRunner,
-  ToolGroundingHooks,
-} from '@bendyline/gezel-inference/internal/providers/session-hooks';
+export type { ToolGroundingHooks } from '@bendyline/gezel-inference/internal/providers/session-hooks';
 /**
  * Small MCP client used by the OpenAI provider so that local stdio MCP
  * servers (like @bendyline/gezel-mcp) remain available when the agent is
@@ -18,17 +14,13 @@ export type {
 
 import { redactObject, redactString } from '@bendyline/gezel';
 import {
-  CAP_TOOL_OUTPUT_HARD_FLOOR,
-  CONTEXT_WORKING_RATIO,
   MAX_TOOL_OUTPUT_CHARS,
-  MIN_TOOL_OUTPUT_CHARS,
   type OpenAIFunctionTool,
   behaviorWrappersFor,
   capToolOutput,
   isGezelMcp,
 } from '@bendyline/gezel/local-loop';
 
-export { redactObject, redactString };
 import {
   type EgressIndicator,
   type HookPhase,
@@ -39,10 +31,7 @@ import {
   egressIndicatorRefusal,
   findEgressIndicatorsInValue,
 } from '@bendyline/gezel';
-import type {
-  ResolvedBehaviorEntry,
-  ResolvedModelProfile,
-} from '@bendyline/gezel-inference/internal/model-profile/types';
+import type { ResolvedModelProfile } from '@bendyline/gezel-inference/internal/model-profile/types';
 import { coerceArgsToSchema } from '@bendyline/gezel-inference/internal/providers/tool-arg-schema-coercion';
 import type { ToolCallEvent } from '@bendyline/gezel-inference/internal/providers/types';
 import { resolveToolNameSpelling } from '@bendyline/gezel-mcp';
@@ -89,8 +78,6 @@ const log = createLogger('mcp-bridge');
 // there without pulling this module, which imports the wrapper registry). Re-exported so the
 // bridge stays the public home for existing callers.
 export type {
-  HttpMcpServerSpec,
-  InMemoryMcpServerSpec,
   McpServerSpec,
   StdioMcpServerSpec,
 } from './mcp-spec.js';

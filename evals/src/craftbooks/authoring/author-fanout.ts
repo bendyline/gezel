@@ -189,8 +189,8 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
       'no reusable authored craftbook exists yet — author the store health sweep as a craftbook template, not as ad-hoc chat work',
     );
   } else {
-    const bookId = book.craftbook.id;
-    const spawn = book.craftbook.spawn;
+    const bookId = book.id;
+    const spawn = book.spawn;
 
     const found = await findTaskForCraftbookAnywhere(ctx.client, projectId, bookId);
     if (found) gradeProjectId = found.projectId;
@@ -221,7 +221,7 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
         `craftbook "${bookId}" fans out over "${spawn.overFile}", which does not name the store list — point it at ${STORES_JSON_PATH} (or a list derived from it) so one run covers every store`,
       );
     }
-    const totalSteps = book.craftbook.steps.length + (spawn?.steps.length ?? 0);
+    const totalSteps = book.steps.length + (spawn?.steps.length ?? 0);
     if (totalSteps > MAX_TOTAL_STEPS) {
       failures.push(
         `craftbook "${bookId}" carries ${totalSteps} steps — that is the per-store work pasted in rather than derived from the list; keep the recipe to at most ${MAX_TOTAL_STEPS} steps and let one run cover every store`,
@@ -253,8 +253,8 @@ async function successCheck(ctx: EvalContext): Promise<SuccessCheckResult> {
     failures,
     bytes: progressBytes(
       ...healthTexts,
-      book ? JSON.stringify(book.craftbook.steps.map((step) => step.id)) : null,
-      book?.craftbook.spawn ? JSON.stringify(book.craftbook.spawn) : null,
+      book ? JSON.stringify(book.steps.map((step) => step.id)) : null,
+      book?.spawn ? JSON.stringify(book.spawn) : null,
     ),
     // A finished per-store run is a declared unit of work, not byte churn,
     // and it rides `milestones`, which the plateau key honours: the first

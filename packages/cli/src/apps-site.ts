@@ -74,7 +74,7 @@ interface AppEntry {
   logo: Buffer | null;
   demo: SiteDemo | undefined;
   crew: AppCrewMember[];
-  craftbooks: Array<{ id: string; name: string; description: string; art: boolean }>;
+  craftbooks: Array<{ id: string; name: string; description: string }>;
 }
 
 export async function writeAppsSite(
@@ -119,9 +119,7 @@ export async function writeAppsSite(
       }),
       craftbooks: (manifest.craftbooks ?? []).flatMap((id) => {
         const b = books.get(id);
-        return b
-          ? [{ id, name: b.name, description: b.description, art: site.craftbookArt.has(id) }]
-          : [];
+        return b ? [{ id, name: b.name, description: b.description }] : [];
       }),
     });
   }

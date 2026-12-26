@@ -11,7 +11,6 @@ import { shot } from './helpers/shot.js';
 test.use({ daemonGroup: 'task-start' });
 
 test('new-task dialog: craftbook gallery → create and start', async ({ page, world, daemon }) => {
-  test.skip(!world, 'requires the seeded world');
   const client = new GezelClient({ baseUrl: daemon.baseURL, token: daemon.token });
   await client.updateConfig({ aiEngagementMode: 'scheduled' });
   await gotoHome(page);

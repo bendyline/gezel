@@ -93,7 +93,6 @@ export async function readAppSubjectStateLine(args: {
   binding: AppToolBinding & { subject: AppSubject };
   session: Pick<ChatSession, 'id' | 'gezelId' | 'projectId'>;
   timeoutMs?: number;
-  signal?: AbortSignal;
 }): Promise<string | null> {
   const tool = args.binding.subject.stateTool;
   if (!tool) return null;
@@ -105,7 +104,6 @@ export async function readAppSubjectStateLine(args: {
       gezelId: args.session.gezelId,
       projectId: args.session.projectId,
       timeoutMs: args.timeoutMs ?? APP_SUBJECT_STATE_TIMEOUT_MS,
-      ...(args.signal ? { signal: args.signal } : {}),
     });
     if (!result.ok) {
       log.debug(`app subject state unavailable for ${args.session.id}: ${result.error}`);

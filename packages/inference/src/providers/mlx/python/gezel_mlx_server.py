@@ -66,8 +66,6 @@ parser.add_argument("--persist-dir", default=None, help="Prompt cache root on di
 parser.add_argument("--model-fingerprint", default=None,
                     help="Segments the disk cache per installed model")
 parser.add_argument("--disk-cache-budget-mb", type=int, default=8192)
-parser.add_argument("--state-dir", default=None,
-                    help="oMLX's settings for this model; defaults under --persist-dir")
 parser.add_argument("--gpu-memory-limit-mb", type=int, default=0,
                     help="Memory ceiling for this engine (0: oMLX's default guard)")
 parser.add_argument("--wired-limit-mb", type=int, default=0)
@@ -79,8 +77,6 @@ parser.add_argument("--mtp-builtin", action="store_true",
                     help="The model's own shards carry its MTP layer; run Lightning MTP on it")
 parser.add_argument("--ssd-embeddings", action="store_true",
                     help="Serve the model's embedding tables from SSD, as its catalog price assumes")
-parser.add_argument("--chunked-prefill", choices=("on", "off"), default=None,
-                    help="Interleave long prefills with other work (default on; needed to pause background prefills)")
 parser.add_argument("--text-only", action="store_true",
                     help="Load a checkpoint with a vision tower as text only")
 ARGS = parser.parse_args()
@@ -176,8 +172,6 @@ omlx_runtime.install_priority_queue()
 
 
 def _state_dir() -> Path:
-    if ARGS.state_dir:
-        return Path(ARGS.state_dir)
     root = Path(ARGS.persist_dir) if ARGS.persist_dir else MODEL_DIR.parent / ".gezel-omlx"
     return root / (ARGS.model_fingerprint or "default") / "omlx-state"
 
@@ -220,7 +214,6 @@ async def lifespan(_app: FastAPI):
         ssd_cache_dir=ssd_dir,
         ssd_cache_max_bytes=max(0, ARGS.disk_cache_budget_mb) * 1024 * 1024,
         hot_cache_bytes=max(0, ARGS.cache_budget_mb) * 1024 * 1024,
-        chunked_prefill=None if ARGS.chunked_prefill is None else ARGS.chunked_prefill == "on",
     )
     HOST = omlx_runtime.EngineHost(
         model_dir=folder,

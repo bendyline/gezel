@@ -22,7 +22,6 @@ export function connectorGlyph(connector: {
 }
 
 export interface ConnectorTypeArt {
-  name?: string;
   tags?: readonly string[];
   logoUrl?: string;
   iconSvg?: string;
@@ -40,7 +39,6 @@ function connectorTypeArt(): Promise<Map<string, ConnectorTypeArt>> {
     const byId = new Map<string, ConnectorTypeArt>();
     for (const item of res.items) {
       byId.set(item.manifest.id, {
-        name: item.manifest.name,
         tags: item.manifest.tags ?? [],
         ...(item.logoUrl ? { logoUrl: item.logoUrl } : {}),
         ...(item.iconSvg ? { iconSvg: item.iconSvg } : {}),
@@ -61,7 +59,7 @@ export function resetConnectorTypeArt(): void {
   listing = null;
 }
 
-/** A connector type's name and artwork from the catalog, or null until known. */
+/** A connector type's tags and artwork from the catalog, or null until known. */
 export function useConnectorTypeArt(
   connectorType: string | undefined,
   skip = false,
@@ -114,7 +112,6 @@ export function ConnectorMark({
     ? {
         ...(logoUrl ? { logoUrl } : {}),
         ...(iconSvg ? { iconSvg } : {}),
-        ...(tags ? { tags } : {}),
       }
     : (looked ?? {});
   const marks = tags ?? art.tags ?? [];

@@ -233,8 +233,7 @@ const UNDATED_ATTACHMENT = `projects/default/artifacts/${OVERSIGHT_REPORT_PATH}`
 async function relinkMorningCards(
   store: Pick<Store, 'listProjectQuestions' | 'writeQuestion'>,
   datedAs: string,
-): Promise<number> {
-  let relinked = 0;
+): Promise<void> {
   for (const question of await store.listProjectQuestions('default')) {
     const intent = question.intent;
     if (question.answer || intent?.kind !== 'night-shift-review') continue;
@@ -253,9 +252,7 @@ async function relinkMorningCards(
         ),
       },
     });
-    relinked++;
   }
-  return relinked;
 }
 
 /** When the window keyed `windowKey` opened, local time; null for a malformed key. */

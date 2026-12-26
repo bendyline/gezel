@@ -48,8 +48,6 @@ export interface GezelPickerInputs {
 }
 
 /** `gezel:<id>` selects an existing gezel; `template:<id>` recruits a new one. */
-export type GezelPickerValue = string;
-
 export const GEZEL_VALUE_PREFIX = 'gezel:';
 export const TEMPLATE_VALUE_PREFIX = 'template:';
 

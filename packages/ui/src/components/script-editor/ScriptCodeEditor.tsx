@@ -23,11 +23,9 @@ export interface EditorProblem {
 }
 
 export interface ScriptCodeEditorHandle {
-  getValue(): string | null;
   /** Replace the whole buffer (conflict reload / make-a-copy detach). */
   setValue(text: string): void;
   revealLine(line: number): void;
-  focus(): void;
   /** Render save-endpoint diagnostics as markers (owner "gezel-save"). */
   setServerDiagnostics(diagnostics: ScriptDiagnostic[]): void;
   /**
@@ -45,12 +43,6 @@ export interface ScriptCodeEditorProps {
   scriptName: string;
   /** Buffer content at mount. Later changes flow through the handle. */
   initialSource: string;
-  /**
-   * Collapse the setup region (imports + meta) once mounted — the Script tab's
-   * default so only the body shows. Re-collapse later via the handle's
-   * `collapsePreamble`. Default false (Raw shows everything expanded).
-   */
-  collapsePreambleOnMount?: boolean;
   readOnly?: boolean;
   onChangeContent?: (source: string) => void;
   /** Cmd/Ctrl+S inside the editor. */
@@ -81,7 +73,6 @@ export const ScriptCodeEditor = forwardRef<ScriptCodeEditorHandle, ScriptCodeEdi
       projectId,
       scriptName,
       initialSource,
-      collapsePreambleOnMount,
       readOnly,
       onChangeContent,
       onSave,
@@ -112,8 +103,6 @@ export const ScriptCodeEditor = forwardRef<ScriptCodeEditorHandle, ScriptCodeEdi
 
     // Mount-time source only — the parent remounts (keyed) per script.
     const initialSourceRef = useRef(initialSource);
-    // Whether to collapse the preamble fold once monaco is ready.
-    const collapseOnMountRef = useRef(collapsePreambleOnMount ?? false);
     // Ref mirror so the async mount block can apply the current theme
     // without depending on it (theme changes must not remount monaco).
     const themeRef = useRef(theme);
@@ -157,7 +146,7 @@ export const ScriptCodeEditor = forwardRef<ScriptCodeEditorHandle, ScriptCodeEdi
         });
         editorRef.current = editor;
         monaco.editor.setTheme(themeRef.current === 'dark' ? 'gezel-dark' : 'gezel-light');
-        if (collapseOnMountRef.current) collapsePreambleFold(editor);
+        collapsePreambleFold(editor);
 
         disposables.push(model.onDidChangeContent(() => onChangeRef.current?.(model.getValue())));
         editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => onSaveRef.current?.());
@@ -206,14 +195,12 @@ export const ScriptCodeEditor = forwardRef<ScriptCodeEditorHandle, ScriptCodeEdi
     useImperativeHandle(
       ref,
       (): ScriptCodeEditorHandle => ({
-        getValue: () => modelRef.current?.getValue() ?? null,
         setValue: (text) => modelRef.current?.setValue(text),
         revealLine: (line) => {
           editorRef.current?.revealLineInCenter(line);
           editorRef.current?.setPosition({ lineNumber: line, column: 1 });
           editorRef.current?.focus();
         },
-        focus: () => editorRef.current?.focus(),
         collapsePreamble: () => {
           if (editorRef.current) collapsePreambleFold(editorRef.current);
         },

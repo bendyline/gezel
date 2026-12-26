@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NIGHT_WORK_PROPERTY, ObservationTableManifestSchema } from '@bendyline/gezel';
@@ -11,7 +11,6 @@ import {
   listPartitions,
   readTableState,
   rollupsRelDir,
-  tableRelDir,
   writeTableManifest,
 } from './layout.js';
 import { runProjectObservationNightly } from './nightly.js';
@@ -34,26 +33,21 @@ function makeStore(project: unknown = PROJECT): Store {
   return {
     projectArtifactsDir: () => artifacts,
     getProject: async () => project,
-    listProjects: async () => [{ id: 'p1' }],
   } as unknown as Store;
 }
 
 /** A manifest with a declared rollup and, optionally, a retention window. */
-function manifestWith(opts: { retentionDays?: number; rollup?: boolean }) {
+function manifestWith(opts: { retentionDays?: number }) {
   const base = synthRequestsManifest('requests') as Record<string, unknown>;
   return ObservationTableManifestSchema.parse({
     ...base,
-    ...(opts.rollup !== false
-      ? {
-          rollups: [
-            {
-              name: 'daily_by_route',
-              grain: ['dt', 'route'],
-              sql: 'SELECT dt, route, count(*) AS requests, avg(latency_ms) AS avg_latency FROM {{table}} GROUP BY 1, 2',
-            },
-          ],
-        }
-      : {}),
+    rollups: [
+      {
+        name: 'daily_by_route',
+        grain: ['dt', 'route'],
+        sql: 'SELECT dt, route, count(*) AS requests, avg(latency_ms) AS avg_latency FROM {{table}} GROUP BY 1, 2',
+      },
+    ],
     ...(opts.retentionDays ? { retention: { rawDays: opts.retentionDays } } : {}),
   });
 }
@@ -63,7 +57,6 @@ async function seed(opts: {
   days?: number;
   startDate?: string;
   retentionDays?: number;
-  rollup?: boolean;
 }) {
   const manifest = manifestWith(opts);
   const writer = new ObservationWriter({

@@ -7,18 +7,11 @@ import { generalistArmLabel } from '../generalist-arm.ts';
 import { discoverTrialCandidates } from '../postmortem-report.ts';
 import type { TrialFacts } from './score-trial.ts';
 
-interface TrialResult {
-  failureClass?: string;
-  failureClassRule?: string;
-  failureClassEvidence?: string;
-}
-
 interface TrialEntry {
   root: string;
   dir: string;
   facts: TrialFacts;
   score: FixedRubricScore;
-  result: TrialResult;
   postmortem: string;
 }
 
@@ -193,13 +186,12 @@ async function loadEntries(roots: string[]): Promise<TrialEntry[]> {
     const root = resolve(rawRoot);
     for (const dir of await discoverTrialCandidates(root)) {
       try {
-        const [facts, score, result, postmortem] = await Promise.all([
+        const [facts, score, postmortem] = await Promise.all([
           readJson<TrialFacts>(join(dir, 'facts.json')),
           readJson<FixedRubricScore>(join(dir, 'score.json')),
-          readJson<TrialResult>(join(dir, 'result.json')),
           readFile(join(dir, 'postmortem.md'), 'utf8'),
         ]);
-        entries.push({ root, dir, facts, score, result, postmortem });
+        entries.push({ root, dir, facts, score, postmortem });
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
         throw new Error(`cannot load scored trial ${dir}: ${String(error)}`);

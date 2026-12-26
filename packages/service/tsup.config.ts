@@ -221,12 +221,6 @@ export default defineConfig({
   // internally, which ESM refuses. Keep it external; the daemon loads it
   // from `node_modules/typescript` at runtime.
   //
-  // `undici` is used by sd-cpp / image-gen for a custom dispatcher that
-  // disables Node's default 5-min `headersTimeout`/`bodyTimeout` — long
-  // diffusion runs hold the loopback HTTP request open well past 5
-  // minutes. Same reason as `typescript`: undici uses dynamic `require`
-  // calls internally that tsup's ESM converter can't bundle. Loaded
-  // from node_modules at runtime instead.
   // `sqlite-vec` ships a prebuilt loadable extension binary and resolves its
   // path via `getLoadablePath()` relative to its own package dir on disk —
   // bundling it would break that resolution. Keep it external; loaded from
@@ -245,7 +239,6 @@ export default defineConfig({
     '@bendyline/gezel-service',
     '@github/copilot-sdk',
     'typescript',
-    'undici',
     'sqlite-vec',
     'node-pty',
     '@xmldom/xmldom',

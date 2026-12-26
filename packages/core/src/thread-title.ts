@@ -142,17 +142,10 @@ const STOP_WORDS = new Set([
 
 const TOKEN_RE = /[@#]?[\p{L}\p{N}][\p{L}\p{N}'’._+#:/-]*/gu;
 
-interface TitleToken {
-  raw: string;
-  key: string;
-  position: number;
-}
-
 function tokenKey(raw: string): string {
   let key = raw.toLocaleLowerCase().replace(/’/g, "'");
-  // A tiny plural fold lets repeated subjects such as "title/titles" vote
-  // together without pulling in a stemmer (or turning "analysis" into
-  // "analysi"). The first spelling still wins in the rendered title.
+  // A tiny plural fold lets the plural of a stop word count as one too, without
+  // pulling in a stemmer (or turning "analysis" into "analysi").
   if (key.length > 5 && key.endsWith('ies')) return `${key.slice(0, -3)}y`;
   if (
     key.length > 4 &&
@@ -181,20 +174,16 @@ function stripMarkup(input: string): string {
     .trim();
 }
 
-function meaningfulTokens(input: string): TitleToken[] {
-  const matches = input.match(TOKEN_RE) ?? [];
-  const tokens: TitleToken[] = [];
-  for (const match of matches) {
+function hasMeaningfulWord(input: string): boolean {
+  return (input.match(TOKEN_RE) ?? []).some((match) => {
     const raw = match.replace(/[.'’:_/-]+$/g, '');
-    if (!raw) continue;
+    if (!raw) return false;
     const key = tokenKey(raw);
-    if (STOP_WORDS.has(key)) continue;
+    if (STOP_WORDS.has(key)) return false;
     // Single letters are normally sentence debris; keep language names and
     // numbered coordinates because C, R, and board/file labels can be real.
-    if (key.length === 1 && !/^[cr]$/i.test(raw) && !/\d/.test(raw)) continue;
-    tokens.push({ raw, key, position: tokens.length });
-  }
-  return tokens;
+    return key.length > 1 || /^[cr]$/i.test(raw) || /\d/.test(raw);
+  });
 }
 
 function selectTopic(input: string): { prefix: string; sentence: string } {
@@ -211,8 +200,7 @@ function selectTopic(input: string): { prefix: string; sentence: string } {
     .split(/(?<=[.!?])\s+|[\r\n]+/u)
     .map((part) => part.trim())
     .filter(Boolean);
-  const sentence =
-    sentences.find((part) => meaningfulTokens(part).length > 0) ?? sentences[0] ?? body;
+  const sentence = sentences.find((part) => hasMeaningfulWord(part)) ?? sentences[0] ?? body;
   return { prefix, sentence };
 }
 
@@ -272,7 +260,7 @@ export function deriveThreadTitle(input: string): string {
   const sentence = topic.replace(/[.!?,;:]+$/g, '').trim();
   const peeled = sentence.replace(LEAD_IN_RE, '').trim();
   // A request that is all framing ("Can you help?") keeps its own words.
-  const words = peeled && meaningfulTokens(peeled).length > 0 ? peeled : sentence;
+  const words = peeled && hasMeaningfulWord(peeled) ? peeled : sentence;
   if (!words) return 'Untitled';
   const titled = capitalizeFirstWord(words);
   return fitSentence(prefix ? `${prefix}: ${titled}` : titled) || 'Untitled';
@@ -300,7 +288,7 @@ export function deriveTaskTitle(input: string): string | undefined {
   const peeled = sentence.replace(LEAD_IN_RE, '').trim();
   const subject = peeled.replace(MAKING_FRAME_RE, '').trim();
   const words = [subject, peeled, sentence].find(
-    (candidate) => candidate && meaningfulTokens(candidate).length > 0,
+    (candidate) => candidate && hasMeaningfulWord(candidate),
   );
   if (!words) return undefined;
   return fitSentence(taskSubject(capitalizeFirstWord(words)), TASK_TITLE_MAX_LENGTH) || undefined;

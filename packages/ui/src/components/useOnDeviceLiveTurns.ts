@@ -22,7 +22,7 @@ import { api } from '../api.js';
 import { streamSharedAllChatEvents } from '../shared-chat-events.js';
 
 export interface LiveTurnState {
-  phase: 'starting' | 'loading_model' | 'prefill' | 'generating' | 'ready';
+  phase: 'starting' | 'loading_model' | 'prefill' | 'generating';
   /** Concrete local engine that emitted the phase for this session. */
   provider?: Extract<ChatEventEnvelope['event'], { type: 'engine_phase' }>['provider'];
   /** Human-readable label from the phase event's `detail` (or a fallback). */
@@ -317,7 +317,5 @@ export function phaseBaseLabel(phase: LiveTurnState['phase']): string {
     case 'generating':
       // The engine's word is "generating"; a person reads that the work is under way.
       return 'Working';
-    case 'ready':
-      return 'Ready';
   }
 }

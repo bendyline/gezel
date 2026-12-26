@@ -1,26 +1,3 @@
-import type { SessionCacheController as InferenceSessionCacheController } from '@bendyline/gezel-inference/internal/cache/controller';
-import type { EngineBinaryRegistry as InferenceEngineBinaryRegistry } from '@bendyline/gezel-inference/internal/engines/registry';
-import {
-  CACHE_TTL_MS as MODEL_INVENTORY_CACHE_TTL_MS,
-  cache as modelInventoryCache,
-} from '@bendyline/gezel-inference/internal/http/model-inventory-cache';
-import type { GpuArbiter as InferenceGpuArbiter } from '@bendyline/gezel-inference/internal/providers/gpu-arbiter';
-import type { LlamaCppModelManager as InferenceLlamaCppModelManager } from '@bendyline/gezel-inference/internal/providers/llama-cpp/index';
-import type { MlxModelManager as InferenceMlxModelManager } from '@bendyline/gezel-inference/internal/providers/mlx/index';
-import type { EngineRouter as InferenceEngineRouter } from '@bendyline/gezel-inference/internal/providers/native/engine-router';
-import { resolveModelSessionDefaults } from '@bendyline/gezel-inference/internal/providers/session-defaults';
-import type { EnginePhaseEvent as InferenceEnginePhaseEvent } from '@bendyline/gezel-inference/internal/providers/streaming-session';
-import type { TurnStatsEvent as InferenceTurnStatsEvent } from '@bendyline/gezel-inference/internal/providers/streaming-session';
-import type { EngineStatsEvent as InferenceEngineStatsEvent } from '@bendyline/gezel-inference/internal/providers/streaming-session';
-import { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
-import type { MlxRuntimeStatusBus as InferenceMlxRuntimeStatusBus } from '@bendyline/gezel-inference/internal/python/mlx-runtime-status-bus';
-import type { UvRuntime as InferenceUvRuntime } from '@bendyline/gezel-inference/internal/python/uv-runtime';
-import {
-  UNATTENDED_TOOL_ROUNDS,
-  replaysReasoning,
-  timeBudgetNotes,
-} from '@bendyline/gezel/local-loop';
-export { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
 import { createHash, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -183,7 +160,6 @@ import {
   stepTurnSteering,
   taskContractMode,
   taskEffectiveStatus,
-  tierAtLeast,
   tuningForStepAction,
   turnCancelledMessage,
   usesLocalTurnLoop,
@@ -192,7 +168,13 @@ import {
 } from '@bendyline/gezel';
 import type { MessageImageDigest } from '@bendyline/gezel';
 import type { CatalogService } from '@bendyline/gezel-catalog';
+import type { SessionCacheController as InferenceSessionCacheController } from '@bendyline/gezel-inference/internal/cache/controller';
+import type { EngineBinaryRegistry as InferenceEngineBinaryRegistry } from '@bendyline/gezel-inference/internal/engines/registry';
 import { resolveInside } from '@bendyline/gezel-inference/internal/fs/safe-paths';
+import {
+  CACHE_TTL_MS as MODEL_INVENTORY_CACHE_TTL_MS,
+  cache as modelInventoryCache,
+} from '@bendyline/gezel-inference/internal/http/model-inventory-cache';
 import { resolveProfileForCatalogId } from '@bendyline/gezel-inference/internal/model-profile/registry';
 import {
   applyBehaviorEnvOverrides,
@@ -206,20 +188,34 @@ import {
 import type { ResolvedModelProfile } from '@bendyline/gezel-inference/internal/model-profile/types';
 import {
   resolveCatalogIdFromModelId,
-  resolveCatalogReasoningBudget,
   resolveSettingsCatalogEntry,
 } from '@bendyline/gezel-inference/internal/providers/catalog-model-config';
 import { extractDirectFileWorkTargetPath } from '@bendyline/gezel-inference/internal/providers/direct-file-work-prompt';
 import {
   buildDs4Provider,
-  resolveDs4LaunchCtx,
   resolveDs4VisionLaunch,
 } from '@bendyline/gezel-inference/internal/providers/ds4/build-provider';
+import type { GpuArbiter as InferenceGpuArbiter } from '@bendyline/gezel-inference/internal/providers/gpu-arbiter';
 import {
   buildLlamaCppProvider,
   ensureLlamaEngineStatus,
 } from '@bendyline/gezel-inference/internal/providers/llama-cpp/build-provider';
+import type { LlamaCppModelManager as InferenceLlamaCppModelManager } from '@bendyline/gezel-inference/internal/providers/llama-cpp/index';
+import type { MlxModelManager as InferenceMlxModelManager } from '@bendyline/gezel-inference/internal/providers/mlx/index';
+import type { EngineRouter as InferenceEngineRouter } from '@bendyline/gezel-inference/internal/providers/native/engine-router';
+import { resolveModelSessionDefaults } from '@bendyline/gezel-inference/internal/providers/session-defaults';
+import type { EnginePhaseEvent as InferenceEnginePhaseEvent } from '@bendyline/gezel-inference/internal/providers/streaming-session';
+import type { TurnStatsEvent as InferenceTurnStatsEvent } from '@bendyline/gezel-inference/internal/providers/streaming-session';
+import type { EngineStatsEvent as InferenceEngineStatsEvent } from '@bendyline/gezel-inference/internal/providers/streaming-session';
+import { OLLAMA_TURN_TIMEOUT_MS } from '@bendyline/gezel-inference/internal/providers/turn-timeout';
+import type { MlxRuntimeStatusBus as InferenceMlxRuntimeStatusBus } from '@bendyline/gezel-inference/internal/python/mlx-runtime-status-bus';
+import type { UvRuntime as InferenceUvRuntime } from '@bendyline/gezel-inference/internal/python/uv-runtime';
 import { SCRIPT_DENY_NET_BOUNDARY_ENV, SCRIPT_NETWORK_ALLOWED_ENV } from '@bendyline/gezel-mcp';
+import {
+  UNATTENDED_TOOL_ROUNDS,
+  replaysReasoning,
+  timeBudgetNotes,
+} from '@bendyline/gezel/local-loop';
 import { gezelPaths } from '@bendyline/gezel/paths';
 import type { SessionQueueState } from '@bendyline/gezel/queue-status';
 import {
@@ -301,10 +297,7 @@ import {
   extractReasoning,
   stripReasoningTags,
 } from '@bendyline/gezel-inference/internal/providers/local-tool-call-salvage';
-import {
-  buildMlxProvider,
-  resolveMlxEffectiveNumCtx,
-} from '@bendyline/gezel-inference/internal/providers/mlx/build-provider';
+import { buildMlxProvider } from '@bendyline/gezel-inference/internal/providers/mlx/build-provider';
 import { mlxToolGrammarActive } from '@bendyline/gezel-inference/internal/providers/mlx/request-shape';
 import { type PageLibraryLine, pageLibrariesNote } from '@bendyline/gezel/pages';
 import { hostedProviderDefaultModel } from '../providers/hosted-default-models.js';
@@ -363,7 +356,6 @@ import {
   type TurnUsage,
   type WireTranscriptEntry,
 } from '@bendyline/gezel-inference/internal/providers/types';
-import type { MlxRuntimeStatusBus } from '@bendyline/gezel-inference/internal/python/mlx-runtime-status-bus';
 import { getPairedRemoteFetch } from '@bendyline/gezel-inference/internal/remotes/pinned-fetch';
 import type { SecretStore } from '@bendyline/gezel-inference/internal/secrets/types';
 import type {
@@ -469,7 +461,6 @@ import {
 import {
   type LocalModelTier,
   classifyLocalModelTier,
-  parseBillionsFromModelId,
   parseBillionsFromParameterSize,
 } from '@bendyline/gezel-inference/internal/chat/local-model-tier';
 import type { RecognitionMode } from '@bendyline/gezel-inference/internal/chat/vision-capability';
@@ -595,7 +586,6 @@ import { sessionHoldsQueueSlot } from './one-shot-caller.js';
 import {
   liveTurnToolNames,
   resolveContinuationBudget,
-  resolveProfileTurnTimeoutMs,
   resolveUserPromptPrelude,
   runPostTurnDetectors,
 } from './profile-hooks.js';
@@ -910,8 +900,6 @@ export function taskRequestText(task: Task): string {
   const subject = key ? task.craftbookParams?.[key]?.trim() : undefined;
   return [task.title, subject || task.description?.split('\n')[0]].filter(Boolean).join('\n');
 }
-
-export type { TurnMessageOrigin };
 
 function resolveTurnMessageOrigin(
   opts:
@@ -1553,32 +1541,11 @@ export interface ChatManagerOptions {
   engineRouter?: InferenceEngineRouter;
 }
 
-export type { UsageSummary } from './usage.js';
 export {
   classifyLocalModelTier,
   parseBillionsFromModelId,
-  type LocalModelTier,
 } from '@bendyline/gezel-inference/internal/chat/local-model-tier';
-export {
-  type BuildInstructionsOptions,
-  type BuiltInstructions,
-  type PromptTaskContext,
-  buildInstructions,
-  renderTraitsBlock,
-} from './instructions.js';
-export {
-  resolveCatalogIdFromModelId,
-  resolveCatalogReasoningBudget,
-} from '@bendyline/gezel-inference/internal/providers/catalog-model-config';
-export {
-  buildDs4Provider,
-  resolveDs4LaunchCtx,
-} from '@bendyline/gezel-inference/internal/providers/ds4/build-provider';
-export { buildLlamaCppProvider } from '@bendyline/gezel-inference/internal/providers/llama-cpp/build-provider';
-export {
-  buildMlxProvider,
-  resolveMlxEffectiveNumCtx,
-} from '@bendyline/gezel-inference/internal/providers/mlx/build-provider';
+export { resolveCatalogReasoningBudget } from '@bendyline/gezel-inference/internal/providers/catalog-model-config';
 export {
   claimsCompletion,
   isNoopConfirmationResponse,
@@ -1590,7 +1557,6 @@ export {
   deriveRepairClampNudge,
 } from './expected-deliverable.js';
 export {
-  fileHandoffIntentKey,
   isSubstantiveExistingWorkspaceFile,
   messageExpressesModifyIntent,
 } from './file-handoff-intent.js';
@@ -4061,7 +4027,7 @@ export class ChatManager extends LocalEngineRuntime {
     // pre-spawn version.
     const toolsOverride =
       record.source?.kind !== 'external' && registeredTools.length > 0
-        ? await this.buildToolsOverrideForLiveSession(record, registeredTools)
+        ? this.liveToolInfos(registeredTools)
         : undefined;
     const cachedProvider = this.providers.get(record.providerName);
     const effectiveContextWindow = liveSession?.numCtx ?? cachedProvider?.getContextWindow?.();
@@ -4331,8 +4297,6 @@ export class ChatManager extends LocalEngineRuntime {
     routedModel?: {
       provider: ProviderName;
       model: string;
-      capabilityFloor?: ModelTier;
-      reason: string;
     };
     /** One question, one answer (`gezel run`); see `CreateChatSessionRequest.oneShot`. */
     oneShot?: boolean;
@@ -5115,10 +5079,11 @@ export class ChatManager extends LocalEngineRuntime {
      * preempts them; defaults to `'interactive'`.
      */
     lane?: Lane;
-    /** Ambient handoff (night shift) — held by local-engine admission
-     *  control until a quiet window with no user-facing activity. */
-    ambient?: boolean;
-    /** Apply Night Shift's provider/model defaults for this deferred handoff. */
+    /**
+     * A Night Shift handoff: apply its provider/model defaults, and have
+     * local-engine admission control hold the turn until a quiet window with
+     * no user-facing activity.
+     */
     nightShift?: boolean;
     /**
      * Effective capability floor for the step (derived by the TaskRunner at
@@ -5438,8 +5403,6 @@ export class ChatManager extends LocalEngineRuntime {
             routedModel: {
               provider: routed.provider,
               model: routed.model,
-              ...(args.capabilityFloor ? { capabilityFloor: args.capabilityFloor } : {}),
-              reason: routed.reason,
             },
           }
         : {}),
@@ -5629,7 +5592,7 @@ export class ChatManager extends LocalEngineRuntime {
         const sendOptions = {
           messageOrigin: 'system' as const,
           ...(args.lane ? { lane: args.lane } : {}),
-          ...(args.ambient ? { ambient: true } : {}),
+          ...(args.nightShift ? { ambient: true } : {}),
         };
         // startHandoffSession is intentionally fire-and-forget, so a provider
         // failure happens after TaskRunner has accepted the dispatch and
@@ -7238,14 +7201,8 @@ export class ChatManager extends LocalEngineRuntime {
    * kick off an auto-response turn. Never re-registers a reply
    * listener: replies in this direction don't loop.
    *
-   * Retry policy is deliberately more patient than the ambient
-   * `sendWithBusyRetry` default. A reply landing matters — if the
-   * sender is still mid-turn when the reply arrives (common when both
-   * gezels are on slow local models), silently dropping the message
-   * leaves the user staring at an unanswered question with no trail.
-   * Outer loop here adds a 10-minute retry budget on top of the
-   * inner loop's 20s, and logs a `gezel.reply.dropped` history event
-   * on final failure.
+   * A reply that can't be delivered is never dropped silently: it warns in
+   * the asker's chat and logs a `gezel.reply.dropped` history event.
    */
   private async deliverReply(args: {
     targetSessionId: string;
@@ -7253,47 +7210,32 @@ export class ChatManager extends LocalEngineRuntime {
     fromName: string;
     /** Session the reply was produced in — the reverse delegation edge. */
     fromSessionId?: string;
-    fromSessionScope?: PublishScope;
+    fromSessionScope: PublishScope;
     seed: string;
     relayedImages?: NonNullable<ChatMessage['relayedImages']>;
   }): Promise<void> {
-    const deadlineMs = Date.now() + 10 * 60 * 1000;
-    let lastError: unknown;
-    while (Date.now() < deadlineMs) {
-      try {
-        await this.sendWithBusyRetry(args.targetSessionId, args.seed, {
-          from: {
-            gezelId: args.fromGezelId,
-            gezelName: args.fromName,
-            ...(args.fromSessionId ? { sessionId: args.fromSessionId, kind: 'delegation' } : {}),
-          },
-          ...(args.relayedImages ? { relayedImages: args.relayedImages } : {}),
-        });
-        return;
-      } catch (err) {
-        lastError = err;
-        const message = err instanceof Error ? err.message : String(err);
-        // Only retry the "still busy" case — anything else (session
-        // deleted, provider error, context overflow) is a hard fail we
-        // want to surface fast.
-        if (!message.includes('already in flight')) break;
-        await new Promise((r) => setTimeout(r, 30_000));
-      }
+    let errMessage: string;
+    try {
+      await this.sendWithBusyRetry(args.targetSessionId, args.seed, {
+        from: {
+          gezelId: args.fromGezelId,
+          gezelName: args.fromName,
+          ...(args.fromSessionId ? { sessionId: args.fromSessionId, kind: 'delegation' } : {}),
+        },
+        ...(args.relayedImages ? { relayedImages: args.relayedImages } : {}),
+      });
+      return;
+    } catch (err) {
+      errMessage = err instanceof Error ? err.message : String(err);
     }
-    const errMessage = lastError instanceof Error ? lastError.message : String(lastError);
     log.error(
       `[chat] reply delivery gave up for ${args.fromName} → session ${args.targetSessionId}: ${errMessage}`,
     );
-    // Surface the drop as a visible warning in the asker's chat stream
-    // when we have the scope. The `fromSessionScope` is plumbed by
-    // attachReplyListener; legacy callers (npm-install seed delivery
-    // etc.) pass `undefined` and only get the history event.
-    if (args.fromSessionScope) {
-      this.events.publish(args.fromSessionScope, {
-        type: 'warning',
-        message: `Reply from ${args.fromName} couldn't be delivered: ${errMessage.slice(0, 200)}`,
-      });
-    }
+    // Surface the drop as a visible warning in the asker's chat stream.
+    this.events.publish(args.fromSessionScope, {
+      type: 'warning',
+      message: `Reply from ${args.fromName} couldn't be delivered: ${errMessage.slice(0, 200)}`,
+    });
     if (this.historyManager) {
       const targetRec = await this.getSessionRecord(args.targetSessionId).catch(() => null);
       void this.historyManager
@@ -8487,6 +8429,7 @@ export class ChatManager extends LocalEngineRuntime {
       const config = await this.store.readConfig();
       if (config.summarization?.enabled === false) return;
       if (!isMemoryUpkeepAllowed(config, { nightShiftActive: this.nightShiftActive() })) return;
+      const summarized = record.messages.length;
       await summarizeSessionForMemory({
         record,
         ...keptTagOf(record),
@@ -8496,10 +8439,14 @@ export class ChatManager extends LocalEngineRuntime {
         ...(this.historyManager ? { history: this.historyManager } : {}),
         trigger,
       });
-      markSessionSummarized(record);
-      await this.store.writeSession(record);
+      // The summary can take minutes and the person may keep talking, so
+      // only the stamps are saved: `record` is the conversation as it was
+      // before, and writing it back would erase what came since.
       const live = this.states.get(record.id);
-      if (live) live.record = record;
+      if (live) markSessionSummarized(live.record, summarized);
+      await this.store.mutateSession(record.gezelId, record.id, (fresh) =>
+        markSessionSummarized(fresh, summarized),
+      );
     } catch (err) {
       log.warn(
         '[summarize] background summarize crashed:',
@@ -10030,16 +9977,6 @@ export class ChatManager extends LocalEngineRuntime {
           if (cfg?.copilotTurnTimeoutMin && cfg.copilotTurnTimeoutMin > 0) {
             turnTimeoutMs = cfg.copilotTurnTimeoutMin * 60 * 1000;
           }
-        }
-        // Profile override: if any behavior on the resolved profile
-        // returns a non-null `turnTimeoutMs` it wins over the
-        // provider-keyed defaults above. No behavior ships with this
-        // hook today; the consumer exists so a future per-model
-        // ceiling lands without a chat-manager edit. First non-null
-        // wins to match the rest of the registry-walk pattern.
-        if (state.profile) {
-          const profileTimeout = resolveProfileTurnTimeoutMs(state);
-          if (profileTimeout !== null) turnTimeoutMs = profileTimeout;
         }
         // The step knows its own work best: its ceiling wins over the above.
         if (stepTurnLimitMs !== null) turnTimeoutMs = stepTurnLimitMs;
@@ -17016,10 +16953,7 @@ export class ChatManager extends LocalEngineRuntime {
       const gezel = await this.store.getGezel(record.gezelId);
       if (!gezel) return;
       const liveToolNames = session.getRegisteredToolNames?.() ?? [];
-      const toolsOverride =
-        liveToolNames.length > 0
-          ? await this.buildToolsOverrideForLiveSession(record, liveToolNames)
-          : { availableTools: [], thirdPartyToolsetIds: [] };
+      const toolsOverride = this.liveToolInfos(liveToolNames);
       const refreshed = await this.recomputeSystemMessage(
         record,
         gezel,
@@ -17098,7 +17032,7 @@ export class ChatManager extends LocalEngineRuntime {
         const refreshedSystem = await this.recomputeSystemMessage(
           record,
           gezel,
-          { availableTools: [], thirdPartyToolsetIds: [] },
+          [],
           { bridgeFailed: true },
           pendingUserText,
           session,
@@ -17170,7 +17104,7 @@ export class ChatManager extends LocalEngineRuntime {
           });
         }
       }
-      const toolsOverride = await this.buildToolsOverrideForLiveSession(record, liveToolNames);
+      const toolsOverride = this.liveToolInfos(liveToolNames);
       // Re-run buildInstructions with the live data. Most context
       // (project, recall, tier hints) is unchanged, so the only
       // delta is the tools block at the end. The cost is one extra
@@ -17197,39 +17131,13 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   /**
-   * Compute the {availableTools, thirdPartyToolsetIds} pair for a
-   * warm session, given the live bridge's registered tool names. The
-   * key fact this captures: a third-party toolset id only belongs in
-   * the prompt when its bridge actually contributed at least one
-   * tool. If `@playwright/mcp` is in `installedToolsetIds` but the
-   * bridge spawn failed silently (binary missing, env problem,
-   * version mismatch), we drop it — the prompt should not advertise
-   * tools the model can't call.
+   * Every live tool name, built-in and third-party, for the prompt's tools
+   * block. The renderer lists names it doesn't know under "Other tools", so
+   * the prompt needs no toolset ids beside them, and a third-party toolset
+   * whose bridge failed to spawn is never advertised.
    */
-  private async buildToolsOverrideForLiveSession(
-    record: ChatSession,
-    liveToolNames: ReadonlyArray<string>,
-  ): Promise<{
-    availableTools: ReadonlyArray<AvailableToolInfo>;
-    thirdPartyToolsetIds: ReadonlyArray<string>;
-  }> {
-    // Include every live tool name — built-ins AND third-party — in
-    // `availableTools`. The renderer's `groupTools` buckets known
-    // names into `BUILTIN_TOOLSETS` groups and dumps anything else
-    // under "Other tools". Result: the model sees actual third-party
-    // tool names (not just toolset ids), which is the version of the
-    // truth that matches what's in its function schema.
-    //
-    // `thirdPartyToolsetIds` is intentionally empty in the warm-session
-    // path: the names already surface via the "Other tools" group, so
-    // a separate "From installed toolsets" section would be redundant.
-    // The cold-session prediction path still uses it (no tool names
-    // known there yet, so the toolset id is the best signal).
-    const live: AvailableToolInfo[] = liveToolNames.map((name) => ({ name, description: '' }));
-    return {
-      availableTools: live,
-      thirdPartyToolsetIds: [],
-    };
+  private liveToolInfos(liveToolNames: ReadonlyArray<string>): AvailableToolInfo[] {
+    return liveToolNames.map((name) => ({ name, description: '' }));
   }
 
   /**
@@ -17241,10 +17149,7 @@ export class ChatManager extends LocalEngineRuntime {
   private async recomputeSystemMessage(
     record: ChatSession,
     gezel: GezelDetail,
-    toolsOverride: {
-      availableTools: ReadonlyArray<AvailableToolInfo>;
-      thirdPartyToolsetIds: ReadonlyArray<string>;
-    },
+    toolsOverride: ReadonlyArray<AvailableToolInfo>,
     promptExtras?: { bridgeFailed?: boolean },
     pendingUserText?: string,
     liveSession?: LLMSession,
@@ -17304,10 +17209,7 @@ export class ChatManager extends LocalEngineRuntime {
   private async buildSessionOpts(
     record: ChatSession,
     aboutText: string,
-    toolsOverride?: {
-      availableTools: ReadonlyArray<AvailableToolInfo>;
-      thirdPartyToolsetIds: ReadonlyArray<string>;
-    },
+    toolsOverride?: ReadonlyArray<AvailableToolInfo>,
     promptExtras?: { bridgeFailed?: boolean },
     pendingUserText?: string,
     requiredBridgeTool?: string,
@@ -18085,7 +17987,6 @@ export class ChatManager extends LocalEngineRuntime {
     // Read once for both surfaces below, so the prompt and the bridge agree.
     const liveLaunchedTask = await this.sessionLaunchedLiveTask(record);
     const promptSurface = await resolveSessionToolSurface({
-      surface: 'prompt',
       session: record,
       role: gezel?.role,
       ...(liveLaunchedTask ? { liveLaunchedTask: true } : {}),
@@ -18168,8 +18069,8 @@ export class ChatManager extends LocalEngineRuntime {
     let availableBuiltinTools: ReadonlyArray<AvailableToolInfo>;
     let thirdPartyToolsetIds: ReadonlyArray<string>;
     if (toolsOverride) {
-      availableBuiltinTools = toolsOverride.availableTools;
-      thirdPartyToolsetIds = toolsOverride.thirdPartyToolsetIds;
+      availableBuiltinTools = toolsOverride;
+      thirdPartyToolsetIds = [];
     } else {
       // Dedupe by tool name: a tool can be a member of multiple
       // BUILTIN_TOOLSETS groups (e.g. `list_tasks` appears in both
@@ -19854,7 +19755,6 @@ export class ChatManager extends LocalEngineRuntime {
     }
 
     const bridgeSurface = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: record,
       role: gezel?.role,
       ...(liveLaunchedTask ? { liveLaunchedTask: true } : {}),

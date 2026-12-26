@@ -73,7 +73,6 @@ interface HarnessState {
   forms: { url: string; form: Record<string, string> }[];
   containerResult: Record<string, unknown>;
   publishResult: Record<string, unknown>;
-  publishError: unknown;
   permalink: string;
   permalinkError: unknown;
 }
@@ -92,7 +91,6 @@ function harness(): { runtime: InstagramRuntime; state: HarnessState } {
     forms: [],
     containerResult: { id: 'CREATION-1' },
     publishResult: { id: '17900000000000009' },
-    publishError: undefined,
     permalink: 'https://www.instagram.com/p/ABC123xyz/',
     permalinkError: undefined,
   };
@@ -137,7 +135,6 @@ function harness(): { runtime: InstagramRuntime; state: HarnessState } {
       state.forms.push({ url, form: { ...form } });
       const u = new URL(url);
       if (u.pathname === '/v25.0/me/media') {
-        if (state.publishError) throw state.publishError;
         return { ...state.containerResult };
       }
       if (u.pathname === '/v25.0/me/media_publish') {

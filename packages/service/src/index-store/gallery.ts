@@ -27,7 +27,6 @@ import { photoEvents, photoGroups } from './photo-intel.js';
 
 const DEFAULT_SHELVES = 12;
 const DEFAULT_PER_SHELF = 24;
-const MAX_FOLDER_SHELVES = 16;
 /** A Settings file share above which a folder counts as code. */
 const CODE_SHARE = 0.3;
 const META_KEYS = ['taken_at', 'screenshot', 'camera_make', 'camera_model', 'title'];
@@ -277,10 +276,7 @@ function typeShelves(entries: readonly Entry[]): Shelf[] {
  * described by what the index says the folder is for.
  */
 function folderShelves(index: IndexStore, entries: readonly Entry[]): Shelf[] {
-  const keyOf = folderGroups(
-    entries.map((e) => e.item.path),
-    MAX_FOLDER_SHELVES,
-  );
+  const keyOf = folderGroups(entries.map((e) => e.item.path));
   const purposes = new Map(index.allAreaSummaries().map((a) => [a.areaPath, a.summaryMd]));
   const byFolder = new Map<string, Entry[]>();
   for (const e of entries) {

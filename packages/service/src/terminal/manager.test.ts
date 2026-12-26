@@ -344,8 +344,7 @@ describe('TerminalManager', () => {
     const outcome = await mgr.enqueueRun(projectId, '', 'sleep 30');
     expect(outcome.resolution.kind).toBe('argv');
 
-    // Give the manager a tick to register the run in
-    // activeRunThreads, then cancel.
+    // Give the manager a tick to register the run, then cancel.
     await new Promise((r) => setTimeout(r, 300));
     expect(mgr.cancelRun(outcome.runId)).toBe(true);
 
@@ -517,5 +516,47 @@ describe('TerminalManager', () => {
     expect(sub).toBeDefined();
     expect(root?.lastCommand).toBe('clear');
     expect(sub?.lastCommand).toBe('pwd');
+  });
+
+  it('gives each project its own shell and queue for the same folder', async () => {
+    const first = (await store.listProjects())[0]!.id;
+    const second = (await store.createProject({ name: 'other', description: '' })).id;
+    const runs: Array<{ shell: string; cwd: string }> = [];
+    const interrupted: string[] = [];
+    let finishFirst!: () => void;
+    const firstBusy = new Promise<void>((resolve) => {
+      finishFirst = resolve;
+    });
+    const shellPool = {
+      currentCwd: () => undefined,
+      run: async (shell: string, opts: Parameters<PersistentShellPool['run']>[1]) => {
+        runs.push({ shell, cwd: opts.initialCwd });
+        if (runs.length === 1) await firstBusy;
+        return {
+          output: 'done',
+          exitCode: 0,
+          durationMs: 1,
+          newCwd: opts.initialCwd,
+          truncated: false,
+        };
+      },
+      shutdown: async () => {},
+      interrupt: (shell: string) => interrupted.push(shell),
+      feedInput: () => false,
+    } as unknown as PersistentShellPool;
+    const mgr = makeManager({ workspaceIndex: stubIndex(null), shellPool });
+
+    const busy = await mgr.enqueueRun(first, '', 'node server.js');
+    await expect.poll(() => runs.length).toBe(1);
+    // The first project's server is still running; the second must not wait for it.
+    const other = await mgr.enqueueRun(second, '', 'git clean -fd');
+    await runSettled(second, other.runId);
+
+    expect(runs[1]!.shell).not.toBe(runs[0]!.shell);
+    expect(runs[1]!.cwd).toBe(await store.projectWorkspaceDir(second));
+    expect(mgr.cancelRun(busy.runId)).toBe(true);
+    expect(interrupted).toEqual([runs[0]!.shell]);
+    finishFirst();
+    await runSettled(first, busy.runId);
   });
 });

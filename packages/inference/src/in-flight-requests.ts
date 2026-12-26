@@ -12,10 +12,6 @@ export class InFlightRequests {
   private readonly open = new Set<AbortController>();
   private keepAlive: ReturnType<typeof setInterval> | undefined;
 
-  get size(): number {
-    return this.open.size;
-  }
-
   add(controller: AbortController): void {
     this.open.add(controller);
     this.keepAlive ??= setInterval(() => {}, 2 ** 30);

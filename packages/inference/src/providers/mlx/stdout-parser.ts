@@ -127,31 +127,6 @@ export function classifyMlxStartupLine(line: string): EnginePhaseEvent | null {
     return { provider: 'mlx', phase: 'ready' };
   }
 
-  // ── Cache events (Phase 2 wrapped server) ──
-  // The wrapper logs `[cache] hit cache_id=... prior_tokens=N`,
-  // `[cache] miss cache_id=...`, `[cache] saved cache_id=... tokens=N`,
-  // `[cache] evicted cache_id=...`, `[cache] warmed cache_id=...`. We
-  // surface hits and warms as `ready` phase events with a friendly
-  // detail so the engine pill briefly flashes "Cache hit · 24K tokens
-  // reused" instead of staying silent on near-instant turns. Saved /
-  // evicted events are bookkeeping only — no UI signal needed.
-  const hit = line.match(/\[cache\] hit cache_id=\S+ prior_tokens=(\d+)/);
-  if (hit) {
-    return {
-      provider: 'mlx',
-      phase: 'ready',
-      detail: `Cache hit · reusing ${Number.parseInt(hit[1] ?? '0', 10).toLocaleString('en-US')} tokens`,
-    };
-  }
-  const warmed = line.match(/\[cache\] warmed cache_id=\S+ tokens=(\d+)/);
-  if (warmed) {
-    return {
-      provider: 'mlx',
-      phase: 'ready',
-      detail: `Cache warmed · ${Number.parseInt(warmed[1] ?? '0', 10).toLocaleString('en-US')} tokens ready`,
-    };
-  }
-
   return null;
 }
 

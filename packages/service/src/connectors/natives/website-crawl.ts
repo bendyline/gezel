@@ -75,7 +75,6 @@ export interface CrawlState {
   sites: Record<string, SiteState>;
   /** Address a page landed on after redirecting → the page's own address. */
   aliases?: Record<string, string>;
-  lastPassAt?: string;
 }
 
 /** The page saved for an address, whether it is the page's own address or one it redirected to. */
@@ -119,7 +118,6 @@ export async function readCrawlState(stateDir: string): Promise<CrawlState> {
         hostCooldown: raw.hostCooldown ?? {},
         sites: raw.sites ?? {},
         ...(raw.aliases && typeof raw.aliases === 'object' ? { aliases: raw.aliases } : {}),
-        ...(raw.lastPassAt ? { lastPassAt: raw.lastPassAt } : {}),
       };
     }
   } catch {

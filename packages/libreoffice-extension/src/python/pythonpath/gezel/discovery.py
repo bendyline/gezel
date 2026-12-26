@@ -78,11 +78,10 @@ def gezel_home(env=None, answers=_answers, user_dir=None) -> str:
     return live[0] if live else candidates[0]
 
 
-def read_owner_token(home=None):
+def read_owner_token(home):
     """The daemon's owner credential from this account's runtime directory,
     or None. Only this account can read it, which is what makes the reader
     the owner."""
-    home = home or gezel_home()
     try:
         with open(os.path.join(home, "runtime", "auth-token"), encoding="utf-8") as f:
             return f.read().strip() or None
@@ -90,10 +89,9 @@ def read_owner_token(home=None):
         return None
 
 
-def discover(home=None) -> Endpoint:
+def discover(home) -> Endpoint:
     """Read runtime/port and runtime/cert.pem. No cert means plain HTTP
     (a daemon started with GEZEL_INSECURE_TRANSPORT)."""
-    home = home or gezel_home()
     runtime = os.path.join(home, "runtime")
     try:
         with open(os.path.join(runtime, "port"), encoding="utf-8") as f:

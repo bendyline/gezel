@@ -13,18 +13,14 @@
 import type { GezelClient } from '@bendyline/gezel-client';
 import type { DocumentLinkProvider } from '@bendyline/squisq-editor-react';
 
+/** Wide enough for a useful list, narrow enough that the dialog stays scannable. */
+const MAX_CANDIDATES = 20;
+
 export interface DocumentLinkProviderOptions {
   client: GezelClient;
   /** Path of the document the editor is currently displaying. */
   currentDocumentPath: string;
-  /**
-   * Cap on returned candidates per query. Defaults to 20 — wide enough
-   * for a useful list, narrow enough that the dialog stays scannable.
-   */
-  limit?: number;
-  /** Strategy for picking which artifacts/docs to surface. */
-  source?: 'documents' | 'project-artifacts';
-  /** When `source === 'project-artifacts'`, the project id to scan. */
+  /** Offer this project's artifacts instead of the documents library. */
   projectId?: string;
 }
 
@@ -41,21 +37,20 @@ function relativizePath(currentDocPath: string, targetPath: string): string {
 export function createDocumentLinkProvider(
   options: DocumentLinkProviderOptions,
 ): DocumentLinkProvider {
-  const { client, currentDocumentPath, limit = 20, source = 'documents', projectId } = options;
+  const { client, currentDocumentPath, projectId } = options;
 
   return async (query: string) => {
     const q = query.trim().toLowerCase();
     try {
-      const res =
-        source === 'project-artifacts' && projectId
-          ? await client.listProjectArtifacts(projectId, undefined, true)
-          : await client.listDocuments(undefined, true);
+      const res = projectId
+        ? await client.listProjectArtifacts(projectId, undefined, true)
+        : await client.listDocuments(undefined, true);
       const matches = res.files
         .filter((f) => !f.isDirectory)
         .filter((f) => f.path !== currentDocumentPath)
         .filter((f) => /\.(md|markdown|mdx|txt)$/i.test(f.name))
         .filter((f) => !q || f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q))
-        .slice(0, limit);
+        .slice(0, MAX_CANDIDATES);
       return matches.map((f) => ({
         path: relativizePath(currentDocumentPath, f.path),
         label: f.name.replace(/\.(md|markdown|mdx|txt)$/i, ''),

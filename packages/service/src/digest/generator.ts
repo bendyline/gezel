@@ -74,9 +74,6 @@ export interface ProjectDigestGeneratorOptions {
   store: Store;
   history: HistoryManager;
   oneShot: DigestOneShot;
-  intervalMs?: number;
-  startupDelayMs?: number;
-  now?: () => Date;
   /** Wired to the indexing job task's pause switch, like enrichment. */
   isPaused?: () => Promise<boolean> | boolean;
   /**
@@ -97,9 +94,6 @@ export class ProjectDigestGenerator {
   private readonly store: Store;
   private readonly history: HistoryManager;
   private readonly oneShot: DigestOneShot;
-  private readonly intervalMs: number;
-  private readonly startupDelayMs: number;
-  private readonly now: () => Date;
   private readonly isPaused: () => Promise<boolean> | boolean;
   private readonly isChatActive: () => boolean;
 
@@ -115,9 +109,6 @@ export class ProjectDigestGenerator {
     this.store = opts.store;
     this.history = opts.history;
     this.oneShot = opts.oneShot;
-    this.intervalMs = opts.intervalMs ?? SWEEP_INTERVAL_MS;
-    this.startupDelayMs = opts.startupDelayMs ?? STARTUP_DELAY_MS;
-    this.now = opts.now ?? (() => new Date());
     this.isPaused = opts.isPaused ?? (() => false);
     this.isChatActive = opts.isChatActive ?? (() => false);
     this.onSweep = opts.onSweep;
@@ -131,11 +122,11 @@ export class ProjectDigestGenerator {
     this.startupTimer = setTimeout(() => {
       this.startupTimer = null;
       void this.sweep().catch((err) => log.warn(`startup sweep failed: ${describe(err)}`));
-    }, this.startupDelayMs);
+    }, STARTUP_DELAY_MS);
     unref(this.startupTimer);
     this.sweepTimer = setInterval(() => {
       void this.sweep().catch((err) => log.warn(`sweep failed: ${describe(err)}`));
-    }, this.intervalMs);
+    }, SWEEP_INTERVAL_MS);
     unref(this.sweepTimer);
   }
 
@@ -190,7 +181,7 @@ export class ProjectDigestGenerator {
   }
 
   private async generateForProject(project: Project, boekwachter: GezelDetail): Promise<boolean> {
-    const now = this.now();
+    const now = new Date();
     const week = isoWeek(now);
     const from = new Date(now.getTime() - WINDOW_MS).toISOString();
 

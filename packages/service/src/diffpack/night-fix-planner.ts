@@ -132,23 +132,6 @@ export async function releaseStaleNightFixes(
  * too, and a fix proposal against a Word file or a photo caption is not a
  * fix anyone asked for.
  */
-export async function planNightFixes(deps: NightFixPlannerDeps): Promise<NightFixPlanResult[]> {
-  const projects = await deps.store.listProjects().catch(() => []);
-  const out: NightFixPlanResult[] = [];
-  for (const project of projects) {
-    out.push(await planProjectNightFixes(deps, project.id));
-  }
-  const planned = out.filter((r) => r.taskRef);
-  if (planned.length > 0) {
-    log.info(
-      `[diffpack] night fixing planned for ${planned.length} project(s): ${planned
-        .map((r) => `${r.projectId} (${r.issueCount} issue(s))`)
-        .join(', ')}`,
-    );
-  }
-  return out;
-}
-
 export async function planProjectNightFixes(
   deps: NightFixPlannerDeps,
   projectId: string,

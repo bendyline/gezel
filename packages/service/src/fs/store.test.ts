@@ -224,13 +224,42 @@ describe('agents', () => {
     expect(updated.about).toContain('I am a bot.');
   });
 
-  it('renames an agent (folder + frontmatter)', async () => {
-    await store.createGezel({ name: 'OldName' });
-    const renamed = await store.renameGezel('oldname', 'NewName');
-    expect(renamed.id).toBe('newname');
-    expect(renamed.name).toBe('NewName');
-    expect(await store.getGezel('oldname')).toBeNull();
-    expect(await store.getGezel('newname')).not.toBeNull();
+  it('renames a gezel without breaking what points at it', async () => {
+    const { id } = await store.createGezel({ name: 'OldName' });
+    const project = await store.createProject({ name: 'Harbor' });
+    await store.updateProject(project.id, { voormanGezelId: id });
+    await store.writeConfig({ klerkGezelId: id });
+    const at = '2026-12-25T10:00:00.000Z';
+    await store.writeSession({
+      version: 1,
+      id: 'thread-1',
+      gezelId: id,
+      projectId: project.id,
+      providerName: 'copilot',
+      providerState: {},
+      title: 'Before the rename',
+      createdAt: at,
+      lastActivityAt: at,
+      messages: [{ role: 'user', content: 'hello', at }],
+    });
+
+    const renamed = await store.renameGezel(id, 'NewName');
+
+    expect(renamed).toMatchObject({ id, name: 'NewName' });
+    const lead = (await store.getProject(project.id))?.voormanGezelId;
+    expect((await store.getGezel(lead!))?.name).toBe('NewName');
+    expect((await store.getGezel((await store.readConfig()).klerkGezelId!))?.name).toBe('NewName');
+    const thread = await store.findSessionById('thread-1');
+    expect((await store.getGezel(thread!.gezelId))?.name).toBe('NewName');
+    expect((await store.poppetjeManager.tryRead(id))?.name).toBe('NewName');
+  });
+
+  it('gives a new gezel its own id when it takes a name another one gave up', async () => {
+    const first = await store.createGezel({ name: 'OldName' });
+    await store.renameGezel(first.id, 'NewName');
+    const second = await store.createGezel({ name: 'OldName' });
+    expect(second.id).not.toBe(first.id);
+    expect((await store.getGezel(first.id))?.name).toBe('NewName');
   });
 
   it('returns null for missing agent', async () => {

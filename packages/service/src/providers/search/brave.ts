@@ -166,9 +166,3 @@ function parseIsoDate(value: string | undefined): string | undefined {
   if (Number.isNaN(t)) return undefined;
   return new Date(t).toISOString();
 }
-
-/** Test-only reset of the module-scoped throttle. Not exported through index. */
-export function _resetBraveThrottleForTests(): void {
-  lastBraveCallAt = 0;
-  braveCallChain = Promise.resolve();
-}

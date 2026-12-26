@@ -98,7 +98,7 @@ def _json(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-def _tool(name, description, properties, handler, required=(), write=False, timeout=READ_TIMEOUT_MS):
+def _tool(name, description, properties, handler, required=(), write=False):
     schema = {"type": "object", "properties": properties, "additionalProperties": False}
     if required:
         schema["required"] = list(required)
@@ -106,7 +106,7 @@ def _tool(name, description, properties, handler, required=(), write=False, time
         "name": name,
         "description": description,
         "inputSchema": schema,
-        "timeoutMs": timeout,
+        "timeoutMs": WRITE_TIMEOUT_MS if write else READ_TIMEOUT_MS,
         "handler": handler,
         "write": write,
     }
@@ -244,7 +244,6 @@ def writer_tools(doc):
             insert,
             required=("text",),
             write=True,
-            timeout=WRITE_TIMEOUT_MS,
         ),
         _tool(
             "doc_replace_selection",
@@ -253,7 +252,6 @@ def writer_tools(doc):
             replace,
             required=("text",),
             write=True,
-            timeout=WRITE_TIMEOUT_MS,
         ),
     ]
 
@@ -360,7 +358,6 @@ def calc_tools(book):
             write_range,
             required=("address", "values"),
             write=True,
-            timeout=WRITE_TIMEOUT_MS,
         ),
     ]
 
@@ -413,7 +410,6 @@ def impress_tools(deck):
             insert_slide,
             required=("title",),
             write=True,
-            timeout=WRITE_TIMEOUT_MS,
         ),
     ]
 

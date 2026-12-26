@@ -76,6 +76,33 @@ export interface NestChildSessionOptions {
   splitAfterChildren?: boolean;
 }
 
+/**
+ * Two chats can be recorded as each other's parent, when each consulted the
+ * other. A walk up such a chain never ends, so the chat that comes first by
+ * `compare` gives up its parent and becomes the top of the tree.
+ */
+function breakParentCycles(
+  parentBySession: Map<string, string>,
+  compare: (a: string, b: string) => number,
+): void {
+  const settled = new Set<string>();
+  for (const start of [...parentBySession.keys()]) {
+    const trail: string[] = [];
+    let current: string | undefined = start;
+    while (current && !settled.has(current)) {
+      const loopsAt = trail.indexOf(current);
+      if (loopsAt >= 0) {
+        const [top] = trail.slice(loopsAt).sort(compare);
+        if (top) parentBySession.delete(top);
+        break;
+      }
+      trail.push(current);
+      current = parentBySession.get(current);
+    }
+    for (const sessionId of trail) settled.add(sessionId);
+  }
+}
+
 export function nestChildSessionThreads<
   M extends MessageWithParent,
   S extends SlotWithParent,
@@ -100,6 +127,13 @@ export function nestChildSessionThreads<
     const parentId = parentIdFor(item);
     if (parentId && parentId !== item.sessionId) parentBySession.set(item.sessionId, parentId);
   }
+
+  const startedAt = (sessionId: string): number =>
+    Math.min(...(sessionItems.get(sessionId) ?? []).map((item) => atMs(item.at)));
+  breakParentCycles(
+    parentBySession,
+    (a, b) => startedAt(a) - startedAt(b) || (firstIndex.get(a) ?? 0) - (firstIndex.get(b) ?? 0),
+  );
 
   const presentSessions = new Set(sessionItems.keys());
   const childrenByParent = new Map<string, string[]>();

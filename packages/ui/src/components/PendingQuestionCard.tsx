@@ -1,5 +1,4 @@
 import type {
-  AnswerQuestionRequest,
   ClaudeUserQuestionIntent,
   NightShiftReviewIntent,
   NightShiftReviewResponse,
@@ -157,7 +156,6 @@ function QuestionBody({
               onAnswered={onAnswered}
               onError={onError}
               disabled={disabled}
-              dismiss={SILENT_SKIP}
             />
             <OpenInChatButton question={question} onOpenInChat={onOpenInChat} />
           </>
@@ -292,7 +290,7 @@ const SILENT_SKIP = { silentSkip: true } as const;
  * answer the user actually wants to give is "stop working on this",
  * making them answer the question first and *then* hunt down the task
  * to pause it is two surfaces for one decision. So steering the task is
- * offered here, and the card resolves itself with `dismiss` afterwards
+ * offered here, and the card resolves itself with a silent skip afterwards
  * so no orphan question is left waiting on a task nobody is running.
  *
  * The task steer goes first: if it fails the card stays open with the
@@ -307,14 +305,11 @@ function TaskLifecycleActions({
   onAnswered,
   onError,
   disabled,
-  dismiss,
 }: {
   question: Question;
   onAnswered?: (q: Question) => void;
   onError?: (message: string | null) => void;
   disabled?: boolean;
-  /** How the card resolves itself once the task has been steered. */
-  dismiss: AnswerQuestionRequest;
 }) {
   const [busy, setBusy] = useState<'paused' | 'canceled' | null>(null);
   const ref = useMemo(
@@ -338,7 +333,7 @@ function TaskLifecycleActions({
         return;
       }
       try {
-        const updated = await api.answerQuestion(question.id, dismiss);
+        const updated = await api.answerQuestion(question.id, SILENT_SKIP);
         onAnswered?.(updated);
       } catch (err) {
         // The task IS steered — say so, so the user doesn't hit it again.
@@ -348,7 +343,7 @@ function TaskLifecycleActions({
         setBusy(null);
       }
     },
-    [ref, busy, question.id, dismiss, onAnswered, onError],
+    [ref, busy, question.id, onAnswered, onError],
   );
 
   if (!ref) return null;
@@ -1170,7 +1165,6 @@ function ToolPermissionForm({
           onAnswered={onAnswered}
           onError={setError}
           disabled={submitting !== null}
-          dismiss={SILENT_SKIP}
         />
         <OpenInChatButton question={question} onOpenInChat={onOpenInChat} />
       </div>
@@ -1602,7 +1596,6 @@ function PendingForm({
           onAnswered={onAnswered}
           onError={setError}
           disabled={submitting || autoSubmittingIdx !== null}
-          dismiss={SILENT_SKIP}
         />
         <OpenInChatButton
           question={question}

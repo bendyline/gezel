@@ -176,15 +176,8 @@ const TAG_TOOLTIPS: Record<string, string> = {
 };
 
 interface Props {
-  /**
-   * Called whenever the installed model list changes (install
-   * succeeded, delete succeeded). The Home tab uses this to re-run
-   * its probe so the "no models yet" state flips to "ready" without
-   * a page reload.
-   */
+  /** Called whenever the installed model list changes (install or delete succeeded). */
   onModelsChanged?: () => void;
-  /** When true, swap headings for compact copy suitable for onboarding. */
-  compact?: boolean;
   /**
    * The llama-server backend this machine runs (`/api/health`
    * `llamaCppBackend`). Entries whose catalog source excludes it are hidden,
@@ -198,7 +191,7 @@ interface Props {
  * OllamaModelManager structurally but talks to /api/llama-cpp/* and
  * always uses the `llamaCpp` source block from chat-model entries.
  */
-export function LlamaCppModelManager({ onModelsChanged, compact = false, backend }: Props) {
+export function LlamaCppModelManager({ onModelsChanged, backend }: Props) {
   const {
     modelsLoading,
     models,
@@ -207,9 +200,7 @@ export function LlamaCppModelManager({ onModelsChanged, compact = false, backend
     unrecognized,
     installs,
     installWarning,
-    setInstallWarning,
     installError,
-    setInstallError,
     installMismatch,
     setInstallMismatch,
     toDelete,
@@ -334,15 +325,10 @@ export function LlamaCppModelManager({ onModelsChanged, compact = false, backend
 
       {!addOpen && installNotices}
 
-      {!compact && (
-        <SharedModelMigrationPanel engine="llama-cpp" onModelsChanged={onModelsChanged} />
-      )}
+      <SharedModelMigrationPanel engine="llama-cpp" onModelsChanged={onModelsChanged} />
 
       <div className="ollama-section">
-        <ModelListHeading
-          title={compact ? 'Models on this device' : 'Local models'}
-          onAdd={() => setAddOpen(true)}
-        />
+        <ModelListHeading title="Local models" onAdd={() => setAddOpen(true)} />
         {modelsLoading && models.length === 0 && !modelsError && (
           <p className="muted small" aria-live="polite">
             Checking shared models… Large models can take a few minutes the first time; later starts

@@ -30,7 +30,6 @@ interface TileEval {
     material: number;
     woodiness: number;
     woodTargetFit: number;
-    woodSoftness: number;
     hatFit: number;
     hatSkinSpill: number;
     face: number;
@@ -196,7 +195,6 @@ async function main(): Promise<void> {
             material: 0,
             woodiness: 100,
             woodTargetFit: 0,
-            woodSoftness: 0,
             hatFit: 0,
             hatSkinSpill: 1,
             face: 0,
@@ -284,7 +282,6 @@ async function main(): Promise<void> {
           0.38 * clamp01((harshEdgeDensity - 0.015) / 0.06) +
           0.2 * clamp01((luminanceStdDev - 18) / 55));
       const woodTargetFit = 100 * band(woodiness, 20, 58, 8, 82);
-      const woodSoftness = 100 - woodiness;
 
       let faceDark = 0;
       let faceZone = 0;
@@ -389,7 +386,6 @@ async function main(): Promise<void> {
           material: Number(material.toFixed(2)),
           woodiness: Number(woodiness.toFixed(2)),
           woodTargetFit: Number(woodTargetFit.toFixed(2)),
-          woodSoftness: Number(woodSoftness.toFixed(2)),
           hatFit: Number(hatFit.toFixed(2)),
           hatSkinSpill: Number(hatSkinSpill.toFixed(4)),
           face: Number(face.toFixed(2)),

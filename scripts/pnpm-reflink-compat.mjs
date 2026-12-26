@@ -39,10 +39,7 @@ async function isFile(path) {
  * pin. A future pnpm layout must be inspected rather than silently receiving a
  * partial source rewrite.
  */
-export async function removePnpmReflinkDependency(
-  root,
-  { compatSource = DEFAULT_COMPAT_SOURCE } = {},
-) {
+export async function removePnpmReflinkDependency(root) {
   const packageRoot = join(root, 'dist', 'node_modules', '@reflink', 'reflink');
   let metadata;
   try {
@@ -69,17 +66,14 @@ export async function removePnpmReflinkDependency(
   }
 
   const compatTarget = join(root, 'dist', 'gezel-reflink-compat.cjs');
-  await copyFile(compatSource, compatTarget, constants.COPYFILE_EXCL);
+  await copyFile(DEFAULT_COMPAT_SOURCE, compatTarget, constants.COPYFILE_EXCL);
   await rm(join(root, 'dist', 'node_modules', '@reflink'), { recursive: true, force: true });
-  await verifyPnpmReflinkRemoval(root, { compatSource });
+  await verifyPnpmReflinkRemoval(root);
   return { removedPackage: `${metadata.name}@${metadata.version}`, patchedImports: 3 };
 }
 
 /** Assert that neither the package identities nor native addon survived. */
-export async function verifyPnpmReflinkRemoval(
-  root,
-  { compatSource = DEFAULT_COMPAT_SOURCE } = {},
-) {
+export async function verifyPnpmReflinkRemoval(root) {
   const scope = join(root, 'dist', 'node_modules', '@reflink');
   if ((await stat(scope).catch(() => null)) !== null) {
     throw new Error(`[pnpm-reflink] native @reflink package scope survived staging at ${scope}`);
@@ -90,7 +84,7 @@ export async function verifyPnpmReflinkRemoval(
     throw new Error(`[pnpm-reflink] missing first-party compatibility module at ${compatTarget}`);
   }
   const [expectedCompat, actualCompat] = await Promise.all([
-    readFile(compatSource),
+    readFile(DEFAULT_COMPAT_SOURCE),
     readFile(compatTarget),
   ]);
   if (!expectedCompat.equals(actualCompat)) {
@@ -137,9 +131,8 @@ export async function verifyPnpmReflinkRemoval(
  * pnpm's ordinary-copy fallback; on reflink-capable filesystems it exercises
  * the built-in clone itself. The fixture is wholly local and runs offline.
  */
-export async function smokeTestPnpmCloneMode(root, { nodePath = process.execPath } = {}) {
+export async function smokeTestPnpmCloneMode(root) {
   const runtimeRoot = resolve(root);
-  const runtimeNode = resolve(nodePath);
   const fixtureRoot = await mkdtemp(join(tmpdir(), 'gezel-pnpm-clone-smoke-'));
   try {
     const archiveSource = join(fixtureRoot, 'archive', 'package');
@@ -168,7 +161,7 @@ export async function smokeTestPnpmCloneMode(root, { nodePath = process.execPath
 
     const pnpmEntry = join(runtimeRoot, 'bin', 'pnpm.mjs');
     const { stdout } = await execFileP(
-      runtimeNode,
+      process.execPath,
       [
         pnpmEntry,
         'install',

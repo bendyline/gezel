@@ -38,14 +38,7 @@ export const SHOT_REGISTRY: Record<ShotArea, string[]> = {
     'sidebar-project-status-tooltip',
   ],
   home: ['workshop', 'greeting', 'meester-chat', 'research-quick-launch'],
-  chat: [
-    'timeline',
-    'composer',
-    'composer-typed',
-    'user-bubble',
-    'assistant-bubble',
-    'references-pane',
-  ],
+  chat: ['timeline', 'composer', 'composer-typed', 'user-bubble', 'assistant-bubble'],
   terminal: ['wide-output'],
   projects: [
     'ide-chat',

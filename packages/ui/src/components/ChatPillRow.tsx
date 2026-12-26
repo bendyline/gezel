@@ -44,7 +44,6 @@ function timestampMs(iso: string): number {
  */
 export function ChatPillRow({
   projectId,
-  gezelId,
   gezels,
   activeSessionId,
   activeTaskRef,
@@ -56,8 +55,6 @@ export function ChatPillRow({
   terminalRefreshKey,
 }: {
   projectId: string;
-  /** Narrow the thread list to one gezel. Omit on the project chat. */
-  gezelId?: string | undefined;
   /** Roster used for pill avatars and names. */
   gezels: GezelSummary[];
   /** The thread the composer posts into — always keeps its pill. */
@@ -80,7 +77,6 @@ export function ChatPillRow({
     loading: threadsLoading,
   } = useChatThreadPills({
     projectId,
-    gezelId,
     pinnedSessionId: activeSessionId,
     groupedTaskRefs: taskRefs,
     refreshKey,

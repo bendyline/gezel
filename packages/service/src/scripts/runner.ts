@@ -54,10 +54,6 @@ export interface ScriptRunnerOptions {
 /** The desktop accepts every option the shared runner does, `inlineSource` included. */
 export type RunScriptOptions = RunPortableScriptOptions;
 
-export interface ScriptRunResult {
-  run: ScriptRun;
-}
-
 const DEFAULT_TIMEOUT_MS = 5 * 60_000;
 const MAX_TIMEOUT_MS = 30 * 60_000;
 const MAX_CASCADE_DEPTH = 4;

@@ -420,8 +420,9 @@ export class PortableStore {
     projectId: string | undefined,
     path: string,
     content: string,
+    options: { createOnly?: boolean } = {},
   ) {
-    return this.run((repo) => files.writeFile(repo, area, projectId, path, content));
+    return this.run((repo) => files.writeFile(repo, area, projectId, path, content, options));
   }
   /** Keep the read, pure edit, and guarded write in one serialized store operation. */
   editFile(

@@ -53,7 +53,6 @@ export interface HarnessSetupRecord {
 }
 
 export interface HarnessClientAdapter {
-  client: HarnessClientId;
   inspect(input: InspectInput): Promise<HarnessToolsClientStatus>;
   configure(input: ConfigureInput): Promise<void>;
   remove(input: InspectInput): Promise<void>;
@@ -187,7 +186,6 @@ function fileAdapter(
 ): HarnessClientAdapter {
   const label = HARNESS_CLIENT_LABELS[client];
   return {
-    client,
     async inspect(input) {
       const resolved = target(input);
       if ('unavailable' in resolved) {
@@ -345,7 +343,7 @@ export interface VSCodeProfileTarget {
 
 export function vscodeAdapter(
   profiles: (ctx: HarnessClientContext) => Promise<VSCodeProfileTarget[]>,
-): HarnessClientAdapter & { profiles: typeof profiles } {
+): HarnessClientAdapter {
   let cached: VSCodeProfileTarget[] = [];
   const pick = (input: InspectInput): VSCodeProfileTarget | undefined => {
     const wanted = input.profileId ?? input.record?.profileId;
@@ -364,8 +362,6 @@ export function vscodeAdapter(
     cached = await profiles(ctx).catch(() => []);
   };
   return {
-    client: 'vscode',
-    profiles,
     async inspect(input) {
       await refresh(input.ctx);
       const status = await inner.inspect(input);
@@ -426,7 +422,6 @@ function commandAdapter(opts: {
   const manual = (ctx: HarnessClientContext, spec: HarnessLaunchSpec | null) =>
     spec ? commandLine([opts.displayName, ...opts.addArgs(spec)], ctx.platform) : undefined;
   return {
-    client: opts.client,
     async inspect(input) {
       const configPath = opts.configPath(input.ctx);
       const manualCommand = manual(input.ctx, input.expected);

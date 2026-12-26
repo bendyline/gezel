@@ -209,13 +209,6 @@ export class FakeGoogleDrive {
     this.record(id);
   }
 
-  setExport(id: string, mime: string, body: string): void {
-    const f = this.mustGet(id);
-    f.exports = { ...(f.exports ?? {}), [mime]: body };
-    f.modifiedTime = this.now();
-    this.record(id);
-  }
-
   rename(id: string, name: string): void {
     this.mustGet(id).name = name;
     this.record(id);
@@ -258,10 +251,6 @@ export class FakeGoogleDrive {
   revokeAll(): void {
     this.revoked = true;
     this.tokens.rejectRefresh = true;
-  }
-
-  get(id: string): FakeDriveFile | undefined {
-    return this.files.get(id);
   }
 
   // ── Internals ──────────────────────────────────────────────────────────

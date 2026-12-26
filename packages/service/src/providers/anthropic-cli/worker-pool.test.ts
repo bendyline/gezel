@@ -11,7 +11,6 @@ import type { ClaudeWorker, ClaudeWorkerOpts, SendTurnOpts, WorkerTurnHooks } fr
 interface FakeWorkerControl {
   worker: ClaudeWorker;
   failStartup?: Error;
-  onSendTurn?: (prompt: string) => Promise<string> | string;
   /** Force `onCrash` to fire on next `sendTurn` (mid-turn crash). */
   crashNextTurn?: boolean;
   shutdownCalls: number;
@@ -56,9 +55,6 @@ function makeFakeWorker(): FakeWorkerControl {
           onCrash?.(new Error('mock crash'));
           throw new Error('mock crash');
         }
-        if (ctrl.onSendTurn) {
-          return await ctrl.onSendTurn(prompt);
-        }
         return 'ok';
       } finally {
         busy = false;
@@ -69,14 +65,10 @@ function makeFakeWorker(): FakeWorkerControl {
       ctrl.shutdownCalls += 1;
       alive = false;
     }),
-    kill: vi.fn(() => {
-      alive = false;
-    }),
     isAlive: () => (ctrl.forceDead ? false : alive),
     idle: () => alive && !busy && !(ctrl.forceBusy ?? false),
     claudeSessionId: () => claudeSid,
     lastUsedAt: () => lastUsedAt,
-    currentState: () => ({ kind: alive ? 'running.idle' : 'stopped' }),
   };
   ctrl.worker = fakeWorker as ClaudeWorker;
   // Capture the pool's onIdleEvict / onCrash callbacks via a side channel:

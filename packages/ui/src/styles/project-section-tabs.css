@@ -56,16 +56,6 @@
   box-shadow: none;
 }
 
-.project-section-tabs .gz-tabs-trigger:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-.project-section-tabs.is-compact .gz-tabs-trigger {
-  min-height: 44px;
-  padding-inline: 0.85rem;
-}
-
 /* Iconified tabs may narrow below their natural width, and on touch below
    44px, so every section stays on screen; the row keeps its 44px height.
    24px is WCAG's minimum target. Flex centering keeps the glyph centered

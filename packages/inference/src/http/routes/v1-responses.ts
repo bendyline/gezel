@@ -295,7 +295,6 @@ export function v1ResponsesRoutes(ctx: InferenceContext, opts: V1ResponsesRouteO
             instructions: parsed.instructions ?? null,
             parallelToolCalls: translated.parallelToolCalls ?? true,
             reasoning: translated.reasoning ?? null,
-            store: false,
             toolChoice: parsed.tool_choice,
             tools: parsed.tools,
             maxOutputTokens: translated.maxOutputTokens ?? null,

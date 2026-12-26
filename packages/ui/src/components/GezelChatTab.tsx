@@ -223,22 +223,6 @@ export function GezelChatTab({
     return () => window.removeEventListener('gezel:prefer-working-project', onPreferWorkingProject);
   }, [gezel.id, projects, workingProjectIds]);
 
-  // The project the user is chatting about belongs in the tab bar so it
-  // mirrors "where work is happening" — but we don't yank focus, since
-  // the user is mid-conversation in this gezel tab. The skip-on-default
-  // guard avoids tabbing the synthetic "default" fallback project that
-  // every install carries; the all-projects sentinel never tabs.
-  useEffect(() => {
-    if (!selectedProjectId) return;
-    if (selectedProjectId === 'default') return;
-    if (selectedProjectId === ALL_PROJECTS) return;
-    window.dispatchEvent(
-      new CustomEvent('gezel:open-tab', {
-        detail: { kind: 'project', id: selectedProjectId, activate: false },
-      }),
-    );
-  }, [selectedProjectId]);
-
   if (projects === null) {
     return null;
   }

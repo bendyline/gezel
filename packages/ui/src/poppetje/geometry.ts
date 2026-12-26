@@ -40,7 +40,6 @@ export function buildBodyPath(arch: BodyArchetype, L: ResolvedLayout): string {
   const rx = (w: number) => cx + w / 2;
   const seg = (
     yA: number,
-    _wA: number,
     yMid: number,
     wMid: number,
     yB: number,
@@ -59,13 +58,13 @@ export function buildBodyPath(arch: BodyArchetype, L: ResolvedLayout): string {
   const shoulderRight = rx(shoulderW);
   return [
     `M ${lx(baseW)} ${baseY}`,
-    seg(baseY, baseW, hipY, hipW, waistY, waistW, 'L'),
-    seg(waistY, waistW, chestY, chestW, shoulderSideY, shoulderW, 'L'),
+    seg(baseY, hipY, hipW, waistY, waistW, 'L'),
+    seg(waistY, chestY, chestW, shoulderSideY, shoulderW, 'L'),
     `Q ${shoulderLeft} ${shoulderY + 0.2}, ${shoulderLeft + 3.5} ${shoulderY - 1.1}`,
     `C ${shoulderLeft + shoulderW * 0.24} ${shoulderY - 2.4}, ${shoulderRight - shoulderW * 0.24} ${shoulderY - 2.4}, ${shoulderRight - 3.5} ${shoulderY - 1.1}`,
     `Q ${shoulderRight} ${shoulderY + 0.2}, ${shoulderRight} ${shoulderSideY}`,
-    seg(shoulderSideY, shoulderW, chestY, chestW, waistY, waistW, 'R'),
-    seg(waistY, waistW, hipY, hipW, baseY, baseW, 'R'),
+    seg(shoulderSideY, chestY, chestW, waistY, waistW, 'R'),
+    seg(waistY, hipY, hipW, baseY, baseW, 'R'),
     `Q ${rx(baseW)} ${baseY + 2.8}, ${rx(baseW) - 3} ${baseY + 3.2}`,
     `Q ${cx} ${baseY + 5.2}, ${lx(baseW) + 3} ${baseY + 3.2}`,
     `Q ${lx(baseW)} ${baseY + 2.8}, ${lx(baseW)} ${baseY}`,

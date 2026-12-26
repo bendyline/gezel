@@ -247,6 +247,7 @@ import {
 import {
   PackageScriptEditDeniedError,
   WorkspaceEditError,
+  WorkspacePathExistsError,
   WorkspaceWriteDeniedError,
 } from '../workspace/errors.js';
 import { type JournalContext, appendJournalEntry } from '../workspace/journal.js';
@@ -1349,9 +1350,6 @@ export class Store {
     }
 
     const created = await this.createSharedProject(preferredId, documentsRoot);
-    if (config.sharedProjectId !== preferredId && preferredId !== SHARED_PROJECT_ID) {
-      await this.writeConfig({ sharedProjectId: created.id });
-    }
     return { id: created.id, created: true };
   }
 
@@ -2031,90 +2029,33 @@ export class Store {
     return detail;
   }
 
-  async renameGezel(oldId: string, newName: string): Promise<GezelDetail> {
-    const existing = await this.tryGetGezel(oldId);
-    if (!existing) throw new Error(`agent ${oldId} not found`);
-    // A shared gezel's id anchors every account's private transcript/memory
-    // sidecar. Keep that id stable across a display-name edit so one user's
-    // rename cannot orphan every other user's private state.
-    if (existing.storageScope === 'machine-shared') {
-      const updated = {
-        ...existing.parsed,
-        frontmatter: { ...existing.parsed.frontmatter, id: oldId, name: newName },
-      };
-      await writeFileAtomic(
-        join(gezelDir(this.home, oldId, this.external), 'gezel.md'),
-        serializeGezelMarkdown(updated),
-      );
-      const detail = await this.getGezel(oldId);
-      if (!detail) throw new Error(`agent ${oldId} not found after rename`);
-      await this.history?.log({
-        kind: 'gezel.renamed',
-        gezelId: oldId,
-        summary: `Renamed ${existing.name} → ${detail.name}`,
-        details: { oldName: existing.name, newName: detail.name, storageScope: 'machine-shared' },
-      });
-      return detail;
-    }
-    const newId = slugify(newName) || randomUUID().slice(0, 8);
-    if (newId === oldId) {
-      // Slug didn't change — just update the name in frontmatter.
-      const updated = {
-        ...existing.parsed,
-        frontmatter: { ...existing.parsed.frontmatter, id: newId, name: newName },
-      };
-      const source = serializeGezelMarkdown(updated);
-      await writeFileAtomic(join(gezelDir(this.home, oldId, this.external), 'gezel.md'), source);
-      const detail = await this.getGezel(oldId);
-      if (!detail) throw new Error(`agent ${oldId} not found after rename`);
-      await this.history?.log({
-        kind: 'gezel.renamed',
-        gezelId: detail.id,
-        summary: `Renamed ${existing.name} → ${detail.name}`,
-        details: { oldName: existing.name, newName: detail.name },
-      });
-      return detail;
-    }
-    const oldDir = gezelDir(this.home, oldId, this.external);
-    const newDir = gezelDir(this.home, newId, this.external);
-    await rename(oldDir, newDir);
-    // Repin the poppetje's `key` field to the new id so the wood-grain
-    // seed stays anchored to the gezel's current identity. The file
-    // physically moved with the directory rename above; this pass just
-    // rewrites the JSON contents.
-    try {
-      const existing = await this.poppetjes.tryRead(newId);
-      if (existing) {
-        await this.poppetjes.set(newId, newName, { ...existing, key: newId, name: newName });
-      }
-    } catch {
-      /* non-fatal — the next get() will regenerate */
-    }
-    // The local toolsets dir is a sibling under `~/.gezel/gezels/{id}/`
-    // even when the gezel content is externalized — keep it in sync so
-    // installed toolsets follow the rename.
-    if (this.external?.gezels) {
-      const oldLocal = gezelLocalDir(this.home, oldId);
-      const newLocal = gezelLocalDir(this.home, newId);
-      try {
-        await rename(oldLocal, newLocal);
-      } catch {
-        /* no local dir yet (no toolsets installed) — fine */
-      }
-    }
+  /**
+   * Change a gezel's display name. The id stays: sessions, projects, config and
+   * other accounts' private state all name the gezel by it, and a rename that
+   * moved the folder to a new id left every one of them pointing at nothing.
+   */
+  async renameGezel(id: string, newName: string): Promise<GezelDetail> {
+    const existing = await this.tryGetGezel(id);
+    if (!existing) throw new Error(`agent ${id} not found`);
     const updated = {
       ...existing.parsed,
-      frontmatter: { ...existing.parsed.frontmatter, id: newId, name: newName },
+      frontmatter: { ...existing.parsed.frontmatter, id, name: newName },
     };
-    const source = serializeGezelMarkdown(updated);
-    await writeFileAtomic(join(newDir, 'gezel.md'), source);
-    const detail = await this.getGezel(newId);
-    if (!detail) throw new Error(`agent ${newId} not found after rename`);
+    await writeFileAtomic(
+      join(gezelDir(this.home, id, this.external), 'gezel.md'),
+      serializeGezelMarkdown(updated),
+    );
+    const detail = await this.getGezel(id);
+    if (!detail) throw new Error(`agent ${id} not found after rename`);
     await this.history?.log({
       kind: 'gezel.renamed',
-      gezelId: detail.id,
+      gezelId: id,
       summary: `Renamed ${existing.name} → ${detail.name}`,
-      details: { oldId, newId, oldName: existing.name, newName: detail.name },
+      details: {
+        oldName: existing.name,
+        newName: detail.name,
+        ...(existing.storageScope === 'machine-shared' ? { storageScope: 'machine-shared' } : {}),
+      },
     });
     return detail;
   }
@@ -2128,7 +2069,6 @@ export class Store {
     const path = join(dir, 'gezel.md');
     const before = await this.tryGetGezel(id);
     const oldRole = before?.role;
-    const oldRoleBasedName = before?.roleBasedName;
     await writeFileAtomic(path, source);
     let detail = await this.getGezel(id);
     if (!detail) throw new Error(`agent ${id} not found after update`);
@@ -2156,7 +2096,6 @@ export class Store {
         if (!detail) throw new Error(`agent ${id} not found after roleBasedName recompute`);
       }
     }
-    void oldRoleBasedName;
     return detail;
   }
 
@@ -5175,10 +5114,10 @@ export class Store {
     filePath: string,
     content: string,
     ctx?: JournalContext,
-    opts?: { userInitiated?: boolean; createOnly?: boolean; expectedContent?: string },
+    opts?: WorkspaceMutationOptions & { createOnly?: boolean; expectedContent?: string },
   ): Promise<void> {
     const gate = await this.assertWorkspaceWritable(id, {
-      initiatedByGezel: !!ctx?.gezelId,
+      initiatedByGezel: actsForGezel(ctx, opts),
       ...(opts?.userInitiated ? { userInitiated: true } : {}),
       path: filePath,
     });
@@ -5498,17 +5437,6 @@ export class Store {
   }
 
   /**
-   * The package-script check for a write that carries no journal actor —
-   * the script SDK's `fs.write` from a run a gezel started.
-   */
-  async assertGezelPackageScriptEdit(id: string, relPath: string, after: string): Promise<void> {
-    const full = await resolveInside(await this.projectWorkspaceDir(id), relPath, {
-      allowRoot: false,
-    });
-    await this.guardPackageScriptEdit(relPath, full, after, { gezelId: 'script' });
-  }
-
-  /**
    * Refuse a gezel's write that adds or changes a package manifest's
    * `scripts` while `allowPackageScriptEdits` is off. The person's own
    * writes and applied proposals (`userInitiated`) are never checked.
@@ -5518,9 +5446,9 @@ export class Store {
     full: string,
     after: string | Buffer,
     ctx?: JournalContext,
-    opts?: { userInitiated?: boolean; before?: string | null },
+    opts?: WorkspaceMutationOptions & { before?: string | null },
   ): Promise<void> {
-    if (!ctx?.gezelId || opts?.userInitiated) return;
+    if (!actsForGezel(ctx, opts) || opts?.userInitiated) return;
     const manifest = await packageManifestName(relPath, full);
     if (!manifest) return;
     const before =
@@ -5545,11 +5473,10 @@ export class Store {
     fromFull: string,
     toFull: string,
     ctx?: JournalContext,
-    opts?: { userInitiated?: boolean },
+    opts?: WorkspaceMutationOptions,
   ): Promise<void> {
-    if (!ctx?.gezelId || opts?.userInitiated || !(await packageManifestName(toPath, toFull))) {
-      return;
-    }
+    if (!actsForGezel(ctx, opts) || opts?.userInitiated) return;
+    if (!(await packageManifestName(toPath, toFull))) return;
     const source = await stat(fromFull).catch(() => null);
     if (!source?.isFile()) return;
     await this.guardPackageScriptEdit(toPath, toFull, await readFile(fromFull), ctx, opts);
@@ -5660,11 +5587,11 @@ export class Store {
   async rmProjectWorkspacePath(
     id: string,
     filePath: string,
-    opts: { recursive?: boolean; userInitiated?: boolean } = {},
+    opts: WorkspaceMutationOptions & { recursive?: boolean } = {},
     ctx?: JournalContext,
   ): Promise<void> {
     const gate = await this.assertWorkspaceWritable(id, {
-      initiatedByGezel: !!ctx?.gezelId,
+      initiatedByGezel: actsForGezel(ctx, opts),
       ...(opts.userInitiated ? { userInitiated: true } : {}),
       path: filePath,
     });
@@ -5689,10 +5616,10 @@ export class Store {
     id: string,
     dirPath: string,
     ctx?: JournalContext,
-    opts: { userInitiated?: boolean } = {},
+    opts: WorkspaceMutationOptions = {},
   ): Promise<void> {
     const gate = await this.assertWorkspaceWritable(id, {
-      initiatedByGezel: !!ctx?.gezelId,
+      initiatedByGezel: actsForGezel(ctx, opts),
       ...(opts.userInitiated ? { userInitiated: true } : {}),
       path: dirPath,
     });
@@ -5712,28 +5639,34 @@ export class Store {
 
   /**
    * `noReplace` refuses a destination that already exists: `fs.rename`
-   * replaces a file silently, which a proposal the person approved must never
-   * do to a file they did not name.
+   * replaces a file silently, which neither the person's own rename nor a
+   * proposal they approved may do to a file they did not name.
    */
   async renameProjectWorkspacePath(
     id: string,
     fromPath: string,
     toPath: string,
     ctx?: JournalContext,
-    opts: { userInitiated?: boolean; noReplace?: boolean } = {},
+    opts: WorkspaceMutationOptions & { noReplace?: boolean } = {},
   ): Promise<void> {
     const gate = await this.assertWorkspaceWritable(id, {
-      initiatedByGezel: !!ctx?.gezelId,
+      initiatedByGezel: actsForGezel(ctx, opts),
       ...(opts.userInitiated ? { userInitiated: true } : {}),
       path: [fromPath, toPath],
     });
     if (!gate.ok) throw new WorkspaceWriteDeniedError(gate);
     // A folder moved to `.claude` brings any `settings.json` it holds.
-    if (ctx?.gezelId) await assertNotAgentCliSettingsDestination(gate.workspaceDir, toPath);
+    if (actsForGezel(ctx, opts)) {
+      await assertNotAgentCliSettingsDestination(gate.workspaceDir, toPath);
+    }
     const fromFull = await resolveInside(gate.workspaceDir, fromPath, { allowRoot: false });
     const toFull = await resolveInside(gate.workspaceDir, toPath, { allowRoot: false });
-    if (opts.noReplace && (await pathExists(toFull))) {
-      throw new Error(`${toPath} already exists`);
+    if (
+      opts.noReplace &&
+      (await pathExists(toFull)) &&
+      !(await isSameFileInOtherCase(fromFull, toFull))
+    ) {
+      throw new WorkspacePathExistsError(toPath);
     }
     await this.guardPackageScriptMove(toPath, fromFull, toFull, ctx, opts);
     await mkdir(dirname(toFull), { recursive: true });
@@ -5837,8 +5770,9 @@ export class Store {
     filePath: string,
     content: string,
     actor?: import('./documents-store.js').DocumentWriteActor,
+    options?: { createOnly?: boolean },
   ): Promise<void> {
-    await this.documents.writeDocument(filePath, content, actor);
+    await this.documents.writeDocument(filePath, content, actor, options);
   }
 
   /**
@@ -7945,6 +7879,25 @@ function mergeGitHubPatch(
     url,
     ...(patch.branch !== undefined ? { branch: patch.branch } : {}),
   };
+}
+
+/** Who a workspace change is for, when the journal context does not say. */
+interface WorkspaceMutationOptions {
+  /** The person approved this exact change. Never set it from anything a model can reach. */
+  userInitiated?: boolean;
+  /** A script is running for a gezel, so the gezel's own refusals apply. */
+  initiatedByGezel?: boolean;
+}
+
+function actsForGezel(ctx?: JournalContext, opts?: WorkspaceMutationOptions): boolean {
+  return Boolean(ctx?.gezelId || opts?.initiatedByGezel);
+}
+
+/** True when `Readme.md` and `README.md` are one file, on a disk that ignores case. */
+async function isSameFileInOtherCase(from: string, to: string): Promise<boolean> {
+  if (from.toLowerCase() !== to.toLowerCase()) return false;
+  const [a, b] = await Promise.all([stat(from, { bigint: true }), stat(to, { bigint: true })]);
+  return a.ino === b.ino && a.dev === b.dev;
 }
 
 async function pathExists(path: string): Promise<boolean> {

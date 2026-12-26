@@ -23,16 +23,9 @@ function extractEmail(value: string): string | null {
   return bare ? bare[1]!.toLowerCase() : null;
 }
 
-export interface EntityBuildResult {
-  entities: number;
-  mentions: number;
-}
-
 /** Rebuild the entity/mention tables for a collection from file metadata. */
-export function buildEntitiesFromMetadata(store: IndexStore): EntityBuildResult {
+export function buildEntitiesFromMetadata(store: IndexStore): void {
   store.clearEntities();
-  const seen = new Set<string>();
-  let mentions = 0;
   for (const f of store.allFiles()) {
     const md = store.getMetadata(f.path);
     for (const [key, kind] of METADATA_ENTITY_KEYS) {
@@ -41,9 +34,6 @@ export function buildEntitiesFromMetadata(store: IndexStore): EntityBuildResult 
       const canonical = (key === 'from' ? extractEmail(value) : null) ?? value.toLowerCase();
       const id = store.upsertEntity(kind, value, canonical);
       store.addEntityMention(id, f.path);
-      mentions++;
-      seen.add(`${kind}:${canonical}`);
     }
   }
-  return { entities: seen.size, mentions };
 }

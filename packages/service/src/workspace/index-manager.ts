@@ -3,14 +3,12 @@ import { join } from 'node:path';
 import {
   type CommandShape,
   type DiscoveredCommand,
-  type DiscoveredInstruction,
   type DiscoveredSkill,
   KeyedLock,
   type Project,
   type WorkspaceCommandIndex,
   type WorkspaceIndexMeta,
   type WorkspaceIndexStatus,
-  type WorkspaceInstructionIndex,
   type WorkspaceSkillIndex,
   createLogger,
   isSharedLibraryProject,
@@ -93,7 +91,6 @@ const FILES_FILE = 'files.json';
 const TOKENS_FILE = 'tokens.json';
 const SHAPES_FILE = 'shapes.json';
 const SKILLS_FILE = 'skills.json';
-const INSTRUCTIONS_FILE = 'instructions.json';
 const META_FILE = 'index.meta.json';
 
 interface ProjectIndexState {
@@ -114,17 +111,6 @@ export interface WorkspaceIndexManagerOptions {
   contentIndex?: ContentIndex;
   /** Chat event bus for `index_progress` heartbeats (optional in tests). */
   events?: Pick<ChatEventBus, 'publishGlobalEvent'>;
-  /** Override the tick cadence (tests). */
-  intervalMs?: number;
-  /** Override the startup delay (tests). */
-  startupDelayMs?: number;
-  /**
-   * Fired after a scan completes and the content index has enrolled the
-   * files. Wired to the enrichment manager's immediate embed drain so a
-   * fresh project gets semantic search minutes after being pointed at a
-   * folder, instead of waiting for the 3-minute OS-idle background tick.
-   */
-  onScanComplete?: (projectId: string) => void;
   /**
    * Whether the background tick skips this project for now (a new install's
    * first-use hold). Explicit `refresh` / `refreshAndWait` never consult it.
@@ -139,8 +125,6 @@ export class WorkspaceIndexManager {
   private readonly catalog: CatalogService;
   private readonly contentIndex: ContentIndex | undefined;
   private readonly events: Pick<ChatEventBus, 'publishGlobalEvent'> | undefined;
-  private readonly intervalMs: number;
-  private readonly startupDelayMs: number;
   private onScanComplete: ((projectId: string) => void) | undefined;
   private readonly holdsBackgroundScan: ((project: Project) => Promise<boolean>) | undefined;
   private readonly state = new Map<string, ProjectIndexState>();
@@ -172,9 +156,6 @@ export class WorkspaceIndexManager {
     this.catalog = opts.catalog;
     this.contentIndex = opts.contentIndex;
     this.events = opts.events;
-    this.intervalMs = opts.intervalMs ?? TICK_INTERVAL_MS;
-    this.startupDelayMs = opts.startupDelayMs ?? STARTUP_DELAY_MS;
-    this.onScanComplete = opts.onScanComplete;
     this.holdsBackgroundScan = opts.holdsBackgroundScan;
   }
 
@@ -191,12 +172,12 @@ export class WorkspaceIndexManager {
     this.startupTimer = setTimeout(() => {
       this.startupTimer = null;
       this.launchBackgroundTick('startup');
-    }, this.startupDelayMs);
+    }, STARTUP_DELAY_MS);
     unref(this.startupTimer);
 
     this.tickTimer = setInterval(() => {
       this.launchBackgroundTick('periodic');
-    }, this.intervalMs);
+    }, TICK_INTERVAL_MS);
     unref(this.tickTimer);
   }
 
@@ -550,7 +531,7 @@ export class WorkspaceIndexManager {
       commandCount: commands.length,
       ...(shapeCount > 0 ? { shapeCount } : {}),
     };
-    await this.writeAtomic(projectId, meta, commands, files, tokens, shapes, skills, instructions);
+    await this.writeAtomic(projectId, meta, commands, files, tokens, shapes, skills);
     this.getState(projectId).meta = meta;
     const shapesPart = shapeCount > 0 ? ` (${shapeCount} shapes)` : '';
     const skillsPart = skills.length > 0 ? `, ${skills.length} skills` : '';
@@ -651,22 +632,6 @@ export class WorkspaceIndexManager {
     }
   }
 
-  /**
-   * Read the discovered workspace-root instruction files (AGENTS.md etc.).
-   * Returns an empty list when none were found or the index is missing.
-   */
-  async readInstructions(projectId: string): Promise<WorkspaceInstructionIndex> {
-    if (!(await this.isIndexingEnabled(projectId))) return { instructions: [] };
-    const dir = projectIndexDir(this.home, projectId);
-    try {
-      const raw = await readFile(join(dir, INSTRUCTIONS_FILE), 'utf8');
-      const parsed = JSON.parse(raw) as DiscoveredInstruction[];
-      return { instructions: Array.isArray(parsed) ? parsed : [] };
-    } catch {
-      return { instructions: [] };
-    }
-  }
-
   private async writeAtomic(
     projectId: string,
     meta: WorkspaceIndexMeta,
@@ -675,7 +640,6 @@ export class WorkspaceIndexManager {
     tokens: TokenIndex,
     shapes: Record<string, CommandShape>,
     skills: DiscoveredSkill[],
-    instructions: DiscoveredInstruction[],
   ): Promise<void> {
     const dir = projectIndexDir(this.home, projectId);
     await mkdir(dir, { recursive: true });
@@ -693,9 +657,6 @@ export class WorkspaceIndexManager {
     }
     if (skills.length > 0) {
       writes.push(writeJsonAtomic(join(dir, SKILLS_FILE), skills));
-    }
-    if (instructions.length > 0) {
-      writes.push(writeJsonAtomic(join(dir, INSTRUCTIONS_FILE), instructions));
     }
     await Promise.all(writes);
   }

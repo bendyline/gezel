@@ -217,14 +217,10 @@ export class GitHubPrs {
       limit?: number;
       paths?: readonly string[];
       includePatch?: boolean;
-      patchLimit?: number;
     } = {},
   ): Promise<GitHubPullFilesPage> {
     const includePatch = opts.includePatch === true;
-    const all = await this.listFiles(project, num, {
-      includePatch,
-      patchLimit: opts.patchLimit ?? REVIEW_PATCH_LIMIT,
-    });
+    const all = await this.listFiles(project, num, { includePatch });
     const wanted = new Set((opts.paths ?? []).map((path) => path.trim()).filter(Boolean));
     const selected = wanted.size > 0 ? all.filter((file) => wanted.has(file.filename)) : all;
     const offset = clampInteger(opts.offset, 0, selected.length, 0);
@@ -294,14 +290,10 @@ export class GitHubPrs {
    * Fetch the unified diff for a PR via the `application/vnd.github.v3.diff`
    * Accept header. GitHub returns the entire diff as text — useful for
    * craftbooks that want to feed the diff body to the model rather than
-   * iterate per-file. Truncated at a generous limit so a 50K-line PR
-   * doesn't blow out the context.
+   * iterate per-file. Returns the whole diff; `getPullRequestDiffPage`
+   * bounds it for a model's context.
    */
-  async getPullRequestDiff(
-    project: ProjectDetail,
-    num: number,
-    opts?: { limit?: number },
-  ): Promise<string> {
+  async getPullRequestDiff(project: ProjectDetail, num: number): Promise<string> {
     const octo = await this.client();
     const { owner, repo } = this.repoOf(project);
     const res = await octo.request('GET /repos/{owner}/{repo}/pulls/{pull_number}', {
@@ -310,8 +302,7 @@ export class GitHubPrs {
       pull_number: num,
       headers: { accept: 'application/vnd.github.v3.diff' },
     });
-    const body = typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
-    return truncate(body, opts?.limit ?? REVIEW_PATCH_LIMIT * 8);
+    return typeof res.data === 'string' ? res.data : JSON.stringify(res.data);
   }
 
   /** Bounded diff page with machine-readable continuation metadata. */
@@ -320,7 +311,7 @@ export class GitHubPrs {
     num: number,
     opts: { offset?: number; limit?: number; path?: string } = {},
   ): Promise<GitHubPullDiffPage> {
-    const full = await this.getPullRequestDiff(project, num, { limit: Number.POSITIVE_INFINITY });
+    const full = await this.getPullRequestDiff(project, num);
     const path = opts.path?.trim();
     const selected = path ? filterUnifiedDiffByPath(full, path) : full;
     if (path && selected.length === 0) {
@@ -571,11 +562,6 @@ function isFromFork(p: {
   // A fork deleted since leaves no head repository; it was still a fork.
   if (!base) return undefined;
   return head === undefined ? true : head.toLowerCase() !== base.toLowerCase();
-}
-
-function truncate(s: string, max: number): string {
-  if (s.length <= max) return s;
-  return `${s.slice(0, max)}\n… (${s.length - max} more chars truncated)`;
 }
 
 function truncateWithMeta(

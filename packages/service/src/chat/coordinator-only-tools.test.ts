@@ -31,7 +31,6 @@ async function surface(
   over: Partial<ResolveSessionToolSurfaceOptions> = {},
 ): Promise<Set<string> | null> {
   const res = await resolveSessionToolSurface({
-    surface: 'bridge',
     session: session(),
     role: 'Developer',
     mode: 'always',

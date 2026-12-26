@@ -65,19 +65,6 @@ button.danger {
   border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
 }
 
-.editor {
-  width: 100%;
-  min-height: 70vh;
-  font-family: "SF Mono", ui-monospace, Menlo, monospace;
-  font-size: var(--text-sm);
-  padding: 0.75rem;
-  background: var(--panel);
-  color: inherit;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  resize: vertical;
-}
-
 .detail-header {
   display: flex;
   align-items: flex-start;
@@ -91,19 +78,6 @@ button.danger {
 .detail-header h3 {
   margin: 0 0 0.15rem;
   font-size: var(--text-title);
-}
-
-.detail-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.detail-actions .status {
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  min-width: 5rem;
-  text-align: right;
 }
 
 .muted {
@@ -157,10 +131,6 @@ button.danger {
   flex: 1 1 auto;
   min-height: 0;
   position: relative;
-}
-
-.project-files-layout.has-index-pane {
-  grid-template-columns: 240px minmax(0, 1fr) minmax(17rem, 21rem);
 }
 
 /* Drag-resizable variant: the file tree gets its own grip track. Gated on
@@ -1464,10 +1434,6 @@ button.danger {
 
 /* ── npm_install approval chip inside pending-question card ── */
 
-.pending-question-npm-approval {
-  gap: 0.5rem;
-}
-
 .pending-question-npm-chip {
   display: inline-block;
   padding: 0.1rem 0.45rem;
@@ -1742,9 +1708,9 @@ button.danger {
    rounded box inside the one `.project-files-layout` already draws. Left as
    `.editor-wrap`'s default it rounds its corners a hairline inside the panel's
    own corners and doubles the seam against the tree's `border-right` — the
-   tree's rule is the divider, and the editor butts straight against it. The
-   same reasoning as `.documents-detail .editor-wrap`; card-shaped hosts (the
-   project about/mission fields, a gezel's about.md) keep the border. */
+   tree's rule is the divider, and the editor butts straight against it.
+   Card-shaped hosts (the project about/mission fields, a gezel's about.md)
+   keep the border. */
 .file-viewer-panel .editor-wrap {
   border: none;
   border-radius: 0;
@@ -2331,11 +2297,6 @@ button.tree-row-trailing-select {
 }
 
 .workspace-issue-fix-form label > select {
-  padding: 0.45rem 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg);
-  color: var(--text);
   font: inherit;
 }
 
@@ -2483,14 +2444,6 @@ button.tree-row-trailing-select {
 }
 
 @container (max-width: 820px) {
-  .project-files-layout-files {
-    grid-template-columns: minmax(10rem, 34%) minmax(0, 1fr);
-  }
-
-  .project-files-layout-files.has-index-pane {
-    grid-template-columns: minmax(10rem, 34%) minmax(0, 1fr);
-  }
-
   /* Narrow container: cap the stored tree width at a third of the layout,
      and drop the index-pane track — the pane becomes an overlay below,
      so a reserved column would just eat the viewer's width. */
@@ -2558,10 +2511,6 @@ button.tree-row-trailing-select {
 .tree-actions-menu.app-nav-menu {
   min-width: 9rem;
   z-index: 1100;
-}
-
-.reveal-btn {
-  white-space: nowrap;
 }
 
 .image-preview {

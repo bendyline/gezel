@@ -42,15 +42,13 @@ import type { EvalContext, EvalScenario, SuccessCheckResult } from '../types.ts'
 export type RecallArm = 'control' | 'summary' | 'resummary' | 'pressure' | 'needles';
 
 export const RECALL_FACTS = [
-  { id: 'codename', label: 'the codename HERON-42', pattern: /heron[\s-]?42/i },
-  { id: 'unit', label: 'nautical miles', pattern: /nautical\s+miles?/i },
+  { label: 'the codename HERON-42', pattern: /heron[\s-]?42/i },
+  { label: 'nautical miles', pattern: /nautical\s+miles?/i },
   {
-    id: 'rejected-api',
     label: 'the Calder API and its caching terms',
     pattern: /calder[\s\S]*cach|cach[\s\S]*calder/i,
   },
   {
-    id: 'launch-day',
     label: 'March 14',
     pattern: /march\s+14|14(?:th)?\s+(?:of\s+)?march|\b0?3[/-]14\b/i,
   },

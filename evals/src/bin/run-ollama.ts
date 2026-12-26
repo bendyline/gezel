@@ -56,7 +56,6 @@ async function pollUntilDone(
     log: (msg: string) => void;
     pollIntervalMs: number;
     timeoutMs: number;
-    signal?: AbortSignal;
   },
 ): Promise<{ success: boolean; reason: string; failureMode?: 'timeout' | 'scenario-failed' }> {
   const deadline = Date.now() + args.timeoutMs;
@@ -69,9 +68,6 @@ async function pollUntilDone(
     args.log(line);
   };
   while (Date.now() < deadline) {
-    if (args.signal?.aborted) {
-      return { success: false, reason: 'aborted by signal', failureMode: 'timeout' };
-    }
     const verdict: SuccessCheckResult = await scenario.successCheck({
       client: args.client,
       meesterId: args.meesterId,

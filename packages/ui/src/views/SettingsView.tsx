@@ -3242,11 +3242,7 @@ function DaemonSettingsView() {
 
               {copilotUsage && (
                 <SettingsSection id="settings-copilot-usage" title="Usage">
-                  <ProviderUsagePanel
-                    label="GitHub Copilot"
-                    data={copilotUsage}
-                    showTitle={false}
-                  />
+                  <ProviderUsagePanel data={copilotUsage} />
                 </SettingsSection>
               )}
             </>
@@ -3333,7 +3329,7 @@ function DaemonSettingsView() {
               </SettingsSection>
               {openaiUsage && (
                 <SettingsSection id="settings-openai-usage" title="Usage">
-                  <ProviderUsagePanel label="OpenAI" data={openaiUsage} showTitle={false} />
+                  <ProviderUsagePanel data={openaiUsage} />
                 </SettingsSection>
               )}
             </>

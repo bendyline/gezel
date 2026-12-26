@@ -21,7 +21,6 @@ import { embeddingsHealth } from '@bendyline/gezel-inference/internal/memory/emb
 import { redactPathSecrets } from '@bendyline/gezel-inference/internal/perf/redact-path';
 import { beginPerfRequest } from '@bendyline/gezel-inference/internal/perf/responsiveness';
 import { Hono, type MiddlewareHandler } from 'hono';
-import { ZodError } from 'zod';
 import { daemonHost } from '../daemon-host.js';
 import { staleStepSessionRefusal } from '../tasks/stale-step-session.js';
 import {
@@ -819,7 +818,7 @@ export function buildApp(baseCtx: ServiceContext, options: BuildAppOptions = {})
 
   // `/v1/openapi.json` describes the public contract — served unauth
   // so app authors browsing the schema don't need a token first.
-  app.route('/v1/openapi.json', v1OpenApiRoutes(ctx));
+  app.route('/v1/openapi.json', v1OpenApiRoutes());
 
   // `/v1/identity` — unauth device-identity handshake for remote model
   // execution pairing (public material only; no token exists yet at pairing).

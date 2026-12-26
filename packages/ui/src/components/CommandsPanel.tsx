@@ -53,8 +53,8 @@ interface Props {
   onAvailabilityChange?: (available: boolean) => void;
   /**
    * Stage a command string into the project-chat terminal for the user
-   * to review + run (the craftbook command launcher). Absent → the
-   * launcher is unavailable and clicks show a hint toast.
+   * to review + run (the craftbook command launcher). Only a skills-only
+   * panel leaves it out, since skills are invoked and never staged.
    */
   onStageCommand?: (command: string) => void;
 }
@@ -100,8 +100,7 @@ const GROUP_ORDER: Array<{
  * Lists everything runnable in a project's workspace — the discovered
  * commands and scripts, the applicable craftbooks and skills, and a fixed
  * primer of everyday terminal operations — grouped by source. Click → stage
- * into the terminal input, or copy `run` to the clipboard when no terminal is
- * wired.
+ * into the terminal input.
  *
  * Polls the workspace-index status every 30s; when meta.scannedAt
  * advances, re-fetches the full index. The first mount on a
@@ -251,14 +250,9 @@ export function CommandsPanel({
 
   const stageCraftbook = useCallback(
     (cb: CraftbookTemplateManifest, values: Record<string, string>) => {
-      if (!onStageCommand) {
-        setToast('Open this from a project chat to run plans.');
-        window.setTimeout(() => setToast(null), 2400);
-        return;
-      }
       stageCommand(renderCraftbookCommand(cb, values));
     },
-    [onStageCommand, stageCommand],
+    [stageCommand],
   );
 
   // Click: a craftbook with uninstalled required toolsets opens the
@@ -448,17 +442,6 @@ export function CommandsPanel({
       .filter((g) => g.items.length > 0);
   }, [showCommands, platform, filter]);
 
-  const onCopy = useCallback(async (run: string) => {
-    try {
-      await navigator.clipboard.writeText(run);
-      setToast(`Copied: ${run}`);
-      window.setTimeout(() => setToast(null), 1800);
-    } catch {
-      setToast('Couldn’t copy — clipboard blocked.');
-      window.setTimeout(() => setToast(null), 2400);
-    }
-  }, []);
-
   const totalCount = index?.commands.length ?? 0;
   const filteredCraftbooks = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -566,7 +549,7 @@ export function CommandsPanel({
   };
 
   // The everyday-terminal primer. Same click contract as everything else:
-  // stage the line for review, or copy it when no terminal is wired.
+  // stage the line for review.
   const primerBlock = primerGroups.map((group) => (
     <section key={`primer:${group.title}`} className="commands-panel-group">
       <h4 className="commands-panel-group-title muted small">{group.title}</h4>
@@ -576,8 +559,8 @@ export function CommandsPanel({
             <button
               type="button"
               className="commands-panel-item"
-              onClick={() => (onStageCommand ? stageCommand(cmd.run) : void onCopy(cmd.run))}
-              title={onStageCommand ? `Stage: ${cmd.run}` : `Copy: ${cmd.run}`}
+              onClick={() => stageCommand(cmd.run)}
+              title={`Stage: ${cmd.run}`}
             >
               <span className="commands-panel-item-name commands-panel-item-code">{cmd.run}</span>
               <span className="commands-panel-item-desc muted small">{cmd.description}</span>
@@ -738,10 +721,8 @@ export function CommandsPanel({
                     <button
                       type="button"
                       className="commands-panel-item"
-                      onClick={() =>
-                        onStageCommand ? stageCommand(cmd.run) : void onCopy(cmd.run)
-                      }
-                      title={onStageCommand ? `Stage: ${cmd.run}` : `Copy: ${cmd.run}`}
+                      onClick={() => stageCommand(cmd.run)}
+                      title={`Stage: ${cmd.run}`}
                     >
                       <span className="commands-panel-item-name">{cmd.name}</span>
                       {cmd.description && (

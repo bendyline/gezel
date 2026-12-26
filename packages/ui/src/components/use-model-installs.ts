@@ -207,9 +207,7 @@ export function useModelInstalls<M extends { id: string }>(
   return {
     installs,
     installWarning,
-    setInstallWarning,
     installError,
-    setInstallError,
     installMismatch,
     setInstallMismatch,
     startInstall,

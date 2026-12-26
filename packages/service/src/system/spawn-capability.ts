@@ -40,7 +40,6 @@ export interface ProbeSpawnOptions {
   platform?: NodeJS.Platform;
   /** Injected by tests; defaults to the real `child_process.spawn`. */
   spawnImpl?: typeof spawn;
-  timeoutMs?: number;
 }
 
 /**
@@ -60,7 +59,6 @@ export function probeChildProcessSpawn(options: ProbeSpawnOptions = {}): Promise
   if (platform !== 'win32') return Promise.resolve(null);
 
   const spawnImpl = options.spawnImpl ?? spawn;
-  const timeoutMs = options.timeoutMs ?? 5_000;
   const comspec = process.env.COMSPEC ?? 'C:\\Windows\\System32\\cmd.exe';
 
   return new Promise<SpawnCapability>((resolve) => {
@@ -75,7 +73,7 @@ export function probeChildProcessSpawn(options: ProbeSpawnOptions = {}): Promise
     // A hung probe must not hold up boot. Timing out is reported as `ok`
     // rather than `denied` — the process was created, which is the thing
     // being asked, and a slow machine is not a misconfigured one.
-    const timer = setTimeout(() => settle('ok'), timeoutMs);
+    const timer = setTimeout(() => settle('ok'), 5_000);
     timer.unref?.();
 
     let child: ReturnType<typeof spawn>;

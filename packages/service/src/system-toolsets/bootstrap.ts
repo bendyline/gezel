@@ -231,7 +231,7 @@ async function bootstrap(opts: SystemBootstrapOptions, signal: AbortSignal): Pro
                 version: entry.version,
                 sha256: entry.integrity,
                 entry: entry.entry,
-                args: entry.args ?? [],
+                args: [],
                 envHints: [],
               },
             });
@@ -283,7 +283,7 @@ async function bootstrap(opts: SystemBootstrapOptions, signal: AbortSignal): Pro
             version: entry.version,
             sha256: entry.integrity,
             entry: entry.entry,
-            args: entry.args ?? [],
+            args: [],
             envHints: [],
           },
         });
@@ -426,7 +426,7 @@ export async function reconcileSystemToolsetFromDisk(opts: {
       version: entry.version,
       sha256: entry.integrity,
       entry: entry.entry,
-      args: entry.args ?? [],
+      args: [],
       envHints: [],
     },
   });

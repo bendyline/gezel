@@ -48,19 +48,3 @@ export const NODE_SHA256: Record<string, string> = {
   'win-x64': '86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6',
   'win-arm64': '172e320db179ce416fc012b96b9917dacfb442beb081de57c4deaed7b5a24644',
 };
-
-/**
- * Map node's `(process.platform, process.arch)` to our release key.
- * Returns null for unsupported combos so callers fail loudly.
- */
-export function nodeReleaseKey(platform: NodeJS.Platform, arch: string): string | null {
-  if (platform === 'darwin' && arch === 'arm64') return 'macos-arm64';
-  if (platform === 'darwin' && arch === 'x64') return 'macos-x64';
-  if (platform === 'linux' && arch === 'x64') return 'linux-x64';
-  if (platform === 'linux' && arch === 'arm64') return 'linux-arm64';
-  if (platform === 'win32') {
-    if (arch === 'x64') return 'win-x64';
-    if (arch === 'arm64') return 'win-arm64';
-  }
-  return null;
-}

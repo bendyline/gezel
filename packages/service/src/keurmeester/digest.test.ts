@@ -32,7 +32,6 @@ function makeGenerator(now: string): KeurmeesterDigestGenerator {
 
 async function seedCase(opts: {
   ts: string;
-  action?: string;
   outcome?: string;
   taskRef?: string;
   failed?: boolean;
@@ -57,10 +56,7 @@ async function seedCase(opts: {
           verdict: {
             diagnosis: 'the step defeats the model',
             failureClass: 'task_shape',
-            action:
-              opts.action === 'rewrite_step'
-                ? { kind: 'rewrite_step', stepId: 's1', prompt: 'do it' }
-                : { kind: 'corrective_prompt', prompt: 'do it' },
+            action: { kind: 'corrective_prompt', prompt: 'do it' },
             confidence: 'high',
           },
         }),

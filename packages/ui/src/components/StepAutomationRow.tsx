@@ -647,10 +647,8 @@ function ScriptPicker({
 
 /**
  * Two panes in one Dialog: choose a script (grouped by library), then
- * the settings pane — inputs + (for enter/exit) what happens when it
- * finishes — written as sentences. Gate mode filters to `kind: 'gate'`
- * scripts by default and has no auto-advance radio (a gate's routing
- * comes from its structured result).
+ * the settings pane — inputs + what happens when it finishes — written as
+ * sentences.
  */
 function HookDialog({
   open,
@@ -662,7 +660,7 @@ function HookDialog({
   onSave,
 }: {
   open: boolean;
-  mode: 'enter' | 'exit' | 'gate';
+  mode: 'enter' | 'exit';
   projectId: string;
   libraries: ScriptLibraries;
   existingRef: ScriptRef | null;
@@ -718,28 +716,21 @@ function HookDialog({
       Object.entries(inputValues).filter(([, v]) => v !== undefined && v !== ''),
     );
     if (Object.keys(cleanInputs).length > 0) ref.inputs = cleanInputs;
-    if (mode !== 'gate') {
-      if (advance === 'on-success') ref.autoAdvanceOnSuccess = true;
-      if (advance === 'when' && whenField) {
-        let predicate: ScriptOutputPredicate;
-        if (whenOp === 'exists') predicate = { op: 'exists', field: whenField };
-        else if (whenOp === 'gt')
-          predicate = { op: 'gt', field: whenField, value: Number(whenValue) || 0 };
-        else predicate = { op: 'equals', field: whenField, value: parseEqualsValue(whenValue) };
-        ref.autoAdvanceWhen = predicate;
-      }
+    if (advance === 'on-success') ref.autoAdvanceOnSuccess = true;
+    if (advance === 'when' && whenField) {
+      let predicate: ScriptOutputPredicate;
+      if (whenOp === 'exists') predicate = { op: 'exists', field: whenField };
+      else if (whenOp === 'gt')
+        predicate = { op: 'gt', field: whenField, value: Number(whenValue) || 0 };
+      else predicate = { op: 'equals', field: whenField, value: parseEqualsValue(whenValue) };
+      ref.autoAdvanceWhen = predicate;
     }
     return ref;
   };
 
-  const title =
-    mode === 'gate'
-      ? chosen
-        ? `Gate check: "${chosen.name}"`
-        : 'Decide whether this step is done'
-      : chosen
-        ? `Run "${chosen.name}" when this step ${mode === 'enter' ? 'starts' : 'completes'}`
-        : `Run a script when this step ${mode === 'enter' ? 'starts' : 'completes'}`;
+  const title = chosen
+    ? `Run "${chosen.name}" when this step ${mode === 'enter' ? 'starts' : 'completes'}`
+    : `Run a script when this step ${mode === 'enter' ? 'starts' : 'completes'}`;
 
   return (
     <>
@@ -768,11 +759,9 @@ function HookDialog({
             {chosen && meta && (
               <div className="hook-dialog-settings">
                 <p className="muted small">
-                  {mode === 'gate'
-                    ? 'Runs automatically when the step tries to complete. If it rejects, the assignee stays on the step and gets its message; if every check approves, the task moves on. It can:'
-                    : `This will run automatically — no confirmation — every time the step ${
-                        mode === 'enter' ? 'starts' : 'completes'
-                      }. It can:`}
+                  {`This will run automatically — no confirmation — every time the step ${
+                    mode === 'enter' ? 'starts' : 'completes'
+                  }. It can:`}
                 </p>
                 <CapabilityPills requires={meta.requires} />
                 {(!meta.requires || meta.requires.length === 0) && (
@@ -790,68 +779,66 @@ function HookDialog({
                   </fieldset>
                 )}
 
-                {mode !== 'gate' && (
-                  <fieldset className="hook-dialog-advance">
-                    <legend>When it finishes</legend>
-                    <label>
-                      <input
-                        type="radio"
-                        name={`advance-${mode}`}
-                        checked={advance === 'record'}
-                        onChange={() => setAdvance('record')}
-                      />
-                      just record the result
-                    </label>
-                    <label>
-                      <input
-                        type="radio"
-                        name={`advance-${mode}`}
-                        checked={advance === 'on-success'}
-                        onChange={() => setAdvance('on-success')}
-                      />
-                      {mode === 'enter'
-                        ? 'if it succeeds, complete this step and move on'
-                        : 'if it succeeds, start the next step'}
-                    </label>
-                    <label>
-                      <input
-                        type="radio"
-                        name={`advance-${mode}`}
-                        checked={advance === 'when'}
-                        onChange={() => setAdvance('when')}
-                        disabled={Object.keys(meta.outputs ?? {}).length === 0}
-                      />
-                      move on when…
-                    </label>
-                    {advance === 'when' && (
-                      <div className="hook-dialog-when">
-                        <select value={whenField} onChange={(e) => setWhenField(e.target.value)}>
-                          {Object.keys(meta.outputs ?? {}).map((f) => (
-                            <option key={f} value={f}>
-                              {f}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          value={whenOp}
-                          onChange={(e) => setWhenOp(e.target.value as 'equals' | 'gt' | 'exists')}
-                        >
-                          <option value="equals">is</option>
-                          <option value="gt">is greater than</option>
-                          <option value="exists">has a value</option>
-                        </select>
-                        {whenOp !== 'exists' && (
-                          <input
-                            type="text"
-                            value={whenValue}
-                            placeholder="value"
-                            onChange={(e) => setWhenValue(e.target.value)}
-                          />
-                        )}
-                      </div>
-                    )}
-                  </fieldset>
-                )}
+                <fieldset className="hook-dialog-advance">
+                  <legend>When it finishes</legend>
+                  <label>
+                    <input
+                      type="radio"
+                      name={`advance-${mode}`}
+                      checked={advance === 'record'}
+                      onChange={() => setAdvance('record')}
+                    />
+                    just record the result
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name={`advance-${mode}`}
+                      checked={advance === 'on-success'}
+                      onChange={() => setAdvance('on-success')}
+                    />
+                    {mode === 'enter'
+                      ? 'if it succeeds, complete this step and move on'
+                      : 'if it succeeds, start the next step'}
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name={`advance-${mode}`}
+                      checked={advance === 'when'}
+                      onChange={() => setAdvance('when')}
+                      disabled={Object.keys(meta.outputs ?? {}).length === 0}
+                    />
+                    move on when…
+                  </label>
+                  {advance === 'when' && (
+                    <div className="hook-dialog-when">
+                      <select value={whenField} onChange={(e) => setWhenField(e.target.value)}>
+                        {Object.keys(meta.outputs ?? {}).map((f) => (
+                          <option key={f} value={f}>
+                            {f}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={whenOp}
+                        onChange={(e) => setWhenOp(e.target.value as 'equals' | 'gt' | 'exists')}
+                      >
+                        <option value="equals">is</option>
+                        <option value="gt">is greater than</option>
+                        <option value="exists">has a value</option>
+                      </select>
+                      {whenOp !== 'exists' && (
+                        <input
+                          type="text"
+                          value={whenValue}
+                          placeholder="value"
+                          onChange={(e) => setWhenValue(e.target.value)}
+                        />
+                      )}
+                    </div>
+                  )}
+                </fieldset>
 
                 {!existingRef && (
                   <button type="button" className="muted small" onClick={() => setChosen(null)}>

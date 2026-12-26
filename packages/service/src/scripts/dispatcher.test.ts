@@ -46,18 +46,20 @@ function makeDispatcher(deps: Partial<DispatcherDeps>) {
 }
 
 describe('dispatcher: fs mutations', () => {
+  const person = { initiatedByGezel: false };
+
   it('fs.rm forwards to store.rmProjectWorkspacePath under workspace.write', async () => {
     const rmProjectWorkspacePath = vi.fn().mockResolvedValue(undefined);
     const { dispatch } = makeDispatcher({ store: { rmProjectWorkspacePath } as unknown as Store });
     await dispatch(ctx(['workspace.write']), 'fs.rm', { path: 'a/b.txt' });
-    expect(rmProjectWorkspacePath).toHaveBeenCalledWith('p1', 'a/b.txt');
+    expect(rmProjectWorkspacePath).toHaveBeenCalledWith('p1', 'a/b.txt', person);
   });
 
   it('fs.mkdir forwards to store.mkdirProjectWorkspace', async () => {
     const mkdirProjectWorkspace = vi.fn().mockResolvedValue(undefined);
     const { dispatch } = makeDispatcher({ store: { mkdirProjectWorkspace } as unknown as Store });
     await dispatch(ctx(['workspace.write']), 'fs.mkdir', { path: 'out' });
-    expect(mkdirProjectWorkspace).toHaveBeenCalledWith('p1', 'out');
+    expect(mkdirProjectWorkspace).toHaveBeenCalledWith('p1', 'out', undefined, person);
   });
 
   it('fs.rename forwards from/to to store.renameProjectWorkspacePath', async () => {
@@ -66,7 +68,13 @@ describe('dispatcher: fs mutations', () => {
       store: { renameProjectWorkspacePath } as unknown as Store,
     });
     await dispatch(ctx(['workspace.write']), 'fs.rename', { from: 'a.txt', to: 'b.txt' });
-    expect(renameProjectWorkspacePath).toHaveBeenCalledWith('p1', 'a.txt', 'b.txt');
+    expect(renameProjectWorkspacePath).toHaveBeenCalledWith(
+      'p1',
+      'a.txt',
+      'b.txt',
+      undefined,
+      person,
+    );
   });
 
   it('fs.rm without workspace.write is denied', async () => {

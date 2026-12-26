@@ -593,12 +593,9 @@ export const ROLE_ALIASES: ReadonlyArray<{
   // all-rounder; queries for it land here.
   { contains: 'generalist', canonical: 'generalist' },
   { contains: 'ambachtsman', canonical: 'generalist' },
-  { contains: 'researcher', canonical: 'researcher' },
   { contains: 'research', canonical: 'researcher' },
   { contains: 'analyst', canonical: 'researcher' },
-  { contains: 'reviewer', canonical: 'reviewer' },
   { contains: 'review', canonical: 'reviewer' },
-  { contains: 'designer', canonical: 'designer' },
   { contains: 'design', canonical: 'designer' },
   // Dutch craft roles shipped as craftbook `suggestedRole`s (character-sheet,
   // character-turnaround, tileset-batch): a tekenaar draws and an assetsmid
@@ -612,11 +609,9 @@ export const ROLE_ALIASES: ReadonlyArray<{
   { contains: 'picture', canonical: 'curator' },
   { contains: 'photo', canonical: 'curator' },
   { contains: 'assetsmid', canonical: 'designer' },
-  { contains: 'copywriter', canonical: 'copywriter' },
   { contains: 'writer', canonical: 'copywriter' },
   // Storyteller (page-spread's seeded worker role) — prose kit.
   { contains: 'verhalenverteller', canonical: 'copywriter' },
-  { contains: 'planner', canonical: 'planner' },
   { contains: 'plan', canonical: 'planner' },
   // Web-flavored dev roles — BEFORE the generic `developer` matcher, since
   // "Web Developer"/"Frontend Developer" contain `developer`.

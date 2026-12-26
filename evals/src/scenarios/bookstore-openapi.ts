@@ -51,19 +51,6 @@ async function findProjectId(client: GezelClient): Promise<string | null> {
   return projects.find((p) => p.name === PROJECT_NAME)?.id ?? null;
 }
 
-async function readWorkspaceText(
-  client: GezelClient,
-  projectId: string,
-  filePath: string,
-): Promise<string | null> {
-  try {
-    const blob = await client.fetchProjectWorkspaceBlob(projectId, filePath);
-    return await blob.text();
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Find a file by basename anywhere in the project workspace tree.
  * Wild-caught qwen3.6 bookstore trial: the model wrote
@@ -1900,12 +1887,10 @@ export const bookstoreOpenapiScenario: EvalScenario = {
     if (server === null) failures.push('server.mjs not present yet');
     if (contractTest === null) failures.push('contract-test.mjs not present yet');
 
-    let runtimeReason: string | undefined;
     if (structuralOk && server !== null && contractTest !== null && contractHit && serverHit) {
       const staticIssue = detectContractStaticIssue(server, contractTest);
       if (staticIssue) {
         failures.push(`contract-test-passes: ${staticIssue}`);
-        runtimeReason = staticIssue;
       } else {
         const hash = [yaml, server, contractTest]
           .map((text) => `${text.length.toString(36)}.${simpleHash(text)}`)
@@ -1921,7 +1906,6 @@ export const bookstoreOpenapiScenario: EvalScenario = {
         );
         if (gates.contractOk) signals.push('contract-test-passes');
         else failures.push(`contract-test-passes: ${gates.reason ?? 'exit nonzero'}`);
-        runtimeReason = gates.reason;
       }
     }
 
@@ -1934,7 +1918,7 @@ export const bookstoreOpenapiScenario: EvalScenario = {
       (contractTest?.length ?? 0) +
       (readme?.length ?? 0);
     const score = signals.length;
-    const failReason = failures.length > 0 ? failures[0] : runtimeReason;
+    const failReason = failures[0];
 
     logChanged(
       'sniff',

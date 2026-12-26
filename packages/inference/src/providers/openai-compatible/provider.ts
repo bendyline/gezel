@@ -179,11 +179,8 @@ export class ModelServerConnection {
   }
 
   /** `GET {root}/models`, cached for a few minutes. Throws a `ModelServerRequestError` a person can act on. */
-  async listModels(
-    signal?: AbortSignal,
-    opts: { fresh?: boolean } = {},
-  ): Promise<ModelServerListedModel[]> {
-    if (!opts.fresh && this.listing && Date.now() - this.listing.at < LISTING_TTL_MS) {
+  async listModels(signal?: AbortSignal): Promise<ModelServerListedModel[]> {
+    if (this.listing && Date.now() - this.listing.at < LISTING_TTL_MS) {
       return this.listing.models;
     }
     this.listingInFlight ??= this.fetchListing(signal).finally(() => {

@@ -6531,13 +6531,15 @@ export class GezelClient {
     id: string,
     filePath: string,
     content: string,
-    opts?: { gezelId?: string; sessionId?: string },
+    /** `createOnly` answers 409 instead of replacing what already has this path. */
+    opts?: { gezelId?: string; sessionId?: string; createOnly?: boolean },
   ): Promise<{ ok: true; path: string }> {
     return this.request('PUT', `/api/projects/${encodeURIComponent(id)}/artifacts/write`, {
       path: filePath,
       content,
       ...(opts?.gezelId ? { gezelId: opts.gezelId } : {}),
       ...(opts?.sessionId ? { sessionId: opts.sessionId } : {}),
+      ...(opts?.createOnly ? { createOnly: true } : {}),
     });
   }
 
@@ -6767,9 +6769,16 @@ export class GezelClient {
     );
   }
 
+  /** `createOnly` answers 409 instead of replacing what already has this path. */
   writeProjectWorkspaceFile(
     id: string,
-    body: { path: string; content: string; gezelId?: string; sessionId?: string },
+    body: {
+      path: string;
+      content: string;
+      createOnly?: boolean;
+      gezelId?: string;
+      sessionId?: string;
+    },
   ): Promise<{ ok: true; path: string }> {
     return this.request('PUT', `/api/projects/${encodeURIComponent(id)}/workspace/file`, body);
   }
@@ -8221,14 +8230,19 @@ export class GezelClient {
   writeDocument(
     filePath: string,
     content: string,
-    /** Attribution for the audit trail. Gezels pass their own id; the app omits it. */
-    actor?: { gezelId?: string; sessionId?: string },
+    /**
+     * `gezelId` and `sessionId` attribute the write in the audit trail: gezels
+     * pass their own, the app omits them. `createOnly` answers 409 instead of
+     * replacing what already has this path.
+     */
+    options?: { gezelId?: string; sessionId?: string; createOnly?: boolean },
   ): Promise<{ ok: true; path: string }> {
     return this.request('PUT', '/api/documents/write', {
       path: filePath,
       content,
-      ...(actor?.gezelId ? { gezelId: actor.gezelId } : {}),
-      ...(actor?.sessionId ? { sessionId: actor.sessionId } : {}),
+      ...(options?.gezelId ? { gezelId: options.gezelId } : {}),
+      ...(options?.sessionId ? { sessionId: options.sessionId } : {}),
+      ...(options?.createOnly ? { createOnly: true } : {}),
     });
   }
 

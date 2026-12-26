@@ -14,17 +14,15 @@ export function MeesterFigure({
   meesterIcon,
   meesterIconOverride,
   size = 64,
-  className,
 }: {
   meesterName: string;
   meesterPoppetje: PoppetjeStruct | null;
   meesterIcon: string | null;
   meesterIconOverride: boolean;
   size?: number;
-  className?: string;
 }) {
   return (
-    <MeesterFigureFrame name={meesterName} className={className}>
+    <MeesterFigureFrame name={meesterName}>
       {meesterPoppetje ? (
         <Poppetje
           poppetje={meesterPoppetje}

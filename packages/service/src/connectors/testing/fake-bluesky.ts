@@ -45,13 +45,11 @@ export interface FakeBlueskyOptions {
   now?: Date;
   /** createSession calls allowed before the fake answers 429 (the PDS allows 30 per 5 min). */
   loginLimit?: number;
-  /** PDS origin (default `https://bsky.social`). */
-  service?: string;
 }
 
 export class FakeBluesky {
   readonly http = new FakeHttp();
-  readonly service: string;
+  readonly service = BSKY_SERVICE;
   now: Date;
   readonly did = 'did:plc:gezelfake0000000000000000';
   readonly handle = 'gezelfake.bsky.social';
@@ -72,7 +70,6 @@ export class FakeBluesky {
   constructor(opts: FakeBlueskyOptions = {}) {
     this.now = opts.now ?? new Date('2026-08-31T22:00:00.000Z');
     this.loginLimit = opts.loginLimit ?? 30;
-    this.service = opts.service ?? BSKY_SERVICE;
     this.install();
   }
 

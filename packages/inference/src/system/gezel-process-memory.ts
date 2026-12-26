@@ -202,14 +202,12 @@ export async function sampleDarwinProcessFootprintBytes(opts: {
 export async function sampleDarwinGezelProcessMemoryCached(opts: {
   home: string;
   appRootPid?: number | null;
-  maxAgeMs?: number;
 }): Promise<GezelProcessMemorySnapshot | null> {
   if (process.platform !== 'darwin') return null;
   const key = `${opts.home}\0${process.pid}\0${opts.appRootPid ?? ''}`;
   const now = Date.now();
-  const maxAgeMs = opts.maxAgeMs ?? 3_000;
   const cached = cachedByHome.get(key);
-  if (cached && now - cached.at <= maxAgeMs) return cached.value;
+  if (cached && now - cached.at <= 3_000) return cached.value;
   const pending = pendingByHome.get(key);
   if (pending) return pending;
 

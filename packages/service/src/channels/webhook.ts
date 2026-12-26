@@ -6,7 +6,6 @@ export interface WebhookChannelOpts {
   config: WebhookChannelConfig;
   secrets: SecretStore;
   fetchImpl?: typeof fetch;
-  timeoutMs?: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -24,7 +23,6 @@ export class WebhookChannel implements ChannelProvider {
   private readonly config: WebhookChannelConfig;
   private readonly secrets: SecretStore;
   private readonly fetchImpl: typeof fetch | undefined;
-  private readonly timeoutMs: number;
   private lastError?: string;
 
   constructor(opts: WebhookChannelOpts) {
@@ -34,7 +32,6 @@ export class WebhookChannel implements ChannelProvider {
     // at send time — tests swap it out on the global, and the service
     // has no stable global at construction time in all scenarios.
     this.fetchImpl = opts.fetchImpl;
-    this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
   async initialize(): Promise<void> {
@@ -73,7 +70,7 @@ export class WebhookChannel implements ChannelProvider {
     if (authHeader) headers.authorization = authHeader;
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
     const fetchFn = this.fetchImpl ?? globalThis.fetch;
     try {
       const res = await fetchFn(this.config.url, {

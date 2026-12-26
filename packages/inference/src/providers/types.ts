@@ -34,12 +34,6 @@ export type {
 
 export type { ProviderName };
 
-export interface ProviderCredentials {
-  githubToken?: string;
-  openaiApiKey?: string;
-  openaiOrganization?: string;
-}
-
 export interface SessionOpts {
   toolExecutorFactory?: import('./tool-executor.js').ToolExecutorFactory;
   /** Safe attribution for opt-in eval request observation. */
@@ -730,22 +724,8 @@ export class ModelNotInstalledError extends Error {
 }
 
 /**
- * Context describing one would-be batch member, passed to
- * {@link BatchCapability.admit} so an engine can make a live headroom
- * decision (per-slot context budget, KV-memory ceiling). Round 1 only
- * populates lane + ids; `estPromptTokens` is wired in the MLX static-
- * batching phase, when per-slot context budgeting starts to matter.
- */
-export interface BatchAdmitCtx {
-  lane: 'interactive' | 'background';
-  sessionId?: string;
-  gezelId?: string;
-  estPromptTokens?: number;
-}
-
-/**
- * How many sequences a provider's engine can generate concurrently, plus
- * an optional live admission check. See {@link LLMProvider.batch}.
+ * How many sequences a provider's engine can generate concurrently. See
+ * {@link LLMProvider.batch}.
  */
 export interface BatchCapability {
   /**
@@ -764,12 +744,6 @@ export interface BatchCapability {
    * Omitted means the background lane's own width.
    */
   readonly taskConcurrency?: number;
-  /**
-   * Optional live headroom check — return false to refuse adding
-   * `candidate` to the current in-flight set. Defaults to "admit while
-   * inflight.length < maxConcurrency" when omitted.
-   */
-  admit?(candidate: BatchAdmitCtx, inflight: readonly BatchAdmitCtx[]): boolean;
 }
 
 export interface LLMProvider {

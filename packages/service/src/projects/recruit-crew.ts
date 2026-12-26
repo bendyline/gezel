@@ -16,11 +16,7 @@ import { ensureDefaultBoekwachter } from '../gezels/autonomous-roles.js';
 import { ensureGezel, resolveGildeTemplateForRole } from '../gezels/ensure.js';
 import type { HistoryManager } from '../history/manager.js';
 import { scanFolderProfile } from '../project-type/scan-folder.js';
-import {
-  type ArmNightWorkResult,
-  armResidentNightWork,
-  setFolderNightWork,
-} from '../suggested-work/arm.js';
+import { armResidentNightWork, setFolderNightWork } from '../suggested-work/arm.js';
 import type { TaskManager } from '../tasks/manager.js';
 import {
   type EnsureProjectLeadResult,
@@ -161,7 +157,6 @@ export interface AddedFolderDeps extends RecruitCrewDeps {
 
 export interface AddedFolderResult {
   crew: RecruitCrewResult;
-  night: ArmNightWorkResult | null;
 }
 
 /**
@@ -175,12 +170,12 @@ export async function setUpAddedFolder(
   opts: { nightWork?: boolean } = {},
 ): Promise<AddedFolderResult> {
   const crew = await recruitCrewForFolder(deps, projectId);
-  if (crew.skipped && crew.skipped !== 'already-recruited') return { crew, night: null };
+  if (crew.skipped && crew.skipped !== 'already-recruited') return { crew };
   if (opts.nightWork === false) {
     await setFolderNightWork(deps, projectId, false);
-    return { crew, night: null };
+    return { crew };
   }
-  const night = await armResidentNightWork(
+  await armResidentNightWork(
     {
       store: deps.store,
       catalog: deps.catalog,
@@ -193,7 +188,6 @@ export async function setUpAddedFolder(
     projectId,
   ).catch((err: unknown) => {
     log.warn(`[projects] ${projectId}: arming night work failed: ${String(err)}`);
-    return null;
   });
-  return { crew, night };
+  return { crew };
 }

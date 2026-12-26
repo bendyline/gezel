@@ -743,12 +743,11 @@ describe('ToolRepeatTracker', () => {
     expect(msg).toContain('message_gezel');
   });
 
-  it('also covers write_file + replace_in_file under the write-loop branch', () => {
+  it('also covers apply_patch and make_dir under the write-loop branch', () => {
     for (const tool of ['apply_patch', 'make_dir']) {
       const msg = ToolRepeatTracker.buildAbortMessage({
         providerLabel: 'llama.cpp',
         toolName: tool,
-        args: tool === 'write_file' ? { path: 'index.html' } : undefined,
         count: 5,
         registeredTools: [tool, 'message_gezel'],
       });

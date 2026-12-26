@@ -574,7 +574,6 @@ describe('ollama tool-loop bail', () => {
   const entry = (name: string, args: unknown): ToolCallEntry => ({
     name,
     argsKey: stableArgsKey(args),
-    argsRaw: args,
   });
 
   it('detectRepeatCall returns null for diverse, legitimate exploration', () => {
@@ -671,8 +670,6 @@ describe('ollama tool-loop bail', () => {
       debugOn: false,
       repeat: {
         name: 'read_file',
-        argsKey: stableArgsKey({ path: 'a' }),
-        argsRaw: { path: 'a' },
         count: 3,
       },
     });

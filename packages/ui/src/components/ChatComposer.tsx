@@ -58,7 +58,6 @@ import { ComposerImageSettingsBar } from './ComposerImageSettingsBar.js';
 import { ComposerReviewStrip, ComposerSparkleMenu } from './ComposerSparkleMenu.js';
 import { ComposerTaskBar } from './ComposerTaskBar.js';
 import { GezelIcon } from './GezelIcon.js';
-import { createGezelMediaProvider } from './GezelMediaProvider.js';
 import { PersonLabel } from './PersonLabel.js';
 import { createPromptDraftMediaProvider } from './PromptDraftMediaProvider.js';
 import { gezelEditorHost } from './SquisqIntegration/editor-host.js';
@@ -94,7 +93,6 @@ import { usePromptDraft } from './usePromptDraft.js';
 import { useRoleBasedNameOnlyMode } from './useRoleBasedNameOnlyMode.js';
 import { useWaitingForModel } from './useWaitingForModel.js';
 
-export type ComposerTurnState = 'idle' | 'streaming' | 'queued' | 'error';
 const NewTaskDialog = lazy(() =>
   import('../views/tasks/NewTaskDialog.js').then((module) => ({ default: module.NewTaskDialog })),
 );
@@ -185,11 +183,6 @@ export interface ChatComposerProps {
   recentReferences?: readonly OpenChatReference[];
   /** Opens an MRU file in the surrounding References viewer. */
   onOpenReference?: (reference: OpenChatReference) => void;
-  /**
-   * Called when a turn starts/ends. The parent uses this to render
-   * inline status (e.g. an error banner) outside the composer.
-   */
-  onTurnStateChange?: (state: ComposerTurnState, error?: string) => void;
   /**
    * Editor placeholder shown while the draft is empty. Callers pass a
    * pre-picked prompt (see `chat-placeholder.ts`) so the phrasing can
@@ -451,7 +444,6 @@ export function ChatComposer({
   craftbookRef,
   subject,
   subjectKeys,
-  onTurnStateChange,
   placeholder,
   taskRef,
   stepId,
@@ -545,13 +537,6 @@ export function ChatComposer({
   const cancelQueuedForReady = useCallback(() => {
     if (queuedForReadyRef.current || ownsReadyQueue) setQueuedForReady(false);
   }, [ownsReadyQueue, setQueuedForReady]);
-  /**
-   * How many turns are ahead of this one on the provider queue, when
-   * we're in the `queued` state. The service only emits the `queued`
-   * event if the wait exceeds 200ms, so under the common empty-queue
-   * happy path this stays null and the composer shows "thinking."
-   */
-  const [queuedAhead, setQueuedAhead] = useState<number | null>(null);
   /**
    * Details of a previous turn that's still running on this session.
    * Populated when the service returns the "already in flight" 400 —
@@ -893,7 +878,6 @@ export function ChatComposer({
     }
     setStreaming(false);
     setServerInflight(false);
-    setQueuedAhead(null);
     setWedged(null);
   }, [sessionId]);
 
@@ -1067,7 +1051,6 @@ export function ChatComposer({
       localTurnRef.current = null;
       if (opts.abort) localTurn.controller.abort();
       setStreaming(false);
-      setQueuedAhead(null);
       if (opts.serverIdle) setServerInflight(false);
     },
     [],
@@ -1170,17 +1153,6 @@ export function ChatComposer({
     },
     [projectId, roleBasedNameOnlyMode, mentionsEnabled],
   );
-
-  useEffect(() => {
-    const state: ComposerTurnState = error
-      ? 'error'
-      : queuedAhead !== null
-        ? 'queued'
-        : turnActive
-          ? 'streaming'
-          : 'idle';
-    onTurnStateChange?.(state, error ?? undefined);
-  }, [turnActive, queuedAhead, error, onTurnStateChange]);
 
   // Stable identity so Squisq's [markdownSource, onChange] effect doesn't
   // re-fire every render. Refs aren't sufficient on their own (the parent
@@ -1480,7 +1452,6 @@ export function ChatComposer({
     if (!draftSnapshot) return;
     const userText = draftSnapshot.source.trim();
     setError(null);
-    setQueuedAhead(null);
     // Whether the person asked for a new thread, read before this send files
     // its draft. A draft filed with no session yet also reads as a fresh
     // thread, so reading it after `ensureDraft` sent a message meant for the
@@ -1611,29 +1582,16 @@ export function ChatComposer({
                 projectId,
               };
               onToolActivity?.(tool);
-            } else if (event.type === 'error') {
-              // A failed turn is the timeline's to show: the live bubble and
-              // the "Last turn failed" card carry it with Retry and setup
-              // actions. Repeating it here put the same sentence on screen
-              // three times. The composer keeps only what the timeline never
-              // sees — a send or event stream that could not reach the daemon.
-              setQueuedAhead(null);
             } else if (event.type === 'done') {
               settleLocalTurn(localTurnId, { serverIdle: true });
               return;
-            } else if (event.type === 'queued') {
-              // Service only fires this after a >200ms wait, so no
-              // debouncing needed here — flip to queued immediately.
-              setQueuedAhead(event.aheadOf);
-            } else if (event.type === 'delta') {
-              // First delta means the provider actually started this
-              // turn — clear the queued indicator. setState with null
-              // when already null is a no-op, so we can fire
-              // unconditionally and keep the closure simple.
-              setQueuedAhead(null);
             }
-            // complete is rendered by the parent timeline via its
-            // project/global SSE stream — we don't need to handle it here.
+            // `complete` and `error` are the timeline's to show, from its
+            // project/global SSE stream: the live bubble and the "Last turn
+            // failed" card carry a failed turn with Retry and setup actions.
+            // Repeating it here put the same sentence on screen three times.
+            // The composer keeps only what the timeline never sees — a send or
+            // event stream that could not reach the daemon.
           }
           return;
         } catch (err) {
@@ -1853,7 +1811,6 @@ export function ChatComposer({
       settleLocalTurn(localTurn.id);
     } else {
       setStreaming(false);
-      setQueuedAhead(null);
     }
     if (!sid) {
       setServerInflight(false);

@@ -1,11 +1,3 @@
-import {
-  admitsUnjudgedKnowledge,
-  clearsInjectionFloor,
-} from '@bendyline/gezel-inference/internal/knowledge/admission';
-export {
-  clearsInjectionFloor,
-  admitsUnjudgedKnowledge,
-} from '@bendyline/gezel-inference/internal/knowledge/admission';
 import { createHash } from 'node:crypto';
 import {
   type ChatSession,
@@ -30,6 +22,7 @@ import {
   retrievalDocKey,
   taskDeclaredFolders,
 } from '@bendyline/gezel';
+import { clearsInjectionFloor } from '@bendyline/gezel-inference/internal/knowledge/admission';
 import {
   RELEVANCE_WINDOW,
   relevanceSummary,

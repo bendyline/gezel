@@ -13,7 +13,7 @@ import {
   resolveAsk,
 } from '@bendyline/gezel';
 import { Hono } from 'hono';
-import { formatAnswerSeed, outstandingSessionQuestion } from '../../chat/question-format.js';
+import { formatAnswerSeed } from '../../chat/question-format.js';
 import { withQuestionFileReferences } from '../../references/question-files.js';
 import { normalizeNightShiftReportAttachment } from '../../tasks/night-review.js';
 import { answerOwnerStep } from '../../tasks/owner-step.js';

@@ -19,17 +19,9 @@ export async function gotoMeesterChat(page: Page): Promise<void> {
   ).toBeVisible();
 }
 
-/** The rail's Workshop group holds these links and starts closed. */
-const WORKSHOP_AREAS = new Set(['tasks', 'craftbooks', 'scripts', 'history']);
-
-/**
- * Click a sidebar area link (tasks | craftbooks | scripts | history |
- * knowledge | settings), opening the Workshop group first when the link is
- * one of its children and is not showing.
- */
+/** Click a sidebar area link that sits outside the Workshop group, such as `knowledge`. */
 export async function openArea(page: Page, area: string): Promise<void> {
   const link = page.getByTestId(`sidebar-area-${area}`);
-  if (WORKSHOP_AREAS.has(area) && !(await link.isVisible())) await expandGroup(page, 'workshop');
   await link.click();
   await settle(page);
 }
@@ -67,21 +59,15 @@ export async function openProject(page: Page, projectId: string): Promise<void> 
 
 /**
  * Open an open project's section by its tab value. Sections the tab row has
- * no room for wait in its "…" menu; `workspace` and `artifacts` are the two
- * top folders of the Files tab's one tree, so either opens Files.
+ * no room for wait in its "…" menu; `workspace` is a top folder of the Files
+ * tab's one tree, so it opens Files.
  */
 export async function openProjectSection(page: Page, value: string): Promise<void> {
   await expect(page.getByTestId('project-tab-chat')).toBeVisible({ timeout: 15_000 });
-  if (value === 'workspace' || value === 'artifacts') {
+  if (value === 'workspace') {
     await page.getByTestId('project-tab-files').click();
     await expect(
-      page
-        .locator('.file-tree')
-        .getByRole('button', {
-          name: value === 'artifacts' ? 'Artifacts' : 'Workspace',
-          exact: true,
-        })
-        .first(),
+      page.locator('.file-tree').getByRole('button', { name: 'Workspace', exact: true }).first(),
     ).toBeVisible();
     return;
   }

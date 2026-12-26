@@ -1,5 +1,4 @@
 import { execFile } from 'node:child_process';
-import type { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -103,7 +102,3 @@ export async function isInstalled(): Promise<boolean> {
     return false;
   }
 }
-
-// Suppress unused-param lint warnings in type file — the functions are
-// called through the index dispatch above.
-export type _Unused = typeof existsSync;

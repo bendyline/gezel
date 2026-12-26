@@ -188,7 +188,6 @@ describe('tool-cap trim is deliberate, not incidental', () => {
     toolsetsGroupOverride?: readonly string[];
   }): Promise<Set<string>> => {
     const res = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: {
         id: 's1',
         gezelId: 'g1',
@@ -250,7 +249,6 @@ describe('tool-cap trim is deliberate, not incidental', () => {
     // resolver visited first, so the 15 tools a custom gezel kept were
     // effectively arbitrary.
     const res = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: {
         id: 's1',
         gezelId: 'g1',
@@ -291,7 +289,6 @@ describe('tool-cap trim is deliberate, not incidental', () => {
     ['Video Generator', ['generate_video']],
   ])('a tiny-tier %s keeps the tool it exists to call', async (role, tools) => {
     const res = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: {
         id: 's1',
         gezelId: 'g1',
@@ -337,7 +334,6 @@ describe('resolveSessionToolSurface — step-scoped sessions', () => {
     }) as unknown as ChatSession;
 
   const baseOpts = {
-    surface: 'prompt' as const,
     role: 'Meester',
     mode: 'always' as const,
     provider: 'llama-cpp' as const,
@@ -378,13 +374,11 @@ describe('resolveSessionToolSurface — step-scoped sessions', () => {
       tier: 'large' as const,
       securityPolicy: resolveSecurityPolicy({ securityPolicy: securityPolicyForLevel('free') }),
     };
-    for (const surface of ['prompt', 'bridge'] as const) {
-      const without = await resolveSessionToolSurface({ ...opts, surface });
-      expect(without.allowlist?.has('run_command')).toBe(false);
-      expect(without.allowlist?.has('run_nodejs_script')).toBe(true);
-      const withShell = await resolveSessionToolSurface({ ...opts, surface, agentShell: true });
-      expect(withShell.allowlist?.has('run_command')).toBe(true);
-    }
+    const without = await resolveSessionToolSurface(opts);
+    expect(without.allowlist?.has('run_command')).toBe(false);
+    expect(without.allowlist?.has('run_nodejs_script')).toBe(true);
+    const withShell = await resolveSessionToolSurface({ ...opts, agentShell: true });
+    expect(withShell.allowlist?.has('run_command')).toBe(true);
   });
 
   it('gives an unattended session nothing that waits for a person', async () => {
@@ -394,19 +388,17 @@ describe('resolveSessionToolSurface — step-scoped sessions', () => {
       session: baseSession({}),
       tier: 'large' as const,
     };
-    for (const surface of ['prompt', 'bridge'] as const) {
-      const watched = await resolveSessionToolSurface({ ...opts, surface });
-      expect(watched.allowlist?.has('ask_user_question')).toBe(true);
-      expect(watched.allowlist?.has('save_memory')).toBe(true);
-      const unattended = await resolveSessionToolSurface({ ...opts, surface, unattended: true });
-      expect(unattended.allowlist?.has('ask_user_question')).toBe(false);
-      expect(unattended.allowlist?.has('save_memory')).toBe(false);
-      expect(unattended.allowlist?.has('search_memory')).toBe(
-        watched.allowlist?.has('search_memory'),
-      );
-      expect(unattended.allowlist?.has('read_file')).toBe(true);
-      expect(unattended.callableAllowlist?.has('ask_user_question') ?? false).toBe(false);
-    }
+    const watched = await resolveSessionToolSurface(opts);
+    expect(watched.allowlist?.has('ask_user_question')).toBe(true);
+    expect(watched.allowlist?.has('save_memory')).toBe(true);
+    const unattended = await resolveSessionToolSurface({ ...opts, unattended: true });
+    expect(unattended.allowlist?.has('ask_user_question')).toBe(false);
+    expect(unattended.allowlist?.has('save_memory')).toBe(false);
+    expect(unattended.allowlist?.has('search_memory')).toBe(
+      watched.allowlist?.has('search_memory'),
+    );
+    expect(unattended.allowlist?.has('read_file')).toBe(true);
+    expect(unattended.callableAllowlist?.has('ask_user_question') ?? false).toBe(false);
   });
 
   it('gives an unattended run with a shell the small coding roster under tools.shell-focus', async () => {
@@ -420,33 +412,29 @@ describe('resolveSessionToolSurface — step-scoped sessions', () => {
       unattended: true,
     };
     const clamps: string[] = [];
-    for (const surface of ['prompt', 'bridge'] as const) {
-      const full = await resolveSessionToolSurface({ ...opts, surface });
-      const focused = await resolveSessionToolSurface({
-        ...opts,
-        surface,
-        shellFocus: true,
-        onClamp: (kind) => clamps.push(kind),
-      });
-      expect(focused.allowlist?.has('run_command')).toBe(true);
-      expect(focused.allowlist?.has('read_command_output')).toBe(true);
-      expect(focused.allowlist?.has('replace_in_file')).toBe(true);
-      expect(focused.allowlist?.has('save_memory')).toBe(false);
-      expect(
-        [...(focused.allowlist ?? [])].every((t) => SHELL_FOCUS_BUILTIN_TOOLS.includes(t)),
-      ).toBe(true);
-      expect(focused.allowlist?.size ?? 0).toBeLessThan((full.allowlist?.size ?? 0) / 2);
+    const full = await resolveSessionToolSurface(opts);
+    const focused = await resolveSessionToolSurface({
+      ...opts,
+      shellFocus: true,
+      onClamp: (kind) => clamps.push(kind),
+    });
+    expect(focused.allowlist?.has('run_command')).toBe(true);
+    expect(focused.allowlist?.has('read_command_output')).toBe(true);
+    expect(focused.allowlist?.has('replace_in_file')).toBe(true);
+    expect(focused.allowlist?.has('save_memory')).toBe(false);
+    expect([...(focused.allowlist ?? [])].every((t) => SHELL_FOCUS_BUILTIN_TOOLS.includes(t))).toBe(
+      true,
+    );
+    expect(focused.allowlist?.size ?? 0).toBeLessThan((full.allowlist?.size ?? 0) / 2);
 
-      // A task's gates read receipts only the package-script runners write.
-      const task = await resolveSessionToolSurface({
-        ...opts,
-        surface,
-        shellFocus: true,
-        session: baseSession({ taskRef: 'p/3' }),
-      });
-      expect(task.allowlist?.size).not.toBe(focused.allowlist?.size);
-    }
-    expect(clamps).toEqual(['shell-focus', 'shell-focus']);
+    // A task's gates read receipts only the package-script runners write.
+    const task = await resolveSessionToolSurface({
+      ...opts,
+      shellFocus: true,
+      session: baseSession({ taskRef: 'p/3' }),
+    });
+    expect(task.allowlist?.size).not.toBe(focused.allowlist?.size);
+    expect(clamps).toEqual(['shell-focus']);
   });
 
   it('gives an unattended run with a shell the small coding roster when its window is small', async () => {
@@ -459,42 +447,37 @@ describe('resolveSessionToolSurface — step-scoped sessions', () => {
       agentShell: true,
       unattended: true,
     };
-    for (const surface of ['prompt', 'bridge'] as const) {
-      const clamps: string[] = [];
-      const small = await resolveSessionToolSurface({
+    const clamps: string[] = [];
+    const small = await resolveSessionToolSurface({
+      ...opts,
+      effectiveContextWindow: 32_768,
+      onClamp: (kind) => clamps.push(kind),
+    });
+    expect(clamps).toContain('shell-focus');
+    expect([...(small.allowlist ?? [])].every((t) => SHELL_FOCUS_BUILTIN_TOOLS.includes(t))).toBe(
+      true,
+    );
+    expect(small.allowlist?.has('run_command')).toBe(true);
+
+    const roomy = await resolveSessionToolSurface({
+      ...opts,
+      effectiveContextWindow: 65_536,
+    });
+    expect((roomy.allowlist?.size ?? 0) > (small.allowlist?.size ?? 0)).toBe(true);
+
+    // Attended, or without a shell, the small window caps the role kit instead.
+    for (const variant of [{ unattended: false }, { agentShell: false }]) {
+      const variantClamps: string[] = [];
+      const capped = await resolveSessionToolSurface({
         ...opts,
-        surface,
+        ...variant,
         effectiveContextWindow: 32_768,
-        onClamp: (kind) => clamps.push(kind),
+        onClamp: (kind) => variantClamps.push(kind),
       });
-      expect(clamps).toContain('shell-focus');
-      expect([...(small.allowlist ?? [])].every((t) => SHELL_FOCUS_BUILTIN_TOOLS.includes(t))).toBe(
-        true,
-      );
-      expect(small.allowlist?.has('run_command')).toBe(true);
-
-      const roomy = await resolveSessionToolSurface({
-        ...opts,
-        surface,
-        effectiveContextWindow: 65_536,
-      });
-      expect((roomy.allowlist?.size ?? 0) > (small.allowlist?.size ?? 0)).toBe(true);
-
-      // Attended, or without a shell, the small window caps the role kit instead.
-      for (const variant of [{ unattended: false }, { agentShell: false }]) {
-        const variantClamps: string[] = [];
-        const capped = await resolveSessionToolSurface({
-          ...opts,
-          ...variant,
-          surface,
-          effectiveContextWindow: 32_768,
-          onClamp: (kind) => variantClamps.push(kind),
-        });
-        expect(variantClamps).not.toContain('shell-focus');
-        expect(capped.allowlist?.has('run_command')).toBe(variant.agentShell !== false);
-        expect(capped.allowlist?.has('grep_files')).toBe(true);
-        expect(capped.allowlist?.has('list_package_scripts')).toBe(true);
-      }
+      expect(variantClamps).not.toContain('shell-focus');
+      expect(capped.allowlist?.has('run_command')).toBe(variant.agentShell !== false);
+      expect(capped.allowlist?.has('grep_files')).toBe(true);
+      expect(capped.allowlist?.has('list_package_scripts')).toBe(true);
     }
   });
 
@@ -505,33 +488,29 @@ describe('resolveSessionToolSurface — step-scoped sessions', () => {
       session: baseSession({}),
       tier: 'medium' as const,
     };
-    for (const surface of ['prompt', 'bridge'] as const) {
-      const trims: { before: number; after: number }[] = [];
-      const full = await resolveSessionToolSurface({
-        ...opts,
-        surface,
-        effectiveContextWindow: 65_536,
-      });
-      const small = await resolveSessionToolSurface({
-        ...opts,
-        surface,
-        effectiveContextWindow: 16_384,
-        onCapTrim: (event) => trims.push(event),
-      });
-      expect(trims).toHaveLength(1);
-      expect(small.allowlist!.size).toBeLessThan(full.allowlist!.size);
-      for (const tool of [
-        'read_file',
-        'list_dir',
-        'grep_files',
-        'find_files',
-        'write_file',
-        'replace_in_file',
-        'append_to_file',
-        'ask_user_question',
-      ]) {
-        expect(small.allowlist?.has(tool), tool).toBe(full.allowlist?.has(tool));
-      }
+    const trims: { before: number; after: number }[] = [];
+    const full = await resolveSessionToolSurface({
+      ...opts,
+      effectiveContextWindow: 65_536,
+    });
+    const small = await resolveSessionToolSurface({
+      ...opts,
+      effectiveContextWindow: 16_384,
+      onCapTrim: (event) => trims.push(event),
+    });
+    expect(trims).toHaveLength(1);
+    expect(small.allowlist!.size).toBeLessThan(full.allowlist!.size);
+    for (const tool of [
+      'read_file',
+      'list_dir',
+      'grep_files',
+      'find_files',
+      'write_file',
+      'replace_in_file',
+      'append_to_file',
+      'ask_user_question',
+    ]) {
+      expect(small.allowlist?.has(tool), tool).toBe(full.allowlist?.has(tool));
     }
   });
 
@@ -552,14 +531,12 @@ describe('resolveSessionToolSurface — step-scoped sessions', () => {
         "Run your converted script and save the results to '/app/alpha_est.csv'.",
       forceDirectFileWork: true,
     };
-    for (const surface of ['prompt', 'bridge'] as const) {
-      const watched = await resolveSessionToolSurface({ ...opts, surface });
-      expect(watched.allowlist?.has('grep_files')).toBe(false);
-      const unattended = await resolveSessionToolSurface({ ...opts, surface, unattended: true });
-      expect(unattended.allowlist?.has('run_command')).toBe(true);
-      expect(unattended.allowlist?.has('grep_files')).toBe(true);
-      expect(unattended.allowlist?.has('write_file')).toBe(true);
-    }
+    const watched = await resolveSessionToolSurface(opts);
+    expect(watched.allowlist?.has('grep_files')).toBe(false);
+    const unattended = await resolveSessionToolSurface({ ...opts, unattended: true });
+    expect(unattended.allowlist?.has('run_command')).toBe(true);
+    expect(unattended.allowlist?.has('grep_files')).toBe(true);
+    expect(unattended.allowlist?.has('write_file')).toBe(true);
   });
 
   it('a thread about an open document keeps the document core, whatever the role', async () => {
@@ -1363,7 +1340,6 @@ describe('resolveSessionToolSurface — Meester routing precedence', () => {
   it('gives a tiny Meester one pre-resolved craftbook action for an exact format', async () => {
     const prompt = 'Please make a PowerPoint about Mongolia and deliver the .pptx file.';
     const { allowlist, exactCraftbookConstrained } = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: {
         id: 'powerpoint-tiny',
         gezelId: 'meester',
@@ -1394,7 +1370,6 @@ describe('resolveSessionToolSurface — Meester routing precedence', () => {
     const prompt = 'Create a PowerPoint presentation about D-Day and deliver the .pptx file.';
     for (const role of ['Meester', 'Voorman']) {
       const { allowlist, projectOrchestrationConstrained } = await resolveSessionToolSurface({
-        surface: 'bridge',
         session: {
           id: `powerpoint-${role.toLowerCase()}`,
           gezelId: role.toLowerCase(),
@@ -1437,7 +1412,6 @@ describe('resolveSessionToolSurface — Meester routing precedence', () => {
     const prompt = 'Can you create a PowerPoint about Alaska?';
     const clamps: string[] = [];
     const { allowlist } = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: {
         id: 'alaska',
         gezelId: 'wren',
@@ -1472,7 +1446,6 @@ describe('resolveSessionToolSurface — Meester routing precedence', () => {
     const prompt = 'Can you create a PowerPoint about Alaska?';
     const clamps: string[] = [];
     const { allowlist } = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: {
         id: 'alaska-off',
         gezelId: 'wren',
@@ -1505,7 +1478,6 @@ describe('resolveSessionToolSurface — Meester routing precedence', () => {
     const prompt =
       'Create a reusable weekly procedure for reviewing project quality and invoking the right crew.';
     const { allowlist, projectOrchestrationConstrained } = await resolveSessionToolSurface({
-      surface: 'prompt',
       session: {
         id: 'procedure-session',
         gezelId: 'meester',
@@ -1557,7 +1529,6 @@ describe('resolveSessionToolSurface — Meester routing precedence', () => {
     const clamps: string[] = [];
 
     const { allowlist, projectOrchestrationConstrained } = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: {
         id: 'night-shift-session',
         gezelId: 'linnea',
@@ -1606,7 +1577,6 @@ describe('resolveSessionToolSurface — Meester routing precedence', () => {
   it('still clamps a genuine build request outside a step-scoped session', async () => {
     const prompt = 'Build me a tetris game as an HTML app.';
     const { allowlist, projectOrchestrationConstrained } = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: {
         id: 'chat-session',
         gezelId: 'linnea',
@@ -1655,7 +1625,6 @@ describe('resolveSessionToolSurface — project retrieval-first route', () => {
       'Find where gift-voucher discounts are applied and reply in chat with the file path, line, and what is wrong. Do not fix anything.';
 
     const { allowlist } = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: baseSession({
         title: prompt,
         messages: [{ role: 'user', content: prompt, at: '2026-07-09T00:00:00.000Z' }],
@@ -1703,7 +1672,6 @@ describe('resolveSessionToolSurface — direct file-work retention', () => {
 
   it('can keep an expected file deliverable on the compact file-work surface', async () => {
     const { allowlist } = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: baseSession({
         expectedDeliverable: { kind: 'file', filePath: 'out/customers.json' },
       }),
@@ -1729,7 +1697,6 @@ describe('resolveSessionToolSurface — direct file-work retention', () => {
 
   it('keeps revision prompts for an existing file on the compact edit surface', async () => {
     const { allowlist } = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: baseSession({}),
       role: 'Developer',
       mode: 'always',
@@ -1768,7 +1735,6 @@ describe('resolveSessionToolSurface — D4 step kit + gate-repair clamp', () => 
     }) as unknown as ChatSession;
 
   const baseOpts = {
-    surface: 'prompt' as const,
     role: 'Developer',
     mode: 'always' as const,
     provider: 'llama-cpp' as const,
@@ -2368,7 +2334,6 @@ describe('the count cap keeps what the active step positively instructs', () => 
 
   const surfaceWithStepPrompt = async (prompt: string): Promise<Set<string>> => {
     const { allowlist } = await resolveSessionToolSurface({
-      surface: 'bridge',
       session: {
         id: 'publish-session',
         gezelId: 'meester',
@@ -2424,7 +2389,6 @@ describe('resolveSessionToolSurface — generalist union surface', () => {
     lastActivityAt: '2026-09-18T00:00:00.000Z',
   } as unknown as ChatSession;
   const base = {
-    surface: 'prompt' as const,
     session,
     role: 'Developer',
     mode: 'always' as const,
@@ -2544,7 +2508,6 @@ describe('resolveSessionToolSurface — generalist union surface', () => {
 describe('resolveSessionToolSurface routingClamps: callable', () => {
   function meesterInputs(prompt: string) {
     return {
-      surface: 'bridge' as const,
       session: {
         id: 'routing-callable',
         gezelId: 'mira',
@@ -2629,7 +2592,6 @@ describe('resolveSessionToolSurface — work routing', () => {
       lastActivityAt: '2026-10-16T00:00:00.000Z',
     }) as ChatSession;
   const base = {
-    surface: 'bridge' as const,
     role: 'Meester',
     mode: 'always' as const,
     provider: 'llama-cpp' as const,
@@ -2694,7 +2656,6 @@ describe('the kickoff clamp and a task the thread launched', () => {
   const reply = '[Message from Agathe]: I hit a hard blocker on the deliverable.';
   const surfaceFor = (liveLaunchedTask: boolean) =>
     resolveSessionToolSurface({
-      surface: 'bridge',
       session: {
         id: 'meester-thread',
         gezelId: 'vanya',

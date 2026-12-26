@@ -25,10 +25,8 @@ export interface RecognitionCatalogEntry {
   description: string;
   license: string;
   approxSizeBytes: number;
-  /** Higher wins when picking a default for a device. */
+  /** Higher sorts first in the list of readers to download. */
   recoScore: number;
-  /** Rough resident footprint, used for the capacity reservation. */
-  residentBytes: number;
   spec: RecognitionPullSpec;
 }
 
@@ -42,7 +40,6 @@ export const RECOGNITION_MODEL_CATALOG: ReadonlyArray<RecognitionCatalogEntry> =
       "IBM's document-and-chart specialist. Reads screenshots, tables, diagrams, and scanned text. The default for describing images and OCR.",
     license: 'Apache-2.0',
     approxSizeBytes: 2_099_510_240 + 1_162_347_936,
-    residentBytes: 4_200_000_000,
     recoScore: 90,
     spec: {
       name: 'Granite Vision 4.1 (4B)',
@@ -74,7 +71,6 @@ export const RECOGNITION_MODEL_CATALOG: ReadonlyArray<RecognitionCatalogEntry> =
       "NuMind's structured-extraction model. Fills a JSON template from an image and converts documents to markdown. Optional — pick it when you mostly extract fields rather than describe scenes.",
     license: 'Apache-2.0',
     approxSizeBytes: 2_708_803_456 + 675_569_184,
-    residentBytes: 4_400_000_000,
     recoScore: 40,
     spec: {
       name: 'NuExtract 3 (4B)',
@@ -102,13 +98,4 @@ export const DEFAULT_RECOGNITION_MODEL_ID = 'granite-vision-4.1-4b-q4';
 
 export function findRecognitionCatalogEntry(id: string): RecognitionCatalogEntry | undefined {
   return RECOGNITION_MODEL_CATALOG.find((m) => m.id === id);
-}
-
-/** Best entry that fits the given memory budget, or the default when unknown. */
-export function recommendedRecognitionModel(totalMemoryBytes?: number): RecognitionCatalogEntry {
-  const fits = RECOGNITION_MODEL_CATALOG.filter(
-    (m) => !totalMemoryBytes || m.residentBytes <= totalMemoryBytes * 0.5,
-  );
-  const pool = fits.length > 0 ? fits : RECOGNITION_MODEL_CATALOG;
-  return [...pool].sort((a, b) => b.recoScore - a.recoScore)[0]!;
 }

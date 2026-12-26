@@ -1,7 +1,7 @@
 import type { GezelClient } from '@bendyline/gezel-client/node';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RuntimeReport } from './html-validation.ts';
-import { _resetNudgeMemoryForTests, postRuntimeFeedback } from './runtime-feedback.ts';
+import { postRuntimeFeedback } from './runtime-feedback.ts';
 import type { EvalContext } from './types.ts';
 
 interface MockedClient {
@@ -547,22 +547,6 @@ describe('postRuntimeFeedback', () => {
     await postRuntimeFeedback(ctx1, 'workspace/x/index.html', report);
     await postRuntimeFeedback(ctx2, 'workspace/x/index.html', report);
 
-    expect(client.messageGezel).toHaveBeenCalledTimes(2);
-  });
-
-  it('_resetNudgeMemoryForTests clears the per-context dedup state', async () => {
-    const client = makeClient({
-      sessions: [{ id: 's', gezelId: 'builder-1', lastActivityAt: '2026-05-20T15:00:00Z' }],
-    });
-    const ctx = makeCtx(client);
-    const report = makeReport([{ name: 'x', why: 'y' }]);
-
-    await postRuntimeFeedback(ctx, 'workspace/x/index.html', report);
-    expect(client.messageGezel).toHaveBeenCalledTimes(1);
-
-    _resetNudgeMemoryForTests(ctx);
-
-    await postRuntimeFeedback(ctx, 'workspace/x/index.html', report);
     expect(client.messageGezel).toHaveBeenCalledTimes(2);
   });
 });

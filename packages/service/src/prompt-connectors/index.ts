@@ -5,12 +5,6 @@ import { PromptConnectorService } from './service.js';
 import { webPageResolver } from './web-page-resolver.js';
 
 export { PromptConnectorService } from './service.js';
-export type {
-  PromptConnectorResolver,
-  PromptConnectorTurnContext,
-  TurnContextOptions,
-  TurnInclusion,
-} from './service.js';
 
 /** The product's resolvers, one per core rule. A new connector's resolver joins this list. */
 export function createPromptConnectors(deps: {

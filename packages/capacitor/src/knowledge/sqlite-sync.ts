@@ -65,10 +65,6 @@ class StatementSync {
       stmt.finalize();
     }
   }
-  run(...params: unknown[]) {
-    this.all(...params);
-    return { changes: 0, lastInsertRowid: 0 };
-  }
 }
 
 export class DatabaseSync {

@@ -45,30 +45,14 @@ vi.mock('../shared-chat-events.js', () => ({
   streamSharedAllChatEvents: () => events.consume(),
 }));
 
-// Stub the streamAllChatEvents subscription so the chat surface doesn't try
-// to open a real EventSource against jsdom's crippled fetch.
-vi.mock('@bendyline/gezel-client', async () => {
-  const actual =
-    await vi.importActual<typeof import('@bendyline/gezel-client')>('@bendyline/gezel-client');
-  return { ...actual, streamAllChatEvents: () => () => {} };
-});
-
 // Heavy chat + setup children are mocked to minimal stand-ins. These modules
 // are pulled in by HomeWorkshop's conversation, not by HomeView directly —
 // the module-level mocks apply regardless of the importer.
 vi.mock('../components/ChatComposer.js', () => ({
-  ChatComposer: ({
-    onTurnStateChange,
-    sendWhenReady,
-  }: {
-    onTurnStateChange?: (state: 'idle' | 'streaming') => void;
-    sendWhenReady?: boolean;
-  }) => (
+  ChatComposer: ({ sendWhenReady }: { sendWhenReady?: boolean }) => (
     <div data-testid="chat-composer" data-send-when-ready={String(sendWhenReady)}>
       composer
-      <button type="button" onClick={() => onTurnStateChange?.('streaming')}>
-        mock send
-      </button>
+      <button type="button">mock send</button>
     </div>
   ),
 }));
@@ -90,9 +74,6 @@ vi.mock('../components/ChatReferences.js', () => ({
       })}
     </>
   ),
-}));
-vi.mock('../components/CopilotLoginCommand.js', () => ({
-  CopilotLoginCommand: () => null,
 }));
 vi.mock('../components/GezelIcon.js', () => ({
   GezelIcon: ({ name, pulsing }: { name: string; pulsing?: boolean }) => (
@@ -140,18 +121,6 @@ vi.mock('../components/GlobalTimeline.js', async () => {
     },
   };
 });
-vi.mock('../components/HealthStrip.js', () => ({
-  HealthStrip: () => null,
-}));
-vi.mock('../components/LlamaCppModelManager.js', () => ({
-  LlamaCppModelManager: () => null,
-}));
-vi.mock('../components/MlxModelManager.js', () => ({
-  MlxModelManager: () => null,
-}));
-vi.mock('../components/OllamaModelManager.js', () => ({
-  OllamaModelManager: () => null,
-}));
 vi.mock('../components/SessionSwitcher.js', () => ({
   SessionSwitcher: () => null,
 }));

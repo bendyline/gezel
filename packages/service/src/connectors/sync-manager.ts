@@ -85,9 +85,6 @@ export interface ConnectorSyncManagerOptions {
   idle: SystemIdleState;
   source: ConnectorSyncSource;
   isNightShiftActive?: () => boolean;
-  intervalMs?: number;
-  startupDelayMs?: number;
-  osIdleThresholdMs?: number;
   syncIntervalMs?: number;
   /** Awake time to wait for one pass before later ticks go on without it. */
   passBudgetMs?: number;
@@ -99,9 +96,6 @@ export class ConnectorSyncManager {
   protected readonly idle: SystemIdleState;
   protected readonly source: ConnectorSyncSource;
   protected readonly isNightShiftActive: () => boolean;
-  private readonly intervalMs: number;
-  private readonly startupDelayMs: number;
-  private readonly osIdleThresholdMs: number;
   private readonly syncIntervalMs: number;
   private readonly passBudgetMs: number;
 
@@ -124,9 +118,6 @@ export class ConnectorSyncManager {
     this.idle = opts.idle;
     this.source = opts.source;
     this.isNightShiftActive = opts.isNightShiftActive ?? (() => false);
-    this.intervalMs = opts.intervalMs ?? TICK_INTERVAL_MS;
-    this.startupDelayMs = opts.startupDelayMs ?? STARTUP_DELAY_MS;
-    this.osIdleThresholdMs = opts.osIdleThresholdMs ?? OS_IDLE_THRESHOLD_MS;
     this.syncIntervalMs = opts.syncIntervalMs ?? DEFAULT_SYNC_INTERVAL_MS;
     this.passBudgetMs = opts.passBudgetMs ?? DEFAULT_PASS_BUDGET_MS;
   }
@@ -137,13 +128,13 @@ export class ConnectorSyncManager {
       void this.tick().catch((err) =>
         log.warn(`[${this.source.label}-sync] startup tick failed: ${describe(err)}`),
       );
-    }, this.startupDelayMs);
+    }, STARTUP_DELAY_MS);
     unref(this.startupTimer);
     this.tickTimer = setInterval(() => {
       void this.tick().catch((err) =>
         log.warn(`[${this.source.label}-sync] tick failed: ${describe(err)}`),
       );
-    }, this.intervalMs);
+    }, TICK_INTERVAL_MS);
     unref(this.tickTimer);
   }
 
@@ -267,7 +258,7 @@ export class ConnectorSyncManager {
     if (this.chat.isAnyActive()) return false;
     if (this.isNightShiftActive()) return true;
     const os = this.idle.osIdleSeconds();
-    if (os !== null && os * 1000 < this.osIdleThresholdMs) return false;
+    if (os !== null && os * 1000 < OS_IDLE_THRESHOLD_MS) return false;
     return true;
   }
 }

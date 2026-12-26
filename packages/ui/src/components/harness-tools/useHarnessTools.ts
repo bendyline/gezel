@@ -18,7 +18,6 @@ export interface HarnessTools {
   error: string | null;
   /** The action in flight, e.g. `configure:cursor`, so its button can say so. */
   busy: string | null;
-  refresh: () => Promise<void>;
   updateConfig: (update: HarnessToolsConfigUpdate) => Promise<void>;
   configure: (client: HarnessClientId, req?: HarnessToolsSetupRequest) => Promise<boolean>;
   remove: (client: HarnessClientId) => Promise<boolean>;
@@ -79,7 +78,6 @@ export function useHarnessTools(): HarnessTools {
     status,
     error,
     busy,
-    refresh,
     updateConfig: async (update) => {
       await run(
         'config',

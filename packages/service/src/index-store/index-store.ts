@@ -798,11 +798,6 @@ export class IndexStore {
       );
   }
 
-  /** Drop a gate row, so a re-appearing file is rebuilt from scratch. */
-  clearTabularState(contentHash: string): void {
-    this.db.prepare('DELETE FROM tabular_state WHERE content_hash = ?').run(contentHash);
-  }
-
   /**
    * Drop every gate row for a path. Keyed by path rather than hash because the
    * sweep knows which FILE vanished, and a file may have left rows under
@@ -3029,7 +3024,7 @@ export class IndexStore {
           f.severity,
           f.title,
           f.evidence ?? null,
-          f.fingerprint ?? `${f.ruleId}:${filePath}:${f.line ?? 0}`,
+          `${f.ruleId}:${filePath}:${f.line ?? 0}`,
           fileHash,
         );
       }
@@ -3065,7 +3060,7 @@ export class IndexStore {
           source,
           f.title,
           f.evidence ?? null,
-          f.fingerprint ?? `${source}:${f.ruleId}:${f.filePath}:${f.line ?? 0}`,
+          `${source}:${f.ruleId}:${f.filePath}:${f.line ?? 0}`,
         );
       }
       this.pruneOrphanedFindingLifecycle();

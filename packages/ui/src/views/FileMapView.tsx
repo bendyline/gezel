@@ -2,8 +2,6 @@ import { useCallback, useState } from 'react';
 import { ViewInspectorHost, type ViewSelection } from './project-views/ViewInspectorHost.js';
 import { VillageView } from './project-views/village/VillageView.js';
 
-export { reviewIssueLabel } from '../components/file-inspector/FileInspector.js';
-
 /**
  * The Village on its own, with the shared file inspector beside it — the
  * same composition the project Views tab hosts, for surfaces that show the

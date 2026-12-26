@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import {
   chmod,
   lstat,
@@ -740,10 +739,8 @@ export const ABANDONED_DOWNLOAD_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export async function reclaimAbandonedModelDownloads(opts: {
   writableRoot: string;
   activeIds?: ReadonlySet<string>;
-  ttlMs?: number;
   now?: number;
 }): Promise<ReclaimedDownload[]> {
-  const ttlMs = opts.ttlMs ?? ABANDONED_DOWNLOAD_TTL_MS;
   const now = opts.now ?? Date.now();
   const reclaimed: ReclaimedDownload[] = [];
   let entries: string[];
@@ -760,7 +757,8 @@ export async function reclaimAbandonedModelDownloads(opts: {
       if (!info.isDirectory() || info.isSymbolicLink()) continue;
       await assertModelStorePathSafe(opts.writableRoot, dir);
       const scan = await scanAbandonedCandidate(dir);
-      if (!scan || !scan.hasPartial || now - scan.newestMtimeMs < ttlMs) continue;
+      if (!scan || !scan.hasPartial || now - scan.newestMtimeMs < ABANDONED_DOWNLOAD_TTL_MS)
+        continue;
       await rm(dir, { recursive: true, force: true });
       reclaimed.push({ id, bytes: scan.totalBytes });
     } catch {
@@ -960,20 +958,6 @@ async function listModelPayloadFiles(modelDir: string): Promise<string[]> {
 function isSha256(value: string): boolean {
   return /^[a-f0-9]{64}$/i.test(value);
 }
-
-/**
- * Read buffer for hashing multi-GB model files off disk. The default
- * `createReadStream` highWaterMark is 64 KB, which for a 7 GB file means
- * ~110k `'data'` events — one event-loop turn each. Inside the daemon's busy
- * event loop (chat, scheduler, index scans) those turns queue behind other
- * work and the hash starves: a file that hashes in ~9s idle took 15+ minutes
- * in the running service. A 16 MB buffer cuts it to ~400 turns, so a
- * congested loop barely affects wall time (measured: a 6.3 GB file that
- * hashed in ~9s idle did not finish in 2 min at 64 KB under a busy loop, but
- * stayed ~10s at 16 MB). Hash correctness with this buffer is covered by the
- * hashModelPayloadFiles tests in storage-roots.test.ts.
- */
-export const MODEL_HASH_READ_BUFFER_BYTES = 16 * 1024 * 1024;
 
 function sha256File(path: string): Promise<string> {
   return hashFileSha256(path);

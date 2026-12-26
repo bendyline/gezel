@@ -134,8 +134,6 @@ export interface NavigationGroupProps extends Omit<HTMLAttributes<HTMLDivElement
    *  when the rail is collapsed to icons. Entity lists are dropped there. */
   railChildren?: boolean;
   active?: boolean;
-  disabled?: boolean;
-  unavailableReason?: string;
   onToggle?: () => void;
   onOpen?: () => void;
   onPreload?: () => void;
@@ -155,8 +153,6 @@ export function NavigationGroup({
   collapsed = false,
   railChildren = false,
   active = false,
-  disabled = false,
-  unavailableReason,
   onToggle,
   onOpen,
   onPreload,
@@ -169,7 +165,6 @@ export function NavigationGroup({
   ...props
 }: NavigationGroupProps) {
   const groupId = id ?? area ?? 'group';
-  const reasonId = `navigation-${groupId}-unavailable`;
   const titleToggles = !onOpen && onToggle !== undefined;
   const listed = expanded && (!collapsed || railChildren);
   const header = (
@@ -179,7 +174,6 @@ export function NavigationGroup({
           type="button"
           className="app-sidebar-caret-btn"
           onClick={onToggle}
-          disabled={disabled}
           aria-expanded={expanded}
           aria-label={expanded ? `Collapse ${label}` : `Expand ${label}`}
           data-testid={`sidebar-group-toggle-${groupId}`}
@@ -209,10 +203,8 @@ export function NavigationGroup({
         onPointerEnter={onPreload}
         onFocus={onPreload}
         onPointerDown={onPreload}
-        disabled={disabled}
         aria-current={active ? 'page' : undefined}
         aria-expanded={titleToggles ? listed : undefined}
-        aria-describedby={unavailableReason ? reasonId : undefined}
         title={label}
         data-testid={`sidebar-group-${groupId}`}
       >
@@ -228,7 +220,6 @@ export function NavigationGroup({
           onClick={onAdd}
           title={addTitle}
           aria-label={addTitle}
-          disabled={disabled}
         >
           <svg
             width={12}
@@ -254,11 +245,6 @@ export function NavigationGroup({
       data-group={groupId}
     >
       {decorateHeader ? decorateHeader(header) : header}
-      {unavailableReason && !collapsed && (
-        <p id={reasonId} className="app-sidebar-unavailable">
-          {unavailableReason}
-        </p>
-      )}
       {listed && children && (
         <ul className={`app-sidebar-list${collapsed ? ' app-sidebar-list-rail' : ''}`}>
           {children}

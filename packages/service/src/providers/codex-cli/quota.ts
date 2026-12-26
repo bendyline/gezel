@@ -1,4 +1,4 @@
-import { spawn as nodeSpawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { windowsHeadlessSpawnOptions } from '@bendyline/gezel/native';
 import type { QuotaBucket } from '../../chat/usage.js';
 import { winShellSafe } from '../../packages/win-shell.js';
@@ -36,20 +36,17 @@ const quotaCache = new Map<string, CachedQuota>();
 export async function readCodexQuotaBuckets(opts: {
   binaryPath: string;
   timeoutMs?: number;
-  env?: NodeJS.ProcessEnv;
   /** Test seam; production always uses `app-server --stdio`. */
   args?: string[];
-  spawnImpl?: typeof nodeSpawn;
 }): Promise<QuotaBucket[]> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const args = opts.args ?? ['app-server', '--stdio'];
   const useShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(opts.binaryPath);
   const target = winShellSafe(opts.binaryPath, args, useShell);
-  const spawn = opts.spawnImpl ?? nodeSpawn;
 
   return new Promise<QuotaBucket[]>((resolve, reject) => {
     const child = spawn(target.command, target.args, {
-      env: opts.env ?? process.env,
+      env: process.env,
       shell: useShell,
       stdio: ['pipe', 'pipe', 'pipe'],
       ...windowsHeadlessSpawnOptions(),
@@ -146,30 +143,26 @@ export async function readCodexQuotaBuckets(opts: {
 /** Cached wrapper used by the 10-second UI usage poll. */
 export async function readCodexQuotaBucketsCached(opts: {
   binaryPath: string;
-  timeoutMs?: number;
-  env?: NodeJS.ProcessEnv;
-  now?: () => number;
 }): Promise<QuotaBucket[]> {
-  const now = opts.now ?? Date.now;
   const existing = quotaCache.get(opts.binaryPath);
   if (existing?.pending) return existing.pending;
-  if (existing && existing.expiresAt > now()) {
+  if (existing && existing.expiresAt > Date.now()) {
     if (existing.error) throw existing.error;
     return existing.buckets;
   }
 
   const pending = readCodexQuotaBuckets(opts);
-  quotaCache.set(opts.binaryPath, { expiresAt: now() + CACHE_TTL_MS, buckets: [], pending });
+  quotaCache.set(opts.binaryPath, { expiresAt: Date.now() + CACHE_TTL_MS, buckets: [], pending });
   try {
     const buckets = await pending;
-    quotaCache.set(opts.binaryPath, { expiresAt: now() + CACHE_TTL_MS, buckets });
+    quotaCache.set(opts.binaryPath, { expiresAt: Date.now() + CACHE_TTL_MS, buckets });
     return buckets;
   } catch (err) {
     // Back off for one cache interval after a failed probe. The usage route
     // treats an unavailable account window as non-fatal and keeps rendering
     // all other providers.
     const error = err instanceof Error ? err : new Error(String(err));
-    quotaCache.set(opts.binaryPath, { expiresAt: now() + CACHE_TTL_MS, buckets: [], error });
+    quotaCache.set(opts.binaryPath, { expiresAt: Date.now() + CACHE_TTL_MS, buckets: [], error });
     throw error;
   }
 }

@@ -1,11 +1,6 @@
-import { readFile, readdir, stat } from 'node:fs/promises';
-import { type ScriptMeta, type ScriptRun, createLogger } from '@bendyline/gezel';
-import {
-  projectScriptFile,
-  projectScriptRunFile,
-  projectScriptRunsDir,
-  projectScriptsDir,
-} from '@bendyline/gezel/paths';
+import { readdir } from 'node:fs/promises';
+import { type ScriptMeta, createLogger } from '@bendyline/gezel';
+import { projectScriptFile, projectScriptsDir } from '@bendyline/gezel/paths';
 import { readScriptMeta } from './meta.js';
 
 const log = createLogger('catalog');

@@ -26,12 +26,7 @@ const SALT_SEPARATOR = String.fromCharCode(0);
  * `salt` separates integrations sharing a home. The empty salt reproduces the
  * pre-salt digest exactly — Codex profiles already published to user disks
  * name that port, so it is not ours to move.
- */
-export function bridgePortForHome(home: string, salt = ''): number {
-  return portForCanonicalHome(canonicalPath(home), salt);
-}
-
-/**
+ *
  * Every derivation below is a function of the *canonical* home, and the later
  * integrations need their predecessors' ports to step off a collision. Taking
  * the canonical path as the parameter means one `realpathSync` per public

@@ -258,9 +258,7 @@ function formatTicTacToeRuntimeRepairHint(filePath: string, report: RuntimeRepor
   const failed = new Set(report.failed.map((f) => f.name));
   const isTicTacToePath = /(?:^|\/)tic-?tac-?toe(?:-|\/)|(?:^|\/)index\.html$/i.test(filePath);
   const isTicTacToeRuntimeShape =
-    failed.has('nine-cells-rendered') ||
-    failed.has('click-marks-a-cell') ||
-    failed.has('win-detection');
+    failed.has('nine-cells-rendered') || failed.has('click-marks-a-cell');
   if (!isTicTacToePath || !isTicTacToeRuntimeShape) return '';
 
   return [
@@ -408,7 +406,6 @@ function escapeRegExp(value: string): string {
 
 interface TargetGezel {
   gezelId: string;
-  sessionId: string;
   projectId?: string;
 }
 
@@ -448,7 +445,6 @@ async function pickTargetGezel(
       if (ownedSession) {
         return {
           gezelId: ownedSession.gezelId,
-          sessionId: ownedSession.id,
           projectId: ownedSession.projectId ?? projectId,
         };
       }
@@ -463,7 +459,6 @@ async function pickTargetGezel(
   if (!top) return null;
   return {
     gezelId: top.gezelId,
-    sessionId: top.id,
     projectId: top.projectId,
   };
 }
@@ -473,14 +468,4 @@ function normalizeJournalPath(path: string): string {
     .replaceAll('\\', '/')
     .replace(/^\.\//, '')
     .replace(/^workspace\//, '');
-}
-
-/**
- * Test-only escape hatch: clear the dedup memory for a context. The
- * production code path never needs this — each trial gets a fresh
- * EvalContext, and WeakMap-keyed state dies with it — but unit tests
- * that reuse a single ctx across cases want a reset.
- */
-export function _resetNudgeMemoryForTests(ctx: EvalContext): void {
-  nudgeMemory.delete(ctx);
 }

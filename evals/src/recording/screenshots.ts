@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { launchEvalChromium } from '../chromium.ts';
@@ -26,7 +26,6 @@ export interface RecordingScreenshotEntry {
   png: string;
   width: number;
   height: number;
-  bytes: number;
   pageErrors: string[];
 }
 
@@ -90,14 +89,12 @@ export async function captureRecordingScreenshots(args: {
         });
         await page.waitForTimeout(SETTLE_MS);
         await page.screenshot({ path: join(outDir, png), fullPage: false });
-        const source = await readFile(html.abs, 'utf8').catch(() => '');
         entries.push({
           sourceStore: html.store,
           sourcePath: html.rel,
           png,
           width: VIEWPORT.width,
           height: VIEWPORT.height,
-          bytes: source.length,
           pageErrors,
         });
       } catch (err) {

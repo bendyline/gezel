@@ -3,14 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isRecommendedModel } from '@bendyline/gezel';
 import { CatalogService } from '@bendyline/gezel-catalog';
-import type {
-  InstallEvent,
-  LlamaCppModelManager,
-} from '@bendyline/gezel-inference/internal/providers/llama-cpp/index';
-import type {
-  MlxInstallEvent,
-  MlxModelManager,
-} from '@bendyline/gezel-inference/internal/providers/mlx/index';
+import type { LlamaCppModelManager } from '@bendyline/gezel-inference/internal/providers/llama-cpp/index';
+import type { MlxModelManager } from '@bendyline/gezel-inference/internal/providers/mlx/index';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Store } from '../fs/store.js';
 import {
@@ -21,9 +15,8 @@ import {
 
 /**
  * Covers the decision logic of `bootstrapOnDeviceFirstRun` without
- * actually hitting Hugging Face: a hand-rolled fake `LlamaCppModelManager`
- * captures which catalog id `install()` was called with + yields
- * whatever InstallEvent sequence the test scripted.
+ * actually hitting Hugging Face: hand-rolled fake model managers record
+ * every `install()`, which the bootstrap must never call on its own.
  *
  * `detectModelTier` itself isn't stubbed — on the test host it runs
  * for real (reads os.totalmem + the catalog, probes GPU VRAM). That's
@@ -65,65 +58,21 @@ afterEach(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-function fakeModelManager(
-  scriptedEvents: InstallEvent[] = [{ type: 'done', id: 'gemma4-e2b-q4' }],
+function fakeManager<T extends LlamaCppModelManager | MlxModelManager>(
   installed: Array<{ id: string }> = [],
-): {
-  manager: LlamaCppModelManager;
-  calls: string[];
-  installCompleted: Promise<void>;
-} {
+): { manager: T; calls: string[] } {
   const calls: string[] = [];
-  let resolveCompleted: () => void = () => {};
-  const installCompleted = new Promise<void>((resolve) => {
-    resolveCompleted = resolve;
-  });
   const manager = {
-    install: async function* (catalogId: string): AsyncIterable<InstallEvent> {
+    install: (catalogId: string) => {
       calls.push(catalogId);
-      try {
-        for (const event of scriptedEvents) {
-          yield event;
-        }
-      } finally {
-        resolveCompleted();
-      }
     },
     listInstalled: async () => installed,
     getActiveInstalls: () => [],
-  } as unknown as LlamaCppModelManager;
-  return { manager, calls, installCompleted };
+  } as unknown as T;
+  return { manager, calls };
 }
-
-function fakeMlxManager(
-  scriptedEvents: MlxInstallEvent[] = [{ type: 'done', id: 'gemma4-e2b-mlx' }],
-  installed: Array<{ id: string }> = [],
-): {
-  manager: MlxModelManager;
-  calls: string[];
-  installCompleted: Promise<void>;
-} {
-  const calls: string[] = [];
-  let resolveCompleted: () => void = () => {};
-  const installCompleted = new Promise<void>((resolve) => {
-    resolveCompleted = resolve;
-  });
-  const manager = {
-    install: async function* (catalogId: string): AsyncIterable<MlxInstallEvent> {
-      calls.push(catalogId);
-      try {
-        for (const event of scriptedEvents) {
-          yield event;
-        }
-      } finally {
-        resolveCompleted();
-      }
-    },
-    listInstalled: async () => installed,
-    getActiveInstalls: () => [],
-  } as unknown as MlxModelManager;
-  return { manager, calls, installCompleted };
-}
+const fakeModelManager = fakeManager<LlamaCppModelManager>;
+const fakeMlxManager = fakeManager<MlxModelManager>;
 
 describe('bootstrapOnDeviceFirstRun', () => {
   it('skips entirely when firstRunCompleted is already set', async () => {
@@ -164,10 +113,7 @@ describe('bootstrapOnDeviceFirstRun', () => {
     // wouldn't ever pick e2b anyway given a 24+ GB threshold isn't
     // typical of a CI box. We narrow to "config rewritten" to keep
     // the assertion robust.)
-    const { manager: llama, calls: llamaCalls } = fakeModelManager(
-      [],
-      [], // nothing installed
-    );
+    const { manager: llama, calls: llamaCalls } = fakeModelManager();
     const { manager: mlx } = fakeMlxManager();
     await bootstrapOnDeviceFirstRun({
       store,
@@ -196,10 +142,10 @@ describe('bootstrapOnDeviceFirstRun', () => {
       firstRunCompleted: true,
       firstRunInstallError: 'stale error from the abandoned install',
     });
-    const { manager: llama, calls: llamaCalls } = fakeModelManager(
-      [],
-      [{ id: 'shared-custom-a' }, { id: 'shared-custom-b' }],
-    );
+    const { manager: llama, calls: llamaCalls } = fakeModelManager([
+      { id: 'shared-custom-a' },
+      { id: 'shared-custom-b' },
+    ]);
     const { manager: mlx } = fakeMlxManager();
     await bootstrapOnDeviceFirstRun({
       store,
@@ -229,7 +175,7 @@ describe('bootstrapOnDeviceFirstRun', () => {
       firstRunCompleted: true,
       firstRunInstallError: 'stale error from the abandoned install',
     });
-    const { manager: llama, calls: llamaCalls } = fakeModelManager([], [{ id: 'gemma4-e4b-q4' }]);
+    const { manager: llama, calls: llamaCalls } = fakeModelManager([{ id: 'gemma4-e4b-q4' }]);
     const { manager: mlx } = fakeMlxManager();
     await bootstrapOnDeviceFirstRun({
       store,
@@ -255,7 +201,7 @@ describe('bootstrapOnDeviceFirstRun', () => {
       defaultModel: { 'llama-cpp': 'gemma4-e2b-q4' },
       firstRunCompleted: true,
     });
-    const { manager: llama, calls: llamaCalls } = fakeModelManager([], [{ id: 'gemma4-e2b-q4' }]);
+    const { manager: llama, calls: llamaCalls } = fakeModelManager([{ id: 'gemma4-e2b-q4' }]);
     const { manager: mlx } = fakeMlxManager();
     await bootstrapOnDeviceFirstRun({
       store,
@@ -347,7 +293,7 @@ describe('bootstrapOnDeviceFirstRun', () => {
   });
 
   it('keeps the hardware recommendation independent of unrelated shared models', async () => {
-    const { manager, calls } = fakeModelManager([], [{ id: 'shared-model-not-in-catalog' }]);
+    const { manager, calls } = fakeModelManager([{ id: 'shared-model-not-in-catalog' }]);
     await bootstrapOnDeviceFirstRun({
       store,
       llamaCppModels: manager,
@@ -487,7 +433,7 @@ describe('bootstrapOnDeviceFirstRun with an adopted machine engine', () => {
     localInstalled: Array<{ id: string }>,
   ) {
     const warnings: string[] = [];
-    const { manager: mlx, calls } = fakeMlxManager([], localInstalled);
+    const { manager: mlx, calls } = fakeMlxManager(localInstalled);
     await bootstrapOnDeviceFirstRun({
       store,
       llamaCppModels: fakeModelManager().manager,

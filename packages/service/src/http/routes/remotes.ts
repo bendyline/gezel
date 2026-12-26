@@ -15,11 +15,6 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { listLanAddresses } from '../../remotes/lan-addresses.js';
 import {
-  type LanBrowser,
-  createLanBrowser,
-  lanDiscoveryEnabled,
-} from '../../remotes/lan-discovery.js';
-import {
   IdentityChangedError,
   PairingCodeAttemptsError,
   PairingCodeClosedError,
@@ -55,21 +50,11 @@ function redact(
   return { ...rest, hasToken: Boolean(token) };
 }
 
-export function remotesRoutes(
-  ctx: ServiceContext,
-  opts: { lanBrowser?: LanBrowser | null } = {},
-): Hono {
+export function remotesRoutes(ctx: ServiceContext): Hono {
   const app = new Hono();
   // Opens a socket only while the Remote servers panel polls (or a paired
   // server needs finding), and closes it a minute after the last use.
-  const lanBrowser =
-    opts.lanBrowser !== undefined
-      ? opts.lanBrowser
-      : ctx.lanBrowser !== undefined
-        ? ctx.lanBrowser
-        : lanDiscoveryEnabled()
-          ? createLanBrowser()
-          : null;
+  const lanBrowser = ctx.lanBrowser ?? null;
 
   // Status is what this daemon last saw. `?check=1` brings it up to date
   // first — the Remote servers panel asks while it is open; the tracker

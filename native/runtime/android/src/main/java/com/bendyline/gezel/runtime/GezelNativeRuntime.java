@@ -68,7 +68,6 @@ public final class GezelNativeRuntime {
     private boolean cancelled;
     private final List<NativeCall> cancelWaiters = new ArrayList<>();
     private boolean modelMutation;
-    private boolean destroyed;
     private boolean backgrounded;
     /** One runtime serves every activity in the process, and a finishing
      * activity's onStop arrives after its replacement is already on screen.
@@ -325,7 +324,7 @@ public final class GezelNativeRuntime {
     public void resolveModelSource(NativeCall call) {
         if (!reserveDownloadAdmission()) { call.reject("Open the app and finish the current operation before checking a model", "BUSY"); return; }
         try { synchronized(this) {
-            if (backgrounded || destroyed) throw new IllegalStateException("Open the app to check a model source");
+            if (backgrounded) throw new IllegalStateException("Open the app to check a model source");
             downloads.resolveSource(call.getObject("source"), (source,error)->{
                 releaseModelMutation();
                 if(error!=null)call.reject(failureMessage(error));else call.resolve(new NativeObject().put("source",source));
@@ -339,14 +338,14 @@ public final class GezelNativeRuntime {
     public void startModelDownload(NativeCall call) {
         if(!reserveDownloadAdmission()){call.reject("Finish the current operation before downloading a model", "BUSY");return;}
         storage(call, ()->{synchronized(this){
-            if(backgrounded||destroyed)throw new IllegalStateException("Open the app to start a download");
+            if(backgrounded)throw new IllegalStateException("Open the app to start a download");
             return downloads.start(call.getObject("source"),call.getString("name"));
         }},this::releaseModelMutation);
     }
     public void resumeModelDownload(NativeCall call) {
         if(!reserveDownloadAdmission()){call.reject("Finish the current operation before resuming a model", "BUSY");return;}
         storage(call, ()->{synchronized(this){
-            if(backgrounded||destroyed)throw new IllegalStateException("Open the app to resume a download");
+            if(backgrounded)throw new IllegalStateException("Open the app to resume a download");
             return downloads.resume(call.getString("id"));
         }},this::releaseModelMutation);
     }
@@ -373,7 +372,7 @@ public final class GezelNativeRuntime {
     private NativeObject providerPayload(String availability, String aiReason, int context) {
         String llamaReason = null;
         boolean inactive;
-        synchronized (this) { inactive = destroyed || backgrounded; }
+        synchronized (this) { inactive = backgrounded; }
         if (inactive) llamaReason = "Open the app to use on-device AI";
         else if (engine == 0) llamaReason = "Native inference is not included in this build";
         else try {
@@ -404,7 +403,7 @@ public final class GezelNativeRuntime {
             String reason = null, availability = "unavailable";
             int context = MlKitPrompt.CONTEXT_TOKENS;
             boolean inactive;
-            synchronized (this) { inactive = destroyed || backgrounded; }
+            synchronized (this) { inactive = backgrounded; }
             if (!inactive) try {
                 MlKitPrompt.Availability status = MlKitPrompt.status();
                 context = status.contextTokens;
@@ -438,7 +437,7 @@ public final class GezelNativeRuntime {
             call.reject("This provider cannot download a model. Import a GGUF model for llama.cpp."); return;
         }
         synchronized (this) {
-            if (destroyed || backgrounded || activeId != null || modelMutation || releaseRequested) {
+            if (backgrounded || activeId != null || modelMutation || releaseRequested) {
                 call.reject("Open the app and finish the current operation first", "BUSY"); return;
             }
             modelMutation = true; preparing = true; preparationCancelled = false; mlkit.begin();
@@ -447,8 +446,8 @@ public final class GezelNativeRuntime {
                 List<NativeCall> waiting;
                 try {
                     unloadLlama();
-                    mlkit.prepare(() -> { synchronized (this) { return preparationCancelled || backgrounded || destroyed; } });
-                    synchronized (this) { if (preparationCancelled || backgrounded || destroyed) throw new CancellationException(); }
+                    mlkit.prepare(() -> { synchronized (this) { return preparationCancelled || backgrounded; } });
+                    synchronized (this) { if (preparationCancelled || backgrounded) throw new CancellationException(); }
                 } catch (Exception | LinkageError | OutOfMemoryError error) { failure = error; }
                 finally {
                     try { mlkit.close(); }
@@ -480,7 +479,7 @@ public final class GezelNativeRuntime {
     }
 
     public synchronized boolean reserveModelMutation() {
-        if (activeId != null || modelMutation || destroyed || backgrounded || releaseRequested) return false;
+        if (activeId != null || modelMutation || backgrounded || releaseRequested) return false;
         modelMutation = true;
         return true;
     }
@@ -557,7 +556,7 @@ public final class GezelNativeRuntime {
             }
             if (bytes > 256 * 1024 || !roles[roles.length - 1].equals("user") || maxTokens < 1 || maxTokens > ("llama-cpp".equals(providerId) ? 4096 : MlKitPrompt.MAX_OUTPUT_TOKENS) || contextSize < 512 || contextSize > ("llama-cpp".equals(providerId) ? 16384 : MlKitPrompt.CONTEXT_TOKENS) || maxTokens + 128 >= contextSize) throw new IllegalArgumentException("Conversation or token budget is outside the supported range");
             synchronized (this) {
-                if (destroyed || backgrounded) { call.reject("Reopen the app to start a conversation", "BACKGROUND"); return; }
+                if (backgrounded) { call.reject("Reopen the app to start a conversation", "BACKGROUND"); return; }
                 if (activeId != null || modelMutation || releaseRequested) { call.reject("Another conversation or memory cleanup is running", "BUSY"); return; }
                 activeId = requestId; activeProvider = providerId; cancelled = false; mlkit.begin();
                 inferenceQueue.execute(() -> runGeneration(call, requestId, modelId, roles, contents, maxTokens, contextSize, sampling));
@@ -590,7 +589,7 @@ public final class GezelNativeRuntime {
             try {
                 if ("android-mlkit".equals(activeProvider)) mlkit.close();
                 boolean release;
-                synchronized (this) { release = releaseRequested || backgrounded || destroyed; }
+                synchronized (this) { release = releaseRequested || backgrounded; }
                 if (release) unloadLlama();
             } catch (Exception | LinkageError | OutOfMemoryError error) { if (failure == null) failure = error; }
             synchronized (this) {
@@ -671,7 +670,7 @@ public final class GezelNativeRuntime {
             String config = chatConfig == null ? "{}" : chatConfig;
             new JSONObject(config);
             synchronized (this) {
-                if (destroyed || backgrounded) { call.reject("Reopen the app to start a conversation", "BACKGROUND"); return; }
+                if (backgrounded) { call.reject("Reopen the app to start a conversation", "BACKGROUND"); return; }
                 if (activeId != null || modelMutation || releaseRequested) { call.reject("Another conversation or memory cleanup is running", "BUSY"); return; }
                 activeId = requestId; activeProvider = "llama-cpp"; cancelled = false;
                 inferenceQueue.execute(() -> runChat(call, requestId, modelId, contextSize, body, config));
@@ -705,7 +704,7 @@ public final class GezelNativeRuntime {
             batch.flush();
             try {
                 boolean release;
-                synchronized (this) { release = releaseRequested || backgrounded || destroyed; }
+                synchronized (this) { release = releaseRequested || backgrounded; }
                 if (release) unloadLlama();
             } catch (Exception | LinkageError | OutOfMemoryError error) { if (failure == null) failure = error; }
             synchronized (this) {
@@ -780,7 +779,7 @@ public final class GezelNativeRuntime {
                 throw new IllegalArgumentException("A vision model, its projector, a photo and an instruction are required");
             byte[] image = Base64.decode(encoded, Base64.NO_WRAP);
             synchronized (this) {
-                if (destroyed || backgrounded) { call.reject("Reopen the app to read photos", "BACKGROUND"); return; }
+                if (backgrounded) { call.reject("Reopen the app to read photos", "BACKGROUND"); return; }
                 if (activeId != null || modelMutation || releaseRequested) { call.reject("Another conversation or memory cleanup is running", "BUSY"); return; }
                 activeId = requestId; activeProvider = "llama-cpp"; cancelled = false;
                 inferenceQueue.execute(() -> runDescribe(call, requestId, modelId, projectorId, image, system, user, maxTokens));
@@ -807,7 +806,7 @@ public final class GezelNativeRuntime {
             if (cancelTimer != null) cancelTimer.cancel(false);
             try {
                 boolean release;
-                synchronized (this) { release = releaseRequested || backgrounded || destroyed; }
+                synchronized (this) { release = releaseRequested || backgrounded; }
                 if (release) unloadLlama();
             } catch (Exception | LinkageError | OutOfMemoryError error) { if (failure == null) failure = error; }
             synchronized (this) {
@@ -950,7 +949,6 @@ public final class GezelNativeRuntime {
 
     private void requestRelease(NativeCall call) {
         synchronized (this) {
-            if (destroyed) { if (call != null) call.resolve(); return; }
             if (call != null) releaseWaiters.add(call);
             if (releaseRequested) return;
             releaseRequested = true;
@@ -975,7 +973,7 @@ public final class GezelNativeRuntime {
     public void onBackground() {
         synchronized (this) {
             if (startedActivities > 0) startedActivities--;
-            if (startedActivities > 0 || backgrounded || destroyed) return;
+            if (startedActivities > 0 || backgrounded) return;
             backgrounded = true;
         }
         if(downloads!=null)downloads.requestPause();

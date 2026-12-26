@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api.js';
 import { GitDiffView } from '../github/GitDiffView.js';
 import { parseUnifiedDiff } from '../github/diffModel.js';
+import { navigateToTab } from '../nav-actions.js';
 import {
   readReportActions,
   refreshReportActions,
@@ -151,14 +152,7 @@ function ReportActionCard({
         <button
           type="button"
           className="report-action-task-chip"
-          onClick={() => {
-            const parsedRef = /^(.+)\/(\d+)$/.exec(view.taskRef ?? '');
-            window.dispatchEvent(
-              new CustomEvent('gezel:open-tab', {
-                detail: { kind: 'task', ref: view.taskRef, projectId: parsedRef?.[1] },
-              }),
-            );
-          }}
+          onClick={() => navigateToTab({ kind: 'task', ref: view.taskRef! })}
         >
           {view.outcome === 'complete'
             ? `Task finished — ${view.taskRef}`

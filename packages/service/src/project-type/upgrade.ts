@@ -233,14 +233,10 @@ interface DocStep {
 
 interface UpdateAnalysis {
   plan: ProjectTypeUpgradePlan;
-  project: ProjectDetail;
-  provenance: ProjectTypeProvenance;
   previous: ProjectTypeManifest | null;
   next: ProjectTypeManifest;
   moving: boolean;
   params: Record<string, unknown>;
-  overlay: ProjectTypeOverlay | null;
-  seedPolicy: 'overwrite' | 'preserve';
   scripts: ScriptStep[];
   seeds: SeedStep[];
   about: DocStep;
@@ -629,14 +625,10 @@ async function analyzeUpdate(
 
   return {
     plan,
-    project,
-    provenance,
     previous,
     next,
     moving,
     params,
-    overlay,
-    seedPolicy,
     scripts,
     seeds,
     about,

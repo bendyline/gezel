@@ -201,13 +201,6 @@ export class LlamaCppCacheAdapter implements EngineCacheAdapter {
   /** Tracks which prefix files have been seeded on disk this process. */
   private readonly seededPrefixes = new Set<string>();
   /**
-   * Sessions we've successfully restored from disk this process. We
-   * track these so the next save also seeds the prefix file (if the
-   * session arrived from a supervisor-restart resume, the prefix file
-   * may have been pruned in between — re-seeding keeps it warm).
-   */
-  private readonly restoredSessions = new Set<string>();
-  /**
    * Sessions that will never be resumed (see `markEphemeral`): a save seeds
    * their gezel prefix file when it is missing and writes nothing else.
    */
@@ -300,7 +293,6 @@ export class LlamaCppCacheAdapter implements EngineCacheAdapter {
     this.slotToSession.clear();
     this.slotOrder.length = 0;
     this.nextSlotToTry = 0;
-    this.restoredSessions.clear();
     this.slotActionsUnsupported = false;
   }
 
@@ -396,7 +388,6 @@ export class LlamaCppCacheAdapter implements EngineCacheAdapter {
       if (idx !== -1) this.slotOrder.splice(idx, 1);
       this.sessionPrefix.delete(id);
       this.sessionLayerPrefixes.delete(id);
-      this.restoredSessions.delete(id);
       this.ephemeralSessions.delete(id);
       this.memoryOnlySessions.delete(id);
     }
@@ -576,7 +567,6 @@ export class LlamaCppCacheAdapter implements EngineCacheAdapter {
       ? false
       : await this.tryRestoreForSession(chosen, sessionId);
     this.assertEngineGeneration(generation);
-    if (restored) this.restoredSessions.add(sessionId);
     log.debug(
       `slot ${chosen} bound to session ${sessionId.slice(0, 8)} (disk restore: ${restored ? 'hit' : 'none — next request prefills from scratch'})`,
     );

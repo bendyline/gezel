@@ -349,7 +349,6 @@
    the UI. Shared across the installed-models table, the pull progress
    header, and the catalog card spec line. */
 .ollama-model-table code,
-.ollama-curated-item code,
 .ollama-pull-head code,
 .catalog-ollama-specs code {
   font-family: var(--font-ui);
@@ -363,7 +362,6 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .ollama-model-table code,
-  :root:not([data-theme="light"]) .ollama-curated-item code,
   :root:not([data-theme="light"]) .ollama-pull-head code,
   :root:not([data-theme="light"]) .catalog-ollama-specs code {
     background: rgba(255, 255, 255, 0.06);
@@ -371,45 +369,9 @@
 }
 
 [data-theme="dark"] .ollama-model-table code,
-[data-theme="dark"] .ollama-curated-item code,
 [data-theme="dark"] .ollama-pull-head code,
 [data-theme="dark"] .catalog-ollama-specs code {
   background: rgba(255, 255, 255, 0.06);
-}
-
-.ollama-curated {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.ollama-curated-item {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 1rem;
-  padding: 0.5rem 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.02);
-  align-items: center;
-}
-
-.ollama-curated-item button {
-  padding: 0.35rem 0.85rem;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-size: var(--text-sm);
-}
-
-.ollama-curated-item button[disabled] {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .ollama-pull-list {
@@ -785,24 +747,6 @@
 .catalog-item-attribution strong {
   color: var(--text);
   font-weight: 600;
-}
-
-.catalog-item-meta {
-  display: flex;
-  gap: 0.5rem;
-  align-items: baseline;
-  font-size: var(--text-2xs);
-  color: var(--muted);
-}
-
-.catalog-item-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-
-.catalog-item-source {
-  padding: 0.05rem 0.4rem;
-  border-radius: var(--radius-lg);
-  background: rgba(255, 255, 255, 0.06);
 }
 
 .catalog-item-description {
@@ -1393,29 +1337,6 @@ a.license-button:hover {
    line of body copy a size below the section's hint. */
 .gezel-toolsets-label {
   font-weight: 600;
-}
-
-.gezel-toolsets-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.gezel-toolsets-list li {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.2rem 0.5rem;
-  background: color-mix(in srgb, var(--text) 5%, transparent);
-  border-radius: 12px;
-  font-size: var(--text-xs);
-}
-
-.gezel-toolsets-list code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 /* ── Toolsets tile grid ─────────────────────────────────────────────

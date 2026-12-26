@@ -753,14 +753,7 @@ h6 {
   font-size: var(--text-md);
 }
 
-/* The intro card's own prose keeps the editorial register; scoped to
-   direct children so the embedded Handboek page (.home-intro-page) keeps
-   squisq's typography. */
-.home-intro,
-.home-intro-body > p,
-.home-intro-body > p strong,
-.msg-body,
-.msg-body-rich {
+.msg-body {
   font-family: var(--font-display);
 }
 

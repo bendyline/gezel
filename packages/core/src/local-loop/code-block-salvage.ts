@@ -133,7 +133,6 @@ export function salvageCodeBlocks(text: string): SalvagedCodeBlock[] {
   // OR end-of-string (unterminated block).
   const fenceRe = /(?:^|\n)([`~]{3,})([a-zA-Z0-9_+-]+)?[ \t]*\n([\s\S]*?)(?:\n\1[ \t]*(?=\n|$)|$)/g;
   const blocks: SalvagedCodeBlock[] = [];
-  let lastIdx = 0;
   let m: RegExpExecArray | null = fenceRe.exec(text);
   while (m !== null) {
     const lang = (m[2] ?? '').trim();
@@ -164,10 +163,8 @@ export function salvageCodeBlocks(text: string): SalvagedCodeBlock[] {
         blocks.push({ filename, lang, content });
       }
     }
-    lastIdx = m.index + m[0].length;
     m = fenceRe.exec(text);
   }
-  void lastIdx;
   // Overwriting a `.html` target needs a COMPLETE document. A bare
   // fragment — a `<script>` body, a JS snippet, a partial markup chunk —
   // is rejected by the source-write-guard ("Refusing to replace … with a

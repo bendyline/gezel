@@ -67,8 +67,3 @@ export function speaksAsMainCrewMember(
   if (project) return isProjectMainGezel(project, gezelId);
   return roleForMatching(role)?.toLowerCase().trim() === 'voorman';
 }
-
-/** "Project" for crew shape, "Job" for solo shape — matches the create-button labels. */
-export function projectKindLabel(project: ProjectShape | null | undefined): string {
-  return project?.mode === 'solo' ? 'Job' : 'Project';
-}

@@ -99,7 +99,6 @@ export function ProjectOutsideInEditor({
         ? createDocumentLinkProvider({
             client: api,
             currentDocumentPath: sourcePath,
-            source: 'project-artifacts',
             projectId,
           })
         : undefined,

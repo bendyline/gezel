@@ -163,10 +163,18 @@ export function documentRoutes(ctx: ServiceContext): Hono {
 
   app.put('/write', async (c) => {
     const body = WriteDocumentRequestSchema.parse(await c.req.json());
-    await ctx.store.writeDocument(body.path, body.content, {
+    const actor = {
       ...(body.gezelId ? { gezelId: body.gezelId } : {}),
       ...(body.sessionId ? { sessionId: body.sessionId } : {}),
-    });
+    };
+    try {
+      await ctx.store.writeDocument(body.path, body.content, actor, {
+        createOnly: body.createOnly === true,
+      });
+    } catch (error) {
+      if (error instanceof DocumentPathExistsError) return c.json({ error: error.message }, 409);
+      throw error;
+    }
     return c.json({ ok: true, path: body.path });
   });
 

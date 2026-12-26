@@ -26,7 +26,6 @@ describe('resolveSessionToolSurface — step floor survives message clamps', () 
     }) as unknown as ChatSession;
 
   const baseOpts = {
-    surface: 'bridge' as const,
     role: 'Developer',
     mode: 'always' as const,
     provider: 'llama-cpp' as const,

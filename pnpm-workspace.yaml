@@ -44,52 +44,14 @@ networkConcurrency: 8
 # under that rule until the version aged. Our own `@bendyline/*` packages are
 # never held. Gilde stays listed by name because gilde:update looks for it
 # there; it still exact-pins each selected release in package.json and the
-# lockfile. Version-specific entries admit a third-party release before it has
-# aged: the July 2026 sweep, plus the versions already locked when the hold
-# rose to seven days on 2026-10-02 — delete those once they are a week old.
+# lockfile. To take a third-party release before it has aged, add a
+# version-specific entry (`name@version`) and delete it once it is a week old.
 minimumReleaseAge: 10080
 minimumReleaseAgeExclude:
-  # Exact security fixes for the release audit; no package-wide age exemption.
-  - "@modelcontextprotocol/sdk@1.32.2"
-  - "body-parser@2.4.0"
-  - "cross-spawn@7.1.2"
-  - "ip-address@10.7.5"
-  - "nodemailer@10.2.1"
-  - "qs@6.16.1"
-  # Required for Copilot's experimental image-generation API.
-  - "@github/copilot-sdk@1.0.26"
-  - "@github/copilot-sdk-darwin-arm64@1.0.26"
-  - "@github/copilot-sdk-darwin-x64@1.0.26"
-  - "@github/copilot-sdk-linux-arm64@1.0.26"
-  - "@github/copilot-sdk-linux-x64@1.0.26"
-  - "@github/copilot-sdk-linuxmusl-arm64@1.0.26"
-  - "@github/copilot-sdk-linuxmusl-x64@1.0.26"
-  - "@github/copilot-sdk-win32-arm64@1.0.26"
-  - "@github/copilot-sdk-win32-x64@1.0.26"
-  - "@github/copilot@1.0.103"
-  - "@github/copilot-darwin-arm64@1.0.103"
-  - "@github/copilot-darwin-x64@1.0.103"
-  - "@github/copilot-linux-arm64@1.0.103"
-  - "@github/copilot-linux-x64@1.0.103"
-  - "@github/copilot-linuxmusl-arm64@1.0.103"
-  - "@github/copilot-linuxmusl-x64@1.0.103"
-  - "@github/copilot-win32-arm64@1.0.103"
-  - "@github/copilot-win32-x64@1.0.103"
   - "@bendyline/*"
-  - "@anthropic-ai/sdk@0.113.0"
   - "@bendyline/gilde"
-  - "@csstools/css-calc@3.3.0"
-  - "@csstools/css-color-parser@4.1.10"
-  - "@csstools/css-syntax-patches-for-csstree@1.1.7"
-  # First release with EmbeddingGemma 2 (embedding_gemma2); published
-  # 2026-10-06, taken before the hold expires by explicit decision.
-  - "@huggingface/transformers@4.3.1"
-  - "@vitejs/plugin-react@6.0.4"
-  - "jose@6.2.4"
-  - "postcss@8.5.22"
 
 allowBuilds:
-  '@bendyline/gezel-service@file:packages/service': true
   "@biomejs/biome": true
   "electron": true
   "electron-winstaller": true

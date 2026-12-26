@@ -3695,6 +3695,8 @@ export type TransformStreamEvent = z.infer<typeof TransformStreamEventSchema>;
 export const WriteDocumentRequestSchema = z.object({
   path: z.string().min(1),
   content: z.string(),
+  /** Refuse with 409 when something already has this path, instead of replacing it. */
+  createOnly: z.boolean().optional(),
   /**
    * Who is writing. A gezel's MCP subprocess passes its own id so the audit
    * trail can attribute the edit; the app omits it, which reads as the user.

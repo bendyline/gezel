@@ -26,7 +26,6 @@ import {
 import {
   GezelSdkError,
   type LocalAuthorizedConnection,
-  type LocalDaemonOptions,
   authorizeLocal,
   authorizeLocalOwner,
 } from '@bendyline/gezel-app-sdk';
@@ -759,8 +758,6 @@ async function connectPreferredService(
     return connectWithCliGrant({
       baseUrl,
       fetch: globalThis.fetch,
-      // Preserve the historical per-origin key for existing remote grants.
-      storageKey: baseUrl,
       ...(globals.token ? { token: globals.token } : {}),
     });
   }
@@ -781,7 +778,6 @@ async function connectPreferredService(
   return connectWithCliGrant({
     baseUrl: system.baseUrl,
     fetch: system.fetch,
-    storageKey: system.baseUrl,
   });
 }
 
@@ -807,19 +803,16 @@ async function prepareStandaloneAssets(): Promise<void> {
 }
 
 interface CliGrantInput {
-  storageKey: string;
-  baseUrl?: string;
-  fetch?: typeof fetch;
+  baseUrl: string;
+  fetch: typeof fetch;
   token?: string;
-  daemon?: LocalDaemonOptions;
 }
 
 async function connectWithCliGrant(
   input: CliGrantInput,
 ): Promise<{ client: GezelClient; baseUrl: string }> {
   if (input.token) {
-    if (!input.baseUrl) throw new CliError('--token requires an explicit service URL.');
-    const client = buildCliClient(input.baseUrl, input.token, input.fetch ?? globalThis.fetch);
+    const client = buildCliClient(input.baseUrl, input.token, input.fetch);
     await validateCliClient(client, 'The supplied --token');
     return { client, baseUrl: input.baseUrl };
   }
@@ -828,7 +821,7 @@ async function connectWithCliGrant(
     const authorized = await requestCliGrant(input);
     return await connectionFromAuthorization(authorized, 'The approved Gezel CLI authorization');
   } catch (error) {
-    throw cliGrantError(error, input.baseUrl ?? 'the local Gezel daemon');
+    throw cliGrantError(error, input.baseUrl);
   }
 }
 
@@ -843,11 +836,10 @@ async function requestCliGrant(input: CliGrantInput): Promise<LocalAuthorizedCon
     appId,
     appName: 'Gezel CLI',
     scopes: ['cli'],
-    ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
-    ...(input.fetch ? { fetch: input.fetch } : {}),
-    ...(input.daemon ? { daemon: input.daemon } : {}),
+    baseUrl: input.baseUrl,
+    fetch: input.fetch,
     approvalTimeoutSec: CLI_APPROVAL_TIMEOUT_SEC,
-    tokenStorage: fileTokenStorage(input.storageKey),
+    tokenStorage: fileTokenStorage(input.baseUrl),
     onVerificationCode: (code) => {
       console.error(
         `Connecting Gezel CLI.\nOpen the Gezel app and enter code ${code} to approve this connection. Waiting for approval…`,

@@ -8,7 +8,7 @@
  * This module owns the clock constant, viewport presets, the post-navigation
  * `settle()`, and the default volatile-region masks.
  */
-import { type Locator, type Page, expect } from '@playwright/test';
+import { type Page, expect } from '@playwright/test';
 
 /**
  * The fixed instant the browser clock is pinned to. 15:00Z → the greeting tab
@@ -22,9 +22,7 @@ export const FIXED_CLOCK_MS = Date.parse(FIXED_CLOCK_ISO);
 export const VIEWPORTS = {
   default: { width: 1440, height: 900 },
   narrow: { width: 820, height: 900 },
-  tall: { width: 1400, height: 1100 },
 } as const;
-export type ViewportName = keyof typeof VIEWPORTS;
 
 /**
  * Volatile regions that can't be made deterministic by seeding absolute dates —
@@ -33,16 +31,10 @@ export type ViewportName = keyof typeof VIEWPORTS;
  */
 export const VOLATILE_SELECTORS = [
   '.engine-pill-elapsed',
-  '.engine-pill-model',
   '.engine-pill-progress-fill',
   '.queue-meter-chip-counts',
   '.quota-meter',
-  '[data-volatile]',
 ];
-
-export function defaultMasks(page: Page): Locator[] {
-  return VOLATILE_SELECTORS.map((sel) => page.locator(sel));
-}
 
 /**
  * Force the UI's color theme through the same channel Settings uses

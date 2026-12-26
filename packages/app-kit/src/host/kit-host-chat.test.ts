@@ -10,11 +10,10 @@ async function settle(): Promise<void> {
   for (let index = 0; index < 8; index += 1) await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function chunk(content: string, extra: Record<string, unknown> = {}) {
+function chunk(content: string) {
   return {
     model: 'llama-cpp:qwen',
     choices: [{ delta: { content }, finish_reason: null }],
-    ...extra,
   };
 }
 
@@ -547,22 +546,17 @@ describe('kit host tool-turn listing', () => {
 /** A stream the test feeds by hand, honoring abort like the SDK's. */
 class ControlledStream {
   private readonly queue: unknown[] = [];
-  private ended = false;
   private failure: unknown = null;
   private wake: (() => void) | null = null;
   constructor(private readonly signal?: AbortSignal) {
     signal?.addEventListener('abort', () => this.notify());
   }
-  push(content: string, extra: Record<string, unknown> = {}) {
-    this.queue.push(chunk(content, extra));
+  push(content: string) {
+    this.queue.push(chunk(content));
     this.notify();
   }
   raw(value: unknown) {
     this.queue.push(value);
-    this.notify();
-  }
-  end() {
-    this.ended = true;
     this.notify();
   }
   fail(error: unknown) {
@@ -582,7 +576,6 @@ class ControlledStream {
         continue;
       }
       if (this.failure) throw this.failure;
-      if (this.ended) return;
       await new Promise<void>((resolve) => {
         this.wake = resolve;
       });

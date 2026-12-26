@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { type ExternalFolders, gezelLocalDir, gezelPaths } from '@bendyline/gezel/paths';
+import { type ExternalFolders, gezelPaths } from '@bendyline/gezel/paths';
 
 /**
  * The three logical scopes a user can externalize from `~/.gezel/`.
@@ -97,29 +97,6 @@ export function makeScopeFilter(
   };
 }
 
-/** Absolute paths that should NEVER be cleaned up by the source-cleanup
- *  step at the end of a move. For `gezels`, this is the local toolsets
- *  dir of every gezel; for `projects`, it's each project's local-only
- *  set. The cleanup walker uses this to leave them alone when removing
- *  the moved-out tree from the source root. */
-export function shouldKeepDuringCleanup(
-  scope: FolderScope,
-  sourceRoot: string,
-  src: string,
-): boolean {
-  // Inverse of the scope filter: anything we did NOT copy stays put.
-  return !makeScopeFilter(scope, sourceRoot, '')(src);
-}
-
-/** Returns the local-only paths (per gezel/project) that need to be
- *  preserved if the source root happens to be inside `~/.gezel/`. The
- *  caller (cleanup phase) iterates these and skips them when removing
- *  the source tree. */
-export function localOnlyPathsUnder(scope: FolderScope, sourceRoot: string): string[] {
-  // Returned for documentation/debug; the real cleanup uses the filter.
-  return [sourceRoot];
-}
-
 /** Path inside `~/.gezel/` (always local) where this scope's pre-move
  *  backup lands. Format: `<home>/backup/<ISO-timestamp>/<scope>/`. */
 export function backupRootForScope(home: string, scope: FolderScope, isoTimestamp: string): string {
@@ -144,12 +121,4 @@ function relativeUnixPath(base: string, child: string): string | null {
   if (childUnix === baseUnix) return '';
   if (!childUnix.startsWith(`${baseUnix}/`)) return null;
   return childUnix.slice(baseUnix.length + 1);
-}
-
-/** Reference to the always-local sibling for a single gezel id. The
- *  move worker uses this to KEEP the toolsets dir in place when
- *  cleaning up the source. Exported for symmetry with the scope
- *  filter. */
-export function gezelLocalSiblingPath(home: string, gezelId: string): string {
-  return gezelLocalDir(home, gezelId);
 }

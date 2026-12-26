@@ -89,7 +89,6 @@ export interface ShellCommandResult {
 
 /** A command still running when its call stops waiting, handed to whoever keeps it. */
 export interface LiveShellCommand {
-  child: ChildProcess;
   /** Everything it printed, in order, and what it prints from now on. */
   output: CombinedOutput;
   startedAt: number;
@@ -105,8 +104,6 @@ export interface RunShellCommandOptions {
   timeoutMs?: number;
   /** Stops the command, and everything it started, when the caller goes away. */
   signal?: AbortSignal;
-  /** The environment; the agent shell's own by default. */
-  env?: Record<string, string>;
   /**
    * When the wait runs out, keep the command running instead of stopping it:
    * return a run id to keep it under, or null to stop it as usual.
@@ -120,8 +117,6 @@ export interface RunShellCommandOptions {
    * again waited another five (Qwen 3.5 9B, 2026-12-09).
    */
   quietReturnMs?: number;
-  /** For tests: the platform whose shell to use. */
-  platform?: NodeJS.Platform;
   /** For tests: whether /dev/null is still the null device. */
   devNullCheck?: () => boolean | null;
 }
@@ -175,12 +170,12 @@ export const DEV_NULL_REPLACED_NOTICE =
 
 /** Run one command in a fresh shell. Never throws. */
 export async function runShellCommand(opts: RunShellCommandOptions): Promise<ShellCommandResult> {
-  const platform = opts.platform ?? process.platform;
+  const platform = process.platform;
   const timeoutMs = clampShellTimeout(opts.timeoutMs);
   const startedAt = Date.now();
   const stdoutRing = new OutputRingBuffer(OUTPUT_CAP_CHARS);
   const stderrRing = new OutputRingBuffer(OUTPUT_CAP_CHARS);
-  const env = opts.env ?? agentShellEnv(process.env, platform);
+  const env = agentShellEnv(process.env, platform);
   const shell = shellInvocation(opts.command, platform, resolveAgentShell(platform, env));
 
   if (opts.signal?.aborted) {
@@ -244,7 +239,6 @@ export async function runShellCommand(opts: RunShellCommandOptions): Promise<She
     const keep = (): boolean => {
       const runId =
         opts.keepRunning?.({
-          child,
           output: combined,
           startedAt,
           ended,
@@ -426,9 +420,7 @@ export async function runAgentShellCommand(opts: RunAgentShellOptions): Promise<
     const started = startBackgroundShellCommand({
       command: withoutTrailingAmpersand(opts.command),
       cwd: cwd.dir,
-      shownCwd,
       sessionId,
-      projectId: opts.projectId,
     });
     if ('error' in started) return refusal(started.error);
     await logShellReceipt(opts, shownCwd, { ...started.result, durationMs: 0 });
@@ -445,9 +437,7 @@ export async function runAgentShellCommand(opts: RunAgentShellOptions): Promise<
           keepRunning: (live: LiveShellCommand) =>
             keepWaitedOutCommand(live, {
               command: opts.command,
-              shownCwd,
               sessionId,
-              projectId: opts.projectId,
             }),
           // A wait the model named is its own; otherwise a silent command
           // comes back early, still running.
@@ -482,14 +472,10 @@ function newRunId(): string {
 export function startBackgroundShellCommand(input: {
   command: string;
   cwd: string;
-  shownCwd: string;
   sessionId: string;
-  projectId: string;
-  platform?: NodeJS.Platform;
-  env?: Record<string, string>;
 }): { result: ShellCommandResult } | { error: string } {
-  const platform = input.platform ?? process.platform;
-  const env = input.env ?? agentShellEnv(process.env, platform);
+  const platform = process.platform;
+  const env = agentShellEnv(process.env, platform);
   const shell = shellInvocation(input.command, platform, resolveAgentShell(platform, env));
   const id = newRunId();
   const logDir = join(tmpdir(), 'gezel-command-logs');
@@ -529,11 +515,8 @@ export function startBackgroundShellCommand(input: {
   const run: CommandRun = {
     id,
     sessionId: input.sessionId,
-    projectId: input.projectId,
     command: input.command,
-    cwd: input.shownCwd,
     startedAt: Date.now(),
-    background: true,
     logPath,
     read: (offset, maxChars) => readLogSince(logPath, offset, maxChars),
     cursor: 0,
@@ -575,17 +558,14 @@ export function startBackgroundShellCommand(input: {
 /** Keep a command its call stopped waiting for, under this conversation. */
 function keepWaitedOutCommand(
   live: LiveShellCommand,
-  meta: { command: string; shownCwd: string; sessionId: string; projectId: string },
+  meta: { command: string; sessionId: string },
 ): string {
   const id = newRunId();
   const run: CommandRun = {
     id,
     sessionId: meta.sessionId,
-    projectId: meta.projectId,
     command: meta.command,
-    cwd: meta.shownCwd,
     startedAt: live.startedAt,
-    background: false,
     read: (offset, maxChars) => live.output.since(offset, maxChars),
     // The call that stopped waiting returned everything printed so far.
     cursor: live.output.total,

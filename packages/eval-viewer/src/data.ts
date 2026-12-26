@@ -14,12 +14,9 @@ const indexModules = import.meta.glob<{ default: RunsIndex }>('./data/runs-index
 });
 
 const EMPTY_INDEX: RunsIndex = {
-  generatedAt: '',
-  runsRoot: '',
   counts: { trials: 0, running: 0, scored: 0, passed: 0 },
   scenarios: [],
   models: [],
-  days: [],
   trials: [],
 };
 

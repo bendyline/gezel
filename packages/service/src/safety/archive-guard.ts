@@ -109,9 +109,6 @@ export function guardZipArchive(
     return {
       ok: false,
       reason: `archive expands to ${totalUncompressed} bytes total (limit ${limits.maxTotalUncompressedBytes})`,
-      entries: entryCount,
-      totalUncompressed,
-      totalCompressed,
     };
   }
   // Ratio guard — the signature of a bomb is a huge expansion factor. Ignore
@@ -120,9 +117,6 @@ export function guardZipArchive(
     return {
       ok: false,
       reason: `archive compression ratio ${Math.round(totalUncompressed / totalCompressed)}:1 exceeds ${limits.maxCompressionRatio}:1`,
-      entries: entryCount,
-      totalUncompressed,
-      totalCompressed,
     };
   }
 

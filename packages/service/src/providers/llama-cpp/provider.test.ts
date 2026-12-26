@@ -44,13 +44,6 @@ function stubFetch(handlers: Record<string, () => Response | Promise<Response>>)
   }) as typeof fetch;
 }
 
-function tool(name: string) {
-  return {
-    type: 'function' as const,
-    function: { name, description: '', parameters: { type: 'object' } },
-  };
-}
-
 let originalFetch: typeof fetch;
 
 beforeEach(() => {

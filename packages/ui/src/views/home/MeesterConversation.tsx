@@ -40,7 +40,6 @@ export function MeesterConversation({
   meesterIcon,
   meesterPoppetje,
   meesterIconOverride,
-  emptyPlaceholder,
   setup = null,
   justReady = false,
   helperGezelIds = [],
@@ -53,7 +52,6 @@ export function MeesterConversation({
   meesterIcon: string | null;
   meesterPoppetje: PoppetjeStruct | null;
   meesterIconOverride: boolean;
-  emptyPlaceholder?: string;
   /** First run: what the meester still needs before they can start. */
   setup?: WelcomeSetup | null;
   /** First run ended during this visit. */
@@ -213,7 +211,6 @@ export function MeesterConversation({
               onWorkspaceSeen={onWorkspaceSeen}
               onOpenReference={onOpenReference}
               onTaskReference={onTaskReference}
-              emptyPlaceholder={emptyPlaceholder}
               // The person reads the ask, the crew and the result here; the
               // workers' transcripts fold into one Working notes line.
               foldWorkingNotes

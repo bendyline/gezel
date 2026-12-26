@@ -98,7 +98,6 @@ export function TaskChatPane({ task, gezels }: { task: Task; gezels: GezelSummar
             onFreshThread={() => setComposerFocusRequestKey((key) => key + 1)}
             refreshKey={sessionRefreshKey}
             taskRef={task.ref}
-            {...(task.activeStepId ? { stepId: task.activeStepId } : {})}
           />
         }
       />

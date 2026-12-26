@@ -17,9 +17,8 @@ const EXTRA_TABS = [
 
 test.describe('audit extras', () => {
   test('remaining project tabs', async ({ page, world }) => {
-    test.skip(!world, 'requires the seeded world');
     await gotoHome(page);
-    await openProject(page, world!.projectId);
+    await openProject(page, world.projectId);
     await expect(page.getByTestId('project-tab-chat')).toBeVisible({ timeout: 15_000 });
     for (const t of EXTRA_TABS) {
       if (!(await revealProjectSection(page, t.value))) continue;

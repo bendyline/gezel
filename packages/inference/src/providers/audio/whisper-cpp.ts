@@ -18,10 +18,8 @@
  * the proper catalog system instead.
  */
 
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import {
   SPEECH_MODEL_CATALOG,
   type SpeechAssetOptions,
@@ -31,7 +29,6 @@ import {
 import { FormData } from 'undici';
 import { resolveModelDirectory } from '../../models/model-id.js';
 import {
-  MODEL_HASH_READ_BUFFER_BYTES,
   type ModelStorageRoots,
   assertModelStorePathSafe,
   findModelRoot,
@@ -146,18 +143,9 @@ export class WhisperCppProvider implements SpeechToTextProvider {
       baseUrl = launch.baseUrl.replace(/\/+$/, '');
     }
 
-    let bytes: Buffer;
-    let mime: string;
-    let filename: string;
-    if ('path' in input.audio) {
-      bytes = await readFile(input.audio.path);
-      filename = basename(input.audio.path);
-      mime = guessMime(filename);
-    } else {
-      bytes = input.audio.data;
-      mime = input.audio.mimeType || 'audio/wav';
-      filename = inlineAudioFilename(mime);
-    }
+    const bytes = input.audio.data;
+    const mime = input.audio.mimeType || 'audio/wav';
+    const filename = inlineAudioFilename(mime);
 
     // `patientFetch()` is the npm `undici` fetch, not Node's bundled global
     // fetch. Its BodyInit brand-check does not recognize Node's global
@@ -412,17 +400,6 @@ function extractFilename(url: string): string {
   }
 }
 
-function guessMime(filename: string): string {
-  const lower = filename.toLowerCase();
-  if (lower.endsWith('.wav')) return 'audio/wav';
-  if (lower.endsWith('.mp3')) return 'audio/mpeg';
-  if (lower.endsWith('.m4a') || lower.endsWith('.mp4')) return 'audio/mp4';
-  if (lower.endsWith('.ogg') || lower.endsWith('.oga')) return 'audio/ogg';
-  if (lower.endsWith('.flac')) return 'audio/flac';
-  if (lower.endsWith('.webm')) return 'audio/webm';
-  return 'application/octet-stream';
-}
-
 async function probeReachable(
   fetchImpl: typeof fetch,
   baseUrl: string,
@@ -505,11 +482,4 @@ export async function* downloadWithSha256(
   await rm(destPath, { force: true });
   await rename(tmpPath, destPath);
   return { kind: 'ok', writtenAll, actualSize: writtenThisFile };
-}
-
-// Local type to describe what Node's fetch returns — avoids importing dom types.
-interface ReadableStream<T> {
-  getReader(): {
-    read(): Promise<{ value: T | undefined; done: boolean }>;
-  };
 }

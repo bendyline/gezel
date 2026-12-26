@@ -154,10 +154,6 @@ vi.mock('@bendyline/gezel/native', () => ({
   // Quarantine is exercised for real in core's own suite; these
   // supervisor branch tests only need it to be inert.
   readLlamaQuarantine: () => ctx.llamaQuarantine,
-  isBinaryQuarantined: (
-    entries: Array<{ backend: string }>,
-    backend: 'cuda' | 'rocm' | 'vulkan' | 'metal' | 'cpu',
-  ) => entries.some((e) => e.backend === backend),
   // The NVIDIA driver and ROCm device checks are core's to test; here the
   // build check is the quarantine alone.
   createLlamaBuildCheck: ({ quarantine }: { quarantine: Array<{ backend: string }> }) => {
@@ -329,7 +325,6 @@ const ENV_KEYS = [
   'GEZEL_PNPM_PATH',
   'GEZEL_NODE_PATH',
   'GEZEL_SKIP_BUNDLED_RUNTIME_INSTALL',
-  'GEZEL_DS4_SERVER_BIN',
   'GEZEL_SD_SERVER_BIN',
   'GEZEL_LLAMA_SERVER_BIN',
   'GEZEL_LLAMA_DETECTED_BACKEND',

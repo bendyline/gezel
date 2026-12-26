@@ -195,7 +195,6 @@ interface Reference {
   key: string;
   kind: RefKind;
   path: string;
-  firstSeenAt: number;
   /** Monotonic per-rail counter used to expose a true most-recent-first list. */
   lastSeenOrder: number;
   /**
@@ -371,13 +370,11 @@ export function ChatReferences({
     (kind: RefKind, rawPath: string, messageProjectId?: string): Reference => {
       const path = canonicalReferencePath(kind, rawPath);
       const key = referenceKey(kind, messageProjectId, path);
-      const firstSeenAt = Date.now();
       const lastSeenOrder = ++seenOrderRef.current;
       let remembered: Reference = {
         key,
         kind,
         path,
-        firstSeenAt,
         lastSeenOrder,
         ...(messageProjectId ? { projectId: messageProjectId } : {}),
       };
@@ -1298,8 +1295,6 @@ function TaskRailCard({
             statusOf={(s) => taskStepStatus(s, task.activeStepId, terminal)}
             selectedStepId={currentStepId}
             centerStepId={currentStepId}
-            scroll
-            stepRole="button"
             onSelect={() => onOpenTask?.(task.ref)}
             ariaLabel="Task progress"
           />
@@ -1724,14 +1719,12 @@ async function readBlobByKind(projectId: string, kind: RefKind, path: string): P
 function ReferenceViewer({
   projectId,
   reference,
-  onClose,
   onResolved,
   wide = false,
   onToggleWide,
 }: {
   projectId: string;
   reference: Reference;
-  onClose?: () => void;
   onResolved?: (refKey: string, resolvedKind: RefKind) => void;
   /** The pane holds most of the rail (a result has the stage). */
   wide?: boolean;
@@ -1802,7 +1795,6 @@ function ReferenceViewer({
     };
   }, [projectId, referenceKey, referenceKind, referencePath, onResolved]);
 
-  const resolvedDiffers = resolvedKind !== reference.kind;
   const actionRequest = { projectId, kind: resolvedKind, path: reference.path } as const;
 
   const saveCopy = async () => {
@@ -1842,11 +1834,6 @@ function ReferenceViewer({
           <span className={`chat-rail-ref-kind chat-rail-ref-kind-${resolvedKind}`}>
             {resolvedKind.charAt(0).toUpperCase() + resolvedKind.slice(1)}
           </span>
-          {resolvedDiffers && (
-            <span className="muted small" style={{ marginLeft: '0.35rem' }}>
-              (resolved from {reference.kind})
-            </span>
-          )}
           <ViewerPath path={reference.path} />
         </div>
         <div className="chat-rail-viewer-actions">
@@ -1902,11 +1889,6 @@ function ReferenceViewer({
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
-          {onClose && (
-            <button type="button" className="chat-rail-viewer-close" onClick={onClose}>
-              ×
-            </button>
-          )}
         </div>
       </header>
       {actionError && <p className="error small chat-rail-viewer-action-error">{actionError}</p>}

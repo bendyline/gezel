@@ -52,13 +52,12 @@ test.describe('projects IDE', () => {
     world,
     daemon,
   }, testInfo) => {
-    test.skip(!world, 'requires the seeded world');
     // The status key is a builder's readout: an owner's bar shows a project's
     // status only once it is paused, and Settings holds the control.
     const client = new GezelClient({ baseUrl: daemon.baseURL, token: daemon.token });
     await client.updateConfig({ showAdvancedFeatures: true });
     await gotoHome(page);
-    await openProject(page, world!.projectId);
+    await openProject(page, world.projectId);
     const trigger = page.getByRole('button', { name: /^Project status:/ });
     await expect(trigger).toBeVisible();
 
@@ -79,7 +78,7 @@ test.describe('projects IDE', () => {
     }
 
     await page.reload();
-    await openProject(page, world!.projectId);
+    await openProject(page, world.projectId);
     await expect(trigger).toHaveText('Active');
     for (const width of [1280, 680]) {
       await page.setViewportSize({ width, height: 800 });
@@ -106,9 +105,8 @@ test.describe('projects IDE', () => {
   });
 
   test('tab tour', async ({ page, world }) => {
-    test.skip(!world, 'requires the seeded world');
     await gotoHome(page);
-    await openProject(page, world!.projectId);
+    await openProject(page, world.projectId);
 
     await expect(page.getByTestId('project-tab-chat')).toBeVisible({ timeout: 15_000 });
     const activeProjectRow = page.locator('.app-sidebar-proj-row.active');

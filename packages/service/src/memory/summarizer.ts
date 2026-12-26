@@ -169,11 +169,12 @@ function parseSummaryLine(line: string): { text: string; kind: MemoryKind } {
 /**
  * Stamp `summarizedAt` + `summarizedUpTo` on the record. Caller writes
  * back to disk. Extracted so the ChatManager can update its live-state
- * copy in the same pass as the persisted one.
+ * copy in the same pass as the persisted one. `upTo` is how many messages
+ * the summary read, when more may have arrived since.
  */
-export function markSessionSummarized(record: ChatSession): void {
+export function markSessionSummarized(record: ChatSession, upTo = record.messages.length): void {
   record.summarizedAt = new Date().toISOString();
-  record.summarizedUpTo = record.messages.length;
+  record.summarizedUpTo = Math.min(upTo, record.messages.length);
 }
 
 /**

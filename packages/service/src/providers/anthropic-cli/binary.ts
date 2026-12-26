@@ -29,32 +29,6 @@ export class ClaudeBinaryNotFoundError extends Error {
 }
 
 /**
- * Non-throwing detection probe for Settings / pre-flight UI. Returns the
- * resolved binary on success, or a `{ installed: false, error }` shape on
- * any failure. Use this when the caller is "is this installed?", not "I'm
- * about to spawn it" — for the latter, `resolveClaudeBinary` (which throws
- * an actionable error) is correct.
- */
-export interface ClaudeBinaryDetection {
-  installed: boolean;
-  path?: string;
-  version?: string;
-  error?: string;
-}
-
-export async function detectClaudeBinary(opts: {
-  override?: string;
-  env?: NodeJS.ProcessEnv;
-}): Promise<ClaudeBinaryDetection> {
-  try {
-    const resolved = await resolveClaudeBinary(opts);
-    return { installed: true, path: resolved.path, version: resolved.version };
-  } catch (err) {
-    return { installed: false, error: err instanceof Error ? err.message : String(err) };
-  }
-}
-
-/**
  * Resolve the `claude` binary, preferring the explicit override and falling
  * back to a `$PATH` lookup. Runs `<binary> --version` to confirm the file is
  * actually executable and returns the version string for surface in

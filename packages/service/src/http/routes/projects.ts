@@ -116,6 +116,7 @@ import { deriveWorkspaceFile } from '../../workspace/derive.js';
 import {
   PackageScriptEditDeniedError,
   WorkspaceEditError,
+  WorkspacePathExistsError,
   WorkspaceWriteDeniedError,
 } from '../../workspace/errors.js';
 import { type EnsureProjectLeadResult, ensureProjectVoorman } from '../../workspace/import-sync.js';
@@ -178,6 +179,9 @@ function mapWorkspaceError(err: unknown): { status: number; body: Record<string,
   }
   if (err instanceof CheckoutGoneError) {
     return { status: 409, body: { error: err.message, code: 'checkout_gone' } };
+  }
+  if (err instanceof WorkspacePathExistsError) {
+    return { status: 409, body: { error: err.message } };
   }
   const message = err instanceof Error ? err.message : String(err);
   return { status: 500, body: { error: message } };
@@ -1562,10 +1566,17 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     const body = (await c.req.json()) as {
       path: string;
       content: string;
+      createOnly?: boolean;
       gezelId?: string;
       sessionId?: string;
     };
     if (!body.path) return c.json({ error: 'missing path' }, 400);
+    if (
+      body.createOnly &&
+      (await ctx.store.statProjectArtifactPath(id, body.path)).kind !== 'missing'
+    ) {
+      return c.json({ error: `${body.path} already exists` }, 409);
+    }
     try {
       await ctx.store.writeProjectArtifact(id, body.path, body.content, {
         initiatedByGezel: initiatedByGezel(c, body),
@@ -2598,12 +2609,21 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     const body = (await c.req.json()) as {
       path?: string;
       content?: string;
+      createOnly?: boolean;
       gezelId?: string;
       sessionId?: string;
     };
     if (!body.path || typeof body.path !== 'string') return c.json({ error: 'missing path' }, 400);
     if (typeof body.content !== 'string') return c.json({ error: 'missing content string' }, 400);
     try {
+      // Not the store's own `createOnly`: that publishes with a hard link,
+      // which an exFAT drive cannot make, and the person's folder may be on one.
+      if (
+        body.createOnly &&
+        (await ctx.store.statProjectWorkspacePath(id, body.path)).kind !== 'missing'
+      ) {
+        throw new WorkspacePathExistsError(body.path);
+      }
       await ctx.store.writeProjectWorkspaceFile(id, body.path, body.content, {
         ...mutationActor(c, body),
       });
@@ -2776,9 +2796,14 @@ export function projectRoutes(ctx: ServiceContext): Hono {
     };
     if (!body.fromPath || !body.toPath) return c.json({ error: 'missing fromPath / toPath' }, 400);
     try {
-      await ctx.store.renameProjectWorkspacePath(id, body.fromPath, body.toPath, {
-        ...mutationActor(c, body),
-      });
+      // A gezel's `rename` tool is documented as `fs.rename`, which replaces.
+      await ctx.store.renameProjectWorkspacePath(
+        id,
+        body.fromPath,
+        body.toPath,
+        { ...mutationActor(c, body) },
+        { noReplace: !initiatedByGezel(c, body) },
+      );
       return c.json({ ok: true, fromPath: body.fromPath, toPath: body.toPath });
     } catch (err) {
       const mapped = mapWorkspaceError(err);

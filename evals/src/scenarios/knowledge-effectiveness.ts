@@ -49,33 +49,17 @@ interface KnowledgeRepairBudget {
 const knowledgeRepairBudgets = new WeakMap<EvalContext, Map<string, KnowledgeRepairBudget>>();
 
 interface KnowledgeTrialTiming {
-  setupStartedAt: number;
   kickoffAt?: number;
   catalogInstallMs?: number;
   catalogReadyAt?: string;
 }
 
-const knowledgeTrialTimings = new WeakMap<EvalContext, Map<string, KnowledgeTrialTiming>>();
-
 function trialTiming(ctx: EvalContext, key: string): KnowledgeTrialTiming {
   const sharedKey = `knowledge-effectiveness:timing:${key}`;
   const shared = ctx.state?.get(sharedKey);
   if (shared) return shared as KnowledgeTrialTiming;
-  if (ctx.state) {
-    const timing: KnowledgeTrialTiming = { setupStartedAt: Date.now() };
-    ctx.state.set(sharedKey, timing);
-    return timing;
-  }
-  let timings = knowledgeTrialTimings.get(ctx);
-  if (!timings) {
-    timings = new Map();
-    knowledgeTrialTimings.set(ctx, timings);
-  }
-  let timing = timings.get(key);
-  if (!timing) {
-    timing = { setupStartedAt: Date.now() };
-    timings.set(key, timing);
-  }
+  const timing: KnowledgeTrialTiming = {};
+  ctx.state?.set(sharedKey, timing);
   return timing;
 }
 

@@ -45,8 +45,6 @@ export interface DiffusersVideoProviderOptions {
   models: VideoModelManager;
   /** Detected accelerator, surfaced via `health()` so the UI can warn on CPU. */
   accelerator: VideoAccelerator;
-  /** Per-request timeout in ms. Defaults to 1 hour. */
-  timeoutMs?: number;
   fetchImpl?: typeof fetch;
   /**
    * Lifecycle manager. When supplied the provider calls `ensureRunning()`
@@ -60,8 +58,6 @@ export interface DiffusersVideoProviderOptions {
    * and relaunching the engine if the currently-bound model differs.
    */
   selector?: VideoModelSelector;
-  /** False when nothing was wired up (default-loopback fallback). */
-  configured?: boolean;
   /**
    * Cross-engine GPU coordinator. When supplied alongside a supervisor
    * the provider acquires the `'video'` slot before each generate and
@@ -75,22 +71,18 @@ export class DiffusersVideoProvider implements VideoProvider {
   private readonly baseUrl: string;
   private readonly models: VideoModelManager;
   private readonly accelerator: VideoAccelerator;
-  private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly supervisor?: NativeEngineSupervisor;
   private readonly selector?: VideoModelSelector;
-  private readonly configured: boolean;
   private readonly arbiter?: GpuArbiter;
 
   constructor(opts: DiffusersVideoProviderOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, '');
     this.models = opts.models;
     this.accelerator = opts.accelerator;
-    this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.supervisor = opts.supervisor;
     if (opts.selector) this.selector = opts.selector;
-    this.configured = opts.configured ?? true;
     if (opts.arbiter && opts.supervisor) {
       this.arbiter = opts.arbiter;
       this.arbiter.registerEvictor('video', () => opts.supervisor!.stop(), 'diffusers');
@@ -210,7 +202,7 @@ export class DiffusersVideoProvider implements VideoProvider {
     }
 
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
+    const timer = setTimeout(() => ctrl.abort(), DEFAULT_TIMEOUT_MS);
     let res: Response;
     try {
       res = await this.fetchImpl(`${baseUrl}/generate`, {
@@ -221,7 +213,7 @@ export class DiffusersVideoProvider implements VideoProvider {
       });
     } catch (err) {
       if (ctrl.signal.aborted) {
-        throw new Error(`video engine did not respond within ${this.timeoutMs / 1000}s`);
+        throw new Error(`video engine did not respond within ${DEFAULT_TIMEOUT_MS / 1000}s`);
       }
       throw new Error(
         `video engine unreachable at ${baseUrl}. Is the video engine enabled in Settings? (${err instanceof Error ? err.message : String(err)})`,
@@ -291,16 +283,6 @@ export class DiffusersVideoProvider implements VideoProvider {
   }
 
   async health(): Promise<VideoEngineHealth> {
-    if (!this.configured) {
-      return {
-        status: 'not-configured',
-        baseUrl: this.baseUrl,
-        accelerator: this.accelerator,
-        error:
-          'No video engine wired up. The bundled diffusers engine could not be provisioned — ' +
-          'check the Python runtime in Settings.',
-      };
-    }
     // Supervised engine is "configured but lazy" — the server spawns on
     // first generate. Probing eagerly would cost a cold-start every time
     // Settings opens, so report ok and lean on the supervisor's health-watch.

@@ -80,19 +80,16 @@ export class EngineBinaryRegistry {
   private readonly controllers = new Map<string, AbortController>();
   private readonly home: string;
   private readonly signaturePolicy: SignaturePolicy;
-  private readonly fetchImpl?: typeof fetch;
   private readonly resolveImpl: ResolveImpl;
 
   constructor(opts: {
     home: string;
     signaturePolicy?: SignaturePolicy;
-    fetchImpl?: typeof fetch;
     /** Test seam — defaults to the real {@link resolveEngine}. */
     resolveImpl?: ResolveImpl;
   }) {
     this.home = opts.home;
     this.signaturePolicy = opts.signaturePolicy ?? 'require';
-    if (opts.fetchImpl) this.fetchImpl = opts.fetchImpl;
     this.resolveImpl = opts.resolveImpl ?? resolveEngine;
   }
 
@@ -198,7 +195,6 @@ export class EngineBinaryRegistry {
         signaturePolicy: this.signaturePolicy,
         signal,
         ...(variant ? { variant } : {}),
-        ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}),
       });
       for await (const event of gen) {
         this.applyEvent(entry, event);

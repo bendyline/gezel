@@ -33,7 +33,3 @@ export const CRAFTBOOK_AUTHORING_SCENARIOS: Record<string, EvalScenario> = {
   [exportGeneralizeScenario.id]: exportGeneralizeScenario,
   [authorFanoutScenario.id]: authorFanoutScenario,
 };
-
-export function listCraftbookAuthoringScenarios(): EvalScenario[] {
-  return Object.values(CRAFTBOOK_AUTHORING_SCENARIOS);
-}

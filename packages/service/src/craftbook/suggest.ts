@@ -47,11 +47,6 @@ export interface CraftbookCandidate {
   stepCount: number;
 }
 
-// `CraftbookSuggestion` (the ranked-row wire type) lives in core so the
-// client and MCP layer share the contract. A candidate is the same shape
-// minus the relevance fields the ranker adds.
-export type { CraftbookSuggestion };
-
 export interface CraftbookSuggestionDeps {
   catalog: CatalogService;
   store: Store;
@@ -323,7 +318,6 @@ export async function suggestCraftbooks(
     projectId?: string;
     query: string;
     topK?: number;
-    minScore?: number;
     coldEmbedderBudgetMs?: number;
     passages?: boolean;
   },
@@ -331,7 +325,6 @@ export async function suggestCraftbooks(
   const candidates = await gatherCandidates(deps, opts.projectId);
   return rankCraftbookSuggestions(opts.query, candidates, {
     ...(opts.topK !== undefined ? { topK: opts.topK } : {}),
-    ...(opts.minScore !== undefined ? { minScore: opts.minScore } : {}),
     ...(opts.coldEmbedderBudgetMs !== undefined
       ? { coldEmbedderBudgetMs: opts.coldEmbedderBudgetMs }
       : {}),
@@ -346,7 +339,6 @@ export async function suggestCraftbooks(
  */
 export function usefulCraftbooksForSearch(
   suggestions: CraftbookSuggestion[],
-  limit = SEARCH_MAX_SUGGESTIONS,
 ): CraftbookSuggestion[] {
   return suggestions
     .filter(
@@ -354,7 +346,7 @@ export function usefulCraftbooksForSearch(
         suggestion.lexical >= SEARCH_MIN_LEXICAL_SCORE ||
         (suggestion.semantic !== undefined && suggestion.score >= SEARCH_MIN_BLEND_SCORE),
     )
-    .slice(0, limit);
+    .slice(0, SEARCH_MAX_SUGGESTIONS);
 }
 
 /**

@@ -107,14 +107,6 @@ function makeService(
   const globalIndex = {
     searchSessions: vi.fn(async () => opts.sessionHits ?? []),
     searchDocuments: vi.fn(async () => opts.documentHits ?? []),
-    searchHistory: vi.fn(async () => null),
-    status: vi.fn(async () => ({
-      available: true,
-      sessions: 0,
-      history: 0,
-      historyBackfilledAt: null,
-      documents: 0,
-    })),
   } as unknown as GlobalIndex;
 
   return new SearchService(store, contentIndex, memory, indexManager, globalIndex);

@@ -203,19 +203,6 @@ function parseStreamEvent(raw: Record<string, unknown>): StreamEvent {
   return { kind: 'unknown', type: `stream_event:content_block_delta:${deltaType}` };
 }
 
-/**
- * Convenience for callers that already have a buffer of completed lines —
- * map each line independently and drop the nulls. Preserves order.
- */
-export function parseStreamLines(lines: readonly string[]): StreamEvent[] {
-  const events: StreamEvent[] = [];
-  for (const line of lines) {
-    const ev = parseStreamLine(line);
-    if (ev) events.push(ev);
-  }
-  return events;
-}
-
 function parseSystem(raw: Record<string, unknown>): StreamEvent {
   if (raw.subtype === 'thinking_tokens') {
     return {

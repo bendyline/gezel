@@ -25,7 +25,6 @@ export function HarnessSetupShell({
   notInstalledNote,
   repairExplainer,
   notice,
-  reasonsIntro,
   configuredNote,
   commandRow,
   modelRow,
@@ -46,7 +45,6 @@ export function HarnessSetupShell({
   notInstalledNote?: ReactNode;
   repairExplainer?: ReactNode;
   notice?: string | null;
-  reasonsIntro: string;
   configuredNote?: ReactNode;
   commandRow?: ReactNode;
   modelRow?: {
@@ -134,7 +132,7 @@ export function HarnessSetupShell({
 
           {status.state === 'update-needed' && status.reasons.length > 0 && (
             <div className="harness-setup-reasons">
-              <span className="small">{reasonsIntro}</span>
+              <span className="small">The managed setup needs an update:</span>
               <ul className="muted small">
                 {status.reasons.map((reason) => (
                   <li key={reason}>{reason}</li>

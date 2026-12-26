@@ -27,8 +27,6 @@ import { remotesFile as defaultRemotesFile } from '@bendyline/gezel/paths';
 
 export interface CreateRemotesRegistryOptions {
   home: string;
-  /** Override the on-disk path. Defaults to `<home>/remotes.json`. */
-  filePath?: string;
 }
 
 interface PersistedShape {
@@ -39,7 +37,7 @@ interface PersistedShape {
 export async function createRemotesRegistry(
   opts: CreateRemotesRegistryOptions,
 ): Promise<RemotesRegistry> {
-  const filePath = opts.filePath ?? defaultRemotesFile(opts.home);
+  const filePath = defaultRemotesFile(opts.home);
   const persisted = new Map<string, PairedRemote>();
   const ephemeral = new Map<string, PairedRemote>();
   for (const r of await loadPersisted(filePath)) persisted.set(r.remoteId, r);

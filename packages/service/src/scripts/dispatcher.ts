@@ -198,6 +198,10 @@ export function buildDispatcher(deps: DispatcherDeps): {
   dispatch: (ctx: DispatcherContext, method: string, params: unknown) => Promise<unknown>;
 } {
   const { store, oneShot } = deps;
+  /** What a gezel may not change by hand, a script it started may not change either. */
+  const actingFor = (ctx: DispatcherContext) => ({
+    initiatedByGezel: ctx.initiatedByGezel === true,
+  });
   const writeWorkspace = async (
     ctx: DispatcherContext,
     params: unknown,
@@ -205,14 +209,11 @@ export function buildDispatcher(deps: DispatcherDeps): {
   ) => {
     const path = requireParam<string>(params, 'path');
     const content = requireParam<string>(params, 'content');
-    if (ctx.initiatedByGezel)
-      await store.assertGezelPackageScriptEdit(ctx.projectId, path, content);
-    if (expected === undefined) {
-      await store.writeProjectWorkspaceFile(ctx.projectId, path, content);
-    } else {
-      const options = expected === null ? { createOnly: true } : { expectedContent: expected };
-      await store.writeProjectWorkspaceFile(ctx.projectId, path, content, undefined, options);
-    }
+    await store.writeProjectWorkspaceFile(ctx.projectId, path, content, undefined, {
+      ...actingFor(ctx),
+      ...(expected === null ? { createOnly: true } : {}),
+      ...(typeof expected === 'string' ? { expectedContent: expected } : {}),
+    });
   };
 
   const handlers: Record<
@@ -267,13 +268,22 @@ export function buildDispatcher(deps: DispatcherDeps): {
     'fs.rm': {
       capability: 'workspace.write',
       handler: async (ctx, params) => {
-        await store.rmProjectWorkspacePath(ctx.projectId, requireParam<string>(params, 'path'));
+        await store.rmProjectWorkspacePath(
+          ctx.projectId,
+          requireParam<string>(params, 'path'),
+          actingFor(ctx),
+        );
       },
     },
     'fs.mkdir': {
       capability: 'workspace.write',
       handler: async (ctx, params) => {
-        await store.mkdirProjectWorkspace(ctx.projectId, requireParam<string>(params, 'path'));
+        await store.mkdirProjectWorkspace(
+          ctx.projectId,
+          requireParam<string>(params, 'path'),
+          undefined,
+          actingFor(ctx),
+        );
       },
     },
     'fs.rename': {
@@ -283,6 +293,8 @@ export function buildDispatcher(deps: DispatcherDeps): {
           ctx.projectId,
           requireParam<string>(params, 'from'),
           requireParam<string>(params, 'to'),
+          undefined,
+          actingFor(ctx),
         );
       },
     },

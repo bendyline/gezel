@@ -15,13 +15,12 @@ import { type PickedSet, filterPick } from './pick-files.js';
 export async function stageInputUpload(args: {
   projectId: string;
   craftbookId: string;
-  craftbookVersion?: string;
   input: CraftbookInputParam;
   pick: PickedSet;
   signal: AbortSignal;
   onProgress?: (value: CraftbookInputValue) => void;
 }): Promise<CraftbookInputValue | null> {
-  const { projectId, craftbookId, craftbookVersion, input, signal, onProgress } = args;
+  const { projectId, craftbookId, input, signal, onProgress } = args;
   const filtered = filterPick(input.spec, args.pick);
   if (filtered.error) {
     return {
@@ -37,7 +36,6 @@ export async function stageInputUpload(args: {
   try {
     const staged = await api.taskInputs.createInputStaging(projectId, {
       craftbookId,
-      ...(craftbookVersion ? { craftbookVersion } : {}),
       param: input.key,
       label: filtered.label,
     });

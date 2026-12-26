@@ -1,4 +1,4 @@
-import type { ChatEventEnvelope, GezelSummary, ProjectDetail } from '@bendyline/gezel';
+import type { GezelSummary, ProjectDetail } from '@bendyline/gezel';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
@@ -12,20 +12,9 @@ import * as primitivesMock from '../test-utils/primitivesMock.js';
  * flips to the terminal, and the terminal hands it back the same way.
  */
 
-const stream = vi.hoisted(() => ({
-  async *consume(): AsyncGenerator<ChatEventEnvelope> {
-    await new Promise<void>(() => {});
-  },
-}));
-
 vi.mock('../api.js', () => ({ api: createMockApi() }));
 vi.mock('../primitives/index.js', () => primitivesMock);
-vi.mock('../shared-chat-events.js', () => ({
-  streamSharedProjectChatEvents: () => stream.consume(),
-}));
 vi.mock('./useShowAdvancedFeatures.js', () => ({ useShowAdvancedFeatures: () => true }));
-vi.mock('./GezelIcon.js', () => ({ GezelIcon: () => <span /> }));
-vi.mock('../views/tasks/NewTaskDialog.js', () => ({ NewTaskDialog: () => null }));
 vi.mock('./ProjectTimeline.js', () => ({ ProjectTimeline: () => <div data-testid="timeline" /> }));
 vi.mock('./SessionSwitcher.js', () => ({ SessionSwitcher: () => null }));
 vi.mock('./FolderTreeSwitcher.js', () => ({ FolderTreeSwitcher: () => null }));
@@ -65,7 +54,6 @@ vi.mock('./ChatComposer.js', () => ({
 vi.mock('./TerminalComposer.js', () => ({
   TerminalComposer: (props: SizedComposerProps & { toolbarTrailing?: ReactNode }) =>
     sizedComposer('terminal-composer', props.toolbarTrailing, props),
-  queueTerminalCommand: vi.fn(),
 }));
 
 const { ProjectChat } = await import('./ProjectChat.js');

@@ -9,7 +9,6 @@
  *   mock.scriptResumeFailure();               // next resume throws SessionResumeError
  *   const mgr = new ChatManager({ ..., providers: [['copilot', mock]] });
  */
-import { randomUUID } from 'node:crypto';
 import { stripCurrentDateTimeLine, turnCancelledMessage } from '@bendyline/gezel';
 import { ProviderQueue } from '@bendyline/gezel-inference/internal/providers/queue';
 import {
@@ -677,11 +676,6 @@ class MockSession extends StreamingSessionBase implements LLMSession {
       /* ignore */
     }
   }
-}
-
-/** Convenience: returns a random id so tests can assert unique values. */
-export function randomMockSessionId(): string {
-  return `mock-${randomUUID().slice(0, 8)}`;
 }
 
 /**

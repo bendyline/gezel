@@ -6,7 +6,6 @@ Usage:
 Reads <dir>/<scenario>-*/result.json (top-level: scenarioId, modelId, success, reason, durationMs).
 """
 import os, sys, json, glob
-from collections import defaultdict
 
 def load(d):
     rows = []
@@ -19,8 +18,6 @@ def load(d):
             "scenario": r.get("scenarioId"),
             "model": r.get("modelId"),
             "ok": bool(r.get("success")),
-            "reason": (r.get("reason") or "")[:80],
-            "sec": round((r.get("durationMs") or 0)/1000),
             "dir": os.path.basename(os.path.dirname(p)),
         })
     return rows

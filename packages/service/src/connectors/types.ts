@@ -258,11 +258,7 @@ export class RecordGoneError extends Error {
  * still advances and one unreachable page cannot hold up the rest.
  */
 export class RecordSkippedError extends Error {
-  constructor(
-    message: string,
-    /** Short machine-readable reason, for logs and tests. */
-    readonly reason = 'unchanged',
-  ) {
+  constructor(message: string) {
     super(message);
     this.name = 'RecordSkippedError';
   }

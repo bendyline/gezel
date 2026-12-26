@@ -180,10 +180,8 @@ export function schedulePairs(options: {
     readonly control: string;
     readonly treatment: string;
   }[];
-  readonly bothOrdersShare?: number;
-  readonly seed?: number;
 }): ScheduledPair[] {
-  const random = mulberry32(options.seed ?? 0x3d5);
+  const random = mulberry32(0x3d5);
   const byCase = new Map<string, Map<string, LoadedOutcome[]>>();
   for (const [contestant, list] of options.outcomes) {
     for (const item of list) {
@@ -209,7 +207,7 @@ export function schedulePairs(options: {
       y,
       purposes: [purpose],
       xFirst: random() < 0.5,
-      bothOrders: random() < (options.bothOrdersShare ?? 0.2),
+      bothOrders: random() < 0.2,
     });
   };
   const pickTrials = (a: readonly LoadedOutcome[], b: readonly LoadedOutcome[]) => {

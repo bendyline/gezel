@@ -26,7 +26,6 @@
  * decision. See LABELS.md.
  */
 
-export type CorpusSurface = 'knowledge' | 'shared' | 'workspace';
 export type FamilySplit = 'dev' | 'test';
 
 export interface CorpusDoc {

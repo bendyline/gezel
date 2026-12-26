@@ -81,12 +81,7 @@ export function connectRuntime(plugin: GezelRuntimePlugin): GezelApp<'portable'>
     const prepared = await prepareChat(inference, await request.json());
     assertOpen(request.signal);
     const release = claimEngineForChat(inference);
-    try {
-      return runChat(inference, prepared, request.signal, runs, release);
-    } catch (error) {
-      release();
-      throw error;
-    }
+    return runChat(inference, prepared, request.signal, runs, release);
   };
 
   const fetchNative: typeof fetch = async (input, init) => {

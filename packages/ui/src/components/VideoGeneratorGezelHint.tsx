@@ -108,13 +108,11 @@ function VideoGeneratorInstallDialog({
   const [description, setDescription] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [loadingTemplate, setLoadingTemplate] = useState(false);
   const loadedRef = useRef(false);
 
   useEffect(() => {
     if (!open || loadedRef.current) return;
     loadedRef.current = true;
-    setLoadingTemplate(true);
     api
       .getCatalogItem('gezel-template', VIDEO_GENERATOR_TEMPLATE_ID)
       .then((detail) => {
@@ -123,8 +121,7 @@ function VideoGeneratorInstallDialog({
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => setLoadingTemplate(false));
+      });
   }, [open]);
 
   useEffect(() => {

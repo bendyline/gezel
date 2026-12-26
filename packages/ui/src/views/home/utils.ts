@@ -24,7 +24,6 @@ export interface HomeChip {
 }
 
 export {
-  STATUS_FRESH_MS,
   freshStatusReport,
   givenMeesterName,
   greetingForHour,

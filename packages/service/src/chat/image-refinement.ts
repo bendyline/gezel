@@ -233,15 +233,11 @@ export async function composeImageRefinementPrompt(
   prev: PreviousImageGeneration,
   refinement: string,
   complete: (input: string, timeoutMs: number) => Promise<string>,
-  opts: { timeoutMs?: number } = {},
 ): Promise<{ prompt: string; negativePrompt?: string }> {
   const fallback = () => heuristicRefinementComposition(prev, refinement);
   let raw: string;
   try {
-    raw = await complete(
-      buildImageRefinementInput(prev.prompt, refinement),
-      opts.timeoutMs ?? 30_000,
-    );
+    raw = await complete(buildImageRefinementInput(prev.prompt, refinement), 30_000);
   } catch {
     return fallback();
   }

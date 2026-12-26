@@ -266,7 +266,6 @@ export function countExistingSourceFilenameMentions(
   for (const path of actualSourcePaths) {
     const normalized = normalizeMentionedPath(path);
     exact.set(normalized, normalized);
-    exact.set(`./${normalized}`, normalized);
     const base = basename(normalized);
     basenameCounts.set(base, (basenameCounts.get(base) ?? 0) + 1);
     if (!byBasename.has(base)) byBasename.set(base, normalized);
@@ -308,7 +307,6 @@ export function listFabricatedSourceMentions(
   for (const path of actualSourcePaths) {
     const normalized = normalizeMentionedPath(path);
     exact.add(normalized);
-    exact.add(`./${normalized}`);
     const base = basename(normalized);
     basenameCounts.set(base, (basenameCounts.get(base) ?? 0) + 1);
   }

@@ -239,7 +239,7 @@ export interface ResolvedInstalledModel extends InstalledImageModelInfo {
 async function resolveInstalledModel(
   modelsRoot: string,
   id: string,
-  storageRoots?: ModelStorageRoots,
+  storageRoots: ModelStorageRoots,
 ): Promise<ResolvedInstalledModel | undefined> {
   try {
     const itemDir = join(modelsRoot, id);
@@ -255,10 +255,7 @@ async function resolveInstalledModel(
       fileSha256?: Record<string, string>;
     };
     if (!parsed.id || !parsed.name || !parsed.weightsFilename) return undefined;
-    if (
-      storageRoots &&
-      !(await verifyReadOnlyModelPayload(storageRoots, modelsRoot, id, parsed.fileSha256))
-    ) {
+    if (!(await verifyReadOnlyModelPayload(storageRoots, modelsRoot, id, parsed.fileSha256))) {
       return undefined;
     }
     const aux: Array<{ role: string; path: string }> = [];

@@ -8,7 +8,6 @@ export interface FileFlatListProps {
   entries: readonly FileEntry[];
   selectedPath?: string;
   onSelect: (entry: FileEntry) => void;
-  iconFor?: (entry: FileEntry) => ReactNode;
   /** Read-only per-row status rendered after the label (time, badges, score). */
   trailingForEntry?: (entry: FileEntry) => ReactNode;
   /**
@@ -33,7 +32,6 @@ export function FileFlatList({
   entries,
   selectedPath,
   onSelect,
-  iconFor = defaultIconFor,
   trailingForEntry,
   detailForEntry,
   actionsForEntry,
@@ -63,7 +61,7 @@ export function FileFlatList({
               onClick={() => onSelect(entry)}
             >
               <span className="file-flat-card-name">
-                {iconFor(entry)}
+                {defaultIconFor(entry)}
                 {entry.name}
                 {parent && <span className="file-flat-parent">{parent}</span>}
               </span>

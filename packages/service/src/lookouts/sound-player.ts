@@ -102,8 +102,6 @@ export function synthesizeClip(clip: LookoutSoundClip): Float32Array {
 
 export interface SoundPlayerOptions {
   home: string;
-  platform?: NodeJS.Platform;
-  spawnImpl?: typeof spawn;
   /** `record` plays nothing and remembers what it would have played (tests, E2E). */
   mode?: 'play' | 'record';
 }
@@ -112,11 +110,9 @@ export class SoundPlayer {
   /** What a recording player was asked to play, oldest first. */
   readonly played: string[] = [];
   private readonly children = new Set<ChildProcess>();
-  private readonly platform: NodeJS.Platform;
   private readonly mode: 'play' | 'record';
 
   constructor(private readonly opts: SoundPlayerOptions) {
-    this.platform = opts.platform ?? process.platform;
     this.mode = opts.mode ?? (process.env.GEZEL_SOUND_PLAYER === 'record' ? 'record' : 'play');
   }
 
@@ -164,7 +160,7 @@ export class SoundPlayer {
   }
 
   private commands(path: string): Array<[string, string[], NodeJS.ProcessEnv | undefined]> {
-    if (this.platform === 'win32') {
+    if (process.platform === 'win32') {
       // The path rides in the environment, never in the command text.
       return [
         [
@@ -181,7 +177,7 @@ export class SoundPlayer {
         ],
       ];
     }
-    if (this.platform === 'darwin') return [['afplay', [path], undefined]];
+    if (process.platform === 'darwin') return [['afplay', [path], undefined]];
     return [
       ['pw-play', [path], undefined],
       ['paplay', [path], undefined],
@@ -191,7 +187,7 @@ export class SoundPlayer {
 
   private run(cmd: string, args: string[], env: NodeJS.ProcessEnv | undefined): Promise<void> {
     return new Promise((resolve, reject) => {
-      const child = (this.opts.spawnImpl ?? spawn)(cmd, args, {
+      const child = spawn(cmd, args, {
         stdio: 'ignore',
         windowsHide: true,
         ...(env ? { env } : {}),

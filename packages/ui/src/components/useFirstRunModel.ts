@@ -170,7 +170,6 @@ export function useFirstRunModel({
 
   const provider = config?.provider;
   const defaultModel = config?.defaultModel;
-  const firstRunInstallError = config?.firstRunInstallError;
 
   const backendOverride = config?.llamaCppBackendOverride;
   /**
@@ -258,10 +257,6 @@ export function useFirstRunModel({
         }
         return;
       }
-      if (firstRunInstallError) {
-        setState({ kind: 'failed', provider, modelId: targetModel, error: firstRunInstallError });
-        return;
-      }
       try {
         const [modelsRes, activeRes, catalog] = await Promise.all([
           provider === 'mlx' ? api.listMlxModels() : api.listLlamaCppModels(),
@@ -324,14 +319,7 @@ export function useFirstRunModel({
     } finally {
       checkInFlightRef.current = false;
     }
-  }, [
-    provider,
-    defaultModel,
-    firstRunInstallError,
-    backendOverride,
-    settleOnDisk,
-    onConfigChanged,
-  ]);
+  }, [provider, defaultModel, backendOverride, settleOnDisk, onConfigChanged]);
 
   useEffect(() => {
     // Poll only while checking. 'needs-download' and 'failed' are set by the
@@ -420,14 +408,6 @@ export function useFirstRunModel({
     [],
   );
 
-  const clearInstallError = useCallback(async () => {
-    const cleared = await api.updateConfig({
-      // biome-ignore lint/suspicious/noExplicitAny: client types null-as-delete but the accessor types don't expose it
-      firstRunInstallError: null as any,
-    });
-    onConfigChanged(cleared);
-  }, [onConfigChanged]);
-
   const install = useCallback(
     async (
       target: OnDeviceProvider,
@@ -498,14 +478,13 @@ export function useFirstRunModel({
     if (state.kind !== 'failed') return;
     setBusy(true);
     try {
-      await clearInstallError();
       await install(state.provider, state.modelId, null);
     } catch (err) {
       settleCaught(err, state.provider, state.modelId);
     } finally {
       setBusy(false);
     }
-  }, [state, clearInstallError, install, settleCaught]);
+  }, [state, install, settleCaught]);
 
   /**
    * Retry bypassing sha256 verification. Only offered after a checksum
@@ -516,14 +495,13 @@ export function useFirstRunModel({
     if (state.kind !== 'failed' || !state.mismatch) return;
     setBusy(true);
     try {
-      await clearInstallError();
       await install(state.provider, state.modelId, null, true);
     } catch (err) {
       settleCaught(err, state.provider, state.modelId);
     } finally {
       setBusy(false);
     }
-  }, [state, clearInstallError, install, settleCaught]);
+  }, [state, install, settleCaught]);
 
   /** Use a chat model already on disk instead of downloading one. */
   const pickInstalled = useCallback(
@@ -559,8 +537,6 @@ export function useFirstRunModel({
       const next = await api.updateConfig({
         provider: 'llama-cpp',
         defaultModel: { ...defaultModel, 'llama-cpp': llamaTier },
-        // biome-ignore lint/suspicious/noExplicitAny: null-as-delete
-        firstRunInstallError: null as any,
       });
       onConfigChanged(next);
       await install('llama-cpp', llamaTier, null);

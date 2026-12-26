@@ -1,7 +1,7 @@
 import type { CityPalette } from './palette.js';
 
 /**
- * A tiny pre-rendered sprite atlas for map decorations (trees, weeds, rubble).
+ * A tiny pre-rendered sprite atlas for map decorations (trees, shrubs, weeds).
  * Rendered lazily per (theme, dpr-bucket) onto one offscreen canvas so the
  * per-frame cost of decor is drawImage blits, not path drawing. Nullable by
  * design: with no 2D context available (jsdom), callers skip decor entirely.
@@ -15,8 +15,6 @@ export const SPRITE_KEYS = [
   'weed',
   'dryPatch',
   'deadTree',
-  'rubble1',
-  'rubble2',
 ] as const;
 export type SpriteKey = (typeof SPRITE_KEYS)[number];
 
@@ -199,29 +197,6 @@ function buildAtlas(p: CityPalette, scale: number): SpriteAtlas | null {
     c.lineTo(4, -1);
     c.stroke();
   });
-  const rubble = (
-    c: CanvasRenderingContext2D,
-    seedOffsets: ReadonlyArray<readonly [number, number, number]>,
-  ): void => {
-    c.fillStyle = p.rubble;
-    for (const [x, y, s] of seedOffsets) c.fillRect(x, y, s, s);
-  };
-  at(index.rubble1, (c) =>
-    rubble(c, [
-      [-6, -2, 4],
-      [-1, 2, 3],
-      [3, -4, 3.5],
-      [4, 3, 2.5],
-    ]),
-  );
-  at(index.rubble2, (c) =>
-    rubble(c, [
-      [-5, 3, 3],
-      [-4, -5, 2.5],
-      [1, -1, 4],
-      [6, -4, 2],
-    ]),
-  );
 
   return { canvas, cell, index };
 }

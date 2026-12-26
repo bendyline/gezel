@@ -19,8 +19,6 @@ const log = createLogger('office-host');
  * needs no listener, because its extension discovers the daemon like the CLI.
  */
 export interface OfficeIntegrations {
-  officeSetup: OfficeSetupManager;
-  libreofficeSetup: LibreOfficeSetupManager;
   /** Fields the HTTP context carries for the setup routes, `/office`, and consent. */
   contextFields(): {
     officeSetup: OfficeSetupManager;
@@ -64,8 +62,6 @@ export function createOfficeIntegrations(
   });
 
   return {
-    officeSetup,
-    libreofficeSetup,
     contextFields: () => ({
       officeSetup,
       libreofficeSetup,

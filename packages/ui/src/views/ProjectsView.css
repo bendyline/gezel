@@ -20,10 +20,6 @@
     min-width: 44px;
   }
 
-  .project-crew-settings-heading {
-    flex-wrap: wrap;
-  }
-
   .project-about-page .new-row input:not([type="checkbox"]):not([type="radio"]) {
     min-width: 0;
   }

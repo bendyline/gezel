@@ -23,7 +23,7 @@ export function render(ctx: CanvasRenderingContext2D, s: RenderState): void {
   drawRoads(ctx, s, 'under');
   drawBlocks(ctx, s);
   drawBuildings(ctx, s);
-  drawDecor(ctx, s, s.atlas);
+  drawDecor(ctx, s);
   drawIssueMarkers(ctx, s);
   drawBlockChrome(ctx, s);
   drawRoads(ctx, s, 'selected');

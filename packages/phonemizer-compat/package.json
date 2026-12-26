@@ -17,6 +17,5 @@
     },
     "./package.json": "./package.json"
   },
-  "files": ["index.cjs", "index.d.ts", "index.mjs", "LICENSE", "README.md"],
-  "gezelPhonemizerCompatibilityStub": true
+  "files": ["index.cjs", "index.d.ts", "index.mjs", "LICENSE", "README.md"]
 }

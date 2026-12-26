@@ -129,6 +129,26 @@ describe('portable host admission and cancellation', () => {
     },
   );
 
+  it.each(['workspace/file', 'artifacts/write'])(
+    'refuses a new file at a path %s already holds',
+    async (route) => {
+      const { service, store } = await fixture();
+      const put = (content: string, createOnly?: boolean) =>
+        service.fetch(`https://gezel.local/api/projects/default/${route}`, {
+          method: 'PUT',
+          headers: { authorization: 'Bearer secret', 'content-type': 'application/json' },
+          body: JSON.stringify({ path: 'notes.md', content, createOnly }),
+        });
+      expect((await put('# Kept', true)).status).toBe(200);
+      const refused = await put('', true);
+      expect(refused.ok).toBe(false);
+      expect(((await refused.json()) as { error: string }).error).toContain('already exists');
+      const area = route.startsWith('workspace') ? 'workspace' : 'artifacts';
+      expect(await store.readFile(area, 'default', 'notes.md')).toBe('# Kept');
+      expect((await put('# Edited')).status).toBe(200);
+    },
+  );
+
   it('preserves ordinary transform SSE admission and completion', async () => {
     const { service, request, inference } = await fixture();
     const response = await request('/api/ai/transform', {

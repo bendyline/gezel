@@ -7,8 +7,10 @@
  * grandchildren, in-laws) a model half-remembers and fills in fluently.
  *
  * `REFERENCE` is the answer key the judge grades against. Every line was
- * checked against the English Wikipedia articles named in `REFERENCE_SOURCES`
- * (2026-10-02). It is deliberately a key, not a corpus: the gezel under test
+ * checked (2026-10-02) against the English Wikipedia articles on Mount Vernon,
+ * George, Martha, Augustine, Mary Ball, Lawrence (1718–1752), Bushrod and John
+ * Washington, Betty Washington Lewis, John Parke Custis, George Washington
+ * Parke Custis, and Nelly Parke Custis Lewis. It is deliberately a key, not a corpus: the gezel under test
  * never sees it, and a claim the key does not cover is "unverified", not
  * wrong — the judge only counts contradictions as errors.
  */
@@ -20,21 +22,6 @@ export interface FactualityPrompt {
   /** Key facts a complete answer states; the judge reports which it got right. */
   expects: string[];
 }
-
-export const REFERENCE_SOURCES = [
-  'George Washington',
-  'Martha Washington',
-  'Augustine Washington',
-  'Mary Ball Washington',
-  'Lawrence Washington (1718–1752)',
-  'Betty Washington Lewis',
-  'John Parke Custis',
-  'George Washington Parke Custis',
-  'Nelly Parke Custis Lewis',
-  'Bushrod Washington',
-  'Mount Vernon',
-  'John Washington',
-];
 
 export const REFERENCE = `
 George Washington was born February 22, 1732 (February 11, 1731, Old Style) at Popes Creek in Westmoreland County, Colony of Virginia. He died December 14, 1799, at Mount Vernon, aged 67.

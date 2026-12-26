@@ -208,7 +208,7 @@ export interface NudgeVerdict {
  *   - `mcpWrapper` — MCP-bridge call interception (was `GezelMcpSmallModelRelaxer`)
  *   - `stripVisibleContent` — display-side content scrubbing (was strip-tool-call-markup family branches)
  *   - `captureReasoning` — service-side reasoning extraction (was format-specific cases in `extractReasoning`)
- *   - `numPredict` / `turnTimeoutMs` / `continuationBudget` — turn-loop knobs (were `pickOllamaNumPredict`, `maxContinuationsForTier`)
+ *   - `numPredict` / `continuationBudget` — turn-loop knobs (were `pickOllamaNumPredict`, `maxContinuationsForTier`)
  *
  * New hooks land here as future migrations uncover shapes that don't
  * fit the existing surface. Adding a hook is non-breaking — every
@@ -285,7 +285,10 @@ export interface Behavior<TConfig = void> {
 
   /** Override the default per-turn output budget. Returns `null` to defer. */
   numPredict?(ctx: ModelCtx, config: TConfig): number | null;
-  /** Override the per-turn timeout (ms). Returns `null` to defer. */
+  /**
+   * @deprecated Nothing calls this hook. The per-turn timeout comes from the
+   * provider's setting or the task step's own ceiling.
+   */
   turnTimeoutMs?(ctx: ModelCtx, config: TConfig): number | null;
   /** Override the continuation-nudge budget. Returns `null` to defer. */
   continuationBudget?(ctx: ModelCtx, config: TConfig): number | null;
