@@ -22,6 +22,7 @@ import { SHARED_ASSETS_ENV } from '@bendyline/gezel-inference/internal/models/st
 import { generateKnowledgeSigningKeyPair, signRegistryIndex } from '@bendyline/gezel-knowledge';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildTestCatalog } from '../knowledge/test-catalog-fixture.js';
+import { whileFileWontOpen } from '../test-support/file-wont-open.js';
 
 let dir: string;
 let sharedRoot: string;
@@ -159,6 +160,22 @@ describe('knowledge broker registry-URL resolution', () => {
 
     const inventory = await broker.inventory();
     expect(inventory.catalogs.map((c) => c.catalogId)).toContain(COORD.catalogId);
+  }, 60_000);
+
+  it('removes no catalog while its list of them would not open', async () => {
+    const root = join(dir, 'assets-locked');
+    const broker = createKnowledgeAssetsBroker(brokerEnv({ [SHARED_ASSETS_ENV]: root }));
+    const outcome = await broker.ensure({ ...COORD, expectedDigest: digest });
+    if (outcome.status !== 'ready') throw new Error(JSON.stringify(outcome));
+
+    await whileFileWontOpen(join(root, 'knowledge', 'inventory.json'), async () => {
+      await expect(broker.inventory()).rejects.toThrow('EISDIR');
+      await expect(broker.reclaim({ ...COORD, expectedDigest: digest })).rejects.toThrow('EISDIR');
+    });
+    expect((await broker.status({ ...COORD, expectedDigest: digest })).installed).toBe(true);
+    expect((await broker.inventory()).catalogs).toHaveLength(1);
+    expect(await broker.reclaim({ ...COORD, expectedDigest: digest })).toEqual({ removed: true });
+    expect((await broker.inventory()).catalogs).toEqual([]);
   }, 60_000);
 
   it('resumes a broker download after the socket drops mid-archive', async () => {

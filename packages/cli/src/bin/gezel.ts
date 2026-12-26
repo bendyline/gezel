@@ -2804,7 +2804,7 @@ page
 
 program
   .command('backup <file>')
-  .description('Write your crew, projects, and documents to a backup file')
+  .description('Write your crew, projects, documents, and added content to a backup file')
   .option('--no-workspaces', 'Leave project working files out of the backup')
   .option('--dry-run', 'Show what would be included without writing the file')
   .action(async (file: string, opts: { workspaces?: boolean; dryRun?: boolean }) => {
@@ -2830,7 +2830,7 @@ program
 
 program
   .command('restore <file>')
-  .description('Restore your crew, projects, and documents from a backup file')
+  .description('Restore your crew, projects, documents, and added content from a backup file')
   .option('--list', 'Show what the backup holds without restoring anything')
   .option(
     '--only <item...>',

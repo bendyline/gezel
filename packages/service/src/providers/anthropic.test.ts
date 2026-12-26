@@ -36,6 +36,18 @@ describe('anthropic — buildUserMessage', () => {
       ],
     });
   });
+
+  it('sends an image on its own without an empty text block, which the API refuses', () => {
+    const message = buildUserMessage('', [
+      { base64: 'Zm9vYmFy', mimeType: 'image/png', filename: 'screenshot.png' },
+    ]);
+    expect(message.content).toEqual([
+      {
+        type: 'image',
+        source: { type: 'base64', media_type: 'image/png', data: 'Zm9vYmFy' },
+      },
+    ]);
+  });
 });
 
 describe('anthropic — applyCacheBreakpoints', () => {

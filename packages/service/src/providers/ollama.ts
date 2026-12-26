@@ -1,4 +1,5 @@
 import {
+  AwakeBudget,
   CONDENSED_TOOL_OUTPUT_NOTICE,
   FOLDED_TURN_STEPS_NOTICE,
   autoCompactedNotice,
@@ -210,10 +211,13 @@ export class OllamaProvider implements LLMProvider {
    *  on the model family. */
   private readonly userNumPredict: number | undefined;
   private readonly thinkOverride: boolean | undefined;
+  private readonly fetchImpl: typeof fetch | undefined;
 
   constructor(
     opts: {
       baseUrl?: string;
+      /** Chat requests. The app passes `patientFetch()`: Node's own fetch gives up after 5 minutes of silence. */
+      fetchImpl?: typeof fetch;
       defaultModel?: string;
       concurrency?: number;
       affinity?: boolean;
@@ -234,6 +238,7 @@ export class OllamaProvider implements LLMProvider {
     this.preFirstByteIdleMs = opts.preFirstByteIdleMs ?? 300_000;
     this.userNumPredict = opts.numPredict;
     this.thinkOverride = opts.think;
+    this.fetchImpl = opts.fetchImpl;
     this.queue = new ProviderQueue({
       concurrency: opts.concurrency ?? 1,
       ...(opts.affinity !== undefined ? { affinity: opts.affinity } : {}),
@@ -306,6 +311,7 @@ export class OllamaProvider implements LLMProvider {
       queue: this.queue,
       streamingIdleMs: this.streamingIdleMs,
       preFirstByteIdleMs: this.preFirstByteIdleMs,
+      ...(this.fetchImpl ? { fetchImpl: this.fetchImpl } : {}),
       ...(opts.debug ? { debug: opts.debug } : {}),
       ...(opts.requestCompaction ? { requestCompaction: opts.requestCompaction } : {}),
       ...(opts.profile ? { profile: opts.profile } : {}),
@@ -409,6 +415,8 @@ interface OllamaTagsResponse {
 interface OllamaMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string;
+  /** Reasoning, streamed apart from `content` when `think` is on. */
+  thinking?: string;
   tool_calls?: Array<{
     function: { name: string; arguments: Record<string, unknown> };
   }>;
@@ -423,6 +431,7 @@ interface OllamaMessage {
 
 interface OllamaSessionDeps {
   baseUrl: string;
+  fetchImpl?: typeof fetch;
   model: string;
   systemMessage: string;
   bridges: McpBridgePool;
@@ -755,7 +764,9 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
     // So: be patient before the first byte, lenient mid-stream.
     const preFirstByteIdleMs = this.deps.preFirstByteIdleMs;
     const streamingIdleMs = this.deps.streamingIdleMs;
-    const deadline = Date.now() + totalTimeoutMs;
+    const budget = new AwakeBudget(totalTimeoutMs);
+    const timedOutMessage = () =>
+      `[ollama] timed out after ${Math.round(totalTimeoutMs / 1000)}s${budget.describeSuspension()}`;
     const start = Date.now();
     // Ollama wants `images` as bare base64 on the user message itself.
     const continueFromToolResult = opts?.continueFromToolResult === true;
@@ -827,7 +838,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
     let lastEvalDurationNs = 0;
     // Sequence of tool calls made during this turn — used for repeat
     // detection + the diagnostic summary appended to the bail error.
-    const callLog: Array<{ name: string; argsKey: string }> = [];
+    const callLog: ToolCallEntry[] = [];
     // Per-tool consecutive-failure tracker. Layers on top of
     // `detectRepeatCall` (which fires on same-args loops); this one
     // catches the broader pattern of "same tool keeps erroring with
@@ -863,10 +874,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
         this.makeRoomInTurn();
       }
 
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) {
-        throw new Error(`[ollama] timed out after ${Math.round(totalTimeoutMs / 1000)}s`);
-      }
+      if (budget.expired()) throw new Error(timedOutMessage());
 
       const options: Record<string, unknown> = {
         num_ctx: this.deps.numCtx,
@@ -916,15 +924,8 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
           externalSignal.addEventListener('abort', onExternalAbort, { once: true });
         }
       }
-      // Wallclock-based deadline poll. Node `setTimeout(remaining)` pauses
-      // when macOS suspends the process, so a turn started just before
-      // sleep won't abort 3 min later — the timer effectively re-anchors
-      // to wake time. `setInterval` also pauses, but the first post-wake
-      // tick compares `Date.now()` to the precomputed wallclock
-      // `deadline` and aborts within the poll period. Drift is bounded
-      // by the 2 s interval, not the sleep duration.
       const hardTimer = setInterval(() => {
-        if (Date.now() < deadline) return;
+        if (!budget.expired()) return;
         abortKind = 'hard';
         ctrl.abort();
         clearInterval(hardTimer);
@@ -1028,7 +1029,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
             : `received ${tokensSoFar} chars before stalling`;
           return `[ollama] no output for ${Math.round(streamingIdleMs / 1000)}s mid-stream; aborting (${stats}). Ollama probe: ${probe}.`;
         }
-        return `[ollama] timed out after ${Math.round(totalTimeoutMs / 1000)}s`;
+        return timedOutMessage();
       };
       const cleanupTurn = () => {
         clearInterval(hardTimer);
@@ -1041,7 +1042,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
       }
       let res: Response;
       try {
-        res = await fetch(`${this.deps.baseUrl}/api/chat`, {
+        res = await (this.deps.fetchImpl ?? fetch)(`${this.deps.baseUrl}/api/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
@@ -1063,6 +1064,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
       }
 
       let turnText = '';
+      let turnThinking = '';
       let toolCalls: OllamaMessage['tool_calls'];
       // Tracks calls synthesized by the truncation salvage stage —
       // their tool results get an `append_to_file` continuation hint
@@ -1121,7 +1123,12 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
           // legitimate end of the stream).
           const hasContent = Boolean(chunk.message?.content?.length);
           const hasToolCalls = Boolean(chunk.message?.tool_calls?.length);
-          if (hasContent || hasToolCalls || chunk.done) resetIdle();
+          const thinking = chunk.message?.thinking ?? '';
+          if (hasContent || hasToolCalls || thinking || chunk.done) resetIdle();
+          if (thinking) {
+            turnThinking += thinking;
+            this.emitReasoningDelta(thinking);
+          }
           // Bare framing chunk (no content, no tool_calls, not done)
           // — the wire is alive but the model isn't producing
           // user-visible output. Surface as a "wire pulse" so the
@@ -1129,7 +1136,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
           // signal that "Ollama is still ticking" during long
           // silent reasoning phases without polluting the
           // generation log.
-          if (!hasContent && !hasToolCalls && !chunk.done) this.emitWirePulse();
+          if (!hasContent && !hasToolCalls && !thinking && !chunk.done) this.emitWirePulse();
           if (hasContent && chunk.message?.content) {
             turnText += chunk.message.content;
             this.emitDelta(chunk.message.content);
@@ -1146,7 +1153,8 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
             // activity reads as live progress, not a stall.
             this.emitWirePulse();
             ramble.recordStructuredAction(turnText.length);
-            toolCalls = chunk.message.tool_calls;
+            // Ollama streams each call of one reply in a chunk of its own.
+            toolCalls = [...(toolCalls ?? []), ...chunk.message.tool_calls];
           }
           if (chunk.done) {
             if (typeof chunk.prompt_eval_count === 'number') {
@@ -1218,7 +1226,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
                   })()
                 : null;
             if (salvaged) {
-              toolCalls = salvaged;
+              toolCalls = [...(toolCalls ?? []), ...salvaged];
               // Don't re-throw; fall through with the synthesized calls.
             } else {
               throw new Error(await abortErrorMessage());
@@ -1322,7 +1330,8 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
           hermesSalvaged.length > 0 ||
           shellSalvaged.length > 0
             ? null
-            : findTruncatedJsonEnvelope(turnText);
+            : findTruncatedJsonEnvelope(turnText, knownToolNames);
+        const uncutText = turnText;
         if (proseSalvaged.length > 0) {
           // Successful salvage — the tool fires correctly via the
           // returned `toolCalls`, the user sees a normal tool widget.
@@ -1361,9 +1370,11 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
             `[ollama] salvaged ${hermesSalvaged.length} Hermes-style tool call(s): ` +
               `${hermesSalvaged.map((c) => c.name).join(', ')}`,
           );
-          toolCalls = hermesSalvaged.map((parsed) => ({
-            function: { name: parsed.name, arguments: parsed.arguments },
-          }));
+          toolCalls = hermesSalvaged.map((parsed) => {
+            const call = { function: { name: parsed.name, arguments: parsed.arguments } };
+            if (parsed.truncated) truncatedCalls.add(call);
+            return call;
+          });
           turnText = stripHermesFunctionToolCallsFromText(turnText, hermesSalvaged);
         } else if (shellSalvaged.length > 0) {
           log.info(
@@ -1411,7 +1422,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
         // other salvage path produced a call this iteration.
         if (!toolCalls || toolCalls.length === 0) {
           const salvage = salvageWriteShapedTruncation(
-            turnText,
+            envelopeTruncated ? uncutText : turnText,
             knownToolNames,
             `truncated-salvage-ollama-${turn}`,
           );
@@ -1427,11 +1438,9 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
           }
         }
         if (envelopeTruncated && (!toolCalls || toolCalls.length === 0)) {
-          log.info(
-            `[ollama] truncated JSON-envelope tool call: ${envelopeTruncated.wanted ?? '<unknown>'}`,
-          );
+          log.info(`[ollama] truncated JSON-envelope tool call: ${envelopeTruncated.wanted}`);
           this.emitWarning(
-            `The model's last tool call (\`${envelopeTruncated.wanted ?? 'unknown'}\`) was cut off mid-stream and was skipped. Try again — or raise ollamaNumPredict if this happens often.`,
+            `The model's last tool call (\`${envelopeTruncated.wanted}\`) was cut off mid-stream and was skipped. Try again — or raise ollamaNumPredict if this happens often.`,
           );
         } else if (!toolCalls || toolCalls.length === 0) {
           // Prose-shaped truncation — `name(args` with no closing paren.
@@ -1459,7 +1468,9 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
           log.info(
             `[ollama] repaired flattened arg(s) on ${tc.function.name}: ${repaired.join(', ')}`,
           );
-          return { ...tc, function: { ...tc.function, arguments: args } };
+          const next = { ...tc, function: { ...tc.function, arguments: args } };
+          if (truncatedCalls.has(tc)) truncatedCalls.add(next);
+          return next;
         });
       }
       // Always pull `<think>…</think>` reasoning tags out of the visible
@@ -1469,12 +1480,9 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
       {
         const split = extractReasoningWithProfile(turnText, this.deps.profile);
         turnText = split.visible;
-        if (split.reasoning) {
-          this.lastTurnReasoning =
-            this.lastTurnReasoning.length > 0
-              ? `${this.lastTurnReasoning}\n\n${split.reasoning}`
-              : split.reasoning;
-        }
+        this.lastTurnReasoning = [this.lastTurnReasoning, turnThinking.trim(), split.reasoning]
+          .filter(Boolean)
+          .join('\n\n');
       }
 
       // Auto-fold pre-tool preamble for verbose-family models. When
@@ -1644,7 +1652,8 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
       for (const call of toolCalls) {
         const fn = call.function;
         const argsKey = stableArgsKey(fn.arguments);
-        callLog.push({ name: fn.name, argsKey });
+        const logged: ToolCallEntry = { name: fn.name, argsKey };
+        callLog.push(logged);
         if (terminalActionClosing) {
           this.messages.push({ role: 'tool', content: TERMINAL_ACTION_SKIPPED_OUTPUT });
           continue;
@@ -1686,6 +1695,7 @@ class OllamaSession extends StreamingSessionBase implements LLMSession {
         } else {
           output = `ERROR: tool ${fn.name} is not available`;
         }
+        logged.output = output;
         // Auto-continuation hint for truncated write-shaped tool
         // calls. Mirrors MLX + llama-cpp via the shared helper.
         if (truncatedCalls.has(call)) {
@@ -1861,6 +1871,8 @@ interface OllamaChatChunk {
 export interface ToolCallEntry {
   name: string;
   argsKey: string;
+  /** What the tool answered, before any note Gezel added. */
+  output?: string;
 }
 
 export interface RepeatHit {
@@ -1886,9 +1898,11 @@ export function stableArgsKey(args: unknown): string {
 
 /**
  * Fire only when the tail of the call log shows `REPEAT_CALL_BAIL_THRESHOLD`
- * identical `(name, args)` calls **back-to-back**. This is the narrow
+ * identical `(name, args)` calls with one answer **back-to-back**. This is the narrow
  * signature of the "model didn't absorb the tool output and keeps asking"
- * failure — that pattern never has intervening work between the repeats.
+ * failure — that pattern never has intervening work between the repeats. A
+ * call that answers something new each time is waiting, not stuck: a poll of
+ * a long build is the same call again and again.
  *
  * Cumulative repeats across a whole turn (e.g. read → write → read →
  * advance → read) are fine: the model is re-reading to refresh its view
@@ -1903,7 +1917,13 @@ export function detectRepeatCall(log: ToolCallEntry[]): RepeatHit | null {
   const first = tail[0]!;
   for (let i = 1; i < tail.length; i++) {
     const entry = tail[i]!;
-    if (entry.name !== first.name || entry.argsKey !== first.argsKey) return null;
+    if (
+      entry.name !== first.name ||
+      entry.argsKey !== first.argsKey ||
+      entry.output !== first.output
+    ) {
+      return null;
+    }
   }
   return {
     name: first.name,

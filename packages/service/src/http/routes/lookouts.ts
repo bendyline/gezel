@@ -10,6 +10,7 @@ import { LookoutInputSchema, LookoutUpdateSchema } from '@bendyline/gezel';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { cameraAllowsCloud } from '../../connectors/live/camera/frame-access.js';
+import { UnreadableFileError } from '../../fs/state-file.js';
 import { LookoutNotFoundError } from '../../lookouts/manager.js';
 import { isOwnerCaller } from '../auth.js';
 import { callerMaySeeLocation } from '../caller-location.js';
@@ -42,7 +43,8 @@ const SnoozeSchema = z.object({
 });
 const FeedbackSchema = z.object({ feedback: z.literal('false-alarm').nullable() });
 
-function errorStatus(err: unknown): 400 | 404 {
+function errorStatus(err: unknown): 400 | 404 | 423 {
+  if (err instanceof UnreadableFileError) return 423;
   return err instanceof LookoutNotFoundError ? 404 : 400;
 }
 
@@ -110,7 +112,7 @@ export function projectLookoutRoutes(ctx: ServiceContext): Hono {
       });
       return c.json({ lookout }, 201);
     } catch (err) {
-      return c.json({ error: message(err) }, 400);
+      return c.json({ error: message(err) }, errorStatus(err));
     }
   });
 
@@ -175,7 +177,7 @@ export function projectLookoutRoutes(ctx: ServiceContext): Hono {
       const input = LookoutInputSchema.parse(await c.req.json());
       return c.json({ lookout: await ctx.lookouts.create(project.id, input) }, 201);
     } catch (err) {
-      return c.json({ error: message(err) }, 400);
+      return c.json({ error: message(err) }, errorStatus(err));
     }
   });
 

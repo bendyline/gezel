@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeReplaceInFile, singleHunkPatch } from './workspace-edits.js';
+import { computeReplaceInFile, computeReplaceLines, singleHunkPatch } from './workspace-edits.js';
 
 describe('singleHunkPatch', () => {
   const before = Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n');
@@ -33,6 +33,44 @@ describe('singleHunkPatch', () => {
 
   it('is empty when nothing changed', () => {
     expect(singleHunkPatch('a', before, before)).toBe('');
+  });
+});
+
+describe('computeReplaceLines', () => {
+  const edit = (text: string, startLine: number, endLine: number, content: string) =>
+    computeReplaceLines(text, { path: 'notes.md', startLine, endLine, content });
+
+  // Text appended to a CRLF file leaves one that ends in a bare LF. Editing
+  // line 1 then took the last character off line 2.
+  it('leaves the other lines as they were in a file with mixed line endings', () => {
+    expect(edit('foo\r\nbar\n', 1, 1, 'x')).toBe('x\r\nbar\n');
+    expect(edit('foo\r\nbar\nbaz\r\n', 2, 2, 'one\ntwo')).toBe('foo\r\none\ntwo\nbaz\r\n');
+    expect(edit('foo\r\nbar\nbaz', 3, 3, 'end')).toBe('foo\r\nbar\nend');
+    expect(edit('foo\nbar\r\n', 1, 1, '')).toBe('bar\r\n');
+  });
+
+  it('gives new lines the ending of the lines they replace', () => {
+    expect(edit('a\r\nb\r\nc\r\n', 2, 2, 'x\ny\n')).toBe('a\r\nx\r\ny\r\nc\r\n');
+    expect(edit('a\nb\n', 2, 2, 'x\r\ny')).toBe('a\nx\ny\n');
+    expect(edit('a\r\nb', 2, 2, 'x\ny')).toBe('a\r\nx\r\ny');
+  });
+
+  it('keeps whether the file ends in a line break', () => {
+    expect(edit('a\nb\nc', 3, 3, '')).toBe('a\nb');
+    expect(edit('a\nb\nc\n', 2, 3, '')).toBe('a\n');
+    expect(edit('a\nb\n', 1, 9, '')).toBe('');
+    expect(edit('a', 1, 1, 'b\n')).toBe('b');
+  });
+
+  it('keeps blank lines, inside the edit and around it', () => {
+    expect(edit('a\n\nb\n\n', 3, 3, 'c')).toBe('a\n\nc\n\n');
+    expect(edit('a\nb\n', 1, 1, '\n')).toBe('\nb\n');
+  });
+
+  it('refuses a range past the end, and an edit that changes nothing', () => {
+    expect(() => edit('a\r\nb\n', 3, 3, 'x')).toThrow('(2 line(s))');
+    expect(() => edit('', 1, 1, 'x')).toThrow('(0 line(s))');
+    expect(() => edit('a\r\nb\n', 1, 1, 'a')).toThrow('no-op');
   });
 });
 

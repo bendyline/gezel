@@ -219,10 +219,18 @@ export function singleHunkPatch(path: string, before: string, after: string, con
   ].join('\n');
 }
 
+/** The line break a line ends with, or '' for an unterminated last line. */
+function lineEnding(line: string): string {
+  if (line.endsWith('\r\n')) return '\r\n';
+  return line.endsWith('\n') ? '\n' : '';
+}
+
 /**
- * The `replace_lines` transform. Preserves the file's newline style and
- * trailing-newline presence; `endLine` is clamped to the file length and
- * `content` may be empty (deletes the range).
+ * The `replace_lines` transform. Lines outside the range keep their own line
+ * endings, because one file can hold both kinds (text appended to a CRLF
+ * file); new lines take the ending of the lines they replace. Whether the
+ * file ends in a line break is kept too. `endLine` is clamped to the file
+ * length and `content` may be empty (deletes the range).
  */
 export function computeReplaceLines(
   oldContent: string,
@@ -235,10 +243,7 @@ export function computeReplaceLines(
     );
   }
 
-  const newlineStyle = oldContent.includes('\r\n') ? '\r\n' : '\n';
-  const hadTrailingNewline = oldContent.endsWith('\n');
-  const body = hadTrailingNewline ? oldContent.slice(0, -newlineStyle.length) : oldContent;
-  const lines = body === '' ? [] : body.split(/\r?\n/);
+  const lines = oldContent.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const total = lines.length;
 
   if (args.startLine > total) {
@@ -249,10 +254,18 @@ export function computeReplaceLines(
   }
   const endLine = Math.min(args.endLine, total);
 
-  const inserted = args.content === '' ? [] : args.content.replace(/\r?\n$/, '').split(/\r?\n/);
-  const next = [...lines.slice(0, args.startLine - 1), ...inserted, ...lines.slice(endLine)];
-  let newContent = next.join(newlineStyle);
-  if (hadTrailingNewline && newContent !== '') newContent += newlineStyle;
+  const before = lines.slice(0, args.startLine - 1).join('');
+  const after = lines.slice(endLine).join('');
+  const lastEnding = lineEnding(lines[endLine - 1]!);
+  let newContent: string;
+  if (args.content === '') {
+    newContent = lastEnding ? before + after : before.replace(/\r?\n$/, '');
+  } else {
+    const newline =
+      lineEnding(lines[args.startLine - 1]!) || (oldContent.includes('\r\n') ? '\r\n' : '\n');
+    const inserted = args.content.replace(/\r?\n$/, '').split(/\r?\n/);
+    newContent = before + inserted.join(newline) + lastEnding + after;
+  }
 
   if (newContent === oldContent) {
     throw new WorkspaceEditError(

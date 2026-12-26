@@ -23,11 +23,7 @@ describe('readTaskWithEffectiveStatus', () => {
       ...Array.from({ length: 10_000 }, (_, i) => task(i + 4, 'complete')),
     ]);
     expect((await readTaskWithEffectiveStatus(store, 'p', 3))?.effectiveStatus).toBe('paused');
-    expect(store.readTask.mock.calls).toEqual([
-      ['p', 3],
-      ['p', 2],
-      ['p', 1],
-    ]);
+    expect(store.readTask.mock.calls.map(([, num]) => num)).toEqual([3, 2, 1]);
     expect(child.effectiveStatus).toBeUndefined();
   });
 

@@ -103,7 +103,7 @@ Run `gezel --help`, or `--help` on any command, for every option.
 | `gezel start` / `status` / `stop` | Start, check, or stop your Gezel service (see [Starting and stopping](#starting-and-stopping)) |
 | `gezel doctor` | Check the installation |
 | `gezel cleanup` | Show or reclaim the space Gezel uses on this device (`--redownloadable`, `--models`, `--dry-run`, …) |
-| `gezel backup <file>` / `restore <file>` | Write your crew, projects, and documents to a backup file, or bring them back (`restore --list` looks first) |
+| `gezel backup <file>` / `restore <file>` | Write your crew, projects, documents, and the scripts, craftbooks, apps, and knowledge you added to a backup file, or bring them back (`restore --list` looks first) |
 | `gezel handboek export --out <dir>` | Render Help, Gezel's built-in documentation, as a static website |
 
 Three options work with any command. `--project <folder>` uses that folder's

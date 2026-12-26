@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { KnowledgeRegistry } from '@bendyline/gezel-inference/internal/knowledge/registry';
 import { knowledgeRegistryFile } from '@bendyline/gezel/paths';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { whileFileWontOpen } from '../test-support/file-wont-open.js';
 
 let home: string;
 let registry: KnowledgeRegistry;
@@ -64,6 +65,22 @@ describe('KnowledgeRegistry', () => {
     expect(registry.remove('qualla', 'world-history')?.ref.catalogId).toBe('world-history');
     expect(registry.find('qualla', 'world-history')).toBeNull();
     expect(registry.setEnabled('qualla', 'world-history', true)).toBe(false);
+  });
+
+  it('does not take a registry that would not open for an empty one', async () => {
+    registry.upsert(REF);
+    const saved = await readFile(knowledgeRegistryFile(home), 'utf8');
+    await whileFileWontOpen(knowledgeRegistryFile(home), async () => {
+      const refused = expect.objectContaining({
+        status: 423,
+        message: expect.stringMatching(/could not open/),
+      });
+      expect(() => registry.read()).toThrow(refused);
+      expect(() => registry.upsert({ ...REF, catalogId: 'plants' })).toThrow(refused);
+      // Reports a failure that is already being handled, so it never throws.
+      expect(registry.quarantine('qualla', 'world-history', 'sha mismatch')).toBe(false);
+    });
+    expect(await readFile(knowledgeRegistryFile(home), 'utf8')).toBe(saved);
   });
 
   it('survives a corrupt registry file by quarantining the bytes', async () => {

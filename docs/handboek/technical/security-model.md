@@ -97,6 +97,13 @@ from Gezel or from your own terminal, so planting one is treated as its own
 permission. With it off, Gezel can still edit the rest of the file, and
 removing a script is always allowed.
 
+A **plan** can ask to use some tools without checking with you each time. A plan
+saved in a project's folder has to earn that: a gezel can change files there, and
+a folder from someone else can bring plans of its own. The first time you run
+one, Gezel shows you which tools it asks for. Until you choose **Allow without
+asking**, those tools ask you as usual. A plan that asks for more later is
+shown to you again.
+
 Where **Run commands as you** is on, a gezel also gets a **shell of its own**
 (`run_command`): it can run any command line, as your operating-system
 account, with the network, the same as Claude Code or Codex can with theirs

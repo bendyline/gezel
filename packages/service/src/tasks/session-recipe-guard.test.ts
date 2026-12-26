@@ -163,6 +163,24 @@ describe('session recipe guard', () => {
     ).toMatch(/cannot change or remove that script/);
   });
 
+  it('keeps the contract a started task is judged by', () => {
+    const contract = { goal: 'A sourced report.', deliverables: [], criteria: [] };
+    const steps = draft();
+    const started = task('active', steps);
+    started.craftbook.contract = contract;
+    const write = (t: Task, goal?: string) =>
+      sessionRecipeRefusal(t, {
+        entryStepId: 'draft',
+        steps,
+        ...(goal ? { contract: { ...contract, goal } } : {}),
+      });
+    expect(write(started, 'Any report.')).toMatch(/keeps the contract it started with/);
+    expect(write(started, contract.goal)).toBeNull();
+    expect(write(started)).toBeNull();
+    // One added to a task that had none asks for more, not less.
+    expect(write(task('active', steps), 'Any report.')).toBeNull();
+  });
+
   it('reports a removed step as the removal, not as the edge that led to it', () => {
     const t = task('active', [
       { id: 'draft', name: 'Draft the brief', next: 'polish' },

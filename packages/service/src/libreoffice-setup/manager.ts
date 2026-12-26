@@ -13,7 +13,12 @@ import {
   writeSecurityJson,
 } from '@bendyline/gezel-inference/internal/fs/security-json';
 import type { FirstPartyAppTokens } from '../grants/first-party-apps.js';
-import { HarnessSetupError, createMutationQueue, ensurePrivateDir } from '../local-harness/base.js';
+import {
+  HarnessSetupError,
+  createMutationQueue,
+  ensurePrivateDir,
+  setupRecordDidNotOpen,
+} from '../local-harness/base.js';
 import { type LibreOfficeDetection, detectLibreOffice } from './detect.js';
 
 /**
@@ -57,6 +62,12 @@ export interface LibreOfficeSetupManager {
   remove(): Promise<LibreOfficeSetupStatusResponse>;
 }
 
+function recordProblem(err: SecurityStateCorruptionError): string {
+  return setupRecordDidNotOpen(err)
+    ? 'Gezel could not open the LibreOffice setup record. Another program may be using it. Try again in a moment.'
+    : 'The LibreOffice setup record is damaged. Remove it and install again.';
+}
+
 export interface CreateLibreOfficeSetupManagerOptions {
   home: string;
   /** Path of the `.oxt` this build ships, if any. */
@@ -88,6 +99,14 @@ export function createLibreOfficeSetupManager(
   const serialize = createMutationQueue();
 
   const readState = () => readSecurityJson(statePath, 'LibreOffice setup', decodeSetupState);
+  const readStateToChange = async (): Promise<SetupState | null> => {
+    try {
+      return await readState();
+    } catch (err) {
+      if (!(err instanceof SecurityStateCorruptionError)) throw err;
+      throw new LibreOfficeSetupError('libreoffice_record_unusable', recordProblem(err));
+    }
+  };
   const writeState = (state: SetupState) =>
     writeSecurityJson(statePath, `${JSON.stringify(state, null, 2)}\n`);
 
@@ -112,7 +131,7 @@ export function createLibreOfficeSetupManager(
       return {
         ...base,
         state: 'conflict',
-        reasons: ['The LibreOffice setup record is damaged. Remove it and install again.'],
+        reasons: [recordProblem(err)],
         installed: null,
         canRemove: true,
       };
@@ -174,7 +193,7 @@ export function createLibreOfficeSetupManager(
           );
         }
         await ensurePrivateDir(integrationDir);
-        const prior = await readState().catch(() => null);
+        const prior = await readStateToChange();
         const stamp = now().toISOString();
         await writeState({
           version: STATE_VERSION,
@@ -191,7 +210,7 @@ export function createLibreOfficeSetupManager(
       }),
     recordHostReport: (report) =>
       serialize(async () => {
-        const state = await readState();
+        const state = await readStateToChange();
         if (!state) {
           throw new LibreOfficeSetupError(
             'libreoffice_not_configured',

@@ -21,9 +21,10 @@
  */
 
 import { X509Certificate as NodeX509, createHash, randomBytes, type webcrypto } from 'node:crypto';
-import { readFile, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
+import { readFileIfPresent } from '../fs/state-file.js';
 import type { LoopbackCert } from '../http/cert.js';
 import { ensurePrivateDir } from '../local-harness/base.js';
 
@@ -219,10 +220,6 @@ export async function issueOfficeLeaf(opts: {
   return { certPem: cert.toString('pem'), keyPem: await exportPrivateKeyPem(keys.privateKey) };
 }
 
-async function readOptional(path: string): Promise<string | null> {
-  return readFile(path, 'utf8').catch(() => null);
-}
-
 function parsedOrNull(pem: string | null): NodeX509 | null {
   if (!pem) return null;
   try {
@@ -250,8 +247,10 @@ function commonNameOf(cert: NodeX509): string {
 /**
  * Load the identity from `dir`, creating or renewing what is missing.
  *
- * - CA files missing, unreadable, mismatched, or expired → a new CA and leaf
- *   (`caRotated`); the desktop app must install the new root.
+ * - CA files missing, damaged, mismatched, or expired → a new CA and leaf
+ *   (`caRotated`); the desktop app must install the new root. A file that is
+ *   there but cannot be opened throws instead: replacing a root the person
+ *   already trusts would close every Office pane until they trust another.
  * - Leaf missing, not issued by this CA, expired, or within
  *   `OFFICE_LEAF_RENEW_BEFORE_DAYS` of expiry → a new leaf only (`leafRotated`); the root
  *   the user trusted keeps working.
@@ -267,8 +266,8 @@ export async function loadOrCreateOfficeIdentity(opts: {
   const path = (name: keyof typeof OFFICE_IDENTITY_FILES) =>
     join(opts.dir, OFFICE_IDENTITY_FILES[name]);
 
-  let caPem = await readOptional(path('caCert'));
-  let caKeyPem = await readOptional(path('caKey'));
+  let caPem = await readFileIfPresent(path('caCert'));
+  let caKeyPem = await readFileIfPresent(path('caKey'));
   let caCert = parsedOrNull(caPem);
   let caRotated = false;
   const caUsable =
@@ -287,8 +286,8 @@ export async function loadOrCreateOfficeIdentity(opts: {
     caRotated = true;
   }
 
-  let leafPem = await readOptional(path('leafCert'));
-  let leafKeyPem = await readOptional(path('leafKey'));
+  let leafPem = await readFileIfPresent(path('leafCert'));
+  let leafKeyPem = await readFileIfPresent(path('leafKey'));
   const leafCert = parsedOrNull(leafPem);
   const leafUsable =
     leafCert?.checkIssued(caCert!) === true &&

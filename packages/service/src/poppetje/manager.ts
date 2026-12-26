@@ -10,6 +10,7 @@ import {
 } from '@bendyline/gezel';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
 import { type ExternalFolders, gezelPoppetjePath } from '@bendyline/gezel/paths';
+import { readJsonToUpdate } from '../fs/state-file.js';
 
 const log = createLogger('poppetje');
 
@@ -48,14 +49,19 @@ export class PoppetjeManager {
   }
 
   /**
-   * Read the gezel's poppetje. If the file is missing or unparseable,
-   * regenerate it deterministically from the gezel id and persist it.
+   * Read the gezel's poppetje. If the file is missing, or damaged and so set
+   * aside, regenerate it deterministically from the gezel id and persist it.
+   * Throws when the file is there but cannot be read: a fresh figure saved
+   * over it would replace the look the person chose.
    * `gender` (when known from the gezel's frontmatter) gates beard /
    * mustache for female gezels during auto-generation.
    * Returns the resolved struct.
    */
   async get(gezelId: string, displayName: string, gender?: GezelGender): Promise<Poppetje> {
-    const existing = await this.tryRead(gezelId);
+    const existing = await readJsonToUpdate(
+      gezelPoppetjePath(this.home, gezelId, this.external),
+      (value) => PoppetjeSchema.parse(value),
+    );
     if (existing) {
       if (existing.name !== displayName) {
         const updated: Poppetje = { ...existing, name: displayName };

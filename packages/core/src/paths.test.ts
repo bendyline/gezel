@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -22,8 +22,33 @@ import {
   projectTaskNextIdFile,
   projectTaskNotesFile,
   projectTasksDir,
+  readConfigRaw,
   resetMachineSharedHomeCache,
 } from './paths.js';
+
+describe('readConfigRaw', () => {
+  let home: string;
+  beforeAll(async () => {
+    home = await mkdtemp(join(tmpdir(), 'gezel-config-raw-'));
+  });
+  afterAll(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it('is empty only when there is no config yet', async () => {
+    expect(await readConfigRaw(home)).toEqual({});
+    await writeFile(gezelPaths(home).config, '{"externalFolders":{"projects":"/elsewhere"}}');
+    expect(await readConfigRaw(home)).toEqual({ externalFolders: { projects: '/elsewhere' } });
+  });
+
+  it('stops the boot on a config it cannot read, which may say where everything is', async () => {
+    await writeFile(gezelPaths(home).config, '{"externalFolders":');
+    await expect(readConfigRaw(home)).rejects.toThrow('config.json is not valid JSON');
+    await rm(gezelPaths(home).config);
+    await mkdir(gezelPaths(home).config);
+    await expect(readConfigRaw(home)).rejects.toThrow('Unable to read');
+  });
+});
 
 describe('gezelHome', () => {
   it('defaults to ~/.gezel', () => {

@@ -220,7 +220,9 @@ async function installCatalogToolset(
     };
   }
 
-  const roster = await ctx.store.listInstalledToolsets(body.scope);
+  const roster = await ctx.store.listInstalledToolsets(body.scope, { forUpdate: true });
+  const values = body.values && Object.keys(body.values).length > 0 ? body.values : null;
+  const saved = values ? await ctx.store.readToolsetConfig(manifest.id) : null;
   const record: InstalledToolset = {
     toolsetId: manifest.id,
     sourceId: detail.sourceId,
@@ -232,10 +234,8 @@ async function installCatalogToolset(
   const next = [...roster.filter((t) => t.toolsetId !== manifest.id), record];
   await ctx.store.writeInstalledToolsets(body.scope, next);
 
-  if (body.values && Object.keys(body.values).length > 0) {
-    const existing = await ctx.store.readToolsetConfig(manifest.id);
-    const merged = { ...(existing?.values ?? {}), ...body.values };
-    await ctx.store.writeToolsetConfigValues(manifest.id, merged);
+  if (values) {
+    await ctx.store.writeToolsetConfigValues(manifest.id, { ...saved?.values, ...values });
   }
   if (body.secrets) {
     for (const [fieldId, value] of Object.entries(body.secrets)) {
@@ -413,7 +413,7 @@ export function catalogRoutes(ctx: ServiceContext): Hono {
       return c.json({ error: error instanceof Error ? error.message : String(error) }, 400);
     }
 
-    const roster = await ctx.store.listInstalledToolsets(body.scope);
+    const roster = await ctx.store.listInstalledToolsets(body.scope, { forUpdate: true });
     let next = [...roster];
     const imported: string[] = [];
     const installedAt = new Date().toISOString();
@@ -700,7 +700,7 @@ export function catalogRoutes(ctx: ServiceContext): Hono {
     if (scope.kind === 'system' && ctx.store.isBundledToolset(id)) {
       return c.json({ error: 'This toolset is included with Gezel and cannot be removed.' }, 400);
     }
-    const roster = await ctx.store.listInstalledToolsets(scope);
+    const roster = await ctx.store.listInstalledToolsets(scope, { forUpdate: true });
     const next = roster.filter((t) => t.toolsetId !== id);
     if (next.length === roster.length) {
       return c.json({ error: 'not installed' }, 404);

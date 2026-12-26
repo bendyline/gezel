@@ -60,6 +60,38 @@ export function splitSections(lines: string[]): { preamble: string; sections: Md
 }
 
 /**
+ * Keep a `## ` line of someone's own text from starting a section: it is written
+ * as `\## `, Markdown's own way to say "not a heading".
+ */
+export function escapeSectionHeadings(text: string): string {
+  return mapLinesOutsideFences(text, (line) => line.replace(/^(?=\\*##\s)/, '\\'));
+}
+
+/** Undo {@link escapeSectionHeadings}. */
+export function unescapeSectionHeadings(text: string): string {
+  return mapLinesOutsideFences(text, (line) => line.replace(/^\\(?=\\*##\s)/, ''));
+}
+
+function mapLinesOutsideFences(text: string, map: (line: string) => string): string {
+  let openFence: string | null = null;
+  return text
+    .split('\n')
+    .map((line) => {
+      const fence = FENCE.exec(line.trim());
+      if (openFence !== null) {
+        if (isFenceClose(line, openFence)) openFence = null;
+        return line;
+      }
+      if (fence) {
+        openFence = fence[1]!;
+        return line;
+      }
+      return map(line);
+    })
+    .join('\n');
+}
+
+/**
  * The first fence-aware H1 (`# <title>`) in the text: returns its line
  * index and title, or null. Bash comments inside fenced preamble blocks
  * look exactly like H1s — the fence tracking is what makes generated

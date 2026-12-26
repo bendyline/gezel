@@ -325,14 +325,21 @@ const SOURCE_REPAIR_TOOLS: ReadonlySet<string> = new Set([
  * loose: `replace_in_file` answers "`find` string was not found" when the file
  * is present and only the anchor is missing, and treating that as absence
  * would send a whole-file rewrite at a file that just needed a better anchor.
+ *
+ * Only a failed read counts. A read that worked returns the file itself, and a
+ * file may well say "404" or "User not found".
  */
 const MISSING_TARGET_READ_TOOLS: ReadonlySet<string> = new Set(['read_file', 'read_files', 'stat']);
 const MISSING_TARGET_READ = /\bnot found\b|\bno such file\b|\b404\b/i;
 const MISSING_TARGET_EDIT = /\bfile does not exist\b|\bfile not found in workspace\b/i;
 export function isMissingRepairTargetOutput(toolName: string, output: string): boolean {
-  return MISSING_TARGET_READ_TOOLS.has(toolName)
-    ? MISSING_TARGET_READ.test(output)
-    : MISSING_TARGET_EDIT.test(output);
+  if (!MISSING_TARGET_READ_TOOLS.has(toolName)) return MISSING_TARGET_EDIT.test(output);
+  if (output.startsWith('ERROR:')) return MISSING_TARGET_READ.test(output);
+  // `read_files` reports each file on a line of its own: `ERROR <path> [code] …`.
+  return (
+    toolName === 'read_files' &&
+    (output.match(/^ERROR .*/gm) ?? []).some((line) => MISSING_TARGET_READ.test(line))
+  );
 }
 export function mutationOnlyRepairTools(
   tools: LocalChatCompletionTool[] | undefined,

@@ -15,7 +15,7 @@
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Store } from '../fs/store.js';
 import type { MemoryManager } from '../memory/manager.js';
 import { MockProvider } from '../providers/mock.js';
@@ -23,6 +23,7 @@ import { type RunningService, startService } from '../service.js';
 import { TaskManager } from '../tasks/manager.js';
 import { ChatEventBus } from './events.js';
 import { ChatManager } from './manager.js';
+import { turnCancelReasonOf } from './turn-cancel-marker.js';
 
 const noopMemory = {
   save: async () => {},
@@ -701,6 +702,88 @@ describe('ChatManager — fixed-function gezels', () => {
       /fixed-function/,
     );
   });
+
+  it('stops the tool on Stop and never writes over the message sent after it', async () => {
+    const gezel = await store.createGezel(makeWriteDocFf());
+    const session = await manager.ensureOrCreateSession({ gezelId: gezel.id });
+    let release!: () => void;
+    const slowRender = new Promise<string>((resolve) => {
+      release = () => resolve('late picture');
+    });
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const stopTool = vi.fn(async () => {});
+    const bridges = (manager as unknown as { fixedFunctionBridges: Map<string, unknown> })
+      .fixedFunctionBridges;
+    bridges.set(session.id, {
+      hasTool: () => true,
+      stop: stopTool,
+      callTool: (_name: string, _args: unknown, opts?: { signal?: AbortSignal }) => {
+        started();
+        return Promise.race([
+          slowRender,
+          new Promise((_, reject) =>
+            opts?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+          ),
+        ]);
+      },
+    });
+    const completed: string[] = [];
+    events.subscribe(session.id, (e) => {
+      if (e.type === 'complete') completed.push(e.message.content);
+    });
+
+    const first = manager.send(session.id, 'a slow picture').then(
+      () => 'finished',
+      (err) => turnCancelReasonOf(err),
+    );
+    await running;
+    await manager.cancelInflight(session.id, 'user-stop');
+    const second = await manager.send(session.id, 'a quick one');
+    release();
+
+    expect(await first).toBe('user-stop');
+    expect(stopTool).toHaveBeenCalledOnce();
+    expect(completed).toEqual([second.content]);
+    const disk = await store.getSession(gezel.id, session.id);
+    expect(disk?.messages.map((m) => m.synthetic ?? m.content)).toEqual(
+      expect.arrayContaining(['a slow picture', 'a quick one', second.content]),
+    );
+    expect(disk?.messages.some((m) => m.content.includes('late picture'))).toBe(false);
+  }, 30_000);
+
+  it('leaves a stopped bubble when nothing was sent after the stopped picture', async () => {
+    const gezel = await store.createGezel(makeWriteDocFf());
+    const session = await manager.ensureOrCreateSession({ gezelId: gezel.id });
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    (manager as unknown as { fixedFunctionBridges: Map<string, unknown> }).fixedFunctionBridges.set(
+      session.id,
+      {
+        hasTool: () => true,
+        stop: async () => {},
+        callTool: (_name: string, _args: unknown, opts?: { signal?: AbortSignal }) => {
+          started();
+          return new Promise((_, reject) =>
+            opts?.signal?.addEventListener('abort', () => reject(new Error('aborted'))),
+          );
+        },
+      },
+    );
+
+    const turn = manager.send(session.id, 'a slow picture').catch(() => {});
+    await running;
+    await manager.cancelInflight(session.id, 'user-stop');
+    await turn;
+
+    const disk = await store.getSession(gezel.id, session.id);
+    expect(disk?.messages.map((m) => m.synthetic ?? m.role)).toEqual(['user', 'turn-aborted']);
+    expect(disk?.messages[1]?.warnings).toHaveLength(1);
+  }, 30_000);
 
   it('persists an error assistant bubble when the configured tool is unknown', async () => {
     const gezel = await store.createGezel({

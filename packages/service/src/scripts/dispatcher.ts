@@ -193,6 +193,19 @@ function requireParam<T = unknown>(params: unknown, key: string): T {
   return v;
 }
 
+/**
+ * Why a read came back with nothing. A script store takes "not found" to mean
+ * it may start a fresh file, so a file that is there but would not open must
+ * never be reported that way.
+ */
+function noContentError(what: string, path: string, found: { kind: string }): Error {
+  return new Error(
+    found.kind === 'file'
+      ? `could not read ${what} ${path}: it exists but could not be opened`
+      : `${what} not found: ${path}`,
+  );
+}
+
 export function buildDispatcher(deps: DispatcherDeps): {
   handlers: Record<string, { capability: ScriptCapability | null; handler: DispatchHandler }>;
   dispatch: (ctx: DispatcherContext, method: string, params: unknown) => Promise<unknown>;
@@ -225,7 +238,13 @@ export function buildDispatcher(deps: DispatcherDeps): {
       handler: async (ctx, params) => {
         const path = requireParam<string>(params, 'path');
         const content = await store.readProjectWorkspaceFile(ctx.projectId, path);
-        if (content === null) throw new Error(`file not found: ${path}`);
+        if (content === null) {
+          throw noContentError(
+            'file',
+            path,
+            await store.statProjectWorkspacePath(ctx.projectId, path),
+          );
+        }
         return content;
       },
     },
@@ -308,7 +327,13 @@ export function buildDispatcher(deps: DispatcherDeps): {
           throw new Error(keptLocalRefusal(kept));
         }
         const content = await store.readProjectArtifact(ctx.projectId, path);
-        if (content === null) throw new Error(`artifact not found: ${path}`);
+        if (content === null) {
+          throw noContentError(
+            'artifact',
+            path,
+            await store.statProjectArtifactPath(ctx.projectId, path),
+          );
+        }
         if (kept.length > 0) await deps.keptLocal!.shown(ctx, kept);
         return content;
       },

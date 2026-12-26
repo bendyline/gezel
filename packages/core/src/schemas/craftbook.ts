@@ -1412,6 +1412,23 @@ export const CreateCraftbookRequestSchema = z.object({
 });
 export type CreateCraftbookRequest = z.infer<typeof CreateCraftbookRequestSchema>;
 
+/**
+ * Copy a plan into a new local one (`POST /api/craftbooks/:id/copy`). The
+ * service copies the saved plan itself. Do not rebuild a copy from its fields
+ * on the client: both screens did, and dropped its inputs, scripts and hooks.
+ */
+export const CopyCraftbookRequestSchema = z.object({
+  /** The copy's name; its id comes from it. */
+  name: z.string().min(1),
+  /** Replaces the original's description. */
+  description: z.string().min(1).optional(),
+  /** Which plan to copy, as for reading one. */
+  source: z.enum(['bundled', 'local', 'project']).optional(),
+  version: z.string().optional(),
+  projectId: z.string().optional(),
+});
+export type CopyCraftbookRequest = z.infer<typeof CopyCraftbookRequestSchema>;
+
 export const UpdateCraftbookRequestSchema = z.object({
   name: z.string().min(1).optional(),
   description: z.string().nullable().optional(),

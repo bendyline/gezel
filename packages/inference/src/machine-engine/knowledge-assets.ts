@@ -151,12 +151,18 @@ export function createKnowledgeAssetsBroker(
   const root = sharedKnowledgeRoot(env);
   const inventoryFile = root ? join(root, 'inventory.json') : null;
 
+  /** Throws when the inventory is there but would not open: both changes write it back whole. */
   const readInventory = async (): Promise<KnowledgeMachineInventory> => {
     if (!inventoryFile) return { version: 1, catalogs: [] };
+    let raw: string;
     try {
-      return KnowledgeMachineInventorySchema.parse(
-        JSON.parse(await readFile(inventoryFile, 'utf8')),
-      );
+      raw = await readFile(inventoryFile, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, catalogs: [] };
+      throw err;
+    }
+    try {
+      return KnowledgeMachineInventorySchema.parse(JSON.parse(raw));
     } catch {
       return { version: 1, catalogs: [] };
     }
@@ -558,8 +564,8 @@ export function createKnowledgeAssetsBroker(
       const target = sharedKnowledgeVersionDir(root, trusted);
       await assertKnowledgePathContained(root, target);
       const existed = Boolean(await stat(target).catch(() => null));
-      await rm(target, { recursive: true, force: true }).catch(() => {});
       const inventory = await readInventory();
+      await rm(target, { recursive: true, force: true }).catch(() => {});
       inventory.catalogs = inventory.catalogs.filter(
         (c) =>
           !(

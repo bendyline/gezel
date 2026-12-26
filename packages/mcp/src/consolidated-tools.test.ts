@@ -1654,6 +1654,55 @@ describe('consolidated MCP tools', () => {
     expect(text).toContain('NOT saved');
   });
 
+  // Creating again under a used name once replaced the first craftbook, so a
+  // model that meant to edit it needs the way to do that.
+  it('says which craftbook a new one was saved beside, and how to change that one', async () => {
+    handler = (url, method) => {
+      if (method === 'POST' && url.pathname === '/api/craftbooks/document') {
+        return {
+          craftbook: { id: 'weekly-notes-2', name: 'Weekly notes' },
+          format: 'json',
+          stepCount: 1,
+          gatedSteps: 0,
+          existingId: 'weekly-notes',
+        };
+      }
+      throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+    };
+    const result = await client.callTool({
+      name: 'craftbook_write',
+      arguments: { create: true, content: '{"name":"Weekly notes","steps":[]}', format: 'json' },
+    });
+    const text = (result.content as Array<{ text?: string }>)[0]?.text ?? '';
+    expect(text).toContain('Created craftbook "Weekly notes" (weekly-notes-2)');
+    expect(text).toContain('"weekly-notes" was already there and is unchanged');
+    expect(text).toContain('craftbook_write with craftbook: "weekly-notes"');
+  });
+
+  it('says what an exported craftbook no longer asks for or may do unasked', async () => {
+    handler = (url, method) => {
+      if (
+        method === 'POST' &&
+        url.pathname === '/api/projects/project-a/tasks/1/export-craftbook'
+      ) {
+        return {
+          craftbook: { id: 'heron-report', name: 'Heron report' },
+          droppedInputs: ['tone'],
+          clearedApprovals: ['builtin.shell'],
+        };
+      }
+      throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+    };
+    const result = await client.callTool({
+      name: 'export_task_craftbook',
+      arguments: { task: 'project-a/1' },
+    });
+    const text = (result.content as Array<{ text?: string }>)[0]?.text ?? '';
+    expect(text).toContain('id: heron-report');
+    expect(text).toContain('no longer asks for tone');
+    expect(text).toContain('asked again before it uses builtin.shell');
+  });
+
   // The task's embedded craftbook keeps its template's id, so models pass
   // both `task` and `craftbook`. `craftbook` used to win: every edit went to
   // the local template while the task ran its unchanged copy.

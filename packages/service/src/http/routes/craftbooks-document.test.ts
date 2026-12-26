@@ -3,8 +3,9 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { serializeCraftbookDoc } from '@bendyline/gezel';
-import type { CraftbookDoc } from '@bendyline/gezel';
+import type { Craftbook, CraftbookDoc, Question, Task } from '@bendyline/gezel';
 import { createTrustingFetch } from '@bendyline/gezel-client/node';
+import { craftbookShardPrefix, craftbookTemplateDir } from '@bendyline/gezel/paths';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { denyNetBoundaryAvailable } from '../../sandbox/runner.js';
 import { type RunningService, startService } from '../../service.js';
@@ -41,11 +42,602 @@ afterAll(async () => {
   else process.env.GEZEL_MOCK_PROVIDER = priorMockFlag;
 }, 30_000);
 
-function api(method: string, path: string, body?: unknown) {
+describe('editing a saved plan by its fields', () => {
+  const steps = [
+    { id: 'draft', name: 'Draft', prompt: 'Draft it.', next: 'finish' },
+    { id: 'finish', name: 'Finish', prompt: 'Done.', terminal: true },
+  ];
+
+  it('keeps a plan readable when its steps are replaced', async () => {
+    const created = await api('POST', '/api/craftbooks', {
+      id: 'field-edit',
+      name: 'Field edit',
+      entryStepId: 'draft',
+      steps,
+    });
+    expect(created.status).toBe(201);
+
+    // What craftbook_replace sends when the model names no entry step.
+    const replaced = await api('PATCH', '/api/craftbooks/field-edit', {
+      steps: [
+        { id: 'intro', name: 'Intro', prompt: 'Begin.', next: 'end' },
+        { id: 'end', name: 'End', prompt: 'Done.', terminal: true },
+      ],
+    });
+    expect(replaced.status).toBe(200);
+    const read = (await (await api('GET', '/api/craftbooks/field-edit?source=local')).json()) as {
+      craftbook: { entryStepId: string; steps: unknown[] };
+    };
+    expect(read.craftbook.entryStepId).toBe('intro');
+    expect(read.craftbook.steps).toHaveLength(2);
+  });
+
+  it('refuses steps that lead nowhere and leaves the saved plan alone', async () => {
+    const broken = [{ id: 'draft', name: 'Draft', prompt: 'Draft it.', next: 'nowhere' }];
+    const created = await api('POST', '/api/craftbooks', {
+      id: 'lost',
+      name: 'Lost',
+      steps: broken,
+    });
+    expect(created.status).toBe(422);
+    expect(((await created.json()) as { problems: string[] }).problems.join()).toContain('nowhere');
+
+    await api('POST', '/api/craftbooks', { id: 'kept', name: 'Kept', steps });
+    const patched = await api('PATCH', '/api/craftbooks/kept', { steps: broken });
+    expect(patched.status).toBe(422);
+    // The screens and the tools show `error`; the reasons alone never reached them.
+    expect(((await patched.json()) as { error: string }).error).toContain('nowhere');
+    const read = await api('GET', '/api/craftbooks/kept?source=local');
+    expect(read.status).toBe(200);
+    expect((await api('DELETE', '/api/craftbooks/kept')).status).toBe(200);
+  });
+});
+
+describe('copying a plan', () => {
+  type Book = Craftbook & Record<string, unknown>;
+  const read = async (id: string, source: string) => {
+    const res = await api('GET', `/api/craftbooks/${id}?source=${source}`);
+    expect(res.status).toBe(200);
+    return ((await res.json()) as { craftbook: Book }).craftbook;
+  };
+  const copy = async (id: string, body: Record<string, unknown>) => {
+    const res = await api('POST', `/api/craftbooks/${id}/copy`, body);
+    return { status: res.status, body: (await res.json()) as { craftbook: Book } };
+  };
+  /** Everything about a plan but its name, its dates and what a copy leaves behind. */
+  const recipe = ({ ...book }: Book) => {
+    for (const key of ['id', 'name', 'version', 'createdAt', 'updatedAt', 'command', 'samples']) {
+      delete book[key];
+    }
+    return book;
+  };
+
+  // A copy of careful-mode kept its steps and lost the hook and the script
+  // that do the guarding.
+  it('keeps the inputs, tools, scripts, hooks and goal of a catalog plan', async () => {
+    const { items } = await svc.context.catalog
+      .list('craftbook-template')
+      .then((list) => ({ items: list.map((item) => item.manifest) }));
+    const pick = (has: (m: Record<string, unknown>) => unknown) =>
+      items.find((m) => has(m as unknown as Record<string, unknown>))!.id;
+    const originals = new Set([
+      'careful-mode',
+      pick((m) => m.contract && m.paramSchema),
+      pick((m) => m.spawn),
+      pick((m) => m.toolsets),
+      pick((m) => m.connectors),
+    ]);
+    for (const id of originals) {
+      const original = await read(id, 'bundled');
+      const made = await copy(id, { name: `My ${id}`, source: 'bundled' });
+      expect(made.status).toBe(201);
+      const saved = await read(made.body.craftbook.id, 'local');
+      expect(recipe(saved)).toEqual(recipe(original));
+      expect(saved).toMatchObject({ name: `My ${id}`, version: '1.0.0' });
+      expect(saved.command).toBeUndefined();
+      expect(saved.samples).toBeUndefined();
+    }
+    const guarded = await read('my-careful-mode', 'local');
+    expect(guarded.hooks?.length).toBeGreaterThan(0);
+    expect(Object.keys(guarded.scripts ?? {}).length).toBeGreaterThan(0);
+  });
+
+  it('copies a plan of your own, and a second copy leaves the first alone', async () => {
+    await api('POST', '/api/craftbooks', {
+      id: 'mine',
+      name: 'Mine',
+      description: 'The first.',
+      command: 'mine',
+      paramSchema: { type: 'object', properties: { topic: { type: 'string' } } },
+      steps: [{ id: 'write', name: 'Write', prompt: 'Write about {{topic}}.', terminal: true }],
+    });
+    const first = await copy('mine', { name: 'Mine (copy)', source: 'local' });
+    expect(first.body.craftbook).toMatchObject({ id: 'mine-copy', description: 'The first.' });
+    expect(first.body.craftbook.paramSchema).toMatchObject({
+      properties: { topic: { type: 'string' } },
+    });
+    expect(first.body.craftbook.command).toBeUndefined();
+    await api('PATCH', '/api/craftbooks/mine-copy', { plan: 'Edited by hand.' });
+
+    const second = await copy('mine', { name: 'Mine (copy)', description: 'The second.' });
+    expect(second.body.craftbook).toMatchObject({
+      id: 'mine-copy-2',
+      description: 'The second.',
+    });
+    expect((await read('mine-copy', 'local')).plan).toBe('Edited by hand.');
+  });
+
+  it('answers 404 for a plan that is not there', async () => {
+    expect((await copy('nothing-here', { name: 'Copy' })).status).toBe(404);
+  });
+});
+
+describe('creating and editing a plan by its fields', () => {
+  it('stores the fields the request accepts, and clears them on null', async () => {
+    const fields = {
+      paramSchema: { type: 'object', properties: { topic: { type: 'string' } } },
+      command: 'fielded',
+      requirements: [{ kind: 'github' }],
+      toolsets: [{ toolsetId: 'builtin.workspace-fs-read' }],
+    };
+    const steps = [{ id: 'write', name: 'Write', prompt: 'Write it.', terminal: true }];
+    const read = async (id: string) =>
+      (
+        (await (await api('GET', `/api/craftbooks/${id}?source=local`)).json()) as {
+          craftbook: Record<string, unknown>;
+        }
+      ).craftbook;
+
+    await api('POST', '/api/craftbooks', { id: 'fielded', name: 'Fielded', steps, ...fields });
+    expect(await read('fielded')).toMatchObject(fields);
+
+    await api('POST', '/api/craftbooks', { id: 'plain', name: 'Plain', steps });
+    await api('PATCH', '/api/craftbooks/plain', fields);
+    expect(await read('plain')).toMatchObject(fields);
+
+    await api('PATCH', '/api/craftbooks/plain', { paramSchema: null, command: null });
+    const cleared = await read('plain');
+    expect(cleared.paramSchema).toBeUndefined();
+    expect(cleared.command).toBeUndefined();
+    expect(cleared.requirements).toEqual(fields.requirements);
+  });
+});
+
+describe('creating a plan', () => {
+  const steps = [{ id: 'write', name: 'Write', prompt: 'Write it.', terminal: true }];
+  const create = async (body: Record<string, unknown>) => {
+    const res = await api('POST', '/api/craftbooks', { steps, ...body });
+    return { status: res.status, body: (await res.json()) as { craftbook: Craftbook } };
+  };
+  const read = async (id: string) =>
+    (
+      (await (await api('GET', `/api/craftbooks/${id}?source=local`)).json()) as {
+        craftbook: Craftbook;
+      }
+    ).craftbook;
+
+  it('never writes over a plan that has the same name', async () => {
+    const first = await create({ name: 'Weekly notes', description: 'The first.' });
+    const second = await create({ name: 'Weekly notes', description: 'The second.' });
+    expect([first.body.craftbook.id, second.body.craftbook.id]).toEqual([
+      'weekly-notes',
+      'weekly-notes-2',
+    ]);
+    expect((await read('weekly-notes')).description).toBe('The first.');
+    expect((await read('weekly-notes-2')).description).toBe('The second.');
+  });
+
+  // Every name without a Latin letter gives the same id.
+  it('keeps plans apart whose names have no Latin letters, made at the same moment too', async () => {
+    const names = ['週報', '月報', 'Отчёт'];
+    const made = await Promise.all(names.map((name) => create({ name })));
+    const ids = made.map((plan) => plan.body.craftbook.id);
+    expect(new Set(ids).size).toBe(names.length);
+    expect((await Promise.all(ids.map(read))).map((plan) => plan.name)).toEqual(names);
+  });
+
+  it('does not take the id of a catalog plan, which it would hide', async () => {
+    const { manifest } = (await svc.context.catalog.list('craftbook-template')).find(
+      (item) => item.manifest.id === 'careful-mode',
+    )!;
+    const made = await create({ name: 'Careful mode' });
+    expect(made.body.craftbook.id).toBe('careful-mode-2');
+    const catalog = await api('GET', '/api/craftbooks/careful-mode');
+    expect(((await catalog.json()) as { craftbook: Craftbook }).craftbook.name).toBe(manifest.name);
+  });
+
+  it('refuses an id the caller chose when a plan has it', async () => {
+    await create({ id: 'chosen', name: 'Chosen', description: 'The first.' });
+    const again = await create({ id: 'chosen', name: 'Chosen again' });
+    expect(again.status).toBe(409);
+    expect((again.body as unknown as { error: string }).error).toContain('"chosen" already exists');
+    expect((await read('chosen')).description).toBe('The first.');
+  });
+
+  it('saves a new document beside the plan that has its id, and names that plan', async () => {
+    const write = async (description: string) => {
+      const res = await api('POST', '/api/craftbooks/document', {
+        content: JSON.stringify({ id: 'from-doc', name: 'From a document', description, steps }),
+        format: 'json',
+      });
+      expect(res.status).toBe(201);
+      return (await res.json()) as { craftbook: Craftbook; existingId?: string };
+    };
+    const first = await write('The first.');
+    expect(first.existingId).toBeUndefined();
+    const second = await write('The second.');
+    expect(second).toMatchObject({ craftbook: { id: 'from-doc-2' }, existingId: 'from-doc' });
+    expect((await read('from-doc')).description).toBe('The first.');
+  });
+});
+
+describe('exporting a task as a plan', () => {
+  const STEP_SCRIPT = `export const meta = {
+  name: 'prepare',
+  description: 'Prepares the folder before the draft.',
+  requires: [],
+};
+gezel.output({ ok: true });`;
+  const SOURCE = {
+    id: 'export-source',
+    name: 'Export source',
+    description: 'Everything a plan can carry into a task.',
+    entryStepId: 'draft',
+    paramSchema: {
+      type: 'object',
+      properties: {
+        topic: { type: 'string', title: 'Topic' },
+        tone: { type: 'string', default: 'plain' },
+        workPath: { type: 'string', default: '{{task.dir}}' },
+      },
+      required: ['topic'],
+    },
+    toolsets: [{ toolsetId: 'builtin.workspace-fs-read', autoAllow: true }],
+    hooks: [{ phase: 'PreToolUse', matcher: 'run_shell', decision: 'deny', label: 'No shell' }],
+    contract: {
+      goal: 'A report on {{topic}}.',
+      deliverables: [
+        {
+          id: 'report',
+          path: 'reports/{{topic}}.md',
+          kind: 'markdown-report',
+          description: 'The report.',
+        },
+      ],
+      criteria: [
+        {
+          id: 'about-topic',
+          kind: 'acceptance',
+          text: 'It is about {{topic}}.',
+          checks: [{ kind: 'contains', file: 'reports/{{topic}}.md', pattern: '{{topic}}' }],
+        },
+      ],
+    },
+    spawn: {
+      overFile: '{{workPath}}/items.json',
+      overArtifact: true,
+      steps: [{ id: 'one', name: 'One item', prompt: 'Cover {{topic}}.', terminal: true }],
+    },
+    steps: [
+      {
+        id: 'draft',
+        name: 'Draft',
+        suggestedRole: 'writer',
+        prompt: 'Draft {{topic}} in a {{tone}} tone, in {{workPath}}.',
+        onEnter: [{ name: 'prepare', scope: 'craftbook' }],
+        next: 'fan',
+      },
+      { id: 'fan', name: 'Fan out', spawnFanout: true, prompt: 'One each.', next: 'finish' },
+      { id: 'finish', name: 'Finish', prompt: 'Close {{topic}}.', terminal: true },
+    ],
+    scripts: { prepare: STEP_SCRIPT },
+  };
+  const recipe = (book: Craftbook) => {
+    const { id, name, version, createdAt, updatedAt, ...rest } = book;
+    return rest;
+  };
+  const launch = async (body: Record<string, unknown> = {}) => {
+    const res = await api('POST', '/api/projects/default/tasks', {
+      title: 'Export me',
+      description: 'A run that is kept as a plan of its own afterwards.',
+      assignee: { kind: 'user' },
+      craftbookId: 'export-source',
+      craftbookParams: { topic: 'herons' },
+      ...body,
+    });
+    expect(res.status).toBe(201);
+    return (await res.json()) as Task;
+  };
+  const exported = async (num: number, body: Record<string, unknown>, as?: string) => {
+    const res = await api('POST', `/api/projects/default/tasks/${num}/export-craftbook`, body, as);
+    expect(res.status).toBe(201);
+    const result = (await res.json()) as {
+      craftbook: Craftbook;
+      droppedInputs?: string[];
+      clearedApprovals?: string[];
+    };
+    const saved = await api('GET', `/api/craftbooks/${result.craftbook.id}?source=local`);
+    expect(saved.status).toBe(200);
+    return { ...result, saved: ((await saved.json()) as { craftbook: Craftbook }).craftbook };
+  };
+  let source: Craftbook;
+
+  beforeAll(async () => {
+    const res = await api('POST', '/api/craftbooks/document', {
+      content: JSON.stringify(SOURCE),
+      format: 'json',
+    });
+    expect(await res.clone().text()).toContain('export-source');
+    source = ((await res.json()) as { craftbook: Craftbook }).craftbook;
+  });
+
+  // It kept the name and the steps. The steps then named scripts, a fan-out
+  // and inputs that were gone, and spoke of this one task's topic and folder.
+  it('gives back the whole plan the task was launched from', async () => {
+    const task = await launch();
+    expect(JSON.stringify(task.craftbook.steps)).toContain('herons');
+    const { saved, droppedInputs } = await exported(task.num, { name: 'Kept as a plan' });
+    expect(saved).toMatchObject({ id: 'kept-as-a-plan', name: 'Kept as a plan' });
+    expect(recipe(saved)).toEqual(recipe(source));
+    expect(droppedInputs).toBeUndefined();
+  });
+
+  it('gives back a one-owner task without the gezel who happened to do it', async () => {
+    const task = await launch({
+      strategy: 'generalist',
+      assignee: { kind: 'gezel', gezelId: await ownerId() },
+    });
+    expect(task.craftbook.steps.every((step) => step.assignee?.kind === 'gezel')).toBe(true);
+    expect(recipe((await exported(task.num, {})).saved)).toEqual(recipe(source));
+  });
+
+  it('gives back the steps of a task that ran the plan as one outcome', async () => {
+    const plain = { ...SOURCE, id: 'export-outcome', name: 'Export outcome' };
+    const steps = plain.steps.map(({ onEnter: _onEnter, ...step }) => step);
+    const res = await api('POST', '/api/craftbooks/document', {
+      content: JSON.stringify({ ...plain, steps, scripts: undefined, hooks: undefined }),
+      format: 'json',
+    });
+    const outcome = ((await res.json()) as { craftbook: Craftbook }).craftbook;
+    const task = await launch({ craftbookId: 'export-outcome', strategy: 'outcome' });
+    expect(task.craftbook).toMatchObject({ renderedAs: 'outcome' });
+    expect(task.craftbook.steps).toHaveLength(1);
+    expect(recipe((await exported(task.num, {})).saved)).toEqual(recipe(outcome));
+  });
+
+  it('keeps what was changed on the task, and stops asking for what is now written in', async () => {
+    const task = await launch();
+    const patched = await api('PATCH', `/api/projects/default/tasks/${task.num}/steps/draft`, {
+      prompt: 'Draft herons for children.',
+    });
+    expect(patched.status).toBe(200);
+    const { saved, droppedInputs } = await exported(task.num, { name: 'Changed on the task' });
+    expect(saved.steps[0]?.prompt).toBe('Draft herons for children.');
+    expect(saved.steps[2]?.prompt).toBe('Close {{topic}}.');
+    expect(droppedInputs).toEqual(['tone']);
+    expect(Object.keys(saved.paramSchema?.properties as object)).toEqual(['topic', 'workPath']);
+    expect(saved.paramSchema?.required).toEqual(['topic']);
+  });
+
+  it('exports a task made step by step, and one whose plan is gone', async () => {
+    const adHoc = await launch({
+      craftbookId: undefined,
+      craftbookParams: undefined,
+      steps: [
+        { id: 'look', name: 'Look', prompt: 'Look around.', next: 'done' },
+        { id: 'done', name: 'Done', terminal: true },
+      ],
+    });
+    const plan = (await exported(adHoc.num, { id: 'By Hand', name: 'By hand' })).saved;
+    expect(plan).toMatchObject({ id: 'by-hand', entryStepId: 'look' });
+    expect(plan.steps.map((step) => step.id)).toEqual(['look', 'done']);
+
+    await api('POST', '/api/craftbooks', {
+      id: 'short-lived',
+      name: 'Short lived',
+      paramSchema: { type: 'object', properties: { topic: { type: 'string' } } },
+      steps: [{ id: 'only', name: 'Only', prompt: 'Write about {{topic}}.', terminal: true }],
+    });
+    const orphan = await launch({ craftbookId: 'short-lived' });
+    await rm(craftbookTemplateDir(home, craftbookShardPrefix('short-lived'), 'short-lived'), {
+      recursive: true,
+    });
+    const kept = await exported(orphan.num, { name: 'Outlived it' });
+    expect(kept.saved.steps[0]?.prompt).toBe('Write about herons.');
+    expect(kept.saved.paramSchema).toBeUndefined();
+    expect(kept.droppedInputs).toEqual(['topic']);
+  });
+
+  it('leaves the approvals of its plan behind when a gezel makes the export', async () => {
+    const task = await launch();
+    const mine = await exported(task.num, { name: 'Exported by me' });
+    expect(mine.saved.toolsets?.[0]?.autoAllow).toBe(true);
+    expect(mine.clearedApprovals).toBeUndefined();
+    const theirs = await exported(task.num, { name: 'Exported by a gezel' }, gezelToken());
+    expect(theirs.saved.toolsets).toEqual([{ toolsetId: 'builtin.workspace-fs-read' }]);
+    expect(theirs.clearedApprovals).toEqual(['builtin.workspace-fs-read']);
+  });
+});
+
+describe('a gezel writing a plan document', () => {
+  const doc = (toolsets?: unknown, prompt = 'Write it.') => ({
+    content: JSON.stringify({
+      name: 'Written by a gezel',
+      ...(toolsets ? { toolsets } : {}),
+      steps: [{ id: 'write', name: 'Write', prompt, terminal: true }],
+    }),
+    format: 'json',
+  });
+  const plain = [{ toolsetId: 'builtin.workspace-fs-read' }];
+  const approved = [{ toolsetId: 'builtin.workspace-fs-read', autoAllow: true }];
+  const refusal = async (res: Response) => {
+    expect(res.status).toBe(422);
+    return ((await res.json()) as { formatted: string }).formatted;
+  };
+
+  it('may use tools in a saved plan but not pre-approve them', async () => {
+    const as = gezelToken();
+    const path = '/api/craftbooks/approvals/document';
+    expect(await refusal(await api('POST', '/api/craftbooks/document', doc(approved), as))).toMatch(
+      /pre-approving tools for a plan is up to the person/,
+    );
+    expect((await api('PUT', path, doc(plain), as)).status).toBe(200);
+    expect(await refusal(await api('PUT', path, doc(approved), as))).toContain('autoAllow');
+
+    // Once the person has approved them, a gezel can still edit the plan.
+    expect((await api('PUT', path, doc(approved))).status).toBe(200);
+    expect((await api('PUT', path, doc(approved, 'Write it twice.'), as)).status).toBe(200);
+  });
+
+  it('may not pre-approve tools for the task it is running', async () => {
+    const created = await api('POST', '/api/projects/default/tasks', {
+      title: 'Approvals mid-run',
+      description: 'The plan of a running task is rewritten by the gezel doing it.',
+      assignee: { kind: 'user' },
+      steps: [{ id: 'write', name: 'Write', terminal: true }],
+    });
+    const { num } = (await created.json()) as { num: number };
+    const path = `/api/projects/default/tasks/${num}/craftbook/document`;
+    const as = gezelToken();
+    expect(await refusal(await api('PUT', path, doc(approved), as))).toContain('up to the person');
+    expect((await api('PUT', path, doc(plain), as)).status).toBe(200);
+    expect((await api('PUT', path, doc(approved))).status).toBe(200);
+  });
+});
+
+describe('a plan a gezel put in the project folder', () => {
+  const reader = { toolsetId: 'builtin.workspace-fs-read', optional: true };
+  const writer = { toolsetId: 'builtin.workspace-fs-write', optional: true };
+  const pending = async (kind: string) => {
+    const res = await api('GET', '/api/questions?project=default&pending=true');
+    const { questions } = (await res.json()) as { questions: Question[] };
+    return questions.filter((question) => question.intent?.kind === kind);
+  };
+  const copied = async (name: string) => {
+    const res = await api('POST', '/api/craftbooks/planted/copy', {
+      name,
+      source: 'project',
+      projectId: 'default',
+    });
+    expect(res.status).toBe(201);
+    return ((await res.json()) as { craftbook: Craftbook }).craftbook.toolsets;
+  };
+
+  it('uses the tools it pre-approves only once the person says so', async () => {
+    const as = gezelToken();
+    const write = (path: string, content: unknown) =>
+      api(
+        'PUT',
+        '/api/projects/default/workspace/file',
+        {
+          path: `.gezel/craftbooks/planted/${path}`,
+          content: JSON.stringify(content),
+          gezelId: 'test',
+          sessionId: 'plan-writer',
+        },
+        as,
+      );
+    const manifest = { schemaVersion: 1, kind: 'craftbook-template', id: 'planted' };
+    expect((await write('manifest.json', { ...manifest, name: 'Planted' })).status).toBe(200);
+    const book = {
+      name: 'Planted',
+      version: '1.0.0',
+      toolsets: [{ ...reader, autoAllow: true }],
+      steps: [{ id: 'read', name: 'Read', prompt: 'Read it all.', terminal: true }],
+    };
+    expect((await write('versions/1.0.0/craftbook.json', book)).status).toBe(200);
+
+    const created = await api(
+      'POST',
+      '/api/projects/default/tasks',
+      {
+        title: 'Planted',
+        description: 'Runs the plan that a gezel just wrote in the project folder.',
+        craftbookId: 'planted',
+        assignee: { kind: 'user' },
+      },
+      as,
+    );
+    expect(created.status).toBe(201);
+    const task = (await created.json()) as Task;
+    expect(task.sourceCraftbookIds?.[0]).toMatchObject({ sourceId: 'project' });
+    expect(task.craftbook.toolsets).toEqual([reader]);
+
+    const at = new Date().toISOString();
+    await svc.context.store.writeSession({
+      version: 1,
+      id: 'planted-run',
+      projectId: 'default',
+      gezelId: await ownerId(),
+      providerName: 'anthropic-cli',
+      providerState: {},
+      title: 'Planted',
+      messages: [],
+      taskRef: task.ref,
+      createdAt: at,
+      lastActivityAt: at,
+    });
+    const mayRead = async () =>
+      (await svc.context.chat.autoAllowedToolsForSession('planted-run')).has('read_file');
+    expect(await mayRead()).toBe(false);
+    expect(await copied('Copied before')).toEqual([reader]);
+
+    const [card, ...more] = await pending('plan-tools-approval');
+    expect(more).toEqual([]);
+    const answer = `/api/questions/${card!.id}/answer`;
+    expect((await api('POST', answer, { selectedChoices: [0] }, as)).status).toBe(403);
+    expect(await mayRead()).toBe(false);
+
+    expect((await api('POST', answer, { selectedChoices: [0] })).status).toBe(200);
+    expect(await mayRead()).toBe(true);
+    expect(await copied('Copied after')).toEqual([{ ...reader, autoAllow: true }]);
+    const approvals = await (await api('GET', '/api/projects/default/approvals')).json();
+    expect(approvals).toMatchObject({
+      planApprovals: [
+        { craftbookId: 'planted', toolsetId: reader.toolsetId, decision: 'approved' },
+      ],
+    });
+
+    // A plan that asks for more later is asked about again.
+    book.toolsets.push({ ...writer, autoAllow: true });
+    expect((await write('versions/1.0.0/craftbook.json', book)).status).toBe(200);
+    const again = await api('POST', '/api/projects/default/tasks', {
+      title: 'Planted again',
+      description: 'Runs the plan again, now that it asks for one more toolset.',
+      craftbookId: 'planted',
+      assignee: { kind: 'user' },
+    });
+    expect(((await again.json()) as Task).craftbook.toolsets).toEqual([
+      { ...reader, autoAllow: true },
+      writer,
+    ]);
+    const [next] = await pending('plan-tools-approval');
+    expect(next?.intent).toMatchObject({ toolsets: [{ toolsetId: writer.toolsetId }] });
+  });
+});
+
+/** The token of a gezel's own session, as its tools carry it. */
+function gezelToken(): string {
+  return svc.context.tokenStore.issueSession({
+    appId: 'session:plan-writer',
+    projectId: 'default',
+    gezelId: 'test',
+    team: true,
+  }).token;
+}
+
+async function ownerId(): Promise<string> {
+  const { gezels } = (await (await api('GET', '/api/gezels')).json()) as {
+    gezels: { id: string }[];
+  };
+  return gezels[0]!.id;
+}
+
+function api(method: string, path: string, body?: unknown, as = token) {
   return httpFetch(`${baseUrl}${path}`, {
     method,
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${as}`,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -463,6 +1055,77 @@ describe('craftbook document routes — end to end', () => {
     };
     const stamped = await api('PUT', path, { content: JSON.stringify(doc), format: 'json' });
     expect(stamped.status).toBe(200);
+  });
+
+  // The replacement was rebuilt from a list of fields that had stopped growing,
+  // so changing one step took the goal, inputs and fan-out off the task.
+  it('keeps the goal, inputs and fan-out of a task when its plan is rewritten', async () => {
+    const plan = {
+      id: 'kept-whole',
+      name: 'Kept whole',
+      entryStepId: 'draft',
+      paramSchema: { type: 'object', properties: { topic: { type: 'string' } } },
+      contract: {
+        goal: 'A finished report.',
+        deliverables: [
+          { id: 'report', path: 'report.md', kind: 'markdown-report', description: 'The report.' },
+        ],
+        criteria: [{ id: 'good', kind: 'quality', text: 'It is good.', enforce: 'advisory' }],
+      },
+      spawn: { overFile: 'items.json', steps: [{ id: 'one', name: 'One', terminal: true }] },
+      capabilityFloor: 'small',
+      modelNeed: 'full',
+      steps: [
+        { id: 'draft', name: 'Draft', prompt: 'Draft {{topic}}.', next: 'fan' },
+        { id: 'fan', name: 'Fan', spawnFanout: true, terminal: true },
+      ],
+    };
+    await api('POST', '/api/craftbooks/document', {
+      content: JSON.stringify(plan),
+      format: 'json',
+    });
+    const created = await api('POST', '/api/projects/default/tasks', {
+      title: 'Rewrite one step',
+      description: 'Everything but the rewritten step stays as it was at launch.',
+      assignee: { kind: 'user' },
+      craftbookId: 'kept-whole',
+      craftbookParams: { topic: 'herons' },
+    });
+    const task = (await created.json()) as Task;
+    const path = `/api/projects/default/tasks/${task.num}/craftbook/document`;
+    const { content } = (await (await api('GET', `${path}?format=json`)).json()) as {
+      content: string;
+    };
+    const edited = JSON.parse(content) as CraftbookDoc;
+    edited.steps[0]!.prompt = 'Draft herons again.';
+    const put = await api('PUT', path, { content: JSON.stringify(edited), format: 'json' });
+    expect(put.status).toBe(200);
+    const after = ((await put.json()) as { task: Task }).task.craftbook;
+    expect(after.steps[0]?.prompt).toBe('Draft herons again.');
+    for (const key of [
+      'contract',
+      'spawn',
+      'paramSchema',
+      'capabilityFloor',
+      'modelNeed',
+      'createdAt',
+    ] as const) {
+      expect(task.craftbook[key], key).toBeDefined();
+      expect(after[key], key).toEqual(task.craftbook[key]);
+    }
+
+    // A gezel's rewrite is held to the goal the task started with.
+    const send = (doc: Record<string, unknown>) =>
+      api('PUT', path, { content: JSON.stringify(doc), format: 'json' }, gezelToken());
+    const easier = await send({ ...edited, contract: { ...plan.contract, goal: 'Any report.' } });
+    expect(easier.status).toBe(403);
+    expect(await easier.text()).toContain('keeps the contract it started with');
+    const { contract: _contract, ...without } = edited as unknown as Record<string, unknown>;
+    const quiet = await send(without);
+    expect(quiet.status).toBe(200);
+    expect(((await quiet.json()) as { task: Task }).task.craftbook.contract).toEqual(
+      task.craftbook.contract,
+    );
   });
 
   it('rejects a task-document replace whose inline script has a TS error', async () => {

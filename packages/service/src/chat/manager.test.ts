@@ -1125,6 +1125,33 @@ describe('ChatManager — send + persistence', () => {
     expect(aborted.content).toBe('Partial answer the user already saw');
   }, 20_000);
 
+  it('picks the same agent conversation back up after a stopped or failed first message', async () => {
+    const stopped = await manager.createSession({ gezelId: 'ada' });
+    mock.scriptStreamThenHang('Looking at the files');
+    const pending = manager.send(stopped.id, 'sort out these files').catch(() => {});
+    await vi.waitFor(() => expect(mock.calls.some((c) => c.kind === 'send')).toBe(true), {
+      timeout: 5000,
+      interval: 10,
+    });
+    await manager.cancelInflight(stopped.id);
+    await pending;
+
+    const failed = await manager.createSession({ gezelId: 'ada' });
+    mock.scriptSendFailure('the agent crashed');
+    await manager.send(failed.id, 'and these').catch(() => {});
+
+    for (const { id } of [stopped, failed]) {
+      const saved = (await store.getSession('ada', id))!.providerState.copilotSessionId;
+      expect(saved).toBeTruthy();
+      await manager.reset(id);
+      mock.script('Carrying on.');
+      await manager.send(id, 'continue');
+      expect(mock.calls.filter((c) => c.kind === 'resume').at(-1)).toMatchObject({
+        sessionId: saved,
+      });
+    }
+  }, 20_000);
+
   it('names what stopped the turn on the aborted bubble', async () => {
     // The old copy was the provider's: `[Mac AI] turn cancelled by
     // caller`. It blamed the engine, which had done nothing wrong, and
@@ -2511,7 +2538,8 @@ describe('ChatManager — inflight visibility + cancel', () => {
     let parkedRan = false;
     const internals = manager as unknown as {
       inflight: Map<string, { userText: string; startedAt: number }>;
-      afterSessionIdle: Map<string, Array<() => void>>;
+      afterSessionIdle: Map<string, unknown>;
+      runAfterSessionIdle(id: string, run: () => void, discard?: () => void): void;
       engineRouterCache: typeof engineRouter | null;
     };
     internals.engineRouterCache = engineRouter;
@@ -2523,11 +2551,20 @@ describe('ChatManager — inflight visibility + cancel', () => {
     // Queued behind the seeded in-flight turn through the real send path.
     const queued = manager.send(session.id, 'run this next').catch(queuedReject);
     expect(manager.listQueued()).toHaveLength(1);
-    internals.afterSessionIdle.set(session.id, [
+    let discarded = false;
+    internals.runAfterSessionIdle(
+      session.id,
       () => {
         parkedRan = true;
       },
-    ]);
+      () => {
+        discarded = true;
+      },
+    );
+    // Housekeeping has callers waiting on it, so a stop runs it, never drops it.
+    const housekeeping = new Promise<string>((resolve) =>
+      internals.runAfterSessionIdle(session.id, () => resolve('done')),
+    );
 
     const result = await manager.emergencyStop();
 
@@ -2546,7 +2583,57 @@ describe('ChatManager — inflight visibility + cancel', () => {
     );
     expect(turnCancelReasonOf(queuedReject.mock.calls[0]?.[0])).toBe('emergency-stop');
     expect(parkedRan).toBe(false);
+    expect(discarded).toBe(true);
+    await expect(housekeeping).resolves.toBe('done');
     expect(engineRouter.shutdown).toHaveBeenCalledOnce();
+  });
+
+  it('emergencyStop lets a permission answer finish the toolset reset it waits for', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    mock.scriptStreamThenHang('asking for permission');
+    const turn = manager.send(session.id, 'write the file').catch(() => {});
+    await vi.waitFor(() => expect(mock.calls.some((c) => c.kind === 'send')).toBe(true), {
+      timeout: 5000,
+      interval: 10,
+    });
+    const reset = manager.resetProjectToolsets(session.projectId, session.id);
+
+    await manager.emergencyStop();
+
+    await expect(
+      Promise.race([
+        reset.then(() => 'finished'),
+        new Promise((resolve) => setTimeout(() => resolve('still waiting'), 3000)),
+      ]),
+    ).resolves.toBe('finished');
+    await turn;
+  });
+
+  it('reset hands a queued message a fresh session, not the one it is closing', async () => {
+    const session = await manager.createSession({ gezelId: 'ada' });
+    mock.script('first', 'NONE');
+    await manager.send(session.id, 'hello');
+    const states = (
+      manager as unknown as {
+        states: Map<string, { session: { disconnect(): Promise<void> } | null }>;
+      }
+    ).states;
+    const state = states.get(session.id)!;
+    let closed!: () => void;
+    const closing = new Promise<void>((resolve) => {
+      closed = resolve;
+    });
+    vi.spyOn(state.session!, 'disconnect').mockReturnValue(closing);
+
+    const reset = manager.reset(session.id);
+    expect(state.session).toBeNull();
+    mock.script('second', 'NONE');
+    await expect(manager.send(session.id, 'and then?')).resolves.toMatchObject({
+      content: 'second',
+    });
+    closed();
+    await reset;
+    expect(states.get(session.id)?.session).toBeTruthy();
   });
 
   it('beginShutdown cancels live turns, drops parked handoffs, and rejects new sends', async () => {
@@ -2554,14 +2641,13 @@ describe('ChatManager — inflight visibility + cancel', () => {
     let parkedRan = false;
     const internals = manager as unknown as {
       inflight: Map<string, { userText: string; startedAt: number }>;
-      afterSessionIdle: Map<string, Array<() => void>>;
+      afterSessionIdle: Map<string, unknown>;
+      runAfterSessionIdle(id: string, run: () => void): void;
     };
     internals.inflight.set(session.id, { userText: 'still running', startedAt: Date.now() });
-    internals.afterSessionIdle.set(session.id, [
-      () => {
-        parkedRan = true;
-      },
-    ]);
+    internals.runAfterSessionIdle(session.id, () => {
+      parkedRan = true;
+    });
 
     await manager.beginShutdown();
 
@@ -3244,9 +3330,9 @@ describe('ChatManager — messageGezel (cross-gezel messaging)', () => {
           projectId: string;
         },
         idleTimeoutMs: number,
-      ): void;
+      ): { deliver(reply: ChatMessage): void };
     };
-    internals.attachReplyListener(
+    const listener = internals.attachReplyListener(
       {
         targetSessionId: mayaSession.id,
         fromSessionId: adaSession.id,
@@ -3272,10 +3358,7 @@ describe('ChatManager — messageGezel (cross-gezel messaging)', () => {
 
     // Completion cancels the re-armed idle timer. Empty content exercises the
     // tool-only completion path without scheduling a reply turn for Ada.
-    events.publish(
-      { sessionId: mayaSession.id, gezelId: 'maya', projectId: 'default' },
-      { type: 'complete', message: { role: 'assistant', content: '', at: 'now' } },
-    );
+    listener.deliver({ role: 'assistant', content: '', at: 'now' });
     await new Promise((resolve) => setTimeout(resolve, 150));
     expect(warnings).toEqual([]);
   });
@@ -3320,6 +3403,127 @@ describe('ChatManager — messageGezel (cross-gezel messaging)', () => {
     expect(contentFreeForward).toBeUndefined();
   });
 
+  it('relays the answer to the handoff, not the one the target was already writing', async () => {
+    await store.createGezel({ name: 'Maya', role: 'Developer' });
+    const adaSession = await manager.createSession({ gezelId: 'ada' });
+    const mayaSession = await manager.createSession({ gezelId: 'maya' });
+    const answeringThePerson = mock.scriptStreamThenStall('The invoice total is 40 euros.');
+    const personTurn = manager.send(mayaSession.id, 'What is the invoice total?');
+    await vi.waitFor(() => expect(mock.calls.some((c) => c.kind === 'send')).toBe(true), {
+      timeout: 5000,
+      interval: 10,
+    });
+    mock.script('The outline is written.', 'NONE', 'Thanks, Maya.', 'NONE');
+
+    const accepted = await manager.messageGezel({
+      fromGezelId: 'ada',
+      fromSessionId: adaSession.id,
+      toGezelIdOrName: 'maya',
+      text: 'Write the outline.',
+    });
+    expect(accepted.sessionId).toBe(mayaSession.id);
+    answeringThePerson.release();
+    await personTurn;
+
+    const relayed = async () =>
+      (await store.getSession('ada', adaSession.id))?.messages.filter(
+        (m) => m.role === 'user' && m.from?.gezelId === 'maya',
+      ) ?? [];
+    await waitForCondition(async () => (await relayed()).length > 0);
+    await manager.drainBackground();
+    // Background one-shots share the scripted replies, so compare with what
+    // Maya's own thread says she answered to the handoff.
+    const thread = (await store.getSession('maya', mayaSession.id))!.messages;
+    const asked = thread.findIndex((m) => m.from?.gezelId === 'ada');
+    expect(asked).toBe(2);
+    expect((await relayed()).map((m) => m.content)).toEqual([
+      `[Message from Maya]: ${thread[asked + 1]!.content}`,
+    ]);
+  });
+
+  it('still delivers a file handoff when the history log cannot be written', async () => {
+    await store.createGezel({ name: 'Maya', role: 'Developer' });
+    const adaSession = await manager.createSession({ gezelId: 'ada' });
+    (manager as unknown as { historyManager: { log(): Promise<void> } }).historyManager = {
+      log: async () => {
+        throw new Error('EBUSY: history.jsonl');
+      },
+    };
+    mock.script('I wrote the outline.');
+
+    const accepted = await manager.messageGezel({
+      fromGezelId: 'ada',
+      fromSessionId: adaSession.id,
+      toGezelIdOrName: 'maya',
+      text: 'Write the outline.',
+      expectedDeliverable: { kind: 'file', filePath: 'notes/outline.md' },
+      suppressReply: true,
+    });
+    await waitForCondition(async () => {
+      const disk = await store.getSession('maya', accepted.sessionId);
+      return (disk?.messages.length ?? 0) >= 2;
+    });
+  });
+
+  it('still sends a parked handoff whose durable record could not be saved', async () => {
+    await store.createGezel({ name: 'Maya', role: 'Developer' });
+    const adaSession = await manager.createSession({ gezelId: 'ada' });
+    const internals = manager as unknown as {
+      inflight: Map<string, { userText: string; startedAt: number }>;
+      flushAfterSessionIdle(sessionId: string): void;
+    };
+    internals.inflight.set(adaSession.id, { userText: 'delegate', startedAt: Date.now() });
+    vi.spyOn(store, 'writePendingHandoffs').mockRejectedValueOnce(new Error('EBUSY: handoffs'));
+    mock.script('I wrote the outline.');
+
+    const accepted = await manager.messageGezel({
+      fromGezelId: 'ada',
+      fromSessionId: adaSession.id,
+      toGezelIdOrName: 'maya',
+      text: 'Write the outline.',
+      expectedDeliverable: { kind: 'file', filePath: 'notes/outline.md' },
+      suppressReply: true,
+    });
+    expect(accepted.deliveryState).toBe('parked');
+    internals.inflight.delete(adaSession.id);
+    internals.flushAfterSessionIdle(adaSession.id);
+    await waitForCondition(async () => {
+      const disk = await store.getSession('maya', accepted.sessionId);
+      return (disk?.messages.length ?? 0) >= 2;
+    });
+  });
+
+  it('forgets a parked file handoff that an emergency stop discarded', async () => {
+    await store.createGezel({ name: 'Maya', role: 'Developer' });
+    const adaSession = await manager.createSession({ gezelId: 'ada' });
+    const inflight = (
+      manager as unknown as { inflight: Map<string, { userText: string; startedAt: number }> }
+    ).inflight;
+    const handoff = {
+      fromGezelId: 'ada',
+      fromSessionId: adaSession.id,
+      toGezelIdOrName: 'maya',
+      text: 'Write the outline.',
+      expectedDeliverable: { kind: 'file' as const, filePath: 'notes/outline.md' },
+      suppressReply: true,
+    };
+    inflight.set(adaSession.id, { userText: 'delegate', startedAt: Date.now() });
+    await manager.messageGezel(handoff);
+    expect(await store.readPendingHandoffs()).toHaveLength(1);
+
+    expect((await manager.emergencyStop()).clearedDeferredActions).toBe(1);
+    await manager.drainBackground();
+    // A restart must not send it, and asking again must really send it.
+    expect(await store.readPendingHandoffs()).toEqual([]);
+    mock.script('I wrote the outline.');
+    const again = await manager.messageGezel(handoff);
+    expect(again.deduplicated).toBeUndefined();
+    await waitForCondition(async () => {
+      const disk = await store.getSession('maya', again.sessionId);
+      return (disk?.messages.length ?? 0) >= 2;
+    });
+  });
+
   describe('pictures a delegate made', () => {
     // The shape `generate_image` reports; the relay takes the path from its tail.
     const GENERATED =
@@ -3334,17 +3538,14 @@ describe('ChatManager — messageGezel (cross-gezel messaging)', () => {
         fromGezelId: string;
         fromGezelName: string;
         projectId: string;
-      }): void;
+      }): ReplyListener;
     };
+    type ReplyListener = { deliver(reply: ChatMessage): void };
     const completeTurn = (
-      sessionId: string,
+      listener: ReplyListener,
       content: string,
       toolCalls: NonNullable<ChatMessage['toolCalls']>,
-    ) =>
-      events.publish(
-        { sessionId, gezelId: 'maya', projectId: 'default' },
-        { type: 'complete', message: { role: 'assistant', content, at: nowIso(), toolCalls } },
-      );
+    ) => listener.deliver({ role: 'assistant', content, at: nowIso(), toolCalls });
 
     it('relays them with the reply and names their paths for the sender', async () => {
       await store.createGezel({ name: 'Maya', role: 'Illustrator' });
@@ -3353,7 +3554,7 @@ describe('ChatManager — messageGezel (cross-gezel messaging)', () => {
       mock.script('Maya drew the rainbow: `artifacts/generated/image-7.png`.');
       mock.script('NONE');
       const internals = manager as unknown as ReplyInternals;
-      internals.attachReplyListener({
+      const listener = internals.attachReplyListener({
         targetSessionId: mayaSession.id,
         fromSessionId: adaSession.id,
         toGezelId: 'maya',
@@ -3369,7 +3570,7 @@ describe('ChatManager — messageGezel (cross-gezel messaging)', () => {
       expect(manager.turnAnswersGezel(mayaSession.id)).toEqual({ gezelName: 'Ada' });
       internals.inflight.delete(mayaSession.id);
 
-      completeTurn(mayaSession.id, 'The rainbow is done.', [
+      completeTurn(listener, 'The rainbow is done.', [
         {
           name: 'generate_image',
           durationMs: 900,
@@ -3424,7 +3625,7 @@ describe('ChatManager — messageGezel (cross-gezel messaging)', () => {
       const mayaSession = await manager.createSession({ gezelId: 'maya' });
       mock.script('Here it is.');
       mock.script('NONE');
-      (manager as unknown as ReplyInternals).attachReplyListener({
+      const listener = (manager as unknown as ReplyInternals).attachReplyListener({
         targetSessionId: mayaSession.id,
         fromSessionId: adaSession.id,
         toGezelId: 'maya',
@@ -3434,7 +3635,7 @@ describe('ChatManager — messageGezel (cross-gezel messaging)', () => {
         projectId: 'default',
       });
 
-      completeTurn(mayaSession.id, '', [
+      completeTurn(listener, '', [
         { name: 'generate_image', durationMs: 900, success: true, resultText: GENERATED },
       ]);
       await waitForCondition(async () => {
@@ -3482,9 +3683,7 @@ describe('ChatManager — messageGezel (cross-gezel messaging)', () => {
     const notices = messages.filter(
       (m) => m.role === 'user' && m.content.startsWith('[Delivery failure]:'),
     );
-    // Exactly one notice: the recipient-turn error event AND the dispatch
-    // rejection both observe the same dead handoff; the shared once-guard
-    // dedupes them.
+    // Exactly one notice for one dead handoff.
     expect(notices).toHaveLength(1);
     expect(notices[0]?.content).toContain('Maya');
     expect(notices[0]?.from?.gezelId).toBe('maya');
@@ -6071,7 +6270,7 @@ describe('ChatManager — askGezelAndWait (sync consultation)', () => {
   // specialist that keeps streaming (a small local model can spend 6+
   // minutes compiling a research report) must NOT be guillotined
   // mid-answer with its finished reply thrown away. We exercise the
-  // private `waitForNextTurnComplete` directly with a tiny idle window
+  // private `waitForConsultationReply` directly with a tiny idle window
   // and a stream of activity events — a sub-second proxy for the
   // multi-minute real case (the 10s `MIN_ASK_TIMEOUT_MS` clamp makes a
   // full-path timing test impractical).
@@ -6079,10 +6278,18 @@ describe('ChatManager — askGezelAndWait (sync consultation)', () => {
     const session = await manager.createSession({ gezelId: 'ada' });
     const m = manager as unknown as {
       events: { publishSessionOnly(id: string, e: unknown): void };
-      waitForNextTurnComplete(id: string, ms: number): Promise<{ kind: string; text?: string }>;
+      waitForConsultationReply(
+        id: string,
+        send: Promise<ChatMessage>,
+        ms: number,
+      ): Promise<{ kind: string; text?: string }>;
     };
     const idleMs = 100;
-    const pending = m.waitForNextTurnComplete(session.id, idleMs);
+    let finishTurn!: (reply: ChatMessage) => void;
+    const send = new Promise<ChatMessage>((resolve) => {
+      finishTurn = resolve;
+    });
+    const pending = m.waitForConsultationReply(session.id, send, idleMs);
     // Emit activity every 50ms (under the 100ms idle window) for ~300ms
     // — well past idleMs of total wall-clock. A hard wall-clock timeout
     // would have fired around 100ms; the idle-reset keeps it alive.
@@ -6090,35 +6297,49 @@ describe('ChatManager — askGezelAndWait (sync consultation)', () => {
       await new Promise((r) => setTimeout(r, 50));
       m.events.publishSessionOnly(session.id, { type: 'delta', content: 'x' });
     }
-    m.events.publishSessionOnly(session.id, {
-      type: 'complete',
-      message: { content: 'the finished report' },
-    });
+    finishTurn({ role: 'assistant', content: 'the finished report', at: nowIso() });
     const res = await pending;
-    expect(res.kind).toBe('complete');
+    expect(res.kind).toBe('reply');
     expect(res.text).toBe('the finished report');
   });
 
   it('times out when the target goes fully silent for the idle window', async () => {
     const session = await manager.createSession({ gezelId: 'ada' });
     const m = manager as unknown as {
-      waitForNextTurnComplete(id: string, ms: number): Promise<{ kind: string }>;
+      waitForConsultationReply(
+        id: string,
+        send: Promise<ChatMessage>,
+        ms: number,
+      ): Promise<{ kind: string }>;
     };
     // No activity is ever published, so the idle window elapses and the
     // wait resolves as a timeout — the genuinely-wedged case the budget
     // is meant to catch.
-    const res = await m.waitForNextTurnComplete(session.id, 80);
+    let finishTurn!: (reply: ChatMessage) => void;
+    const send = new Promise<ChatMessage>((resolve) => {
+      finishTurn = resolve;
+    });
+    const res = await m.waitForConsultationReply(session.id, send, 80);
     expect(res.kind).toBe('timeout');
+    finishTurn({ role: 'assistant', content: 'too late', at: nowIso() });
   });
 
   it('extends a silent consultation once while its target turn is still queued or prefilling', async () => {
     const session = await manager.createSession({ gezelId: 'ada' });
     const m = manager as unknown as {
       inflight: Map<string, { userText: string; startedAt: number }>;
-      waitForNextTurnComplete(id: string, ms: number): Promise<{ kind: string }>;
+      waitForConsultationReply(
+        id: string,
+        send: Promise<ChatMessage>,
+        ms: number,
+      ): Promise<{ kind: string }>;
     };
     m.inflight.set(session.id, { userText: 'consult', startedAt: Date.now() });
-    const pending = m.waitForNextTurnComplete(session.id, 60);
+    let finishTurn!: (reply: ChatMessage) => void;
+    const send = new Promise<ChatMessage>((resolve) => {
+      finishTurn = resolve;
+    });
+    const pending = m.waitForConsultationReply(session.id, send, 60);
 
     const early = await Promise.race([
       pending.then((result) => result.kind),
@@ -6128,6 +6349,53 @@ describe('ChatManager — askGezelAndWait (sync consultation)', () => {
 
     m.inflight.delete(session.id);
     expect((await pending).kind).toBe('timeout');
+    finishTurn({ role: 'assistant', content: 'too late', at: nowIso() });
+  });
+
+  it('answers with the corrected reply when a check sent the target back to work', async () => {
+    await store.createGezel({ name: 'Maya', role: 'Developer' });
+    const adaSession = await manager.createSession({ gezelId: 'ada' });
+    await store.writeProjectWorkspaceFile('default', 'index.html', '<p>score</p>'.repeat(40));
+    // The first pass claims an edit no tool made, so the same send prompts again.
+    mock.script(
+      'I have updated the game logic in `index.html` to subtract 50 points.',
+      'I had not saved it before. It is not done yet.',
+      'NONE',
+    );
+
+    const res = await manager.askGezelAndWait({
+      fromGezelId: 'ada',
+      fromSessionId: adaSession.id,
+      toGezelIdOrName: 'maya',
+      text: 'subtract 50 points when an alien reaches the bottom',
+    });
+
+    expect(res).toMatchObject({
+      outcome: 'reply',
+      text: 'I had not saved it before. It is not done yet.',
+    });
+  });
+
+  it('releases the asker when the target goes silent, while its turn is still running', async () => {
+    await store.createGezel({ name: 'Maya', role: 'Developer' });
+    const adaSession = await manager.createSession({ gezelId: 'ada' });
+    vi.spyOn(
+      manager as unknown as { resolveConsultationIdleTimeoutMs(): Promise<number> },
+      'resolveConsultationIdleTimeoutMs',
+    ).mockResolvedValue(150);
+    const stall = mock.scriptStreamThenStall('Let me think');
+
+    const res = await manager.askGezelAndWait({
+      fromGezelId: 'ada',
+      fromSessionId: adaSession.id,
+      toGezelIdOrName: 'maya',
+      text: 'ready?',
+    });
+
+    expect(res).toMatchObject({ outcome: 'error', reason: 'timeout' });
+    const [consult] = await store.listSessions({ gezelId: 'maya' });
+    expect(manager.inflightInfo(consult!.id)).not.toBeNull();
+    stall.release();
   });
 
   it('clears its in-flight edge from the graph after the ask completes', async () => {

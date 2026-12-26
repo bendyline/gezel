@@ -7,7 +7,8 @@
  * makes generated about.md / documents look jagged.
  *
  * Rules:
- *   • Fenced code blocks (``` or ~~~) are preserved verbatim.
+ *   • YAML frontmatter at the top and fenced code blocks (``` or ~~~) are
+ *     preserved verbatim.
  *   • Blank lines (paragraph breaks) are preserved.
  *   • Lines whose first non-space character is a block-level marker
  *     (#, -, *, +, >, ordered-list N., |, ---/===) start a new line.
@@ -17,8 +18,9 @@
 export function normalizeMarkdown(input: string): string {
   if (!input) return input;
 
-  const segments = splitByFences(input);
-  const out: string[] = [];
+  const frontmatter = FRONTMATTER_RE.exec(input)?.[0] ?? '';
+  const segments = splitByFences(input.slice(frontmatter.length));
+  const out: string[] = [frontmatter];
   for (const seg of segments) {
     if (seg.fenced) {
       out.push(seg.text);
@@ -28,6 +30,14 @@ export function normalizeMarkdown(input: string): string {
   }
   return out.join('');
 }
+
+/** Reflow a document only when it is Markdown: in any other format a line break is data. */
+export function normalizeDocumentText(path: string, content: string): string {
+  return /\.(?:md|markdown|mdx)$/i.test(path) ? normalizeMarkdown(content) : content;
+}
+
+const FRONTMATTER_RE =
+  /^---[ \t]*\r?\n(?:[ \t]*(?:#[^\n]*)?\r?\n)*[\w"'-][^:\n]*:(?:[ \t][^\n]*)?\r?\n(?:[^\n]*\n)*?---[ \t]*(?:\r?\n|$)/;
 
 interface Segment {
   fenced: boolean;
@@ -57,9 +67,9 @@ function collapseParagraphs(text: string): string {
   const result: string[] = [];
   let buf: string[] = [];
 
-  const flush = () => {
+  const flush = (hardBreak = '') => {
     if (buf.length) {
-      result.push(buf.join(' '));
+      result.push(buf.join(' ') + hardBreak);
       buf = [];
     }
   };
@@ -74,13 +84,6 @@ function collapseParagraphs(text: string): string {
       continue;
     }
 
-    if (line.endsWith('  ')) {
-      if (buf.length) buf.push(trimmed);
-      else buf.push(line);
-      flush();
-      continue;
-    }
-
     if (isStandaloneBlock(trimmed)) {
       flush();
       result.push(line.replace(/\s+$/, ''));
@@ -90,10 +93,10 @@ function collapseParagraphs(text: string): string {
     if (isContinuableBlock(trimmed)) {
       flush();
       buf.push(line.replace(/\s+$/, ''));
-      continue;
+    } else {
+      buf.push(line.endsWith('  ') && buf.length === 0 ? line.trimEnd() : trimmed);
     }
-
-    buf.push(trimmed);
+    if (line.endsWith('  ')) flush('  ');
   }
   flush();
 

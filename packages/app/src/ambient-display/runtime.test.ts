@@ -127,6 +127,29 @@ describe('enable / disable', () => {
     expect(result).toEqual({ restored: false, reason: 'nothing-captured' });
   });
 
+  it('does not forget the previous wallpaper when its record would not open', async () => {
+    await seedDated('dashboard-20260817-0900.png');
+    const module = fakeModule();
+    await enable({ home, module });
+    const record = ambientDisplayStateFile(home);
+    const saved = await readFile(record, 'utf8');
+
+    // A folder in its place fails to open the way a locked file does.
+    await rm(record);
+    await mkdir(record);
+    const applied = module.applied.length;
+    await seedDated('dashboard-20260818-0900.png');
+    await expect(applyLatest({ home, module })).rejects.toThrow('could not open its record');
+    await expect(enable({ home, module })).rejects.toThrow('could not open its record');
+    await expect(disable({ home, module })).rejects.toThrow('could not open its record');
+    expect(module.applied).toHaveLength(applied);
+    expect(module.restoreWallpaper).not.toHaveBeenCalled();
+
+    await rm(record, { recursive: true });
+    await writeFile(record, saved);
+    expect((await disable({ home, module })).restored).toBe(true);
+  });
+
   it('survives a corrupt state file', async () => {
     await writeFile(ambientDisplayStateFile(home), 'not-json');
     expect(await readDisplayState(home)).toEqual({});

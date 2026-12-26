@@ -51,7 +51,7 @@ import type { LanBrowser } from '../remotes/lan-discovery.js';
 import type { RemoteReachability } from '../remotes/reachability.js';
 import type { RemotesRegistry } from '../remotes/registry.js';
 
-import type { SecretStore } from '@bendyline/gezel-inference/internal/secrets/types';
+import type { OwnedSecretStore } from '@bendyline/gezel-inference/internal/secrets/types';
 import type { ImageRenderer } from '../rendering/image-renderer.js';
 import type { ReportActionManager } from '../report-actions/report-action-manager.js';
 import type { ScriptRunner } from '../scripts/runner.js';
@@ -167,7 +167,7 @@ export interface ServiceContext extends EngineContext {
    * render mode). Backs `/api/handboek` and the `how_do_i` MCP tool.
    */
   handboek: HandboekEngine;
-  secrets: SecretStore;
+  secrets: OwnedSecretStore;
   git: GitManager;
   gitHubPrs: GitHubPrs;
   /** Snapshot-driven code reviews (the GitHub tab's Review panel). */

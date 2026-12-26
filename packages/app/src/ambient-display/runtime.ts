@@ -35,9 +35,22 @@ export interface AmbientRuntimeDeps {
   module: AmbientDisplayModule;
 }
 
+/**
+ * Throws when the record is there but would not open. Every caller writes it
+ * back, and `restore` is the only trace of the person's own desktop picture.
+ */
 export async function readDisplayState(home: string): Promise<AmbientDisplayState> {
+  let raw: string;
   try {
-    const raw = await readFile(ambientDisplayStateFile(home), 'utf8');
+    raw = await readFile(ambientDisplayStateFile(home), 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw new Error(
+      'Gezel could not open its record of your desktop picture. Try again in a moment.',
+      { cause: err },
+    );
+  }
+  try {
     const parsed = JSON.parse(raw) as AmbientDisplayState;
     return typeof parsed === 'object' && parsed !== null ? parsed : {};
   } catch {

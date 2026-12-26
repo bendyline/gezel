@@ -331,6 +331,7 @@ export function salvageTextualToolCalls(input: {
   // and then it stops" symptom.
   const envelopeRepaired: typeof structuredCalls = [];
   let envelopeTruncated: ReturnType<typeof findTruncatedJsonEnvelope> = null;
+  const uncutContent = turnContent;
   if (
     structuredCalls.length === 0 &&
     repairedCalls.length === 0 &&
@@ -343,7 +344,7 @@ export function salvageTextualToolCalls(input: {
     turnContent.length > 0
   ) {
     const parsedCalls = parseJsonEnvelopeToolCalls(turnContent, knownToolNames);
-    envelopeTruncated = findTruncatedJsonEnvelope(turnContent);
+    envelopeTruncated = findTruncatedJsonEnvelope(turnContent, knownToolNames);
     for (const [idx, parsed] of parsedCalls.entries()) {
       envelopeRepaired.push({
         id: `json-envelope-repair-${seq}-${turn}-${idx}`,
@@ -419,7 +420,7 @@ export function salvageTextualToolCalls(input: {
     turnContent.length > 0
   ) {
     const salvage = salvageWriteShapedTruncation(
-      turnContent,
+      envelopeTruncated ? uncutContent : turnContent,
       knownToolNames,
       `truncated-salvage-mlx-${seq}-${turn}`,
     );

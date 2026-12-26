@@ -3897,6 +3897,49 @@ describe('LlamaCppSession text streaming (external baseUrl)', () => {
     });
   });
 
+  describe('a reply that ends inside a JSON object', () => {
+    const answer = async (content: string) => {
+      globalThis.fetch = (async () =>
+        sseResponse([
+          { choices: [{ index: 0, delta: { content } }] },
+          { choices: [{ index: 0, finish_reason: 'length' }] },
+          '[DONE]',
+        ])) as typeof fetch;
+      const provider = new ExternalLlamaServer({ baseUrl: 'http://llama.test' });
+      const session = await provider.createSession({
+        systemMessage: 'sys',
+        model: 'gemma4-12b-q4',
+        externalTools: [
+          {
+            name: 'write_file',
+            description: 'Write a file.',
+            parameters: { type: 'object', additionalProperties: true },
+          },
+        ],
+      });
+      const text = await session.sendAndWait('go on');
+      return { text, calls: session.capturedToolCalls?.() ?? [] };
+    };
+
+    it('saves the part of a typed write_file call that arrived', async () => {
+      const { text, calls } = await answer(
+        'Writing it.\n{"tool":"write_file","args":{"path":"notes.md","content":"# Notes\\n\\nFirst',
+      );
+      expect(text).toBe('Writing it.');
+      expect(calls.map((c) => [c.name, JSON.parse(c.arguments)])).toEqual([
+        ['write_file', { path: 'notes.md', content: '# Notes\n\nFirst' }],
+      ]);
+    });
+
+    it('keeps a reply that only shows some JSON', async () => {
+      const reply =
+        'Your package.json starts with:\n```json\n{ "name": "demo", "version": "1.0.0",\n```\nAdd the script below it.';
+      const { text, calls } = await answer(reply);
+      expect(text).toBe(reply);
+      expect(calls).toEqual([]);
+    });
+  });
+
   it('repairs malformed structured write_file args before capturing the tool call', async () => {
     globalThis.fetch = (async () => {
       return sseResponse([
@@ -10444,14 +10487,92 @@ describe('LlamaCppSession graceful context-overflow handling', () => {
     expect(warnings.some((w) => /silent.*mid-generation.*salvaging/i.test(w))).toBe(true);
   });
 
-  it('does NOT abort post-reasoning while the engine is still decoding a buffered tool call', async () => {
-    // The gemma4-12b stall: `peg-gemma4` buffers a native
-    // tool call and emits NO SSE delta until it parses, so a large
-    // write_file looks identical to a wedged engine. The watchdog must
-    // consult the engine's KV-cache growth (/slots) before aborting —
-    // a rising cache means "still decoding," so re-arm and let the
-    // buffered result land instead of false-killing a live turn.
-    const encoder = new TextEncoder();
+  it.each([
+    ['', []],
+    [' beside a larger idle conversation', [{ id: 1, n_prompt_tokens: 50_000 }]],
+  ])(
+    'does NOT abort post-reasoning while the engine is still decoding a buffered tool call%s',
+    async (_where, idleSlots) => {
+      // The gemma4-12b stall: `peg-gemma4` buffers a native
+      // tool call and emits NO SSE delta until it parses, so a large
+      // write_file looks identical to a wedged engine. The watchdog must
+      // consult the engine's KV-cache growth (/slots) before aborting —
+      // a rising cache means "still decoding," so re-arm and let the
+      // buffered result land instead of false-killing a live turn.
+      const encoder = new TextEncoder();
+      const holder: { session?: { notifyReasoningEnded: () => void } } = {};
+      let slotsPolls = 0;
+      globalThis.fetch = (async (
+        input: Parameters<typeof fetch>[0],
+        init?: Parameters<typeof fetch>[1],
+      ) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/slots')) {
+          // KV cache grows on every poll → probe reports "still decoding."
+          slotsPolls += 1;
+          return new Response(
+            JSON.stringify([{ id: 0, n_prompt_tokens: 8000 + slotsPolls * 100 }, ...idleSlots]),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        const signal = init?.signal;
+        const stream = new ReadableStream<Uint8Array>({
+          start(streamCtrl) {
+            // Reasoning ended; then the engine decodes a buffered tool call
+            // with ZERO deltas across several watchdog windows before the
+            // result finally arrives.
+            holder.session?.notifyReasoningEnded();
+            if (signal) {
+              const onAbort = () => streamCtrl.error(new DOMException('aborted', 'AbortError'));
+              if (signal.aborted) onAbort();
+              else signal.addEventListener('abort', onAbort, { once: true });
+            }
+            setTimeout(() => {
+              streamCtrl.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ choices: [{ delta: { content: 'Done.' }, finish_reason: null }] })}\n\n`,
+                ),
+              );
+              streamCtrl.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({ choices: [{ finish_reason: 'stop' }], usage: { prompt_tokens: 8000, completion_tokens: 500 } })}\n\n`,
+                ),
+              );
+              streamCtrl.enqueue(encoder.encode('data: [DONE]\n\n'));
+              streamCtrl.close();
+            }, 160);
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      }) as typeof fetch;
+
+      const provider = new ExternalLlamaServer({
+        baseUrl: 'http://llama.test',
+        postReasoningWatchdogMs: 40,
+        streamingIdleMs: 60_000,
+        preFirstByteIdleMs: 60_000,
+      });
+      const session = await provider.createSession({ systemMessage: 'sys' });
+      holder.session = session as unknown as { notifyReasoningEnded: () => void };
+
+      const reply = await session.sendAndWait('hi');
+      // Buffered output landed; the watchdog never false-fired.
+      expect(reply).toBe('Done.');
+      // The probe was consulted (watchdog fired but re-armed on cache growth).
+      expect(slotsPolls).toBeGreaterThan(0);
+    },
+  );
+
+  it.each([
+    ['KV cache static', undefined],
+    ['only another conversation still decoding', 0],
+  ])('aborts post-reasoning when the engine is genuinely silent (%s)', async (_why, ownSlot) => {
+    // The other side of the probe: reasoning ended, no deltas arrive,
+    // AND the KV cache is NOT growing → the engine really did go silent.
+    // The watchdog must still fire (the original safety net).
     const holder: { session?: { notifyReasoningEnded: () => void } } = {};
     let slotsPolls = 0;
     globalThis.fetch = (async (
@@ -10460,79 +10581,12 @@ describe('LlamaCppSession graceful context-overflow handling', () => {
     ) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.includes('/slots')) {
-        // KV cache grows on every poll → probe reports "still decoding."
-        slotsPolls += 1;
-        return new Response(JSON.stringify([{ id: 0, n_prompt_tokens: 8000 + slotsPolls * 100 }]), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-      const signal = init?.signal;
-      const stream = new ReadableStream<Uint8Array>({
-        start(streamCtrl) {
-          // Reasoning ended; then the engine decodes a buffered tool call
-          // with ZERO deltas across several watchdog windows before the
-          // result finally arrives.
-          holder.session?.notifyReasoningEnded();
-          if (signal) {
-            const onAbort = () => streamCtrl.error(new DOMException('aborted', 'AbortError'));
-            if (signal.aborted) onAbort();
-            else signal.addEventListener('abort', onAbort, { once: true });
-          }
-          setTimeout(() => {
-            streamCtrl.enqueue(
-              encoder.encode(
-                `data: ${JSON.stringify({ choices: [{ delta: { content: 'Done.' }, finish_reason: null }] })}\n\n`,
-              ),
-            );
-            streamCtrl.enqueue(
-              encoder.encode(
-                `data: ${JSON.stringify({ choices: [{ finish_reason: 'stop' }], usage: { prompt_tokens: 8000, completion_tokens: 500 } })}\n\n`,
-              ),
-            );
-            streamCtrl.enqueue(encoder.encode('data: [DONE]\n\n'));
-            streamCtrl.close();
-          }, 160);
-        },
-      });
-      return new Response(stream, {
-        status: 200,
-        headers: { 'Content-Type': 'text/event-stream' },
-      });
-    }) as typeof fetch;
-
-    const provider = new ExternalLlamaServer({
-      baseUrl: 'http://llama.test',
-      postReasoningWatchdogMs: 40,
-      streamingIdleMs: 60_000,
-      preFirstByteIdleMs: 60_000,
-    });
-    const session = await provider.createSession({ systemMessage: 'sys' });
-    holder.session = session as unknown as { notifyReasoningEnded: () => void };
-
-    const reply = await session.sendAndWait('hi');
-    // Buffered output landed; the watchdog never false-fired.
-    expect(reply).toBe('Done.');
-    // The probe was consulted (watchdog fired but re-armed on cache growth).
-    expect(slotsPolls).toBeGreaterThan(0);
-  });
-
-  it('aborts post-reasoning when the engine is genuinely silent (KV cache static)', async () => {
-    // The other side of the probe: reasoning ended, no deltas arrive,
-    // AND the KV cache is NOT growing → the engine really did go silent.
-    // The watchdog must still fire (the original safety net).
-    const holder: { session?: { notifyReasoningEnded: () => void } } = {};
-    globalThis.fetch = (async (
-      input: Parameters<typeof fetch>[0],
-      init?: Parameters<typeof fetch>[1],
-    ) => {
-      const url = typeof input === 'string' ? input : input.toString();
-      if (url.includes('/slots')) {
         // Static cache → no decode progress.
-        return new Response(JSON.stringify([{ id: 0, n_prompt_tokens: 8000 }]), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        });
+        slotsPolls += 1;
+        return Response.json([
+          { id: 0, n_prompt_tokens: 8000 },
+          ...(ownSlot === undefined ? [] : [{ id: 1, n_prompt_tokens: 9000 + slotsPolls * 100 }]),
+        ]);
       }
       const signal = init?.signal;
       const stream = new ReadableStream<Uint8Array>({
@@ -10558,10 +10612,52 @@ describe('LlamaCppSession graceful context-overflow handling', () => {
       streamingIdleMs: 60_000,
       preFirstByteIdleMs: 60_000,
     });
+    if (ownSlot !== undefined) {
+      vi.spyOn(provider.host, 'getCacheAdapter').mockReturnValue({
+        pinInMemory: async () => ({ cache_prompt: true, id_slot: ownSlot }),
+      } as never);
+    }
     const session = await provider.createSession({ systemMessage: 'sys' });
     holder.session = session as unknown as { notifyReasoningEnded: () => void };
 
-    await expect(session.sendAndWait('hi')).rejects.toThrow(/post-reasoning silent stall/i);
+    await expect(session.sendAndWait('hi', { cacheKey: 'chat-0001' })).rejects.toThrow(
+      /post-reasoning silent stall/i,
+    );
+  });
+
+  it("does not count another turn's reasoning signal against a request still waiting for its response", async () => {
+    const holder: { session?: { notifyReasoningEnded: () => void } } = {};
+    globalThis.fetch = (async (
+      input: Parameters<typeof fetch>[0],
+      init?: Parameters<typeof fetch>[1],
+    ) => {
+      if (String(input).includes('/slots')) {
+        return Response.json([{ id: 0, n_prompt_tokens: 8000 }]);
+      }
+      holder.session?.notifyReasoningEnded();
+      await new Promise<void>((resolve, reject) => {
+        const waited = setTimeout(resolve, 200);
+        init?.signal?.addEventListener('abort', () => {
+          clearTimeout(waited);
+          reject(new DOMException('aborted', 'AbortError'));
+        });
+      });
+      return sseResponse([
+        { choices: [{ delta: { content: 'Done.' }, finish_reason: 'stop' }] },
+        '[DONE]',
+      ]);
+    }) as typeof fetch;
+
+    const provider = new ExternalLlamaServer({
+      baseUrl: 'http://llama.test',
+      postReasoningWatchdogMs: 40,
+      streamingIdleMs: 60_000,
+      preFirstByteIdleMs: 60_000,
+    });
+    const session = await provider.createSession({ systemMessage: 'sys' });
+    holder.session = session as unknown as { notifyReasoningEnded: () => void };
+
+    await expect(session.sendAndWait('hi')).resolves.toBe('Done.');
   });
 
   it('survives a tool-call JSON parse 500 with a warning instead of killing the session', async () => {

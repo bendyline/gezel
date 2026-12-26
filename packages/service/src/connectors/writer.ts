@@ -32,6 +32,7 @@ import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { copyFileAtomic, writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
 import { resolveInside } from '@bendyline/gezel-inference/internal/fs/safe-paths';
+import { readJsonToUpdate } from '../fs/state-file.js';
 import { parseFrontmatter, withFrontmatter } from '../index-store/frontmatter.js';
 import { contentScanner } from '../safety/index.js';
 import type { NormalizedRecord } from './types.js';
@@ -365,13 +366,19 @@ interface SidecarEntry {
   file?: string;
 }
 
-/** Read a dir's `_flags.json` sidecar ({} when absent or unreadable). */
+/**
+ * Read a dir's `_flags.json` sidecar ({} when absent). Throws when it is there
+ * and would not open: every caller writes it back, and what it says about the
+ * other records in the folder is kept nowhere else.
+ */
 async function readSidecar(dirAbs: string): Promise<Record<string, SidecarEntry>> {
-  try {
-    return JSON.parse(await readFile(join(dirAbs, '_flags.json'), 'utf8'));
-  } catch {
-    return {};
-  }
+  const stored = await readJsonToUpdate(join(dirAbs, '_flags.json'), (value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error('expected an object of records');
+    }
+    return value as Record<string, SidecarEntry>;
+  });
+  return stored ?? {};
 }
 
 /** Mutable per-record sidecar of read/flags state. Never indexed. */
@@ -459,13 +466,13 @@ export async function sweepRecords(input: SweepInput): Promise<{ removed: number
       }
       const m = RECORD_FILE_RE.exec(entry.name);
       if (!m || !input.remove(m[2]!, `${dirRel}/${entry.name}`)) continue;
+      sidecar ??= await readSidecar(dirAbs);
       await rm(join(dirAbs, entry.name), { force: true });
       const left = (ordinalUse.get(m[1]!) ?? 1) - 1;
       ordinalUse.set(m[1]!, left);
       if (left <= 0) {
         await rm(join(dirAbs, 'attachments', m[1]!), { recursive: true, force: true });
       }
-      sidecar ??= await readSidecar(dirAbs);
       if (m[2]! in sidecar) {
         delete sidecar[m[2]!];
         sidecarDirty = true;

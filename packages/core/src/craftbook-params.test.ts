@@ -6,6 +6,7 @@ import {
   interpolateStepsContext,
   resolveCraftbookParamDefaults,
   resolveRuntimeTokensInParams,
+  restoreContextTokens,
   taskInterpolationContext,
 } from './craftbook-params.js';
 import type { TaskCraftbookStep } from './schemas/task.js';
@@ -141,6 +142,33 @@ describe('craftbook step interpolation', () => {
     expect(result).not.toBe(source);
     expect(result.files).not.toBe(source.files);
     expect(result.nested).not.toBe(source.nested);
+  });
+
+  it('gives back the tokens of everything a launch filled in and nobody edited', () => {
+    const template = {
+      name: 'Write about {{topic}}',
+      count: 5,
+      files: ['{{task.dir}}/{{topic}}.md', '{{later}}.md'],
+      checks: [{ kind: 'minBytes', file: '{{task.dir}}/{{topic}}.md', bytes: 5 }],
+    };
+    const context = { topic: '5', 'task.dir': 'tasks/12' };
+    const launched = interpolateContextDeep(template, context);
+    expect(launched.files).toEqual(['tasks/12/5.md', '{{later}}.md']);
+    expect(restoreContextTokens(launched, template, context)).toEqual(template);
+
+    const edited = {
+      ...launched,
+      name: 'Write 5 pages about 5',
+      files: ['tasks/12/5.md', '{{later}}.md', 'extra-5.md'],
+      added: 'tasks/12/5.md',
+    };
+    expect(restoreContextTokens(edited, template, context)).toEqual({
+      ...template,
+      name: 'Write 5 pages about 5',
+      files: [...template.files, 'extra-5.md'],
+      added: 'tasks/12/5.md',
+    });
+    expect(restoreContextTokens(launched, undefined, context)).toEqual(launched);
   });
 
   it('builds a reserved-wins context for existing tasks', () => {

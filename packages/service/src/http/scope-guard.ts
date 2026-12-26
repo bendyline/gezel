@@ -905,6 +905,22 @@ async function isSessionRouteAllowed(
   // otherwise a worker can read or overwrite another project's craftbook by
   // avoiding the normal `/api/projects/:id/*` path boundary entirely.
   if (path === '/api/craftbooks' || path.startsWith('/api/craftbooks/')) {
+    // A copy keeps the tools its original pre-approves, and its steps can then
+    // be rewritten, so a gezel may neither copy a plan nor pre-approve tools
+    // through a plan's fields. The document routes, which have to parse the
+    // plan first, refuse it themselves (`addedPreApprovalErrors`).
+    if (method === 'POST' && /^\/api\/craftbooks\/[^/]+\/copy$/.test(path)) {
+      return sessionDeny('copying a plan is up to the person');
+    }
+    if (
+      (method === 'POST' && path === '/api/craftbooks') ||
+      (method === 'PATCH' && /^\/api\/craftbooks\/[^/]+$/.test(path))
+    ) {
+      const toolsets = (await readJsonSafe(c))?.toolsets;
+      if (Array.isArray(toolsets) && toolsets.some((need) => need?.autoAllow)) {
+        return sessionDeny('pre-approving tools for a plan is up to the person');
+      }
+    }
     if (auth.team) return SESSION_ALLOW;
     const queryProjectId = c.req.query('projectId');
     if (queryProjectId !== undefined && queryProjectId !== auth.projectId) {

@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Dirent } from 'node:fs';
-import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 import {
   type DiffpackDraftOperation,
@@ -15,6 +14,16 @@ import {
   resolveInside,
   safeJoin,
 } from '@bendyline/gezel-inference/internal/fs/safe-paths';
+import {
+  type StoredRows,
+  UnreadableFileError,
+  isPresent,
+  readBytesIfPresent,
+  readDirIfPresent,
+  readFileIfPresent,
+  readJsonToUpdate,
+  splitStoredRows,
+} from '../fs/state-file.js';
 import type { Store } from '../fs/store.js';
 import {
   type WorkspaceEditResult,
@@ -61,6 +70,10 @@ export interface DraftOverlayReader {
  *
  * Nothing here consults `assertWorkspaceWritable` — there is nothing to gate.
  * The artifacts drawer is always project-owned, and a draft is a proposal.
+ *
+ * A file of the draft that will not open is never "not drafted yet". Falling
+ * through to the workspace then starts the next edit from the old text and
+ * saves it over every edit the draft held.
  */
 export class DiffpackDraftStore {
   constructor(private readonly store: Store) {}
@@ -96,7 +109,7 @@ export class DiffpackDraftStore {
   ): Promise<string | null> {
     const base = this.afterDir(projectId, packId);
     if (opts.create) await mkdir(base, { recursive: true });
-    else if (!(await exists(base))) return null;
+    else if (!(await isPresent(base))) return null;
     return resolveInside(base, path);
   }
 
@@ -109,14 +122,21 @@ export class DiffpackDraftStore {
   async read(projectId: string, packId: string, path: string): Promise<string | null> {
     if (await this.isDeleted(projectId, packId, path)) return null;
     const full = await this.draftPath(projectId, packId, path, { create: false });
-    if (full !== null) {
-      try {
-        return await readFile(full, 'utf8');
-      } catch {
-        // Not drafted yet — fall through.
-      }
-    }
-    return this.store.readProjectWorkspaceFile(projectId, path);
+    const drafted = full === null ? null : await draftedFile(readFileIfPresent(full));
+    return drafted ?? this.readWorkspace(projectId, path);
+  }
+
+  /**
+   * The live file, or null only when there is none. The store answers null
+   * for one it could not open as well, and an append or a seal that took that
+   * for a new file would propose replacing the one that is there.
+   */
+  async readWorkspace(projectId: string, path: string): Promise<string | null> {
+    const content = await this.store.readProjectWorkspaceFile(projectId, path);
+    if (content !== null) return content;
+    const { kind } = await this.store.statProjectWorkspacePath(projectId, path);
+    if (kind === 'file') throw new UnreadableFileError(path, undefined);
+    return null;
   }
 
   /**
@@ -126,14 +146,8 @@ export class DiffpackDraftStore {
   async readBinary(projectId: string, packId: string, path: string): Promise<Uint8Array | null> {
     if (await this.isDeleted(projectId, packId, path)) return null;
     const full = await this.draftPath(projectId, packId, path, { create: false });
-    if (full !== null) {
-      try {
-        return new Uint8Array(await readFile(full));
-      } catch {
-        // Not drafted yet — fall through.
-      }
-    }
-    return this.store.readProjectWorkspaceBinary(projectId, path);
+    const drafted = full === null ? null : await draftedFile(readBytesIfPresent(full));
+    return drafted ?? this.store.readProjectWorkspaceBinary(projectId, path);
   }
 
   /**
@@ -260,13 +274,11 @@ export class DiffpackDraftStore {
   }
 
   async listDeletions(projectId: string, packId: string): Promise<string[]> {
-    try {
-      const raw = await readFile(this.tombstoneFile(projectId, packId), 'utf8');
-      const parsed: unknown = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.filter((p): p is string => typeof p === 'string') : [];
-    } catch {
-      return [];
-    }
+    const paths = await readJsonToUpdate(this.tombstoneFile(projectId, packId), (value) => {
+      if (!Array.isArray(value)) throw new Error('expected a list');
+      return value.filter((p): p is string => typeof p === 'string');
+    });
+    return paths ?? [];
   }
 
   async isDeleted(projectId: string, packId: string, path: string): Promise<boolean> {
@@ -277,25 +289,46 @@ export class DiffpackDraftStore {
    * Propose deleting a workspace file. Refuses a path the workspace does not
    * have — otherwise a model that mistyped a name gets a silent success and
    * the pack carries a deletion for a file nobody will ever find.
+   *
+   * Copying a file and then deleting the original is a move, so it is recorded
+   * as one: a separate deletion would take the file before the copy is made.
    */
   async delete(projectId: string, packId: string, path: string): Promise<void> {
     await this.refuseGitControl(projectId, path);
     const normalized = normalizeDraftPath(path);
-    const existsInWorkspace = (await this.store.readProjectWorkspaceFile(projectId, path)) !== null;
+    const existsInWorkspace = (await this.readWorkspace(projectId, path)) !== null;
     const draftFull = await this.draftPath(projectId, packId, path, { create: false });
-    const draftExists = draftFull !== null && (await exists(draftFull));
+    const draftExists = draftFull !== null && (await isPresent(draftFull));
     if (!existsInWorkspace && !draftExists) {
       throw new WorkspaceEditError(
         `Cannot delete ${path}: no such file in the workspace or this change set.`,
         'file-not-found',
       );
     }
+    const operations = await this.listOperations(projectId, packId);
+    const move = operations.find((op) => op.op === 'move' && op.from === normalized);
+    if (move) {
+      throw new WorkspaceEditError(
+        `Cannot delete ${path}: this proposal already moves it to ${move.to}, so nothing is left there.`,
+        'invalid-range',
+      );
+    }
+    const lastCopy = operations
+      .map((op) => op.op === 'copy' && op.from === normalized)
+      .lastIndexOf(true);
+    if (lastCopy !== -1) {
+      await this.writeOperations(
+        projectId,
+        packId,
+        operations.map((op, i) => (i === lastCopy ? { ...op, op: 'move' } : op)),
+      );
+      return;
+    }
+    const current = existsInWorkspace ? await this.listDeletions(projectId, packId) : [];
     // A file this pack created and then deleted is simply dropped: there is
     // nothing in the workspace to tombstone.
     if (draftExists && draftFull) await rm(draftFull, { force: true });
-    if (!existsInWorkspace) return;
-    const current = await this.listDeletions(projectId, packId);
-    if (current.includes(normalized)) return;
+    if (!existsInWorkspace || current.includes(normalized)) return;
     await this.writeDeletions(projectId, packId, [...current, normalized]);
   }
 
@@ -328,18 +361,17 @@ export class DiffpackDraftStore {
   }
 
   async listOperations(projectId: string, packId: string): Promise<DiffpackDraftOperation[]> {
-    try {
-      const parsed: unknown = JSON.parse(
-        await readFile(this.operationsFile(projectId, packId), 'utf8'),
-      );
-      if (!Array.isArray(parsed)) return [];
-      return parsed.flatMap((row) => {
-        const op = DiffpackDraftOperationSchema.safeParse(row);
-        return op.success ? [op.data] : [];
-      });
-    } catch {
-      return [];
-    }
+    return (await this.readOperations(projectId, packId)).rows;
+  }
+
+  private async readOperations(
+    projectId: string,
+    packId: string,
+  ): Promise<StoredRows<DiffpackDraftOperation>> {
+    const stored = await readJsonToUpdate(this.operationsFile(projectId, packId), (value) =>
+      splitStoredRows(value, DiffpackDraftOperationSchema),
+    );
+    return stored ?? { rows: [], unread: [] };
   }
 
   /**
@@ -435,8 +467,9 @@ export class DiffpackDraftStore {
     ops: DiffpackDraftOperation[],
   ): Promise<void> {
     const file = this.operationsFile(projectId, packId);
+    const { unread } = await this.readOperations(projectId, packId);
     await mkdir(dirname(file), { recursive: true });
-    await writeFileAtomic(file, `${JSON.stringify(ops, null, 2)}\n`);
+    await writeFileAtomic(file, `${JSON.stringify([...ops, ...unread], null, 2)}\n`);
   }
 
   /**
@@ -500,7 +533,7 @@ export class DiffpackDraftStore {
     ]);
     if (deletions.length > 0 || operations.length > 0) return false;
     for (const path of drafted) {
-      const before = await this.store.readProjectWorkspaceFile(projectId, path);
+      const before = await this.readWorkspace(projectId, path);
       const after = await this.read(projectId, packId, path);
       if (after !== before) return false;
     }
@@ -516,11 +549,14 @@ export class DiffpackDraftStore {
   }
 }
 
-async function exists(path: string): Promise<boolean> {
-  return stat(path).then(
-    () => true,
-    () => false,
-  );
+/** A drafted file's content. A folder of the draft is not a drafted file. */
+async function draftedFile<T>(reading: Promise<T | null>): Promise<T | null> {
+  try {
+    return await reading;
+  } catch (err) {
+    if (err instanceof UnreadableFileError && err.code === 'EISDIR') return null;
+    throw err;
+  }
 }
 
 export function normalizeDraftPath(path: string): string {
@@ -532,13 +568,7 @@ export function sha256(content: string): string {
 }
 
 async function walk(root: string, dir: string, out: string[]): Promise<void> {
-  let entries: Dirent[];
-  try {
-    entries = await readdir(dir, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (const entry of entries) {
+  for (const entry of (await readDirIfPresent(dir)) ?? []) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) await walk(root, full, out);
     else if (entry.isFile()) out.push(relative(root, full).split(sep).join('/'));

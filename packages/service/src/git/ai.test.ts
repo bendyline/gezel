@@ -55,6 +55,29 @@ describe('proposeMergeResolution', () => {
     expect(prompt).toContain('<base — the version both started from>');
   });
 
+  const file = '# Setup\n\n```js\nrun();\n```\n\nThen restart.';
+
+  it('returns a merged file whole when it has code blocks of its own', async () => {
+    for (const reply of [
+      `\`\`\`merged\n${file}\n\`\`\``,
+      `\`\`\`\`merged\n${file}\n\`\`\`\``,
+      `Here it is:\n\`\`\`merged\n${file}\n\`\`\`\nI kept both changes.`,
+    ]) {
+      const { chat, oneShotCompletion } = mockChat(reply);
+      await expect(
+        proposeMergeResolution(chat, { path: 'README.md', ours: file, theirs: 'theirs' }),
+      ).resolves.toBe(file);
+      expect(oneShotCompletion.mock.calls[0]?.[0]).toContain('````merged code fence');
+    }
+  });
+
+  it('refuses a merged file that stops before its fence closes', async () => {
+    const { chat } = mockChat('```merged\n# Setup\n\n```js\nrun();\n```\n\nThen');
+    await expect(
+      proposeMergeResolution(chat, { path: 'README.md', ours: file, theirs: 'theirs' }),
+    ).rejects.toThrow(/did not return a combined file/);
+  });
+
   it('omits the base section when both sides added the file', async () => {
     const { chat, oneShotCompletion } = mockChat('```\nx\n```');
     await proposeMergeResolution(chat, { path: 'a.txt', ours: 'm', theirs: 't' });

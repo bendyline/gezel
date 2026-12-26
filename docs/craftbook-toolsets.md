@@ -56,6 +56,13 @@ catalog manifest and unions its `tools[].name`:
   `ChatManager.autoAllowedToolsForSession(sessionId)` and returns
   `{ behavior: 'allow' }` immediately, skipping the approval prompt.
 
+A plan stored in the project folder (`.gezel/craftbooks/`) is the exception:
+anything that can change the folder can write its `autoAllow`. It counts only
+after the person picks **Allow without asking** on the card the first launch
+files, and their answer is kept outside the folder. Until then the toolset's
+tools ask as usual. See
+[tasks-and-craftbooks.md](engineering/tasks-and-craftbooks.md#plans-made-from-other-plans-and-from-tasks).
+
 A coarser per-gezel lever for CLI gezels remains the `claudePermissionMode`
 frontmatter (`acceptEdits` / `bypassPermissions`). A project's status-bar Claude
 control writes `project.claudePermissionMode` and takes precedence over that

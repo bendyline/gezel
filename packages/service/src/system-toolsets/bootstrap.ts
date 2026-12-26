@@ -182,13 +182,15 @@ async function bootstrap(opts: SystemBootstrapOptions, signal: AbortSignal): Pro
     // Those machines re-fail the Chromium post-install on every boot
     // while the tracking record keeps vetoing the reinstall that would
     // fix them. Verify the tree actually resolves before trusting it.
-    const health = trackingSatisfied
-      ? await checkInstallTree(installedPath)
-      : { ok: false as const };
+    const onDisk = existsSync(installedPath);
+    const health =
+      trackingSatisfied && onDisk ? await checkInstallTree(installedPath) : { ok: false as const };
     if (trackingSatisfied && !health.ok) {
+      const problem = onDisk
+        ? `dependency tree is broken (cannot resolve ${health.missingDep})`
+        : 'folder is gone';
       logger?.warn?.(
-        `[system-toolsets] ${entry.toolsetId}@${entry.version} is recorded as installed but its ` +
-          `dependency tree is broken (cannot resolve ${health.missingDep}); reinstalling`,
+        `[system-toolsets] ${entry.toolsetId}@${entry.version} is recorded as installed but its ${problem}; reinstalling`,
       );
     }
     const satisfied = trackingSatisfied && health.ok;
@@ -210,7 +212,7 @@ async function bootstrap(opts: SystemBootstrapOptions, signal: AbortSignal): Pro
       if (entry.kind === 'mcp-toolset' && entry.entry) {
         const expectedPath = installedPath;
         if (existsSync(expectedPath)) {
-          const list = await store.listInstalledToolsets({ kind: 'system' });
+          const list = await store.listInstalledToolsets({ kind: 'system' }, { forUpdate: true });
           const hasRecord = list.some(
             (t) => t.toolsetId === entry.toolsetId && t.installPath === expectedPath,
           );
@@ -269,7 +271,10 @@ async function bootstrap(opts: SystemBootstrapOptions, signal: AbortSignal): Pro
         }
         // Register on the Store's system-scope InstalledToolset list so
         // ChatManager spawns it alongside shared + per-gezel toolsets.
-        const existingInstalled = await store.listInstalledToolsets({ kind: 'system' });
+        const existingInstalled = await store.listInstalledToolsets(
+          { kind: 'system' },
+          { forUpdate: true },
+        );
         const filtered = existingInstalled.filter((t) => t.toolsetId !== entry.toolsetId);
         filtered.push({
           toolsetId: entry.toolsetId,
@@ -407,7 +412,7 @@ export async function reconcileSystemToolsetFromDisk(opts: {
   const health = await checkInstallTree(expectedPath);
   if (!health.ok) return { reconciled: false };
 
-  const list = await store.listInstalledToolsets({ kind: 'system' });
+  const list = await store.listInstalledToolsets({ kind: 'system' }, { forUpdate: true });
   const hasRecord = list.some(
     (t) => t.toolsetId === entry.toolsetId && t.installPath === expectedPath,
   );

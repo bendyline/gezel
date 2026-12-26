@@ -501,6 +501,7 @@
   "POST /api/config/klerk": "owner container",
   "POST /api/config/meester": "owner container",
   "POST /api/craftbooks": "owner worker coordinator container",
+  "POST /api/craftbooks/:id/copy": "owner container",
   "POST /api/craftbooks/:id/scripts": "owner worker coordinator container",
   "POST /api/craftbooks/document": "owner worker coordinator container",
   "POST /api/craftbooks/suggest": "owner worker coordinator container",

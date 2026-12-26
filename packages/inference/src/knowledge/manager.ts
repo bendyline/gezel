@@ -262,7 +262,7 @@ export class KnowledgeManager {
     await this.ensureBundledHandboek().catch((err) => {
       log.warn(`bundled Handboek catalog unavailable: ${errorMessage(err)}`);
     });
-    for (const entry of this.registry.read().catalogs) {
+    for (const entry of this.installedAtStart()) {
       if (!entry.enabled) continue;
       await this.mountEntry(entry, { deferPrewarm: true }).catch((err) => {
         const reason = errorMessage(err);
@@ -274,6 +274,16 @@ export class KnowledgeManager {
     // hold them. `prewarmAll` loads them when a search is likely (a chat is
     // opened), and the worker drops a catalog's vectors once it sits
     // unsearched (catalog-host.ts).
+  }
+
+  /** A registry that will not open must not keep the daemon from starting. */
+  private installedAtStart(): KnowledgeRegistryEntry[] {
+    try {
+      return this.registry.read().catalogs;
+    } catch (err) {
+      log.warn(`no knowledge catalog mounted: ${errorMessage(err)}`);
+      return [];
+    }
   }
 
   private lastPrewarmAllAt = 0;

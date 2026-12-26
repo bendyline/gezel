@@ -1524,8 +1524,10 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
       setArtifactFiles([]);
       setWorkspaceIndexPaneOpen(false);
       setTab('chat');
-      setWorkingDirDraft('');
-      setGitHubUrlDraft('');
+      // Both fields save on blur, so an empty draft here unlinked the folder
+      // or repository of a new project as soon as someone clicked through one.
+      setWorkingDirDraft(created.workingDir ?? '');
+      setGitHubUrlDraft(created.github?.url ?? '');
       setGitStatus('');
       refreshOutputFiles();
     },

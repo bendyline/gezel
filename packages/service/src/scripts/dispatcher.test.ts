@@ -87,6 +87,26 @@ describe('dispatcher: fs mutations', () => {
   });
 });
 
+// A script's record store starts a fresh file on "not found" and saves it, so
+// the reply must not say that about a file that is there but would not open.
+describe.each([
+  ['fs.read', 'workspace.read', 'readProjectWorkspaceFile', 'statProjectWorkspacePath'],
+  ['artifact.read', 'artifacts.read', 'readProjectArtifact', 'statProjectArtifactPath'],
+] as const)('dispatcher: %s with nothing to return', (method, capability, read, stat) => {
+  const readWhen = (kind: 'file' | 'dir' | 'missing') =>
+    makeDispatcher({
+      store: { [read]: async () => null, [stat]: async () => ({ kind }) } as unknown as Store,
+    }).dispatch(ctx([capability]), method, { path: 'crm/members.json' });
+
+  it('tells a missing file from one it could not open', async () => {
+    await expect(readWhen('missing')).rejects.toThrow(/not found: crm\/members\.json/);
+    await expect(readWhen('dir')).rejects.toThrow(/not found: crm\/members\.json/);
+    const unopened = await readWhen('file').catch((err: Error) => err.message);
+    expect(unopened).toMatch(/could not read .*crm\/members\.json/);
+    expect(unopened).not.toMatch(/not found/);
+  });
+});
+
 describe('dispatcher: artifact mutations', () => {
   it('passes a gezel run through the gezel-only artifact denials', async () => {
     // Without the flag a chat script could rewrite a task's inputs and

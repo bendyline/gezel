@@ -55,6 +55,20 @@ describe('FileSecretStore', () => {
     expect(await store.has(toolsetKey('GITHUB_TOKEN'))).toBe(false);
   });
 
+  it('forgets everything when cleared, even what it had already read', async () => {
+    const store = new FileSecretStore(home);
+    await store.set(toolsetKey('GITHUB_TOKEN'), 'ghp_abc');
+    await store.clear();
+    expect(await store.get(toolsetKey('GITHUB_TOKEN'))).toBeNull();
+    await expect(stat(secretsFile(home))).rejects.toThrow();
+    await expect(stat(secretsKeyFile(home))).rejects.toThrow();
+
+    await store.set(toolsetKey('OTHER'), 'new');
+    const reopened = new FileSecretStore(home);
+    expect(await reopened.get(toolsetKey('GITHUB_TOKEN'))).toBeNull();
+    expect(await reopened.get(toolsetKey('OTHER'))).toBe('new');
+  });
+
   it('lists field ids for a toolset', async () => {
     const store = new FileSecretStore(home);
     await store.set(toolsetKey('GITHUB_TOKEN'), 'ghp_abc');

@@ -30,6 +30,12 @@ export interface CleanupDeps {
   listInflight?: () => Array<{ sessionId: string }>;
   /** Drop the cached model inventory for a provider after its files go. */
   invalidateModelsCache?: (provider?: ProviderName) => void;
+  /**
+   * Drop the credentials the running service holds: the OS keychain's entries,
+   * which are no file here, and what it keeps in memory, which its next save
+   * would write back over the deleted files.
+   */
+  forgetCredentials?: () => Promise<void>;
 }
 
 export interface CleanupOutcome {
@@ -69,6 +75,18 @@ export async function runCleanup(
     jobs.update(job.id, { totalItems: plan.length });
 
     jobs.setPhase(job.id, 'delete');
+    if (request.categories.includes('secrets') && !jobs.get(job.id)?.cancelRequested) {
+      // Before any file goes, and a failure ends the run: reporting this done
+      // while the keys still work would be the worst possible answer.
+      try {
+        await deps.forgetCredentials?.();
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        throw new Error(
+          `Saved credentials could not be removed, so the cleanup stopped. ${reason}`,
+        );
+      }
+    }
     for (const { category, entry, label } of plan) {
       if (jobs.get(job.id)?.cancelRequested) break;
 

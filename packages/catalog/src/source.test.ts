@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { categorizeToolset } from './categorize.js';
 import { BundledSource, FILE_INDEX_FILENAME } from './source.js';
@@ -53,6 +53,21 @@ describe('BundledSource — versioned layout', () => {
 
   afterEach(async () => {
     await rm(root, { recursive: true, force: true });
+  });
+
+  it('reads no file through an item id that is really a path', async () => {
+    const dir = await writeIdentity(root, 'toolset', 'aa-tool', baseToolsetIdentity('aa-tool'));
+    await writeFile(join(dir, 'readme.md'), '# Tool');
+    await mkdir(join(root, 'private'), { recursive: true });
+    await writeFile(join(root, 'private', 'notes.md'), 'not catalog content');
+    const source = new BundledSource({ dataDir: root });
+
+    expect(String(await source.readItemFile('toolset', 'aa-tool', 'readme.md'))).toBe('# Tool');
+    // The folder is toolsets/<first two characters>/<id>, so this id climbs to
+    // the root's parent and comes back down beside the catalog's own folders.
+    const climbing = `../${basename(root)}/private`;
+    expect(await source.readItemFile('toolset', climbing, 'notes.md')).toBeNull();
+    expect(await source.listItemFiles('toolset', climbing)).toEqual([]);
   });
 
   it('listVersions returns versions newest-first, with pre-releases ranked below their release', async () => {

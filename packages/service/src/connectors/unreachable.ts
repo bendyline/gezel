@@ -124,14 +124,21 @@ const NEVER_CONNECTED = new Set([
   'EHOSTDOWN',
   'ECONNREFUSED',
   'UND_ERR_CONNECT_TIMEOUT',
-  // nodemailer, before the message is handed over: the address lookup, the
-  // connection, TLS, sign-in, or the server refusing the recipients.
+  // nodemailer, before the message is handed over: the address lookup, TLS,
+  // sign-in, or the server refusing the recipients.
   'EDNS',
-  'ECONNECTION',
   'ETLS',
   'EAUTH',
   'EENVELOPE',
 ]);
+
+/**
+ * nodemailer's ECONNECTION is not proof on its own. A server that takes the
+ * whole message and drops the connection before answering reports it too, and
+ * treating that as unsent mailed the same message twice. Only the step the
+ * error names tells the two apart, and these come before the message.
+ */
+const MAIL_STEPS_BEFORE_MESSAGE = new Set(['API', 'EHLO']);
 
 /**
  * Whether an error proves a send never reached its service: no connection
@@ -143,6 +150,7 @@ export function sendNeverDelivered(err: unknown): boolean {
     if (e.name === 'AbortError') return false;
     const code = typeof e.code === 'string' ? e.code : undefined;
     if (code && NEVER_CONNECTED.has(code)) return true;
+    if (code === 'ECONNECTION' && MAIL_STEPS_BEFORE_MESSAGE.has(String(e.command))) return true;
     const status = e.status ?? e.statusCode;
     if (typeof status === 'number' && status >= 400 && status < 500 && status !== 408) {
       return true;

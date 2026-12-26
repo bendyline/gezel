@@ -1,6 +1,6 @@
 import type { FileTurnIntent } from '../schemas/file-turn-intent.js';
 import { canonicalToolName } from '../tools/tool-names.js';
-import { isImmediateFileWritePrompt } from './constrained-turn.js';
+import { FILE_REPAIR_MUTATION_TOOLS, isImmediateFileWritePrompt } from './constrained-turn.js';
 import type { ActiveCraftbookStep } from './provider-contract.js';
 import { TurnAbortError } from './turn-abort-error.js';
 
@@ -24,9 +24,7 @@ const READ_ONLY_TOOL_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
-  'write_file',
-  'append_to_file',
-  'replace_in_file',
+  ...FILE_REPAIR_MUTATION_TOOLS,
   'apply_patch',
   'insert_at_marker',
   'write_artifact',

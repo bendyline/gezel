@@ -4,7 +4,7 @@
  * semantics, person materialization, and the outage path.
  */
 
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { projectContentIndexDbFile } from '@bendyline/gezel/paths';
@@ -14,6 +14,7 @@ import type { FaceDetectOutcome, FaceModelPaths } from '../memory/image-embeddin
 import { ContentIndex } from './content-index.js';
 import { runWorkspaceContentIndex } from './content-indexer.js';
 import { CLUSTER_MIN_SIZE } from './face/constants.js';
+import { IndexStore } from './index-store.js';
 
 let dir: string;
 let home: string;
@@ -36,6 +37,7 @@ beforeEach(async () => {
   artifacts = join(home, 'artifacts');
   ci = new ContentIndex(
     {
+      projectIndexingEnabled: async () => true,
       projectWorkspaceDir: async () => dir,
       projectArtifactsDir: () => artifacts,
     } as unknown as Store,
@@ -106,6 +108,54 @@ describe('face tier (mock detector)', () => {
     });
     expect(second).toMatchObject({ files: 0, faces: 0 });
     expect(called).toBe(0);
+  });
+
+  it('keeps people and their names when the index is refreshed', async () => {
+    const photos = join(dir, 'photos');
+    await mkdir(photos, { recursive: true });
+    for (let i = 0; i <= CLUSTER_MIN_SIZE; i++) {
+      await writeFile(join(photos, `p${i}.png`), Buffer.concat([PNG_800x600, Buffer.from([i])]));
+    }
+    await writeFile(join(dir, 'mail.md'), '---\nfrom: Alice <alice@example.com>\n---\n\nhi\n');
+    await ci.refresh('p');
+    await ci.faceIndex('p', 10, { detect: sameFaceEverywhere(), models: MODELS });
+    const [person] = (await ci.listPeople('p')).people.filter((p) => p.count > 0);
+    expect(await ci.renamePerson('p', person!.entityId, 'Judy')).toBe(true);
+
+    await rm(join(photos, 'p0.png'));
+    await rename(join(photos, 'p1.png'), join(photos, 'moved.png'));
+    await rm(join(dir, 'mail.md'));
+    await ci.refresh('p');
+
+    const { entities } = await ci.findEntity('p', { kind: 'person' });
+    expect(entities).toMatchObject([{ label: 'Judy', mentions: CLUSTER_MIN_SIZE }]);
+    const { mentions } = await ci.listEntityMentions('p', 'Judy');
+    const paths = mentions.map((m) => m.path);
+    expect(paths).toContain('photos/moved.png');
+    expect(paths).not.toContain('photos/p0.png');
+  });
+
+  it('brings back people an earlier refresh deleted', async () => {
+    await mkdir(join(dir, 'photos'), { recursive: true });
+    for (let i = 0; i < CLUSTER_MIN_SIZE; i++) {
+      await writeFile(
+        join(dir, 'photos', `p${i}.png`),
+        Buffer.concat([PNG_800x600, Buffer.from([i])]),
+      );
+    }
+    await ci.refresh('p');
+    await ci.faceIndex('p', 10, { detect: sameFaceEverywhere(), models: MODELS });
+    const index = (await IndexStore.open(projectContentIndexDbFile(home, 'p', dir), {
+      collectionId: 'p',
+      kind: 'workspace',
+      rootPath: dir,
+    }))!;
+    index.deleteEntitiesOfKind('person');
+    index.close();
+
+    await ci.refresh('p');
+
+    expect((await ci.listPeople('p')).people).toMatchObject([{ count: CLUSTER_MIN_SIZE }]);
   });
 
   it('lists, renames, forgets people; wipe erases everything', async () => {

@@ -1,5 +1,6 @@
 import type { CraftbookSummary, NewCraftbookStep } from '@bendyline/gezel';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { useCompactLayout } from '../components/useCompactLayout.js';
 import { Dialog } from '../primitives/index.js';
@@ -266,34 +267,18 @@ function NewCraftbookDialog({
     setBusy(true);
     setError(null);
     try {
-      let body: Parameters<typeof api.createCraftbook>[0];
+      const own = {
+        name: name.trim(),
+        ...(description.trim() ? { description: description.trim() } : {}),
+      };
+      let res: Awaited<ReturnType<typeof api.createCraftbook>>;
       if (mode === 'existing') {
         if (!base) {
           setError('Pick a plan to base this on.');
           setBusy(false);
           return;
         }
-        const { craftbook: src } = await api.getCraftbook(base.id, { source: base.source });
-        const steps: NewCraftbookStep[] = src.steps.map((s) => ({ ...s }));
-        body = {
-          name: name.trim(),
-          // Default the new book's description to the source's; let the user override.
-          ...(description.trim()
-            ? { description: description.trim() }
-            : src.description
-              ? { description: src.description }
-              : {}),
-          steps,
-          entryStepId: src.entryStepId,
-          ...(src.plan ? { plan: src.plan } : {}),
-          ...(src.defaultAssignee ? { defaultAssignee: src.defaultAssignee } : {}),
-          ...(src.paramSchema ? { paramSchema: src.paramSchema } : {}),
-          ...(src.requirements ? { requirements: src.requirements } : {}),
-          ...(src.recommends ? { recommends: src.recommends } : {}),
-          ...(src.toolsets ? { toolsets: src.toolsets } : {}),
-          // Intentionally omit `command` — a clone must not claim the source's
-          // command token; the user can set one after.
-        };
+        res = await api.copyCraftbook(base.id, { ...own, source: base.source });
       } else {
         const steps: NewCraftbookStep[] = stepNames
           .split(/\n|,/)
@@ -305,16 +290,11 @@ function NewCraftbookDialog({
           setBusy(false);
           return;
         }
-        body = {
-          name: name.trim(),
-          ...(description.trim() ? { description: description.trim() } : {}),
-          steps,
-        };
+        res = await api.createCraftbook({ ...own, steps });
       }
-      const res = await api.createCraftbook(body);
       onCreated(res.craftbook.id);
     } catch (err) {
-      setError((err as Error).message);
+      setError(apiErrorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -357,7 +337,7 @@ function NewCraftbookDialog({
               disabled={busy}
             >
               <strong>Based on existing</strong>
-              <span className="muted small">Copy another plan's steps, then edit.</span>
+              <span className="muted small">Copy another plan, then edit it.</span>
             </button>
           </div>
 

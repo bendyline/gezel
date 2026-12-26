@@ -83,7 +83,10 @@ export async function ensurePageLibrariesForPage(opts: {
     if (!info?.isFile() || info.size > MAX_COLLECTED_FILE_BYTES) return null;
     return readFile(full, 'utf8').catch(() => null);
   };
-  const pins = await opts.store.readPageLibraryPins(opts.projectId);
+  // The page still opens when the pins would not. They are left alone then:
+  // saved from here, they would name today's versions for every library.
+  const saved = await opts.store.readPageLibraryPins(opts.projectId).catch(() => null);
+  const pins = saved ?? {};
   const collected = await collectPageLibraries({
     entry: opts.entry,
     read,
@@ -97,7 +100,8 @@ export async function ensurePageLibrariesForPage(opts: {
     collected.uses.filter((use) => ready.has(`${use.line.library}@${use.line.version}`)),
     pins,
   );
-  if (settled) await opts.store.writePageLibraryPins(opts.projectId, settled).catch(() => {});
+  if (settled && saved)
+    await opts.store.writePageLibraryPins(opts.projectId, settled).catch(() => {});
   return { collected, ensure };
 }
 

@@ -92,6 +92,8 @@ export interface ToolOutputBudgetOptions {
   prepareOutputBudget?: (resultChars: number) => Promise<number>;
   onImages?: (images: Array<{ base64: string; mimeType: string }>) => void;
   onApprovalPending?: () => void;
+  /** Stops waiting for the call when the turn that made it is stopped. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -102,6 +104,13 @@ export interface ToolOutputBudgetOptions {
  * giant structured payload.
  */
 export const MAX_TOOL_EVENT_STRUCTURED_CONTENT_BYTES = 128 * 1024;
+
+/** Tools that answer with a card for the person to approve; the turn ends until they do. */
+const APPROVAL_GATED_TOOLS: ReadonlySet<string> = new Set([
+  'run_package_script',
+  'run_npx',
+  'run_playwright_script',
+]);
 
 /**
  * Default per-call timeout (ms) for MCP `tools/call` requests. The MCP
@@ -766,6 +775,7 @@ export class McpBridge {
   private async _invokeRaw(
     name: string,
     args: Record<string, unknown>,
+    stop?: AbortSignal,
   ): Promise<{
     text: string;
     images: Array<{ base64: string; mimeType: string }>;
@@ -812,7 +822,7 @@ export class McpBridge {
     try {
       result = await this.client.callTool({ name, arguments: args }, undefined, {
         timeout: toolTimeoutMs + SUSPENSION_SLACK_MS,
-        signal: deadline.signal,
+        signal: stop ? AbortSignal.any([deadline.signal, stop]) : deadline.signal,
       });
     } finally {
       deadline.dispose();
@@ -1011,7 +1021,7 @@ export class McpBridge {
         errorMessage = rejected;
         log.debug(`call_tool ${toolName} rejected: ${rejected}`);
       } else {
-        const raw = await this._invokeRaw(toolName, effectiveArgs);
+        const raw = await this._invokeRaw(toolName, effectiveArgs, opts?.signal);
         combined = raw.text;
         isError = raw.isError;
         errorMessage = raw.errorMessage;
@@ -1261,7 +1271,7 @@ export class McpBridge {
       );
     }
     const approvalPending =
-      (toolName === 'run_package_script' || toolName === 'run_npx') &&
+      APPROVAL_GATED_TOOLS.has(toolName) &&
       structuredContent?.state === 'approval_pending' &&
       structuredContent.approvalPending === true &&
       typeof structuredContent.questionId === 'string' &&

@@ -1081,6 +1081,28 @@ describe('sessionRouteGuard', () => {
     ).toBe(200);
   });
 
+  // A copy keeps the tools its original pre-approves, and its steps can be
+  // rewritten afterwards.
+  it('lets no gezel copy a plan or pre-approve tools through its fields', async () => {
+    const patch = (body: unknown) => ({ ...jsonPost(body), method: 'PATCH' });
+    const approved = { toolsets: [{ toolsetId: 'playwright', autoAllow: true }] };
+    const plain = { toolsets: [{ toolsetId: 'playwright' }] };
+    for (const team of [false, true]) {
+      const app = sessionPolicyApp(session('proj-a', team));
+      const status = async (path: string, init: RequestInit) =>
+        (await app.request(path, init)).status;
+      expect(await status('/api/craftbooks/book/copy', jsonPost({ name: 'Mine' }))).toBe(403);
+      expect(await status('/api/craftbooks', jsonPost(approved))).toBe(403);
+      expect(await status('/api/craftbooks/book', patch(approved))).toBe(403);
+      expect(await status('/api/craftbooks', jsonPost(plain))).toBe(200);
+      expect(await status('/api/craftbooks/book', patch({ steps: [] }))).toBe(200);
+    }
+    const person = sessionPolicyApp({ appId: 'desktop-client', scopes: ['ui'] });
+    expect(
+      (await person.request('/api/craftbooks/book/copy', jsonPost({ name: 'Mine' }))).status,
+    ).toBe(200);
+  });
+
   it('keeps composer-only roster selectors and non-canonical paths off session tokens', async () => {
     const worker = sessionPolicyApp(session('proj-a'));
     const coordinator = sessionPolicyApp(session('proj-a', true));

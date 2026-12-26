@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import type {
   FireReportActionResponse,
   ParsedReportAction,
@@ -17,6 +16,7 @@ import type { CatalogService } from '@bendyline/gezel-catalog';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
 import { projectReportActionsFile } from '@bendyline/gezel/paths';
 import type { ChatManager } from '../chat/manager.js';
+import { type StoredRows, readJsonToUpdate, splitStoredRows } from '../fs/state-file.js';
 import type { Store } from '../fs/store.js';
 import { ensureGezel } from '../gezels/ensure.js';
 import type { HistoryManager } from '../history/manager.js';
@@ -57,7 +57,7 @@ export interface ReportActionManagerDeps {
 
 interface ReportActionsFile {
   version: 1;
-  actions: ReportActionRecord[];
+  actions: unknown[];
 }
 
 /**
@@ -264,6 +264,10 @@ export class ReportActionManager {
           touched++;
         }
         return { record: touched, changed: touched > 0 };
+      }).catch((err: unknown) => {
+        // One project's unreadable file must not keep the others from settling.
+        log.warn(`[report-actions] could not settle ${taskRef} in ${project.id}: ${String(err)}`);
+        return 0;
       });
     }
     return changed;
@@ -551,33 +555,26 @@ export class ReportActionManager {
     }));
   }
 
-  private async readRecords(projectId: string): Promise<ReportActionRecord[]> {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(
-        await readFile(projectReportActionsFile(this.deps.home, projectId), 'utf8'),
-      );
-    } catch {
-      return [];
-    }
-    const raw = (parsed as { actions?: unknown } | null)?.actions;
-    if (!Array.isArray(raw)) return [];
-    const out: ReportActionRecord[] = [];
-    for (const row of raw) {
-      const res = ReportActionRecordSchema.safeParse(row);
-      if (res.success) out.push(res.data);
-    }
-    return out;
+  private async readRecords(projectId: string): Promise<StoredRows<ReportActionRecord>> {
+    const stored = await readJsonToUpdate(
+      projectReportActionsFile(this.deps.home, projectId),
+      (value) =>
+        splitStoredRows((value as { actions?: unknown } | null)?.actions, ReportActionRecordSchema),
+    );
+    return stored ?? { rows: [], unread: [] };
   }
 
-  private async writeRecords(projectId: string, rows: ReportActionRecord[]): Promise<void> {
+  private async writeRecords(
+    projectId: string,
+    { rows, unread }: StoredRows<ReportActionRecord>,
+  ): Promise<void> {
     const kept =
       rows.length > MAX_ACTION_RECORDS
         ? [...rows]
             .sort((a, b) => b.firstSeenAt.localeCompare(a.firstSeenAt))
             .slice(0, MAX_ACTION_RECORDS)
         : rows;
-    const body: ReportActionsFile = { version: 1, actions: kept };
+    const body: ReportActionsFile = { version: 1, actions: [...kept, ...unread] };
     await writeFileAtomic(
       projectReportActionsFile(this.deps.home, projectId),
       `${JSON.stringify(body, null, 2)}\n`,
@@ -593,9 +590,9 @@ export class ReportActionManager {
     fn: (rows: ReportActionRecord[]) => Promise<{ record: T; changed: boolean }>,
   ): Promise<T> {
     return this.locks.run(projectId, async () => {
-      const rows = await this.readRecords(projectId);
-      const { record, changed } = await fn(rows);
-      if (changed) await this.writeRecords(projectId, rows);
+      const stored = await this.readRecords(projectId);
+      const { record, changed } = await fn(stored.rows);
+      if (changed) await this.writeRecords(projectId, stored);
       return record;
     });
   }

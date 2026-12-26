@@ -21,6 +21,7 @@ import {
 import type { CatalogService } from '@bendyline/gezel-catalog';
 import { isGitControlPath, safeJoin } from '@bendyline/gezel-inference/internal/fs/safe-paths';
 import { ALWAYS_REGISTERED_TOOLS, CONDITIONALLY_REGISTERED_TOOLS } from '@bendyline/gezel-mcp';
+import { UnreadableFileError, readBytesIfPresent } from '../fs/state-file.js';
 import type { Store } from '../fs/store.js';
 import { installProjectTypeScripts } from '../scripts/install.js';
 import { parseCron } from '../tasks/cron.js';
@@ -232,6 +233,22 @@ export async function applyProjectType(
   });
 }
 
+/**
+ * {@link classifySeed} for a file on disk. One that is there and will not open
+ * may hold the person's edits, so it is kept like one that does.
+ */
+async function seedState(
+  dest: string,
+  args: Omit<Parameters<typeof classifySeed>[0], 'existing'>,
+): Promise<ReturnType<typeof classifySeed>> {
+  try {
+    return classifySeed({ ...args, existing: await readBytesIfPresent(dest) });
+  } catch (err) {
+    if (!(err instanceof UnreadableFileError)) throw err;
+    return args.policy === 'preserve' ? 'keep-modified' : 'update';
+  }
+}
+
 async function applyFresh(
   deps: ApplyProjectTypeDeps,
   input: ApplyProjectTypeInput,
@@ -241,6 +258,8 @@ async function applyFresh(
   const { projectId, typeId, version } = input;
 
   const { manifest, source } = await resolveProjectType(catalog, typeId, version);
+  // Read before anything is written: it throws when it cannot be read.
+  const priorOverlay = await store.readProjectTypeOverlay(projectId);
 
   // The type owns its param defaults — apply them under the caller's values so
   // an omitted param still renders (no leftover `{{placeholder}}`).
@@ -339,7 +358,6 @@ async function applyFresh(
   //    confirmed app-owned is recorded in the overlay manifest so the NEXT
   //    apply can make the same distinction.
   const seedPolicy = input.seedPolicy ?? 'overwrite';
-  const priorOverlay = await store.readProjectTypeOverlay(projectId);
   const priorSeedByPath = new Map(
     (priorOverlay?.seeds ?? []).map((seed) => [seed.path, seed] as const),
   );
@@ -368,10 +386,9 @@ async function applyFresh(
       typeVersion: manifest.version,
       writtenAt: appliedAt,
     };
-    const existing = seedPolicy === 'preserve' ? await readFile(dest).catch(() => null) : null;
     const state =
       seedPolicy === 'preserve'
-        ? classifySeed({ existing, renderedSha, priorSha: prior?.sha256, policy: seedPolicy })
+        ? await seedState(dest, { renderedSha, priorSha: prior?.sha256, policy: seedPolicy })
         : 'update';
     if (state === 'keep-modified') {
       seedsSkipped.push(recordPath);
@@ -414,7 +431,10 @@ async function applyFresh(
   const toolsetsInstalled: string[] = [];
   const toolsetsDeferred: string[] = [];
   if (manifest.toolsets.length > 0) {
-    const existing = await store.listInstalledToolsets({ kind: 'project', projectId });
+    const existing = await store.listInstalledToolsets(
+      { kind: 'project', projectId },
+      { forUpdate: true },
+    );
     const next = [...existing];
     for (const ref of manifest.toolsets) {
       const tsDetail = await catalog.get('toolset', ref.id, ref.sourceId, undefined);
@@ -589,11 +609,9 @@ export async function planProjectTypeApply(
     const dest = safeJoin(baseDir, rel);
     if (!dest) return;
     const rendered = renderProjectTypeTemplate(buf.toString('utf8'), params);
-    const existing = await readFile(dest).catch(() => null);
     seeds.push({
       path: recordPath,
-      state: classifySeed({
-        existing,
+      state: await seedState(dest, {
         renderedSha: sha256Hex(rendered),
         priorSha: priorSeedByPath.get(recordPath)?.sha256,
         policy,

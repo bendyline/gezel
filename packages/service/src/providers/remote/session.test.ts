@@ -1247,7 +1247,7 @@ describe('RemoteSession', () => {
       if (calls === 1) {
         return Response.json(
           { error: 'tenant_concurrency_exceeded' },
-          { status: 429, headers: { 'Retry-After': '0.05' } },
+          { status: 429, headers: { 'Retry-After': '0.4' } },
         );
       }
       if (calls === 2) {
@@ -1271,11 +1271,64 @@ describe('RemoteSession', () => {
       model: 'mlx:m',
       priorMessages: [],
       numCtx: 32_768,
-      timeoutMs: 20,
+      timeoutMs: 300,
     });
 
     await expect(session.sendAndWait('hi')).resolves.toBe('finished');
     expect(calls).toBe(3);
+  });
+
+  describe('the time limit of a turn in progress', () => {
+    /** B's reply: each frame after its delay, then silence until the request is aborted. */
+    function timed(script: Array<{ afterMs: number; frame: unknown }>) {
+      const aborted: unknown[] = [];
+      const fetchImpl = (async (_url: unknown, init?: RequestInit) => {
+        const enc = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            init?.signal?.addEventListener('abort', () => {
+              aborted.push(init.signal?.reason);
+              controller.error(init.signal?.reason);
+            });
+            for (const { afterMs, frame } of script) {
+              await new Promise((resolve) => setTimeout(resolve, afterMs));
+              if (init?.signal?.aborted) return;
+              controller.enqueue(enc.encode(`data: ${JSON.stringify(frame)}\n\n`));
+              if ((frame as { type: string }).type === 'done') controller.close();
+            }
+          },
+        });
+        return new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+      }) as typeof fetch;
+      const session = new RemoteSession({
+        baseUrl: 'https://b',
+        token: 't',
+        fetch: fetchImpl,
+        queue: new ProviderQueue({ concurrency: 1 }),
+        bridges: fakeBridge({}),
+        systemMessage: 's',
+        model: 'mlx:m',
+        priorMessages: [],
+        numCtx: 32_768,
+        timeoutMs: 300,
+      });
+      return { session, aborted };
+    }
+
+    it('ends a reply that is still running when the limit is reached, and closes its request', async () => {
+      const { session, aborted } = timed([{ afterMs: 0, frame: { type: 'delta', text: 'Well' } }]);
+      await expect(session.sendAndWait('hi')).rejects.toThrow('[remote] turn timed out');
+      expect(aborted).toHaveLength(1);
+    });
+
+    it('does not count the time the server held the turn in its queue', async () => {
+      const { session } = timed([
+        { afterMs: 0, frame: { type: 'queued', aheadOf: 1 } },
+        { afterMs: 500, frame: { type: 'delta', text: 'Your turn came.' } },
+        { afterMs: 0, frame: { type: 'done' } },
+      ]);
+      await expect(session.sendAndWait('hi')).resolves.toBe('Your turn came.');
+    });
   });
 
   it('cancels promptly while waiting for remote tenant capacity', async () => {

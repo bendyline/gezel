@@ -66,12 +66,14 @@ export class MlxLogFile {
 
   private async rollIfNeeded(): Promise<void> {
     if (this.today() !== this.currentDay) {
-      await this.close();
+      // We are already running inside `pendingWrites`; calling the public
+      // close() here would wait for that same promise chain and deadlock.
+      await this.closeStream();
       await this.openForToday();
       return;
     }
     if (this.bytesWritten < this.maxBytes) return;
-    await this.close();
+    await this.closeStream();
     this.rollIndex += 1;
     const rolled = join(this.dir, `mlx-server-${this.currentDay}-${this.rollIndex}.log`);
     this.currentPath = rolled;
@@ -106,6 +108,10 @@ export class MlxLogFile {
 
   async close(): Promise<void> {
     await this.pendingWrites;
+    await this.closeStream();
+  }
+
+  private async closeStream(): Promise<void> {
     if (!this.stream) return;
     const s = this.stream;
     this.stream = null;

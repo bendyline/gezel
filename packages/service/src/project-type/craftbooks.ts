@@ -108,7 +108,7 @@ export async function resolveTypeCraftbook(
  * - `install`: new in this version, not in the project yet.
  * - `update`: the app's copy, untouched since install, with new content.
  * - `unchanged`: already what this version ships.
- * - `keep-edited`: the person changed the app's copy.
+ * - `keep-edited`: the person changed the app's copy, or it no longer loads.
  * - `keep-own`: the project holds a book of the same id the app never installed.
  * - `keep-removed`: the older version shipped it and the project no longer has it.
  * - `failed`: the book resolves nowhere for this version.
@@ -135,6 +135,9 @@ export interface PlannedProjectTypeCraftbook {
  * did not install and never brings back one the person deleted.
  * `previousIds` is the older version's craftbook list, or null when that
  * version no longer resolves (then a missing book counts as removed).
+ *
+ * Throws when a book is there and would not open: read as missing, the
+ * person's copy would be replaced by the app's.
  */
 export async function planProjectTypeCraftbooks(
   deps: { store: Store; catalog: CatalogService },
@@ -149,7 +152,13 @@ export async function planProjectTypeCraftbooks(
       continue;
     }
     const sidecar = await deps.store.readProjectCraftbookProvenance(input.projectId, id);
-    const existing = await deps.store.getProjectCraftbook(input.projectId, id).catch(() => null);
+    const existing = await deps.store.getProjectCraftbook(input.projectId, id, undefined, {
+      forUpdate: true,
+    });
+    if (!existing && (await deps.store.hasProjectCraftbook(input.projectId, id))) {
+      out.push({ id, change: 'keep-edited' });
+      continue;
+    }
     if (!existing) {
       const removed = input.previousIds === null || input.previousIds.includes(id);
       out.push(removed ? { id, change: 'keep-removed' } : { id, change: 'install', book });
@@ -220,7 +229,16 @@ export async function installProjectTypeCraftbooks(
       }
 
       const sidecar = await deps.store.readProjectCraftbookProvenance(input.projectId, id);
-      const existing = await deps.store.getProjectCraftbook(input.projectId, id).catch(() => null);
+      const existing = await deps.store.getProjectCraftbook(input.projectId, id, undefined, {
+        forUpdate: true,
+      });
+      if (!existing && (await deps.store.hasProjectCraftbook(input.projectId, id))) {
+        log.warn(
+          `craftbooks: '${id}' in project ${input.projectId} is there but does not load; leaving it as it is`,
+        );
+        result.skipped.push(id);
+        continue;
+      }
       if (sidecar && existing) {
         const onDiskHash = craftbookContentHash(existing);
         if (onDiskHash !== sidecar.contentHash) {

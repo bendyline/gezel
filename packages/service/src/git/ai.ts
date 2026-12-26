@@ -62,6 +62,7 @@ export async function proposeMergeResolution(
 ): Promise<string> {
   const payload = (args.base ?? '').length + args.ours.length + args.theirs.length;
   if (payload > MAX_MERGE_PAYLOAD_CHARS) throw new FileTooLargeForAiError(args.path);
+  const fence = fenceLongerThan([args.base ?? '', args.ours, args.theirs]);
   const prompt = [
     `Two people edited the same file (${args.path}) and their changes overlap.`,
     'Combine both sets of changes into one coherent file. Keep BOTH intents',
@@ -69,7 +70,7 @@ export async function proposeMergeResolution(
     'change that keeps the file consistent with itself.',
     '',
     'Output contract: return ONLY the complete merged file inside a single',
-    '```merged code fence. No explanation before or after.',
+    `${fence}merged code fence, closed with ${fence}. No explanation before or after.`,
     '',
     ...(args.base !== undefined
       ? ['<base — the version both started from>', args.base, '</base>', '']
@@ -85,11 +86,35 @@ export async function proposeMergeResolution(
   const raw = await chat.oneShotCompletion(prompt, 120_000, {
     jobLabel: `github · combine ${args.path}`,
   });
-  const fence = raw.match(/```(?:merged|[a-z]*)?\s*\n([\s\S]*?)\n?```/);
-  if (!fence || fence[1] === undefined) {
+  const merged = readFencedFile(raw);
+  if (merged === null) {
     throw new Error('AI did not return a combined file — pick one version or edit it by hand.');
   }
-  return fence[1];
+  return merged;
+}
+
+/** A code fence that no line of these files can close. */
+function fenceLongerThan(files: string[]): string {
+  const runs = files.join('\n').match(/^\s*`{3,}/gm) ?? [];
+  return '`'.repeat(Math.max(3, ...runs.map((run) => run.trim().length + 1)));
+}
+
+/**
+ * The file inside the reply's outer code fence, which may hold fences of its
+ * own. Null when there is no fence, or when the reply stops before the outer
+ * one closes: a file saved without its end would look merged.
+ */
+function readFencedFile(reply: string): string | null {
+  const lines = reply.split('\n');
+  const open = lines.findIndex((line) => /^\s*`{3,}[a-z]*\s*$/.test(line));
+  if (open < 0) return null;
+  const ticks = lines[open]!.trim().match(/^`+/)![0].length;
+  const isFence = (line: string) => (/^\s*(`{3,})/.exec(line)?.[1]?.length ?? 0) >= ticks;
+  const close = lines.map((line) => isFence(line) && /^\s*`+\s*$/.test(line)).lastIndexOf(true);
+  if (close <= open) return null;
+  const body = lines.slice(open + 1, close);
+  // Fences inside the file come in pairs, so an odd one was taken for the end.
+  return body.filter(isFence).length % 2 === 0 ? body.join('\n') : null;
 }
 
 /** Strip wrapping quotes/fences a model sometimes adds despite the rules. */

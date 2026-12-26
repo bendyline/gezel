@@ -11,6 +11,7 @@ import {
   uniqueStepId,
 } from '@bendyline/gezel';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { apiErrorMessage } from '../api-error.js';
 import { api } from '../api.js';
 import { CraftbookChatPane } from '../components/CraftbookChatPane.js';
 import { CraftbookStepPanel } from '../components/CraftbookStepPanel.js';
@@ -147,7 +148,7 @@ export function CraftbookEditor({ craftbookId, source, onChanged }: CraftbookEdi
         setBook(res.craftbook);
         onChanged?.();
       } catch (err) {
-        setError((err as Error).message);
+        setError(apiErrorMessage(err));
         await load(); // server rejected the edit — resync to the truth
       } finally {
         setBusy(false);
@@ -202,16 +203,13 @@ export function CraftbookEditor({ craftbookId, source, onChanged }: CraftbookEdi
     setBusy(true);
     setError(null);
     try {
-      const res = await api.createCraftbook({
+      const res = await api.copyCraftbook(book.id, {
         name: `${book.name} (copy)`,
-        ...(book.description ? { description: book.description } : {}),
-        ...(book.plan ? { plan: book.plan } : {}),
-        steps: book.steps,
-        entryStepId: book.entryStepId,
+        source: resolvedSource,
       });
       openTab({ kind: 'craftbook', id: res.craftbook.id, source: 'local' });
     } catch (err) {
-      setError((err as Error).message);
+      setError(apiErrorMessage(err));
     } finally {
       setBusy(false);
     }

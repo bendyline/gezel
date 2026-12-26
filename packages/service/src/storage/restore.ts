@@ -1,21 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream, constants as fsConstants } from 'node:fs';
-import {
-  access,
-  copyFile,
-  cp,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  rmdir,
-  writeFile,
-} from 'node:fs/promises';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { access, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { setTimeout as sleep } from 'node:timers/promises';
 import {
   BACKUP_RESTORABLE_CONFIG_KEYS,
   BACKUP_ROLE_CONFIG_KEYS,
@@ -29,6 +16,7 @@ import {
   type StorageJob,
   backupEntryPrefix,
   createLogger,
+  isBackupContentFolderId,
   isSafeEntityId,
   isSyncJunkPath,
 } from '@bendyline/gezel';
@@ -42,9 +30,12 @@ import {
   userMemoriesDir,
 } from '@bendyline/gezel/paths';
 import * as yauzl from 'yauzl';
+import { readFileIfPresent } from '../fs/state-file.js';
 import type { Store } from '../fs/store.js';
 import { mergeMemoryDay } from '../memory/daily-markdown.js';
+import { restoreContentFolder } from './content-folders.js';
 import type { StorageJobManager } from './job-manager.js';
+import { placeFile, placeFolder } from './place.js';
 import { invalidateStorageSummary } from './summary.js';
 
 const log = createLogger('storage');
@@ -136,6 +127,13 @@ export async function scanRestore(deps: RestoreDeps, archivePath: string): Promi
     );
   }
 
+  const added = items.filter((i) => i.kind === 'content-folder');
+  if (added.length > 0) {
+    warnings.push(
+      `${added.map((i) => i.label).join(', ')}: each one missing here is added. Where both have one with the same name, the one here is kept.`,
+    );
+  }
+
   const review: RestoreReview = {
     restoreId: randomUUID(),
     createdAt: new Date().toISOString(),
@@ -171,7 +169,7 @@ export async function cancelRestore(home: string, restoreId: string): Promise<vo
 
 /**
  * Extract the chosen items into staging, then publish each one. Additions
- * move into place only where nothing exists (see {@link publishAddition}).
+ * move into place only where nothing exists (see {@link placeFolder}).
  * Explicit replacements park
  * the existing item alongside until its replacement has landed, so a failed
  * swap can put the original back. Shared documents merge file by file (see
@@ -229,9 +227,15 @@ export async function runRestore(
     const unwritten: string[] = [];
     for (const item of planned) {
       jobs.setPhase(job.id, 'publish', item.label);
+      const staged = join(stage, ...backupEntryPrefix(item).split('/'));
+      if (item.kind === 'content-folder' && isBackupContentFolderId(item.id)) {
+        unwritten.push(...(await restoreContentFolder(deps.home, item.id, staged)));
+        restored += 1;
+        jobs.update(job.id, { itemsDone: restored, bytesDone: item.bytes });
+        continue;
+      }
       const target = targetPathFor(deps, item.kind, item.id);
       if (!target) continue;
-      const staged = join(stage, ...backupEntryPrefix(item).split('/'));
       if (item.kind === 'document-root') {
         unwritten.push(...(await mergeDocuments(staged, target, backupDay(manifest))));
       } else if (item.kind === 'memory-root') {
@@ -243,7 +247,7 @@ export async function runRestore(
           item.kind === 'project' &&
           (manifest.excludedWorkspaces === true || !(await pathExists(join(staged, 'workspace'))));
         if (chosen.get(`${item.kind}:${item.id}`) === 'add') {
-          await publishAddition(staged, target);
+          await placeFolder(staged, target);
         } else {
           await publish(staged, target, keepWorkspace ? 'workspace' : undefined);
         }
@@ -285,109 +289,7 @@ function targetPathFor(
   if (kind === 'project') return projectStorageDir(deps.home, id);
   if (kind === 'document-root') return gezelPaths(deps.home, external).documents;
   if (kind === 'memory-root') return userMemoriesDir(deps.home);
-  return null; // settings files are merged, not swapped wholesale
-}
-
-/**
- * Publish an addition without replacing anything created since the review.
- *
- * Additions once went through {@link publish}, which parks and then deletes
- * whatever sits at the target, so a gezel or project created after the review
- * was lost. The exclusive file-by-file copy that replaced it kept that promise
- * but took minutes and twice the disk for a multi-GB workspace, and a copy that
- * died midway left a half-populated target that blocked every retry. Now the
- * staged tree moves into place in one create-only rename. Only a move across
- * volumes (a relocated gezels folder, a machine-shared project) copies, and it
- * copies into a hidden sibling that moves into place once complete, so the
- * target is either absent or whole.
- */
-async function publishAddition(staged: string, target: string): Promise<void> {
-  await mkdir(dirname(target), { recursive: true });
-  try {
-    await renameIntoPlace(staged, target);
-    return;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
-  }
-  // A leading dot is never an entity id, so nothing lists a half-copied item.
-  const landing = join(
-    dirname(target),
-    `.restore-incoming-${basename(target)}-${randomUUID().slice(0, 8)}`,
-  );
-  try {
-    await cp(staged, landing, { recursive: true, force: false, errorOnExist: true });
-    await renameIntoPlace(landing, target);
-  } catch (err) {
-    await rm(landing, { recursive: true, force: true }).catch(() => {});
-    throw err;
-  }
-}
-
-/**
- * Rename a directory onto a name nothing holds, never replacing what does.
- *
- * Node has no create-only rename, and each platform's plain rename replaces
- * something: POSIX swaps out an empty directory, and Windows overwrites a file
- * (it refuses any directory, empty or not). So POSIX reserves the name with an
- * exclusive mkdir and renames over its own empty reservation; anything written
- * into the reservation meanwhile makes the rename fail instead of vanish.
- * Windows checks first and relies on that refusal for the case that matters,
- * since anything Gezel creates at an entity's path is a directory.
- */
-async function renameIntoPlace(from: string, to: string): Promise<void> {
-  if (process.platform === 'win32') {
-    if (await lexists(to)) throw appearedAfterReview(to);
-    await renameRetryingWindowsLocks(from, to);
-    return;
-  }
-  try {
-    await mkdir(to);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw appearedAfterReview(to);
-    throw err;
-  }
-  try {
-    await rename(from, to);
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'ENOTEMPTY' || code === 'EEXIST') throw appearedAfterReview(to);
-    // rmdir refuses a directory someone has since written into, so this
-    // only ever removes the empty reservation.
-    await rmdir(to).catch(() => {});
-    throw err;
-  }
-}
-
-/**
- * A freshly extracted tree is what Defender and the Search indexer open, and
- * a handle inside it fails a directory rename with EPERM for a few
- * milliseconds. EPERM is also how Windows refuses a destination that exists,
- * so every failure checks the destination before deciding to wait.
- */
-async function renameRetryingWindowsLocks(from: string, to: string): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await rename(from, to);
-      return;
-    } catch (err) {
-      if (await lexists(to)) throw appearedAfterReview(to);
-      const code = (err as NodeJS.ErrnoException).code;
-      const transient = code === 'EPERM' || code === 'EACCES' || code === 'EBUSY';
-      if (!transient || attempt === 6) throw err;
-      await sleep(10 * 2 ** (attempt - 1));
-    }
-  }
-}
-
-function appearedAfterReview(target: string): Error {
-  return new Error(`refusing to overwrite ${target}; it appeared after the restore review`);
-}
-
-function lexists(path: string): Promise<boolean> {
-  return lstat(path).then(
-    () => true,
-    () => false,
-  );
+  return null; // settings files and added content are merged, not swapped wholesale
 }
 
 /**
@@ -483,7 +385,7 @@ async function mergeMemories(staged: string, root: string): Promise<string[]> {
     try {
       await mkdir(dirname(destination), { recursive: true });
       const incoming = await readFile(join(staged, ...rel.split('/')), 'utf8');
-      const existing = await readFile(destination, 'utf8').catch(() => null);
+      const existing = await readFileIfPresent(destination);
       await writeFileAtomic(
         destination,
         existing === null ? incoming : mergeMemoryDay(existing, incoming),
@@ -512,37 +414,17 @@ async function mergeDocument(
     throw new Error('its folder leads outside the documents folder');
   }
   await mkdir(dirname(destination), { recursive: true });
-  if (await placeIfAbsent(source, destination)) return;
+  if (await placeFile(source, destination)) return;
   if (await sameContent(source, destination)) return;
   const ext = extname(destination);
   const stem = basename(destination, ext);
   for (let n = 1; n <= 20; n++) {
     const label = n === 1 ? `from backup ${day}` : `from backup ${day} ${n}`;
     const beside = join(dirname(destination), `${stem} (${label})${ext}`);
-    if (await placeIfAbsent(source, beside)) return;
+    if (await placeFile(source, beside)) return;
     if (await sameContent(source, beside)) return;
   }
   throw new Error('too many restored copies already sit beside it');
-}
-
-/** Copy without ever replacing anything; false when the name is taken. */
-async function placeIfAbsent(source: string, destination: string): Promise<boolean> {
-  if (
-    await lstat(destination).then(
-      () => true,
-      () => false,
-    )
-  )
-    return false;
-  try {
-    await copyFile(source, destination, fsConstants.COPYFILE_EXCL);
-    return true;
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
-    // The name was free a moment ago, so a partial copy is ours to remove.
-    await rm(destination, { force: true }).catch(() => {});
-    throw err;
-  }
 }
 
 async function sameContent(a: string, b: string): Promise<boolean> {
@@ -575,7 +457,7 @@ async function stagedFiles(root: string): Promise<string[]> {
 function unwrittenMessage(paths: string[]): string {
   const shown = paths.slice(0, 5).join(', ');
   const more = paths.length > 5 ? ` and ${paths.length - 5} more` : '';
-  return `Everything else was restored, but ${paths.length} shared document(s) could not be written: ${shown}${more}.`;
+  return `Everything else was restored, but ${paths.length} item(s) could not be written: ${shown}${more}.`;
 }
 
 /** The backup's date, as it appears in the name of a document kept beside yours. */

@@ -1,6 +1,7 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { isSyncJunkName, isSyncJunkPath } from '@bendyline/gezel/base';
+import { isMissingError } from '../fs/missing-error.js';
 import { runGit } from '../git/git.js';
 
 /** Directories that are never useful to either workspace index. */
@@ -68,6 +69,17 @@ export interface DiscoveredWorkspaceFiles {
    * pass — the missing entries are live files past the cap, not deletions.
    */
   capped: boolean;
+  /**
+   * Files and folders that are there and would not open, relative to the
+   * workspace; `''` is the workspace itself, which also counts when it is
+   * missing (an unplugged drive is not an emptied folder). A reconciling
+   * caller leaves alone what {@link isUnderUnread} says is below one.
+   */
+  unread: string[];
+}
+
+export function isUnderUnread(path: string, unread: readonly string[]): boolean {
+  return unread.some((at) => at === '' || path === at || path.startsWith(`${at}/`));
 }
 
 export interface DiscoverWorkspaceFilesOptions {
@@ -113,13 +125,15 @@ export async function discoverWorkspaceFiles(
     // `capped` comes from the listing, not the stat result — stat can shrink
     // the batch below maxFiles (raced deletions, non-files) without meaning
     // the tree was fully enumerated.
-    const files = await statListedFiles(workspaceDir, gitListing.paths, opts.maxFiles);
-    return { files, capped: gitListing.capped };
+    const unread: string[] = [];
+    const files = await statListedFiles(workspaceDir, gitListing.paths, opts.maxFiles, unread);
+    return { files, capped: gitListing.capped, unread };
   }
 
   const out: DiscoveredWorkspaceFile[] = [];
-  await walkFilesystem(workspaceDir, workspaceDir, out, opts.maxFiles, opts.ignorePath);
-  return { files: out, capped: out.length >= opts.maxFiles };
+  const unread: string[] = [];
+  await walkFilesystem(workspaceDir, workspaceDir, out, opts.maxFiles, unread, opts.ignorePath);
+  return { files: out, capped: out.length >= opts.maxFiles, unread };
 }
 
 /**
@@ -170,6 +184,7 @@ async function statListedFiles(
   workspaceDir: string,
   paths: readonly string[],
   maxFiles: number,
+  unread: string[],
 ): Promise<DiscoveredWorkspaceFile[]> {
   const out: DiscoveredWorkspaceFile[] = [];
   // Keep disk parallelism bounded: a 50k-file repository should not enqueue
@@ -192,8 +207,9 @@ async function statListedFiles(
             mtimeMs: st.mtimeMs,
             ...(looksCloudOnly(st) ? { cloudOnly: true as const } : {}),
           };
-        } catch {
+        } catch (err) {
           // A file can disappear between `git ls-files` and lstat.
+          if (!isMissingError(err)) unread.push(path);
           return null;
         }
       }),
@@ -211,13 +227,17 @@ async function walkFilesystem(
   dir: string,
   out: DiscoveredWorkspaceFile[],
   maxFiles: number,
+  unread: string[],
   ignorePath?: (relPath: string) => boolean,
 ): Promise<void> {
   if (out.length >= maxFiles) return;
   let entries: import('node:fs').Dirent[];
   try {
     entries = await readdir(dir, { withFileTypes: true });
-  } catch {
+  } catch (err) {
+    if (dir === root || !isMissingError(err)) {
+      unread.push(relative(root, dir).replaceAll('\\', '/'));
+    }
     return;
   }
   for (const entry of entries) {
@@ -231,7 +251,7 @@ async function walkFilesystem(
     const rel = relative(root, abs).replaceAll('\\', '/');
     if (ignorePath?.(rel)) continue;
     if (entry.isDirectory()) {
-      await walkFilesystem(root, abs, out, maxFiles, ignorePath);
+      await walkFilesystem(root, abs, out, maxFiles, unread, ignorePath);
     } else if (entry.isFile()) {
       try {
         const st = await lstat(abs);
@@ -242,8 +262,8 @@ async function walkFilesystem(
           mtimeMs: st.mtimeMs,
           ...(looksCloudOnly(st) ? { cloudOnly: true as const } : {}),
         });
-      } catch {
-        /* unreadable or removed mid-walk — skip */
+      } catch (err) {
+        if (!isMissingError(err)) unread.push(rel);
       }
     }
   }

@@ -63,6 +63,16 @@ export interface SecretStore {
   readonly backend: SecretStoreBackend;
 }
 
+/** The store a running service opened, which "Saved credentials" cleanup can empty. */
+export interface OwnedSecretStore extends SecretStore {
+  /**
+   * Delete everything stored, this home's device identity included. One login
+   * has one OS keychain, so its other homes lose the keys they share with
+   * this one.
+   */
+  clear(): Promise<void>;
+}
+
 export type SecretStoreBackend = 'keyring' | 'file' | 'memory';
 
 /** A backend outage must never be mistaken for an absent credential. */

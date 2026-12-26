@@ -9,6 +9,7 @@ import {
 } from '@bendyline/gezel';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
 import { projectPrivateDir } from '@bendyline/gezel/paths';
+import { readJsonToUpdate } from '../fs/state-file.js';
 
 /**
  * Per-project first-use approvals for `run_package_script` / `run_npx`, and
@@ -112,28 +113,34 @@ function approvalsPath(home: string, projectId: string): string {
   return join(projectPrivateDir(home, projectId), 'command-approvals.json');
 }
 
+/** The decisions on file. One that cannot be read counts as none, so the person is asked again. */
 export async function readCommandApprovals(
   home: string,
   projectId: string,
 ): Promise<CommandApprovalsFile> {
-  const file = approvalsPath(home, projectId);
   try {
-    const raw = await readFile(file, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<CommandApprovalsFile>;
-    return {
-      scripts: normalizeBucket(parsed.scripts),
-      npx: normalizeBucket(parsed.npx),
-      playwright: normalizeBucket(parsed.playwright),
-      scriptHashes: normalizeHashes(parsed.scriptHashes),
-      npxHashes: normalizeHashes(parsed.npxHashes),
-      playwrightHashes: normalizeHashes(parsed.playwrightHashes),
-      scriptInvocationHashes: normalizeInvocationHashes(parsed.scriptInvocationHashes),
-      npxInvocationHashes: normalizeInvocationHashes(parsed.npxInvocationHashes),
-      playwrightInvocationHashes: normalizeInvocationHashes(parsed.playwrightInvocationHashes),
-    };
+    return approvalsFrom(JSON.parse(await readFile(approvalsPath(home, projectId), 'utf8')));
   } catch {
     return { scripts: {}, npx: {} };
   }
+}
+
+function approvalsFrom(value: unknown): CommandApprovalsFile {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('expected an object of approvals');
+  }
+  const parsed = value as Partial<CommandApprovalsFile>;
+  return {
+    scripts: normalizeBucket(parsed.scripts),
+    npx: normalizeBucket(parsed.npx),
+    playwright: normalizeBucket(parsed.playwright),
+    scriptHashes: normalizeHashes(parsed.scriptHashes),
+    npxHashes: normalizeHashes(parsed.npxHashes),
+    playwrightHashes: normalizeHashes(parsed.playwrightHashes),
+    scriptInvocationHashes: normalizeInvocationHashes(parsed.scriptInvocationHashes),
+    npxInvocationHashes: normalizeInvocationHashes(parsed.npxInvocationHashes),
+    playwrightInvocationHashes: normalizeInvocationHashes(parsed.playwrightInvocationHashes),
+  };
 }
 
 export async function writeCommandApprovals(
@@ -174,8 +181,12 @@ export async function recordApproval(
   decision: CommandApprovalDecision,
   invocationHash?: string,
 ): Promise<void> {
-  await approvalLocks.run(approvalsPath(home, projectId), async () => {
-    const existing = await readCommandApprovals(home, projectId);
+  const file = approvalsPath(home, projectId);
+  await approvalLocks.run(file, async () => {
+    const existing: CommandApprovalsFile = (await readJsonToUpdate(file, approvalsFrom)) ?? {
+      scripts: {},
+      npx: {},
+    };
     const next: CommandApprovalsFile = {
       scripts: { ...existing.scripts },
       npx: { ...existing.npx },

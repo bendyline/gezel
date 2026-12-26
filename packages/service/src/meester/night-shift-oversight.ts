@@ -133,6 +133,10 @@ export async function findNightShiftOversightTask(
   store: Pick<Store, 'listProjectTasks'>,
 ): Promise<Task | null> {
   const tasks = await store.listProjectTasks('default').catch(() => []);
+  return oversightTaskIn(tasks);
+}
+
+function oversightTaskIn(tasks: Task[]): Task | null {
   return tasks.find((t) => t.title === OVERSIGHT_TITLE) ?? null;
 }
 
@@ -285,7 +289,23 @@ export async function ensureNightShiftOversightTask(
   if (!meesterId) return; // no meester yet; ensureDefaultMeester runs first, so rare
 
   const prompt = oversightPrompt(await store.listProjects());
-  const installed = await findNightShiftOversightTask(store);
+  let installed = await findNightShiftOversightTask(store);
+  if (!installed) {
+    // A listing leaves out a task it cannot open. Installing the review again
+    // on the strength of that runs it twice every night from then on, so make
+    // sure it is really missing.
+    try {
+      installed = oversightTaskIn(
+        await store.listProjectTasks('default', { throwIfUnreadable: true }),
+      );
+    } catch (err) {
+      log.warn(
+        '[night-shift] could not tell whether the oversight task is installed; checking again next time:',
+        err instanceof Error ? err.message : err,
+      );
+      return;
+    }
+  }
   if (installed) {
     await migrateOversightTask(store, installed.num, prompt).catch((err) => {
       log.warn(

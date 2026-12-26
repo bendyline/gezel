@@ -6,6 +6,7 @@ import { projectScriptFile } from '@bendyline/gezel/paths';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Store } from '../fs/store.js';
 import type { HistoryManager } from '../history/manager.js';
+import { whileFileWontOpen } from '../test-support/file-wont-open.js';
 import { applyProjectType } from './apply.js';
 import {
   ProjectTypeUpgradeNeedsOkError,
@@ -282,6 +283,22 @@ describe('app updates', () => {
     expect(await readFile(scriptPath, 'utf8')).toBe(
       `// @gezel-project-type: roster@1.1.0\n${SCRIPT_V1}`,
     );
+  });
+
+  it('does not plan over a script or data file that would not open', async () => {
+    const projectId = await rosterProjectAt100();
+    await publish110();
+    for (const file of [
+      projectScriptFile(home, projectId, 'roster-store'),
+      join(await store.projectWorkspaceDir(projectId), 'staff.json'),
+    ]) {
+      await whileFileWontOpen(file, async () => {
+        await expect(planProjectTypeUpgrade(deps(), projectId)).rejects.toMatchObject({
+          status: 423,
+        });
+      });
+    }
+    expect((await planProjectTypeUpgrade(deps(), projectId))?.automatic).toBe(true);
   });
 
   it('recognizes a script the app shipped even without an overlay record', async () => {

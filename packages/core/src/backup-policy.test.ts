@@ -13,6 +13,7 @@ describe('backupEntryPrefix', () => {
     expect(backupEntryPrefix({ kind: 'project', id: 'alpha' })).toBe('projects/alpha');
     expect(backupEntryPrefix({ kind: 'gezel', id: 'maya' })).toBe('gezels/maya');
     expect(backupEntryPrefix({ kind: 'document-root', id: 'documents' })).toBe('documents');
+    expect(backupEntryPrefix({ kind: 'content-folder', id: 'ai-apps' })).toBe('content/ai-apps');
     expect(backupEntryPrefix({ kind: 'settings-file', id: 'config.json' })).toBe(
       'settings/config.json',
     );
@@ -25,6 +26,7 @@ describe('backupEntryPrefix', () => {
   it('refuses ids it cannot place', () => {
     expect(() => backupEntryPrefix({ kind: 'settings-file', id: 'secrets.json' })).toThrow();
     expect(() => backupEntryPrefix({ kind: 'document-root', id: 'other' })).toThrow();
+    expect(() => backupEntryPrefix({ kind: 'content-folder', id: 'engines' })).toThrow();
     expect(() => backupEntryPrefix({ kind: 'project', id: '../up' })).toThrow();
   });
 
@@ -70,13 +72,19 @@ describe('selectBackupItems', () => {
     { kind: 'gezel', id: 'b' },
     { kind: 'project', id: 'p' },
     { kind: 'document-root', id: 'documents' },
+    { kind: 'content-folder', id: 'scripts' },
     { kind: 'settings-file', id: 'config.json' },
   ] as const;
   it('keeps everything without an include list', () => {
-    expect(selectBackupItems(items, undefined)).toHaveLength(5);
+    expect(selectBackupItems(items, undefined)).toHaveLength(6);
   });
   it('narrows by list and by flag', () => {
-    const out = selectBackupItems(items, { gezels: ['b'], documents: false, settings: false });
+    const out = selectBackupItems(items, {
+      gezels: ['b'],
+      documents: false,
+      content: false,
+      settings: false,
+    });
     expect(out.map(backupItemIdentity)).toEqual(['gezel/b', 'project/p']);
   });
 });

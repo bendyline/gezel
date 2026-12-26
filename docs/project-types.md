@@ -265,7 +265,7 @@ same-major version is better than a page that 404s.
 | Scripts | An unmodified copy is replaced. An edited one (overlay hash, else a byte compare with the version its header names) waits for the person's OK, then is saved to `artifacts/app-updates/<type>/<from>/` and replaced. A script a version dropped is left |
 | Seeds | `preserve`: a changed or deleted data file stays as it is; a seed new in this version is written |
 | About / mission | Replaced only while they hold what the app last rendered (overlay `docs`, else the older version's rendering) |
-| Craftbooks | The app's untouched copy is updated; an edited copy, a same-id book the app never installed, and a deleted one stay |
+| Craftbooks | The app's untouched copy is updated; an edited copy, one that no longer loads, a same-id book the app never installed, and a deleted one stay |
 | Settings the type declares (`mode`, `leadLabel`, `leanProfile`, `indexingEnabled`, check-ins, tab visibility) | Take the new value only while the project still holds the old version's (core `upgradeProjectTypeSettings`) |
 | Crew | Existing slots untouched; a slot new in this version waits for the person's OK; a removed member is never re-hired |
 | http-mcp toolsets | An installed one is kept; a new one waits for the person's OK |
@@ -295,7 +295,9 @@ person: those routes answer 409 `needs_ok` with the plan.
 **Crash safety.** There is no journal. Every step first checks whether its file
 already holds the target, writes are atomic, and the provenance stamp is the last
 write, so an update stopped part way leaves the old stamp and the next run
-finishes it. One apply runs per project at a time.
+finishes it. The plan is read in full before anything is written, and a script,
+data file or overlay that would not open stops the update there: read as
+missing, it would be replaced. One apply runs per project at a time.
 
 **After an update** the project's sessions are rebuilt (their tool list is fixed
 at build time), a `project_updated` event reloads open views and the Output page,

@@ -114,6 +114,23 @@ describe('ToolFailureTracker', () => {
     expect(second.count).toBe(2);
   });
 
+  it('does not take a command’s own refused connection for Gezel’s', () => {
+    const t = new ToolFailureTracker();
+    for (const output of [
+      'ERROR: ✗ $ node test.js failed (exit 1)\nstderr:\nError: connect ECONNREFUSED 127.0.0.1:3000',
+      'ERROR: ✗ $ python check.py timed out\nstderr:\nConnection refused',
+      'ERROR: ✗ npm run e2e failed (exit 1)\nstdout:\nTypeError: fetch failed',
+    ]) {
+      const result = t.recordResult('run_command', output);
+      expect(result.transportFailure).toBeUndefined();
+      expect(result.shouldAbort).toBe(false);
+      expect(result.output).not.toContain('internal tool connection');
+    }
+    expect(t.recordResult('run_command', 'ERROR: run_command: fetch failed').transportFailure).toBe(
+      true,
+    );
+  });
+
   it('surfaces transport aborts as an internal connection problem', () => {
     const err = ToolFailureTracker.buildAbort({
       providerLabel: 'llama.cpp',

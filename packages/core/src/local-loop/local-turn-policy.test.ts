@@ -215,7 +215,27 @@ describe('missing repair target detection', () => {
     'read_file "tests/migrate.test.ts": ENOENT: no such file or directory',
     'read_file "tests/migrate.test.ts": 404',
   ])('treats a read that answers absence as a missing target: %s', (output) => {
-    expect(isMissingRepairTargetOutput('read_file', output)).toBe(true);
+    expect(isMissingRepairTargetOutput('read_file', `ERROR: ${output}`)).toBe(true);
+  });
+
+  it('does not take the text of a file for a failed read', () => {
+    const file = "12→  if (!user) throw new Error('User not found');\n13→  res.status(404);";
+    expect(isMissingRepairTargetOutput('read_file', file)).toBe(false);
+    expect(
+      isMissingRepairTargetOutput(
+        'read_files',
+        `Read 1/1 files\nOK src/api.js lines=12-13\n\n--- src/api.js (lines=12-13) ---\n${file}`,
+      ),
+    ).toBe(false);
+  });
+
+  it('sees one missing file in a batch read', () => {
+    expect(
+      isMissingRepairTargetOutput(
+        'read_files',
+        'Read 1/2 files\nOK src/api.js lines=1-9 complete\nERROR tests/migrate.test.ts [not_found] file not found in workspace',
+      ),
+    ).toBe(true);
   });
 
   it('recognizes the surgical-edit wording', () => {

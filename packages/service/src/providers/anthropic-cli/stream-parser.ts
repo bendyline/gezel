@@ -101,6 +101,8 @@ export type StreamEvent =
       kind: 'result';
       success: boolean;
       finalText: string | undefined;
+      /** What the CLI said went wrong; a failed run carries this and no `result`. */
+      errorText?: string;
       durationMs: number;
       inputTokens: number;
       outputTokens: number;
@@ -342,10 +344,14 @@ function parseResult(raw: Record<string, unknown>): StreamEvent {
     raw.is_error === true || (typeof raw.subtype === 'string' && raw.subtype !== 'success');
   const success = !isError;
   const usage = isObject(raw.usage) ? raw.usage : {};
+  const errors = Array.isArray(raw.errors)
+    ? raw.errors.filter((error): error is string => typeof error === 'string')
+    : [];
   return {
     kind: 'result',
     success,
     finalText: typeof raw.result === 'string' ? raw.result : undefined,
+    ...(errors.length > 0 ? { errorText: errors.join('; ') } : {}),
     durationMs: typeof raw.duration_ms === 'number' ? raw.duration_ms : 0,
     inputTokens: numField(usage, 'input_tokens'),
     outputTokens: numField(usage, 'output_tokens'),

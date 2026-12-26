@@ -5300,6 +5300,16 @@ export const ProjectApprovalsResponseSchema = z.object({
   ),
   scriptApprovals: z.record(z.string(), z.enum(['approved', 'declined'])),
   npxApprovals: z.record(z.string(), z.enum(['approved', 'declined'])),
+  /** What the project's own plans may use without asking; absent from an older service. */
+  planApprovals: z
+    .array(
+      z.object({
+        craftbookId: z.string(),
+        toolsetId: z.string(),
+        decision: z.enum(['approved', 'declined']),
+      }),
+    )
+    .optional(),
   npmShipped: z.array(
     z.object({
       package: z.string(),

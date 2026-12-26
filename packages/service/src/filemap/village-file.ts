@@ -1,4 +1,4 @@
-import { mkdir, readFile, rename } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import {
   VILLAGE_FILE_SCHEMA_VERSION,
@@ -7,6 +7,7 @@ import {
   createLogger,
 } from '@bendyline/gezel';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
+import { readFileIfPresent, setAsideDamagedFile } from '../fs/state-file.js';
 
 /**
  * The impure half of the village file (`.gezel/village.json`): path resolution,
@@ -20,7 +21,9 @@ import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
  * - serialization is deterministic (sorted anchors/overrides/journal, rounded
  *   journal rects) so git diffs stay minimal and meaningful;
  * - a file written by a NEWER gezel (higher schemaVersion) is honored
- *   read-only and never clobbered.
+ *   read-only and never clobbered;
+ * - a file that is there but could not be read is left alone: that build draws
+ *   its map without it and saves nothing.
  *
  * Reads prefer the workspace file and fall back to the home-local path; a
  * write that fails with EACCES/EROFS on the workspace falls back the same way
@@ -81,6 +84,8 @@ export class VillageFileStore {
   private activePath: string | null = null;
   /** Set when the on-disk file claims a newer schema than we understand. */
   private readOnly = false;
+  /** The last read found a village file it could not open or set aside. */
+  private unreadable = false;
 
   constructor(private readonly opts: VillageFileStoreOptions) {}
 
@@ -103,13 +108,16 @@ export class VillageFileStore {
   }
 
   private async readUnlocked(): Promise<VillageFile> {
+    this.unreadable = false;
     for (const path of this.candidatePaths()) {
-      let raw: string;
+      let raw: string | null;
       try {
-        raw = await readFile(path, 'utf8');
+        raw = await readFileIfPresent(path);
       } catch {
+        this.unreadable = true;
         continue;
       }
+      if (raw === null) continue;
       try {
         const parsed = VillageFileSchema.parse(JSON.parse(raw));
         if (parsed.schemaVersion > VILLAGE_FILE_SCHEMA_VERSION) {
@@ -123,10 +131,9 @@ export class VillageFileStore {
         this.lastRaw.set(path, raw);
         return parsed;
       } catch (err) {
-        log.warn(
-          `corrupt village file at ${path} — quarantining: ${err instanceof Error ? err.message : String(err)}`,
-        );
-        await rename(path, `${path}.corrupt-${Date.now()}`).catch(() => {});
+        await setAsideDamagedFile(path, err).catch(() => {
+          this.unreadable = true;
+        });
       }
     }
     this.activePath = null;
@@ -136,8 +143,9 @@ export class VillageFileStore {
   /**
    * Read-modify-write under the store's queue. `mutate` returns the new
    * state; the write is skipped when nothing changed, when no file exists
-   * and the build isn't user-facing, or when the file is newer-schema
-   * read-only. Returns the resulting state either way.
+   * and the build isn't user-facing, when the file is newer-schema
+   * read-only, or when the only file could not be read. Returns the resulting
+   * state either way.
    */
   async update(
     options: { userFacing: boolean },
@@ -150,7 +158,7 @@ export class VillageFileStore {
 
       const target = this.activePath ?? this.opts.primaryPath ?? this.opts.fallbackPath;
       const exists = this.activePath !== null;
-      if (!exists && !options.userFacing) return next;
+      if (!exists && (this.unreadable || !options.userFacing)) return next;
 
       const serialized = serializeVillageFile(next);
       if (this.lastRaw.get(target) === serialized) return next;

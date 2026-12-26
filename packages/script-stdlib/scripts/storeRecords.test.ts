@@ -17,6 +17,7 @@ interface FsEntry {
 
 const h = vi.hoisted(() => {
   const files = new Map<string, string>();
+  const unreadable = new Set<string>();
   let input: Record<string, unknown> = {};
   let output: unknown;
   let stamped = false;
@@ -28,6 +29,9 @@ const h = vi.hoisted(() => {
 
   const fs = {
     async read(path: string): Promise<string> {
+      if (unreadable.has(norm(path))) {
+        throw new Error(`could not read file ${path}: it exists but could not be opened`);
+      }
       const hit = files.get(norm(path));
       if (hit === undefined) throw new Error(`file not found: ${path}`);
       return hit;
@@ -57,6 +61,7 @@ const h = vi.hoisted(() => {
 
   return {
     files,
+    unreadable,
     begin(next: Record<string, unknown>) {
       input = next;
       output = undefined;
@@ -68,6 +73,7 @@ const h = vi.hoisted(() => {
     },
     reset() {
       files.clear();
+      unreadable.clear();
     },
     gezel: {
       get input() {
@@ -326,6 +332,26 @@ describe('storeRecords single-file layout', () => {
     await expect(run(single({ action: 'get', id: 'constructor' }))).rejects.toThrow(
       /No record 'constructor'/,
     );
+  });
+});
+
+describe('storeRecords and a file it cannot read', () => {
+  it('fails rather than starting over in its place', async () => {
+    await run(single({ action: 'create', id: 'ada', fields: { name: 'Ada' } }));
+    await run(folder({ action: 'create', id: 'ada', fields: { name: 'Ada' } }));
+    const before = new Map(h.files);
+
+    h.unreadable.add('crm/members.json');
+    h.unreadable.add('crm/members/ada/record.json');
+    for (const scoped of [single, folder]) {
+      await expect(
+        run(scoped({ action: 'create', id: 'ada', fields: { name: 'Bob' } })),
+      ).rejects.toThrow(/could not be opened/);
+    }
+    await expect(
+      run(single({ action: 'create', id: 'bob', fields: { name: 'Bob' } })),
+    ).rejects.toThrow(/could not be opened/);
+    expect(h.files).toEqual(before);
   });
 });
 

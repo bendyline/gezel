@@ -587,6 +587,11 @@ export function projectKeptLocalFile(root: string, projectId: string): string {
   return join(projectPrivateDir(root, projectId), 'kept-local.json');
 }
 
+/** Which tools the person let the project's own plans use without asking. */
+export function projectPlanApprovalsFile(root: string, projectId: string): string {
+  return join(projectPrivateDir(root, projectId), 'plan-approvals.json');
+}
+
 export function projectLookoutsFile(root: string, projectId: string): string {
   return join(projectPrivateDir(root, projectId), 'lookouts.json');
 }
@@ -1699,17 +1704,38 @@ export function nativePayloadVerificationPath(root: string): string {
  * (the Store needs `external` to resolve every other path correctly,
  * but the config file itself always lives at `<root>/config.json`).
  *
- * Returns an empty object if the file is missing or unreadable; callers
- * fall back to defaults. Intentionally typed loosely (`unknown`-ish) —
- * no Zod parse here so schema additions don't tie the boot path to
- * regenerating types.
+ * Returns an empty object only when there is no such file. One that is there
+ * but cannot be read throws, after a moment's wait for another program to let
+ * go of it: a boot that carried on without `externalFolders` would look for
+ * the person's gezels and projects in the wrong place, and make new ones
+ * there. Intentionally typed loosely (`unknown`-ish) — no Zod parse here so
+ * schema additions don't tie the boot path to regenerating types.
  */
 export async function readConfigRaw(root: string): Promise<Record<string, unknown>> {
   const { readFile } = await import('node:fs/promises');
+  const path = gezelPaths(root).config;
+  let raw: string;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      raw = await readFile(path, 'utf8');
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
+      const wait = CONFIG_READ_RETRY_MS[attempt];
+      if (wait === undefined) {
+        throw new Error(`Unable to read ${path}: ${err instanceof Error ? err.message : err}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
   try {
-    const raw = await readFile(gezelPaths(root).config, 'utf8');
     return JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    return {};
+  } catch (err) {
+    throw new Error(
+      `config.json is not valid JSON. Gezel left it untouched: ${err instanceof Error ? err.message : err}`,
+    );
   }
 }
+
+/** The waits an atomic write allows its rename, for the same locks. */
+const CONFIG_READ_RETRY_MS = [10, 20, 40, 80, 160];

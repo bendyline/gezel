@@ -433,6 +433,12 @@ export class VideoModelManager {
         if (ev.type === 'error') sawError = true;
       }
       const results = await settled;
+      // Workers stopped from outside return 'aborted' and push nothing; say
+      // so rather than committing half-downloaded files.
+      if (signal?.aborted && !sawError) {
+        yield { type: 'error', error: 'download aborted' };
+        return;
+      }
       const threw = results.find((r) => r.status === 'rejected') as
         | PromiseRejectedResult
         | undefined;

@@ -437,7 +437,8 @@ class CopilotSession extends StreamingSessionBase implements LLMSession {
    * known Copilot SDK bug where `session.idle` never fires after the model
    * has finished: once no activity has occurred for `IDLE_SILENCE_MS` and
    * we already have buffered content, we resolve with the buffer instead
-   * of waiting out the full `timeoutMs`. Zero when no activity yet.
+   * of waiting out the full `timeoutMs`. Zero when no activity yet. A tool
+   * that is still running is work, not silence, however long it takes.
    */
   private lastActivityAt = 0;
   /**
@@ -456,6 +457,14 @@ class CopilotSession extends StreamingSessionBase implements LLMSession {
     private readonly onClosed?: () => void,
   ) {
     super();
+    // Progress with nothing to show: the model is writing a tool call.
+    for (const event of ['assistant.streaming_delta', 'assistant.tool_call_delta']) {
+      this.unsubs.push(
+        session.on(event as string, () => {
+          this.lastActivityAt = Date.now();
+        }),
+      );
+    }
     // Text deltas — the model's actual reply, streamed token-by-token.
     this.unsubs.push(
       session.on('assistant.message_delta', (event) => {
@@ -618,6 +627,8 @@ class CopilotSession extends StreamingSessionBase implements LLMSession {
   private async sendAndWaitInner(prompt: string, opts?: SendAndWaitOpts): Promise<string> {
     const timeoutMs = opts?.timeoutMs ?? 120_000;
     this.lastTurnReasoning = '';
+    // A call the last turn never saw finish must not hold this one open.
+    this.pendingToolCalls.clear();
     let buffer = '';
     const unsub = this.onDelta((c) => {
       buffer += c;
@@ -645,7 +656,7 @@ class CopilotSession extends StreamingSessionBase implements LLMSession {
         let watchdogTimer: ReturnType<typeof setInterval> | null = null;
         const watchdog = new Promise<string>((resolve) => {
           watchdogTimer = setInterval(() => {
-            if (buffer.length === 0) return;
+            if (buffer.length === 0 || this.pendingToolCalls.size > 0) return;
             const silentFor = Date.now() - this.lastActivityAt;
             if (silentFor > IDLE_SILENCE_MS) {
               log.warn(

@@ -320,6 +320,41 @@ describe('runSystemBootstrap', () => {
     expect(received.at(-1)?.phase).toBe('ready');
   });
 
+  it('reinstalls a satisfied toolset whose folder is gone', async () => {
+    const GONE: PinnedSystemToolset = {
+      toolsetId: '@fake/gone',
+      displayName: 'Fake gone',
+      kind: 'mcp-toolset',
+      pkg: '@fake/gone',
+      version: '1.0.0',
+      integrity: `sha512-${'H'.repeat(86)}==`,
+      entry: 'dist/cli.js',
+    };
+    await writeSystemTracking(home, {
+      toolsets: {
+        [GONE.toolsetId]: {
+          toolsetId: GONE.toolsetId,
+          version: GONE.version,
+          integrity: GONE.integrity,
+          installedAt: '2026-08-01T00:00:00.000Z',
+        },
+      },
+      updatedAt: '2026-08-01T00:00:00.000Z',
+    });
+    const fetchStub = vi.fn(async () => new Response('{}', { status: 404 }));
+    vi.stubGlobal('fetch', fetchStub);
+
+    const bus = new SystemStatusBus();
+    const received: SystemBootstrapStatus[] = [];
+    const unsub = bus.subscribe((s) => received.push(s));
+    await runSystemBootstrap({ home, store, statusBus: bus, manifest: [GONE] });
+    unsub();
+
+    expect(received.some((s) => s.phase === 'installing-toolsets')).toBe(true);
+    expect(fetchStub).toHaveBeenCalled();
+    expect(received.at(-1)?.phase).toBe('error');
+  });
+
   // The inverse: a real on-demand pin alongside nothing else must NOT read as
   // an unpinned build. `ready` is the honest answer — every eagerly-installed
   // toolset (of which there are none) is in place.

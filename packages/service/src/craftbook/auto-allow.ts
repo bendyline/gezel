@@ -1,4 +1,9 @@
-import type { CraftbookToolsetNeed, HookSpec } from '@bendyline/gezel';
+import type {
+  CraftbookDocError,
+  CraftbookToolsetNeed,
+  HookSpec,
+  PreApprovedToolset,
+} from '@bendyline/gezel';
 import type { CatalogService } from '@bendyline/gezel-catalog';
 
 /**
@@ -28,6 +33,35 @@ export async function autoAllowedToolsForToolsets(
     for (const tool of detail.manifest.tools ?? []) out.add(tool.name);
   }
   return out;
+}
+
+/** What one approval covers. Source and version count: they decide which tools it reaches. */
+export function preApprovalKey({ toolsetId, sourceId, minVersion }: PreApprovedToolset): string {
+  return JSON.stringify([toolsetId, sourceId ?? null, minVersion ?? null]);
+}
+
+/**
+ * Why a gezel's plan document may not be saved: it pre-approves tools the plan
+ * did not already pre-approve. Doing so is the person's, on a saved plan and on
+ * the task a gezel is running alike, where it would take effect at once. An
+ * approval already there may stay, or no gezel could edit such a plan.
+ */
+export function addedPreApprovalErrors(
+  current: readonly CraftbookToolsetNeed[] | undefined,
+  next: readonly CraftbookToolsetNeed[] | undefined,
+): CraftbookDocError[] {
+  const approved = new Set((current ?? []).filter((need) => need.autoAllow).map(preApprovalKey));
+  return (next ?? []).flatMap((need, index) =>
+    need.autoAllow && !approved.has(preApprovalKey(need))
+      ? [
+          {
+            where: `toolsets[${index}] ("${need.toolsetId}")`,
+            message: 'pre-approving tools for a plan is up to the person.',
+            fix: 'remove `autoAllow` from this toolset; the plan can still use its tools',
+          },
+        ]
+      : [],
+  );
 }
 
 /** Escape a string for safe interpolation into a RegExp character-by-character. */

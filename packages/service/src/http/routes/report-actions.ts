@@ -4,6 +4,7 @@ import {
   createLogger,
 } from '@bendyline/gezel';
 import { Hono } from 'hono';
+import { UnreadableFileError } from '../../fs/state-file.js';
 import { ReportNotFoundError } from '../../report-actions/report-action-manager.js';
 import { CraftbookSetupRequiredError } from '../../tasks/manager.js';
 import type { ServiceContext } from '../context.js';
@@ -70,6 +71,7 @@ export function reportActionRoutes(ctx: ServiceContext): Hono {
           409,
         );
       }
+      if (err instanceof UnreadableFileError) throw err;
       const message = err instanceof Error ? err.message : String(err);
       log.warn(
         `[report-actions] fire failed for ${projectId}/${parsed.data.path}#${parsed.data.actionId}: ${message}`,
@@ -91,6 +93,7 @@ export function reportActionRoutes(ctx: ServiceContext): Hono {
       return c.json({ record });
     } catch (err) {
       if (err instanceof ReportNotFoundError) return c.json({ error: err.message }, 404);
+      if (err instanceof UnreadableFileError) throw err;
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: message }, message.startsWith('unknown report action') ? 404 : 500);
     }

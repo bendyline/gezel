@@ -327,8 +327,21 @@ async function hashEntry(zip, entry) {
  * the bundle's own manifest alone: right engine, id and version; every
  * pinned file present once with its pinned size and SHA-256; nothing else
  * under `model/`; every metadata entry matching the hash the bundle declares.
+ * A bundle too damaged to open is a failed one, so the caller rebuilds it.
  */
 async function verifyBundle(path, entry) {
+  try {
+    return await readBundleAgainstCatalog(path, entry);
+  } catch (error) {
+    return {
+      ok: false,
+      problems: [`cannot be read: ${error instanceof Error ? error.message : String(error)}`],
+      at: new Date().toISOString(),
+    };
+  }
+}
+
+async function readBundleAgainstCatalog(path, entry) {
   const started = Date.now();
   const problems = [];
   const zip = await openZip(path);

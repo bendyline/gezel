@@ -13,6 +13,7 @@ import {
   type OllamaRequestOptions,
   overlayOllamaRequestTuning,
 } from '@bendyline/gezel-inference/internal/http/openai-compat/request-tuning';
+import { inferFinishReason } from '@bendyline/gezel-inference/internal/http/openai-compat/streaming';
 import { createToolCallScreen } from '@bendyline/gezel-inference/internal/http/openai-compat/tool-call-screen';
 import {
   type ChatCompletionRequest,
@@ -30,6 +31,7 @@ import type {
   ExternalToolCall,
   ExternalToolSpec,
   ImageAttachment,
+  LLMSession,
   ProviderName,
   TurnUsage,
 } from '@bendyline/gezel-inference/internal/providers/types';
@@ -327,10 +329,14 @@ function usageFields(usage: TurnUsage | null): Record<string, number> {
   };
 }
 
-/** Truncation inference — same heuristic as /v1 (see streaming.ts). */
-function doneReason(usage: TurnUsage | null, cap: number | undefined): OllamaDoneReason {
-  if (cap !== undefined && cap > 0 && usage !== null && usage.outputTokens >= cap) return 'length';
-  return 'stop';
+/** `/v1`'s verdict in Ollama's words: a turn that ended on a tool call is a plain `stop`. */
+function doneReason(
+  session: Pick<LLMSession, 'lastTurnFinish'>,
+  usage: TurnUsage | null,
+  cap: number | undefined,
+): OllamaDoneReason {
+  const reason = inferFinishReason(false, usage, cap, session.lastTurnFinish);
+  return reason === 'length' ? 'length' : 'stop';
 }
 
 interface EndpointsConfigSlice {
@@ -630,7 +636,7 @@ export function ollamaCompatRoutes(ctx: ServiceContext): Hono {
           created_at: new Date().toISOString(),
           response,
           done: true,
-          done_reason: doneReason(usageRef.value, lengthCap),
+          done_reason: doneReason(session, usageRef.value, lengthCap),
           ...usageFields(usageRef.value),
         });
       } finally {
@@ -665,7 +671,7 @@ export function ollamaCompatRoutes(ctx: ServiceContext): Hono {
             created_at: new Date().toISOString(),
             response: '',
             done: true,
-            done_reason: doneReason(usageRef.value, lengthCap),
+            done_reason: doneReason(session, usageRef.value, lengthCap),
             ...usageFields(usageRef.value),
           })}\n`,
         );
@@ -817,7 +823,7 @@ export function ollamaCompatRoutes(ctx: ServiceContext): Hono {
             ...(captured.length > 0 ? { tool_calls: toOllamaToolCalls(captured) } : {}),
           },
           done: true,
-          done_reason: doneReason(usageRef.value, lengthCap),
+          done_reason: doneReason(session, usageRef.value, lengthCap),
           ...usageFields(usageRef.value),
         });
       } finally {
@@ -878,7 +884,7 @@ export function ollamaCompatRoutes(ctx: ServiceContext): Hono {
           created_at: new Date().toISOString(),
           message: { role: 'assistant', content: '' },
           done: true,
-          done_reason: doneReason(usageRef.value, lengthCap),
+          done_reason: doneReason(session, usageRef.value, lengthCap),
           ...usageFields(usageRef.value),
         };
         await writer.write(`${JSON.stringify(tail)}\n`);

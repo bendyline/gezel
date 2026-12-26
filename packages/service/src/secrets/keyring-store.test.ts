@@ -184,6 +184,33 @@ describe('KeyringSecretStore device identity migration', () => {
     );
   });
 
+  it("clears every key and this home's identity, and nothing it does not own", async () => {
+    const kc = new FakeKeychain();
+    kc.store.set('deviceIdentity', 'legacy-private-key');
+    kc.store.set('deviceIdentity:another-home', 'their-private-key');
+    const store = new KeyringSecretStore({ entryFactory: kc.factory, identityScope });
+    await store.set(cred('anthropicApiKey'), 'sk-live');
+    await store.set({ kind: 'toolset', toolsetId: 'mail', fieldId: 'token' }, 'oauth');
+    await store.set({ kind: 'modelServer', serverId: 'lab' }, 'server-key');
+    await store.set({ kind: 'deviceIdentity', scope: identityScope }, 'my-private-key');
+
+    await store.clear();
+
+    expect([...kc.store.keys()].sort()).toEqual(['deviceIdentity', 'deviceIdentity:another-home']);
+    expect(await store.get(cred('anthropicApiKey'))).toBeNull();
+  });
+
+  it('keeps the list of keys when the keychain refuses to delete one', async () => {
+    const kc = new FakeKeychain();
+    const store = new KeyringSecretStore({ entryFactory: kc.factory, identityScope });
+    await store.set(cred('anthropicApiKey'), 'sk-live');
+    kc.locked = true;
+    await expect(store.clear()).rejects.toThrow(/keychain is unavailable/);
+    kc.locked = false;
+    await store.clear();
+    expect(kc.store.size).toBe(0);
+  });
+
   it('falls back to the legacy identity during a backend migration', async () => {
     const kc = new FakeKeychain();
     kc.store.set('deviceIdentity', 'legacy-private-key');

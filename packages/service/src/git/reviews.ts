@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import type {
   CodeReview,
   CodeReviewKind,
@@ -19,6 +18,7 @@ import type { CatalogService } from '@bendyline/gezel-catalog';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
 import { projectCodeReviewsFile } from '@bendyline/gezel/paths';
 import type { ChatManager } from '../chat/manager.js';
+import { type StoredRows, readJsonToUpdate, splitStoredRows } from '../fs/state-file.js';
 import type { Store } from '../fs/store.js';
 import type { HistoryManager } from '../history/manager.js';
 import type { ContentIndex } from '../index-store/content-index.js';
@@ -59,7 +59,7 @@ export interface CodeReviewManagerDeps {
 
 interface CodeReviewsFile {
   version: 1;
-  reviews: CodeReviewRecord[];
+  reviews: unknown[];
 }
 
 /**
@@ -289,7 +289,14 @@ export class CodeReviewManager {
     let changed = false;
     for (const rec of reviews) {
       if (rec.status !== 'running') continue;
-      const task: Task | null = await this.deps.tasks.getByRef(rec.taskRef).catch(() => null);
+      let task: Task | null;
+      try {
+        task = await this.deps.tasks.getByRef(rec.taskRef, { throwIfUnreadable: true });
+      } catch {
+        // Its file would not open just now. "Deleted" is final for a review,
+        // so it waits for a read that works.
+        continue;
+      }
       if (!task) {
         rec.status = 'error';
         rec.error = 'The review task was deleted.';
@@ -307,26 +314,23 @@ export class CodeReviewManager {
     return changed;
   }
 
-  private async readRecords(projectId: string): Promise<CodeReviewRecord[]> {
-    const file = projectCodeReviewsFile(this.deps.home, projectId);
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(await readFile(file, 'utf8'));
-    } catch {
-      return [];
-    }
-    const raw = (parsed as { reviews?: unknown } | null)?.reviews;
-    if (!Array.isArray(raw)) return [];
-    const out: CodeReviewRecord[] = [];
-    for (const row of raw) {
-      const res = CodeReviewRecordSchema.safeParse(row);
-      if (res.success) out.push(res.data);
-    }
-    return out;
+  private async readRecords(projectId: string): Promise<StoredRows<CodeReviewRecord>> {
+    const stored = await readJsonToUpdate(
+      projectCodeReviewsFile(this.deps.home, projectId),
+      (value) =>
+        splitStoredRows((value as { reviews?: unknown } | null)?.reviews, CodeReviewRecordSchema),
+    );
+    return stored ?? { rows: [], unread: [] };
   }
 
-  private async writeRecords(projectId: string, reviews: CodeReviewRecord[]): Promise<void> {
-    const body: CodeReviewsFile = { version: 1, reviews: reviews.slice(0, MAX_REVIEW_RECORDS) };
+  private async writeRecords(
+    projectId: string,
+    { rows, unread }: StoredRows<CodeReviewRecord>,
+  ): Promise<void> {
+    const body: CodeReviewsFile = {
+      version: 1,
+      reviews: [...rows.slice(0, MAX_REVIEW_RECORDS), ...unread],
+    };
     await writeFileAtomic(
       projectCodeReviewsFile(this.deps.home, projectId),
       `${JSON.stringify(body, null, 2)}\n`,
@@ -342,9 +346,9 @@ export class CodeReviewManager {
     fn: (reviews: CodeReviewRecord[]) => Promise<{ record: T; changed: boolean }>,
   ): Promise<T> {
     return this.locks.run(projectId, async () => {
-      const reviews = await this.readRecords(projectId);
-      const { record, changed } = await fn(reviews);
-      if (changed) await this.writeRecords(projectId, reviews);
+      const stored = await this.readRecords(projectId);
+      const { record, changed } = await fn(stored.rows);
+      if (changed) await this.writeRecords(projectId, stored);
       return record;
     });
   }

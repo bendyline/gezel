@@ -317,17 +317,18 @@ export function inlineCompanionAssets(blocks: SalvagedCodeBlock[]): SalvagedCode
 
 function inlineScriptBlock(html: string, filename: string, script: string): string {
   const escaped = escapeRegExp(filename);
+  const inlined = `<script>\n${script.trim()}\n</script>`;
   const srcTag = new RegExp(
     `<script\\b([^>]*)\\bsrc=["'](?:\\.\\/)?${escaped}["']([^>]*)>\\s*<\\/script>`,
     'i',
   );
   if (srcTag.test(html)) {
-    return html.replace(srcTag, `<script>\n${script.trim()}\n</script>`);
+    return html.replace(srcTag, () => inlined);
   }
   if (/<\/body>/i.test(html)) {
-    return html.replace(/<\/body>/i, `<script>\n${script.trim()}\n</script>\n</body>`);
+    return html.replace(/<\/body>/i, () => `${inlined}\n</body>`);
   }
-  return `${html.trim()}\n<script>\n${script.trim()}\n</script>`;
+  return `${html.trim()}\n${inlined}`;
 }
 
 function escapeRegExp(value: string): string {

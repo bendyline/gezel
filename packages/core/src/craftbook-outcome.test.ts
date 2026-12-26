@@ -5,6 +5,7 @@ import {
   outcomeRenderGap,
   renderCraftbookAsOutcome,
   withTerminalContractGate,
+  withoutTerminalContractGate,
 } from './craftbook-outcome.js';
 import type { CraftbookContract } from './schemas/craftbook-contract.js';
 import { normalizeStepGate } from './schemas/gate.js';
@@ -417,6 +418,28 @@ describe('withTerminalContractGate', () => {
     expect(gate.onReject).toBe('evaluate');
     // The source check advises rather than gates; see `criterionEnforce`.
     expect(gate.checks.map((c) => c.kind)).toEqual(['minBytes', 'researchEvidence']);
+  });
+
+  it('can be undone, keeping the checks and the gate the author wrote', () => {
+    const plain = book();
+    const gated = withTerminalContractGate(plain);
+    expect(withoutTerminalContractGate(gated.steps, CONTRACT, plain.steps)).toEqual(plain.steps);
+    expect(withoutTerminalContractGate(gated.steps, undefined)).toEqual(gated.steps);
+
+    const [shared] = contractChecksForTask(CONTRACT);
+    const authored = book();
+    authored.steps[3] = {
+      ...authored.steps[3]!,
+      gate: {
+        at: 'completion',
+        checks: [{ kind: 'minBytes', file: 'out/summary.md', bytes: 10 }, shared!],
+        onReject: 'evaluate',
+      },
+    };
+    const both = withTerminalContractGate(authored);
+    expect(withoutTerminalContractGate(both.steps, CONTRACT, authored.steps)).toEqual(
+      authored.steps,
+    );
   });
 
   it('leaves an escalation exit the recipe only jumps to alone', () => {

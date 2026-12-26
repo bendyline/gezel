@@ -187,6 +187,11 @@ export class AnthropicCliSession extends StreamingSessionBase implements LLMSess
         this.emitToolArgsDelta(name, chunk, meta),
       emitWarning: (message: string) => this.emitWarning(message),
       emitUsage: (usage: TurnUsage) => this.emitUsage(usage),
+      // Kept from the moment it is known: a first turn that is stopped or
+      // crashes takes its worker with it, and the next one must resume.
+      onSessionId: (id: string) => {
+        this.claudeSessionIdCache = id;
+      },
       ...(this.deps.onToolCall
         ? { onToolCall: (ev: ToolCallEvent) => this.deps.onToolCall?.(ev) }
         : {}),
@@ -197,15 +202,17 @@ export class AnthropicCliSession extends StreamingSessionBase implements LLMSess
 
 /**
  * The Claude CLI doesn't (yet) emit a typed error for "resume id not found"
- * — it surfaces as a non-zero exit with a short stderr message. We match a
- * narrow set of phrases so a stray exit-9 with unrelated stderr doesn't get
- * treated as a resume failure.
+ * — it surfaces as a failed `result` event, or as a non-zero exit with a short
+ * stderr message. We match a narrow set of phrases so a stray exit-9 with
+ * unrelated text doesn't get treated as a resume failure. Current builds say
+ * "No conversation found with session ID: <id>".
  *
  * Exported for `worker.ts`.
  */
 export function isResumeFailureSignal(input: { stderr: string; exitCode: number | null }): boolean {
   const lower = input.stderr.toLowerCase();
   return (
+    lower.includes('no conversation found') ||
     lower.includes('session not found') ||
     lower.includes('no such session') ||
     lower.includes('session does not exist') ||

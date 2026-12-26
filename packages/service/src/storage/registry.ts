@@ -128,7 +128,11 @@ export interface StorageCategoryDef {
   description: string;
   /** False for uninstaller-owned trees and anything held out of cleanup. */
   deletable: boolean;
-  /** Whether a content backup archives this category. */
+  /**
+   * Whether a content backup archives this category's own work. A category
+   * may also hold this device's working state, which stays behind: folder
+   * move journals, channel state, status reports.
+   */
   inBackup: boolean;
   /** Whether the UI should list individual items rather than one total. */
   itemGranular?: boolean;
@@ -471,10 +475,14 @@ export const STORAGE_CATEGORIES: StorageCategoryDef[] = [
       return [
         secretsFile(home),
         secretsKeyFile(home),
-        tokensFile(home),
-        remotesFile(home),
-        deviceIdentityFile(home),
-        pendingGrantsFile(home),
+        // Each of these keeps a second copy that replaces a missing one the
+        // next time it is read, so both have to go.
+        ...[
+          tokensFile(home),
+          remotesFile(home),
+          deviceIdentityFile(home),
+          pendingGrantsFile(home),
+        ].flatMap((file) => [file, `${file}.bak`]),
       ].map(localEntry);
     },
   },
@@ -592,10 +600,13 @@ export function classifiedTopLevelNames(): string[] {
     'secrets.key',
     'secrets.backend',
     'tokens.json',
+    'tokens.json.bak',
     'remotes.json',
+    'remotes.json.bak',
     'device-identity.json',
     'device-identity.json.bak',
     'pending-grants.json',
+    'pending-grants.json.bak',
   ];
 }
 

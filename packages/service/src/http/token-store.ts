@@ -284,6 +284,11 @@ export interface TokenStore {
    */
   revoke(appId: string): Promise<boolean>;
   /**
+   * Drop every saved app and paired-device token in one write. The tokens
+   * that live only as long as this process (root, web UI, sessions) stay.
+   */
+  revokeSaved(): Promise<void>;
+  /**
    * Mint an EPHEMERAL, project-scoped token for a gezel session's MCP
    * subprocess. Never persisted (dies with the daemon); re-issuing the
    * same `appId` replaces the prior record (clean rotation on re-spawn).
@@ -553,6 +558,25 @@ export async function createTokenStore(opts: CreateTokenStoreOptions): Promise<T
           throw err;
         }
         return true;
+      });
+    },
+
+    async revokeSaved(): Promise<void> {
+      await mutate(async () => {
+        const saved = Array.from(byAppId.values()).filter((r) => !ephemeralAppIds.has(r.appId));
+        for (const record of saved) {
+          byAppId.delete(record.appId);
+          byToken.delete(record.token);
+        }
+        try {
+          await persist();
+        } catch (err) {
+          for (const record of saved) {
+            byAppId.set(record.appId, record);
+            byToken.set(record.token, record);
+          }
+          throw err;
+        }
       });
     },
 

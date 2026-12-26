@@ -142,7 +142,11 @@ export function memoryRoutes(ctx: ServiceContext): Hono {
     const scope = requestScope(c.req.query('scope'));
     const id = scopeId(scope, c.req.query('id') ?? '');
     const day = c.req.query('day') ?? '';
-    if (!day) return c.json({ error: 'missing ?day=YYYY-MM-DD' }, 400);
+    // The scope guard checks whose memories these are, never the day, so a
+    // day that is really a path would lead out of them.
+    if (!MEMORY_DAY_PATTERN.test(day)) {
+      return c.json({ error: 'missing or invalid ?day=YYYY-MM-DD' }, 400);
+    }
     return c.json({ content: await forCaller(c, await ctx.memory.readDay(scope, id, day)) });
   });
 

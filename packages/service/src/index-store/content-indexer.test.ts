@@ -2,12 +2,25 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isGitInstalled, runGit } from '../git/git.js';
 import { classifyFile } from './classify.js';
 import { exifTakenAt, runWorkspaceContentIndex } from './content-indexer.js';
 import { IndexStore } from './index-store.js';
 import { extractCodeSymbols, extractMarkdownOutline } from './symbols.js';
+
+/** Folders that are there and will not open. */
+const locked = vi.hoisted(() => new Set<string>());
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...fs,
+    readdir: (path: string, options: never) => {
+      if (!locked.has(path)) return fs.readdir(path, options);
+      return Promise.reject(Object.assign(new Error('EACCES: denied'), { code: 'EACCES' }));
+    },
+  };
+});
 
 let dir: string;
 let artifacts: string;
@@ -16,6 +29,7 @@ beforeEach(async () => {
   artifacts = await mkdtemp(join(tmpdir(), 'gezel-ci-artifacts-'));
 });
 afterEach(async () => {
+  locked.clear();
   await rm(dir, { recursive: true, force: true });
   await rm(artifacts, { recursive: true, force: true });
 });
@@ -339,6 +353,41 @@ describe('capped walk', () => {
     expect(settled!.removed).toBe(0);
     expect(existsSync(companion)).toBe(true);
     expect(existsSync(orphan)).toBe(false);
+  });
+});
+
+describe('a folder that would not open', () => {
+  it('keeps its rows and conversions until a pass can read it again', async () => {
+    await mkdir(join(dir, 'docs'));
+    await writeFile(join(dir, 'docs', 'spec.docx'), 'bytes');
+    await writeFile(join(dir, 'gone.ts'), 'export const a = 1;\n');
+    const companion = join(artifacts, 'shadow', 'docs', 'spec.docx_files');
+    await mkdir(companion, { recursive: true });
+    await writeFile(join(companion, 'spec.md'), 'converted');
+    await runWorkspaceContentIndex(dir, 'c', artifacts);
+    const indexed = async () => {
+      const store = (await IndexStore.open(join(dir, '.gezel', 'index', 'index.db'), {
+        collectionId: 'c',
+        kind: 'workspace',
+        rootPath: dir,
+      }))!;
+      const paths = store.allFiles().map((f) => f.path);
+      store.close();
+      return paths;
+    };
+
+    locked.add(join(dir, 'docs'));
+    await rm(join(dir, 'gone.ts'));
+    const partial = await runWorkspaceContentIndex(dir, 'c', artifacts);
+    expect(partial!.removed).toBe(1);
+    expect(await indexed()).toEqual(['docs/spec.docx']);
+    expect(existsSync(join(companion, 'spec.md'))).toBe(true);
+
+    locked.clear();
+    await rm(join(dir, 'docs', 'spec.docx'));
+    expect((await runWorkspaceContentIndex(dir, 'c', artifacts))!.removed).toBe(1);
+    expect(await indexed()).toEqual([]);
+    expect(existsSync(companion)).toBe(false);
   });
 });
 

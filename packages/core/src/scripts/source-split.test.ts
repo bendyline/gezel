@@ -118,6 +118,59 @@ describe('splitScriptSource / stitchScriptSource', () => {
     expect(s.body.trim()).toBe('const input = 2;');
   });
 
+  const META = `defineScript({ name: 'a', description: 'ten chars!!' })`;
+
+  // The Properties form replaces metaText, so code counted into it was deleted
+  // from the saved script on the first form edit.
+  it.each([
+    [
+      'the next statement',
+      `export const meta = ${META}`,
+      '\nconst input = gezel.input;\nrun(input);\n',
+    ],
+    [
+      'a file with no semicolons',
+      `export const meta = ${META}`,
+      '\n\nconst input = gezel.input\nrun(input)\n',
+    ],
+    [
+      'a type after the value',
+      `export const meta = ${META} as const satisfies ScriptMeta`,
+      '\nrun()\n',
+    ],
+    ['a union type', `export const meta = ${META} satisfies Meta<'a'>\n  | Other[]`, '\nrun()\n'],
+    ['a typed const', `export const meta: ScriptMeta<{ a: 1 }> = { name: 'a' }`, '\nrun()\n'],
+    ['a generic call', "export const meta = defineScript<'a'>({ name: 'a' })", '\nrun()\n'],
+    ['a comment on the same line', `export const meta = ${META}`, ' // shown in the list\nrun()\n'],
+    [
+      'a line that starts with a semicolon',
+      `export const meta = ${META}`,
+      '\n// Go\n;[1].map(run)\n',
+    ],
+    ['a line that starts with !', `export const meta = ${META}`, '\n!(await ready()) && run()\n'],
+    ['the end of the file', `export const meta = ${META}`, '\n'],
+  ])('ends a meta without a semicolon before %s', (_name, metaText, body) => {
+    const s = splitScriptSource(`import x from 'y'\n\n${metaText}${body}`);
+    expect(s).toMatchObject({ found: true, metaText, body });
+  });
+
+  it.each([
+    [
+      'another const in the same statement',
+      `export const meta = ${META}, limit = 3;\nrun(limit);\n`,
+    ],
+    ['a next line the value runs into', `export const meta = ${META}\n(async () => run())()\n`],
+    ['a method call on the value', `export const meta = ${META}\n  .strict()\nrun()\n`],
+    [
+      'a missing closing bracket',
+      "export const meta = defineScript({ name: 'a' }\nconst x = run();\n",
+    ],
+    ['no value yet', 'export const meta =\n'],
+  ])('offers no meta to edit when the statement has %s', (_name, src) => {
+    const s = splitScriptSource(src);
+    expect(s).toMatchObject({ found: false, preamble: src, metaText: '', body: '' });
+  });
+
   it('does not attach a comment separated from meta by a blank line', () => {
     const src = `// standalone note\n\nexport const meta = defineScript({ name: 'a', description: 'ten chars!!' });\n`;
     const s = splitScriptSource(src);
@@ -145,6 +198,12 @@ describe('setupLineSpan', () => {
   it('hides a single-line meta on line 1', () => {
     const src = `export const meta = defineScript({ name: 'a', description: 'ten chars!!' });\n\ngezel.output({});\n`;
     expect(setupLineSpan(src)).toBe(1);
+  });
+
+  it('stops at a meta that has no semicolon', () => {
+    const src =
+      "import x from 'y'\n\nexport const meta = defineScript({\n  name: 'a',\n})\n\nconst input = 1\n";
+    expect(src.split('\n').slice(setupLineSpan(src))).toEqual(['', 'const input = 1', '']);
   });
 
   it('returns 0 when there is no meta statement (nothing to hide)', () => {
@@ -198,6 +257,19 @@ describe('parseMetaObject', () => {
     }
   });
 
+  it('reads the ways JavaScript writes a character in a string', () => {
+    const read = (literal: string) => {
+      const r = parseMetaObject(`{ name: 'x', description: ${literal} }`);
+      return r.ok ? r.meta.description : r.error;
+    };
+    expect(read(String.raw`'Caf\u00e9 price lookup \x26 \u{1F600}'`)).toBe(
+      'Caf\u00e9 price lookup & \u{1F600}',
+    );
+    expect(read("'One long line, \\\ncontinued here'")).toBe('One long line, continued here');
+    expect(read('`First line\r\nsecond line`')).toBe('First line\nsecond line');
+    expect(read(String.raw`'A broken \u12 escape'`)).toBe('invalid escape in meta');
+  });
+
   it('fails on an invalid meta (too-short description)', () => {
     const r = parseMetaObject(
       `export const meta = defineScript({ name: 'a', description: 'short' });`,
@@ -247,6 +319,33 @@ describe('serializeScriptMeta round-trips', () => {
     const r = parseMetaObject(text);
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.meta).toEqual(fixture);
+  });
+
+  // Any edit in the Properties form rewrites every value, and a line break in
+  // one used to come back as a space.
+  it('keeps the line breaks in a value the form did not touch', () => {
+    const meta: ScriptMeta = {
+      name: 'multi-line',
+      description: 'Fills in a letter from its parts.',
+      inputs: {
+        letter: {
+          type: 'string',
+          description: 'The letter',
+          multiline: true,
+          default: "Dear you,\n\tIt's here: C:\\new\r\nBye",
+        },
+        tone: {
+          type: 'choice',
+          description: 'The tone',
+          default: 'a\nb',
+          options: [{ value: 'a\nb', label: 'Two\nlines' }],
+        },
+      },
+      requires: [],
+    };
+    const text = serializeScriptMeta(meta);
+    expect(parseMetaObject(text)).toEqual({ ok: true, meta });
+    expect(text.split('\n').filter((line) => line.includes('letter:'))).toHaveLength(1);
   });
 
   it('emits the canonical blank-scaffold meta block', () => {

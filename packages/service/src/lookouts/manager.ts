@@ -193,6 +193,7 @@ export class LookoutManager implements CameraLookoutSink {
   private readonly cache = new Map<string, Lookout[]>();
   private readonly locks = new KeyedLock();
   private readonly lastTest = new Map<string, number>();
+  private readonly states = new Map<string, LookoutStateFile>();
   private daily: DailyTotals | null = null;
   private loaded = false;
   private readonly pending = new Set<Promise<unknown>>();
@@ -203,13 +204,61 @@ export class LookoutManager implements CameraLookoutSink {
     return this.opts.now?.() ?? new Date();
   }
 
-  /** Read every project's lookouts so the camera can ask synchronously. */
+  /**
+   * Read every project's lookouts so the camera can ask synchronously. One
+   * that cannot be read now is asked for again on the next call: taken for
+   * "none", its camera would be ignored until the daemon restarts.
+   */
   async load(): Promise<void> {
     const projects = await this.opts.store.listProjects().catch(() => [] as Project[]);
+    let complete = true;
     for (const p of projects) {
-      this.cache.set(p.id, await this.opts.store.listLookouts(p.id).catch(() => []));
+      if (this.cache.has(p.id)) continue;
+      try {
+        const lookouts = await this.opts.store.listLookouts(p.id);
+        this.cache.set(p.id, lookouts);
+        if (lookouts.length > 0) await this.readState(p.id).catch(() => {});
+      } catch (err) {
+        complete = false;
+        log.warn(`lookouts of ${p.id} not loaded yet:`, err);
+      }
     }
-    this.loaded = true;
+    this.loaded = complete;
+  }
+
+  /**
+   * This manager is the state file's only writer, so what it last read or
+   * wrote stands in for a file that will not open. An alert must neither wait
+   * for another program to let go of a file nor be dropped because of it.
+   */
+  private async readState(projectId: string): Promise<LookoutStateFile> {
+    try {
+      const state = await this.opts.store.readLookoutState(projectId);
+      this.states.set(projectId, structuredClone(state));
+      return state;
+    } catch (err) {
+      const last = this.states.get(projectId);
+      if (!last) throw err;
+      return structuredClone(last);
+    }
+  }
+
+  private async writeState(projectId: string, state: LookoutStateFile): Promise<void> {
+    await this.opts.store.writeLookoutState(projectId, state);
+    this.states.set(projectId, structuredClone(state));
+  }
+
+  /** The lookouts an event is judged by: the stored ones, or the last ones read. */
+  private async lookoutsForEvent(projectId: string): Promise<Lookout[]> {
+    try {
+      const lookouts = await this.opts.store.listLookouts(projectId);
+      this.cache.set(projectId, lookouts);
+      return lookouts;
+    } catch (err) {
+      const last = this.cache.get(projectId);
+      if (!last) throw err;
+      return last;
+    }
   }
 
   // ── CameraLookoutSink ────────────────────────────────────────────────
@@ -265,14 +314,13 @@ export class LookoutManager implements CameraLookoutSink {
     if (!isTaskWorkAllowed(config)) return;
     const project = await this.opts.store.getProject(event.projectId);
     if (!project || !projectAcceptsLiveWork(project)) return;
-    const lookouts = await this.opts.store.listLookouts(event.projectId);
-    this.cache.set(event.projectId, lookouts);
+    const lookouts = await this.lookoutsForEvent(event.projectId);
     if (
       !lookouts.some((l) => l.source.kind === 'website' && l.source.bindingId === event.bindingId)
     ) {
       return;
     }
-    const state = await this.opts.store.readLookoutState(event.projectId);
+    const state = await this.readState(event.projectId);
     const now = this.now();
     let dirty = false;
     for (const lookout of lookouts) {
@@ -307,7 +355,7 @@ export class LookoutManager implements CameraLookoutSink {
       });
       dirty = false;
     }
-    if (dirty) await this.opts.store.writeLookoutState(event.projectId, state);
+    if (dirty) await this.writeState(event.projectId, state);
   }
 
   /**
@@ -348,13 +396,12 @@ export class LookoutManager implements CameraLookoutSink {
     const { projectId, bindingId } = snapshot;
     const project = await this.opts.store.getProject(projectId);
     if (!project || !projectAcceptsLiveWork(project)) return;
-    const lookouts = await this.opts.store.listLookouts(projectId);
-    this.cache.set(projectId, lookouts);
+    const lookouts = await this.lookoutsForEvent(projectId);
     const mine = lookouts.filter(
       (l) => l.source.kind === 'repo' && l.source.bindingId === bindingId,
     );
     if (mine.length === 0) return;
-    const state = await this.opts.store.readLookoutState(projectId);
+    const state = await this.readState(projectId);
     const ceilings = resolveLookoutCeilings(config);
     let dirty = false;
     for (const lookout of mine) {
@@ -413,7 +460,7 @@ export class LookoutManager implements CameraLookoutSink {
         if (startsRuns) busy = true;
       }
     }
-    if (dirty) await this.opts.store.writeLookoutState(projectId, state);
+    if (dirty) await this.writeState(projectId, state);
   }
 
   /** Resolves once every accepted event has been handled (tests, shutdown). */
@@ -437,7 +484,7 @@ export class LookoutManager implements CameraLookoutSink {
   async list(projectId: string): Promise<LookoutListResponse> {
     const [lookouts, state, config] = await Promise.all([
       this.opts.store.listLookouts(projectId),
-      this.opts.store.readLookoutState(projectId),
+      this.readState(projectId),
       this.opts.store.readConfig(),
     ]);
     this.cache.set(projectId, lookouts);
@@ -553,14 +600,16 @@ export class LookoutManager implements CameraLookoutSink {
       const lookouts = await this.opts.store.listLookouts(projectId);
       const gone = lookouts.find((l) => l.id === lookoutId);
       if (!gone) throw new LookoutNotFoundError(lookoutId);
+      // Read first: failing here after the save reported an error for a
+      // lookout that was already gone.
+      const state = await this.readState(projectId);
       await this.save(
         projectId,
         lookouts.filter((l) => l.id !== lookoutId),
       );
-      const state = await this.opts.store.readLookoutState(projectId);
       if (state.counters[lookoutId]) {
         delete state.counters[lookoutId];
-        await this.opts.store.writeLookoutState(projectId, state);
+        await this.writeState(projectId, state);
       }
       await this.logChange(projectId, gone, 'removed');
     });
@@ -594,12 +643,12 @@ export class LookoutManager implements CameraLookoutSink {
     feedback: 'false-alarm' | null,
   ): Promise<void> {
     await this.locks.run(projectId, async () => {
-      const state = await this.opts.store.readLookoutState(projectId);
+      const state = await this.readState(projectId);
       const firing = state.firings.find((f) => f.id === firingId);
       if (!firing) throw new LookoutNotFoundError(firingId);
       if (feedback) firing.feedback = feedback;
       else delete firing.feedback;
-      await this.opts.store.writeLookoutState(projectId, state);
+      await this.writeState(projectId, state);
       this.opts.publishProject(projectId, { type: 'lookouts_updated', projectId });
     });
   }
@@ -631,7 +680,7 @@ export class LookoutManager implements CameraLookoutSink {
         episodeId: `test-${randomUUID().slice(0, 8)}`,
         keyframePaths: [],
       };
-      const state = await this.opts.store.readLookoutState(projectId);
+      const state = await this.readState(projectId);
       return this.fire(lookout, event, undefined, state, { test: true });
     });
   }
@@ -653,9 +702,10 @@ export class LookoutManager implements CameraLookoutSink {
     for (const [projectId, lookouts] of this.cache) {
       if (lookouts.length === 0) continue;
       const [state, project] = await Promise.all([
-        this.opts.store.readLookoutState(projectId),
+        this.readState(projectId).catch(() => null),
         this.opts.store.getProject(projectId),
       ]);
+      if (!state) continue;
       for (const f of state.firings) {
         if (Date.parse(f.at) < sinceMs) continue;
         const lookout = lookouts.find((l) => l.id === f.lookoutId);
@@ -696,9 +746,8 @@ export class LookoutManager implements CameraLookoutSink {
     if (!isTaskWorkAllowed(config)) return;
     const project = await this.opts.store.getProject(event.projectId);
     if (!project || !projectAcceptsLiveWork(project)) return;
-    const lookouts = await this.opts.store.listLookouts(event.projectId);
-    this.cache.set(event.projectId, lookouts);
-    const state = await this.opts.store.readLookoutState(event.projectId);
+    const lookouts = await this.lookoutsForEvent(event.projectId);
+    const state = await this.readState(event.projectId);
     const now = this.now();
     let dirty = false;
     for (const lookout of lookouts) {
@@ -717,7 +766,7 @@ export class LookoutManager implements CameraLookoutSink {
       await this.fire(lookout, event, decision.frame, state, { test: false, config, project });
       dirty = false;
     }
-    if (dirty) await this.opts.store.writeLookoutState(event.projectId, state);
+    if (dirty) await this.writeState(event.projectId, state);
   }
 
   private async fire(
@@ -747,7 +796,7 @@ export class LookoutManager implements CameraLookoutSink {
     // The firing is on disk before anything runs, so a crash mid-action
     // leaves a record that says so rather than a silent gap.
     state.firings = [...state.firings, firing].slice(-LOOKOUT_FIRING_LOG_LIMIT);
-    await this.opts.store.writeLookoutState(projectId, state);
+    await this.writeState(projectId, state);
     if (!ctx.test) await this.bumpDaily({ firings: 1 });
 
     const textInput = {
@@ -785,7 +834,7 @@ export class LookoutManager implements CameraLookoutSink {
       ),
     );
 
-    const latest = await this.opts.store.readLookoutState(projectId);
+    const latest = await this.readState(projectId);
     const entry = latest.firings.find((f) => f.id === firing.id);
     if (entry) {
       entry.outcomes = outcomes;
@@ -800,7 +849,7 @@ export class LookoutManager implements CameraLookoutSink {
       counter.followUps += followUps;
       latest.counters[lookout.id] = { ...state.counters[lookout.id], ...counter };
     }
-    await this.opts.store.writeLookoutState(projectId, latest);
+    await this.writeState(projectId, latest);
     // The caller's copy must not overwrite what we just wrote.
     Object.assign(state, latest);
     this.opts.publishProject(projectId, { type: 'lookouts_updated', projectId });
@@ -836,7 +885,7 @@ export class LookoutManager implements CameraLookoutSink {
     const binding = proj?.connectors?.find((b) => b.id === event.bindingId);
     const daily = await this.dailyTotals();
     const counter = currentCounter(
-      (await this.opts.store.readLookoutState(event.projectId)).counters[lookout.id],
+      (await this.readState(event.projectId)).counters[lookout.id],
       this.now(),
     );
     const lead = proj ? projectLeadGezelId(proj, cfg.meesterGezelId) : undefined;

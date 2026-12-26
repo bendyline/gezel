@@ -1,10 +1,10 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { chmod, mkdir, readFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
 import {
+  type OwnedSecretStore,
   type SecretKey,
-  type SecretStore,
   type SecretStoreBackend,
   SecretStoreCorruptError,
   stringifySecretKey,
@@ -35,7 +35,7 @@ import { secretsFile, secretsKeyFile } from '@bendyline/gezel/paths';
  * and concurrent writers touching different keys don't corrupt each
  * other's data.
  */
-export class FileSecretStore implements SecretStore {
+export class FileSecretStore implements OwnedSecretStore {
   readonly backend: SecretStoreBackend = 'file';
 
   private key: Buffer | null = null;
@@ -65,6 +65,21 @@ export class FileSecretStore implements SecretStore {
     await this.mutate((map) => {
       map.delete(stringifySecretKey(key));
     });
+  }
+
+  /**
+   * The cache goes with the files. Left in place it kept serving the deleted
+   * values, and the next save wrote them all back to disk.
+   */
+  async clear(): Promise<void> {
+    const next = this.writeChain.then(async () => {
+      await rm(secretsFile(this.home), { force: true });
+      await rm(secretsKeyFile(this.home), { force: true });
+      this.cache = new Map();
+      this.key = null;
+    });
+    this.writeChain = next.catch(() => undefined);
+    await next;
   }
 
   async listForToolset(toolsetId: string): Promise<string[]> {

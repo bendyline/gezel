@@ -1,7 +1,9 @@
 import {
+  CopyCraftbookRequestSchema,
   type Craftbook,
   type CraftbookDocError,
   type CraftbookDocFormat,
+  CraftbookSchema,
   type CraftbookSummary,
   CreateCraftbookRequestSchema,
   CreateScriptRequestSchema,
@@ -23,11 +25,15 @@ import {
   slugifyStepId,
   validateCraftbookScriptRefs,
 } from '@bendyline/gezel';
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { z } from 'zod';
+import { addedPreApprovalErrors } from '../../craftbook/auto-allow.js';
+import { newPlanProblems, saveNewPlan } from '../../craftbook/new-plan.js';
+import { withConfirmedPreApprovals } from '../../craftbook/plan-approvals.js';
 import { runtimeCraftbookFromTemplate } from '../../craftbook/resolve.js';
 import { suggestCraftbooks } from '../../craftbook/suggest.js';
 import { InvalidProjectCraftbookError } from '../../fs/project-craftbook-document.js';
+import { UnreadableFileError } from '../../fs/state-file.js';
 import {
   deleteCraftbookScriptSource,
   listCraftbookScripts,
@@ -49,6 +55,7 @@ import type { ServiceContext } from '../context.js';
  *   GET    /api/craftbooks                  list bundled + local catalog summaries
  *   GET    /api/craftbooks/:id              resolve a single craftbook (?version=, ?source=)
  *   POST   /api/craftbooks                  create a local-source craftbook
+ *   POST   /api/craftbooks/:id/copy         copy any craftbook into a new local-source one
  *   PATCH  /api/craftbooks/:id              update a local-source craftbook (refuses bundled)
  *   DELETE /api/craftbooks/:id              delete a local-source craftbook (refuses if referenced by a task)
  *
@@ -80,20 +87,50 @@ function logDocRejection(format: CraftbookDocFormat, errors: CraftbookDocError[]
   );
 }
 
+/**
+ * Why a book could not be read back, by the schema its reader uses. A book
+ * saved past it answers 404 from then on, to its own editor and to Delete.
+ */
+function unreadableBookProblems(book: Craftbook): string[] {
+  const parsed = CraftbookSchema.safeParse(book);
+  return parsed.success ? [] : parsed.error.issues.map((issue) => issue.message);
+}
+
+/** The reasons are in `error` as well, the one field a screen or a tool shows. */
+function notSaved(problems: string[]) {
+  return { error: `This plan cannot be saved: ${problems.join('; ')}.`, problems };
+}
+
 export function craftbookRoutes(ctx: ServiceContext): Hono {
   const app = new Hono();
 
   /** GET /:id resolution shared with the document route: project → local → bundled. */
   async function resolveOne(
     id: string,
-    opts: { version?: string; sourceParam?: string; projectId?: string },
+    opts: {
+      version?: string;
+      sourceParam?: string;
+      projectId?: string;
+      forUpdate?: boolean;
+      /** Leave out what a project plan pre-approves and the person has not confirmed. */
+      confirmedOnly?: boolean;
+    },
   ): Promise<Craftbook | { error: string; status: 400 | 404 | 422 } | null> {
-    const { version, sourceParam, projectId } = opts;
+    const { version, sourceParam, projectId, forUpdate = false, confirmedOnly = false } = opts;
+    // Falling through to a book of the same id elsewhere would show the wrong one.
+    const orNext = (err: unknown) => {
+      if (err instanceof UnreadableFileError) throw err;
+      return null;
+    };
     const projectBook = async () => {
       try {
-        return await ctx.store.getProjectCraftbook(projectId!, id, version, {
+        const book = await ctx.store.getProjectCraftbook(projectId!, id, version, {
           throwOnInvalid: true,
+          forUpdate,
         });
+        return book && confirmedOnly
+          ? await withConfirmedPreApprovals(ctx.store, projectId!, book)
+          : book;
       } catch (error) {
         if (error instanceof InvalidProjectCraftbookError)
           return { error: error.message, status: 422 as const };
@@ -105,14 +142,16 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
       return projectBook();
     }
     if (sourceParam === 'local') {
-      return ctx.store.getLocalCraftbookTemplate(id, version);
+      return ctx.store.getLocalCraftbookTemplate(id, version, { forUpdate });
     }
     if (sourceParam !== 'bundled') {
       if (projectId) {
-        const project = await projectBook().catch(() => null);
+        const project = await projectBook().catch(orNext);
         if (project) return project;
       }
-      const local = await ctx.store.getLocalCraftbookTemplate(id, version).catch(() => null);
+      const local = await ctx.store
+        .getLocalCraftbookTemplate(id, version, { forUpdate })
+        .catch(orNext);
       if (local) return local;
     }
     const detail = await ctx.catalog
@@ -206,6 +245,8 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
       version: c.req.query('version') || undefined,
       sourceParam: c.req.query('source'),
       projectId: c.req.query('projectId') || undefined,
+      // The document is edited and sent back whole, scripts included.
+      forUpdate: true,
     });
     if (!resolved) return c.json({ error: 'not found' }, 404);
     if ('error' in resolved) return c.json({ error: resolved.error }, resolved.status);
@@ -254,6 +295,16 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
     return { ok: true, craftbook: built.craftbook, format };
   }
 
+  /** A gezel's own refusals, on top of what makes a document unusable for anyone. */
+  function sessionDocErrors(
+    c: Context,
+    existing: Craftbook | null,
+    next: Craftbook,
+  ): CraftbookDocError[] {
+    if (!c.get('auth')?.scopes.includes('session')) return [];
+    return addedPreApprovalErrors(existing?.toolsets, next.toolsets);
+  }
+
   function docRejectionPayload(format: CraftbookDocFormat, errors: CraftbookDocError[]) {
     logDocRejection(format, errors);
     return { errors, formatted: formatCraftbookDocErrors(errors) };
@@ -263,9 +314,22 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
     const body = DocumentWriteSchema.parse(await c.req.json());
     const built = buildBookFromDocument(body.content, body.format, {});
     if (!built.ok) return c.json(docRejectionPayload(built.format, built.errors), 422);
-    const book = { ...built.craftbook, version: built.craftbook.version ?? '1.0.0' };
-    if (body.projectId) await ctx.store.writeProjectCraftbook(body.projectId, book);
-    else await ctx.store.writeLocalCraftbookTemplate(book);
+    const refused = sessionDocErrors(c, null, built.craftbook);
+    if (refused.length > 0) return c.json(docRejectionPayload(built.format, refused), 422);
+    const wantedId = built.craftbook.id;
+    const book = await saveNewPlan(
+      ctx,
+      { ...built.craftbook, version: built.craftbook.version ?? '1.0.0' },
+      body.projectId ? { projectId: body.projectId } : {},
+    );
+    // Whoever meant to change the plan that has the id needs to hear that this
+    // made another one. A catalog plan cannot be changed, so it is not named.
+    const existing =
+      book.id === wantedId
+        ? null
+        : body.projectId
+          ? await ctx.store.getProjectCraftbook(body.projectId, wantedId).catch(() => null)
+          : await ctx.store.getLocalCraftbookTemplate(wantedId).catch(() => null);
     await ctx.history?.log({
       kind: 'craftbook.created',
       summary: `Created plan "${book.name}" (${book.id}) from a document`,
@@ -273,7 +337,13 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
     });
     const gated = book.steps.filter((s) => s.gate || s.advanceWhen).length;
     return c.json(
-      { craftbook: book, format: built.format, stepCount: book.steps.length, gatedSteps: gated },
+      {
+        craftbook: book,
+        format: built.format,
+        stepCount: book.steps.length,
+        gatedSteps: gated,
+        ...(existing ? { existingId: existing.id } : {}),
+      },
       201,
     );
   });
@@ -298,6 +368,8 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
       ...(existing ? { createdAt: existing.createdAt } : {}),
     });
     if (!built.ok) return c.json(docRejectionPayload(built.format, built.errors), 422);
+    const refused = sessionDocErrors(c, existing, built.craftbook);
+    if (refused.length > 0) return c.json(docRejectionPayload(built.format, refused), 422);
     const book = {
       ...built.craftbook,
       version: built.craftbook.version ?? existing?.version ?? '1.0.0',
@@ -321,7 +393,6 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
   app.post('/', async (c) => {
     const body = CreateCraftbookRequestSchema.parse(await c.req.json());
     const now = nowIso();
-    const id = body.id ?? slugifyStepId(body.name);
     const steps = expandStepDeliverables(assignOwnerApprovalSteps(body.steps));
     const entryStepId =
       body.entryStepId && steps.some((s) => s.id === body.entryStepId)
@@ -331,12 +402,12 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
     if (body.scripts) {
       const problems = craftbookScriptErrors(body.scripts);
       if (problems.length > 0) {
-        return c.json({ error: 'invalid craftbook scripts', problems }, 422);
+        return c.json(notSaved(problems), 422);
       }
     }
 
-    const book: Craftbook = {
-      id,
+    const wanted: Craftbook = {
+      id: body.id ?? slugifyStepId(body.name),
       name: body.name,
       ...(body.description ? { description: body.description } : {}),
       version: '1.0.0',
@@ -345,25 +416,80 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
       ...(body.defaultAssignee ? { defaultAssignee: body.defaultAssignee } : {}),
       ...(body.recommends ? { recommends: body.recommends } : {}),
       ...(body.runModes ? { runModes: body.runModes } : {}),
+      ...(body.paramSchema ? { paramSchema: body.paramSchema } : {}),
+      ...(body.command ? { command: body.command } : {}),
+      ...(body.requirements ? { requirements: body.requirements } : {}),
+      ...(body.toolsets ? { toolsets: body.toolsets } : {}),
       steps,
       entryStepId,
       ...(body.scripts ? { scripts: body.scripts } : {}),
       createdAt: now,
       updatedAt: now,
     };
-    const refProblems = validateCraftbookScriptRefs(book);
+    const refProblems = validateCraftbookScriptRefs(wanted);
     if (refProblems.length > 0) {
-      return c.json({ error: 'invalid craftbook script refs', problems: refProblems }, 422);
+      return c.json(notSaved(refProblems), 422);
     }
+    const problems = unreadableBookProblems(wanted);
+    if (problems.length > 0) return c.json(notSaved(problems), 422);
 
-    await ctx.store.writeLocalCraftbookTemplate(book);
+    // An id the caller chose is theirs to rely on, so it is never changed.
+    const book = body.id
+      ? await ctx.store.createCraftbook(wanted, { exactId: true })
+      : await saveNewPlan(ctx, wanted);
+    if (!book) {
+      return c.json(
+        { error: `a plan with the id "${wanted.id}" already exists; change that one instead` },
+        409,
+      );
+    }
 
     await ctx.history?.log({
       kind: 'craftbook.created',
-      summary: `Created plan "${book.name}" (${id})`,
-      details: { id, name: book.name, stepCount: steps.length },
+      summary: `Created plan "${book.name}" (${book.id})`,
+      details: { id: book.id, name: book.name, stepCount: steps.length },
     });
 
+    return c.json({ craftbook: book }, 201);
+  });
+
+  app.post('/:id/copy', async (c) => {
+    const body = CopyCraftbookRequestSchema.parse(await c.req.json());
+    const original = await resolveOne(c.req.param('id'), {
+      ...(body.version ? { version: body.version } : {}),
+      ...(body.source ? { sourceParam: body.source } : {}),
+      ...(body.projectId ? { projectId: body.projectId } : {}),
+      forUpdate: true,
+      // The copy is the person's own plan, whose approvals nothing asks about.
+      confirmedOnly: true,
+    });
+    if (!original) return c.json({ error: 'not found' }, 404);
+    if ('error' in original) return c.json({ error: original.error }, original.status);
+
+    // Everything is copied but what only one plan can have: the command that
+    // starts it, and samples whose files stay in the catalog.
+    const { command: _command, samples: _samples, ...recipe } = original;
+    const now = nowIso();
+    const copy: Craftbook = {
+      ...recipe,
+      id: slugifyStepId(body.name),
+      name: body.name,
+      ...(body.description ? { description: body.description } : {}),
+      version: '1.0.0',
+      createdAt: now,
+      updatedAt: now,
+    };
+    const problems = newPlanProblems(copy);
+    if (problems.length > 0) {
+      return c.json({ error: `This plan cannot be copied: ${problems.join('; ')}.` }, 422);
+    }
+
+    const book = await saveNewPlan(ctx, copy);
+    await ctx.history?.log({
+      kind: 'craftbook.created',
+      summary: `Copied plan "${original.name}" as "${book.name}" (${book.id})`,
+      details: { id: book.id, name: book.name, stepCount: book.steps.length },
+    });
     return c.json({ craftbook: book }, 201);
   });
 
@@ -371,7 +497,7 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
     const id = c.req.param('id');
     const body = UpdateCraftbookRequestSchema.parse(await c.req.json());
 
-    const existing = await ctx.store.getLocalCraftbookTemplate(id);
+    const existing = await ctx.store.getLocalCraftbookTemplate(id, undefined, { forUpdate: true });
     if (!existing) {
       // Refuse to update a bundled craftbook — direct user to fork.
       const bundled = await ctx.catalog.get('craftbook-template', id).catch(() => null);
@@ -419,6 +545,10 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
         delete next.recommends;
       } else next.recommends = body.recommends;
     }
+    for (const key of ['paramSchema', 'command', 'requirements', 'toolsets'] as const) {
+      if (body[key] === null) delete next[key];
+      else if (body[key] !== undefined) Object.assign(next, { [key]: body[key] });
+    }
     if (body.steps !== undefined) {
       next.steps = expandStepDeliverables(assignOwnerApprovalSteps(body.steps));
     }
@@ -427,21 +557,28 @@ export function craftbookRoutes(ctx: ServiceContext): Hono {
         next.entryStepId = body.entryStepId;
       }
     }
+    // New steps can drop the one the book started at; begin at the first, as
+    // a new book does.
+    if (!next.steps.some((s) => s.id === next.entryStepId)) {
+      next.entryStepId = next.steps[0]!.id;
+    }
     if (body.scripts !== undefined) {
       if (body.scripts === null) {
         next.scripts = {}; // full-replace semantics: empty map clears the dir
       } else {
         const problems = craftbookScriptErrors(body.scripts);
         if (problems.length > 0) {
-          return c.json({ error: 'invalid craftbook scripts', problems }, 422);
+          return c.json(notSaved(problems), 422);
         }
         next.scripts = body.scripts;
       }
     }
     const refProblems = validateCraftbookScriptRefs(next);
     if (refProblems.length > 0) {
-      return c.json({ error: 'invalid craftbook script refs', problems: refProblems }, 422);
+      return c.json(notSaved(refProblems), 422);
     }
+    const problems = unreadableBookProblems(next);
+    if (problems.length > 0) return c.json(notSaved(problems), 422);
 
     await ctx.store.writeLocalCraftbookTemplate(next);
 

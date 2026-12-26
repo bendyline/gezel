@@ -380,7 +380,7 @@ export function remoteChatFetch(opts: RemoteChatFetchOptions): typeof fetch {
               );
               break;
             case 'done':
-              emit(chunk({}, toolCalls ? 'tool_calls' : 'stop'));
+              emit(chunk({}, toolCalls ? 'tool_calls' : frame.cutOff ? 'length' : 'stop'));
               emit('data: [DONE]\n\n');
               break;
             default:

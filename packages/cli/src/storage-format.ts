@@ -214,6 +214,7 @@ export function formatBackupPlan(plan: BackupPlan): string {
     project: 'projects',
     'document-root': 'documents',
     'memory-root': 'memories about you',
+    'content-folder': 'kinds of added content (scripts, craftbooks, apps, knowledge)',
     'settings-file': 'settings files',
   };
   for (const [kind, bucket] of byKind) {
@@ -226,6 +227,11 @@ export function formatBackupPlan(plan: BackupPlan): string {
   return lines.join('\n');
 }
 
+const RESTORE_KIND_LABELS: Partial<Record<RestoreReview['items'][number]['kind'], string>> = {
+  gezel: 'crew member',
+  'content-folder': 'added content',
+};
+
 /** The review a scan produced, as a table someone can act on. */
 export function formatRestoreReview(review: RestoreReview): string {
   const lines = [
@@ -234,7 +240,7 @@ export function formatRestoreReview(review: RestoreReview): string {
   ];
   for (const item of review.items) {
     const flag = item.conflict === 'exists' ? ' [already here]' : '';
-    const kind = item.kind === 'gezel' ? 'crew member' : item.kind;
+    const kind = RESTORE_KIND_LABELS[item.kind] ?? item.kind;
     lines.push(`  ${pad(formatBytes(item.bytes), 10)} ${kind}: ${item.label}${flag}`);
   }
   if (review.items.length === 0) lines.push('  (this backup is empty)');

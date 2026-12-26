@@ -1,15 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import {
-  type ProviderName,
-  createLogger,
-  isLocalProvider,
-  toolCallBlockedHistoryEntry,
-} from '@bendyline/gezel';
+import { type ProviderName, createLogger, toolCallBlockedHistoryEntry } from '@bendyline/gezel';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { ZodError } from 'zod';
 import { UnsupportedResponseFormatError } from '../../providers/mlx/runtime-diagnostics.js';
-import { OLLAMA_TURN_TIMEOUT_MS } from '../../providers/turn-timeout.js';
+import { callerOwnedTurnTimeoutMs } from '../../providers/turn-timeout.js';
 import {
   type ExternalToolSpec,
   ExternalToolsUnsupportedError,
@@ -58,17 +53,6 @@ import {
 
 const log = createLogger('v1-chat');
 
-// Match ChatManager's user-turn ceilings. Caller-owned app routes create a
-// fresh provider session and previously omitted timeoutMs altogether, which
-// made llama.cpp fall back to its low-level 120s default even while tokens
-// were still arriving. Local reasoning/tool turns routinely need longer;
-// provider idle watchdogs and the HTTP abort signal remain the real stall and
-// cancellation controls inside these generous hard backstops.
-const CALLER_OWNED_CLOUD_TURN_TIMEOUT_MS = 2 * 60 * 60 * 1000;
-// Imported, not re-declared: this literal drifted from ChatManager the moment
-// that ceiling moved, and "match ChatManager" is only true if it cannot drift.
-const CALLER_OWNED_LOCAL_TURN_TIMEOUT_MS = OLLAMA_TURN_TIMEOUT_MS;
-
 /**
  * How long a streamed reply may stay silent before Gezel sends an SSE comment.
  * Node's fetch drops a response after five minutes without a byte, and a model
@@ -77,12 +61,6 @@ const CALLER_OWNED_LOCAL_TURN_TIMEOUT_MS = OLLAMA_TURN_TIMEOUT_MS;
  * parsers ignore comments.
  */
 export const V1_STREAM_KEEPALIVE_INTERVAL_MS = 15_000;
-
-function callerOwnedTurnTimeoutMs(provider: ProviderName): number {
-  return isLocalProvider(provider) || provider === 'remote'
-    ? CALLER_OWNED_LOCAL_TURN_TIMEOUT_MS
-    : CALLER_OWNED_CLOUD_TURN_TIMEOUT_MS;
-}
 
 export type ExternalConversationRouteOptions = {
   sessionIdHeaders?: string[];

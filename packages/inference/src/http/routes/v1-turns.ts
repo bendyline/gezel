@@ -3,7 +3,6 @@ import {
   APP_TOOL_MAX_RESULT_CHARS,
   type ProviderName,
   createLogger,
-  isLocalProvider,
   turnCancelledMessage,
 } from '@bendyline/gezel';
 import {
@@ -26,7 +25,7 @@ import {
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
-import { OLLAMA_TURN_TIMEOUT_MS } from '../../providers/turn-timeout.js';
+import { callerOwnedTurnTimeoutMs } from '../../providers/turn-timeout.js';
 import { ModelNotInstalledError, type SessionOpts } from '../../providers/types.js';
 import type { InferenceContext } from '../inference-context.js';
 import { profileForCallerOwnedInference } from '../openai-compat/caller-owned-profile.js';
@@ -37,7 +36,6 @@ import { resolveModelTarget } from '../openai-compat/translate.js';
 
 const log = createLogger('v1-turns');
 
-const CLOUD_TURN_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 /** A turn request or a tool result; the result itself is held to 80,000 characters. */
 const MAX_TURN_BODY_BYTES = 4 * 1024 * 1024;
 /** A window to budget against when an engine cannot say what it launched with. */
@@ -291,10 +289,7 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
           return session;
         },
         send: {
-          timeoutMs:
-            isLocalProvider(target.provider) || target.provider === 'remote'
-              ? OLLAMA_TURN_TIMEOUT_MS
-              : CLOUD_TURN_TIMEOUT_MS,
+          timeoutMs: callerOwnedTurnTimeoutMs(target.provider),
           // No `sessionId`: the caller owns this turn, so the queue's own
           // open and stop controls must not be able to operate it.
           queue: { lane: 'interactive', actorLabel: appName, job: appName },
@@ -442,15 +437,15 @@ export function v1TurnsRoutes(ctx: InferenceContext, opts: V1TurnsRoutesOptions 
     }
     const parsed = AppTurnToolResultSchema.safeParse(raw);
     if (!parsed.success) {
-      return c.json(
-        refusal(
-          'invalid_request',
-          parsed.error.issues
-            .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
-            .join('; '),
-        ),
-        400,
-      );
+      // Settled for the same reason as above.
+      const problems = parsed.error.issues
+        .map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+        .join('; ');
+      call.settle({
+        text: `The app's answer to this call could not be read (${problems}).`,
+        isError: true,
+      });
+      return c.json(refusal('invalid_request', problems), 400);
     }
     const result = parsed.data;
     call.settle(

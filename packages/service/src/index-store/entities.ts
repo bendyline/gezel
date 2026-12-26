@@ -23,9 +23,9 @@ function extractEmail(value: string): string | null {
   return bare ? bare[1]!.toLowerCase() : null;
 }
 
-/** Rebuild the entity/mention tables for a collection from file metadata. */
+/** Rebuild a collection's metadata entities; people found in photos are kept. */
 export function buildEntitiesFromMetadata(store: IndexStore): void {
-  store.clearEntities();
+  store.clearMetadataEntities();
   for (const f of store.allFiles()) {
     const md = store.getMetadata(f.path);
     for (const [key, kind] of METADATA_ENTITY_KEYS) {

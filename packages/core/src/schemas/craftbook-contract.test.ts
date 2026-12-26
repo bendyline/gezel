@@ -128,4 +128,34 @@ describe('CraftbookContractSchema', () => {
     expect(parsed.ok).toBe(true);
     expect(parsed.doc?.contract).toEqual(DECK_CONTRACT);
   });
+
+  it('survives the markdown form with headings inside its own text', () => {
+    const doc = CraftbookDocSchema.parse({
+      name: 'Report',
+      description: 'Writes a report.\n\n## When to use it\n\nAfter research.',
+      steps: [
+        {
+          id: 'write',
+          name: 'Write',
+          prompt: [
+            'Use this outline:',
+            '',
+            '## Summary',
+            '## Step: not a step',
+            '\\## already escaped',
+            '',
+            '```md',
+            '## In a sample',
+            '```',
+          ].join('\n'),
+        },
+        { id: 'check', name: 'Check', prompt: 'Read it again.' },
+      ],
+    });
+    const parsed = parseCraftbookMarkdown(serializeCraftbookMarkdown(doc));
+    expect(parsed.ok).toBe(true);
+    const reread = CraftbookDocSchema.parse(parsed.doc);
+    expect(reread.description).toBe(doc.description);
+    expect(reread.steps.map((step) => step.prompt)).toEqual(doc.steps.map((step) => step.prompt));
+  });
 });

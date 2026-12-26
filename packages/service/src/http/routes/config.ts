@@ -20,7 +20,6 @@ import {
 } from '../../gezels/autonomous-roles.js';
 import { ensureIndexingJobTask } from '../../index-store/indexing-job.js';
 import { getCliPresence } from '../../providers/cli-detection.js';
-import { resolveDefaultProviderName } from '../../providers/default-provider.js';
 import { setWindowsMxcEnabled } from '../../sandbox/windows-mxc.js';
 import { resolveInstalledSystemLibrary } from '../../system-toolsets/resolve.js';
 import type { ServiceContext } from '../context.js';
@@ -160,39 +159,47 @@ function remoteServingView(ctx: ServiceContext, config: GezelConfig) {
   };
 }
 
+/**
+ * The whole config as `/api/config` returns it, for every route here that
+ * answers with one. Settings swaps the answer into its state and sends nested
+ * settings back from there, so a field missing from any of them reverts the
+ * control and is then saved over what was stored.
+ */
+async function configView(ctx: ServiceContext, config: GezelConfig) {
+  // Where the Copilot CLI has been unpacked at runtime (if the user has
+  // installed it). Drives the Copilot tab's sign-in hint: `cd <path> &&
+  // npx copilot login` reuses the integrity-verified copy instead of
+  // downloading fresh from npm. Version-tolerant so a pin bump doesn't
+  // strip the login command out from under someone mid-upgrade.
+  const copilotCliInstallDir = (
+    await resolveInstalledSystemLibrary(ctx.home, '@github/copilot-sdk')
+  )?.path;
+  // Passive CLI-binary presence for provider pickers. Config is read during
+  // every CLI command's authorization check and by most UI surfaces, so it
+  // must never execute third-party CLIs. The provider-specific "Test
+  // connection" routes perform the real version/capability probe on demand.
+  const cliDetections = getCliPresence({
+    ...(config.anthropicCli ? { anthropicCli: config.anthropicCli } : {}),
+    ...(config.codexCli ? { codexCli: config.codexCli } : {}),
+  });
+  return {
+    ...configResponseFields(config),
+    // Masked, so no secret reaches the UI. The has* booleans say whether a
+    // given credential is configured.
+    ...(await readCredentialView(ctx.secrets)),
+    copilotCliInstallDir,
+    anthropicCliStatus: cliDetections.anthropicCli,
+    codexCliStatus: cliDetections.codexCli,
+    appleFoundationModelsStatus: { installed: appleFoundationModelsInstalled() },
+    remoteServing: remoteServingView(ctx, config),
+  };
+}
+
 export function configRoutes(ctx: ServiceContext): Hono {
   const app = new Hono();
 
   app.get('/', async (c) => {
-    const config = await ctx.store.readConfig();
-    const creds = await readCredentialView(ctx.secrets);
-    // Where the Copilot CLI has been unpacked at runtime (if the user has
-    // installed it). Drives the Copilot tab's sign-in hint: `cd <path> &&
-    // npx copilot login` reuses the integrity-verified copy instead of
-    // downloading fresh from npm. Version-tolerant so a pin bump doesn't
-    // strip the login command out from under someone mid-upgrade.
-    const copilotCliInstallDir = (
-      await resolveInstalledSystemLibrary(ctx.home, '@github/copilot-sdk')
-    )?.path;
-    // Passive CLI-binary presence for provider pickers. Config is read during
-    // every CLI command's authorization check and by most UI surfaces, so it
-    // must never execute third-party CLIs. The provider-specific "Test
-    // connection" routes perform the real version/capability probe on demand.
-    const cliDetections = getCliPresence({
-      ...(config.anthropicCli ? { anthropicCli: config.anthropicCli } : {}),
-      ...(config.codexCli ? { codexCli: config.codexCli } : {}),
-    });
-    // Mask secrets so they don't leak into the UI. The has* booleans let
-    // the UI know whether a given credential is configured.
-    return c.json({
-      ...configResponseFields(config),
-      ...creds,
-      copilotCliInstallDir,
-      anthropicCliStatus: cliDetections.anthropicCli,
-      codexCliStatus: cliDetections.codexCli,
-      appleFoundationModelsStatus: { installed: appleFoundationModelsInstalled() },
-      remoteServing: remoteServingView(ctx, config),
-    });
+    return c.json(await configView(ctx, await ctx.store.readConfig()));
   });
 
   app.put('/', async (c) => {
@@ -609,25 +616,7 @@ export function configRoutes(ctx: ServiceContext): Hono {
     if (body.relevanceModel !== undefined) void ctx.relevance.reconcile().catch(() => {});
     // Media search: a budget change re-keys the index; turning it on downloads the model.
     if (body.mediaSearch !== undefined) void ctx.mediaSearch.reconcile().catch(() => {});
-    const creds = await readCredentialView(ctx.secrets);
-    const copilotCliInstallDir = (
-      await resolveInstalledSystemLibrary(ctx.home, '@github/copilot-sdk')
-    )?.path;
-    const cliDetections = getCliPresence({
-      ...(updated.anthropicCli ? { anthropicCli: updated.anthropicCli } : {}),
-      ...(updated.codexCli ? { codexCli: updated.codexCli } : {}),
-    });
-    // The same view GET returns: Settings swaps this response into its state,
-    // so a field missing here reverts the control the instant it is saved.
-    return c.json({
-      ...configResponseFields(updated),
-      ...creds,
-      copilotCliInstallDir,
-      anthropicCliStatus: cliDetections.anthropicCli,
-      codexCliStatus: cliDetections.codexCli,
-      appleFoundationModelsStatus: { installed: appleFoundationModelsInstalled() },
-      remoteServing: remoteServingView(ctx, updated),
-    });
+    return c.json(await configView(ctx, updated));
   });
 
   /**
@@ -655,25 +644,8 @@ export function configRoutes(ctx: ServiceContext): Hono {
         },
       });
     }
-    const updated = await ctx.store.readConfig();
-    const creds = await readCredentialView(ctx.secrets);
-    return c.json(
-      {
-        gezel: created,
-        config: {
-          provider: resolveDefaultProviderName(updated),
-          ...creds,
-          ollamaBaseUrl: updated.ollamaBaseUrl,
-          autoStartOllama: updated.autoStartOllama ?? true,
-          defaultModel: updated.defaultModel,
-          defaultReasoningEffort: updated.defaultReasoningEffort,
-          meesterGezelId: updated.meesterGezelId,
-          klerkGezelId: updated.klerkGezelId,
-          boekwachterGezelId: updated.boekwachterGezelId,
-        },
-      },
-      201,
-    );
+    const config = await configView(ctx, await ctx.store.readConfig());
+    return c.json({ gezel: created, config }, 201);
   });
 
   /**
@@ -701,25 +673,8 @@ export function configRoutes(ctx: ServiceContext): Hono {
         },
       });
     }
-    const updated = await ctx.store.readConfig();
-    const creds = await readCredentialView(ctx.secrets);
-    return c.json(
-      {
-        gezel: created,
-        config: {
-          provider: resolveDefaultProviderName(updated),
-          ...creds,
-          ollamaBaseUrl: updated.ollamaBaseUrl,
-          autoStartOllama: updated.autoStartOllama ?? true,
-          defaultModel: updated.defaultModel,
-          defaultReasoningEffort: updated.defaultReasoningEffort,
-          meesterGezelId: updated.meesterGezelId,
-          klerkGezelId: updated.klerkGezelId,
-          boekwachterGezelId: updated.boekwachterGezelId,
-        },
-      },
-      201,
-    );
+    const config = await configView(ctx, await ctx.store.readConfig());
+    return c.json({ gezel: created, config }, 201);
   });
 
   /**
@@ -741,26 +696,8 @@ export function configRoutes(ctx: ServiceContext): Hono {
         gezelId: created.id,
       },
     });
-    const updated = await ctx.store.readConfig();
-    const creds = await readCredentialView(ctx.secrets);
-    return c.json(
-      {
-        gezel: created,
-        config: {
-          provider: resolveDefaultProviderName(updated),
-          ...creds,
-          ollamaBaseUrl: updated.ollamaBaseUrl,
-          autoStartOllama: updated.autoStartOllama ?? true,
-          defaultModel: updated.defaultModel,
-          defaultReasoningEffort: updated.defaultReasoningEffort,
-          meesterGezelId: updated.meesterGezelId,
-          klerkGezelId: updated.klerkGezelId,
-          boekwachterGezelId: updated.boekwachterGezelId,
-          keurmeesterGezelId: updated.keurmeesterGezelId,
-        },
-      },
-      201,
-    );
+    const config = await configView(ctx, await ctx.store.readConfig());
+    return c.json({ gezel: created, config }, 201);
   });
 
   /**
@@ -788,26 +725,8 @@ export function configRoutes(ctx: ServiceContext): Hono {
         },
       });
     }
-    const updated = await ctx.store.readConfig();
-    const creds = await readCredentialView(ctx.secrets);
-    return c.json(
-      {
-        gezel: created,
-        config: {
-          provider: resolveDefaultProviderName(updated),
-          ...creds,
-          ollamaBaseUrl: updated.ollamaBaseUrl,
-          autoStartOllama: updated.autoStartOllama ?? true,
-          defaultModel: updated.defaultModel,
-          defaultReasoningEffort: updated.defaultReasoningEffort,
-          meesterGezelId: updated.meesterGezelId,
-          klerkGezelId: updated.klerkGezelId,
-          boekwachterGezelId: updated.boekwachterGezelId,
-          keurmeesterGezelId: updated.keurmeesterGezelId,
-        },
-      },
-      201,
-    );
+    const config = await configView(ctx, await ctx.store.readConfig());
+    return c.json({ gezel: created, config }, 201);
   });
 
   return app;

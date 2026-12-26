@@ -920,6 +920,8 @@ export interface RunResponsesOptions
   attachments?: ImageAttachment[];
   /** Continue from a replayed external tool result without adding an empty user turn. */
   continueFromToolResult?: boolean;
+  /** The whole turn's limit. Omitted, the engine applies its own short default. */
+  timeoutMs?: number;
   /** Abort queued or in-flight provider work when the Responses client disconnects. */
   signal?: AbortSignal;
   /** Receives the raw provider exception for server-side diagnostics only. */
@@ -936,6 +938,7 @@ function sendAndWaitOptions(options: RunResponsesOptions): SendAndWaitOpts | und
     ...(options.continueFromToolResult !== undefined
       ? { continueFromToolResult: options.continueFromToolResult }
       : {}),
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.signal ? { queue: { lane: 'interactive' as const, signal: options.signal } } : {}),
   };
   return Object.keys(sendOptions).length > 0 ? sendOptions : undefined;

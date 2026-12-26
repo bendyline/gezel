@@ -48,6 +48,7 @@ import {
   systemSharedAssetsDir,
 } from '@bendyline/gezel-client/node';
 import { gezelHome, gezelPaths, nativePayloadVerificationPath } from '@bendyline/gezel/paths';
+import { followLocalDaemon } from './follow-daemon.js';
 import { installSignalCleanup } from './signal-cleanup.js';
 
 /** Global flags shared across commands (defined on the root program). */
@@ -289,12 +290,12 @@ export async function connectForTui(globals: CliGlobals): Promise<TuiConnection>
         systemService: false,
       });
     }
-    return { client: result.client };
+    return { client: followLocalDaemon(result.client) };
   }
 
   let stopPromise: Promise<void> | undefined;
   return {
-    client: result.client,
+    client: followLocalDaemon(result.client),
     stop: () => {
       stopPromise ??= stopOwnedDaemon(result.child);
       return stopPromise;

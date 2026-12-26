@@ -196,7 +196,8 @@ export async function listTasks(
   for (const project of projects) {
     for (const entry of await repo.list(`${projectRoot(project.id)}/tasks`)) {
       if (!entry.isDirectory || !/^[1-9]\d*$/.test(entry.name)) continue;
-      const task = await getTask(repo, `${project.id}/${entry.name}`);
+      const ref = `${project.id}/${entry.name}`;
+      const task = await repo.listed(`task ${ref}`, () => getTask(repo, ref));
       if (!task || (filter.status && task.status !== filter.status)) continue;
       const assignee = task.assignee.kind === 'user' ? 'user' : task.assignee.gezelId;
       if (filter.assignee && filter.assignee !== assignee) continue;
@@ -288,7 +289,11 @@ async function createTaskInternal(
     );
     if (prior) return prior;
   }
-  const num = Math.max(Number(previous), ...existing.map((task) => task.num), 0) + 1;
+  // By folder, not by listing: a task that cannot be read still owns its number.
+  const taken = (staged ? [] : await repo.list(base))
+    .filter((entry) => entry.isDirectory && /^[1-9]\d*$/.test(entry.name))
+    .map((entry) => Number(entry.name));
+  const num = Math.max(Number(previous), ...taken, 0) + 1;
   if (!Number.isSafeInteger(num)) throw new Error('Task number limit reached');
   const artifactDir = `tasks/${num}`;
   const runtime = {
@@ -735,26 +740,34 @@ export async function pauseTaskIfActive(
   });
   return write(repo, { ...task, status: 'paused', updatedAt: repo.now() }, writes);
 }
+/** Runs before the app opens, so one task with damaged files is skipped, never thrown. */
 export async function recoverTasks(repo: PortableRepository): Promise<Task[]> {
   const recovered: Task[] = [];
   for (const task of await listTasks(repo)) {
-    const run = await repo.record(`${taskLocation(task.ref).root}/execution.json`, RunSchema);
-    if (run?.state === 'running')
-      recovered.push(
-        await finishTaskRun(
-          repo,
-          task.ref,
-          run.runId,
-          'The app closed during this step. Review saved work before choosing Try again.',
-        ),
-      );
+    const path = `${taskLocation(task.ref).root}/execution.json`;
+    const settled = await repo.listed(`task run ${task.ref}`, async () => {
+      const run = await repo.tolerantRecord(path, RunSchema);
+      return run?.state === 'running'
+        ? finishTaskRun(
+            repo,
+            task.ref,
+            run.runId,
+            'The app closed during this step. Review saved work before choosing Try again.',
+          )
+        : null;
+    });
+    if (settled) recovered.push(settled);
   }
   for (const task of await listTasks(repo)) {
-    const lifecycle = await getTaskLifecycle(repo, task.ref);
-    if (task.status === 'active' && lifecycle && hasPendingHooks(lifecycle)) {
-      const paused = await setTaskStatus(repo, task.ref, 'paused');
-      if (!recovered.some((item) => item.ref === paused.ref)) recovered.push(paused);
-    }
+    if (task.status !== 'active') continue;
+    const path = `${taskLocation(task.ref).root}/lifecycle.json`;
+    const paused = await repo.listed(`task hooks ${task.ref}`, async () => {
+      const lifecycle = await repo.tolerantRecord(path, LifecycleSchema);
+      return lifecycle && hasPendingHooks(lifecycle)
+        ? setTaskStatus(repo, task.ref, 'paused')
+        : null;
+    });
+    if (paused && !recovered.some((item) => item.ref === paused.ref)) recovered.push(paused);
   }
   return recovered;
 }

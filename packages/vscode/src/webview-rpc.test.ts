@@ -55,6 +55,29 @@ describe('WebviewRpc credential boundary', () => {
     );
   });
 
+  it('ends a reply that broke off without starting a second one', async () => {
+    let sent = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent) controller.error(new Error('socket closed'));
+        else controller.enqueue(new TextEncoder().encode('half'));
+        sent = true;
+      },
+    });
+    const { messages, rpc } = harness(
+      vi.fn().mockResolvedValue(new Response(body)) as unknown as typeof fetch,
+    );
+
+    await rpc.handleRequest(request('/api/projects'));
+
+    expect(messages.filter((message) => message.type === 'fetch-response-start')).toEqual([
+      expect.objectContaining({ status: 200 }),
+    ]);
+    expect(messages.at(-1)).toEqual(
+      expect.objectContaining({ type: 'fetch-response-end', error: 'socket closed' }),
+    );
+  });
+
   it('proxies same-origin paths and replaces any webview-supplied authorization', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('ok'));
     const { messages, rpc } = harness(fetchMock as unknown as typeof fetch);

@@ -9,6 +9,7 @@ import {
 } from './files.js';
 
 const PENDING = '.transactions/pending.json';
+const STAGED_READ_ATTEMPTS = 3;
 const log = createLogger('portable-store');
 function destination(path: string): void {
   validatePortablePath(path);
@@ -44,9 +45,26 @@ export class PortableTransactions {
       });
   }
 
+  /** One failed read is not missing data: setting the journal aside for it would lose the save. */
+  private async readStaged(path: string): Promise<Uint8Array | null> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.files.read(path);
+      } catch (error) {
+        if (attempt === STAGED_READ_ATTEMPTS) throw error;
+        await new Promise((resolve) => setTimeout(resolve, attempt * 50));
+      }
+    }
+  }
+
   async recover(): Promise<void> {
+    await this.replay();
+  }
+
+  /** Apply the published journal. False when it had to be set aside instead. */
+  private async replay(): Promise<boolean> {
     const raw = await readText(this.files, PENDING);
-    if (raw === null) return;
+    if (raw === null) return true;
     let journal: ReturnType<typeof PortableTransactionSchema.parse>;
     let staging: string;
     try {
@@ -62,22 +80,23 @@ export class PortableTransactions {
       for (const [index, item] of journal.writes.entries()) {
         if (item.staged !== `${staging}/${index}`)
           throw new Error('Invalid staged transaction path');
-        if ((await this.files.read(item.staged)) === null)
+        if ((await this.readStaged(item.staged)) === null)
           throw new Error('A committed transaction is missing staged data');
       }
     } catch (error) {
       await this.quarantine(error);
-      return;
+      return false;
     }
     for (const path of journal.clears) await this.files.remove(path);
     for (const path of journal.directories) await this.files.mkdir(path);
     for (const item of journal.writes) {
       await this.files.mkdir(parentPath(item.path));
-      await this.files.write(item.path, (await this.files.read(item.staged))!);
+      await this.files.write(item.path, (await this.readStaged(item.staged))!);
     }
     for (const path of journal.removes) await this.files.remove(path);
     await this.files.remove(PENDING);
     await this.files.remove(staging).catch(() => {});
+    return true;
   }
 
   async commit(
@@ -128,7 +147,8 @@ export class PortableTransactions {
         await this.files.write(item.staged, writes.get(item.path)!);
       await this.files.write(PENDING, journalBytes);
       published = true;
-      await this.recover();
+      if (!(await this.replay()))
+        throw new Error('The change could not be saved because its files could not be read back');
     } finally {
       if (!published) await this.files.remove(staging).catch(() => {});
     }

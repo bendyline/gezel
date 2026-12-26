@@ -133,6 +133,7 @@ export function growthRoutes(ctx: ServiceContext): Hono {
     const gezelId = c.req.param('id');
     const traitId = c.req.param('traitId');
     return ctx.growth.runExclusive(gezelId, async () => {
+      const state = await ctx.store.readGezelGrowth(gezelId);
       try {
         await ctx.store.removeGezelTrait(gezelId, traitId);
       } catch (err) {
@@ -140,7 +141,6 @@ export function growthRoutes(ctx: ServiceContext): Hono {
         if (/no trait/.test(message)) return c.json({ error: message }, 404);
         throw err;
       }
-      const state = await ctx.store.readGezelGrowth(gezelId);
       await ctx.store.writeGezelGrowth(
         gezelId,
         retiredTraitState(state, traitId, new Date().toISOString()),

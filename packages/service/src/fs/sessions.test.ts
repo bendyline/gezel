@@ -662,6 +662,29 @@ describe('Store session CRUD', () => {
       expect(hit?.messages[0]?.intents).toBeUndefined();
     });
 
+    it('keeps a caption in italics in every message the old format cannot be in', async () => {
+      const content =
+        'Here is the caption:\n_Evening in the harbor_\n\nI placed it under the photo.';
+      await store.writeSession(
+        sessionFixture({
+          id: 'recent',
+          messages: [{ role: 'assistant', content, at: '2026-12-01T10:00:05Z' }],
+        }),
+      );
+      await store.writeSession(
+        sessionFixture({
+          id: 'local',
+          providerName: 'llama-cpp',
+          messages: [{ role: 'assistant', content, at: '2026-04-14T10:00:05Z' }],
+        }),
+      );
+      for (const id of ['recent', 'local']) {
+        const [message] = (await store.getSession('ada', id))!.messages;
+        expect(message).toMatchObject({ content });
+        expect(message?.intents).toBeUndefined();
+      }
+    });
+
     it('extracts multiple adjacent intents preserving their offsets', async () => {
       const before = 'Start.\n_First phase_\n\nMid text.\n_Second phase_\n\nEnd.';
       await store.writeSession(

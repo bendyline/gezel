@@ -3104,10 +3104,10 @@ class MlxSession extends StreamingSessionBase implements LLMSession {
         if (envelopeTruncated) {
           log.info(
             `turn#${seq}.${turn} truncated JSON-envelope tool call: ` +
-              `${envelopeTruncated.wanted ?? '<unknown>'}`,
+              `${envelopeTruncated.wanted}`,
           );
           this.emitWarning(
-            `The model's last tool call (\`${envelopeTruncated.wanted ?? 'unknown'}\`) was cut off mid-stream and was skipped. Try again — or raise the output token cap if this happens often.`,
+            `The model's last tool call (\`${envelopeTruncated.wanted}\`) was cut off mid-stream and was skipped. Try again — or raise the output token cap if this happens often.`,
           );
         } else if (toolCalls.length === 0 && turnContent.length > 0) {
           // Prose-shaped truncation — `name(args` with no closing paren.

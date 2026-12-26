@@ -166,6 +166,9 @@ function validateFile(path: string, bytes: Uint8Array): void {
       throw new Error('Unsupported settings file in backup');
     return;
   }
+  // A computer's scripts, craftbooks and apps. They have no home here, so
+  // they are counted, left out of the review, and never opened.
+  if (segments[0] === 'content') return;
   if (segments[0] === 'documents') return;
   if (segments[0] === 'memories') {
     if (!/^memories\/daily\/\d{4}-\d{2}-\d{2}\.md$/.test(path))
@@ -316,6 +319,8 @@ export async function scanRestore(
   if (pending.length >= 3)
     throw new Error('Cancel a pending restore review before importing another backup');
   const { manifest } = await inspect(bytes);
+  const restorable = manifest.items.filter((item) => item.kind !== 'content-folder');
+  const left = manifest.items.filter((item) => item.kind === 'content-folder');
   const id = repo.createId();
   const root = restoreRoot(id);
   const review: RestoreReview = {
@@ -324,7 +329,7 @@ export async function scanRestore(
     gezelVersion: manifest.gezelVersion,
     archivePath: 'Imported backup',
     items: await Promise.all(
-      manifest.items.map(async ({ entryPrefix: _prefix, ...item }) => ({
+      restorable.map(async ({ entryPrefix: _prefix, ...item }) => ({
         ...item,
         conflict: (await targetExists(repo, {
           ...item,
@@ -335,7 +340,13 @@ export async function scanRestore(
       })),
     ),
     secretsExcluded: true,
-    warnings: WARNINGS,
+    warnings:
+      left.length > 0
+        ? [
+            ...WARNINGS,
+            `${left.map((item) => item.label).join(', ')}: these can only be restored on a computer. They stay in the backup file.`,
+          ]
+        : WARNINGS,
   };
   await repo.files.mkdir(root);
   try {
@@ -388,7 +399,8 @@ export async function confirmRestore(
     const item = manifest.items.find(
       (candidate) => candidate.kind === requested.kind && candidate.id === requested.id,
     );
-    if (!item) throw new Error('Restore selection is not present in the reviewed backup');
+    if (!item || item.kind === 'content-folder')
+      throw new Error('Restore selection is not present in the reviewed backup');
     if (item.kind === 'settings-file') continue;
     if (item.kind === 'memory-root') {
       directories.push('memories/daily');

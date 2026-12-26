@@ -27,6 +27,7 @@ import {
   readProjectCraftbookDocument,
   updateProjectCraftbookDocument,
 } from './project-craftbook-document.js';
+import { isPresent, readFileIfPresent } from './state-file.js';
 
 /**
  * Whether a craftbook id or version can be used as ONE folder name. Both reach
@@ -60,6 +61,15 @@ export function assertCraftbookPathSegment(
   }
 }
 
+export interface CreateCraftbookOptions {
+  /** Save it in this project's workspace instead of with the person's own plans. */
+  projectId?: string;
+  /** Use the book's own id or none. */
+  exactId?: boolean;
+  /** Whether something the store cannot see, such as the catalog, has this id. */
+  isTaken?: (id: string) => Promise<boolean>;
+}
+
 export interface CraftbookStoreOptions {
   home: string;
   projectWorkspaceDir: (projectId: string) => Promise<string>;
@@ -89,7 +99,9 @@ export interface CraftbookStoreOptions {
  * A dropped field here is invisible: the write succeeds and the loss only
  * shows up as a recipe that does not do what its author wrote. Adding a
  * field to `CraftbookSchema` that belongs in a stored book means adding it
- * to BOTH functions below and nowhere else.
+ * to BOTH functions below and nowhere else. Two stay out: `samples`, whose
+ * files are only in the catalog version they shipped with, and `cliWorkflow`,
+ * which names a module of the repository its own book travels with.
  */
 function craftbookVersionManifest(book: Craftbook): Record<string, unknown> {
   return {
@@ -125,6 +137,7 @@ function craftbookVersionManifest(book: Craftbook): Record<string, unknown> {
     ...(book.diffpackCapable !== undefined ? { diffpackCapable: book.diffpackCapable } : {}),
     ...(book.capabilityFloor ? { capabilityFloor: book.capabilityFloor } : {}),
     ...(book.modelNeed ? { modelNeed: book.modelNeed } : {}),
+    ...(book.contract ? { contract: book.contract } : {}),
     ...(book.scripts ? { bundledScripts: Object.keys(book.scripts).map((n) => `${n}.ts`) } : {}),
   };
 }
@@ -159,6 +172,7 @@ function craftbookFieldsFromVersionManifest(v: Record<string, unknown>): Partial
       ? { capabilityFloor: v.capabilityFloor as Craftbook['capabilityFloor'] }
       : {}),
     ...(v.modelNeed === 'light' || v.modelNeed === 'full' ? { modelNeed: v.modelNeed } : {}),
+    ...(isRecord(v.contract) ? { contract: v.contract as Craftbook['contract'] } : {}),
   };
 }
 
@@ -174,6 +188,7 @@ export class CraftbookStore {
   private readonly home: string;
   private readonly projectWorkspaceDir: CraftbookStoreOptions['projectWorkspaceDir'];
   private readonly assertWorkspaceWritable: CraftbookStoreOptions['assertWorkspaceWritable'];
+  private creating: Promise<unknown> = Promise.resolve();
 
   constructor(opts: CraftbookStoreOptions) {
     this.home = opts.home;
@@ -227,8 +242,13 @@ export class CraftbookStore {
    * runtime `scripts` map (name → source). Absent/empty dir → undefined.
    * The hydration half of the inline-scripts contract: sources stay
    * ordinary files on disk; the resolved runtime object carries them.
+   * A script that cannot be opened is left out, or throws with `forUpdate`:
+   * saving a book deletes the scripts missing from it.
    */
-  private async readCraftbookScriptsDir(dir: string): Promise<Record<string, string> | undefined> {
+  private async readCraftbookScriptsDir(
+    dir: string,
+    forUpdate: boolean,
+  ): Promise<Record<string, string> | undefined> {
     let files: string[];
     try {
       files = await readdir(dir);
@@ -238,9 +258,10 @@ export class CraftbookStore {
     const scripts: Record<string, string> = {};
     for (const f of files.filter((f) => f.endsWith('.ts')).sort()) {
       try {
-        scripts[f.slice(0, -3)] = await readFile(join(dir, f), 'utf8');
-      } catch {
-        /* unreadable entry — skip */
+        const source = await readFileIfPresent(join(dir, f));
+        if (source !== null) scripts[f.slice(0, -3)] = source;
+      } catch (err) {
+        if (forUpdate) throw err;
       }
     }
     return Object.keys(scripts).length > 0 ? scripts : undefined;
@@ -278,9 +299,15 @@ export class CraftbookStore {
    * Resolve a local craftbook template into the runtime `Craftbook`
    * shape — identity + version manifest + about.md merged. When
    * `version` is omitted, picks the only present version (v1: local
-   * templates have a single `1.0.0` version edited in place).
+   * templates have a single `1.0.0` version edited in place). Pass
+   * `forUpdate` when the book will be changed and saved back; a script that
+   * cannot be opened then throws.
    */
-  async getLocalCraftbookTemplate(id: string, version?: string): Promise<Craftbook | null> {
+  async getLocalCraftbookTemplate(
+    id: string,
+    version?: string,
+    options: { forUpdate?: boolean } = {},
+  ): Promise<Craftbook | null> {
     if (!isCraftbookPathSegment(id)) return null;
     const prefix = craftbookShardPrefix(id);
     const identityFile = craftbookTemplateManifestFile(this.home, prefix, id);
@@ -326,6 +353,7 @@ export class CraftbookStore {
     if (!steps || typeof v.entryStepId !== 'string') return null;
     const scripts = await this.readCraftbookScriptsDir(
       join(craftbookTemplateVersionDir(this.home, prefix, id, chosen), 'scripts'),
+      options.forUpdate === true,
     );
     const now = nowIso();
     const candidate: Craftbook = {
@@ -348,8 +376,47 @@ export class CraftbookStore {
   }
 
   /**
+   * Write the identity manifest, which alone holds a book's name and
+   * description. An existing one keeps every other field it has (tags, yanked
+   * versions, who maintains it) and changes only when the book was renamed or
+   * described anew; it used to be written once, so those edits were lost.
+   */
+  private async writeIdentityManifest(
+    file: string,
+    book: Craftbook,
+    maintainer: string,
+  ): Promise<void> {
+    const current = { name: book.name, description: book.description ?? '' };
+    let existing: Record<string, unknown> | null = null;
+    try {
+      const parsed: unknown = JSON.parse(await readFile(file, 'utf8'));
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        existing = parsed as Record<string, unknown>;
+      }
+    } catch (err) {
+      const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
+      if (!missing && !(err instanceof SyntaxError)) throw err;
+    }
+    if (existing?.name === current.name && (existing.description ?? '') === current.description) {
+      return;
+    }
+    const identity = {
+      ...(existing ?? {
+        schemaVersion: 1,
+        kind: 'craftbook-template',
+        id: book.id,
+        tags: [],
+        maintainer: { name: maintainer },
+        yankedVersions: [],
+      }),
+      ...current,
+    };
+    await writeFileAtomic(file, `${JSON.stringify(identity, null, 2)}\n`);
+  }
+
+  /**
    * Persist a local craftbook template. Writes the identity manifest
-   * once (if absent), then writes the version manifest in place. v1
+   * when it changed, then writes the version manifest in place. v1
    * uses a single `1.0.0` version per local craftbook — re-saves
    * overwrite that version rather than minting a new one.
    */
@@ -362,33 +429,52 @@ export class CraftbookStore {
     const versionDir = craftbookTemplateVersionDir(this.home, prefix, book.id, version);
     const versionFile = craftbookTemplateVersionManifestFile(this.home, prefix, book.id, version);
     await mkdir(versionDir, { recursive: true });
-    let writeIdentity = true;
-    try {
-      await readFile(identityFile, 'utf8');
-      writeIdentity = false;
-    } catch {
-      /* missing — write fresh */
-    }
-    if (writeIdentity) {
-      const identity = {
-        schemaVersion: 1,
-        kind: 'craftbook-template',
-        id: book.id,
-        name: book.name,
-        description: book.description ?? '',
-        tags: [],
-        maintainer: { name: 'local' },
-        license: undefined,
-        yankedVersions: [],
-      };
-      await writeFileAtomic(identityFile, `${JSON.stringify(identity, null, 2)}\n`);
-    }
+    await this.writeIdentityManifest(identityFile, book, 'local');
     const versionManifest = craftbookVersionManifest(book);
     await writeFileAtomic(versionFile, `${JSON.stringify(versionManifest, null, 2)}\n`);
     if (book.description) {
       await writeFileAtomic(join(versionDir, 'about.md'), book.description);
     }
     await this.writeCraftbookScriptsDir(join(versionDir, 'scripts'), book.scripts);
+  }
+
+  /**
+   * Save a new book, never over one already there: a taken id gets `-2` and
+   * up, or with `exactId` nothing is written and the answer is null. It goes by
+   * the folders, so a book too damaged to be listed is not written over either.
+   * One at a time, or two books made together would both find the id free.
+   */
+  createCraftbook(
+    book: Craftbook,
+    options: CreateCraftbookOptions = {},
+  ): Promise<Craftbook | null> {
+    const run = this.creating.then(async () => {
+      const id = await this.unusedCraftbookId(book.id, options);
+      if (options.exactId && id !== book.id) return null;
+      const created = { ...book, id };
+      if (options.projectId) await this.writeProjectCraftbook(options.projectId, created);
+      else await this.writeLocalCraftbookTemplate(created);
+      return created;
+    });
+    this.creating = run.catch(() => undefined);
+    return run;
+  }
+
+  private async unusedCraftbookId(
+    base: string,
+    { projectId, isTaken }: CreateCraftbookOptions,
+  ): Promise<string> {
+    assertCraftbookPathSegment(base, 'craftbook id');
+    const ws = projectId ? await this.projectWorkspaceDir(projectId) : null;
+    let id = base;
+    for (let n = 2; ; n++) {
+      const taken =
+        (await isPresent(craftbookTemplateDir(this.home, craftbookShardPrefix(id), id))) ||
+        (ws !== null && (await isPresent(projectLocalCraftbookDir(ws, id)))) ||
+        (await isTaken?.(id));
+      if (!taken) return id;
+      id = `${base}-${n}`;
+    }
   }
 
   /**
@@ -447,12 +533,15 @@ export class CraftbookStore {
     return out;
   }
 
-  /** Resolve a project-local craftbook into the runtime `Craftbook` shape. */
+  /**
+   * Resolve a project-local craftbook into the runtime `Craftbook` shape.
+   * `forUpdate` is as in {@link getLocalCraftbookTemplate}.
+   */
   async getProjectCraftbook(
     projectId: string,
     id: string,
     version?: string,
-    options: { throwOnInvalid?: boolean } = {},
+    options: { throwOnInvalid?: boolean; forUpdate?: boolean } = {},
   ): Promise<Craftbook | null> {
     if (!isCraftbookPathSegment(id)) return null;
     let ws: string;
@@ -501,7 +590,10 @@ export class CraftbookStore {
       return null;
     }
     if (!steps || typeof v.entryStepId !== 'string') return null;
-    const scripts = await this.readCraftbookScriptsDir(join(versionsDir, chosen, 'scripts'));
+    const scripts = await this.readCraftbookScriptsDir(
+      join(versionsDir, chosen, 'scripts'),
+      options.forUpdate === true,
+    );
     const now = nowIso();
     const candidate: Craftbook = {
       id,
@@ -540,27 +632,7 @@ export class CraftbookStore {
     const versionDir = join(dir, 'versions', version);
     await mkdir(versionDir, { recursive: true });
     if (await updateProjectCraftbookDocument(versionDir, book)) return;
-    const identityFile = join(dir, 'manifest.json');
-    let writeIdentity = true;
-    try {
-      await readFile(identityFile, 'utf8');
-      writeIdentity = false;
-    } catch {
-      /* missing — write fresh */
-    }
-    if (writeIdentity) {
-      const identity = {
-        schemaVersion: 1,
-        kind: 'craftbook-template',
-        id: book.id,
-        name: book.name,
-        description: book.description ?? '',
-        tags: [],
-        maintainer: { name: 'project' },
-        yankedVersions: [],
-      };
-      await writeFileAtomic(identityFile, `${JSON.stringify(identity, null, 2)}\n`);
-    }
+    await this.writeIdentityManifest(join(dir, 'manifest.json'), book, 'project');
     const versionManifest = craftbookVersionManifest(book);
     await writeFileAtomic(
       join(versionDir, 'manifest.json'),
@@ -588,7 +660,8 @@ export class CraftbookStore {
   /**
    * Read the project-type install sidecar for a project-local craftbook
    * (`.gezel/craftbooks/<id>/provenance.json`). Null when the book was
-   * user-authored, imported from a SKILL.md, or the sidecar is invalid.
+   * user-authored, imported from a SKILL.md, or the sidecar is invalid. Throws
+   * when it is there and cannot be read: a book without one may be replaced.
    */
   async readProjectCraftbookProvenance(
     projectId: string,
@@ -601,12 +674,24 @@ export class CraftbookStore {
     } catch {
       return null;
     }
+    const raw = await readFileIfPresent(join(projectLocalCraftbookDir(ws, id), 'provenance.json'));
+    if (raw === null) return null;
     try {
-      const raw = await readFile(join(projectLocalCraftbookDir(ws, id), 'provenance.json'), 'utf8');
       return ProjectCraftbookProvenanceSchema.parse(JSON.parse(raw));
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Whether the project has a folder for this book, readable or not. A book
+   * {@link getProjectCraftbook} answers null for may still be there: its files
+   * would not open, or a hand edit broke them.
+   */
+  async hasProjectCraftbook(projectId: string, id: string): Promise<boolean> {
+    if (!isCraftbookPathSegment(id)) return false;
+    const dir = projectLocalCraftbookDir(await this.projectWorkspaceDir(projectId), id);
+    return isPresent(join(dir, 'manifest.json'));
   }
 
   /** Stamp the project-type install sidecar next to the book's identity manifest. */

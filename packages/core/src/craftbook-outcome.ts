@@ -14,11 +14,13 @@
  * what an earlier step, an earlier attempt or a teammate read still counts.
  */
 import { checkedFiles } from './craftbook-contract-lint.js';
+import { canonicalizeInvocation } from './craftbook-invocation-key.js';
 import {
   type CraftbookContract,
   contractGateChecks,
   deliverableRole,
 } from './schemas/craftbook-contract.js';
+import type { CraftbookStep } from './schemas/craftbook.js';
 import {
   GATE_DEFAULT_MAX_ATTEMPTS,
   type GateCheck,
@@ -313,6 +315,38 @@ export function withTerminalContractGate(craftbook: TaskCraftbook): TaskCraftboo
     return { ...step, gate: { ...(step.gate as StepGate), checks: [...gate.checks, ...added] } };
   });
   return changed ? { ...craftbook, steps } : craftbook;
+}
+
+/**
+ * Undo {@link withTerminalContractGate}, for a task's recipe that leaves the
+ * task. The next launch adds the contract's checks again, for its own values;
+ * left in place, the checks of this launch would hold every later run to its
+ * files. A check the recipe's author wrote (in `source`, as this task was
+ * launched with it) stays.
+ */
+export function withoutTerminalContractGate<S extends CraftbookStep>(
+  steps: readonly S[],
+  contract: CraftbookContract | undefined,
+  source: readonly CraftbookStep[] = [],
+): S[] {
+  // A gate read back from disk has its keys in the schema's order.
+  const keyOf = (check: GateCheck) => JSON.stringify(canonicalizeInvocation(check));
+  const added = new Set(contract ? contractChecksForTask(contract).map(keyOf) : []);
+  if (added.size === 0) return [...steps];
+  return steps.map((step) => {
+    if (!step.gate) return step;
+    const gate = normalizeStepGate(step.gate);
+    if (gate.at !== 'completion' || gate.legacy) return step;
+    const authored = source.find((s) => s.id === step.id)?.gate;
+    const own = new Set(authored ? normalizeStepGate(authored).checks.map(keyOf) : []);
+    const checks = gate.checks.filter((check) => own.has(keyOf(check)) || !added.has(keyOf(check)));
+    if (checks.length === gate.checks.length) return step;
+    if (checks.length === 0 && gate.scripts.length === 0) {
+      const { gate: _gate, ...rest } = step;
+      return rest as S;
+    }
+    return { ...step, gate: { ...(step.gate as StepGate), checks } };
+  });
 }
 
 /**

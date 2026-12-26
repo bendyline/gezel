@@ -7,17 +7,36 @@
  * is what forces the samples to keep teaching it correctly.
  */
 
-import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CatalogService } from '@bendyline/gezel-catalog';
 import { projectScriptFile } from '@bendyline/gezel/paths';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ChatEventBus } from '../chat/events.js';
+import { ChatManager } from '../chat/manager.js';
 import { Store } from '../fs/store.js';
+import type { MemoryManager } from '../memory/manager.js';
+import { MockProvider } from '../providers/mock.js';
+import { ScriptRunner } from '../scripts/runner.js';
+import { FileSecretStore } from '../secrets/file-store.js';
 import { applyProjectType } from './apply.js';
 import { packGezappFromSource, validateGezappSource } from './gezapp-source.js';
 import { importGezapp, readGezapp, verifyGezapp } from './gezapp.js';
+
+/** A file another program has open. */
+const locked = vi.hoisted(() => new Set<string>());
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...fs,
+    readFile: (path: string, options: never) => {
+      if (!locked.has(String(path))) return fs.readFile(path, options);
+      return Promise.reject(Object.assign(new Error('EBUSY: in use'), { code: 'EBUSY' }));
+    },
+  };
+});
 
 const EXAMPLES = join(dirname(fileURLToPath(import.meta.url)), '../../../..', 'examples', 'apps');
 const CREATED_AT = '2026-08-24T00:00:00.000Z';
@@ -33,6 +52,7 @@ async function sampleDirs(): Promise<string[]> {
 const cleanups: Array<() => Promise<void>> = [];
 
 afterEach(async () => {
+  locked.clear();
   while (cleanups.length > 0) await cleanups.pop()!();
 });
 
@@ -125,6 +145,47 @@ describe('examples/apps', () => {
     );
     expect(page?.toString('utf8')).toContain('gezel.tools.invoke');
   });
+
+  it('example-habit-tracker keeps the habits it could not read', async () => {
+    const { home, store, catalog, appId } = await freshInstall('example-habit-tracker');
+    const project = await store.createProject({ name: 'Habits' });
+    await applyProjectType({ store, catalog, home }, { projectId: project.id, typeId: appId });
+    const chat = new ChatManager({
+      store,
+      events: new ChatEventBus(),
+      memory: { search: async () => [], getRecent: async () => '' } as unknown as MemoryManager,
+      getPort: () => 0,
+      getToken: () => 'test-token',
+      home,
+      providers: [['copilot', new MockProvider({ name: 'copilot' })]],
+      catalog,
+      secrets: new FileSecretStore(home),
+    });
+    cleanups.push(async () => {
+      await chat.drainBackground();
+      await chat.shutdown();
+    });
+    const runner = new ScriptRunner({ store, chat, catalog });
+    const add = (name: string) =>
+      runner.run({
+        projectId: project.id,
+        scriptName: 'habit-store',
+        inputs: { action: 'add', name },
+        trigger: { kind: 'manual', userInitiated: true },
+      });
+    const file = join(await store.projectWorkspaceDir(project.id), 'habits.json');
+    const names = async () =>
+      JSON.parse(await readFile(file, 'utf8')).habits.map((h: { name: string }) => h.name);
+
+    await rm(file);
+    expect((await add('Stretch')).error).toBeUndefined();
+    locked.add(file);
+    expect((await add('Read')).error).toBeDefined();
+    locked.clear();
+    expect(await names()).toEqual(['Stretch']);
+    expect((await add('Read')).error).toBeUndefined();
+    expect(await names()).toEqual(['Stretch', 'Read']);
+  }, 60_000);
 
   it('example-reading-circle installs the crew, both craftbooks, and the schedule', async () => {
     const { home, store, catalog, appId } = await freshInstall('example-reading-circle');

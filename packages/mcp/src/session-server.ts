@@ -278,7 +278,7 @@ import {
   createMacroIdempotencyCache,
   createMacroProjectGuard,
 } from './macro-idempotency.js';
-import { normalizeMarkdown } from './normalize.js';
+import { normalizeDocumentText, normalizeMarkdown } from './normalize.js';
 import { CAP, PartialEditRegistry } from './partial-edits.js';
 import {
   SCRIPT_DENY_NET_BOUNDARY_ENV,
@@ -2678,6 +2678,29 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     return rejectRegressiveHtmlOverwrite(path, priorContent, nextContent);
   }
 
+  /**
+   * A workspace file's text, or whether it is missing or merely would not
+   * open. The read route answers 404 for both, and a dropped connection fails
+   * the same way, so only a stat that says "missing" may count as missing:
+   * a caller that starts a new file on any failed read replaces an old one.
+   */
+  async function existingWorkspaceText(
+    path: string,
+  ): Promise<
+    { found: 'text'; content: string } | { found: 'missing' | 'unreadable'; error: string }
+  > {
+    try {
+      return { found: 'text', content: (await readWorkspaceFile(path)).content };
+    } catch (err) {
+      const error = err instanceof Error ? err.message : String(err);
+      const kind = await statWorkspacePath(path).then(
+        (entry) => entry.kind,
+        () => 'unknown',
+      );
+      return { found: kind === 'missing' ? 'missing' : 'unreadable', error };
+    }
+  }
+
   // `append_to_file` — the partner primitive to `write_file`. The model
   // uses it to extend a file already on disk without re-emitting the
   // whole content. Critical for the "I wrote a 1500-byte write_file that
@@ -2705,12 +2728,8 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
     | { saved: false; reason: 'exists' }
     | { saved: false; reason: 'write-failed'; error: string }
   > {
-    try {
-      await readWorkspaceFile(path);
+    if ((await existingWorkspaceText(path)).found !== 'missing') {
       return { saved: false, reason: 'exists' };
-    } catch {
-      // Missing files are the expected case. If the read failed for another
-      // reason, the write below will return the concrete path or permission error.
     }
 
     try {
@@ -2733,27 +2752,30 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       const scoped = await taskScopedWriteRefusal(path, 'workspace');
       if (scoped) return scoped;
       try {
-        let prior = '';
-        try {
-          const existing = await readWorkspaceFile(path);
-          prior = existing.content;
-        } catch (err) {
-          // Treat any read failure as "file doesn't exist." If `create`
-          // is set, that's a legitimate first-write; otherwise it's an
-          // error the model should know about so it can recover with
-          // `write_file` instead.
-          if (!create) {
-            return {
-              content: [
-                {
-                  type: 'text' as const,
-                  text: `Cannot append to ${path}: file does not exist (${err instanceof Error ? err.message : String(err)}). Use \`write_file\` to create it first, or pass \`create: true\` to this call.`,
-                },
-              ],
-              isError: true,
-            };
-          }
+        const existing = await existingWorkspaceText(path);
+        if (existing.found === 'unreadable') {
+          return {
+            content: [
+              {
+                type: 'text' as const,
+                text: `Cannot append to ${path}: it could not be read just now (${existing.error}). Nothing was changed. Make the same call again.`,
+              },
+            ],
+            isError: true,
+          };
         }
+        if (existing.found === 'missing' && !create) {
+          return {
+            content: [
+              {
+                type: 'text' as const,
+                text: `Cannot append to ${path}: file does not exist (${existing.error}). Use \`write_file\` to create it first, or pass \`create: true\` to this call.`,
+              },
+            ],
+            isError: true,
+          };
+        }
+        const prior = existing.found === 'text' ? existing.content : '';
         const merged = normalizeWorkspaceWriteContent(path, prior + content);
         const syntax = await validateSource(path, merged);
         if (syntax && !syntax.ok) {
@@ -4924,7 +4946,7 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
         'write_document',
       );
       if (redirected) return redirected;
-      await api.writeDocument(path, normalizeMarkdown(content), { gezelId });
+      await api.writeDocument(path, normalizeDocumentText(path, content), { gezelId });
       return { content: [{ type: 'text' as const, text: `Wrote document ${path}` }] };
     },
   );
@@ -6373,7 +6395,11 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
         if (!t) {
           const res = await api.createCraftbookDocument({ content, ...(format ? { format } : {}) });
           return cbResult(
-            `Created craftbook "${res.craftbook.name}" (${res.craftbook.id}) — ${res.gatedSteps} of ${res.stepCount} steps are gated. Invoke it with invoke_craftbook({ craftbookId: "${res.craftbook.id}" }).`,
+            `Created craftbook "${res.craftbook.name}" (${res.craftbook.id}) — ${res.gatedSteps} of ${res.stepCount} steps are gated. Invoke it with invoke_craftbook({ craftbookId: "${res.craftbook.id}" }).${
+              res.existingId
+                ? ` The craftbook "${res.existingId}" was already there and is unchanged. If you meant to change that one, call craftbook_write with craftbook: "${res.existingId}".`
+                : ''
+            }`,
           );
         }
         if (t.kind === 'task') {
@@ -6768,12 +6794,26 @@ export async function createGezelServer(options: GezelServerOptions): Promise<Ge
       const ref = task ?? sessionTaskRef;
       if (!ref) throw new Error('no task: pass `task` (a ref) or run inside a task session.');
       const parsed = await parseRef(ref);
-      const { craftbook } = await api.exportTaskCraftbook(parsed.projectId, parsed.num, {
-        ...(id ? { id } : {}),
-        ...(name ? { name } : {}),
-      });
+      const { craftbook, droppedInputs, clearedApprovals } = await api.exportTaskCraftbook(
+        parsed.projectId,
+        parsed.num,
+        {
+          ...(id ? { id } : {}),
+          ...(name ? { name } : {}),
+        },
+      );
       return cbResult(
-        `Exported ${ref} as local craftbook "${craftbook.name}" (id: ${craftbook.id}). Invoke it later with invoke_craftbook({ craftbookId: "${craftbook.id}" }).`,
+        [
+          `Exported ${ref} as local craftbook "${craftbook.name}" (id: ${craftbook.id}). Invoke it later with invoke_craftbook({ craftbookId: "${craftbook.id}" }).`,
+          ...(droppedInputs?.length
+            ? [
+                `It no longer asks for ${droppedInputs.join(', ')}: this task's answers are written into its steps.`,
+              ]
+            : []),
+          ...(clearedApprovals?.length
+            ? [`The person is asked again before it uses ${clearedApprovals.join(', ')}.`]
+            : []),
+        ].join(' '),
       );
     },
   );

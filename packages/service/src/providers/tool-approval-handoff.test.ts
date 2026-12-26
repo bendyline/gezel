@@ -79,6 +79,7 @@ describe('command approval handoff', () => {
   it.each([
     ['run_package_script', true, false, true],
     ['run_npx', true, false, true],
+    ['run_playwright_script', true, false, true],
     ['read_file', true, false, false],
     ['run_package_script', false, false, false],
     ['run_package_script', true, true, false],

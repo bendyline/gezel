@@ -18,7 +18,12 @@ import {
   writeSecurityJson,
 } from '@bendyline/gezel-inference/internal/fs/security-json';
 import type { FirstPartyAppTokens } from '../grants/first-party-apps.js';
-import { HarnessSetupError, createMutationQueue, ensurePrivateDir } from '../local-harness/base.js';
+import {
+  HarnessSetupError,
+  createMutationQueue,
+  ensurePrivateDir,
+  setupRecordDidNotOpen,
+} from '../local-harness/base.js';
 import type { OfficeHostListener } from '../office-host/listener.js';
 import {
   type OfficeIdentity,
@@ -66,6 +71,12 @@ export class OfficeSetupError extends HarnessSetupError {
     super(code, message, status);
     this.name = 'OfficeSetupError';
   }
+}
+
+function recordProblem(err: SecurityStateCorruptionError): string {
+  return setupRecordDidNotOpen(err)
+    ? 'Gezel could not open the Office setup record. Another program may be using it. Try again in a moment.'
+    : 'The Office setup record is damaged. Remove it and set Office up again.';
 }
 
 export interface OfficeSetupManager {
@@ -118,6 +129,20 @@ export function createOfficeSetupManager(
 
   const readState = (): Promise<SetupState | null> =>
     readSecurityJson(statePath, 'Office setup', decodeSetupState);
+
+  /**
+   * The record a change starts from. Only a missing one may start a new setup,
+   * which mints new add-in ids and a new key: Office would keep the old
+   * add-ins, and they would no longer connect.
+   */
+  const readStateToChange = async (): Promise<SetupState | null> => {
+    try {
+      return await readState();
+    } catch (err) {
+      if (!(err instanceof SecurityStateCorruptionError)) throw err;
+      throw new OfficeSetupError('office_record_unusable', recordProblem(err));
+    }
+  };
 
   const writeState = (state: SetupState) =>
     writeSecurityJson(statePath, `${JSON.stringify(state, null, 2)}\n`);
@@ -201,7 +226,7 @@ export function createOfficeSetupManager(
       return {
         ...base,
         state: 'conflict',
-        reasons: ['The Office setup record is damaged. Remove it and set Office up again.'],
+        reasons: [recordProblem(err)],
         apps: OFFICE_APPS.map((app) => ({
           app,
           label: OFFICE_APP_LABELS[app],
@@ -324,7 +349,7 @@ export function createOfficeSetupManager(
           );
         }
         await ensurePrivateDir(integrationDir);
-        const prior = await readState().catch(() => null);
+        const prior = await readStateToChange();
         const firstRun = prior === null;
         try {
           const id = await loadIdentity();
@@ -368,7 +393,7 @@ export function createOfficeSetupManager(
 
     recordHostReport: (report) =>
       serialize(async () => {
-        const state = await readState();
+        const state = await readStateToChange();
         if (!state)
           throw new OfficeSetupError('office_not_configured', 'Office is not set up.', 404);
         const stamp = now().toISOString();

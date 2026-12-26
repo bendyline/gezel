@@ -122,6 +122,7 @@ import { type EnrichDeps, embedOnlyFile, enrichFile } from './enrich.js';
 import { buildEntitiesFromMetadata } from './entities.js';
 import { ensureFaceModels, installedFaceModels } from './face/catalog.js';
 import { clusterNewFaces, mergeFaceClusters, syncPersonEntities } from './face/clustering.js';
+import { CLUSTER_MIN_SIZE } from './face/constants.js';
 import { buildFileContext } from './file-context.js';
 import { buildFileGraph } from './file-graph.js';
 import { buildFileInsight } from './file-insight.js';
@@ -323,6 +324,9 @@ export class ContentIndex {
       // Deterministic meta-boekwachter: rebuild entities from the metadata the
       // scan just refreshed (cheap; no model).
       buildEntitiesFromMetadata(post.index);
+      // That rebuild used to delete the people found in photos. Their face
+      // groups are still there, so an index that lost them gets them back.
+      if (post.index.hasFaceClusterWithoutPerson(CLUSTER_MIN_SIZE)) syncPersonEntities(post.index);
       // Git churn/last-commit for the map's signals — before the map build so
       // the same tick that ingests churn also refreshes the persisted map.
       // Never throws; degrades to 'unavailable' without git.

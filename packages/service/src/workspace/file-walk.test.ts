@@ -1,10 +1,23 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isGitInstalled, runGit } from '../git/git.js';
 import { writeCloudPlaceholder } from '../test-support/cloud-placeholder.js';
-import { discoverWorkspaceFiles, looksCloudOnly } from './file-walk.js';
+import { discoverWorkspaceFiles, isUnderUnread, looksCloudOnly } from './file-walk.js';
+
+/** Folders that are there and will not open. */
+const locked = vi.hoisted(() => new Set<string>());
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...fs,
+    readdir: (path: string, options: never) => {
+      if (!locked.has(path)) return fs.readdir(path, options);
+      return Promise.reject(Object.assign(new Error('EACCES: denied'), { code: 'EACCES' }));
+    },
+  };
+});
 
 let dir: string;
 
@@ -12,6 +25,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'gezel-walk-'));
 });
 afterEach(async () => {
+  locked.clear();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -63,6 +77,32 @@ describe('discoverWorkspaceFiles', () => {
     const { files } = await discoverWorkspaceFiles(dir, { maxFiles: 100 });
     const byPath = Object.fromEntries(files.map((f) => [f.path, f.cloudOnly ?? false]));
     expect(byPath).toEqual({ 'local.jpg': false, 'in-icloud.jpg': true });
+  });
+});
+
+describe('what a walk could not read', () => {
+  it('names a folder that would not open, and a workspace that is not there', async () => {
+    await mkdir(join(dir, 'notes', 'old'), { recursive: true });
+    await writeFile(join(dir, 'notes', 'old', 'a.md'), 'x');
+    await writeFile(join(dir, 'b.md'), 'x');
+    expect((await discoverWorkspaceFiles(dir, { maxFiles: 100 })).unread).toEqual([]);
+
+    locked.add(join(dir, 'notes', 'old'));
+    const walk = await discoverWorkspaceFiles(dir, { maxFiles: 100 });
+    expect(walk.files.map((f) => f.path)).toEqual(['b.md']);
+    expect(walk.unread).toEqual(['notes/old']);
+
+    // An unplugged drive is not a folder someone emptied.
+    const unplugged = await discoverWorkspaceFiles(join(dir, 'gone'), { maxFiles: 100 });
+    expect(unplugged).toEqual({ files: [], capped: false, unread: [''] });
+  });
+
+  it('covers what is below such a folder, and not its neighbors', () => {
+    expect(isUnderUnread('notes/old/a.md', ['notes/old'])).toBe(true);
+    expect(isUnderUnread('notes/old', ['notes/old'])).toBe(true);
+    expect(isUnderUnread('notes/older.md', ['notes/old'])).toBe(false);
+    expect(isUnderUnread('b.md', [''])).toBe(true);
+    expect(isUnderUnread('b.md', [])).toBe(false);
   });
 });
 

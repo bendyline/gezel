@@ -1403,11 +1403,25 @@ function sourceParseRepairHints(filePath: string, sourceText: string): string[] 
     { find: 'board[c]]', replace: 'board[c]', occurrence: 'all' },
   ];
   return candidates
-    .filter((candidate) => sourceText.includes(candidate.find))
+    .filter(
+      (candidate) =>
+        sourceText.includes(candidate.find) && !containsLongerMatch(sourceText, candidate.find),
+    )
     .slice(0, 4)
     .map((candidate) =>
       formatReplaceInFileCall(filePath, candidate.find, candidate.replace, candidate.occurrence),
     );
+}
+
+/**
+ * The edit replaces every match, so one match inside a longer name (`ctx.fillStyle`)
+ * or an index (`cells[board[b]]`) means it would break code that is right.
+ */
+function containsLongerMatch(sourceText: string, find: string): boolean {
+  return sourceText
+    .split(find)
+    .slice(0, -1)
+    .some((before) => /[\w$[]$/.test(before));
 }
 
 function formatReplaceInFileCall(

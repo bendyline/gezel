@@ -450,6 +450,31 @@ describe('damaged records do not take the product down', () => {
     expect(roster.map((entry) => entry.id)).toContain(keep.id);
     expect(roster.map((entry) => entry.id)).not.toContain('broken');
   });
+
+  it('settles interrupted script runs past one it cannot read', async () => {
+    const { files, store, options } = fixture();
+    await store.ensureLayout();
+    const project = await store.createProject({ name: 'Work' });
+    await store.writeScriptRun({
+      id: 'run-b',
+      projectId: project.id,
+      scriptName: 'tidy',
+      startedAt: '2026-09-20T12:00:00Z',
+      status: 'running',
+      trigger: { kind: 'manual', userInitiated: true },
+      inputs: {},
+      calls: [],
+      logs: '',
+    });
+    files.entries.set(
+      `projects/${project.id}/scripts/runs/2026-09-20/run-a.json`,
+      encodeText('{"id":"run-a",'),
+    );
+
+    const reopened = new PortableStore(options);
+    await reopened.recoverScriptRuns();
+    expect((await reopened.getScriptRun(project.id, 'run-b'))?.status).not.toBe('running');
+  });
 });
 
 describe('a damaged transaction journal does not brick the product', () => {
@@ -485,6 +510,27 @@ describe('a damaged transaction journal does not brick the product', () => {
     );
     expect(setAside).toHaveLength(1);
     expect(await reopened.listProjects()).toHaveLength(projects.length);
+  });
+
+  it('says so when a change was not saved, and saves it past one failed read', async () => {
+    const { files, store } = fixture();
+    await store.ensureLayout();
+    const failStagedReads = (times: number) => {
+      let left = times;
+      files.fault = (operation, path) =>
+        operation === 'read' && /^\.transactions\/(?!pending)/.test(path) && left-- > 0;
+    };
+
+    failStagedReads(1);
+    await store.createProject({ name: 'Kept' });
+
+    failStagedReads(Number.POSITIVE_INFINITY);
+    await expect(store.createProject({ name: 'Lost' })).rejects.toThrow('could not be saved');
+
+    files.fault = undefined;
+    const names = (await store.listProjects()).map((project) => project.name);
+    expect(names).toContain('Kept');
+    expect(names).not.toContain('Lost');
   });
 
   it('still refuses to import when three reviews are genuinely pending', async () => {

@@ -267,6 +267,10 @@ export interface KitConnector<C extends KitConnection = KitConnection> {
 }
 
 export interface KitPreferenceStore {
+  /**
+   * What was last written. A store that has nothing yet answers the defaults,
+   * `{ enabled: false, model: null }`.
+   */
   read(): Promise<AiPreferences>;
   write(preferences: AiPreferences): Promise<void>;
 }
@@ -349,6 +353,9 @@ export const DEFAULT_AI_PREFERENCES: AiPreferences = Object.freeze({
   enabled: false,
   model: null,
 });
+
+/** File errors that say a preference file is there and would not open just now. */
+const UNREADABLE_CODES = new Set(['EBUSY', 'EPERM', 'EACCES', 'EMFILE', 'ENFILE', 'EIO']);
 
 const DEFAULT_REDETECT_INTERVAL_MS = 15_000;
 const DEFAULT_MAX_CONCURRENT_INSTALLS = 2;
@@ -615,12 +622,13 @@ class KitHostService<C extends KitConnection> implements KitHost<C> {
   }
 
   private async applyPreferences(patch: AiPreferencesPatch): Promise<AiPreferences> {
-    await this.loadPreferences();
+    await this.loadPreferencesToUpdate();
     if (this.disposed) throw new Error('The AI host has been disposed.');
     const previous = this.preferences;
     const next: AiPreferences = { ...previous, ...patch };
     await this.store.write(next);
     this.preferences = next;
+    this.preferencesLoaded = Promise.resolve();
     if (this.disposed) return next;
 
     if (previous.enabled && !next.enabled) {
@@ -1429,12 +1437,40 @@ class KitHostService<C extends KitConnection> implements KitHost<C> {
 
   // ── connection ──────────────────────────────────────────────────────
 
+  /** For showing and connecting: a store that cannot be read counts as switched off. */
   private loadPreferences(): Promise<void> {
+    return this.readPreferences().catch(() => undefined);
+  }
+
+  /**
+   * For a change, which writes the whole record back. A store that is there
+   * and would not open must stop it: the defaults would replace the person's
+   * model and the app's own settings. Any other failure passes, because an
+   * app's store may throw simply because nothing is saved yet.
+   */
+  private async loadPreferencesToUpdate(): Promise<void> {
+    await this.loadPreferences();
+    try {
+      await this.readPreferences();
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      if (typeof code === 'string' && UNREADABLE_CODES.has(code)) throw error;
+    }
+  }
+
+  /** Read once. A failed read is not remembered, so the next use tries again. */
+  private readPreferences(): Promise<void> {
     this.preferencesLoaded ??= this.store.read().then(
       (preferences) => {
         this.preferences = { ...DEFAULT_AI_PREFERENCES, ...preferences };
       },
-      () => undefined,
+      (error: unknown) => {
+        this.preferencesLoaded = null;
+        this.log(
+          `could not read the AI preferences: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        throw error;
+      },
     );
     return this.preferencesLoaded;
   }

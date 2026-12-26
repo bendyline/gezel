@@ -89,7 +89,7 @@ import { evaluateDeliverableGate } from '../chat/deliverable-gate.js';
 import { KeptLocalData, taskArtifactFolder } from '../connectors/kept-local.js';
 import type { DraftOverlayReader } from '../diffpack/draft-store.js';
 import type { Store } from '../fs/store.js';
-import { TaskWriteConflictError } from '../fs/task-files-store.js';
+import { type ReadTaskOptions, TaskWriteConflictError } from '../fs/task-files-store.js';
 import type { HistoryManager } from '../history/manager.js';
 import type { ScriptRunner } from '../scripts/runner.js';
 import {
@@ -1499,15 +1499,15 @@ export class TaskManager {
     return this.withEffectiveStatus(activatedTask);
   }
 
-  async get(projectId: string, num: number): Promise<Task | null> {
-    const task = await this.store.readTask(projectId, num);
+  async get(projectId: string, num: number, opts?: ReadTaskOptions): Promise<Task | null> {
+    const task = await this.store.readTask(projectId, num, opts);
     return task ? this.withEffectiveStatus(task) : null;
   }
 
-  async getByRef(ref: string): Promise<Task | null> {
+  async getByRef(ref: string, opts?: ReadTaskOptions): Promise<Task | null> {
     const parsed = parseTaskRef(ref);
     if (!parsed) return null;
-    return this.get(parsed.projectId, parsed.num);
+    return this.get(parsed.projectId, parsed.num, opts);
   }
 
   async list(
@@ -1576,8 +1576,7 @@ export class TaskManager {
     }
     if (patch.description !== undefined && patch.description !== task.description) {
       const trimmed = patch.description.trim();
-      if (trimmed.length === 0) delete next.description;
-      else next.description = patch.description;
+      next.description = trimmed.length === 0 ? '' : patch.description;
       changed.push('description');
     }
     if (patch.plan !== undefined && patch.plan !== task.plan) {
@@ -2235,24 +2234,12 @@ export class TaskManager {
           : {}),
       };
     });
+    // The launch's own field list. A second one here left out the fan-out, the
+    // goal, the inputs and the model floor, so one rewritten step lost them all.
     const craftbook: TaskCraftbook = {
-      id: book.id,
-      name: book.name,
-      ...(book.description ? { description: book.description } : {}),
-      ...(book.version ? { version: book.version } : {}),
-      ...(book.basedOn ? { basedOn: book.basedOn } : {}),
-      ...(book.plan ? { plan: book.plan } : {}),
-      ...(book.defaultAssignee ? { defaultAssignee: book.defaultAssignee } : {}),
+      ...snapshotCraftbookForTask(book, now),
       steps,
-      entryStepId: book.entryStepId,
-      ...(book.triggers ? { triggers: book.triggers } : {}),
-      ...(book.hooks ? { hooks: book.hooks } : {}),
-      ...(book.toolsets ? { toolsets: book.toolsets } : {}),
-      ...(book.recommends ? { recommends: book.recommends } : {}),
-      ...(book.connectors ? { connectors: book.connectors } : {}),
-      ...(book.scripts ? { scripts: book.scripts } : {}),
       createdAt: task.craftbook.createdAt,
-      updatedAt: now,
     };
     const activeStepId =
       task.activeStepId && steps.some((s) => s.id === task.activeStepId)

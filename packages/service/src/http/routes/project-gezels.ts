@@ -1,4 +1,5 @@
 import { type GezelSummary, PROJECT_GEZEL_LOCAL_ID, encodeProjectGezelId } from '@bendyline/gezel';
+import { HttpStatusError } from '@bendyline/gezel/runtime';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { WorkspaceWriteDeniedError } from '../../workspace/errors.js';
@@ -222,5 +223,6 @@ function writeError(c: any, err: unknown) {
   if (err instanceof WorkspaceWriteDeniedError) {
     return c.json({ error: err.message, workingDir: err.workingDir }, 403);
   }
+  if (err instanceof HttpStatusError) return c.json({ error: err.message }, err.status);
   return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
 }

@@ -1,7 +1,11 @@
 import type { CraftbookToolsetNeed } from '@bendyline/gezel';
 import type { CatalogService } from '@bendyline/gezel-catalog';
 import { describe, expect, it, vi } from 'vitest';
-import { autoAllowedToolsForToolsets, buildAutoAllowHook } from './auto-allow.js';
+import {
+  addedPreApprovalErrors,
+  autoAllowedToolsForToolsets,
+  buildAutoAllowHook,
+} from './auto-allow.js';
 
 /** Minimal fake catalog: maps toolset id → tool names. */
 function fakeCatalog(byId: Record<string, string[]>): CatalogService {
@@ -43,6 +47,30 @@ describe('autoAllowedToolsForToolsets', () => {
       { toolsetId: 'ghost', autoAllow: true },
     ]);
     expect(set.size).toBe(0);
+  });
+});
+
+describe('addedPreApprovalErrors', () => {
+  const shell = { toolsetId: 'shell', autoAllow: true };
+
+  it('names each toolset a rewrite would newly pre-approve', () => {
+    const next = [{ toolsetId: 'files' }, shell];
+    expect(addedPreApprovalErrors(undefined, next).map((e) => e.where)).toEqual([
+      'toolsets[1] ("shell")',
+    ]);
+    expect(addedPreApprovalErrors([{ toolsetId: 'shell' }], next)).toHaveLength(1);
+  });
+
+  it('lets an approval stay, move or go', () => {
+    expect(addedPreApprovalErrors([shell], [{ toolsetId: 'files' }, shell])).toEqual([]);
+    expect(addedPreApprovalErrors([shell], [{ toolsetId: 'shell' }])).toEqual([]);
+    expect(addedPreApprovalErrors([shell], undefined)).toEqual([]);
+  });
+
+  // The source and version decide which tools the approval covers.
+  it('counts the same toolset from elsewhere as a new approval', () => {
+    expect(addedPreApprovalErrors([shell], [{ ...shell, sourceId: 'other' }])).toHaveLength(1);
+    expect(addedPreApprovalErrors([shell], [{ ...shell, minVersion: '9.0.0' }])).toHaveLength(1);
   });
 });
 

@@ -24,6 +24,7 @@ import {
 } from '@bendyline/gezel/paths';
 import { HttpStatusError } from '@bendyline/gezel/runtime';
 import { FileSnapshotCache } from './file-snapshot-cache.js';
+import { UnreadableFileError, readFileIfPresent } from './state-file.js';
 import { isSyncJunkName } from './sync-junk.js';
 import { TaskLineageIndex } from './task-lineage-index.js';
 import {
@@ -36,6 +37,15 @@ import { TaskWorkIndex } from './task-work-index.js';
 export interface TaskFilesStoreOptions {
   home: string;
   external?: ExternalFolders;
+}
+
+export interface ReadTaskOptions {
+  /**
+   * Throw {@link UnreadableFileError} for a task that is there but would not
+   * open, after waiting a moment for it. The default answers null, the same as
+   * for a deleted task. Set this before acting on "there is no such task".
+   */
+  throwIfUnreadable?: boolean;
 }
 
 const taskWriteLocks = new KeyedLock();
@@ -268,25 +278,36 @@ export class TaskFilesStore {
     });
     this.taskWrites++;
     this.noteTask(task);
-    if (description !== undefined && description.trim().length > 0) {
+    // A task whose about.md would not open is read without a description.
+    // Only an explicit '' removes the file: taking "none" for "cleared" here
+    // deleted the description on the task's next save, whatever that changed.
+    if (description?.trim()) {
       await this.writeTaskAbout(task.projectId, task.num, description);
-    } else {
+    } else if (description !== undefined) {
       await this.deleteTaskAbout(task.projectId, task.num);
+      delete task.description;
     }
     task.revision = revision;
   }
 
-  async readTask(projectId: string, num: number): Promise<Task | null> {
+  async readTask(projectId: string, num: number, opts?: ReadTaskOptions): Promise<Task | null> {
     const file = projectTaskFile(this.home, projectId, num, this.external);
-    return taskWriteLocks.run(resolve(file), () => this.readTaskVersion(projectId, num));
+    return taskWriteLocks.run(resolve(file), () => this.readTaskVersion(projectId, num, opts));
   }
 
-  private async readTaskVersion(projectId: string, num: number): Promise<Task | null> {
+  private async readTaskVersion(
+    projectId: string,
+    num: number,
+    opts: ReadTaskOptions = {},
+  ): Promise<Task | null> {
     const file = projectTaskFile(this.home, projectId, num, this.external);
     try {
-      const cached = await this.records.read(file, async () =>
-        checkStoredTask(JSON.parse(await readFile(file, 'utf8')), projectId, num),
-      );
+      const cached = await this.records.read(file, async () => {
+        const raw = opts.throwIfUnreadable
+          ? await readFileIfPresent(file)
+          : await readFile(file, 'utf8');
+        return raw === null ? null : checkStoredTask(JSON.parse(raw), projectId, num);
+      });
       if (!cached) {
         this.invalidTasks.delete(file);
         this.forgetTask(projectId, num);
@@ -319,6 +340,7 @@ export class TaskFilesStore {
         );
         this.invalidTasks.set(file, message);
       }
+      if (code && opts.throwIfUnreadable) throw new UnreadableFileError(file, err);
       return null;
     }
   }
@@ -348,14 +370,16 @@ export class TaskFilesStore {
   }
 
   /** Stream newest first so existence checks can stop without retaining history. */
-  async *iterateProjectTasks(projectId: string): AsyncGenerator<Task> {
-    const names = await readdirIfReadable(projectTasksDir(this.home, projectId, this.external));
+  async *iterateProjectTasks(projectId: string, opts?: ReadTaskOptions): AsyncGenerator<Task> {
+    const dir = projectTasksDir(this.home, projectId, this.external);
+    const names = await readdirIfReadable(dir);
+    if (!names && opts?.throwIfUnreadable) throw new UnreadableFileError(dir, undefined);
     const nums = (names ?? [])
       .filter((name) => /^\d+$/.test(name))
       .map(Number)
       .sort((a, b) => b - a);
     for (const num of nums) {
-      const task = await this.readTask(projectId, num);
+      const task = await this.readTask(projectId, num, opts);
       if (task) yield task;
     }
     // A listing that failed proves nothing about the project: marking it
@@ -474,11 +498,11 @@ export class TaskFilesStore {
     await build;
   }
 
-  async listProjectTasks(projectId: string): Promise<Task[]> {
+  async listProjectTasks(projectId: string, opts?: ReadTaskOptions): Promise<Task[]> {
     const end = beginPerfWork('task history: full project listing');
     try {
       const tasks: Task[] = [];
-      for await (const task of this.iterateProjectTasks(projectId)) tasks.push(task);
+      for await (const task of this.iterateProjectTasks(projectId, opts)) tasks.push(task);
       return tasks;
     } finally {
       end();

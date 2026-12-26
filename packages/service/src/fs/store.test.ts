@@ -1923,7 +1923,7 @@ describe('project tasks storage', () => {
     // Only a missing file is ignorable. A real filesystem failure must reach
     // the caller instead of reporting a successful clear that later reappears.
     await mkdir(join(home, 'projects', 'alpha', 'tasks', '1', 'about.md'));
-    await expect(store.writeTask(got!)).rejects.toMatchObject({
+    await expect(store.writeTask({ ...got!, description: '' })).rejects.toMatchObject({
       code: expect.stringMatching(/^(ERR_FS_EISDIR|EISDIR|EPERM|EACCES)$/),
     });
   });

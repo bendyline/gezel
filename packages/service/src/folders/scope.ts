@@ -10,8 +10,9 @@ import { type ExternalFolders, gezelPaths } from '@bendyline/gezel/paths';
  * - `projects`: every per-project content folder (artifacts, tasks,
  *   memories, documents). The local-only set (`workspace/`, `gh/`,
  *   `scripts/`, `project.json`, `history.jsonl`, `questions.json`,
- *   `package.json`, `command-approvals.json`, `npm-allowlist.json`,
- *   `workspace-writes.jsonl`, `workdir/`) is filtered out.
+ *   `package.json`, `command-approvals.json`, `plan-approvals.json`,
+ *   `npm-allowlist.json`, `workspace-writes.jsonl`, `workdir/`) is
+ *   filtered out.
  */
 export type FolderScope = 'documents' | 'gezels' | 'projects';
 
@@ -85,6 +86,7 @@ export function makeScopeFilter(
     'questions.json',
     'package.json',
     'command-approvals.json',
+    'plan-approvals.json',
     'npm-allowlist.json',
     'workspace-writes.jsonl',
   ]);

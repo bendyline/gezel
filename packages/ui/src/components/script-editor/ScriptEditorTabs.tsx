@@ -49,7 +49,11 @@ export interface ScriptEditorTabsProps {
   projectId: string;
   scriptName: string;
   initialSource: string;
-  /** Server-parsed meta seeds the Properties form without UI-side parsing. */
+  /**
+   * The service's reading of `initialSource`, to seed the Properties form.
+   * Leave it out for any other text, such as a restored draft: the form would
+   * open on the old values and write them over the new ones.
+   */
   initialMeta?: ScriptMeta;
   readOnly?: boolean;
   onChangeContent?: (source: string) => void;
@@ -95,17 +99,15 @@ export const ScriptEditorTabs = forwardRef<ScriptEditorTabsHandle, ScriptEditorT
     // Seeded once at mount; later edits flow through the handle/tab
     // reconciliation, not props.
     // biome-ignore lint/correctness/useExhaustiveDependencies: intentionally seeded once at mount with empty deps
-    const initialForm = useMemo<{ value: MetaFormValue | null; ok: boolean }>(() => {
-      if (initialMeta) return { value: metaToFormValue(initialMeta), ok: true };
-      const r = parseMetaObject(splitRef.current.metaText);
-      return r.ok ? { value: metaToFormValue(r.meta), ok: true } : { value: null, ok: false };
-    }, []);
+    const initialForm = useMemo<MetaFormValue | null>(
+      () => (splitRef.current.found && initialMeta ? metaToFormValue(initialMeta) : readForm()),
+      [],
+    );
 
-    const [formValue, setFormValue] = useState<MetaFormValue | null>(initialForm.value);
-    const [metaParseOk, setMetaParseOk] = useState(initialForm.ok);
+    const [formValue, setFormValue] = useState<MetaFormValue | null>(initialForm);
+    // Whether the setup block can be shown as a form at all.
+    const [formOk, setFormOk] = useState(initialForm !== null);
     const [formIssues, setFormIssues] = useState<string[]>([]);
-
-    const found = splitRef.current.found;
 
     // ── Programmatic push into the Monaco model (guarded) ─────────────────
     // The Script editor holds the full canonical source; we re-collapse the
@@ -117,15 +119,19 @@ export const ScriptEditorTabs = forwardRef<ScriptEditorTabsHandle, ScriptEditorT
       suppress.current--;
     };
 
+    function readForm(): MetaFormValue | null {
+      const { found, metaText } = splitRef.current;
+      const r = found ? parseMetaObject(metaText) : null;
+      return r?.ok ? metaToFormValue(r.meta) : null;
+    }
+
     const refreshForm = () => {
-      const r = parseMetaObject(splitRef.current.metaText);
-      if (r.ok) {
-        setFormValue(metaToFormValue(r.meta));
+      const value = readForm();
+      if (value) {
+        setFormValue(value);
         setFormIssues([]);
-        setMetaParseOk(true);
-      } else {
-        setMetaParseOk(false);
       }
+      setFormOk(value !== null);
     };
 
     // ── Edit handlers ─────────────────────────────────────────────────────
@@ -135,7 +141,10 @@ export const ScriptEditorTabs = forwardRef<ScriptEditorTabsHandle, ScriptEditorT
       if (suppress.current > 0) return;
       sourceRef.current = text;
       splitRef.current = splitScriptSource(text);
-      propsStale.current = true;
+      // A tab that is off cannot be switched into, so nothing would ever read
+      // the form again and turn it back on once the script is fixed.
+      if (formOk) propsStale.current = true;
+      else refreshForm();
       onChangeContent?.(text);
     };
 
@@ -201,14 +210,12 @@ export const ScriptEditorTabs = forwardRef<ScriptEditorTabsHandle, ScriptEditorT
       [tab],
     );
 
-    const propsDisabled = !found || !metaParseOk;
-
     return (
       <div className="script-editor-tabs">
         <Tabs.Root value={tab} onValueChange={(v) => switchTab(v as TabId)}>
           <Tabs.List aria-label="Script editor">
             <Tabs.Trigger value="script">Script</Tabs.Trigger>
-            <Tabs.Trigger value="properties" disabled={propsDisabled}>
+            <Tabs.Trigger value="properties" disabled={!formOk}>
               Properties
             </Tabs.Trigger>
           </Tabs.List>
@@ -228,7 +235,7 @@ export const ScriptEditorTabs = forwardRef<ScriptEditorTabsHandle, ScriptEditorT
           </Tabs.Content>
 
           <Tabs.Content value="properties" forceMount className="script-editor-tabs__panel">
-            {propsDisabled || !formValue ? (
+            {!formOk || !formValue ? (
               <p className="placeholder small">
                 The meta block can't be shown as a form — expand the setup section at the top of the
                 Script tab and edit it there.

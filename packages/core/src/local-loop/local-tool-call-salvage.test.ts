@@ -1114,25 +1114,59 @@ describe('findTruncatedJsonEnvelope', () => {
   "tool": "create_task",
   "args": {
     "title": "Refine"`;
-    const truncated = findTruncatedJsonEnvelope(text);
+    const truncated = findTruncatedJsonEnvelope(text, KNOWN);
     expect(truncated).not.toBeNull();
     expect(truncated!.wanted).toBe('create_task');
   });
 
   it('returns null when every brace pair is matched', () => {
-    expect(findTruncatedJsonEnvelope('{"tool": "list_projects", "args": {}}')).toBeNull();
+    expect(findTruncatedJsonEnvelope('{"tool": "list_projects", "args": {}}', KNOWN)).toBeNull();
   });
 
   it('returns null when the unmatched brace is unrelated to a tool call', () => {
     // Random unmatched `{` with no tool-name key should not produce a
     // false positive — we only flag truncations that are clearly mid-call.
-    expect(findTruncatedJsonEnvelope('Here is a `{` for some reason.')).toBeNull();
+    expect(findTruncatedJsonEnvelope('Here is a `{` for some reason.', KNOWN)).toBeNull();
+  });
+
+  it.each([
+    [
+      'an unfinished package.json',
+      'Your package.json starts with:\n```json\n{ "name": "demo", "version": "1.0.0",\n```\nAdd the script below it.',
+    ],
+    [
+      'a complete snippet with an apostrophe in its comment',
+      '```jsonc\n{\n  // here\'s the name\n  "name": "noop"\n}\n```\nThat is all.',
+    ],
+  ])('leaves %s in the reply', (_name, text) => {
+    expect(findTruncatedJsonEnvelope(text, KNOWN)).toBeNull();
+  });
+
+  it('starts at the call, not at an earlier brace in the prose', () => {
+    const prose = 'Use `{` to open the block. ';
+    const text = `${prose}{"tool": "create_task", "args": {"title": "x`;
+    expect(findTruncatedJsonEnvelope(text, KNOWN)).toMatchObject({
+      wanted: 'create_task',
+      matchStart: prose.length,
+      partialArgs: { title: 'x' },
+    });
+  });
+
+  it.each([
+    '{"type": "function", "function": {"name": "create_task", "arguments": {"title": "x',
+    '{"tool_calls": [{"name": "create_task", "arguments": {"title": "x',
+  ])('takes a nested call from its outer brace: %s', (text) => {
+    expect(findTruncatedJsonEnvelope(text, KNOWN)).toMatchObject({
+      wanted: 'create_task',
+      matchStart: 0,
+      partialArgs: { title: 'x' },
+    });
   });
 
   it('skips earlier completed envelopes and only flags the trailing truncation', () => {
     const text = `{"tool": "list_projects", "args": {}}
 {"tool": "create_project", "args": {"name": "x"`;
-    const truncated = findTruncatedJsonEnvelope(text);
+    const truncated = findTruncatedJsonEnvelope(text, KNOWN);
     expect(truncated).not.toBeNull();
     expect(truncated!.wanted).toBe('create_project');
   });
@@ -1167,7 +1201,7 @@ Outro.`;
     const text = `Body text.
 \`\`\`json
 { "tool": "create_task", "args": {`;
-    const truncated = findTruncatedJsonEnvelope(text);
+    const truncated = findTruncatedJsonEnvelope(text, KNOWN);
     expect(truncated).not.toBeNull();
     const stripped = stripJsonEnvelopesFromText(text, [], truncated!.matchStart);
     expect(stripped).toBe('Body text.');
@@ -1181,7 +1215,7 @@ Outro.`;
 \`\`\`json
 { "tool": "create_task", "args": { "title": "x"`;
     const calls = parseJsonEnvelopeToolCalls(text, KNOWN);
-    const truncated = findTruncatedJsonEnvelope(text);
+    const truncated = findTruncatedJsonEnvelope(text, KNOWN);
     expect(calls).toHaveLength(1);
     expect(truncated).not.toBeNull();
     const stripped = stripJsonEnvelopesFromText(text, calls, truncated!.matchStart);
@@ -1846,7 +1880,7 @@ describe('findTruncatedJsonEnvelope — partial-args extraction', () => {
 
   it('extracts args from inside an args sub-object when content is truncated', () => {
     const text = '{"tool": "write_file", "args": {"path": "main.js", "content": "function main()';
-    const tr = findTruncatedJsonEnvelope(text);
+    const tr = findTruncatedJsonEnvelope(text, WRITE_KNOWN);
     expect(tr).not.toBeNull();
     expect(tr!.wanted).toBe('write_file');
     expect(tr!.partialArgs.path).toBe('main.js');
@@ -1855,20 +1889,20 @@ describe('findTruncatedJsonEnvelope — partial-args extraction', () => {
 
   it('handles `parameters` key alias for the args sub-object', () => {
     const text = '{"name": "write_artifact", "parameters": {"path": "out.txt", "content": "hi';
-    const tr = findTruncatedJsonEnvelope(text);
+    const tr = findTruncatedJsonEnvelope(text, WRITE_KNOWN);
     expect(tr).not.toBeNull();
     expect(tr!.wanted).toBe('write_artifact');
     expect(tr!.partialArgs.path).toBe('out.txt');
     expect(tr!.partialArgs.content).toBe('hi');
     // Validate this is what the MLX salvage pipeline would gate on.
-    expect(WRITE_KNOWN.has(tr!.wanted!)).toBe(true);
+    expect(WRITE_KNOWN.has(tr!.wanted)).toBe(true);
   });
 
   it('returns empty partialArgs when there is no args sub-object (top-level only)', () => {
     // Just a function name and nothing else useful — should NOT
     // fabricate args.
     const text = '{"tool": "write_file"';
-    const tr = findTruncatedJsonEnvelope(text);
+    const tr = findTruncatedJsonEnvelope(text, WRITE_KNOWN);
     expect(tr).not.toBeNull();
     expect(tr!.wanted).toBe('write_file');
     // Top-level extraction may pick up the name key as a string,
@@ -2380,6 +2414,12 @@ describe('findHermesFunctionToolCallSpansLenient', () => {
     expect(spans[1]!.arguments).toEqual({ path: 'b.txt', content: 'SECOND' });
   });
 
+  it('stops a parameter with no closer at the next parameter', () => {
+    const text = '<function=write_file><parameter=path>x.html\n<parameter=content>hello';
+    const [span] = findHermesFunctionToolCallSpansLenient(text, KNOWN_WRITE);
+    expect(span!.arguments).toEqual({ path: 'x.html', content: 'hello' });
+  });
+
   it('stops the function body at a stray </tool_call> when </function> is missing', () => {
     // Qwen-Hermes hybrid that closes the OUTER wrapper but skips the
     // inner `</function>`. The body should still terminate at the
@@ -2839,5 +2879,36 @@ describe('findGlmToolCallSpans (GLM-4.5/4.6 <tool_call>NAME<arg_key>…</tool_ca
   it('returns nothing when there are no known tools', () => {
     const text = '<tool_call>write_file<arg_key>path</arg_key><arg_value>x</arg_value></tool_call>';
     expect(findGlmToolCallSpans(text, new Set())).toHaveLength(0);
+  });
+});
+
+describe('file text inside tool-call markup', () => {
+  const FILES = new Set(['append_to_file', 'replace_in_file']);
+  const content = '    return total\n\n\ndef next():\n    pass\n';
+
+  it('loses only the line break the markup adds on each side', () => {
+    const hermes = `<function=append_to_file><parameter=path>\napp.py\n</parameter><parameter=content>\n${content}\n</parameter></function>`;
+    const claude = `<invoke name="append_to_file"><parameter name="path">app.py</parameter><parameter name="content">${content}</parameter></invoke>`;
+    const glm = `<tool_call>append_to_file\n<arg_key>path</arg_key><arg_value>app.py</arg_value><arg_key>content</arg_key><arg_value>\n${content}\n</arg_value></tool_call>`;
+    const expected = { path: 'app.py', content };
+    expect(findHermesFunctionToolCallSpan(hermes, FILES)?.arguments).toEqual(expected);
+    expect(findClaudeInvokeToolCallSpan(claude, FILES)?.arguments).toEqual(expected);
+    expect(findGlmToolCallSpans(glm, FILES)[0]?.arguments).toEqual(expected);
+  });
+
+  it('keeps the indentation that an edit matches on', () => {
+    const text =
+      '<function=replace_in_file><parameter=path>app.py</parameter><parameter=find>\n    a = 1\n</parameter><parameter=replace>\n    a = 2\n</parameter></function>';
+    expect(findHermesFunctionToolCallSpan(text, FILES)?.arguments).toEqual({
+      path: 'app.py',
+      find: '    a = 1',
+      replace: '    a = 2',
+    });
+  });
+
+  it('keeps the last line break of a file that was cut off', () => {
+    const text = `<function=append_to_file><parameter=path>app.py</parameter><parameter=content>\n${content}`;
+    const [span] = findHermesFunctionToolCallSpansLenient(text, FILES);
+    expect(span).toMatchObject({ truncated: true, arguments: { path: 'app.py', content } });
   });
 });

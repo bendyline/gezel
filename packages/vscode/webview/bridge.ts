@@ -20,10 +20,7 @@
  * the React tree.
  */
 
-// Make this file a module so the `declare global` augmentation
-// below is allowed. The IIFE bundle this compiles into runs in the
-// webview's global scope — no actual export reaches the runtime.
-export {};
+import { responseFromStart } from './fetch-response.js';
 
 declare function acquireVsCodeApi(): {
   postMessage(msg: unknown): void;
@@ -256,25 +253,19 @@ function webviewFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
 function handleResponseStart(msg: FetchResponseStart): void {
   const slot = inFlight.get(msg.id);
   if (!slot) return;
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      slot.bodyController = controller;
-    },
-    cancel() {
-      // The Response body consumer cancelled (e.g. ChatTimelineView
-      // bailed out of an SSE loop). Mirror the cancellation upstream
-      // so the host stops pumping.
-      vscodeApi.postMessage({ type: 'fetch-abort', id: msg.id });
-    },
-  });
-  const responseHeaders = new Headers();
-  for (const [k, v] of Object.entries(msg.headers)) responseHeaders.set(k, v);
-  const response = new Response(stream, {
-    status: msg.status,
-    statusText: msg.statusText,
-    headers: responseHeaders,
-  });
-  slot.resolveResponse(response);
+  const openBody = () =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        slot.bodyController = controller;
+      },
+      cancel() {
+        // The Response body consumer cancelled (e.g. ChatTimelineView
+        // bailed out of an SSE loop). Mirror the cancellation upstream
+        // so the host stops pumping.
+        vscodeApi.postMessage({ type: 'fetch-abort', id: msg.id });
+      },
+    });
+  slot.resolveResponse(responseFromStart(msg, openBody));
 }
 
 function handleResponseChunk(msg: FetchResponseChunk): void {

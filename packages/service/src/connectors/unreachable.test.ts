@@ -1,6 +1,8 @@
+import { type AddressInfo, type Server, createServer } from 'node:net';
 import { HttpStatusError } from '@bendyline/gezel';
-import { describe, expect, it } from 'vitest';
-import { describeUnreachable, unreachableFrom } from './unreachable.js';
+import nodemailer from 'nodemailer';
+import { afterEach, describe, expect, it } from 'vitest';
+import { describeUnreachable, sendNeverDelivered, unreachableFrom } from './unreachable.js';
 
 /** What undici throws: a bare "fetch failed" with the reason in `cause`. */
 function fetchFailed(cause: unknown): TypeError {
@@ -80,5 +82,66 @@ describe('describeUnreachable', () => {
     expect(describeUnreachable({ offline: false, code: 'FETCH_FAILED' })).toBe(
       "Couldn't reach the service: the request could not be sent.",
     );
+  });
+});
+
+describe('sendNeverDelivered', () => {
+  let server: Server | null = null;
+  afterEach(async () => {
+    await new Promise<void>((done) => (server ? server.close(() => done()) : done()));
+    server = null;
+  });
+
+  /** Send one message to a mail server that ends the session at `at`. */
+  async function sendTo(at: 'ehlo' | 'after-message'): Promise<unknown> {
+    server = createServer((socket) => {
+      let inMessage = false;
+      socket.on('error', () => {});
+      socket.write('220 mail.test ESMTP\r\n');
+      socket.on('data', (chunk) => {
+        const text = chunk.toString();
+        if (inMessage) {
+          // Taken in full, then gone without a word: it may well be delivered.
+          if (text.endsWith('\r\n.\r\n')) socket.end();
+          return;
+        }
+        if (/^EHLO/i.test(text)) {
+          socket.write(at === 'ehlo' ? '421 mail.test closing\r\n' : '250 mail.test\r\n');
+        } else if (/^DATA/i.test(text)) {
+          inMessage = true;
+          socket.write('354 go ahead\r\n');
+        } else socket.write('250 ok\r\n');
+      });
+    });
+    await new Promise<void>((done) => server!.listen(0, '127.0.0.1', done));
+    const transport = nodemailer.createTransport({
+      host: '127.0.0.1',
+      port: (server.address() as AddressInfo).port,
+      secure: false,
+      ignoreTLS: true,
+    });
+    return transport
+      .sendMail({ from: 'a@example.test', to: 'b@example.test', subject: 'Hi', text: 'Hello' })
+      .then(
+        () => null,
+        (err: unknown) => err,
+      );
+  }
+
+  it('does not call a message unsent when the server took it and hung up', async () => {
+    const err = await sendTo('after-message');
+    expect(err).toMatchObject({ code: 'ECONNECTION' });
+    expect(sendNeverDelivered(err)).toBe(false);
+  });
+
+  it('knows nothing was sent when the server turned the session away', async () => {
+    const err = await sendTo('ehlo');
+    expect(err).toMatchObject({ code: 'ECONNECTION' });
+    expect(sendNeverDelivered(err)).toBe(true);
+  });
+
+  it('knows nothing was sent when no connection was made', () => {
+    expect(sendNeverDelivered(errno('ECONNREFUSED', 'connect ECONNREFUSED'))).toBe(true);
+    expect(sendNeverDelivered(errno('ECONNRESET', 'read ECONNRESET'))).toBe(false);
   });
 });

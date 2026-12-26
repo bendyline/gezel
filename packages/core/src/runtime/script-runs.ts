@@ -38,16 +38,22 @@ export async function getScriptRun(
   return null;
 }
 
-/** Interrupted runs are never replayed: a persisted call may already have changed files. */
+/**
+ * Interrupted runs are never replayed: a persisted call may already have changed files.
+ * Runs before the app opens, so a run that cannot be read is skipped, never thrown.
+ */
 export async function recoverScriptRuns(repo: PortableRepository): Promise<void> {
   for (const project of await listProjects(repo)) {
     for (const day of await repo.list(root(project.id))) {
       if (!day.isDirectory || !/^\d{4}-\d{2}-\d{2}$/.test(day.name)) continue;
       for (const entry of await repo.list(`${root(project.id)}/${day.name}`)) {
         if (entry.isDirectory || !entry.name.endsWith('.json')) continue;
-        const run = await getScriptRun(repo, project.id, entry.name.slice(0, -5));
-        if (!run || !markScriptRunInterrupted(run, repo.now())) continue;
-        await writeScriptRun(repo, run);
+        const id = entry.name.slice(0, -5);
+        await repo.listed(`script run ${project.id}/${id}`, async () => {
+          const run = await getScriptRun(repo, project.id, id);
+          if (run && markScriptRunInterrupted(run, repo.now())) await writeScriptRun(repo, run);
+          return run;
+        });
       }
     }
   }

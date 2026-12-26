@@ -671,7 +671,7 @@ export function ScriptEditorView({ projectId, scriptName, scope }: ScriptEditorV
           projectId={projectId}
           scriptName={scriptName}
           initialSource={data.source}
-          initialMeta={meta}
+          initialMeta={data.source === lastSavedRef.current ? meta : undefined}
           readOnly={managed}
           onChangeContent={handleChangeContent}
           onSave={() => void save()}

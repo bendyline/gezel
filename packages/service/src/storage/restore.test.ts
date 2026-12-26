@@ -3,9 +3,13 @@ import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RestoreReview } from '@bendyline/gezel';
+import { CatalogService } from '@bendyline/gezel-catalog';
+import { KnowledgeRegistry } from '@bendyline/gezel-inference/internal/knowledge/registry';
+import { aiAppItemsDir, knowledgeCatalogVersionDir } from '@bendyline/gezel/paths';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as yazl from 'yazl';
 import { Store } from '../fs/store.js';
+import { importGezapp, listGezapps, packGezapp } from '../project-type/gezapp.js';
 import { runBackup } from './backup.js';
 import { StorageJobManager } from './job-manager.js';
 import { cancelRestore, readReview, runRestore, scanRestore } from './restore.js';
@@ -16,6 +20,7 @@ const faults = vi.hoisted(() => ({
   renameCode: 'EIO',
   beforeRenameFrom: '',
   beforeRename: (): void => {},
+  busyFile: '',
   calls: { cp: [] as string[], rename: [] as Array<[string, string]> },
 }));
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -29,6 +34,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       await fs.cp(...args);
       if (String(args[0]) === faults.copyFrom)
         throw Object.assign(new Error('copy interrupted'), { code: 'EIO' });
+    },
+    readFile: async (...args: Parameters<typeof fs.readFile>) => {
+      if (faults.busyFile && args[0] === faults.busyFile)
+        throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      return fs.readFile(...args);
     },
     rename: async (...args: Parameters<typeof fs.rename>) => {
       faults.calls.rename.push([String(args[0]), String(args[1])]);
@@ -59,6 +69,7 @@ afterEach(async () => {
   faults.renameCode = 'EIO';
   faults.beforeRenameFrom = '';
   faults.beforeRename = () => {};
+  faults.busyFile = '';
   faults.calls.cp.length = 0;
   faults.calls.rename.length = 0;
   await rm(home, { recursive: true, force: true });
@@ -427,6 +438,22 @@ describe('runRestore', () => {
     expect(merged).toContain('Lives in Utrecht.');
   });
 
+  it('leaves a day of memories it cannot read as it is, and says it was not restored', async () => {
+    await store.appendMemory('user', 'user', 'Lives in Utrecht.', 'fact');
+    const file = await makeBackup();
+    const day = (await store.listMemoryDays('user', 'user'))[0]!;
+    const live = join(home, 'memories', 'daily', `${day}.md`);
+    await writeFile(live, '\n## 09:00 [pref]\n\nCycles to work.\n');
+
+    const review = await scanRestore(deps(), file);
+    faults.busyFile = live;
+    const { job } = await restore(review, addAll(review));
+    faults.busyFile = '';
+
+    expect(await readFile(live, 'utf8')).toBe('\n## 09:00 [pref]\n\nCycles to work.\n');
+    expect(job.error).toContain(`${day}.md`);
+  });
+
   it('keeps the live version of a changed document and saves the backup’s beside it', async () => {
     const mission = join(home, 'documents', 'mission.md');
     await writeFile(mission, 'AS BACKED UP');
@@ -588,6 +615,125 @@ describe('runRestore', () => {
 
     await cancelRestore(home, review.restoreId);
     expect(await readReview(home, review.restoreId)).toBeNull();
+  });
+});
+
+describe('added content', () => {
+  const catalogRef = (digit: string, publisherId = 'me') => ({
+    publisherId,
+    catalogId: 'roof-codes',
+    version: '1.0.0',
+    contentDigest: digit.repeat(64),
+    storageScope: 'user' as const,
+  });
+  const put = async (path: string, text: string) => {
+    await mkdir(join(home, path, '..'), { recursive: true });
+    await writeFile(join(home, path), text);
+  };
+  const text = (path: string) => readFile(join(home, path), 'utf8');
+
+  async function installApp(typeId: string): Promise<void> {
+    const catalog = new CatalogService();
+    const { buffer } = await packGezapp({ catalog }, { typeId });
+    await importGezapp({ home, catalog }, buffer, { confirm: true });
+  }
+
+  it('comes back on an empty install, apps and catalogs listed as before', async () => {
+    await put('scripts/tally.ts', 'SCRIPT');
+    await put('craftbook-templates/ro/roof-check/manifest.json', 'CRAFTBOOK');
+    await put('project-types/fi/field-visit/versions/1.0.0/manifest.json', 'TYPE');
+    await installApp('just-chat');
+    const [app] = await listGezapps(home);
+    const ref = catalogRef('a');
+    new KnowledgeRegistry(home).upsert(ref, { enabled: false, source: 'file' });
+    const dir = knowledgeCatalogVersionDir(home, 'me', 'roof-codes', '1.0.0', ref.contentDigest);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'manifest.json'), 'CATALOG');
+    const file = await makeBackup();
+
+    for (const folder of [
+      'scripts',
+      'craftbook-templates',
+      'project-types',
+      'ai-apps',
+      'knowledge',
+    ])
+      await rm(join(home, folder), { recursive: true, force: true });
+    const review = await scanRestore(deps(), file);
+    const content = review.items.filter((i) => i.kind === 'content-folder');
+    expect(content).toHaveLength(5);
+    const { job } = await restore(review, addAll({ ...review, items: content }));
+
+    expect(job).toMatchObject({ status: 'done', restartRequired: true });
+    expect(await text('scripts/tally.ts')).toBe('SCRIPT');
+    expect(await text('craftbook-templates/ro/roof-check/manifest.json')).toBe('CRAFTBOOK');
+    expect(await text('project-types/fi/field-visit/versions/1.0.0/manifest.json')).toBe('TYPE');
+    expect(await listGezapps(home)).toEqual([app]);
+    expect(await readFile(join(dir, 'manifest.json'), 'utf8')).toBe('CATALOG');
+    expect(new KnowledgeRegistry(home).find('me', 'roof-codes')).toMatchObject({
+      ref,
+      enabled: false,
+      source: 'file',
+    });
+  });
+
+  it('keeps what is here under the same name and adds only what is missing', async () => {
+    await put('scripts/tally.ts', 'OLD');
+    await put('scripts/extra.ts', 'EXTRA');
+    await put('craftbook-templates/ro/roof-check/manifest.json', 'OLD');
+    await installApp('just-chat');
+    const old = catalogRef('a');
+    new KnowledgeRegistry(home).upsert(old, { source: 'file' });
+    const dir = knowledgeCatalogVersionDir(home, 'me', 'roof-codes', '1.0.0', old.contentDigest);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'manifest.json'), 'CATALOG');
+    const file = await makeBackup();
+
+    await put('scripts/tally.ts', 'NEW');
+    await rm(join(home, 'scripts', 'extra.ts'));
+    await put('craftbook-templates/ro/roof-check/manifest.json', 'NEW');
+    await rm(join(home, 'ai-apps'), { recursive: true });
+    await installApp('language-trainer');
+    const registry = new KnowledgeRegistry(home);
+    registry.remove('me', 'roof-codes');
+    registry.upsert(catalogRef('b', 'someone-else'), { source: 'url' });
+
+    const review = await scanRestore(deps(), file);
+    expect(review.warnings.join(' ')).toMatch(/the one here is kept/);
+    const content = review.items.filter((i) => i.kind === 'content-folder');
+    const { job } = await restore(review, addAll({ ...review, items: content }));
+
+    expect(job.status).toBe('done');
+    expect(await text('scripts/tally.ts')).toBe('NEW');
+    expect(await text('scripts/extra.ts')).toBe('EXTRA');
+    expect(await text('craftbook-templates/ro/roof-check/manifest.json')).toBe('NEW');
+    expect((await listGezapps(home)).map((app) => app.entry.appId)).toEqual([
+      'just-chat',
+      'language-trainer',
+    ]);
+    expect(registry.read().catalogs.map((entry) => entry.ref.publisherId)).toEqual([
+      'someone-else',
+    ]);
+  });
+
+  it('refuses an app whose files were changed in the backup, and says so', async () => {
+    await put('scripts/tally.ts', 'SCRIPT');
+    await installApp('just-chat');
+    const [app] = await listGezapps(home);
+    const items = aiAppItemsDir(home, app!.entry.appId, app!.entry.version);
+    const identity = join(items, 'project-types', 'ju', 'just-chat', 'manifest.json');
+    await writeFile(identity, `${await readFile(identity, 'utf8')}\n`);
+    const file = await makeBackup();
+    await rm(join(home, 'ai-apps'), { recursive: true });
+    await rm(join(home, 'scripts'), { recursive: true });
+
+    const review = await scanRestore(deps(), file);
+    const content = review.items.filter((i) => i.kind === 'content-folder');
+    const { job } = await restore(review, addAll({ ...review, items: content }));
+
+    expect(job.error).toContain('AI app just-chat');
+    expect(await listGezapps(home)).toEqual([]);
+    expect(await text('scripts/tally.ts')).toBe('SCRIPT');
   });
 });
 

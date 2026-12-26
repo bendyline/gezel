@@ -15,9 +15,9 @@
  * stays standalone for vendoring into sandbox scratch dirs.
  *
  * Persistence rules:
- * - A failed read is treated as "no store yet" (the structural interface
- *   can't distinguish missing from unreadable; `gezel.fs.read` throws on
- *   both). The file is created lazily on the first write.
+ * - A missing file means "no store yet"; it is created lazily on the first
+ *   write. Any other failed read throws, a refused permission included,
+ *   because the next write would replace a store that is still there.
  * - Corrupt JSON or an unknown `version` throws — user data is never
  *   silently reset.
  * - Files are written pretty-printed with a trailing newline so they stay
@@ -30,7 +30,11 @@
  */
 
 export interface StoreFs {
-  /** Read a file's text content. Expected to throw when the file is absent. */
+  /**
+   * Read a file's text content. When the file is absent, throw an error with
+   * `code: 'ENOENT'` or a message that says it was "not found", as
+   * `gezel.fs` and `gezel.artifacts` do. Any other error is passed on.
+   */
   read(path: string): Promise<string>;
   write(path: string, content: string): Promise<void>;
 }
@@ -60,6 +64,13 @@ function parseStoreFile<T extends { version: number }>(path: string, raw: string
   return parsed as T;
 }
 
+function saysMissing(err: unknown): boolean {
+  if ((err as { code?: unknown } | null)?.code === 'ENOENT') return true;
+  return /\bENOENT\b|\bnot found\b|\bno such file\b|\bdoes not exist\b/i.test(
+    err instanceof Error ? err.message : String(err),
+  );
+}
+
 async function loadStoreFile<T extends { version: number }>(
   fs: StoreFs,
   path: string,
@@ -67,8 +78,9 @@ async function loadStoreFile<T extends { version: number }>(
   let raw: string;
   try {
     raw = await fs.read(path);
-  } catch {
-    return null;
+  } catch (err) {
+    if (saysMissing(err)) return null;
+    throw err;
   }
   return parseStoreFile<T>(path, raw);
 }

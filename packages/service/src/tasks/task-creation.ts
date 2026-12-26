@@ -17,6 +17,7 @@ import type { PageLibraryManager } from '@bendyline/gezel-inference/internal/pag
 import type { ChatEventBus } from '../chat/events.js';
 import type { ChatManager } from '../chat/manager.js';
 import type { RoutedModelDecision } from '../chat/model-routing.js';
+import { askAboutPlanTools } from '../craftbook/plan-approvals.js';
 import type { Store } from '../fs/store.js';
 import { resolveDefaultProviderName } from '../providers/default-provider.js';
 import { ensureCommandApprovalQuestions } from '../workspace/scripts.js';
@@ -424,6 +425,11 @@ export async function wireTaskCreation({
         log.warn(`[tasks] kickoff command approvals for ${task.ref} failed: ${String(err)}`);
       });
     }
+    // A plan from the project folder may ask to use tools without asking.
+    // The run goes on meanwhile; those tools ask until the person says yes.
+    await askAboutPlanTools({ store, catalog, chatEvents }, projectId, sources).catch((err) => {
+      log.warn(`[tasks] tool approvals for the plan of ${task.ref} failed: ${String(err)}`);
+    });
     for (const src of sources) {
       // Local craftbooks (editor-authored) carry their scripts on disk —
       // copy from the local template dir rather than the bundled catalog.

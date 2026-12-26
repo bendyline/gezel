@@ -395,6 +395,30 @@ describe('portable ordinary task lifecycle', () => {
     await reopened.finishTaskRun(task.ref, retry.runId);
     expect((await reopened.getTask(task.ref))?.status).toBe('active');
   });
+  it('opens and settles the other tasks when one task is damaged', async () => {
+    const { files, store, options } = fixture();
+    await store.ensureLayout();
+    const misnamed = await store.createTask('default', input);
+    const tornRun = await store.createTask('default', input);
+    const interrupted = await store.createTask('default', input);
+    const at = (task: { num: number }) => `projects/default/tasks/${task.num}`;
+    files.entries.set(
+      `${at(misnamed)}/task.json`,
+      files.entries.get(`${at(interrupted)}/task.json`)!,
+    );
+    files.entries.set(`${at(tornRun)}/execution.json`, encodeText('{"state":"run'));
+    files.entries.set(`${at(tornRun)}/lifecycle.json`, encodeText('{"hooks":['));
+    await store.beginTaskRun(interrupted.ref);
+
+    const reopened = new PortableStore(options);
+    expect((await reopened.recoverTasks()).map((task) => task.ref)).toEqual([interrupted.ref]);
+    expect((await reopened.listTasks()).map((task) => task.ref).sort()).toEqual([
+      tornRun.ref,
+      interrupted.ref,
+    ]);
+    // The damaged task keeps its number: a new one must not land in its folder.
+    expect((await reopened.createTask('default', input)).num).toBe(interrupted.num + 1);
+  });
   it('returns before foreground execution completes and records a failed attempt without rerunning it', async () => {
     const { store } = fixture();
     await store.ensureLayout();

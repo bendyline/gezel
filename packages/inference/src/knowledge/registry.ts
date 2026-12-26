@@ -17,12 +17,23 @@ import type {
 } from '@bendyline/gezel';
 import { KnowledgeUserRegistrySchema, createLogger } from '@bendyline/gezel';
 import { knowledgeRegistryFile } from '@bendyline/gezel/paths';
+import { HttpStatusError } from '@bendyline/gezel/runtime';
 
 const log = createLogger('knowledge');
 
 export type KnowledgeRegistryEntry = KnowledgeUserRegistry['catalogs'][number];
 
 const EMPTY: KnowledgeUserRegistry = { version: 1, catalogs: [] };
+
+function unopened(cause: unknown): HttpStatusError {
+  log.warn(
+    `knowledge registry could not be opened: ${cause instanceof Error ? cause.message : String(cause)}`,
+  );
+  return new HttpStatusError(
+    'Gezel could not open its list of installed knowledge catalogs, so it was left as it is. Another program may be using it. Try again in a moment.',
+    423,
+  );
+}
 
 export class KnowledgeRegistry {
   private readonly file: string;
@@ -31,12 +42,18 @@ export class KnowledgeRegistry {
     this.file = knowledgeRegistryFile(home);
   }
 
+  /**
+   * Empty only when there is no registry yet. One that is there and would not
+   * open throws: every change writes the whole registry back, so an empty
+   * answer here would remove every catalog the person installed.
+   */
   read(): KnowledgeUserRegistry {
     let raw: string;
     try {
       raw = readFileSync(this.file, 'utf8');
-    } catch {
-      return structuredClone(EMPTY);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return structuredClone(EMPTY);
+      throw unopened(err);
     }
     try {
       return KnowledgeUserRegistrySchema.parse(JSON.parse(raw));
@@ -49,8 +66,9 @@ export class KnowledgeRegistry {
       );
       try {
         renameSync(this.file, `${this.file}.corrupt-${Date.now()}`);
-      } catch {
-        /* leave it in place */
+      } catch (moveError) {
+        // Still the only copy, and the next change would write over it.
+        throw unopened(moveError);
       }
       return structuredClone(EMPTY);
     }
@@ -125,8 +143,22 @@ export class KnowledgeRegistry {
     return true;
   }
 
-  /** Quarantine: disable with a reason the UI/CLI can show verbatim. */
+  /**
+   * Quarantine: disable with a reason the UI/CLI can show verbatim. Never
+   * throws, because it records a failure that is already being handled.
+   */
   quarantine(publisherId: string, catalogId: string, reason: string): boolean {
+    try {
+      return this.recordQuarantine(publisherId, catalogId, reason);
+    } catch (err) {
+      log.warn(
+        `could not record that ${catalogId} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return false;
+    }
+  }
+
+  private recordQuarantine(publisherId: string, catalogId: string, reason: string): boolean {
     const registry = this.read();
     const entry = registry.catalogs.find(
       (c) => c.ref.publisherId === publisherId && c.ref.catalogId === catalogId,

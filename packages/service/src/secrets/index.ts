@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { createLogger } from '@bendyline/gezel';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
 import {
+  type OwnedSecretStore,
   SecretBackendUnavailableError,
-  type SecretStore,
   SecretStoreCorruptError,
   deviceIdentityScope,
 } from '@bendyline/gezel-inference/internal/secrets/types';
@@ -29,7 +29,7 @@ export interface OpenSecretStoreOptions {
 export async function openSecretStore(
   home: string,
   opts: OpenSecretStoreOptions = {},
-): Promise<SecretStore> {
+): Promise<OwnedSecretStore> {
   const identityScope = deviceIdentityScope(home);
   const keyringProbe = opts.keyringProbe ?? probeKeyringAvailable;
   const markerPath = join(home, 'secrets.backend');

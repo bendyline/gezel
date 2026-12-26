@@ -8,6 +8,7 @@
  */
 
 import {
+  type CraftbookContract,
   type StepPatch,
   type Task,
   type TaskCraftbookStep,
@@ -25,6 +26,8 @@ interface Recipe {
    * leaves them alone, null when it drops them all.
    */
   scripts?: Record<string, string> | null;
+  /** The book's contract after the change; absent when the change leaves it alone. */
+  contract?: CraftbookContract;
 }
 
 /** The checks a step's work is held to. A session may add one, never change or drop it. */
@@ -130,6 +133,9 @@ export function sessionRecipeRefusal(task: Task, next: Recipe): string | null {
         return `"${step.name}" keeps the checks it started with (its ${field}); a gezel can give checks to a step that has none, but cannot change or remove one. ${REST_OF_CHANGE}`;
       }
     }
+  }
+  if (current.contract && next.contract && stable(next.contract) !== stable(current.contract)) {
+    return `a started task keeps the contract it started with; a gezel cannot change it. ${REST_OF_CHANGE}`;
   }
   const script = gateScriptChange(task, next);
   if (script) {

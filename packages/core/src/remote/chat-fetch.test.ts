@@ -158,6 +158,21 @@ describe('remoteChatFetch', () => {
     expect(text).toContain(': keepalive');
   });
 
+  it('says a reply was cut off at the length limit', async () => {
+    const upstream = (async () =>
+      sse(
+        frame({ type: 'delta', text: 'Once upon a' }),
+        frame({ type: 'done', cutOff: true }),
+      )) as unknown as typeof fetch;
+    const text = await readAll(
+      await chatFetch(upstream)('x://h/v1/chat/completions', {
+        method: 'POST',
+        body: chatBody([{ role: 'user', content: 'Tell a story' }]),
+      }),
+    );
+    expect(text).toContain('"finish_reason":"length"');
+  });
+
   it('hands tool calls back for the local loop to run', async () => {
     const upstream = (async () =>
       sse(

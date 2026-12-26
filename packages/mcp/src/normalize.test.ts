@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeMarkdown } from './normalize.js';
+import { normalizeDocumentText, normalizeMarkdown } from './normalize.js';
 
 describe('normalizeMarkdown', () => {
   it('collapses intra-paragraph line breaks to spaces', () => {
@@ -45,7 +45,34 @@ describe('normalizeMarkdown', () => {
     expect(normalizeMarkdown(input)).toBe('> quoted\n> line\n\n---\n\nAfter');
   });
 
+  it('starts a new line at a list item or heading that ends in two spaces', () => {
+    expect(normalizeMarkdown('- First\n- Second  \n- Third')).toBe('- First\n- Second  \n- Third');
+    expect(normalizeMarkdown('Some text\n## Heading  \nMore')).toBe('Some text\n## Heading\nMore');
+  });
+
+  it('keeps a hard break after a joined line', () => {
+    expect(normalizeMarkdown('one\ntwo  \nthree\nfour')).toBe('one two  \nthree four');
+  });
+
+  it('keeps YAML frontmatter as written', () => {
+    const frontmatter = '---\ntitle: Plan\nauthor: Ada\ntags:\n  - a\n  - b\n---\n';
+    expect(normalizeMarkdown(`${frontmatter}\nOne\ntwo`)).toBe(`${frontmatter}\nOne two`);
+  });
+
+  it('still joins prose between two horizontal rules', () => {
+    expect(normalizeMarkdown('---\nOne\ntwo\n---\nAfter')).toBe('---\nOne two\n---\nAfter');
+  });
+
   it('is a no-op on empty input', () => {
     expect(normalizeMarkdown('')).toBe('');
+  });
+});
+
+describe('normalizeDocumentText', () => {
+  it('reflows Markdown and leaves every other format as written', () => {
+    const rows = 'item,price\nbread,3\nmilk,2';
+    expect(normalizeDocumentText('rates.csv', rows)).toBe(rows);
+    expect(normalizeDocumentText('config.yaml', 'a: 1\nb: 2')).toBe('a: 1\nb: 2');
+    expect(normalizeDocumentText('notes/Plan.MD', 'One\ntwo')).toBe('One two');
   });
 });

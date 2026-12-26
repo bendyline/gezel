@@ -3900,10 +3900,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // failure reads "ruminated N chars off-channel" rather than the
         // old misleading "0 chars / context full" guess.
         let postReasoningReasoningChars = 0;
-        // Last KV-cache size (tokens) the liveness probe observed for the
-        // current 30s window. The engine grows its cache by one token per
-        // decode step, so a rising count means it's actively generating.
-        let lastDecodeProgressTokens: number | null = null;
+        // Last KV-cache size (tokens) the liveness probe observed per engine
+        // slot for the current 30s window. The engine grows a slot's cache by
+        // one token per decode step, so a rising count means it's actively
+        // generating.
+        let lastDecodeProgress: Map<unknown, number> | null = null;
         // KV-cache liveness probe. `peg-gemma4` (and any format that parses
         // the model's NATIVE tool-call tokens server-side) BUFFERS a tool
         // call instead of streaming its arguments — llama-server emits no
@@ -3916,7 +3917,11 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // it is, the model is alive and mid-tool-call — re-arm instead of
         // aborting. Best-effort: a null probe (no /slots, parse failure)
         // falls through to the original abort so a real wedge never hangs.
-        const probeEngineDecodeProgress = async (): Promise<number | null> => {
+        //
+        // Slots are compared one by one, and only this turn's own when the
+        // request named it: the largest of them can be an idle conversation
+        // that hides this turn's growth.
+        const probeEngineDecodeProgress = async (): Promise<Map<unknown, number> | null> => {
           try {
             const r = await this.deps.fetchImpl(`${baseUrl}/slots`, {
               headers: { Accept: 'application/json' },
@@ -3924,16 +3929,21 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             if (!r.ok) return null;
             const slots: unknown = await r.json();
             if (!Array.isArray(slots)) return null;
-            let maxTokens = -1;
-            for (const s of slots) {
+            const tokens = new Map<unknown, number>();
+            for (const [index, slot] of slots.entries()) {
               // A slot's resident tokens, prompt plus everything decoded so
               // far. llama-server has no `n_cache_tokens`; reading that name
               // left this probe blind, so a buffered call that outlasted the
               // window was aborted as a wedge.
-              const n = (s as { n_prompt_tokens?: unknown }).n_prompt_tokens;
-              if (typeof n === 'number' && n > maxTokens) maxTokens = n;
+              const { id = index, n_prompt_tokens: n } = slot as {
+                id?: unknown;
+                n_prompt_tokens?: unknown;
+              };
+              if (typeof n === 'number') tokens.set(id, n);
             }
-            return maxTokens >= 0 ? maxTokens : null;
+            const own = tokens.get(body.id_slot);
+            if (own !== undefined) return new Map([[body.id_slot, own]]);
+            return tokens.size > 0 ? tokens : null;
           } catch {
             return null;
           }
@@ -3949,31 +3959,32 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             // it never spams /slots. If the probe fails the baseline stays
             // null and the first fire grants one extra window before any
             // abort.
-            lastDecodeProgressTokens = null;
-            void probeEngineDecodeProgress().then((n) => {
-              if (n !== null && lastDecodeProgressTokens === null) lastDecodeProgressTokens = n;
+            lastDecodeProgress = null;
+            void probeEngineDecodeProgress().then((tokens) => {
+              lastDecodeProgress ??= tokens;
             });
           }
           postReasoningActive = true;
           postReasoningTimer = setTimeout(() => {
             postReasoningTimer = null;
             void (async () => {
-              const tokensNow = await probeEngineDecodeProgress();
+              const progress = await probeEngineDecodeProgress();
               // Stale fire: while we awaited the probe, a delta re-armed a
               // fresh timer, the turn aborted, or cleanup ran. Drop it.
               if (!postReasoningActive || postReasoningTimer !== null || ctrl.signal.aborted) {
                 return;
               }
-              const baseline = lastDecodeProgressTokens;
-              const engineStillDecoding =
-                tokensNow !== null && (baseline === null || tokensNow > baseline);
-              if (engineStillDecoding) {
+              const baseline = lastDecodeProgress;
+              const grown = [...(progress ?? [])].find(
+                ([slot, tokens]) => tokens > (baseline?.get(slot) ?? -1),
+              );
+              if (progress && grown) {
                 if (baseline !== null) {
                   log.info(
-                    `[llama-cpp] post-reasoning watchdog: engine still decoding (KV cache ${baseline}→${tokensNow} tok) — buffered output, re-arming instead of aborting`,
+                    `[llama-cpp] post-reasoning watchdog: engine still decoding (KV cache ${baseline.get(grown[0]) ?? 0}→${grown[1]} tok) — buffered output, re-arming instead of aborting`,
                   );
                 }
-                lastDecodeProgressTokens = tokensNow;
+                lastDecodeProgress = progress;
                 armPostReasoningWatchdog();
                 return;
               }
@@ -4027,8 +4038,18 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
         // `notifyReasoningEnded()` (called from `onStdoutLine`) can
         // arm this watchdog. Cleared in `cleanupTurn` so a subsequent
         // tool-loop iteration installs its own fresh handle.
+        //
+        // The signal reaches every session on the engine, so one that arrives
+        // before this request has a response may be another turn's. It is held
+        // until then: this turn may still be queued or reading its prompt, and
+        // the pre-first-byte timer owns that wait.
+        let responseStarted = false;
+        let reasoningEndedEarly = false;
         this.activeTurnHandle = {
-          onReasoningEnded: armPostReasoningWatchdog,
+          onReasoningEnded: () => {
+            if (responseStarted) armPostReasoningWatchdog();
+            else reasoningEndedEarly = true;
+          },
         };
         // Throttle supervisor.markUsed() to once per minute. Without this,
         // a long single-turn generation (10+ min of token streaming) trips
@@ -4208,6 +4229,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             body: JSON.stringify(applyWireProfileBodyFilter(withWireMessages(body), this.wire)),
             signal: ctrl.signal,
           });
+          responseStarted = true;
+          if (reasoningEndedEarly) armPostReasoningWatchdog();
         } catch (err) {
           cleanupTurn();
           this.deps.markUsed();
@@ -5600,7 +5623,8 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             hermesSalvaged.length > 0 ||
             shellSalvaged.length > 0
               ? null
-              : findTruncatedJsonEnvelope(turnContent);
+              : findTruncatedJsonEnvelope(turnContent, knownToolNames);
+          const uncutContent = turnContent;
           if (gemmaNativeSalvaged.length > 0) {
             log.info(
               `[llama-cpp] salvaged ${gemmaNativeSalvaged.length} Gemma-native tool call(s): ` +
@@ -5758,7 +5782,7 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
           // other salvage path produced a call this iteration.
           if (toolCalls.length === 0) {
             const salvage = salvageWriteShapedTruncation(
-              turnContent,
+              envelopeTruncated ? uncutContent : turnContent,
               knownToolNames,
               `truncated-salvage-llama-cpp-${Date.now()}`,
             );
@@ -5782,11 +5806,9 @@ export class LlamaCppSession extends StreamingSessionBase implements LLMSession 
             }
           }
           if (envelopeTruncated && toolCalls.length === 0) {
-            log.info(
-              `[llama-cpp] truncated JSON-envelope tool call: ${envelopeTruncated.wanted ?? '<unknown>'}`,
-            );
+            log.info(`[llama-cpp] truncated JSON-envelope tool call: ${envelopeTruncated.wanted}`);
             this.emitWarning(
-              `The model's last tool call (\`${envelopeTruncated.wanted ?? 'unknown'}\`) was cut off mid-stream and was skipped. Try again — or raise the output token cap if this happens often.`,
+              `The model's last tool call (\`${envelopeTruncated.wanted}\`) was cut off mid-stream and was skipped. Try again — or raise the output token cap if this happens often.`,
             );
           } else if (toolCalls.length === 0) {
             // Prose-shaped truncation — `name(args` with no closing paren.

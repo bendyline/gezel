@@ -218,6 +218,11 @@ describe('runTurn', () => {
       content: 'Staged.',
       endTurn: { text: 'Proposed.' },
     });
+    const closing = (await run(() => ({
+      content: 'Staged.',
+      endTurn: { text: 'y'.repeat(2_500) },
+    }))) as { endTurn: { text: string } };
+    expect(closing.endTurn.text).toBe(`${'y'.repeat(1_999)}…`);
     expect(await run(() => undefined)).toEqual({ callId: 'c1', ok: true, content: '' });
     const long = (await run(() => 'x'.repeat(90_000))) as { content: string };
     expect(long.content.length).toBeLessThanOrEqual(80_000);

@@ -669,6 +669,16 @@ recursively visible relative JavaScript/TypeScript imports. Those paths and abbr
 digests are shown in the prompt. If any included file changes, the next invocation prompts
 again. The input list is not a complete runtime dependency graph; see §14.
 
+**A project folder's plans cannot approve their own tools.** A craftbook's
+`toolsets[].autoAllow` skips the per-call permission prompt. A plan in the person's own
+library may carry it, and a session may not add it there (`addedPreApprovalErrors`, the
+`/api/craftbooks` rules in `scope-guard.ts`). A plan under `<workspace>/.gezel/craftbooks/`
+is workspace content: a gezel can write one with its file tools, and a cloned repository can
+bring one. Its `autoAllow` is dropped at launch, copy and export until the person allows it on
+a `plan-tools-approval` card, which only `root`, `ui` and `cli` credentials may answer
+(`craftbook/plan-approvals.ts`). The decision is bound to the project, the plan id and the
+exact toolsets, and lives in the project's private folder, never in the workspace.
+
 **Package scripts have two switches of their own, ahead of the approval.**
 `allowPackageScriptExecution` gates running: `PACKAGE_SCRIPT_TOOLS` leave the surface
 (`role-tool-filter.ts`), and `runPackageScript` / `runNpx` (`workspace/scripts.ts`) refuse at
@@ -1157,6 +1167,7 @@ app):
 **Consent / approvals**
 - `packages/service/src/grants/manager.ts` — Connected-App consent.
 - `packages/service/src/workspace/command-approvals.ts` — content-hashed command approvals.
+- `packages/service/src/craftbook/plan-approvals.ts` — tools a project folder's plan may use unasked.
 
 ---
 
