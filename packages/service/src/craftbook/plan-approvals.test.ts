@@ -171,7 +171,9 @@ describe('asking the person', () => {
       allowWriteIn: false,
       intent: { kind: 'plan-tools-approval', craftbookId: 'report', toolsets: [github] },
     });
-    expect(card!.prompt).toContain('- `GitHub`');
+    expect(card!.prompt).toContain(
+      '- `GitHub`, but not for merging, pushing files or creating repositories\n',
+    );
     expect(card!.prompt).not.toContain('playwright');
     expect(published.mock.calls.map(([, event]) => event.type)).toEqual(['question_asked']);
   });

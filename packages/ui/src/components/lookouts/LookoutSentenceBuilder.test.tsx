@@ -84,6 +84,24 @@ describe('LookoutSentenceBuilder', () => {
     });
   });
 
+  it('offers only a local notification for social participation', async () => {
+    const onSave = vi.fn();
+    render(
+      <LookoutSentenceBuilder
+        choices={{ ...choices, cameras: [], social: [{ id: 'b', name: 'Bluesky' }] }}
+        onSave={onSave}
+        onCancel={() => {}}
+      />,
+    );
+    expect(screen.queryByText('Run a plan')).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Keep a lookout' }));
+    expect(onSave.mock.calls[0]?.[0]).toMatchObject({
+      source: { kind: 'social', bindingId: 'b' },
+      condition: { kind: 'opportunities' },
+      actions: [{ kind: 'notify' }],
+    });
+  });
+
   it('builds a pull request lookout that runs a plan, with its own daily limit', async () => {
     const onSave = vi.fn((_input: LookoutInput) => {});
     const user = userEvent.setup();

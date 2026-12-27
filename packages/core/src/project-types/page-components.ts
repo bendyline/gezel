@@ -90,10 +90,26 @@ window.installGezelComponents=function(api,transport){
     box.className='adder';actions.className='actions';results.className='results';pick.type=cancel.type='button';input.type='file';input.multiple=true;input.hidden=true;pick.disabled=true;cancel.hidden=progress.hidden=results.hidden=true;status.setAttribute('role','status');status.setAttribute('aria-live','polite');
     actions.append(pick,cancel,input);box.append(actions,description,status,progress,results);s.root.append(box);
     async function refresh(){
+      // Selection without importing originals. The page can inspect a File
+      // in memory, but receives no path or additional write capability.
+      if(typeof opts.onPreview==='function'){
+        writable=true;pick.disabled=!!controller;pick.textContent='Choose file';
+        input.multiple=false;input.accept=(opts.accept||[]).join(',');
+        description.textContent='Choose one file to preview. The original will not be saved.';
+        return;
+      }
       try{var targets=await api.data.importTargets(),t=targets.find(function(t){return t.id===opts.target;});if(destroyed)return;writable=!!(t&&t.writable);pick.disabled=!writable||!!controller;input.accept=t&&t.accept?t.accept.join(','):'';description.textContent=t?'Drop files here or use Add files. Destination: '+(t.path==='.'?'workspace folder':t.path)+(demo?' · Demo only — files stay in this tab.':' · Originals are kept; duplicate names get a number.'):'No import destination is configured.';status.textContent=writable?'':t&&t.reason||'This import destination is unavailable.';}catch(e){if(!destroyed){writable=false;pick.disabled=true;description.textContent='Add files';status.textContent=e.message||String(e);}}
     }
     async function add(files){
       if(!writable||controller||!files.length)return;
+      if(typeof opts.onPreview==='function'){
+        if(files.length!==1){status.textContent='Choose one file at a time.';return;}
+        controller=new AbortController();pick.disabled=true;status.textContent='Preparing preview…';
+        try{await opts.onPreview(files[0],controller.signal);if(!destroyed)status.textContent='';}
+        catch(e){if(!destroyed)status.textContent=e.message||String(e);}
+        finally{controller=null;if(!destroyed)pick.disabled=false;}
+        return;
+      }
       controller=new AbortController();var own=controller;pick.disabled=true;cancel.hidden=false;cancel.disabled=false;progress.hidden=false;progress.value=0;progress.max=files.length;results.replaceChildren();results.hidden=true;box.setAttribute('aria-busy','true');
       try{
         var outcome=await api.data.importFiles(files,{target:opts.target,signal:own.signal,onProgress:function(p){if(!destroyed){progress.value=p.completed;status.textContent='Adding '+p.name+' ('+p.completed+'/'+p.total+')';}}});

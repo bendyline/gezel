@@ -13,6 +13,7 @@ export const LookoutSubjectSchema = z.enum(LOOKOUT_SUBJECTS);
 export type LookoutSubject = z.infer<typeof LookoutSubjectSchema>;
 
 export const LookoutSourceSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('social'), bindingId: z.string().min(1) }),
   z.object({ kind: z.literal('camera'), bindingId: z.string().min(1) }),
   /** A website connection: its pages changing, appearing, or saying something new. */
   z.object({ kind: z.literal('website'), bindingId: z.string().min(1) }),
@@ -22,6 +23,7 @@ export const LookoutSourceSchema = z.discriminatedUnion('kind', [
 export type LookoutSource = z.infer<typeof LookoutSourceSchema>;
 
 export const LookoutConditionSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('opportunities') }),
   /** Anything moving. Needs no vision model. */
   z.object({ kind: z.literal('motion') }),
   /** One of a fixed set of things in view. */
@@ -80,6 +82,7 @@ export function lookoutConditionFitsSource(
   source: Pick<LookoutSource, 'kind'>,
   condition: Pick<LookoutCondition, 'kind'>,
 ): boolean {
+  if (source.kind === 'social') return condition.kind === 'opportunities';
   const fits: readonly string[] =
     source.kind === 'website'
       ? WEBSITE_LOOKOUT_CONDITIONS

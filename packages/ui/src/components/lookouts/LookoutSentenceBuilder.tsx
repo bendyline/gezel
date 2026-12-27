@@ -16,6 +16,7 @@ export interface LookoutChoices {
   websites: Array<{ id: string; name: string }>;
   /** Pull request connections a lookout can follow. */
   repos: Array<{ id: string; name: string }>;
+  social?: Array<{ id: string; name: string }>;
   mailAccounts: Array<{ id: string; name: string }>;
   gezels: Array<{ id: string; name: string }>;
   craftbooks: Array<{ id: string; name: string }>;
@@ -68,7 +69,7 @@ function watchForOf(condition: LookoutCondition | undefined): WatchFor {
 interface Draft {
   name: string;
   /** What the lookout follows: a camera, a website, or a pull requests connection. */
-  sourceKind: 'camera' | 'website' | 'repo';
+  sourceKind: 'camera' | 'website' | 'repo' | 'social';
   /** The binding id of that camera, website or connection. */
   cameraId: string;
   watchFor: WatchFor;
@@ -94,6 +95,7 @@ interface Draft {
 
 /** The connections of one kind a lookout can follow. */
 function sourcesOf(choices: LookoutChoices, kind: Draft['sourceKind']) {
+  if (kind === 'social') return choices.social ?? [];
   return kind === 'camera'
     ? choices.cameras
     : kind === 'website'
@@ -110,7 +112,13 @@ function draftFrom(lookout: Lookout | undefined, choices: LookoutChoices): Draft
   const c = lookout?.condition;
   const sourceKind: Draft['sourceKind'] =
     lookout?.source.kind ??
-    (choices.cameras.length > 0 ? 'camera' : choices.websites.length > 0 ? 'website' : 'repo');
+    (choices.cameras.length > 0
+      ? 'camera'
+      : choices.websites.length > 0
+        ? 'website'
+        : choices.repos.length || !choices.social?.length
+          ? 'repo'
+          : 'social');
   return {
     name: lookout?.name ?? '',
     sourceKind,
@@ -141,6 +149,7 @@ function draftFrom(lookout: Lookout | undefined, choices: LookoutChoices): Draft
 }
 
 function conditionOf(d: Draft): LookoutCondition {
+  if (d.sourceKind === 'social') return { kind: 'opportunities' };
   if (d.sourceKind === 'repo') {
     return {
       kind: 'pull-request',
@@ -162,6 +171,7 @@ function conditionOf(d: Draft): LookoutCondition {
 }
 
 function actionsOf(d: Draft): LookoutAction[] {
+  if (d.sourceKind === 'social') return [{ kind: 'notify' }];
   const out: LookoutAction[] = [];
   if (d.notify) out.push({ kind: 'notify' });
   if (d.sound) out.push({ kind: 'sound', clip: d.sound });
@@ -247,6 +257,7 @@ export function LookoutSentenceBuilder({
     ...choices.cameras.map((c) => ({ ...c, kind: 'camera' as const })),
     ...choices.websites.map((c) => ({ ...c, kind: 'website' as const })),
     ...choices.repos.map((c) => ({ ...c, kind: 'repo' as const })),
+    ...(choices.social ?? []).map((c) => ({ ...c, kind: 'social' as const })),
   ];
   const pickSource = (id: string) => {
     const kind = sources.find((x) => x.id === id)?.kind ?? 'camera';
@@ -269,28 +280,32 @@ export function LookoutSentenceBuilder({
       return setProblem('Say which words to watch for.');
     }
     if (actions.length === 0) return setProblem('Choose at least one thing to do.');
-    if (d.email && actions.every((a) => a.kind !== 'email')) {
+    if (d.sourceKind !== 'social' && d.email && actions.every((a) => a.kind !== 'email')) {
       return setProblem('Pick the mail account to send from.');
     }
-    if (d.email && !d.email.recipients.trim()) return setProblem('Who should the email go to?');
-    if (d.askGezel && !d.askGezel.instruction.trim()) {
+    if (d.sourceKind !== 'social' && d.email && !d.email.recipients.trim())
+      return setProblem('Who should the email go to?');
+    if (d.sourceKind !== 'social' && d.askGezel && !d.askGezel.instruction.trim()) {
       return setProblem('Say what they should do.');
     }
     const camera = choices.cameras.find((c) => c.id === d.cameraId)?.name ?? 'the camera';
     const site = choices.websites.find((c) => c.id === d.cameraId)?.name ?? 'the website';
     const pulls = choices.repos.find((c) => c.id === d.cameraId)?.name ?? 'the repository';
-    const fallbackName = website
-      ? d.pageWatch === 'text-appears'
-        ? `“${d.words.trim()}” on ${site}`
-        : `${PAGE_WATCH.find((w) => w.id === d.pageWatch)?.label} on ${site}`
-      : repo
-        ? `${PULL_WATCH.find((w) => w.id === d.pullWatch)?.label} in ${pulls}`
-        : d.watchFor === 'specific'
-          ? d.question
-              .trim()
-              .replace(/^is (there )?/i, '')
-              .replace(/\?$/, '')
-          : `${WATCH_FOR.find((w) => w.id === d.watchFor)?.label} in ${camera}`;
+    const fallbackName =
+      d.sourceKind === 'social'
+        ? 'Discussions to review'
+        : website
+          ? d.pageWatch === 'text-appears'
+            ? `“${d.words.trim()}” on ${site}`
+            : `${PAGE_WATCH.find((w) => w.id === d.pageWatch)?.label} on ${site}`
+          : repo
+            ? `${PULL_WATCH.find((w) => w.id === d.pullWatch)?.label} in ${pulls}`
+            : d.watchFor === 'specific'
+              ? d.question
+                  .trim()
+                  .replace(/^is (there )?/i, '')
+                  .replace(/\?$/, '')
+              : `${WATCH_FOR.find((w) => w.id === d.watchFor)?.label} in ${camera}`;
     setProblem('');
     onSave({
       name: (d.name.trim() || fallbackName).slice(0, 80),
@@ -328,7 +343,9 @@ export function LookoutSentenceBuilder({
         )}
         <span>{d.sourceKind === 'camera' ? 'sees' : 'has'}</span>
       </div>
-      {d.sourceKind === 'repo' ? (
+      {d.sourceKind === 'social' ? (
+        <p>new discussions to review, tell me here. Choose what to watch in Sources first.</p>
+      ) : d.sourceKind === 'repo' ? (
         <>
           <Tray
             label="Watch for"
@@ -418,190 +435,207 @@ export function LookoutSentenceBuilder({
         </>
       )}
 
-      <div className="lookout-builder-line">
-        <span>then</span>
-      </div>
-      <div className="lookout-builder-actions">
-        <label>
-          <input
-            type="checkbox"
-            checked={d.notify}
-            onChange={(e) => set('notify', e.target.checked)}
-          />{' '}
-          Tell me
-          <span className="muted small"> — a notification on this computer</span>
-        </label>
-        <div>
-          <label>
-            <input
-              type="checkbox"
-              checked={d.sound !== null}
-              onChange={(e) => set('sound', e.target.checked ? 'chime' : null)}
-            />{' '}
-            Play a sound
-          </label>
-          {d.sound ? (
-            <Tray label="Sound" value={d.sound} choices={CLIPS} onChange={(v) => set('sound', v)} />
-          ) : null}
-        </div>
-        <div>
-          <label>
-            <input
-              type="checkbox"
-              checked={d.speak !== null}
-              onChange={(e) => set('speak', e.target.checked ? '' : null)}
-            />{' '}
-            Say something out loud
-          </label>
-          {d.speak !== null ? (
-            <input
-              value={d.speak}
-              maxLength={200}
-              placeholder="Hey! Off the floor!"
-              aria-label="What to say"
-              onChange={(e) => set('speak', e.target.value)}
-            />
-          ) : null}
-        </div>
-        <label>
-          <input type="checkbox" checked={d.push} onChange={(e) => set('push', e.target.checked)} />{' '}
-          Send to my phone
-          <span className="muted small"> — through the phone channel in Settings</span>
-        </label>
-        {choices.mailAccounts.length > 0 ? (
-          <div>
+      {d.sourceKind !== 'social' && (
+        <>
+          <div className="lookout-builder-line">
+            <span>then</span>
+          </div>
+          <div className="lookout-builder-actions">
             <label>
               <input
                 type="checkbox"
-                checked={d.email !== null}
-                onChange={(e) =>
-                  set(
-                    'email',
-                    e.target.checked
-                      ? { bindingId: choices.mailAccounts[0]?.id ?? '', recipients: '' }
-                      : null,
-                  )
-                }
+                checked={d.notify}
+                onChange={(e) => set('notify', e.target.checked)}
               />{' '}
-              Email
-              <span className="muted small">
-                {' '}
-                — needs the Connected or Unrestricted security level
-              </span>
+              Tell me
+              <span className="muted small"> — a notification on this computer</span>
             </label>
-            {d.email ? (
-              <div className="lookout-builder-sub">
+            <div>
+              <label>
                 <input
-                  value={d.email.recipients}
-                  placeholder="me@example.com"
-                  aria-label="Send to"
-                  onChange={(e) => set('email', { ...d.email!, recipients: e.target.value })}
+                  type="checkbox"
+                  checked={d.sound !== null}
+                  onChange={(e) => set('sound', e.target.checked ? 'chime' : null)}
+                />{' '}
+                Play a sound
+              </label>
+              {d.sound ? (
+                <Tray
+                  label="Sound"
+                  value={d.sound}
+                  choices={CLIPS}
+                  onChange={(v) => set('sound', v)}
                 />
-                {choices.mailAccounts.length > 1 ? (
-                  <Select.Root
-                    value={d.email.bindingId}
-                    onValueChange={(v) => set('email', { ...d.email!, bindingId: v })}
-                  >
-                    <Select.Trigger className="lookout-builder-select" aria-label="Send from">
+              ) : null}
+            </div>
+            <div>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={d.speak !== null}
+                  onChange={(e) => set('speak', e.target.checked ? '' : null)}
+                />{' '}
+                Say something out loud
+              </label>
+              {d.speak !== null ? (
+                <input
+                  value={d.speak}
+                  maxLength={200}
+                  placeholder="Hey! Off the floor!"
+                  aria-label="What to say"
+                  onChange={(e) => set('speak', e.target.value)}
+                />
+              ) : null}
+            </div>
+            <label>
+              <input
+                type="checkbox"
+                checked={d.push}
+                onChange={(e) => set('push', e.target.checked)}
+              />{' '}
+              Send to my phone
+              <span className="muted small"> — through the phone channel in Settings</span>
+            </label>
+            {choices.mailAccounts.length > 0 ? (
+              <div>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={d.email !== null}
+                    onChange={(e) =>
+                      set(
+                        'email',
+                        e.target.checked
+                          ? { bindingId: choices.mailAccounts[0]?.id ?? '', recipients: '' }
+                          : null,
+                      )
+                    }
+                  />{' '}
+                  Email
+                  <span className="muted small">
+                    {' '}
+                    — needs the Connected or Unrestricted security level
+                  </span>
+                </label>
+                {d.email ? (
+                  <div className="lookout-builder-sub">
+                    <input
+                      value={d.email.recipients}
+                      placeholder="me@example.com"
+                      aria-label="Send to"
+                      onChange={(e) => set('email', { ...d.email!, recipients: e.target.value })}
+                    />
+                    {choices.mailAccounts.length > 1 ? (
+                      <Select.Root
+                        value={d.email.bindingId}
+                        onValueChange={(v) => set('email', { ...d.email!, bindingId: v })}
+                      >
+                        <Select.Trigger className="lookout-builder-select" aria-label="Send from">
+                          <Select.Value />
+                        </Select.Trigger>
+                        <Select.Content>
+                          {choices.mailAccounts.map((m) => (
+                            <Select.Item key={m.id} value={m.id}>
+                              {m.name}
+                            </Select.Item>
+                          ))}
+                        </Select.Content>
+                      </Select.Root>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            <div>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={d.askGezel !== null}
+                  onChange={(e) =>
+                    set('askGezel', e.target.checked ? { gezelId: '', instruction: '' } : null)
+                  }
+                />{' '}
+                Have Gezel follow up
+              </label>
+              {d.askGezel ? (
+                <div className="lookout-builder-sub">
+                  {choices.gezels.length > 0 ? (
+                    <Select.Root
+                      value={d.askGezel.gezelId || '__lead'}
+                      onValueChange={(v) =>
+                        set('askGezel', { ...d.askGezel!, gezelId: v === '__lead' ? '' : v })
+                      }
+                    >
+                      <Select.Trigger
+                        className="lookout-builder-select"
+                        aria-label="Which crew member"
+                      >
+                        <Select.Value />
+                      </Select.Trigger>
+                      <Select.Content>
+                        <Select.Item value="__lead">The project lead</Select.Item>
+                        {choices.gezels.map((g) => (
+                          <Select.Item key={g.id} value={g.id}>
+                            {g.name}
+                          </Select.Item>
+                        ))}
+                      </Select.Content>
+                    </Select.Root>
+                  ) : null}
+                  <textarea
+                    rows={2}
+                    value={d.askGezel.instruction}
+                    placeholder="Add it to the cat diary with the time, and tell me if it happens twice in a day."
+                    aria-label="What they should do"
+                    onChange={(e) =>
+                      set('askGezel', { ...d.askGezel!, instruction: e.target.value })
+                    }
+                  />
+                  {d.sourceKind === 'camera' ? (
+                    <span className="muted small">
+                      A cloud model cannot see the pictures unless the camera allows it.
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            {choices.craftbooks.length > 0 ? (
+              <div>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={d.craftbook !== null}
+                    onChange={(e) =>
+                      set('craftbook', e.target.checked ? (choices.craftbooks[0]?.id ?? '') : null)
+                    }
+                  />{' '}
+                  Run a plan
+                </label>
+                {d.craftbook !== null ? (
+                  <Select.Root value={d.craftbook} onValueChange={(v) => set('craftbook', v)}>
+                    <Select.Trigger className="lookout-builder-select" aria-label="Plan">
                       <Select.Value />
                     </Select.Trigger>
                     <Select.Content>
-                      {choices.mailAccounts.map((m) => (
-                        <Select.Item key={m.id} value={m.id}>
-                          {m.name}
+                      {choices.craftbooks.map((c) => (
+                        <Select.Item key={c.id} value={c.id}>
+                          {c.name}
                         </Select.Item>
                       ))}
                     </Select.Content>
                   </Select.Root>
                 ) : null}
+                {d.craftbook !== null && d.sourceKind === 'repo' ? (
+                  <span className="muted small">
+                    The plan is told which pull request, and runs one at a time. Commits pushed
+                    meanwhile are picked up in its next run.
+                  </span>
+                ) : null}
               </div>
             ) : null}
           </div>
-        ) : null}
-        <div>
-          <label>
-            <input
-              type="checkbox"
-              checked={d.askGezel !== null}
-              onChange={(e) =>
-                set('askGezel', e.target.checked ? { gezelId: '', instruction: '' } : null)
-              }
-            />{' '}
-            Have Gezel follow up
-          </label>
-          {d.askGezel ? (
-            <div className="lookout-builder-sub">
-              {choices.gezels.length > 0 ? (
-                <Select.Root
-                  value={d.askGezel.gezelId || '__lead'}
-                  onValueChange={(v) =>
-                    set('askGezel', { ...d.askGezel!, gezelId: v === '__lead' ? '' : v })
-                  }
-                >
-                  <Select.Trigger className="lookout-builder-select" aria-label="Which crew member">
-                    <Select.Value />
-                  </Select.Trigger>
-                  <Select.Content>
-                    <Select.Item value="__lead">The project lead</Select.Item>
-                    {choices.gezels.map((g) => (
-                      <Select.Item key={g.id} value={g.id}>
-                        {g.name}
-                      </Select.Item>
-                    ))}
-                  </Select.Content>
-                </Select.Root>
-              ) : null}
-              <textarea
-                rows={2}
-                value={d.askGezel.instruction}
-                placeholder="Add it to the cat diary with the time, and tell me if it happens twice in a day."
-                aria-label="What they should do"
-                onChange={(e) => set('askGezel', { ...d.askGezel!, instruction: e.target.value })}
-              />
-              {d.sourceKind === 'camera' ? (
-                <span className="muted small">
-                  A cloud model cannot see the pictures unless the camera allows it.
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-        {choices.craftbooks.length > 0 ? (
-          <div>
-            <label>
-              <input
-                type="checkbox"
-                checked={d.craftbook !== null}
-                onChange={(e) =>
-                  set('craftbook', e.target.checked ? (choices.craftbooks[0]?.id ?? '') : null)
-                }
-              />{' '}
-              Run a plan
-            </label>
-            {d.craftbook !== null ? (
-              <Select.Root value={d.craftbook} onValueChange={(v) => set('craftbook', v)}>
-                <Select.Trigger className="lookout-builder-select" aria-label="Plan">
-                  <Select.Value />
-                </Select.Trigger>
-                <Select.Content>
-                  {choices.craftbooks.map((c) => (
-                    <Select.Item key={c.id} value={c.id}>
-                      {c.name}
-                    </Select.Item>
-                  ))}
-                </Select.Content>
-              </Select.Root>
-            ) : null}
-            {d.craftbook !== null && d.sourceKind === 'repo' ? (
-              <span className="muted small">
-                The plan is told which pull request, and runs one at a time. Commits pushed
-                meanwhile are picked up in its next run.
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
+        </>
+      )}
       <details className="lookout-builder-limits">
         <summary>Name and limits</summary>
         <label>

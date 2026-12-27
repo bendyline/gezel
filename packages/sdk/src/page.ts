@@ -334,7 +334,10 @@ export interface GezelFileCardOptions {
   onActivate?: (file: GezelPageFile) => void | Promise<void>;
 }
 export interface GezelFileAdderOptions {
-  target: string;
+  /** Required for workspace imports. Ignored for an in-memory preview. */
+  target?: string;
+  accept?: string[];
+  onPreview?: (file: File, signal: AbortSignal) => void | Promise<void>;
   onAdded?: (files: GezelPageFile[]) => void | Promise<void>;
 }
 export interface GezelPageComponent<T> {

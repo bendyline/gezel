@@ -167,6 +167,69 @@ describe('createGezelLink', () => {
     expect(authorizeLocalMock).toHaveBeenCalledTimes(2);
   });
 
+  /** Gezel is closed, and a look finds that out only when the test says so. */
+  function gezelClosed() {
+    let tell = () => {};
+    authorizeLocalMock.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          tell = () => reject(new GezelSdkError('closed', { code: 'daemon_not_running' }));
+        }),
+    );
+    return () => tell();
+  }
+
+  it('looks again for whoever asked after a look began that finds nothing', async () => {
+    const findsNothing = gezelClosed();
+    saved.set('qualla', 'saved-token');
+    const gezel = link();
+    const early = gezel.resume();
+    gezelRunning();
+    const late = [gezel.resume(), gezel.resume()];
+    findsNothing();
+    expect(await early).toMatchObject({ status: 'away' });
+    const connected = { status: 'connected', version: '1.2.13' };
+    expect(await Promise.all(late)).toEqual([connected, connected]);
+    expect(gezel.state).toEqual(connected);
+    expect(authorizeLocalMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares a look that finds Gezel', async () => {
+    gezelRunning();
+    saved.set('qualla', 'saved-token');
+    const gezel = link();
+    const connected = { status: 'connected', version: '1.2.13' };
+    expect(await Promise.all([gezel.resume(), gezel.resume()])).toEqual([connected, connected]);
+    expect(authorizeLocalMock).toHaveBeenCalledTimes(1);
+    expect(requests).toEqual([]);
+  });
+
+  it('does not look again for a question that only wants the connection', async () => {
+    authorizeLocalMock.mockImplementation(refusing('daemon_not_running'));
+    const gezel = link({ retryAfterMs: 0 });
+    await gezel.resume();
+    const findsNothing = gezelClosed();
+    const looking = gezel.resume();
+    const asked = [gezel.current(), gezel.current()];
+    findsNothing();
+    await looking;
+    expect(await Promise.all(asked)).toEqual([null, null]);
+    expect(authorizeLocalMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['disconnect', 'close'] as const)('does not look again after a %s', async (end) => {
+    const findsNothing = gezelClosed();
+    saved.set('qualla', 'saved-token');
+    const gezel = link();
+    const early = gezel.resume();
+    const late = gezel.resume();
+    await gezel[end]();
+    gezelRunning();
+    findsNothing();
+    expect(await Promise.all([early, late])).toEqual([{ status: 'off' }, { status: 'off' }]);
+    expect(authorizeLocalMock).toHaveBeenCalledTimes(1);
+  });
+
   it('notices that Gezel was closed, and keeps the permission for later', async () => {
     gezelRunning();
     const gezel = link();
@@ -260,6 +323,16 @@ describe('createGezelLink', () => {
     expect(await gezel.resume()).toMatchObject({ status: 'connecting' });
     approve();
     await connecting;
+    expect(authorizeLocalMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('looks no more once it is closed', async () => {
+    authorizeLocalMock.mockImplementation(refusing('daemon_not_running'));
+    const gezel = link({ retryAfterMs: 0 });
+    await gezel.resume();
+    await gezel.close();
+    expect(await gezel.current()).toBeNull();
+    expect(await gezel.resume()).toMatchObject({ status: 'away' });
     expect(authorizeLocalMock).toHaveBeenCalledTimes(1);
   });
 

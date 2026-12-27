@@ -44,6 +44,7 @@ import {
   type LookoutDailyCeilings,
   LookoutInputSchema,
   LookoutSchema,
+  type SocialDigest,
   admitLookout,
   admitRepoLookout,
   admitWebsiteLookout,
@@ -69,6 +70,7 @@ import {
   resolveLookoutCeilings,
   resolveSecurityPolicy,
   sanitizeCameraText,
+  socialDigestCounter,
   withinActiveHours,
 } from '@bendyline/gezel';
 import { writeFileAtomic } from '@bendyline/gezel-inference/internal/fs/atomic';
@@ -303,6 +305,63 @@ export class LookoutManager implements CameraLookoutSink {
     const work = this.locks
       .run(event.projectId, () => this.handleWebsite(event))
       .catch((err) => log.warn('website lookout handling failed:', err));
+    this.pending.add(work);
+    void work.finally(() => this.pending.delete(work));
+  }
+
+  /** Only the count of newly admitted items crosses the private inbox boundary. */
+  acceptSocial(event: SocialDigest): void {
+    if (!Number.isSafeInteger(event.count) || event.count <= 0) return;
+    const work = this.locks
+      .run(event.projectId, async () => {
+        if (!this.loaded) await this.load();
+        const config = await this.opts.store.readConfig();
+        if (config.lookouts?.paused || !isTaskWorkAllowed(config)) return;
+        const project = await this.opts.store.getProject(event.projectId);
+        if (
+          !project ||
+          project.projectType?.id !== 'social-participation' ||
+          project.storageScope === 'machine-shared' ||
+          !projectAcceptsLiveWork(project) ||
+          !project.connectors?.some(
+            (b) =>
+              b.id === event.bindingId &&
+              !b.disabled &&
+              ['x-posts', 'bluesky-posts'].includes(b.type),
+          )
+        )
+          return;
+        const state = await this.readState(event.projectId);
+        const now = this.now();
+        for (const lookout of await this.lookoutsForEvent(event.projectId)) {
+          const counter = socialDigestCounter(lookout, state.counters[lookout.id], event, now);
+          if (!counter || !this.underDailyFiringCeiling(now, resolveLookoutCeilings(config)))
+            continue;
+          state.counters[lookout.id] = counter;
+          await this.fire(
+            lookout,
+            {
+              projectId: event.projectId,
+              bindingId: event.bindingId,
+              episodeId: event.passId,
+              cameraLabel: 'Social Participation',
+              keyframePaths: [],
+            },
+            undefined,
+            state,
+            {
+              test: false,
+              config,
+              project,
+              summary:
+                event.count === 1
+                  ? 'One discussion to review.'
+                  : `${event.count} discussions to review.`,
+            },
+          );
+        }
+      })
+      .catch((err) => log.warn('social lookout handling failed:', err));
     this.pending.add(work);
     void work.finally(() => this.pending.delete(work));
   }
@@ -1139,7 +1198,18 @@ export class LookoutManager implements CameraLookoutSink {
     const project = await this.opts.store.getProject(projectId);
     if (!project) throw new Error(`project not found: ${projectId}`);
     const bound = project.connectors?.find((b) => b.id === input.source.bindingId);
-    if (input.source.kind === 'website') {
+    if (input.source.kind === 'social') {
+      if (
+        project.projectType?.id !== 'social-participation' ||
+        project.storageScope === 'machine-shared' ||
+        !bound ||
+        !['x-posts', 'bluesky-posts'].includes(bound.type) ||
+        input.actions.length !== 1 ||
+        input.actions[0]?.kind !== 'notify' ||
+        input.condition.kind !== 'opportunities'
+      )
+        throw Error('Social lookouts only notify you about discussions in this project.');
+    } else if (input.source.kind === 'website') {
       if (!bound || bound.type !== 'website') {
         throw new Error('A website lookout follows a website connected to this project.');
       }

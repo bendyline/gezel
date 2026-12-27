@@ -380,6 +380,9 @@ export interface ConnectorBindingRef {
 
 /** What an adapter factory is handed to construct an adapter. */
 export interface AdapterDeps {
+  /** Real participation sync only. Checks, previews and write-back never discover. */
+  participation?: boolean;
+  onSocial?: (event: import('@bendyline/gezel').SocialDigest) => void;
   secrets: SecretStore;
   store: Store;
   /** Present for the `script` driver + script-normalize; injected at wire time. */

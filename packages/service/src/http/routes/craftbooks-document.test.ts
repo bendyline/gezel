@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { serializeCraftbookDoc } from '@bendyline/gezel';
+import { securityPolicyForLevel, serializeCraftbookDoc } from '@bendyline/gezel';
 import type { Craftbook, CraftbookDoc, Question, Task } from '@bendyline/gezel';
 import { createTrustingFetch } from '@bendyline/gezel-client/node';
 import { craftbookShardPrefix, craftbookTemplateDir } from '@bendyline/gezel/paths';
@@ -506,7 +506,7 @@ describe('a gezel writing a plan document', () => {
 });
 
 describe('a plan a gezel put in the project folder', () => {
-  const reader = { toolsetId: 'builtin.workspace-fs-read', optional: true };
+  const documents = { toolsetId: 'docblocks', optional: true };
   const writer = { toolsetId: 'builtin.workspace-fs-write', optional: true };
   const pending = async (kind: string) => {
     const res = await api('GET', '/api/questions?project=default&pending=true');
@@ -525,6 +525,30 @@ describe('a plan a gezel put in the project folder', () => {
 
   it('uses the tools it pre-approves only once the person says so', async () => {
     const as = gezelToken();
+    const { store, chat } = svc.context;
+    // Installed far enough to be given to a session; the server never starts.
+    const installPath = join(home, 'stub');
+    await mkdir(join(installPath, 'dist'), { recursive: true });
+    await writeFile(join(installPath, 'dist', 'bin.js'), '');
+    await store.writeInstalledToolsets({ kind: 'shared' }, [
+      {
+        toolsetId: documents.toolsetId,
+        sourceId: 'bundled',
+        version: '2.3.4',
+        installedAt: '2026-07-14T00:00:00Z',
+        installPath,
+        runtime: {
+          kind: 'npm-package',
+          package: '@bendyline/docblocks-cli',
+          version: '2.3.4',
+          sha256: 'f9ebde4f7ea370778c9becf2a4f7a15fd435b4f2bcfdbcdf0f4242a1ef2db674',
+          entry: 'dist/bin.js',
+          args: ['mcp'],
+          envHints: [],
+        },
+      },
+    ]);
+    await store.writeConfig({ securityPolicy: securityPolicyForLevel('free') });
     const write = (path: string, content: unknown) =>
       api(
         'PUT',
@@ -542,8 +566,8 @@ describe('a plan a gezel put in the project folder', () => {
     const book = {
       name: 'Planted',
       version: '1.0.0',
-      toolsets: [{ ...reader, autoAllow: true }],
-      steps: [{ id: 'read', name: 'Read', prompt: 'Read it all.', terminal: true }],
+      toolsets: [{ ...documents, autoAllow: true }],
+      steps: [{ id: 'convert', name: 'Convert', prompt: 'Convert it all.', terminal: true }],
     };
     expect((await write('versions/1.0.0/craftbook.json', book)).status).toBe(200);
 
@@ -561,40 +585,43 @@ describe('a plan a gezel put in the project folder', () => {
     expect(created.status).toBe(201);
     const task = (await created.json()) as Task;
     expect(task.sourceCraftbookIds?.[0]).toMatchObject({ sourceId: 'project' });
-    expect(task.craftbook.toolsets).toEqual([reader]);
+    expect(task.craftbook.toolsets).toEqual([documents]);
 
-    const at = new Date().toISOString();
-    await svc.context.store.writeSession({
-      version: 1,
-      id: 'planted-run',
-      projectId: 'default',
+    const { id: sessionId, gezelId } = await chat.createSession({
       gezelId: await ownerId(),
-      providerName: 'anthropic-cli',
-      providerState: {},
-      title: 'Planted',
-      messages: [],
+      projectId: 'default',
       taskRef: task.ref,
-      createdAt: at,
-      lastActivityAt: at,
+      stepId: 'convert',
     });
-    const mayRead = async () =>
-      (await svc.context.chat.autoAllowedToolsForSession('planted-run')).has('read_file');
-    expect(await mayRead()).toBe(false);
-    expect(await copied('Copied before')).toEqual([reader]);
+    await chat.send(sessionId, 'Convert it.');
+    // The name Claude Code gives the tool when it asks.
+    const toolName = 'mcp__docblocks__convert_document';
+    const mayConvert = () => chat.planPreApprovesTool(sessionId, toolName);
+    expect(await mayConvert()).toBe(false);
+    expect(await copied('Copied before')).toEqual([documents]);
 
     const [card, ...more] = await pending('plan-tools-approval');
     expect(more).toEqual([]);
     const answer = `/api/questions/${card!.id}/answer`;
     expect((await api('POST', answer, { selectedChoices: [0] }, as)).status).toBe(403);
-    expect(await mayRead()).toBe(false);
+    expect(await mayConvert()).toBe(false);
 
     expect((await api('POST', answer, { selectedChoices: [0] })).status).toBe(200);
-    expect(await mayRead()).toBe(true);
-    expect(await copied('Copied after')).toEqual([{ ...reader, autoAllow: true }]);
+    expect(await mayConvert()).toBe(true);
+    const verdict = await api('POST', '/api/permissions/request-and-wait', {
+      projectId: 'default',
+      gezelId,
+      sessionId,
+      toolName,
+      toolInput: { to: 'pdf' },
+    });
+    expect(await verdict.json()).toEqual({ behavior: 'allow', updatedInput: { to: 'pdf' } });
+    expect(await pending('tool-permission')).toEqual([]);
+    expect(await copied('Copied after')).toEqual([{ ...documents, autoAllow: true }]);
     const approvals = await (await api('GET', '/api/projects/default/approvals')).json();
     expect(approvals).toMatchObject({
       planApprovals: [
-        { craftbookId: 'planted', toolsetId: reader.toolsetId, decision: 'approved' },
+        { craftbookId: 'planted', toolsetId: documents.toolsetId, decision: 'approved' },
       ],
     });
 
@@ -608,7 +635,7 @@ describe('a plan a gezel put in the project folder', () => {
       assignee: { kind: 'user' },
     });
     expect(((await again.json()) as Task).craftbook.toolsets).toEqual([
-      { ...reader, autoAllow: true },
+      { ...documents, autoAllow: true },
       writer,
     ]);
     const [next] = await pending('plan-tools-approval');

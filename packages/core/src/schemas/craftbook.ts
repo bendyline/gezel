@@ -801,7 +801,9 @@ export const CraftbookToolsetNeedSchema = z.object({
    * When true, pre-authorize every tool this toolset exposes for the
    * duration the craftbook is active — both via a synthesized PreToolUse
    * allow-hook (in-process providers) and the Claude-CLI permission
-   * broker. Off by default; opt in for unattended/scheduled craftbooks.
+   * broker. A few tools are never covered (`NEVER_PRE_APPROVED` in the service's
+   * `craftbook/auto-allow.ts`). Off by default; opt in for
+   * unattended/scheduled craftbooks.
    */
   autoAllow: z.boolean().optional(),
   /** Human-readable rationale shown in the launcher ("pull camera frames"). */

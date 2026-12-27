@@ -71,6 +71,69 @@ for (const app of catalogPages()) {
         ).toBe(true);
       }
     }
+    if (app.id === 'social-participation') {
+      const crew = (await api.getProject(project.id)).voormanGezelId;
+      expect(crew).toBeTruthy();
+      const dialog = frame.getByRole('dialog');
+      const key = (name: string) => frame.getByRole('button', { name, exact: true });
+      await key('Set up profile').click();
+      await dialog.getByLabel('What do you want to contribute?').fill('Share field experience');
+      await dialog.getByLabel('Topics or phrases', { exact: false }).fill('Maps');
+      await dialog.getByLabel('What have you tried yourself?').fill('Reading a canal plan');
+      await key('Save profile').click();
+      await expect(frame.locator('#summary')).toHaveText('Share field experience');
+      await key('Add a discussion').click();
+      await dialog.getByLabel('Discussion title').fill('A lost canal');
+      await dialog.getByLabel('Original HTTPS link').fill('https://example.org/canal');
+      await dialog.getByLabel('Why does it matter?').fill('Local history');
+      await dialog.getByLabel('What could you add?').fill('Explain a bend on a map');
+      await key('Add discussion').click();
+      await key('Save').click();
+      await key('Save changes').click();
+      await frame.getByRole('tab', { name: 'Opportunities' }).click();
+      await key('Mark contributed').click();
+      await dialog.getByRole('checkbox').check();
+      await dialog.getByLabel('Your note or contribution').fill('Shared a map reference');
+      await key('Confirm contribution').click();
+      await frame.getByRole('tab', { name: 'People' }).click();
+      await key('Add a person').click();
+      await dialog.getByLabel('Name', { exact: true }).fill('Sam');
+      await key('Save person').click();
+      await expect(frame.locator('#people')).toContainText('Sam');
+      await frame.getByRole('tab', { name: 'Sources' }).click();
+      await frame.locator('gezel-file-adder input').setInputFiles({
+        name: 'Connections.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from(
+          'First Name,Last Name,URL,Connected On\nJo,West,https://www.linkedin.com/in/fixture,1 Jan 2026',
+        ),
+      });
+      await dialog.getByRole('checkbox').check();
+      await key('Import selected').click();
+      await expect(frame.locator('#sources')).toContainText('1 added');
+      await api.applyProjectType(project.id, {
+        typeId: app.id,
+        version: manifest.version,
+        seedPolicy: 'preserve',
+      });
+      expect((await api.getProject(project.id)).voormanGezelId).toBe(crew);
+      await page.reload();
+      await expect(frame.locator('#summary')).toHaveText('Share field experience');
+      await frame.getByRole('tab', { name: 'Activity' }).click();
+      await expect(frame.locator('#activity')).toContainText('Shared a map reference');
+      await frame.getByRole('tab', { name: 'Sources' }).click();
+      await expect(frame.locator('#sources')).toContainText('1 added');
+      await api.updateProject(project.id, { managedWorkspaceWritePolicy: 'deny' });
+      await frame.getByRole('tab', { name: 'Home' }).click();
+      await key('Edit profile').click();
+      await dialog.getByLabel('What do you want to contribute?').fill('Keep this draft');
+      await key('Save profile').click();
+      await expect(dialog.getByRole('alert')).toContainText('Could not save');
+      await expect(dialog.getByLabel('What do you want to contribute?')).toHaveValue(
+        'Keep this draft',
+      );
+      await key('Cancel').click();
+    }
     const { saved, unsaved } = await exerciseAppActions(
       frame,
       ({ type, name }) =>

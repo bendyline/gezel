@@ -3307,7 +3307,10 @@ export function ProjectsView({ forceProjectId, compact = false }: ProjectsViewPr
                       {/* Its own section: shown only once there is something to follow. */}
                       {runtimeCapabilities().connections && (
                         <ProjectPaneBoundary>
-                          <ProjectLookoutsSection projectId={selected.id} />
+                          <ProjectLookoutsSection
+                            projectId={selected.id}
+                            participation={selected.projectType?.id === 'social-participation'}
+                          />
                         </ProjectPaneBoundary>
                       )}
                       {showsCodeTools && (

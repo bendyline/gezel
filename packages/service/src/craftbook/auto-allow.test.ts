@@ -1,10 +1,11 @@
 import type { CraftbookToolsetNeed } from '@bendyline/gezel';
-import type { CatalogService } from '@bendyline/gezel-catalog';
+import { CatalogService } from '@bendyline/gezel-catalog';
 import { describe, expect, it, vi } from 'vitest';
 import {
   addedPreApprovalErrors,
   autoAllowedToolsForToolsets,
   buildAutoAllowHook,
+  preApprovesServerTool,
 } from './auto-allow.js';
 
 /** Minimal fake catalog: maps toolset id → tool names. */
@@ -47,6 +48,81 @@ describe('autoAllowedToolsForToolsets', () => {
       { toolsetId: 'ghost', autoAllow: true },
     ]);
     expect(set.size).toBe(0);
+  });
+
+  // Read from the shipped catalog: a tool added there fails this until someone
+  // decides whether a plan may pre-approve it.
+  it('leaves out the GitHub tools that merge, push files or create repositories', async () => {
+    const set = await autoAllowedToolsForToolsets(new CatalogService(), [
+      { toolsetId: 'github', autoAllow: true },
+    ]);
+    expect([...set].sort()).toEqual([
+      'add_issue_comment',
+      'create_branch',
+      'create_issue',
+      'create_pull_request',
+      'create_pull_request_review',
+      'get_file_contents',
+      'get_issue',
+      'get_pull_request',
+      'get_pull_request_comments',
+      'get_pull_request_files',
+      'get_pull_request_reviews',
+      'get_pull_request_status',
+      'list_commits',
+      'list_issues',
+      'list_pull_requests',
+      'search_code',
+      'search_issues',
+      'search_repositories',
+      'search_users',
+      'update_issue',
+    ]);
+  });
+});
+
+describe('preApprovesServerTool', () => {
+  const catalog = fakeCatalog({
+    github: ['get_issue', 'x__get_issue'],
+    'com.example.crm': ['list.people'],
+  });
+  const plan: CraftbookToolsetNeed[] = [
+    { toolsetId: 'github', autoAllow: true },
+    { toolsetId: 'com.example.crm', autoAllow: true },
+  ];
+  const github = { id: 'github', toolsetId: 'github' };
+  const covers = (toolName: string, servers = [github], toolsets = plan) =>
+    preApprovesServerTool(catalog, toolsets, servers, toolName);
+
+  it('covers a pre-approved tool by the full name Claude Code gives it', async () => {
+    expect(await covers('mcp__github__get_issue')).toBe(true);
+    expect(await covers('mcp__github__delete_repository')).toBe(false);
+    expect(await covers('mcp__github__get_issue', [github], [{ toolsetId: 'github' }])).toBe(false);
+  });
+
+  it('spells ids and tools the way Claude Code does', async () => {
+    const crm = { id: 'com.example.crm', toolsetId: 'com.example.crm' };
+    expect(await covers('mcp__com_example_crm__list_people', [crm])).toBe(true);
+    expect(await covers('mcp__com.example.crm__list.people', [crm])).toBe(false);
+  });
+
+  // Claude Code's own tools have bare names; a toolset must not reach them.
+  it('never covers a bare name', async () => {
+    expect(await covers('get_issue')).toBe(false);
+  });
+
+  it('goes by the server the session gave the toolset, not by the tool name', async () => {
+    const other = { id: 'github', toolsetId: 'custom:1' };
+    const renamed = { id: 'github-2', toolsetId: 'github' };
+    expect(await covers('mcp__github__get_issue', [other, renamed])).toBe(false);
+    expect(await covers('mcp__github-2__get_issue', [other, renamed])).toBe(true);
+    expect(await covers('mcp__github__get_issue', [])).toBe(false);
+  });
+
+  it('leaves a name that two servers could own to the person', async () => {
+    expect(await covers('mcp__github__x__get_issue')).toBe(true);
+    const lookalike = { id: 'github__x', toolsetId: 'custom:1' };
+    expect(await covers('mcp__github__x__get_issue', [github, lookalike])).toBe(false);
   });
 });
 

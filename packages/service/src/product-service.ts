@@ -2169,6 +2169,7 @@ async function bootProductService(
     ...(connectorFetch ? { fetch: connectorFetch } : {}),
     capturer: pageCapture,
     onBindingsChanged: () => void liveConnectorsRef?.reconcile(),
+    onSocial: (event) => lookoutsRef?.acceptSocial(event),
     onStopped: (filter) => {
       void websitesRef?.closeFor(filter);
       void websiteActingRef?.closeFor(filter);

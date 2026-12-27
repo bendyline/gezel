@@ -77,6 +77,14 @@ for (const app of catalogPages()) {
       await page.locator('#forge-practice').click();
       await expect(page.locator('#stage')).toContainText(/cloud|wind/i);
     }
+    if (app.id === 'social-participation') {
+      await expect(page.locator('#home article')).toHaveCount(3);
+      await page.locator('#home article').first().getByRole('button', { name: 'Dismiss' }).click();
+      await page.getByRole('button', { name: 'Save changes' }).click();
+      await expect(page.locator('#home article')).toHaveCount(2);
+      await page.getByRole('button', { name: 'Reset demo' }).click();
+      await expect(page.locator('#home article')).toHaveCount(3);
+    }
     await exerciseAppActions(page, ({ type, name }) =>
       type === 'number'
         ? '7'

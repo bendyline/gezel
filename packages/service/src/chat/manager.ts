@@ -229,7 +229,12 @@ import {
   type AppToolRelayRegistry,
   appToolBindingsFingerprint,
 } from '../app-tools/relay-registry.js';
-import { autoAllowedToolsForToolsets, buildAutoAllowHook } from '../craftbook/auto-allow.js';
+import {
+  type SessionToolServer,
+  autoAllowedToolsForToolsets,
+  buildAutoAllowHook,
+  preApprovesServerTool,
+} from '../craftbook/auto-allow.js';
 import { preApprovedToolsets } from '../craftbook/plan-approvals.js';
 import { toolsetIdsExplicitlyDisabledForStep } from '../craftbook/step-toolsets.js';
 import type { Store } from '../fs/store.js';
@@ -1141,6 +1146,8 @@ interface LiveSessionState {
    * app just registered stays invisible until the session is reset.
    */
   appToolsSnapshot: string;
+  /** The tool servers this session was built with, beside Gezel's own. */
+  toolServers: readonly SessionToolServer[];
   /** Effective Codex execution mode baked into the live CLI session. */
   codexPermissionModeSnapshot?: CodexPermissionMode;
   /** Effective Claude CLI permission mode baked into the live CLI session. */
@@ -3946,22 +3953,20 @@ export class ChatManager extends LocalEngineRuntime {
   }
 
   /**
-   * The set of tool names a session's active craftbook pre-authorizes
-   * (its `autoAllow` toolsets' tools). The Claude-CLI permission broker
-   * (`/api/permissions/request-and-wait`) consults this to skip the
-   * approval prompt for pre-authorized tools, matching the in-process
-   * auto-allow hook so both paths behave identically. Empty when the
-   * session isn't task-scoped or its craftbook declares no auto-allow
-   * toolsets.
+   * Whether a session's active craftbook pre-authorizes a tool Claude Code
+   * asks about (an `autoAllow` toolset's tool). The Claude-CLI permission
+   * broker (`/api/permissions/request-and-wait`) consults this to skip the
+   * approval prompt. Only a live session can say which server a name belongs
+   * to, so without one, or without a task, the answer is no.
    */
-  async autoAllowedToolsForSession(sessionId: string): Promise<Set<string>> {
-    const record = await this.getSessionRecord(sessionId).catch(() => null);
-    if (!record?.taskRef) return new Set();
-    const parsed = parseTaskRef(record.taskRef);
-    if (!parsed) return new Set();
+  async planPreApprovesTool(sessionId: string, toolName: string): Promise<boolean> {
+    const live = this.states.get(sessionId);
+    const parsed = live?.record.taskRef ? parseTaskRef(live.record.taskRef) : null;
+    if (!live || !parsed) return false;
     const task = await this.store.readTask(parsed.projectId, parsed.num).catch(() => null);
-    if (!task) return new Set();
-    return autoAllowedToolsForToolsets(this.catalog, await preApprovedToolsets(this.store, task));
+    if (!task) return false;
+    const toolsets = await preApprovedToolsets(this.store, task);
+    return preApprovesServerTool(this.catalog, toolsets, live.toolServers, toolName);
   }
 
   /** Runtime task read whose lifecycle includes recursive parent inheritance. */
@@ -16870,6 +16875,10 @@ export class ChatManager extends LocalEngineRuntime {
       catalogContentSnapshot: this.catalog.contentRoot(),
       keptLocalSnapshot: await this.keptLocalFingerprint(record),
       appToolsSnapshot: this.appToolsFingerprint(record),
+      toolServers: (sessionOpts.extraMcpServers ?? []).map(({ id, toolsetId }) => ({
+        id,
+        ...(toolsetId ? { toolsetId } : {}),
+      })),
       ...(sessionOpts.codexCliContext?.permissionModeOverride
         ? {
             codexPermissionModeSnapshot: normalizeCodexPermissionMode(

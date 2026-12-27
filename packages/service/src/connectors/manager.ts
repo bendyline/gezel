@@ -59,6 +59,8 @@ import {
 } from '../observations/layout.js';
 import { type ObservationWriteSummary, ObservationWriter } from '../observations/writer.js';
 import type { PageCapturer } from '../page-capture/types.js';
+import { manualReference } from '../participation/discovery.js';
+import { reconcileParticipation, referenceTypes } from '../participation/page.js';
 import { normalizeHttpsOrigin } from '../secrets/origins.js';
 import { builtinOAuthClientFor, hasBuiltinOAuthClient } from './builtin-oauth-clients.js';
 import { captureFetch } from './capture/capture-fetch.js';
@@ -815,6 +817,7 @@ export interface ConnectorManagerOptions {
    * sign-in window) stops with it.
    */
   onStopped?: (filter: { projectId?: string; bindingId?: string }, reason: string) => void;
+  onSocial?: AdapterDeps['onSocial'];
   /** Delay before a follow-up pass (`BindingSyncResult.deferred`). Tests shorten it. */
   continuationDelayMs?: number;
   /**
@@ -2095,6 +2098,15 @@ export class ConnectorManager {
         ...originsPatch,
       });
       // Private working state (a crawl list, a saved sign-in) goes with it.
+      if (
+        current.projectType?.id === 'social-participation' &&
+        current.projectType.source === 'bundled' &&
+        current.storageScope !== 'machine-shared'
+      ) {
+        await this.opts.store.participation(project.id, (state, latest) =>
+          reconcileParticipation(state, latest, new Date()),
+        );
+      }
       const stateDir = this.stateDirFor(project.id, bindingId);
       if (stateDir) await rm(stateDir, { recursive: true, force: true }).catch(() => {});
       let deleted: StoredData | undefined;
@@ -2556,6 +2568,13 @@ export class ConnectorManager {
         ...(this.opts.capturer ? { capturer: this.opts.capturer } : {}),
         ...(stateDir ? { stateDir } : {}),
         trigger: opts?.trigger ?? 'manual',
+        ...(this.opts.onSocial ? { onSocial: this.opts.onSocial } : {}),
+        participation:
+          opts?.trigger !== 'task' &&
+          project.projectType?.id === 'social-participation' &&
+          project.projectType.source === 'bundled' &&
+          resolved.sourceId === 'bundled' &&
+          project.storageScope !== 'machine-shared',
         signal: abort.signal,
       });
       const corpusDir = await this.ensureCorpusDir(project, binding);
@@ -2586,6 +2605,16 @@ export class ConnectorManager {
         : { base: await this.storedRecordCount(storageDir, corpusDir, binding.id), added: 0 };
       if (progress) this.passProgress.set(binding.id, progress);
       const counting = progress;
+      const collectReferences =
+        project.projectType?.id === 'social-participation' &&
+        project.projectType.source === 'bundled' &&
+        project.storageScope !== 'machine-shared' &&
+        resolved.sourceId === 'bundled' &&
+        referenceTypes.includes(binding.type) &&
+        (await this.opts.store.participation(project.id, (state) =>
+          state.referenceSources.includes(binding.id),
+        ));
+      const references: import('@bendyline/gezel').ParticipationState['references'] = [];
 
       const r = await syncWithAdapter<unknown, NormalizedRecord | ConnectorRecord>(adapter, {
         storageDir,
@@ -2626,11 +2655,41 @@ export class ConnectorManager {
                   input as Parameters<typeof defaultWriteRecord>[0],
                 );
                 if (counting && w.status === 'written') counting.added++;
+                if (
+                  collectReferences &&
+                  references.length < 25 &&
+                  w.status === 'written' &&
+                  !isObservationRecord(input.record)
+                ) {
+                  const reference = manualReference(
+                    binding.id,
+                    binding.type,
+                    'record' in input.record
+                      ? input.record.record.frontmatter
+                      : input.record.frontmatter,
+                    new Date(),
+                  );
+                  if (reference) references.push(reference);
+                }
                 return w;
               },
             }),
       });
 
+      if (references.length && !abort.signal.aborted) {
+        await this.opts.store.participation(project.id, (state, latest) => {
+          reconcileParticipation(state, latest, new Date());
+          if (!state.referenceSources.includes(binding.id)) return;
+          const seen = new Set<string>();
+          state.references = [...references, ...state.references]
+            .filter((ref) => {
+              if (seen.has(ref.url)) return false;
+              seen.add(ref.url);
+              return true;
+            })
+            .slice(0, 500);
+        });
+      }
       // Seal open parts before anything reads the corpus. Compaction to
       // Parquet is deliberately NOT done here: it is minutes of CPU on a
       // large pass, the NDJSON is already queryable, and the night shift is

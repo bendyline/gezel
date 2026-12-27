@@ -69,6 +69,8 @@ import {
   MeesterStatusStateSchema,
   NEW_THREAD_TITLE,
   PROJECT_GEZEL_LOCAL_ID,
+  type ParticipationState,
+  ParticipationStateSchema,
   type PendingGezelMessage,
   PendingHandoffQueueSchema,
   type PendingImports,
@@ -538,6 +540,7 @@ export class Store {
   private readonly craftbooks: CraftbookStore;
   private projectCreationTail: Promise<void> = Promise.resolve();
   private readonly findingLifecycleLocks = new KeyedLock();
+  private readonly participationLocks = new KeyedLock();
   private readonly questionWriteLocks = new KeyedLock();
   private readonly workspaceTextWriteLocks = new KeyedLock();
   /** The BW issue registry (`boekwachter-issues.json`) and its verdict log. */
@@ -7058,6 +7061,86 @@ export class Store {
       log.warn(`[lookouts] ${stored.unread.length} unreadable lookout(s) in ${projectId}`);
     }
     return stored;
+  }
+
+  /** Never expose page-private records to workspace, artifact or session readers.
+   * Keep the read and mutation together. Never hold this lock across a provider call. */
+  async participation<T>(
+    projectId: string,
+    update: (state: ParticipationState, project: Project) => T,
+  ): Promise<T> {
+    return this.participationLocks.run(projectId, async () => {
+      const project = await this.getProject(projectId);
+      if (
+        !project ||
+        project.id !== projectId ||
+        project.storageScope === 'machine-shared' ||
+        project.projectType?.source !== 'bundled' ||
+        project.projectType?.id !== 'social-participation'
+      )
+        throw new Error('Participation unavailable');
+      const dir = projectPrivateDir(this.home, project.id);
+      const file = join(dir, 'participation.json');
+      const raw = await readFileIfPresent(file);
+      const state = ParticipationStateSchema.parse(
+        raw === null ? { version: 1, projectId } : JSON.parse(raw),
+      );
+      if (state.projectId !== projectId) throw new Error('Wrong participation project');
+      const before = JSON.stringify(state);
+      const result = update(state, project);
+      if (JSON.stringify(state) !== before) {
+        state.revision++;
+        await mkdir(dir, { recursive: true });
+        await writeFileAtomic(
+          file,
+          `${JSON.stringify(ParticipationStateSchema.parse(state), null, 2)}\n`,
+        );
+      }
+      return result;
+    });
+  }
+
+  /** Conservative discovery reservations survive rule deletion, failures and
+   * restarts. Keys are opaque hashes. No provider text or credentials here. */
+  async reserveDiscovery(keys: string[], now: Date, daily: number, monthly: number) {
+    return this.participationLocks.run('discovery:budget', async () => {
+      const file = join(this.home, 'discovery-budget.json');
+      const raw = await readFileIfPresent(file);
+      const day = now.toISOString().slice(0, 10);
+      const month = day.slice(0, 7);
+      const entries: Record<string, { day: string; used: number; total: number }> =
+        raw === null ? {} : JSON.parse(raw);
+      for (const [key, row] of Object.entries(entries)) {
+        if (
+          !Number.isSafeInteger(row.total) ||
+          !Number.isSafeInteger(row.used) ||
+          row.used < 0 ||
+          row.total < row.used ||
+          row.day > day ||
+          !/^\d{4}-\d\d-\d\d$/.test(row.day)
+        )
+          throw Error('Invalid discovery budget');
+        if (!row.day.startsWith(month)) delete entries[key];
+      }
+      const rows = keys.map((key) => {
+        const old = entries[key];
+        return { day, used: old?.day === day ? old.used : 0, total: old?.total ?? 0 };
+      });
+      const limit = Math.min(
+        25,
+        ...rows.map((row, i) =>
+          Math.min((i === 0 ? 100 : daily) - row.used, (i === 0 ? 3000 : monthly) - row.total),
+        ),
+      );
+      if (limit < 10) return null;
+      for (const [i, row] of rows.entries()) {
+        row.used += limit;
+        row.total += limit;
+        entries[keys[i]!] = row;
+      }
+      await writeFileAtomic(file, `${JSON.stringify(entries, null, 2)}\n`, { durable: true });
+      return { limit, day, month, reserved: rows[1]!.used, monthlyReserved: rows[1]!.total };
+    });
   }
 
   /** The project's kept-local ledger: artifacts that hold kept-local data. */

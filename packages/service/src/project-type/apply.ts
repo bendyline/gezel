@@ -166,7 +166,13 @@ export async function preflightProjectType(
     ...Object.keys(CONDITIONALLY_REGISTERED_TOOLS),
   ]);
   for (const tool of manifest.tools) {
-    if (!manifest.scripts?.[tool.script]) {
+    const nativeParticipation =
+      source === 'bundled' &&
+      input.typeId === 'social-participation' &&
+      tool.name === 'page_participation' &&
+      tool.script === 'native:participation' &&
+      manifest.pages?.tools?.includes(tool.name);
+    if (!nativeParticipation && !manifest.scripts?.[tool.script]) {
       throw new Error(
         `project type ${input.typeId}: tool ${tool.name} references undeclared script ${tool.script}`,
       );

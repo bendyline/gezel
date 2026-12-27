@@ -23,7 +23,7 @@ import { z } from 'zod';
 import type { ChatEventBus } from '../chat/events.js';
 import { readJsonToUpdate } from '../fs/state-file.js';
 import type { Store } from '../fs/store.js';
-import { preApprovalKey } from './auto-allow.js';
+import { leftOutOfPreApproval, preApprovalKey } from './auto-allow.js';
 
 /**
  * Which tools the person lets a project's own plans use without asking.
@@ -267,7 +267,9 @@ async function planToolsQuestion(
       const detail = await catalog
         .get('toolset', need.toolsetId, need.sourceId, need.minVersion)
         .catch(() => null);
-      return asCode(detail?.manifest.name ?? need.toolsetId);
+      const name = asCode(detail?.manifest.name ?? need.toolsetId);
+      const leftOut = leftOutOfPreApproval(need.toolsetId);
+      return leftOut ? `${name}, but not for ${leftOut}` : name;
     }),
   );
   return {

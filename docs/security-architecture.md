@@ -679,6 +679,15 @@ a `plan-tools-approval` card, which only `root`, `ui` and `cli` credentials may 
 (`craftbook/plan-approvals.ts`). The decision is bound to the project, the plan id and the
 exact toolsets, and lives in the project's private folder, never in the workspace.
 
+A pre-approval covers a server, not a tool name. Claude Code asks about
+`mcp__<server>__<tool>`, and `preApprovesServerTool` (`craftbook/auto-allow.ts`) accepts the
+name only for the server the live session gave that toolset. A server the person added under the
+same name, a name that fits two servers, a bare name (one of Claude Code's own tools) and a
+session that is no longer live all fall through to the question. So do the tools in
+`NEVER_PRE_APPROVED`, which no plan can pre-approve: the `github` toolset's tools that merge, push
+files or create repositories. This narrows `autoAllow` only. It adds no question for in-process
+providers, which run an installed toolset's tools without asking.
+
 **Package scripts have two switches of their own, ahead of the approval.**
 `allowPackageScriptExecution` gates running: `PACKAGE_SCRIPT_TOOLS` leave the surface
 (`role-tool-filter.ts`), and `runPackageScript` / `runNpx` (`workspace/scripts.ts`) refuse at
