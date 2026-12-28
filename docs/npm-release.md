@@ -722,7 +722,11 @@ them so:
    last. A failed attempt is retried twice, 30 s then 90 s apart, unless npm
    answered with an auth or permission error; a version npm already holds
    counts as published. It stops at the first package that will not go out,
-   because what follows may pin it.
+   because what follows may pin it. The four commands people run, marked
+   `entryPoint` in [`published-packages.mjs`](../scripts/published-packages.mjs)
+   (`@bendyline/gezel-cli` and the short names), go out only once everything
+   they install is live on npm. That wait is usually 15 to 20 minutes, and the
+   step gives up after 120.
 4. `verify-published-npm-release.mjs` checks the registry bytes (below).
 
 Publishing used to be semantic-release's `publishCmd`. Run 49309236229
@@ -744,9 +748,16 @@ unless this run releases that package again, which it does whenever one of
 the package's dependencies releases. A version skipped that way stays a git tag
 with no npm version, which is harmless.
 
-While it waits, npm stays installable: nothing was published ahead of a sibling
-it pins, so every version on npm resolves. A re-run builds no container image
-for a CLI the failed run already published; dispatch
+While it waits, the commands stay installable: each was published only after
+npm had released everything it installs. A library can be live a few minutes
+before a sibling it pins, because npm releases versions as their scans finish,
+not in the order they were published. That applied to the commands too until
+run 52251531934 (2026-12-28), when npm held `gezel-service@1.3.14` for 85
+minutes and `npx gezel-cli` had nothing to install for 80 of them.
+
+If npm is still scanning when the publish step gives up, the commands have not
+gone out. The re-run publishes them and builds the container image. A re-run
+builds no image for a CLI the failed run already published; dispatch
 [`release-docker.yml`](../.github/workflows/release-docker.yml) with that
 version and the run's last release commit.
 
@@ -757,7 +768,7 @@ new release, which tests and publishes the newer `main`.
 After publishing, `verify-published-npm-release.mjs` downloads every exact
 version in the shared package list and runs the strict consumer checks.
 It checks each artifact independently, refreshes npm metadata every 15 seconds,
-and allows up to 40 minutes of wall-clock time. Artifacts that become available
+and allows up to 120 minutes of wall-clock time. Artifacts that become available
 are retained while slower siblings remain pending, so large packages are not
 re-downloaded on every pass. [npm scans new package versions before making them
 installable](https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/);

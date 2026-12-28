@@ -28,6 +28,12 @@
  *   - Dependencies before dependents, along every edge a consumer's install
  *     follows (dependencies, optional and peer). When a publish fails,
  *     everything already on npm still installs.
+ *   - The commands people run (`entryPoint` in published-packages.mjs) only
+ *     once everything they install is live. npm scans a version before anyone
+ *     can install it, and the scan's length varies by package, so publishing
+ *     in order does not make versions appear in order: gezel-cli@1.0.17 was
+ *     live 80 minutes before the service it pins (run 52251531934), and
+ *     `npx gezel-cli` had nothing to install.
  *   - Only what npm lacks. A release is finished when every published
  *     package's checkout version is on npm, so running this again (a
  *     re-run of the job, or the next release) finishes a partial one.
@@ -59,7 +65,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { coreEntryPath, readCoreBuiltEntry } from './core-built-entry.mjs';
 import { spawnPnpm } from './pnpm-cli.mjs';
-import { PUBLISHED_PACKAGE_DIRS, readPublishedManifest } from './published-packages.mjs';
+import { PUBLISHED_PACKAGES, readPublishedManifest } from './published-packages.mjs';
+import {
+  REGISTRY_AVAILABILITY_TIMEOUT_MS,
+  REGISTRY_RETRY_DELAY_MS,
+} from './verify-published-npm-release.mjs';
 import { readWorkspaceManifests } from './workspace-dependencies.mjs';
 
 const REGISTRY = 'https://registry.npmjs.org';
@@ -78,6 +88,7 @@ export const RETRY_DELAYS_MS = [30_000, 90_000];
 /** The service tarball is the largest; a healthy publish of it takes a minute or two. */
 export const PUBLISH_ATTEMPT_TIMEOUT_MS = 20 * 60_000;
 const OUTPUT_TAIL_CHARS = 64 * 1024;
+const WAIT_REPORT_INTERVAL_MS = 5 * 60_000;
 
 /** Local packages `manifest` asks a consumer's install to bring along. */
 export function localInstallDependencies(manifest, localNames) {
@@ -117,6 +128,22 @@ export function publishOrder(packages) {
     placed.add(next.manifest.name);
   }
   return ordered;
+}
+
+/** Every listed package that installing `pkg` brings along, at any depth. */
+export function installClosure(pkg, packages) {
+  const byName = new Map(packages.map((entry) => [entry.manifest.name, entry]));
+  const names = new Set(byName.keys());
+  const closure = new Set();
+  const visit = ({ manifest }) => {
+    for (const name of localInstallDependencies(manifest, names)) {
+      if (closure.has(name)) continue;
+      closure.add(name);
+      visit(byName.get(name));
+    }
+  };
+  visit(pkg);
+  return [...closure].map((name) => byName.get(name));
 }
 
 /**
@@ -165,6 +192,72 @@ export async function versionOnNpm({
     if (attempt < attempts) await sleep(5_000 * attempt);
   }
   throw new Error(`could not ask the registry whether ${name}@${version} exists: ${problem}`);
+}
+
+/**
+ * Whether an install can resolve `name@version` yet. Reads the abbreviated
+ * document npm itself installs from, which lists a version only once npm has
+ * finished scanning it.
+ */
+export async function versionInstallable({ name, version, fetch: fetchImpl = fetch }) {
+  const response = await fetchImpl(`${REGISTRY}/${name.replace('/', '%2f')}`, {
+    headers: { accept: 'application/vnd.npm.install-v1+json', 'cache-control': 'no-cache' },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
+  const { versions } = await response.json();
+  return Object.hasOwn(versions ?? {}, version);
+}
+
+/**
+ * Wait until npm serves every one of `packages`. A registry error counts as
+ * not yet: the next poll asks again.
+ *
+ * @param {{
+ *   packages: { manifest: { name: string, version: string } }[],
+ *   isInstallable: (name: string, version: string) => Promise<boolean>,
+ *   deadline: number,
+ *   sleep?: (ms: number) => Promise<unknown>,
+ *   now?: () => number,
+ *   log?: (message: string) => void,
+ *   retryDelayMs?: number,
+ * }} input
+ */
+export async function waitUntilInstallable({
+  packages,
+  isInstallable,
+  deadline,
+  sleep = delay,
+  now = Date.now,
+  log = console.log,
+  retryDelayMs = REGISTRY_RETRY_DELAY_MS,
+}) {
+  const startedAt = now();
+  let waiting = packages;
+  let reported = { count: 0, at: startedAt };
+  for (;;) {
+    const ready = await Promise.all(
+      waiting.map(({ manifest }) =>
+        isInstallable(manifest.name, manifest.version).catch(() => false),
+      ),
+    );
+    waiting = waiting.filter((_, index) => !ready[index]);
+    if (waiting.length === 0) return;
+
+    const specs = waiting.map(({ manifest }) => `${manifest.name}@${manifest.version}`).join(', ');
+    const at = now();
+    const waitedMinutes = Math.round((at - startedAt) / 60_000);
+    if (at >= deadline) {
+      throw new Error(
+        `npm accepted ${specs} but had not made it installable after ${waitedMinutes} minutes`,
+      );
+    }
+    if (waiting.length !== reported.count || at - reported.at >= WAIT_REPORT_INTERVAL_MS) {
+      log(`publish-npm-release: waiting for npm to release ${specs} (${waitedMinutes} min so far)`);
+      reported = { count: waiting.length, at };
+    }
+    await sleep(Math.min(retryDelayMs, deadline - at));
+  }
 }
 
 const ALREADY_PUBLISHED = [
@@ -246,13 +339,15 @@ export async function publishPackage({
 
 /**
  * Publish what npm lacks, in order, stopping at the first package that will
- * not go out: anything after it may pin it.
+ * not go out: anything after it may pin it. An entry point first waits, through
+ * `waitForInstallable`, for everything it installs.
  *
  * @param {{
- *   packages: { dir: string, manifest: Record<string, any> }[],
+ *   packages: { dir: string, manifest: Record<string, any>, entryPoint?: boolean }[],
  *   workspaceNames: Set<string>,
  *   versionExists: (name: string, version: string) => Promise<boolean>,
  *   publishOne: (pkg: { dir: string, manifest: Record<string, any> }) => Promise<string>,
+ *   waitForInstallable: (packages: { manifest: Record<string, any> }[]) => Promise<void>,
  *   prepareCore?: (version: string) => void,
  *   dryRun?: boolean,
  *   log?: (message: string) => void,
@@ -263,6 +358,7 @@ export async function publishRelease({
   workspaceNames,
   versionExists,
   publishOne,
+  waitForInstallable,
   prepareCore = () => {},
   dryRun = false,
   log = console.log,
@@ -293,6 +389,7 @@ export async function publishRelease({
 
   for (const [index, pkg] of pending.entries()) {
     try {
+      if (pkg.entryPoint) await waitForInstallable(installClosure(pkg, packages));
       if (pkg.manifest.name === CORE_NAME) prepareCore(pkg.manifest.version);
       await publishOne(pkg);
       published.push(pkg);
@@ -386,17 +483,28 @@ async function main() {
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const env = process.env;
   const dryRun = process.argv.includes('--dry-run') || env.GEZEL_RELEASE_DRY_RUN === '1';
-  const packages = PUBLISHED_PACKAGE_DIRS.map((dir) => ({
+  const packages = PUBLISHED_PACKAGES.map(({ dir, entryPoint }) => ({
     dir,
+    entryPoint,
     manifest: readPublishedManifest(repoRoot, dir),
   }));
   const versionExists = (name, version) => versionOnNpm({ name, version });
+  // One allowance for every wait in the run, started by the first.
+  let waitDeadline;
 
   const result = await publishRelease({
     packages,
     workspaceNames: readWorkspaceManifests(repoRoot).names,
     versionExists,
     dryRun,
+    waitForInstallable(siblings) {
+      waitDeadline ??= Date.now() + REGISTRY_AVAILABILITY_TIMEOUT_MS;
+      return waitUntilInstallable({
+        packages: siblings,
+        isInstallable: (name, version) => versionInstallable({ name, version }),
+        deadline: waitDeadline,
+      });
+    },
     prepareCore(version) {
       if (coreBuildCarries(repoRoot, version)) return;
       // Published in a later run than the one that tagged it, so this run's
@@ -449,7 +557,7 @@ async function main() {
   console.error(
     [
       `Not published: ${[pkg, ...result.notAttempted].map(({ manifest }) => `${manifest.name}@${manifest.version}`).join(', ')}`,
-      'Everything on npm still installs: no package went out ahead of a sibling it pins.',
+      'What did go out installs once npm finishes scanning it: nothing was published ahead of a sibling it pins.',
       'Re-run the failed job, or dispatch the workflow again: either publishes only what npm still lacks.',
     ].join('\n'),
   );

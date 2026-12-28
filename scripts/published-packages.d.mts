@@ -9,6 +9,8 @@ export interface PublishedPackageEntry {
   dir: string;
   /** Whether the package emits `.d.ts` declarations. */
   typed: boolean;
+  /** Installed to run its command, so published only once its siblings are live on npm. */
+  entryPoint?: boolean;
 }
 
 export declare const PUBLISHED_PACKAGES: ReadonlyArray<PublishedPackageEntry>;

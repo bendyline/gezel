@@ -5,18 +5,29 @@ import { fileURLToPath } from 'node:url';
 import {
   assertPublishable,
   classifyPublishFailure,
+  installClosure,
   localInstallDependencies,
   publishOrder,
   publishPackage,
   publishRelease,
+  versionInstallable,
   versionOnNpm,
+  waitUntilInstallable,
 } from './publish-npm-release.mjs';
-import { PUBLISHED_PACKAGE_DIRS, readPublishedManifest } from './published-packages.mjs';
+import {
+  PUBLISHED_PACKAGES,
+  PUBLISHED_PACKAGE_DIRS,
+  readPublishedManifest,
+} from './published-packages.mjs';
 import { readWorkspaceManifests } from './workspace-dependencies.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const realPackages = () =>
-  PUBLISHED_PACKAGE_DIRS.map((dir) => ({ dir, manifest: readPublishedManifest(repoRoot, dir) }));
+  PUBLISHED_PACKAGES.map(({ dir, entryPoint }) => ({
+    dir,
+    entryPoint,
+    manifest: readPublishedManifest(repoRoot, dir),
+  }));
 
 const pkg = (name, fields = {}) => ({
   dir: name.replace(/^@[^/]+\//, ''),
@@ -303,6 +314,158 @@ test('a failure stops everything after it, and says what is left', async () => {
   assert.equal(result.failed.pkg.manifest.name, '@bendyline/gezel-client');
   assert.equal(result.failed.error.message, 'registry down');
   assert.deepEqual(names(result.notAttempted), ['@bendyline/gezel-cli', 'gezel-cli']);
+});
+
+test('the real commands wait for the service, and no library waits', () => {
+  const packages = realPackages();
+  const entryPoints = packages.filter(({ entryPoint }) => entryPoint);
+  assert.deepEqual(names(entryPoints).sort(), [
+    '@bendyline/gezel-cli',
+    'gezel-cli',
+    'gezel-mcp',
+    'gezeld',
+  ]);
+  const closure = (name) =>
+    names(
+      installClosure(
+        packages.find(({ manifest }) => manifest.name === name),
+        packages,
+      ),
+    );
+  assert.ok(closure('gezel-cli').includes('@bendyline/gezel-service'), 'through the scoped CLI');
+  assert.ok(closure('gezeld').includes('@bendyline/gezel-inference'), 'through the service');
+  assert.ok(!closure('gezel-mcp').includes('gezel-mcp'));
+
+  const commands = new Set(names(entryPoints));
+  for (const { manifest, entryPoint } of packages) {
+    if (entryPoint) continue;
+    assert.deepEqual(
+      localInstallDependencies(manifest, commands),
+      [],
+      `${manifest.name} is published before the commands, so it must not pin one`,
+    );
+  }
+});
+
+// Run 52251531934: the commands went live 80 minutes before the service.
+test('a command publishes only once everything it installs is live', async () => {
+  const events = [];
+  const packages = graph().map((entry) => ({
+    ...entry,
+    entryPoint: /gezel-cli$/.test(entry.manifest.name),
+  }));
+  await publishRelease({
+    packages,
+    workspaceNames: graphNames,
+    versionExists: async () => false,
+    publishOne: async ({ manifest }) => events.push(`publish ${manifest.name}`),
+    waitForInstallable: async (siblings) => events.push(`wait ${names(siblings).sort().join(' ')}`),
+    log: () => {},
+  });
+  assert.deepEqual(events, [
+    'publish @bendyline/gezel',
+    'publish @bendyline/gezel-client',
+    'wait @bendyline/gezel @bendyline/gezel-client',
+    'publish @bendyline/gezel-cli',
+    'wait @bendyline/gezel @bendyline/gezel-cli @bendyline/gezel-client',
+    'publish gezel-cli',
+  ]);
+});
+
+test('a command whose siblings never go live is left for the re-run', async () => {
+  const result = await publishRelease({
+    packages: graph().map((entry) => ({
+      ...entry,
+      entryPoint: /gezel-cli$/.test(entry.manifest.name),
+    })),
+    workspaceNames: graphNames,
+    versionExists: async () => false,
+    publishOne: async () => {},
+    waitForInstallable: async () => {
+      throw new Error('still scanning');
+    },
+    log: () => {},
+  });
+  assert.deepEqual(names(result.published), ['@bendyline/gezel', '@bendyline/gezel-client']);
+  assert.equal(result.failed.pkg.manifest.name, '@bendyline/gezel-cli');
+  assert.deepEqual(names(result.notAttempted), ['gezel-cli']);
+});
+
+function scanClock(liveAfterMs) {
+  let elapsedMs = 0;
+  const asked = [];
+  const logs = [];
+  return {
+    asked,
+    logs,
+    elapsed: () => elapsedMs,
+    options: {
+      isInstallable: async (name) => {
+        asked.push(name);
+        const liveAt = liveAfterMs[name];
+        if (liveAt instanceof Error) throw liveAt;
+        return elapsedMs >= liveAt;
+      },
+      sleep: async (ms) => {
+        elapsedMs += ms;
+      },
+      now: () => elapsedMs,
+      log: (message) => logs.push(message),
+    },
+  };
+}
+
+test('waiting outlasts an 85-minute scan and stops asking about what is live', async () => {
+  const clock = scanClock({ quick: 0, slow: 85 * 60_000 });
+  await waitUntilInstallable({
+    packages: [pkg('quick'), pkg('slow')],
+    deadline: 120 * 60_000,
+    ...clock.options,
+  });
+  assert.equal(clock.elapsed(), 85 * 60_000);
+  assert.equal(clock.asked.filter((name) => name === 'quick').length, 1);
+  assert.ok(clock.logs.length <= 18, 'a long wait reports every few minutes, not every poll');
+});
+
+test('waiting ends at the deadline and names what npm still holds', async () => {
+  const clock = scanClock({ quick: 0, slow: Number.POSITIVE_INFINITY });
+  await assert.rejects(
+    waitUntilInstallable({
+      packages: [pkg('quick'), pkg('slow')],
+      deadline: 120 * 60_000,
+      ...clock.options,
+    }),
+    /npm accepted slow@1\.0\.0 but had not made it installable after 120 minutes/,
+  );
+  assert.equal(clock.elapsed(), 120 * 60_000);
+});
+
+test('registry trouble while waiting is not read as live', async () => {
+  const clock = scanClock({ x: new Error('HTTP 503') });
+  await assert.rejects(
+    waitUntilInstallable({ packages: [pkg('x')], deadline: 60_000, ...clock.options }),
+    /x@1\.0\.0/,
+  );
+});
+
+test('a version is installable once the document npm installs from lists it', async () => {
+  const requests = [];
+  const ask = (version, status = 200) =>
+    versionInstallable({
+      name: '@bendyline/gezel-service',
+      version,
+      fetch: async (url, { headers }) => {
+        requests.push([url, headers.accept]);
+        return { status, json: async () => ({ versions: { '1.3.13': {} } }) };
+      },
+    });
+  assert.equal(await ask('1.3.13'), true);
+  assert.equal(await ask('1.3.14'), false);
+  await assert.rejects(ask('1.3.13', 503), /HTTP 503/);
+  assert.deepEqual(requests[0], [
+    'https://registry.npmjs.org/@bendyline%2fgezel-service',
+    'application/vnd.npm.install-v1+json',
+  ]);
 });
 
 test('a dry run plans without stamping or publishing', async () => {
