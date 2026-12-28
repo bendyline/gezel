@@ -9,7 +9,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PUBLISHED_PACKAGE_DIRS, readPublishedManifest } from './published-packages.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-export const REGISTRY_AVAILABILITY_TIMEOUT_MS = 40 * 60_000;
+/**
+ * How long npm may take to make an accepted version installable. Its scan of
+ * the service tarball normally takes 13 to 20 minutes, but gezel-service@1.3.14
+ * took 85 (run 52251531934), past the 40 this used to allow.
+ */
+export const REGISTRY_AVAILABILITY_TIMEOUT_MS = 120 * 60_000;
 export const REGISTRY_RETRY_DELAY_MS = 15_000;
 
 export function verifyPublishedNpmRelease({
@@ -49,6 +54,8 @@ export function verifyPublishedNpmRelease({
     // npm scans every newly published package before making it installable.
     // Its documented typical delay is around five minutes, but scans can take
     // 15 minutes or more depending on registry load, package size, and content.
+    // publish-npm-release.mjs has already waited for the large ones when this
+    // release included a command, so usually only those commands are pending.
     // Pack each artifact separately so packages that clear scanning are saved
     // once instead of being downloaded again while a slower sibling is pending.
     while (pending.size > 0) {

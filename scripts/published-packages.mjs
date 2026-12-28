@@ -29,7 +29,9 @@ import { resolve } from 'node:path';
  * Every package published to npm, in build order.
  *
  * `typed` records whether the package emits `.d.ts` declarations; the three
- * that do not are deliberate and each says why.
+ * that do not are deliberate and each says why. `entryPoint` marks a package
+ * people install to run its command (`npm i -g`, `npx`): the release publishes
+ * it only once everything it installs is live on npm.
  */
 export const PUBLISHED_PACKAGES = [
   { dir: 'gezk', typed: true },
@@ -58,12 +60,12 @@ export const PUBLISHED_PACKAGES = [
   // Ships plain `.ts` gate-script sources read in place by the runner.
   { dir: 'script-stdlib', typed: false },
   // Bin-only: its public contract is the `gezel` command line.
-  { dir: 'cli', typed: false },
+  { dir: 'cli', typed: false, entryPoint: true },
   // Unscoped short names, so `npx gezel-cli` works. Each is one bin file that
   // hands over to the scoped package's command; nothing to build or type.
-  { dir: 'alias-gezel-cli', typed: false },
-  { dir: 'alias-gezeld', typed: false },
-  { dir: 'alias-gezel-mcp', typed: false },
+  { dir: 'alias-gezel-cli', typed: false, entryPoint: true },
+  { dir: 'alias-gezeld', typed: false, entryPoint: true },
+  { dir: 'alias-gezel-mcp', typed: false, entryPoint: true },
 ];
 
 /** Directory names under `packages/`, in the same order. */

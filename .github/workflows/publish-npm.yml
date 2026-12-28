@@ -241,10 +241,13 @@ jobs:
     name: Publish packages
     needs: [verify, verify-stability, verify-e2e]
     runs-on: ubuntu-24.04
-    # npm publish-time scanning can now delay artifact availability for tens of
-    # minutes. Leave room for the 40-minute registry verifier plus build,
-    # publishing, and the clean-consumer checks that follow availability.
-    timeout-minutes: 75
+    # npm scans each version before anyone can install it, normally 13 to 20
+    # minutes for the service and once 85 (run 52251531934). The publish step
+    # waits up to 120 minutes for that before the commands go out, and the
+    # verifier allows the same again for what is left, normally the four
+    # commands at a few minutes each. Build, publishing and the clean-consumer
+    # checks take about 15 minutes more.
+    timeout-minutes: 180
     permissions:
       # semantic-release pushes release commits and per-package git tags.
       contents: write
@@ -334,7 +337,9 @@ jobs:
 
       # Publish every package whose committed version npm lacks, each after
       # the siblings it pins, retrying transient failures (run 49309236229
-      # lost a whole release to one Rekor timeout). Whatever an earlier run
+      # lost a whole release to one Rekor timeout). The CLI and the unscoped
+      # short names wait until all they install is live, so most of this step
+      # is npm's scan of the service. Whatever an earlier run
       # tagged and never published goes out here too, so re-running this job
       # finishes a release that failed partway. A dry run prints the plan.
       - name: Publish to npm

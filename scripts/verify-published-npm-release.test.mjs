@@ -99,16 +99,17 @@ test('downloads every exact package version, including gezk, before strict consu
   assertCleanedUp(fixture);
 });
 
-test('survives an eight-minute publish-time scan without redownloading ready siblings', () => {
+// Run 52251531934: npm took 85 minutes to release gezel-service@1.3.14.
+test('survives an 85-minute publish-time scan without redownloading ready siblings', () => {
   const fixture = registryFixture({
-    availableAfterMs: 8 * 60_000 + 15_000,
+    availableAfterMs: 85 * 60_000 + 15_000,
     delayedSpec: serviceSpec,
   });
   verifyPublishedNpmRelease(fixture.options);
 
   assert.equal(
     fixture.waits.reduce((sum, ms) => sum + ms, 0),
-    8 * 60_000 + 15_000,
+    85 * 60_000 + 15_000,
   );
   assert.equal(fixture.consumers.length, 1);
   const attemptsBySpec = Map.groupBy(fixture.packs, packedSpec);
@@ -117,7 +118,7 @@ test('survives an eight-minute publish-time scan without redownloading ready sib
     if (spec !== serviceSpec)
       assert.equal(attempts.length, 1, `${spec} should only be downloaded once`);
   }
-  assert.equal(REGISTRY_AVAILABILITY_TIMEOUT_MS, 40 * 60_000);
+  assert.equal(REGISTRY_AVAILABILITY_TIMEOUT_MS, 120 * 60_000);
   assertCleanedUp(fixture);
 });
 
